@@ -1,0 +1,39 @@
+import "components/shell-shared.tsx" as shellSharedCode
+
+// Written by kit/boards.mjs from the diff-view scene in kit/scenes/shell-shared.mjs.
+export diffView = frame {
+  doc: "Only the edit card uses this view, so the card and raw text styles never show.",
+meta: {surface: "desktop-shell/Diff view", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, diffExpandAbove, diffExpandBelow, diffExpandAll],
+
+  drawn = frame : shellSharedCode.DiffView {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+diffExpandAbove = frame {
+  meta: {surface: "desktop-shell/Diff view", actions: "diff.expand-above"},
+  left: 323px, top: 403px, width: 28px, height: 14px
+}
+
+diffExpandBelow = frame {
+  meta: {surface: "desktop-shell/Diff view", actions: "diff.expand-below"},
+  left: 323px, top: 159px, width: 28px, height: 28px
+}
+
+diffExpandAll = frame {
+  meta: {surface: "desktop-shell/Diff view", actions: "diff.expand-all"},
+  left: 353px, top: 159px, width: 636px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the diff-view-expanded scene in kit/scenes/shell-shared.mjs.
+diffViewExpanded = frame {
+  meta: {surface: "desktop-shell/Diff view", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.DiffViewExpanded {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

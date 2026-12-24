@@ -1,0 +1,32 @@
+import "components/shell-native.tsx" as shellNativeCode
+
+// Written by kit/boards.mjs from the cli-dialog-installed scene in kit/scenes/shell-native.mjs.
+export cliDialogInstalled = frame {
+  doc: "The detail says where the command is and whether your shell finds it. The button is macOS's own.",
+meta: {surface: "desktop-shell/Command-line tool dialogs", actions: ""},
+  left: 0px, top: 0px, width: 420px, height: 320px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, cliDialogDismiss],
+
+  drawn = frame : shellNativeCode.CliDialogInstalled {left: 0px, top: 0px, width: 420px, height: 320px}
+
+cliDialogDismiss = frame {
+  meta: {surface: "desktop-shell/Command-line tool dialogs", actions: "cli-dialog.dismiss"},
+  left: 89px, top: 230px, width: 242px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the cli-dialog-failed scene in kit/scenes/shell-native.mjs.
+cliDialogFailed = frame {
+  meta: {surface: "desktop-shell/Command-line tool dialogs", actions: ""},
+  left: 0px, top: 640px, width: 420px, height: 320px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, cliDialogDismiss],
+
+  drawn = frame : shellNativeCode.CliDialogFailed {left: 0px, top: 0px, width: 420px, height: 320px}
+
+cliDialogDismiss = frame {
+  meta: {surface: "desktop-shell/Command-line tool dialogs", actions: "cli-dialog.dismiss"},
+  left: 89px, top: 214px, width: 242px, height: 28px
+}
+}

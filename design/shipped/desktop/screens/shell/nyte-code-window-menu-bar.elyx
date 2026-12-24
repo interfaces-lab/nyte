@@ -1,0 +1,331 @@
+import "components/shell-native.tsx" as shellNativeCode
+import "screens/shell/about-dialog.elyx" as desktopShellAboutDialogScreen
+import "screens/shell/folder-picker.elyx" as desktopShellFolderPickerScreen
+import "screens/shell/nyte-window-menu-bar.elyx" as desktopShellNyteWindowMenuBarScreen
+
+// Written by kit/boards.mjs from the code-menubar-app scene in kit/scenes/shell-native.mjs.
+export codeMenubarApp = frame {
+  doc: "About opens the system panel, not Nyte's own dialog.",
+meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 0px, width: 640px, height: 276px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarAppAbout, codeMenubarAppSettings, codeMenubarAppSystem],
+
+  drawn = frame : shellNativeCode.CodeMenubarApp {left: 0px, top: 0px, width: 640px, height: 276px}
+
+codeMenubarAppAbout = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.app.about"},
+  connections: {target: desktopShellAboutDialogScreen.aboutDialog},
+left: 48px, top: 40px, width: 258px, height: 24px
+}
+
+codeMenubarAppSettings = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.app.settings"},
+  left: 48px, top: 75px, width: 258px, height: 24px
+}
+
+codeMenubarAppSystem = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.app.system"},
+  left: 48px, top: 110px, width: 258px, height: 142px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-file scene in kit/scenes/shell-native.mjs.
+codeMenubarFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 596px, width: 640px, height: 265px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarFileNewFile, codeMenubarFileNewWindow, codeMenubarFileOpenFolder, codeMenubarFileOpenFile, codeMenubarFileSave, codeMenubarFileCloseTab, codeMenubarFileCloseWindow],
+
+  drawn = frame : shellNativeCode.CodeMenubarFile {left: 0px, top: 0px, width: 640px, height: 265px}
+
+codeMenubarFileNewFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.new-file"},
+  left: 101px, top: 40px, width: 258px, height: 24px
+}
+
+codeMenubarFileNewWindow = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.new-window"},
+  left: 101px, top: 64px, width: 258px, height: 24px
+}
+
+codeMenubarFileOpenFolder = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.open-folder"},
+  connections: {target: desktopShellFolderPickerScreen.folderPicker},
+left: 101px, top: 99px, width: 258px, height: 24px
+}
+
+codeMenubarFileOpenFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.open-file"},
+  left: 101px, top: 123px, width: 258px, height: 24px
+}
+
+codeMenubarFileSave = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.save"},
+  left: 101px, top: 158px, width: 258px, height: 24px
+}
+
+codeMenubarFileCloseTab = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.close-tab"},
+  left: 101px, top: 193px, width: 258px, height: 24px
+}
+
+codeMenubarFileCloseWindow = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.close-window"},
+  left: 101px, top: 217px, width: 258px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-edit scene in kit/scenes/shell-native.mjs.
+codeMenubarEdit = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 1181px, width: 640px, height: 302px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarEditStandard, codeMenubarEditFind, codeMenubarEditReplace, codeMenubarEditFormat],
+
+  drawn = frame : shellNativeCode.CodeMenubarEdit {left: 0px, top: 0px, width: 640px, height: 302px}
+
+codeMenubarEditStandard = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.edit.standard"},
+  left: 143px, top: 40px, width: 258px, height: 155px
+}
+
+codeMenubarEditFind = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.edit.find"},
+  left: 143px, top: 206px, width: 258px, height: 24px
+}
+
+codeMenubarEditReplace = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.edit.replace"},
+  left: 143px, top: 230px, width: 258px, height: 24px
+}
+
+codeMenubarEditFormat = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.edit.format"},
+  left: 143px, top: 254px, width: 258px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-view scene in kit/scenes/shell-native.mjs.
+codeMenubarView = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 1803px, width: 640px, height: 645px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarViewNyte, codeMenubarViewPalette, codeMenubarViewSidebar, codeMenubarViewFiles, codeMenubarViewSearch, codeMenubarViewChanges, codeMenubarViewOutline, codeMenubarViewProblems, codeMenubarViewTerminal, codeMenubarViewChat, codeMenubarViewSplitRight, codeMenubarViewSplitDown, codeMenubarViewZoomPane, codeMenubarViewClosePane, codeMenubarViewReload, codeMenubarViewActualSize, codeMenubarViewZoomIn, codeMenubarViewZoomOut, codeMenubarViewFullscreen],
+
+  drawn = frame : shellNativeCode.CodeMenubarView {left: 0px, top: 0px, width: 640px, height: 645px}
+
+codeMenubarViewNyte = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.nyte"},
+  left: 187px, top: 40px, width: 258px, height: 24px
+}
+
+codeMenubarViewPalette = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.palette"},
+  left: 187px, top: 75px, width: 258px, height: 24px
+}
+
+codeMenubarViewSidebar = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.sidebar"},
+  left: 187px, top: 110px, width: 258px, height: 24px
+}
+
+codeMenubarViewFiles = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.files"},
+  left: 187px, top: 134px, width: 258px, height: 24px
+}
+
+codeMenubarViewSearch = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.search"},
+  left: 187px, top: 158px, width: 258px, height: 24px
+}
+
+codeMenubarViewChanges = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.changes"},
+  left: 187px, top: 182px, width: 258px, height: 24px
+}
+
+codeMenubarViewOutline = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.outline"},
+  left: 187px, top: 206px, width: 258px, height: 24px
+}
+
+codeMenubarViewProblems = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.problems"},
+  left: 187px, top: 241px, width: 258px, height: 24px
+}
+
+codeMenubarViewTerminal = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.terminal"},
+  left: 187px, top: 265px, width: 258px, height: 24px
+}
+
+codeMenubarViewChat = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.chat"},
+  left: 187px, top: 289px, width: 258px, height: 24px
+}
+
+codeMenubarViewSplitRight = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.split-right"},
+  left: 187px, top: 324px, width: 258px, height: 24px
+}
+
+codeMenubarViewSplitDown = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.split-down"},
+  left: 187px, top: 348px, width: 258px, height: 24px
+}
+
+codeMenubarViewZoomPane = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.zoom-pane"},
+  left: 187px, top: 372px, width: 258px, height: 24px
+}
+
+codeMenubarViewClosePane = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.close-pane"},
+  left: 187px, top: 396px, width: 258px, height: 24px
+}
+
+codeMenubarViewReload = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.reload"},
+  connections: {target: desktopShellNyteWindowMenuBarScreen.menubarApp},
+left: 187px, top: 431px, width: 258px, height: 72px
+}
+
+codeMenubarViewActualSize = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.actual-size"},
+  left: 187px, top: 514px, width: 258px, height: 24px
+}
+
+codeMenubarViewZoomIn = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.zoom-in"},
+  left: 187px, top: 538px, width: 258px, height: 24px
+}
+
+codeMenubarViewZoomOut = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.zoom-out"},
+  left: 187px, top: 562px, width: 258px, height: 24px
+}
+
+codeMenubarViewFullscreen = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.view.fullscreen"},
+  left: 187px, top: 597px, width: 258px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-go scene in kit/scenes/shell-native.mjs.
+codeMenubarGo = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 2768px, width: 640px, height: 291px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarGoFile, codeMenubarGoSymbol, codeMenubarGoWorkspaceSymbol, codeMenubarGoLine, codeMenubarGoDefinition, codeMenubarGoTypeDefinition, codeMenubarGoImplementations, codeMenubarGoReferences, codeMenubarGoCallHierarchy],
+
+  drawn = frame : shellNativeCode.CodeMenubarGo {left: 0px, top: 0px, width: 640px, height: 291px}
+
+codeMenubarGoFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.file"},
+  left: 236px, top: 40px, width: 258px, height: 24px
+}
+
+codeMenubarGoSymbol = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.symbol"},
+  left: 236px, top: 64px, width: 258px, height: 24px
+}
+
+codeMenubarGoWorkspaceSymbol = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.workspace-symbol"},
+  left: 236px, top: 88px, width: 258px, height: 24px
+}
+
+codeMenubarGoLine = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.line"},
+  left: 236px, top: 112px, width: 258px, height: 24px
+}
+
+codeMenubarGoDefinition = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.definition"},
+  left: 236px, top: 147px, width: 258px, height: 24px
+}
+
+codeMenubarGoTypeDefinition = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.type-definition"},
+  left: 236px, top: 171px, width: 258px, height: 24px
+}
+
+codeMenubarGoImplementations = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.implementations"},
+  left: 236px, top: 195px, width: 258px, height: 24px
+}
+
+codeMenubarGoReferences = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.references"},
+  left: 236px, top: 219px, width: 258px, height: 24px
+}
+
+codeMenubarGoCallHierarchy = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.go.call-hierarchy"},
+  left: 236px, top: 243px, width: 258px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-window scene in kit/scenes/shell-native.mjs.
+codeMenubarWindow = frame {
+  doc: "Electron's own Window menu. macOS adds its tiling items, and lists the open windows.",
+meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 3379px, width: 640px, height: 147px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarWindowStandard],
+
+  drawn = frame : shellNativeCode.CodeMenubarWindow {left: 0px, top: 0px, width: 640px, height: 147px}
+
+codeMenubarWindowStandard = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.window.standard"},
+  left: 269px, top: 34px, width: 270px, height: 95px
+}
+}
+
+// Written by kit/boards.mjs from the code-menubar-windows scene in kit/scenes/shell-native.mjs.
+codeMenubarWindows = frame {
+  doc: "On Windows, with the window's own menu bar.",
+meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: ""},
+  left: 0px, top: 3846px, width: 640px, height: 320px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeMenubarFileNewFile, codeMenubarFileNewWindow, codeMenubarFileOpenFolder, codeMenubarFileOpenFile, codeMenubarFileSave, codeMenubarFileCloseTab, codeMenubarAppSettings],
+
+  drawn = frame : shellNativeCode.CodeMenubarWindows {left: 0px, top: 0px, width: 640px, height: 320px}
+
+codeMenubarFileNewFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.new-file"},
+  left: 14px, top: 66px, width: 248px, height: 24px
+}
+
+codeMenubarFileNewWindow = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.new-window"},
+  left: 14px, top: 90px, width: 248px, height: 24px
+}
+
+codeMenubarFileOpenFolder = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.open-folder"},
+  connections: {target: desktopShellFolderPickerScreen.folderPicker},
+left: 14px, top: 125px, width: 248px, height: 24px
+}
+
+codeMenubarFileOpenFile = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.open-file"},
+  left: 14px, top: 149px, width: 248px, height: 24px
+}
+
+codeMenubarFileSave = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.save"},
+  left: 14px, top: 184px, width: 248px, height: 24px
+}
+
+codeMenubarFileCloseTab = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.file.close-tab"},
+  left: 14px, top: 219px, width: 248px, height: 24px
+}
+
+codeMenubarAppSettings = frame {
+  meta: {surface: "desktop-shell/Nyte Code window menu bar", actions: "code-menubar.app.settings"},
+  left: 14px, top: 254px, width: 248px, height: 24px
+}
+}

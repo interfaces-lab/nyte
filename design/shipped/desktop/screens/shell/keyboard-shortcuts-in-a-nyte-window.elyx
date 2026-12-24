@@ -1,0 +1,27 @@
+import "components/shell-window.tsx" as shellWindowCode
+
+// Written by kit/boards.mjs from the window-keys scene in kit/scenes/shell-window.mjs.
+export windowKeys = frame {
+  doc: "Nothing is drawn for these. The menu bar binds most of the same keys.",
+meta: {surface: "desktop-shell/Keyboard shortcuts in a Nyte window", actions: "keys.new-chat keys.toggle-sidebar keys.search keys.focus-composer keys.settings keys.split-right keys.split-down keys.toggle-workbench keys.type-to-compose keys.focus-toasts"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellWindowCode.WindowKeys {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the window-keys-customize scene in kit/scenes/shell-window.mjs.
+windowKeysCustomize = frame {
+  doc: "While Customize is open, the split and close keys do nothing.",
+meta: {surface: "desktop-shell/Keyboard shortcuts in a Nyte window", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellWindowCode.WindowKeysCustomize {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

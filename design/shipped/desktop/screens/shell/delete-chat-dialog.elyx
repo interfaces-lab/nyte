@@ -19,3 +19,16 @@ deleteChatConfirm = frame {
   left: 644px, top: 417px, width: 204px, height: 28px
 }
 }
+
+// Written by kit/boards.mjs from the delete-chat-failed scene in kit/scenes/shell.mjs.
+deleteChatFailed = frame {
+  doc: "The dialog has closed, and the chat stays.",
+meta: {surface: "desktop-shell/Delete Chat dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellCode.DeleteChatFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

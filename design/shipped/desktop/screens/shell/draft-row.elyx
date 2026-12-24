@@ -1,0 +1,71 @@
+import "components/shell-sidebar.tsx" as shellSidebarCode
+import "screens/shell/new-chat-screen.elyx" as desktopShellNewChatScreenScreen
+
+// Written by kit/boards.mjs from the draft-row scene in kit/scenes/shell-sidebar.mjs.
+export draftRow = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, draftRowOpen, draftRowDelete],
+
+  drawn = frame : shellSidebarCode.DraftRow {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+draftRowOpen = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: "draft-row.open"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 16px, top: 248px, width: 218px, height: 30px
+}
+
+draftRowDelete = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: "draft-row.delete"},
+  left: 182px, top: 251px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the draft-row-untitled scene in kit/scenes/shell-sidebar.mjs.
+draftRowUntitled = frame {
+  doc: "An empty new chat is listed too.",
+meta: {surface: "desktop-shell/Draft row", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, draftRowOpen],
+
+  drawn = frame : shellSidebarCode.DraftRowUntitled {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+draftRowOpen = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: "draft-row.open"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 16px, top: 248px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the draft-row-unfocused scene in kit/scenes/shell-sidebar.mjs.
+draftRowUnfocused = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, draftRowOpen],
+
+  drawn = frame : shellSidebarCode.DraftRowUnfocused {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+draftRowOpen = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: "draft-row.open"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 16px, top: 248px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the draft-row-menu scene in kit/scenes/shell-sidebar.mjs.
+draftRowMenu = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, draftRowMenuDelete],
+
+  drawn = frame : shellSidebarCode.DraftRowMenu {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+draftRowMenuDelete = frame {
+  meta: {surface: "desktop-shell/Draft row", actions: "draft-row.menu-delete"},
+  left: 131px, top: 269px, width: 188px, height: 28px
+}
+}

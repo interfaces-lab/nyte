@@ -1,0 +1,49 @@
+import "components/shell-native.tsx" as shellNativeCode
+
+// Written by kit/boards.mjs from the notification-waiting scene in kit/scenes/shell-native.mjs.
+export notificationWaiting = frame {
+  doc: "With sound.",
+meta: {surface: "desktop-shell/System notifications", actions: ""},
+  left: 0px, top: 0px, width: 480px, height: 96px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, notificationOpen],
+
+  drawn = frame : shellNativeCode.NotificationWaiting {left: 0px, top: 0px, width: 480px, height: 96px}
+
+notificationOpen = frame {
+  meta: {surface: "desktop-shell/System notifications", actions: "notification.open"},
+  left: 120px, top: 16px, width: 344px, height: 64px
+}
+}
+
+// Written by kit/boards.mjs from the notification-failed scene in kit/scenes/shell-native.mjs.
+notificationFailed = frame {
+  doc: "With sound.",
+meta: {surface: "desktop-shell/System notifications", actions: ""},
+  left: 0px, top: 416px, width: 480px, height: 96px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, notificationOpen],
+
+  drawn = frame : shellNativeCode.NotificationFailed {left: 0px, top: 0px, width: 480px, height: 96px}
+
+notificationOpen = frame {
+  meta: {surface: "desktop-shell/System notifications", actions: "notification.open"},
+  left: 120px, top: 16px, width: 344px, height: 64px
+}
+}
+
+// Written by kit/boards.mjs from the notification-done scene in kit/scenes/shell-native.mjs.
+notificationDone = frame {
+  doc: "Silent, and off by default.",
+meta: {surface: "desktop-shell/System notifications", actions: ""},
+  left: 0px, top: 832px, width: 480px, height: 96px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, notificationOpen],
+
+  drawn = frame : shellNativeCode.NotificationDone {left: 0px, top: 0px, width: 480px, height: 96px}
+
+notificationOpen = frame {
+  meta: {surface: "desktop-shell/System notifications", actions: "notification.open"},
+  left: 120px, top: 16px, width: 344px, height: 64px
+}
+}

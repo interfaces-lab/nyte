@@ -1,0 +1,127 @@
+import "components/shell-panes.tsx" as shellPanesCode
+
+// Written by kit/boards.mjs from the pane-layout scene in kit/scenes/shell-panes.mjs.
+export paneLayout = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.next pane-layout.previous"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneLayoutFocus, paneLayoutResize, paneLayoutResizeStep, paneLayoutResizeReset],
+
+  drawn = frame : shellPanesCode.PaneLayout {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneLayoutFocus = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.focus"},
+  left: 765px, top: 8px, width: 507px, height: 784px
+}
+
+paneLayoutResize = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.resize"},
+  left: 757px, top: 8px, width: 8px, height: 784px
+}
+
+paneLayoutResizeStep = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.resize-step"},
+  left: 757px, top: 8px, width: 8px, height: 784px
+}
+
+paneLayoutResizeReset = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.resize-reset"},
+  left: 757px, top: 8px, width: 8px, height: 784px
+}
+}
+
+// Written by kit/boards.mjs from the pane-layout-loading scene in kit/scenes/shell-panes.mjs.
+paneLayoutLoading = frame {
+  doc: "The saved layout hasn't arrived. The launch splash covers this for up to 3 s.",
+meta: {surface: "desktop-shell/Chat pane layout", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.PaneLayoutLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the pane-layout-resizing scene in kit/scenes/shell-panes.mjs.
+paneLayoutResizing = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneLayoutResize],
+
+  drawn = frame : shellPanesCode.PaneLayoutResizing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneLayoutResize = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.resize"},
+  left: 873px, top: 8px, width: 8px, height: 784px
+}
+}
+
+// Written by kit/boards.mjs from the pane-layout-zoomed scene in kit/scenes/shell-panes.mjs.
+paneLayoutZoomed = frame {
+  doc: "The other pane is hidden until this one is restored.",
+meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.restore"},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.PaneLayoutZoomed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the pane-layout-drop-edge scene in kit/scenes/shell-panes.mjs.
+paneLayoutDropEdge = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.drop-cancel"},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneLayoutDropEdge],
+
+  drawn = frame : shellPanesCode.PaneLayoutDropEdge {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneLayoutDropEdge = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.drop-edge"},
+  left: 765px, top: 404px, width: 507px, height: 388px
+}
+}
+
+// Written by kit/boards.mjs from the pane-layout-drop-center scene in kit/scenes/shell-panes.mjs.
+paneLayoutDropCenter = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneLayoutDropCenter],
+
+  drawn = frame : shellPanesCode.PaneLayoutDropCenter {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneLayoutDropCenter = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: "pane-layout.drop-center"},
+  left: 765px, top: 8px, width: 507px, height: 784px
+}
+}
+
+// Written by kit/boards.mjs from the pane-layout-drop-refused scene in kit/scenes/shell-panes.mjs.
+paneLayoutDropRefused = frame {
+  doc: "Nothing shows over the pane that already has the chat.",
+meta: {surface: "desktop-shell/Chat pane layout", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.PaneLayoutDropRefused {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the pane-layout-refused scene in kit/scenes/shell-panes.mjs.
+paneLayoutRefused = frame {
+  meta: {surface: "desktop-shell/Chat pane layout", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.PaneLayoutRefused {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

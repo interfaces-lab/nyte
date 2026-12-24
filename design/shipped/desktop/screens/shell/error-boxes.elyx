@@ -1,0 +1,33 @@
+import "components/shell-native.tsx" as shellNativeCode
+
+// Written by kit/boards.mjs from the error-box-open scene in kit/scenes/shell-native.mjs.
+export errorBoxOpen = frame {
+  doc: "The button is macOS's own.",
+meta: {surface: "desktop-shell/Error boxes", actions: ""},
+  left: 0px, top: 0px, width: 420px, height: 320px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, errorBoxDismiss],
+
+  drawn = frame : shellNativeCode.ErrorBoxOpen {left: 0px, top: 0px, width: 420px, height: 320px}
+
+errorBoxDismiss = frame {
+  meta: {surface: "desktop-shell/Error boxes", actions: "error-box.dismiss"},
+  left: 89px, top: 214px, width: 242px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the error-box-stop scene in kit/scenes/shell-native.mjs.
+errorBoxStop = frame {
+  doc: "Nyte then quits.",
+meta: {surface: "desktop-shell/Error boxes", actions: ""},
+  left: 0px, top: 640px, width: 420px, height: 320px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, errorBoxDismiss],
+
+  drawn = frame : shellNativeCode.ErrorBoxStop {left: 0px, top: 0px, width: 420px, height: 320px}
+
+errorBoxDismiss = frame {
+  meta: {surface: "desktop-shell/Error boxes", actions: "error-box.dismiss"},
+  left: 89px, top: 207px, width: 242px, height: 28px
+}
+}

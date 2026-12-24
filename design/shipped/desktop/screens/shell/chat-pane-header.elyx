@@ -1,0 +1,181 @@
+import "components/shell-panes.tsx" as shellPanesCode
+import "screens/shell/chat-pane-menu.elyx" as desktopShellChatPaneMenuScreen
+import "screens/shell/new-chat-screen.elyx" as desktopShellNewChatScreenScreen
+
+// Written by kit/boards.mjs from the pane-header scene in kit/scenes/shell-panes.mjs.
+export paneHeader = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderMenu, paneHeaderSplitRight, paneHeaderSplitDown, paneHeaderNewWindow, paneHeaderWorkbench],
+
+  drawn = frame : shellPanesCode.PaneHeader {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderMenu = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.menu"},
+  connections: {target: desktopShellChatPaneMenuScreen.paneMenu},
+left: 266px, top: 16px, width: 134px, height: 18px
+}
+
+paneHeaderSplitRight = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.split-right"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 1159px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderSplitDown = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.split-down"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 1185px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderNewWindow = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.new-window"},
+  left: 1211px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderWorkbench = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.workbench"},
+  left: 1237px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-several scene in kit/scenes/shell-panes.mjs.
+paneHeaderSeveral = frame {
+  doc: "The pane without focus is dimmed.",
+meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderZoom, paneHeaderClose, paneHeaderWorkbench],
+
+  drawn = frame : shellPanesCode.PaneHeaderSeveral {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderZoom = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.zoom"},
+  left: 670px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderClose = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.close"},
+  left: 696px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderWorkbench = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.workbench"},
+  left: 722px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-zoomed scene in kit/scenes/shell-panes.mjs.
+paneHeaderZoomed = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderZoom],
+
+  drawn = frame : shellPanesCode.PaneHeaderZoomed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderZoom = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.zoom"},
+  left: 1185px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-draft scene in kit/scenes/shell-panes.mjs.
+paneHeaderDraft = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderSplitRight],
+
+  drawn = frame : shellPanesCode.PaneHeaderDraft {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderSplitRight = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.split-right"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 1159px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-unknown scene in kit/scenes/shell-panes.mjs.
+paneHeaderUnknown = frame {
+  doc: "The window has no row for this chat, so its title has no menu.",
+meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.PaneHeaderUnknown {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the pane-header-child scene in kit/scenes/shell-panes.mjs.
+paneHeaderChild = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderBack],
+
+  drawn = frame : shellPanesCode.PaneHeaderChild {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderBack = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.back"},
+  left: 256px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-renaming scene in kit/scenes/shell-panes.mjs.
+paneHeaderRenaming = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderRenameField],
+
+  drawn = frame : shellPanesCode.PaneHeaderRenaming {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderRenameField = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.rename-field"},
+  left: 262px, top: 13px, width: 230px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-limit scene in kit/scenes/shell-panes.mjs.
+paneHeaderLimit = frame {
+  doc: "At six panes, both splits are disabled.",
+meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 7840px, width: 1440px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderSplitRight, paneHeaderSplitDown],
+
+  drawn = frame : shellPanesCode.PaneHeaderLimit {left: 0px, top: 0px, width: 1440px, height: 900px}
+
+paneHeaderSplitRight = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.split-right"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 474px, top: 13px, width: 24px, height: 24px
+}
+
+paneHeaderSplitDown = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.split-down"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 500px, top: 13px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the pane-header-no-folder scene in kit/scenes/shell-panes.mjs.
+paneHeaderNoFolder = frame {
+  doc: "A chat outside every folder has no workbench.",
+meta: {surface: "desktop-shell/Chat pane header", actions: ""},
+  left: 0px, top: 9060px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, paneHeaderMenu],
+
+  drawn = frame : shellPanesCode.PaneHeaderNoFolder {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+paneHeaderMenu = frame {
+  meta: {surface: "desktop-shell/Chat pane header", actions: "pane-header.menu"},
+  connections: {target: desktopShellChatPaneMenuScreen.paneMenu},
+left: 266px, top: 16px, width: 118px, height: 18px
+}
+}

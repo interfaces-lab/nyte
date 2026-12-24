@@ -1,0 +1,102 @@
+import "components/shell-shared.tsx" as shellSharedCode
+
+// Written by kit/boards.mjs from the prose scene in kit/scenes/shell-shared.mjs.
+export prose = frame {
+  doc: "A picture shows as its words.",
+meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, proseLink, proseFile, proseAgent, proseCopyCode],
+
+  drawn = frame : shellSharedCode.Prose {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+proseLink = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.link"},
+  left: 447px, top: 154px, width: 153px, height: 23px
+}
+
+proseFile = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.file"},
+  left: 350px, top: 192px, width: 253px, height: 14px
+}
+
+proseAgent = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.agent"},
+  left: 334px, top: 220px, width: 159px, height: 19px
+}
+
+proseCopyCode = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.copy-code"},
+  left: 969px, top: 299px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the prose-copied scene in kit/scenes/shell-shared.mjs.
+proseCopied = frame {
+  meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.ProseCopied {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the prose-tooltip scene in kit/scenes/shell-shared.mjs.
+proseTooltip = frame {
+  meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, proseFile],
+
+  drawn = frame : shellSharedCode.ProseTooltip {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+proseFile = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.file"},
+  left: 326px, top: 160px, width: 253px, height: 14px
+}
+}
+
+// Written by kit/boards.mjs from the prose-diagram scene in kit/scenes/shell-shared.mjs.
+proseDiagram = frame {
+  meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, proseMermaidSource],
+
+  drawn = frame : shellSharedCode.ProseDiagram {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+proseMermaidSource = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.mermaid-source"},
+  left: 318px, top: 164px, width: 98px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the prose-diagram-source scene in kit/scenes/shell-shared.mjs.
+proseDiagramSource = frame {
+  meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, proseMermaidSource],
+
+  drawn = frame : shellSharedCode.ProseDiagramSource {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+proseMermaidSource = frame {
+  meta: {surface: "desktop-shell/Prose", actions: "prose.mermaid-source"},
+  left: 318px, top: 164px, width: 106px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the prose-streaming scene in kit/scenes/shell-shared.mjs.
+proseStreaming = frame {
+  doc: "Words fade in as they arrive.",
+meta: {surface: "desktop-shell/Prose", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.ProseStreaming {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

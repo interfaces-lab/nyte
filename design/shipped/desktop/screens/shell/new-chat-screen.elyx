@@ -1,0 +1,204 @@
+import "components/shell-panes.tsx" as shellPanesCode
+import "screens/shell/draft-row.elyx" as desktopShellDraftRowScreen
+import "screens/shell/chat-screen.elyx" as desktopShellChatScreenScreen
+
+// Written by kit/boards.mjs from the new-chat-screen scene in kit/scenes/shell-panes.mjs.
+export newChatScreen = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatAnswerChat, newChatAnswerHost, newChatAnswerAgent, newChatAgentsMenu, newChatCompose, newChatWorkspace, newChatBranch],
+
+  drawn = frame : shellPanesCode.NewChatScreen {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatAnswerChat = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.answer-chat"},
+  left: 356px, top: 349px, width: 63px, height: 24px
+}
+
+newChatAnswerHost = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.answer-host"},
+  left: 421px, top: 349px, width: 74px, height: 24px
+}
+
+newChatAnswerAgent = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.answer-agent"},
+  left: 508px, top: 349px, width: 114px, height: 24px
+}
+
+newChatAgentsMenu = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.agents-menu"},
+  left: 803px, top: 349px, width: 24px, height: 24px
+}
+
+newChatCompose = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.compose"},
+  connections: {target: desktopShellDraftRowScreen.draftRow},
+left: 350px, top: 379px, width: 608px, height: 64px
+}
+
+newChatWorkspace = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.workspace"},
+  left: 392px, top: 451px, width: 75px, height: 24px
+}
+
+newChatBranch = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.branch"},
+  left: 469px, top: 451px, width: 78px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-typed scene in kit/scenes/shell-panes.mjs.
+newChatScreenTyped = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatSend],
+
+  drawn = frame : shellPanesCode.NewChatScreenTyped {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatSend = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.send"},
+  connections: {target: desktopShellChatScreenScreen.chatScreen},
+left: 918px, top: 449px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-many-agents scene in kit/scenes/shell-panes.mjs.
+newChatScreenManyAgents = frame {
+  doc: "The strip of agents scrolls sideways, with faded edges.",
+meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 2240px, width: 900px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatAgentStrip],
+
+  drawn = frame : shellPanesCode.NewChatScreenManyAgents {left: 0px, top: 0px, width: 900px, height: 800px}
+
+newChatAgentStrip = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.agent-strip"},
+  left: 428px, top: 349px, width: 674px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-no-provider scene in kit/scenes/shell-panes.mjs.
+newChatScreenNoProvider = frame {
+  doc: "Sending waits: Add a model provider first.",
+meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatAnswerChat],
+
+  drawn = frame : shellPanesCode.NewChatScreenNoProvider {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatAnswerChat = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.answer-chat"},
+  left: 356px, top: 349px, width: 63px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-offline scene in kit/scenes/shell-panes.mjs.
+newChatScreenOffline = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.NewChatScreenOffline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-attaching scene in kit/scenes/shell-panes.mjs.
+newChatScreenAttaching = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.NewChatScreenAttaching {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-attachment-error scene in kit/scenes/shell-panes.mjs.
+newChatScreenAttachmentError = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.NewChatScreenAttachmentError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-sending scene in kit/scenes/shell-panes.mjs.
+newChatScreenSending = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.NewChatScreenSending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-failed scene in kit/scenes/shell-panes.mjs.
+newChatScreenFailed = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatRetry],
+
+  drawn = frame : shellPanesCode.NewChatScreenFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatRetry = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.retry"},
+  left: 891px, top: 478px, width: 67px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-retrying scene in kit/scenes/shell-panes.mjs.
+newChatScreenRetrying = frame {
+  doc: "Sending waits: Wait for the chat to start.",
+meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.NewChatScreenRetrying {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-home scene in kit/scenes/shell-panes.mjs.
+newChatScreenHome = frame {
+  doc: "No folder is chosen, so there is no branch.",
+meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatWorkspace],
+
+  drawn = frame : shellPanesCode.NewChatScreenHome {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatWorkspace = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.workspace"},
+  left: 499px, top: 451px, width: 85px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the new-chat-screen-worktree scene in kit/scenes/shell-panes.mjs.
+newChatScreenWorktree = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: ""},
+  left: 0px, top: 12320px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newChatBranch],
+
+  drawn = frame : shellPanesCode.NewChatScreenWorktree {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newChatBranch = frame {
+  meta: {surface: "desktop-shell/New chat screen", actions: "new-chat.branch"},
+  left: 469px, top: 451px, width: 171px, height: 24px
+}
+}

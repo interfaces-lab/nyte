@@ -1,0 +1,78 @@
+import "components/shell-shared.tsx" as shellSharedCode
+
+// Written by kit/boards.mjs from the comment-box scene in kit/scenes/shell-shared.mjs.
+export commentBox = frame {
+  doc: "Shown here in Changes. Nyte Code review uses the same box.",
+meta: {surface: "desktop-shell/Comment box", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, commentField, commentCancel, commentSend],
+
+  drawn = frame : shellSharedCode.CommentBox {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+commentField = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: "comment.field"},
+  left: 763px, top: 254px, width: 456px, height: 80px
+}
+
+commentCancel = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: "comment.cancel"},
+  left: 1083px, top: 340px, width: 52px, height: 20px
+}
+
+commentSend = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: "comment.send"},
+  left: 1139px, top: 340px, width: 80px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the comment-box-empty scene in kit/scenes/shell-shared.mjs.
+commentBoxEmpty = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, commentSend],
+
+  drawn = frame : shellSharedCode.CommentBoxEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+commentSend = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: "comment.send"},
+  left: 1139px, top: 340px, width: 80px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the comment-box-range scene in kit/scenes/shell-shared.mjs.
+commentBoxRange = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.CommentBoxRange {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the comment-box-old-side scene in kit/scenes/shell-shared.mjs.
+commentBoxOldSide = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.CommentBoxOldSide {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the comment-box-no-chat scene in kit/scenes/shell-shared.mjs.
+commentBoxNoChat = frame {
+  meta: {surface: "desktop-shell/Comment box", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSharedCode.CommentBoxNoChat {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,22 @@
+import "components/shell-native.tsx" as shellNativeCode
+
+// Written by kit/boards.mjs from the folder-picker scene in kit/scenes/shell-native.mjs.
+export folderPicker = frame {
+  doc: "macOS's own panel. It starts at the open chat's folder.",
+meta: {surface: "desktop-shell/Folder picker", actions: ""},
+  left: 0px, top: 0px, width: 800px, height: 500px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderPickerChoose, folderPickerCancel],
+
+  drawn = frame : shellNativeCode.FolderPicker {left: 0px, top: 0px, width: 800px, height: 500px}
+
+folderPickerChoose = frame {
+  meta: {surface: "desktop-shell/Folder picker", actions: "folder-picker.choose"},
+  left: 665px, top: 420px, width: 80px, height: 28px
+}
+
+folderPickerCancel = frame {
+  meta: {surface: "desktop-shell/Folder picker", actions: "folder-picker.cancel"},
+  left: 575px, top: 420px, width: 80px, height: 28px
+}
+}

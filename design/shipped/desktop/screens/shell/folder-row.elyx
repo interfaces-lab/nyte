@@ -1,0 +1,112 @@
+import "components/shell-sidebar.tsx" as shellSidebarCode
+import "screens/shell/folder-row-menu.elyx" as desktopShellFolderRowMenuScreen
+import "screens/shell/new-chat-screen.elyx" as desktopShellNewChatScreenScreen
+import "screens/shell/toasts.elyx" as desktopShellToastsScreen
+
+// Written by kit/boards.mjs from the folder-row scene in kit/scenes/shell-sidebar.mjs.
+export folderRow = frame {
+  doc: "New Chat and the chevron show on hover.",
+meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowToggle, folderRowMenu, folderRowNewChat],
+
+  drawn = frame : shellSidebarCode.FolderRow {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowToggle = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.toggle"},
+  left: 16px, top: 216px, width: 218px, height: 30px
+}
+
+folderRowMenu = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.menu"},
+  connections: {target: desktopShellFolderRowMenuScreen.folderMenu},
+left: 16px, top: 216px, width: 218px, height: 30px
+}
+
+folderRowNewChat = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 210px, top: 219px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the folder-row-collapsed scene in kit/scenes/shell-sidebar.mjs.
+folderRowCollapsed = frame {
+  doc: "The open chat's row stays in view.",
+meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowToggle],
+
+  drawn = frame : shellSidebarCode.FolderRowCollapsed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowToggle = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.toggle"},
+  left: 16px, top: 216px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the folder-row-pinned scene in kit/scenes/shell-sidebar.mjs.
+folderRowPinned = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowToggle],
+
+  drawn = frame : shellSidebarCode.FolderRowPinned {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowToggle = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.toggle"},
+  left: 16px, top: 216px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the folder-row-unavailable scene in kit/scenes/shell-sidebar.mjs.
+folderRowUnavailable = frame {
+  doc: "The folder isn't on disk. Its chats still open, and New Chat is disabled.",
+meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowNewChat],
+
+  drawn = frame : shellSidebarCode.FolderRowUnavailable {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowNewChat = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 210px, top: 411px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the folder-row-renaming scene in kit/scenes/shell-sidebar.mjs.
+folderRowRenaming = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowRenameField],
+
+  drawn = frame : shellSidebarCode.FolderRowRenaming {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowRenameField = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.rename-field"},
+  connections: {target: desktopShellToastsScreen.toastArchived},
+left: 50px, top: 409px, width: 178px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the folder-row-home scene in kit/scenes/shell-sidebar.mjs.
+folderRowHome = frame {
+  doc: "Home lists chats outside every folder.",
+meta: {surface: "desktop-shell/Folder row", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, folderRowToggle],
+
+  drawn = frame : shellSidebarCode.FolderRowHome {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+folderRowToggle = frame {
+  meta: {surface: "desktop-shell/Folder row", actions: "folder-row.toggle"},
+  left: 16px, top: 216px, width: 218px, height: 30px
+}
+}

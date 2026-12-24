@@ -103,6 +103,11 @@ function serialize() {
       return { left: element.offsetLeft - outer.left - parent.clientLeft, top: element.offsetTop - outer.top - parent.clientTop };
     }
     let { offsetLeft: left, offsetTop: top } = element;
+    if (element.offsetParent !== parent && element.offsetParent !== parent.offsetParent) {
+      // A positioned cell and its row are measured from different boxes.
+      const [own, outer] = [element.getBoundingClientRect(), parent.getBoundingClientRect()];
+      return { left: own.left - outer.left - parent.clientLeft + parent.scrollLeft, top: own.top - outer.top - parent.clientTop + parent.scrollTop };
+    }
     if (element.offsetParent !== parent && parent instanceof HTMLElement && element.offsetParent !== null) {
       // The parent isn't positioned, so both are measured from the same box further out.
       left -= parent.offsetLeft + parent.clientLeft;
@@ -132,6 +137,7 @@ function serialize() {
 
   // Elyx lays boxes out nearly as a browser does. Chromium has the exact answers, so each box carries its own.
   // Colours stay with the classes, and follow the appearance.
+  const spots = new Map();
   const place = (element) => {
     const parent = over(element);
     if (parent === null || element === document.body || element.ownerSVGElement) return "";
@@ -140,14 +146,19 @@ function serialize() {
       ? `;white-space:${/^(pre|break-spaces)/u.test(style.whiteSpace) ? "pre" : "nowrap"}${element.scrollWidth > element.clientWidth ? "" : ";text-overflow:clip"}`
       : "";
     // Inside a shadow root these come from variables and nested rules Elyx doesn't follow.
-    const face = tints.has(element) ? `;font-style:${style.fontStyle};font-weight:${style.fontWeight};line-height:${style.lineHeight};text-decoration:${style.textDecorationLine};color:${tints.get(element)}${style.fill === style.color ? ";fill:currentColor" : ""}` : "";
+    const face = tints.has(element) ? `;font-style:${style.fontStyle};font-weight:${style.fontWeight};line-height:${style.lineHeight};text-decoration:${style.textDecorationLine}${tints.get(element)}${style.fill === style.color ? ";fill:currentColor" : ""}` : "";
     if (style.display === "contents") return "";
+    const spot = spots.get(element);
+    if (spot !== undefined) return `display:${style.display === "inline" ? "block" : style.display.replace("inline-", "")};position:absolute;inset:auto;left:${spot.left}px;top:${spot.top}px;width:${spot.width}px;height:${spot.height}px;box-sizing:border-box;min-width:0;max-width:none;min-height:0;max-height:none;margin:0;transform:none${one}${face}${spot.rest ?? ""}`;
     const loose = style.position !== "absolute" && style.position !== "fixed";
     if (loose && flows(parent)) {
       if (style.display === "inline") return `${one}${face}`.slice(1);
       return `box-sizing:border-box;width:${element.offsetWidth ?? element.clientWidth}px;height:${element.offsetHeight ?? element.clientHeight}px;vertical-align:${style.verticalAlign}${one}${face}`;
     }
     const size = element instanceof HTMLElement ? { width: element.offsetWidth, height: element.offsetHeight } : element.getBoundingClientRect();
+    // Elyx draws no masks, so a box that fades out at its end stops there.
+    const faded = /rgba\(0, 0, 0, 0\) calc\(100% - ([\d.]+)px\)\)$/u.exec(style.maskImage);
+    if (faded !== null && style.overflowY !== "visible") size.height -= Number(faded[1]);
     let holder = parent;
     while (getComputedStyle(holder).display === "contents" && over(holder) !== null) holder = over(holder);
     let { left, top } = offset(element, holder);
@@ -166,16 +177,35 @@ function serialize() {
     return `${table}position:absolute;inset:auto;left:${left}px;top:${top}px;width:${size.width}px;height:${size.height}px;box-sizing:border-box;min-width:0;max-width:none;min-height:0;max-height:none;margin:0;flex:none${lifted.has(element) ? `;z-index:${lifted.get(element)}` : ""}${moved === null ? "" : ";translate:none"}${shifted !== null || (!(element instanceof HTMLElement) && /^matrix\(1, 0, 0, 1,/u.test(style.transform)) ? ";transform:none" : ""}${one}${face}`;
   };
 
-  /** The colour of each thing in a shadow root, in both appearances. */
+  /** The colours of each thing in a shadow root, in both appearances. */
   const within = [...document.querySelectorAll("*")].flatMap((element) => (element.shadowRoot === null ? [] : [...element.shadowRoot.querySelectorAll("*")])).filter((element) => !element.ownerSVGElement);
   const colours = (scheme) => {
     document.documentElement.style.colorScheme = scheme;
-    return within.map((element) => getComputedStyle(element).color);
+    return within.map((element) => ({ color: getComputedStyle(element).color, "background-color": getComputedStyle(element).backgroundColor }));
   };
   const scheme = document.documentElement.style.colorScheme;
   const [light, dark] = [colours("light"), colours("dark")];
   document.documentElement.style.colorScheme = scheme;
-  const tints = new Map(within.map((element, index) => [element, light[index] === dark[index] ? light[index] : `light-dark(${light[index]},${dark[index]})`]));
+  const tints = new Map(
+    within.map((element, index) => [
+      element,
+      Object.keys(light[index])
+        .map((name) => [name, light[index][name], dark[index][name]])
+        .filter(([, one, other]) => one !== "rgba(0, 0, 0, 0)" || other !== one)
+        .map(([name, one, other]) => `;${name}:${one === other ? one : `light-dark(${one},${other})`}`)
+        .join(""),
+    ]),
+  );
+
+  // A box stuck to its scroller's edge is told so by a container query, which Elyx doesn't ask.
+  const stuck = [...document.querySelectorAll("*")].filter((element) => element.parentElement !== null && getComputedStyle(element.parentElement).containerType === "scroll-state");
+  const backs = (scheme) => {
+    document.documentElement.style.colorScheme = scheme;
+    return stuck.map((element) => getComputedStyle(element).backgroundColor);
+  };
+  const [bright, dim] = [backs("light"), backs("dark")];
+  document.documentElement.style.colorScheme = scheme;
+  const behind = new Map(stuck.flatMap((element, index) => (/, 0\)$/u.test(bright[index]) ? [] : [[element, `;background-color:light-dark(${bright[index]},${dim[index]})`]])));
 
   /** Elyx folds the spaces at a piece of code's ends, so those that keep their width are hard ones. */
   const code = (node) => {
@@ -198,7 +228,10 @@ function serialize() {
 
   const attributes = (element) => {
     const list = [...element.attributes].filter(({ name }) => !/^on|^(src|srcset|nonce|tabindex|style)$/u.test(name));
-    const style = `${element.getAttribute("style") ?? ""};${place(element)}`.replace(/^;+|;+$/gu, "");
+    // An underline waiting for the pointer has no colour yet, which Elyx draws as the text's.
+    const { textDecorationLine, textDecorationColor } = getComputedStyle(element);
+    const bare = textDecorationLine !== "none" && /, 0\)$/u.test(textDecorationColor) ? ";text-decoration:none" : "";
+    const style = `${element.getAttribute("style") ?? ""};${place(element)}${bare}${behind.get(element) ?? ""}`.replace(/^;+|;+$/gu, "");
     let text = list.map(({ name, value }) => ` ${name}="${escape(value)}"`).join("");
     if (style !== "") text += ` style="${escape(style)}"`;
     if (element.localName === "input" && element.type !== "checkbox" && element.type !== "radio" && element.value !== "")
@@ -226,6 +259,83 @@ function serialize() {
         return `<span style="position:absolute;left:${left - outer.left - parent.clientLeft + parent.scrollLeft}px;top:${top - outer.top - parent.clientTop + parent.scrollTop}px;width:${Math.ceil(width) + 1}px;height:${height}px;line-height:${height}px;font-size:${fontSize};font-weight:${fontWeight};white-space:nowrap${fill === getComputedStyle(parent).color ? "" : `;color:${fill}`}">${escape(text.textContent.trim())}</span>`;
       })
       .join("");
+  };
+
+  /** A text's lines as they were broken, each with the words on it and where they are. */
+  const lines = (node, from = 0, to = node.data.length) => {
+    const range = document.createRange();
+    const measure = (start, end) => {
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      return [...range.getClientRects()].filter((rect) => rect.width > 0);
+    };
+    const rects = measure(from, to);
+    if (rects.length === 0) return [];
+    if (to - from > 1 && rects.some((rect) => Math.abs(rect.top - rects[0].top) > 2)) {
+      const middle = (from + to) >> 1;
+      const [before, after] = [lines(node, from, middle), lines(node, middle, to)];
+      const [last, next] = [before.at(-1), after[0]];
+      if (last === undefined || next === undefined || Math.abs(last.rect.top - next.rect.top) > 2) return [...before, ...after];
+      return [...before.slice(0, -1), ...lines(node, last.from, next.to), ...after.slice(1)];
+    }
+    const text = node.data.slice(from, to);
+    const words = text.trim();
+    if (words === "") return [];
+    const start = from + text.indexOf(words);
+    const [rect] = measure(start, start + words.length);
+    return rect === undefined ? [] : [{ from: start, to: start + words.length, rect, words: spaced(node) ? words.replaceAll(" ", "\u00A0") : words.replaceAll(/\s+/gu, " ") }];
+  };
+
+  /**
+   * Running text Elyx breaks or lines up its own way: code, chips and buttons among words, and lines that keep their
+   * breaks. Each piece is placed where it was drawn.
+   */
+  const pieced = (element) => {
+    if (!(element instanceof HTMLElement) || tints.has(element) || element.localName === "textarea" || !flows(element) || (flows(over(element)) && !spots.has(element))) return false;
+    const { textOverflow, fontFamily, fontSize } = getComputedStyle(element);
+    if (textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth) return false;
+    const inside = [...element.querySelectorAll("*")].filter((one) => !one.ownerSVGElement && one.textContent.trim() !== "" && one.getClientRects().length > 0).map((one) => getComputedStyle(one));
+    if (inside.some((one) => one.display.startsWith("inline-") || (one.display === "inline" && (one.fontFamily !== fontFamily || one.fontSize !== fontSize)))) return true;
+    return !lineOf(element).one && (inside.some((one) => one.display === "inline") || /^(pre|break-spaces)/u.test(getComputedStyle(element).whiteSpace));
+  };
+  const pieces = (node, x, y, row) => {
+    const here = (rect) => row === undefined || (rect.top + rect.height / 2 > row.top && rect.top + rect.height / 2 < row.bottom);
+    const spot = (rect) => ({ left: rect.left - x, top: rect.top - y, width: rect.width, height: rect.height });
+    if (node.nodeType === Node.TEXT_NODE)
+      return lines(node)
+        .filter(({ rect }) => here(rect) && rect.bottom > 0 && rect.top < innerHeight)
+        .map(({ rect, words }) => `<span style="position:absolute;left:${rect.left - x}px;top:${rect.top - y}px;width:${Math.ceil(rect.width) + 1}px;height:${rect.height}px;line-height:${rect.height}px;white-space:pre">${escape(words)}</span>`)
+        .join("");
+    if (node.nodeType !== Node.ELEMENT_NODE || DROP.has(node.localName) || !shown(node)) return "";
+    const style = getComputedStyle(node);
+    if (style.display === "contents") return kids(node).map((kid) => pieces(kid, x, y, row)).join("");
+    if (style.display !== "inline" || VOID.has(node.localName) || node.localName === "svg" || node.localName === "canvas") {
+      const rect = node.getBoundingClientRect();
+      if (!here(rect)) return "";
+      if (style.position !== "absolute" && style.position !== "fixed") spots.set(node, spot(rect));
+      return write(node);
+    }
+    // One box a line. A piece that holds others can report several.
+    const rows = Map.groupBy([...node.getClientRects()].filter((rect) => rect.width > 0 && here(rect)), (rect) => Math.round(rect.top + rect.height / 2)).values();
+    return [...rows]
+      .map((all) => {
+        const [left, top] = [Math.min(...all.map((rect) => rect.left)), Math.min(...all.map((rect) => rect.top))];
+        return new DOMRect(left, top, Math.max(...all.map((rect) => rect.right)) - left, Math.max(...all.map((rect) => rect.bottom)) - top);
+      })
+      .map((rect) => {
+        const [only] = kids(node);
+        const said = kids(node).length === 1 && only.nodeType === Node.TEXT_NODE && !/^\s/u.test(only.data) ? lines(only).find((line) => line.rect.top + line.rect.height / 2 > rect.top && line.rect.top + line.rect.height / 2 < rect.bottom) : undefined;
+        const [edge, brink] = [Number.parseFloat(style.borderLeftWidth), Number.parseFloat(style.borderTopWidth)];
+        // Words straight inside keep what their box gives them, such as an underline.
+        spots.set(node, { ...spot(rect), rest: said === undefined ? "" : `;white-space:pre;text-overflow:clip;line-height:${said.rect.height}px` });
+        const open = attributes(node);
+        return `<${node.localName}${open}>${said === undefined ? kids(node).map((kid) => pieces(kid, rect.left + edge, rect.top + brink, rect)).join("") : escape(said.words)}</${node.localName}>`;
+      })
+      .join("");
+  };
+  const laid = (element) => {
+    const { left, top } = element.getBoundingClientRect();
+    return kids(element).map((kid) => pieces(kid, left + element.clientLeft - element.scrollLeft, top + element.clientTop - element.scrollTop)).join("");
   };
 
   const write = (node) => {
@@ -267,9 +377,9 @@ function serialize() {
     let open = attributes(node);
     // A scrolled box keeps its place by moving what is in it.
     const scrolled = node.scrollTop > 0 || node.scrollLeft > 0;
-    const inner = `${pseudo(node, "::before")}${kids(node).map(write).join("")}${pseudo(node, "::after")}`;
+    const inner = `${pseudo(node, "::before")}${pieced(node) ? laid(node) : kids(node).map(write).join("")}${pseudo(node, "::after")}`;
     const body = scrolled
-      ? `<div style="position:relative;top:-${node.scrollTop}px;left:-${node.scrollLeft}px">${inner}</div>`
+      ? `<div style="position:${flows(node) && !pieced(node) ? "relative" : "absolute"};top:-${node.scrollTop}px;left:-${node.scrollLeft}px">${inner}</div>`
       : node.localName === "textarea"
         ? escape(node.value)
         : inner;
@@ -291,8 +401,14 @@ function serialize() {
     }
     return found.map((one) => one.trim());
   };
-  const hosted = (host) => {
-    const own = host.localName;
+  const hosted = (host, sheets) => {
+    const text = sheets.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join("");
+    let mark = 5381;
+    for (let at = 0; at < text.length; at += 1) mark = (mark * 33 + text.charCodeAt(at)) >>> 0;
+    host.setAttribute("data-kit-host", mark.toString(36));
+    const inside = `[data-kit-host="${mark.toString(36)}"]`;
+    // The app's own classes on a host win over what its shadow root says of it.
+    const own = host.localName.includes("-") ? host.localName : inside;
     const written = (rule, outer) => {
       if (rule instanceof CSSStyleRule || rule instanceof CSSNestedDeclarations) {
         const selectors =
@@ -301,7 +417,7 @@ function serialize() {
             : parts(rule.selectorText).flatMap((one) => {
                 if (outer !== undefined) return outer.map((parent) => (one.includes("&") ? one.replaceAll("&", parent) : `${parent} ${one}`));
                 const placed = one.replaceAll(/:host(?:\(((?:[^()]|\([^()]*\))*)\))?/gu, (_, what) => `${own}${what ?? ""}`);
-                return [placed === one ? `${own} ${one}` : placed];
+                return [placed === one ? `${inside} ${one}` : placed];
               });
         const body = rule.style.cssText === "" ? "" : `${selectors.join(", ")} { ${rule.style.cssText} }`;
         return [body, ...[...(rule.cssRules ?? [])].map((inner) => written(inner, selectors))].join("\n");
@@ -315,7 +431,10 @@ function serialize() {
     ...new Set(
       [...document.querySelectorAll("*")]
         .filter((element) => element.shadowRoot !== null)
-        .flatMap((host) => [...host.shadowRoot.adoptedStyleSheets, ...host.shadowRoot.styleSheets].flatMap((sheet) => [...sheet.cssRules].map(hosted(host))))
+        .flatMap((host) => {
+          const sheets = [...host.shadowRoot.styleSheets, ...host.shadowRoot.adoptedStyleSheets];
+          return sheets.flatMap((sheet) => [...sheet.cssRules].map(hosted(host, sheets)));
+        })
         // A drawing, such as a diagram, can bring its own.
         .concat([...document.querySelectorAll("svg style")].flatMap((style) => [...style.sheet.cssRules].map((rule) => rule.cssText)))
         .concat(document.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))),
@@ -444,7 +563,9 @@ if (process.argv[1] === import.meta.filename) {
   await mkdir(join(out, "scenes"), { recursive: true });
   if (shots !== undefined) await mkdir(shots, { recursive: true });
   const css = (await readdir(join(app, "assets"))).filter((name) => name.endsWith(".css"));
-  await writeFile(join(out, "app.css"), stated((await Promise.all(css.map((name) => readFile(join(app, "assets", name), "utf8")))).join("\n").replaceAll(/url\((["']?)\/assets\//gu, "url($1../app/assets/")));
+  const styles = stated((await Promise.all(css.map((name) => readFile(join(app, "assets", name), "utf8")))).join("\n").replaceAll(/url\((["']?)\/assets\//gu, "url($1../app/assets/"));
+  // Written only when it changes, so a board that is drawing meanwhile doesn't find it half there.
+  if (styles !== (await readFile(join(out, "app.css"), "utf8").catch(() => ""))) await writeFile(join(out, "app.css"), styles);
 
   const browser = await chromium.launch();
   const failed = [];

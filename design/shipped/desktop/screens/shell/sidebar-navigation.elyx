@@ -1,0 +1,67 @@
+import "components/shell-sidebar.tsx" as shellSidebarCode
+import "screens/shell/new-chat-screen.elyx" as desktopShellNewChatScreenScreen
+import "screens/shell/search-palette.elyx" as desktopShellSearchPaletteScreen
+
+// Written by kit/boards.mjs from the nav-rows scene in kit/scenes/shell-sidebar.mjs.
+export navRows = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, navNewChat, navSearch, navCustomize, navSettings],
+
+  drawn = frame : shellSidebarCode.NavRows {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+navNewChat = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 16px, top: 48px, width: 218px, height: 30px
+}
+
+navSearch = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.search"},
+  connections: {target: desktopShellSearchPaletteScreen.searchPalette},
+left: 16px, top: 80px, width: 218px, height: 30px
+}
+
+navCustomize = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.customize"},
+  left: 16px, top: 112px, width: 218px, height: 30px
+}
+
+navSettings = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.settings"},
+  left: 16px, top: 144px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the nav-new-chat-selected scene in kit/scenes/shell-sidebar.mjs.
+navNewChatSelected = frame {
+  doc: "New Chat shows selected while the list below leaves drafts out.",
+meta: {surface: "desktop-shell/Sidebar navigation", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, navNewChat],
+
+  drawn = frame : shellSidebarCode.NavNewChatSelected {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+navNewChat = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 16px, top: 48px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the nav-customize-selected scene in kit/scenes/shell-sidebar.mjs.
+navCustomizeSelected = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, navCustomize],
+
+  drawn = frame : shellSidebarCode.NavCustomizeSelected {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+navCustomize = frame {
+  meta: {surface: "desktop-shell/Sidebar navigation", actions: "nav.customize"},
+  left: 16px, top: 112px, width: 218px, height: 30px
+}
+}

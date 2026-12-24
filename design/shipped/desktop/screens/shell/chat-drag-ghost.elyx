@@ -1,0 +1,16 @@
+import "components/shell-panes.tsx" as shellPanesCode
+
+// Written by kit/boards.mjs from the drag-ghost scene in kit/scenes/shell-panes.mjs.
+export dragGhost = frame {
+  meta: {surface: "desktop-shell/Chat drag ghost", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, dragGhostFollow],
+
+  drawn = frame : shellPanesCode.DragGhost {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+dragGhostFollow = frame {
+  meta: {surface: "desktop-shell/Chat drag ghost", actions: "drag-ghost.follow"},
+  left: 1080px, top: 412px, width: 136px, height: 24px
+}
+}

@@ -1,0 +1,106 @@
+import "components/shell-sidebar.tsx" as shellSidebarCode
+import "screens/shell/update-dialogs.elyx" as desktopShellUpdateDialogsScreen
+
+// Written by kit/boards.mjs from the account-menu scene in kit/scenes/shell-sidebar.mjs.
+export accountMenu = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, accountOpen, accountCheckUpdates, accountGithubProfile, accountFeedback],
+
+  drawn = frame : shellSidebarCode.AccountMenu {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+accountOpen = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.open"},
+  left: 16px, top: 760px, width: 218px, height: 30px
+}
+
+accountCheckUpdates = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.check-updates"},
+  connections: {target: desktopShellUpdateDialogsScreen.updateDialogReady},
+left: 16px, top: 626px, width: 218px, height: 28px
+}
+
+accountGithubProfile = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.github-profile"},
+  left: 16px, top: 685px, width: 218px, height: 28px
+}
+
+accountFeedback = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.feedback"},
+  left: 16px, top: 722px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the account-menu-signed-out scene in kit/scenes/shell-sidebar.mjs.
+accountMenuSignedOut = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, accountGithubSignIn],
+
+  drawn = frame : shellSidebarCode.AccountMenuSignedOut {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+accountGithubSignIn = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.github-sign-in"},
+  left: 16px, top: 685px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the account-menu-cli-missing scene in kit/scenes/shell-sidebar.mjs.
+accountMenuCliMissing = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, accountGithubInstall],
+
+  drawn = frame : shellSidebarCode.AccountMenuCliMissing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+accountGithubInstall = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.github-install"},
+  left: 16px, top: 685px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the account-menu-unknown scene in kit/scenes/shell-sidebar.mjs.
+accountMenuUnknown = frame {
+  doc: "GitHub hasn't answered.",
+meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellSidebarCode.AccountMenuUnknown {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the account-menu-no-avatar scene in kit/scenes/shell-sidebar.mjs.
+accountMenuNoAvatar = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, accountOpen],
+
+  drawn = frame : shellSidebarCode.AccountMenuNoAvatar {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+accountOpen = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.open"},
+  left: 16px, top: 760px, width: 218px, height: 30px
+}
+}
+
+// Written by kit/boards.mjs from the account-menu-no-name scene in kit/scenes/shell-sidebar.mjs.
+accountMenuNoName = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, accountOpen],
+
+  drawn = frame : shellSidebarCode.AccountMenuNoName {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+accountOpen = frame {
+  meta: {surface: "desktop-shell/Account menu", actions: "account.open"},
+  left: 16px, top: 760px, width: 218px, height: 30px
+}
+}

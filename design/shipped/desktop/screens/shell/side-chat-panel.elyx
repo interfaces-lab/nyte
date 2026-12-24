@@ -1,0 +1,124 @@
+import "components/shell-panes.tsx" as shellPanesCode
+import "screens/shell/side-chats-menu.elyx" as desktopShellSideChatsMenuScreen
+
+// Written by kit/boards.mjs from the side-chat scene in kit/scenes/shell-panes.mjs.
+export sideChat = frame {
+  doc: "Only ⌘J and /sidechat open it.",
+meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideChatSwitch, sideChatAddToChat, sideChatArchive, sideChatAsk],
+
+  drawn = frame : shellPanesCode.SideChat {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideChatSwitch = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.switch"},
+  connections: {target: desktopShellSideChatsMenuScreen.sideChatsMenu},
+left: 1111px, top: 48px, width: 28px, height: 28px
+}
+
+sideChatAddToChat = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.add-to-chat"},
+  left: 1141px, top: 48px, width: 93px, height: 28px
+}
+
+sideChatArchive = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.archive"},
+  left: 1236px, top: 48px, width: 28px, height: 28px
+}
+
+sideChatAsk = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.ask"},
+  left: 712px, top: 726px, width: 500px, height: 38px
+}
+}
+
+// Written by kit/boards.mjs from the side-chat-new scene in kit/scenes/shell-panes.mjs.
+sideChatNew = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideChatAsk, sideChatSwitch],
+
+  drawn = frame : shellPanesCode.SideChatNew {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideChatAsk = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.ask"},
+  left: 712px, top: 726px, width: 500px, height: 38px
+}
+
+sideChatSwitch = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.switch"},
+  connections: {target: desktopShellSideChatsMenuScreen.sideChatsMenu},
+left: 1236px, top: 48px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the side-chat-starting scene in kit/scenes/shell-panes.mjs.
+sideChatStarting = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.SideChatStarting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the side-chat-failed scene in kit/scenes/shell-panes.mjs.
+sideChatFailed = frame {
+  doc: "The question is kept.",
+meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideChatAsk],
+
+  drawn = frame : shellPanesCode.SideChatFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideChatAsk = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.ask"},
+  left: 712px, top: 726px, width: 500px, height: 38px
+}
+}
+
+// Written by kit/boards.mjs from the side-chat-no-reply scene in kit/scenes/shell-panes.mjs.
+sideChatNoReply = frame {
+  doc: "Add to Chat waits: Available after a reply.",
+meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideChatAddToChat],
+
+  drawn = frame : shellPanesCode.SideChatNoReply {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideChatAddToChat = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: "side-chat.add-to-chat"},
+  left: 1141px, top: 48px, width: 93px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the side-chat-unread scene in kit/scenes/shell-panes.mjs.
+sideChatUnread = frame {
+  doc: "A reply came while another tab was on show. The tab has a dot.",
+meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.SideChatUnread {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the side-chat-no-chat scene in kit/scenes/shell-panes.mjs.
+sideChatNoChat = frame {
+  meta: {surface: "desktop-shell/Side Chat panel", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellPanesCode.SideChatNoChat {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,170 @@
+import "components/shell-window.tsx" as shellWindowCode
+import "screens/shell/new-chat-screen.elyx" as desktopShellNewChatScreenScreen
+import "screens/shell/folder-picker.elyx" as desktopShellFolderPickerScreen
+
+// Written by kit/boards.mjs from the search-palette scene in kit/scenes/shell-window.mjs.
+export searchPalette = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.navigate search.close"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchInput, searchTabAll, searchTabChats, searchTabActions, searchTabSettings, searchChat],
+
+  drawn = frame : shellWindowCode.SearchPalette {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+searchInput = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.input"},
+  left: 318px, top: 168px, width: 629px, height: 32px
+}
+
+searchTabAll = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.tab-all"},
+  left: 288px, top: 217px, width: 39px, height: 32px
+}
+
+searchTabChats = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.tab-chats"},
+  left: 331px, top: 217px, width: 59px, height: 32px
+}
+
+searchTabActions = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.tab-actions"},
+  left: 395px, top: 217px, width: 70px, height: 32px
+}
+
+searchTabSettings = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.tab-settings"},
+  left: 469px, top: 217px, width: 74px, height: 32px
+}
+
+searchChat = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.chat"},
+  left: 288px, top: 326px, width: 704px, height: 36px
+}
+}
+
+// Written by kit/boards.mjs from the search-palette-actions scene in kit/scenes/shell-window.mjs.
+searchPaletteActions = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchNewChat, searchOpenFolder],
+
+  drawn = frame : shellWindowCode.SearchPaletteActions {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+searchNewChat = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 288px, top: 288px, width: 704px, height: 36px
+}
+
+searchOpenFolder = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.open-folder"},
+  connections: {target: desktopShellFolderPickerScreen.folderPicker},
+left: 288px, top: 326px, width: 704px, height: 36px
+}
+}
+
+// Written by kit/boards.mjs from the search-palette-settings scene in kit/scenes/shell-window.mjs.
+searchPaletteSettings = frame {
+  doc: "Providers opens the page titled Models, and Server the page titled Nyte Server.",
+meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchSettings, searchAppearance, searchProviders, searchServer, searchUsage],
+
+  drawn = frame : shellWindowCode.SearchPaletteSettings {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+searchSettings = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.settings"},
+  left: 288px, top: 288px, width: 704px, height: 36px
+}
+
+searchAppearance = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.appearance"},
+  left: 288px, top: 326px, width: 704px, height: 36px
+}
+
+searchProviders = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.providers"},
+  left: 288px, top: 364px, width: 704px, height: 36px
+}
+
+searchServer = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.server"},
+  left: 288px, top: 402px, width: 704px, height: 36px
+}
+
+searchUsage = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.usage"},
+  left: 288px, top: 440px, width: 704px, height: 36px
+}
+}
+
+// Written by kit/boards.mjs from the search-palette-results scene in kit/scenes/shell-window.mjs.
+searchPaletteResults = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchChat],
+
+  drawn = frame : shellWindowCode.SearchPaletteResults {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+searchChat = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.chat"},
+  left: 288px, top: 326px, width: 704px, height: 36px
+}
+}
+
+// Written by kit/boards.mjs from the search-palette-actions-first scene in kit/scenes/shell-window.mjs.
+searchPaletteActionsFirst = frame {
+  doc: "Actions come first when they match better.",
+meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchNewChat],
+
+  drawn = frame : shellWindowCode.SearchPaletteActionsFirst {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+searchNewChat = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.new-chat"},
+  connections: {target: desktopShellNewChatScreenScreen.newChatScreen},
+left: 288px, top: 288px, width: 704px, height: 36px
+}
+}
+
+// Written by kit/boards.mjs from the search-palette-no-match scene in kit/scenes/shell-window.mjs.
+searchPaletteNoMatch = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: "search.clear"},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellWindowCode.SearchPaletteNoMatch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the search-palette-no-match-chats scene in kit/scenes/shell-window.mjs.
+searchPaletteNoMatchChats = frame {
+  doc: "The first words follow the tab.",
+meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellWindowCode.SearchPaletteNoMatchChats {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the search-palette-no-chats scene in kit/scenes/shell-window.mjs.
+searchPaletteNoChats = frame {
+  meta: {surface: "desktop-shell/Search palette", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellWindowCode.SearchPaletteNoChats {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
