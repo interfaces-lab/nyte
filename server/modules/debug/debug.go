@@ -729,7 +729,7 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 				left = declaredIn + " not used: " + unused
 			}
 		case ok:
-			started = row.started(declared, folder)
+			started = started.started(declared, folder)
 			how = started.Launch[p.Kind]
 		}
 	}
