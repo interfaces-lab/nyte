@@ -625,9 +625,24 @@ func filled(arguments string, values map[string]any) ([]jsontext.Value, error) {
 	return made, nil
 }
 
+// told is what a provider said when it refused, on one line: each line it
+// wrote, joined by semicolons. gopls says what a rename would do on the
+// first line and what is in its way on the lines after it.
+func told(err error) string {
+	var parts []string
+	for line := range strings.Lines(err.Error()) {
+		if words := strings.Join(strings.Fields(line), " "); words != "" {
+			parts = append(parts, words)
+		}
+	}
+	return clipped(strings.Join(parts, "; "))
+}
+
 // said is what a provider said when it refused, on one line.
-func said(err error) string {
-	words := strings.Join(strings.Fields(err.Error()), " ")
+func said(err error) string { return clipped(strings.Join(strings.Fields(err.Error()), " ")) }
+
+// clipped is a text cut at the end of the last character that fits.
+func clipped(words string) string {
 	if cut := textLimit; len(words) > cut {
 		for cut > 0 && !utf8.RuneStart(words[cut]) {
 			cut--

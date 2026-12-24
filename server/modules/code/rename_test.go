@@ -116,6 +116,10 @@ func TestARenameChangesEveryUseOrNothing(t *testing.T) {
 	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript: nothing may be named refused"}); !same(refused.Answer, want) || refused.Applied || len(refused.Changes) != 0 {
 		t.Errorf("a rename the provider refuses answers %+v, want %+v and nothing changed", refused, want)
 	}
+	// What it says on the lines after the first is why.
+	if taken, want := rename(params{"symbol": "lib/host.ts:host", "new_name": "taken"}), `typescript: host.ts:1:5: renaming this def to "taken"; host.ts:4:5: conflicts with def in same block`; taken.Answer.State != code.Unavailable || taken.Answer.Reason != want {
+		t.Errorf("a rename to a name that is taken answers %+v, want it unavailable because %s", taken.Answer, want)
+	}
 	owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": ""}).AssertCode(api.CodeBadRequest)
 	sameFiles(t, "after a rename that was refused", files(t, dir), before)
 

@@ -87,7 +87,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 			return err
 		})
 		if refused(err) {
-			return nil, new(q.unavailable(server.Name(), brief(err.Error()))), nil
+			return nil, new(q.unavailable(server.Name(), told(err))), nil
 		}
 		return edit, nil, err
 	}

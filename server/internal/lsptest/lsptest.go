@@ -17,7 +17,8 @@
 // and anything else is prose. A use of what nothing declares is an error. A
 // call of a name that ends in ! is a call through a value: the server names
 // no function for it, and says a call is being written after the !.
-// Asked to rename to refused, it refuses. A project is a folder's files. Like tsc --lsp,
+// Asked to rename to refused, it refuses, and to taken, it says why on a line
+// of its own, as gopls does. A project is a folder's files. Like tsc --lsp,
 // the server answers references from the projects that have a file open, and
 // with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
 // about. With NYTE_TEST_FLAT it lists a method beside its class, named
@@ -360,6 +361,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		case "textDocument/rename":
 			if m.Params.NewName == "refused" {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32803, "message": "nothing may be named refused"}})
+				continue
+			}
+			if m.Params.NewName == "taken" {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "host.ts:1:5: renaming this def to \"taken\"\n\thost.ts:4:5:\tconflicts with def in same block\n"}})
 				continue
 			}
 			// It answers edits file by file as gopls does when it loads its
