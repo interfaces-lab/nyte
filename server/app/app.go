@@ -262,7 +262,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	// What a folder declares in its .nyte/code.json is read in one place,
 	// which is also where the owner's trust of the folder is checked.
 	declares := declared.New(st, opts.Home)
-	a.language = language.New(a.files, a.Trees, declares.Language)
+	a.language = language.New(a.files, a.Trees, observe.Starts(declares.Language))
 	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, observe.Declares(declares.Code))
 	// What a run left in its folder is checked once it has ended, through
 	// code.check as a client calls it, and kept with the run for the owner.
