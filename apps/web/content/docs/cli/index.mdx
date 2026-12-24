@@ -101,12 +101,15 @@ When stdin and stderr are both TTYs and `--json` is not set, agent questions pro
 
 Server state lives under `<home>/server` (`~/.nyte/server` by default):
 
-| Path         | Contents                              |
-| ------------ | ------------------------------------- |
-| `nyte.sock`  | Local Unix domain socket              |
-| `nyte.db`    | SQLite database for chats and history |
-| `server.log` | Server log output                     |
-| `tailscale`  | Embedded Tailscale node state         |
+| Path         | Contents                                    |
+| ------------ | ------------------------------------------- |
+| `nyte.sock`  | Local Unix domain socket                    |
+| `nyte.db`    | SQLite database for chats and history       |
+| `server.log` | Server log output                           |
+| `tailscale`  | Embedded Tailscale node state               |
+| `bin/nyte`   | Link to the running server's own executable |
+
+Commands an agent runs get three variables from the server that runs their chat: `NYTE_HOME` is that server's home, `PATH` begins with `<home>/server/bin`, and `NYTE_CHAT` is the chat's ID. So `nyte` in the shell tool, a background job, or a Claude Code, Codex or ACP chat reaches that server, on the server's build. Terminals you open keep your shell's own environment.
 
 ## Server API [#api]
 
