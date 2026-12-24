@@ -59,6 +59,7 @@ var (
 		calls,
 		above,
 		below,
+		acts,
 	}
 )
 
@@ -86,9 +87,9 @@ type (
 		kind int
 		// start and end are where all of it is written, its body included.
 		start, end position
-	}
 		// detail is what its server says of it beside its name.
 		detail string
+	}
 	target struct {
 		place
 		server *language.Server
@@ -344,8 +345,8 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 	// list where each names its container.
 	type documentSymbol struct {
 		Name           string `json:"name"`
-		Kind           int    `json:"kind"`
 		Detail         string `json:"detail"`
+		Kind           int    `json:"kind"`
 		ContainerName  string `json:"containerName"`
 		Range          *span  `json:"range"`
 		SelectionRange *span  `json:"selectionRange"`
@@ -406,7 +407,6 @@ func (q *query) symbolRow(server *language.Server, s symbol) Symbol {
 	return row
 }
 
-// scanned is what reading the outlines of many files found.
 // outlineRow is a symbol's row in an outline, which has where all of the
 // symbol ends and what its server says of it as well.
 func (q *query) outlineRow(server *language.Server, s symbol) Symbol {
@@ -415,6 +415,7 @@ func (q *query) outlineRow(server *language.Server, s symbol) Symbol {
 	return row
 }
 
+// scanned is what reading the outlines of many files found.
 type scanned struct {
 	symbols []symbol
 	// by is the server that read each file a symbol is in.
