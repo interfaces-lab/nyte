@@ -63,6 +63,7 @@ function fake(chats: readonly ChatsChange[]): {
       subscribe: () => () => undefined,
     },
     outbox: {},
+    supports: () => true,
     wake: () => undefined,
     close: () => undefined,
     watch: (method: string, params: Record<string, unknown>, call?: { signal?: AbortSignal }) => {
