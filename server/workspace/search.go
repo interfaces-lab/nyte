@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -63,65 +65,12 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	if p.Query == "" {
 		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: "query is empty"}
 	}
-	var flags []string
-	if !p.Regex {
-		flags = append(flags, "--fixed-strings")
+	tool, args, ripgrep, err := p.command([]string{"--json"}, []string{"-z", "--line-number", "--column"})
+	if err != nil {
+		return searched{}, err
 	}
-	if !p.CaseSensitive {
-		flags = append(flags, "--ignore-case")
-	}
-	if p.WholeWord {
-		flags = append(flags, "--word-regexp")
-	}
-	var (
-		tool  string
-		args  []string
-		parse searchLineParser
-	)
-	if rg, lookErr := exec.LookPath("rg"); lookErr == nil {
-		tool = rg
-		args = append([]string{"--json", "--no-config", "--hidden", "--glob=!.git"}, flags...)
-		if p.CaseSensitive {
-			args = append(args, "--case-sensitive")
-		}
-		for _, glob := range p.Include {
-			args = append(args, "--glob="+glob)
-		}
-		for dir := range systemDirs(string(p.Folder)) {
-			args = append(args, "--glob=!/"+dir)
-		}
-		for _, glob := range p.Exclude {
-			args = append(args, "--glob=!"+glob)
-		}
-		args = append(args, "--regexp="+p.Query, "./")
-		parse = parseRG
-	} else {
-		if tool, err = userGit(); err != nil {
-			return searched{}, err
-		}
-		args = append([]string{"-c", "grep.fallbackToNoIndex=true", "grep", "--no-index", "--exclude-standard", "--no-color", "-I", "-z", "--line-number", "--column"}, flags...)
-		if p.Regex {
-			args = append(args, "--extended-regexp")
-		}
-		args = append(args, "-e", p.Query, "--")
-		anywhere := func(glob string) string {
-			if strings.Contains(glob, "/") {
-				return glob
-			}
-			return "**/" + glob
-		}
-		for _, glob := range p.Include {
-			args = append(args, ":(glob)"+anywhere(glob))
-		}
-		if len(p.Include) == 0 {
-			args = append(args, ".")
-		}
-		for _, glob := range p.Exclude {
-			args = append(args, ":(glob,exclude)"+anywhere(glob))
-		}
-		for dir := range systemDirs(string(p.Folder)) {
-			args = append(args, ":(top,exclude)"+dir)
-		}
+	parse := parseRG
+	if !ripgrep {
 		queryLen := 0
 		if !p.Regex {
 			queryLen = units(p.Query)
@@ -160,6 +109,104 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(stderr.String())}
 	}
 	return result, nil
+}
+
+// command is the search as ripgrep runs it, or as git grep does on a machine
+// without ripgrep. rg and git say how each writes what it finds.
+func (p searchParams) command(rg, git []string) (tool string, args []string, ripgrep bool, err error) {
+	var flags []string
+	if !p.Regex {
+		flags = append(flags, "--fixed-strings")
+	}
+	if !p.CaseSensitive {
+		flags = append(flags, "--ignore-case")
+	}
+	if p.WholeWord {
+		flags = append(flags, "--word-regexp")
+	}
+	if found, lookErr := exec.LookPath("rg"); lookErr == nil {
+		args = append(slices.Concat(rg, []string{"--no-config", "--hidden", "--glob=!.git"}), flags...)
+		if p.CaseSensitive {
+			args = append(args, "--case-sensitive")
+		}
+		for _, glob := range p.Include {
+			args = append(args, "--glob="+glob)
+		}
+		for dir := range systemDirs(string(p.Folder)) {
+			args = append(args, "--glob=!/"+dir)
+		}
+		for _, glob := range p.Exclude {
+			args = append(args, "--glob=!"+glob)
+		}
+		return found, append(args, "--regexp="+p.Query, "./"), true, nil
+	}
+	if tool, err = userGit(); err != nil {
+		return "", nil, false, err
+	}
+	args = append(slices.Concat([]string{"-c", "grep.fallbackToNoIndex=true", "grep", "--no-index", "--exclude-standard", "--no-color", "-I"}, git), flags...)
+	if p.Regex {
+		args = append(args, "--extended-regexp")
+	}
+	args = append(args, "-e", p.Query, "--")
+	anywhere := func(glob string) string {
+		if strings.Contains(glob, "/") {
+			return glob
+		}
+		return "**/" + glob
+	}
+	for _, glob := range p.Include {
+		args = append(args, ":(glob)"+anywhere(glob))
+	}
+	if len(p.Include) == 0 {
+		args = append(args, ".")
+	}
+	for _, glob := range p.Exclude {
+		args = append(args, ":(glob,exclude)"+anywhere(glob))
+	}
+	for dir := range systemDirs(string(p.Folder)) {
+		args = append(args, ":(top,exclude)"+dir)
+	}
+	return tool, args, false, nil
+}
+
+// Mention is text to look for in a folder's files, as files.search reads them.
+type Mention struct {
+	Text          string
+	CaseSensitive bool
+	WholeWord     bool
+}
+
+// Mentioning lists the files under folder whose text has m in it, among the
+// files files.search reads, sorted by path. It reads the files on disk, so
+// text that is only in a document isn't found.
+func Mentioning(ctx context.Context, folder string, m Mention) ([]string, error) {
+	p := searchParams{Folder: abs.Path(folder), Query: m.Text, CaseSensitive: m.CaseSensitive, WholeWord: m.WholeWord}
+	tool, args, _, err := p.command([]string{"--files-with-matches", "--null"}, []string{"-z", "--files-with-matches"})
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, tool, args...) //nolint:gosec // G204: the text goes in as one argument that can't be read as an option.
+	cmd.Dir = folder
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("searching %s for %q: %w: %s", folder, m.Text, err, strings.TrimSpace(stderr.String()))
+	}
+	var files []string
+	for name := range strings.SplitSeq(string(out), "\x00") {
+		if name != "" {
+			files = append(files, strings.TrimPrefix(name, "./"))
+		}
+	}
+	slices.Sort(files)
+	return files, nil
 }
 
 func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Found) error) (searched, error) {

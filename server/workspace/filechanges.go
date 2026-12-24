@@ -65,3 +65,20 @@ func difference(a, b []string) (onlyA, onlyB []string) {
 	}
 	return onlyA, onlyB
 }
+
+// Listed lists the files and folders in a folder as the first event of
+// files.watch does: sorted, a folder with a slash at its end, and without what
+// git ignores. truncated says the folder holds more than were listed.
+func (w *Workspace) Listed(ctx context.Context, folder string) (files []string, truncated bool, err error) {
+	t, release, err := w.tree(folder)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	t.stream.Flush()
+	now, _, _, err := w.latest(ctx, t)
+	if err != nil {
+		return nil, false, err
+	}
+	return now.files, now.truncated, nil
+}
