@@ -30,7 +30,7 @@ const (
 	sinceNow             = ^uint64(0)
 	utf8Encoding         = 0x08000100
 	maxQueued            = 1 << 16
-	latency              = 0.02
+	latency              = 0.002
 )
 
 var (
