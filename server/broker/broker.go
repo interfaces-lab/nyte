@@ -21,7 +21,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
-	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/modules/models"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -43,7 +42,6 @@ type Broker struct {
 	terminals  *terminals.Terminals
 	activity   *activity.Activity
 	extensions *extensions.Extensions
-	language   *language.Language
 	models     *models.Models
 	trees      *tree.Ledger
 	home       string
@@ -112,7 +110,7 @@ type runToolResult struct {
 	Edits   []chats.Write `json:"edits,omitzero"`
 }
 
-func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, catalog *models.Models, trees *tree.Ledger, home string, env agentenv.Env) *Broker {
+func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, catalog *models.Models, trees *tree.Ledger, home string, env agentenv.Env) *Broker {
 	b := &Broker{
 		trees:      trees,
 		home:       home,
@@ -123,7 +121,6 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 		terminals:  terms,
 		activity:   act,
 		extensions: ext,
-		language:   lang,
 		tools:      map[string]tool{},
 	}
 
@@ -140,10 +137,6 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 		bind(extensions.Tool{Name: "job", Kind: chats.ToolShell, Title: "Job", Subject: "id", Description: "Read a background job's state and output, or stop it."}, b.job),
 		bind(extensions.Tool{Name: "thread_start", Kind: chats.ToolOther, Title: "Start chat", Subject: "title", Description: "Start a separate top-level chat, which doesn't report back. `prompt` is all it knows. Models are named as in `delegate`."}, b.threadStart),
 		bind(extensions.Tool{Name: "thread_list", Kind: chats.ToolOther, Title: "List chats", Subject: "query", Description: "List other top-level chats, newest first, in this folder unless `everywhere`."}, b.threadList),
-		bind(extensions.Tool{Name: "code_definition", Exposure: extensions.ExposureCode, Kind: chats.ToolRead, Title: "Find definition", Subject: "path", Description: "Find where a symbol is defined, using the workspace's language servers (TypeScript, Python, Go, Rust, C and more). Answers path:line:column per definition."}, b.codeDefinition),
-		bind(extensions.Tool{Name: "code_references", Exposure: extensions.ExposureCode, Kind: chats.ToolRead, Title: "Find references", Subject: "path", Description: "Find every reference to a symbol, its declaration included. Answers path:line:column per reference."}, b.codeReferences),
-		bind(extensions.Tool{Name: "code_diagnostics", Exposure: extensions.ExposureCode, Kind: chats.ToolRead, Title: "Check diagnostics", Subject: "path", Description: "List the compiler and analyzer errors and warnings for a file as it is on disk."}, b.codeDiagnostics),
-		bind(extensions.Tool{Name: "code_rename", Exposure: extensions.ExposureCode, Kind: chats.ToolEdit, Title: "Rename symbol", Subject: "path", Description: "Rename a symbol everywhere the language servers find it, and write the edited files. Changes nothing when a file changed since a server read it."}, b.codeRename),
 	} {
 		b.tools[t.meta.Name] = t
 		b.listed = append(b.listed, t.meta)

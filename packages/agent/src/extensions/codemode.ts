@@ -26,7 +26,7 @@ const HEAP_BYTES = 256 << 20;
 const OUTPUT_BYTES = 32 << 10;
 
 const DESCRIPTION = `Run JavaScript in a sandbox, as the body of an async function, to chain tool calls or cut down large output. There is no Node, filesystem, network or timers.
-- \`await tools.<name>(args)\` calls a tool you are offered, an MCP tool named mcp__<server>__<tool>, or the language servers' code_definition, code_references, code_diagnostics and code_rename. It resolves to the tool's text, parsed when it is JSON, and throws when the tool fails.
+- \`await tools.<name>(args)\` calls a tool you are offered, or an MCP tool named mcp__<server>__<tool>. It resolves to the tool's text, parsed when it is JSON, and throws when the tool fails.
 - \`return await api(...)\` shows tools before their first use: a server by name, tools by name, or \`{ query, namespace? }\` to search.
 - Only what you \`return\` or pass to \`text()\`, \`console.log()\` or \`image()\` comes back, cut to the last 32 KB.
 - A first line \`// @options: {"timeout_ms": 60000}\` sets the deadline: 5 minutes by default, 30 at most.`;
