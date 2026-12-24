@@ -332,13 +332,20 @@ func (b bench) probe(ctx context.Context, in instance) error {
 			err = with.installShim(shimWhole)
 		}
 		subject := ""
+		candidates, listed := sweGit(ctx, b.copyDir(), "ls-files", "--", strings.TrimPrefix(in.module+"/*.go", "./"))
+		err = errors.Join(err, listed)
+		var files []string
 		for _, f := range filesOf(in.Patch) {
-			text, err := os.ReadFile(filepath.Join(b.copyDir(), f.From))
-			if err != nil || !strings.HasSuffix(f.From, ".go") || !strings.HasPrefix(f.From, strings.TrimPrefix(in.module+"/", "./")) {
+			files = append(files, f.From)
+		}
+		// A patch that only adds files leaves the module's own to ask about.
+		for _, file := range append(files, strings.Fields(candidates)...) {
+			text, err := os.ReadFile(filepath.Join(b.copyDir(), file)) //nolint:gosec // The file is inside the bench's copy.
+			if err != nil || !strings.HasSuffix(file, ".go") || !strings.HasPrefix(file, strings.TrimPrefix(in.module+"/", "./")) {
 				continue
 			}
 			if found := declaredName.FindSubmatch(text); found != nil {
-				subject = f.From + ":" + string(found[1])
+				subject = file + ":" + string(found[1])
 				break
 			}
 		}
