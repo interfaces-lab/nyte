@@ -74,9 +74,11 @@ type query struct {
 	dirKeys map[dirRow]language.ProviderKey
 	texts   map[string][]string
 	gaps    []Unchecked
-	// showing guards shownOnRefusal across parallel q.asked calls.
-	showing        sync.Mutex
-	shownOnRefusal map[string]bool
+	// unloaded is the files a server refused until it was shown them in this
+	// query: it had not loaded them, and answers for them from another view
+	// than the ones it started with.
+	unloading sync.Mutex
+	unloaded  map[servedFile]bool
 	// unused is what the folder declares for the providers asked that they
 	// were started without, and why. without is those providers.
 	unused  string
@@ -86,8 +88,12 @@ type query struct {
 }
 
 type (
-	dirRow struct{ dir, row string }
-	place  struct {
+	dirRow     struct{ dir, row string }
+	servedFile struct {
+		server *language.Server
+		file   string
+	}
+	place struct {
 		file string
 		at   position
 	}
@@ -272,9 +278,9 @@ func each(n int, do func(i int) error) error {
 }
 
 // asked runs a request about a file that the server may not have been
-// shown. When it refuses, it is shown the file and asked again: a server that
-// loads its root refuses a file it didn't load. A file outside its root can't
-// be shown to it, and its refusal stands.
+// shown. When it refuses, it is shown the file, recorded as unloaded, and
+// asked again: a server that loads its root refuses a file it didn't load. A
+// file outside its root can't be shown to it, and its refusal stands.
 func (q *query) asked(server *language.Server, file string, ask func() error) error {
 	err := ask()
 	if !refused(err) || !server.Within(file) {
@@ -283,29 +289,58 @@ func (q *query) asked(server *language.Server, file string, ask func() error) er
 	if err := server.Show(file); err != nil {
 		return err
 	}
-	q.markShownOnRefusal(file)
+	q.markUnloaded(server, file)
 	return ask()
 }
 
-func (q *query) markShownOnRefusal(files ...string) {
+func (q *query) markUnloaded(server *language.Server, files ...string) {
 	if len(files) == 0 {
 		return
 	}
-	q.showing.Lock()
-	if q.shownOnRefusal == nil {
-		q.shownOnRefusal = map[string]bool{}
+	q.unloading.Lock()
+	if q.unloaded == nil {
+		q.unloaded = map[servedFile]bool{}
 	}
 	for _, file := range files {
-		q.shownOnRefusal[file] = true
+		q.unloaded[servedFile{server: server, file: file}] = true
 	}
-	q.showing.Unlock()
+	q.unloading.Unlock()
 }
 
-func (q *query) wasShownOnRefusal(file string) bool {
-	q.showing.Lock()
-	ok := q.shownOnRefusal[file]
-	q.showing.Unlock()
+func (q *query) wasUnloaded(server *language.Server, file string) bool {
+	q.unloading.Lock()
+	ok := q.unloaded[servedFile{server: server, file: file}]
+	q.unloading.Unlock()
 	return ok
+}
+
+var includeDeclaration = map[string]any{"context": map[string]bool{"includeDeclaration": true}}
+
+func (q *query) referencesAt(server *language.Server, at place) ([]place, error) {
+	var found []place
+	err := q.asked(server, at.file, func() (err error) {
+		found, err = q.places(server, refers.method, at, includeDeclaration)
+		return err
+	})
+	return found, err
+}
+
+func (q *query) definitionAt(server *language.Server, at place) ([]place, error) {
+	var found []place
+	err := q.asked(server, at.file, func() (err error) {
+		found, err = q.places(server, defines.method, at, nil)
+		return err
+	})
+	return found, err
+}
+
+func (q *query) outlineAt(server *language.Server, file string) ([]symbol, error) {
+	var found []symbol
+	err := q.asked(server, file, func() (err error) {
+		found, err = q.outline(server, file)
+		return err
+	})
+	return found, err
 }
 
 // limit is how many files one call takes up with a server.
@@ -642,11 +677,8 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 
 	outlines, refusals := make([][]symbol, len(reads)), make([]string, len(reads))
 	err := each(len(reads), func(i int) error {
-		file, server := reads[i].file, reads[i].server
-		err := q.asked(server, file, func() (err error) {
-			outlines[i], err = q.outline(server, file)
-			return err
-		})
+		var err error
+		outlines[i], err = q.outlineAt(reads[i].server, reads[i].file)
 		if refused(err) {
 			refusals[i], err = brief(err.Error()), nil
 		}
@@ -771,11 +803,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			because.Reason += "; address the symbol by path, line and column"
 			return nil, &because, nil
 		}
-		err = q.asked(server, file, func() (err error) {
-			found, err = q.outline(server, file)
-			return err
-		})
-		if err != nil {
+		if found, err = q.outlineAt(server, file); err != nil {
 			return nil, nil, err
 		}
 		by[file], within = server, filepath.ToSlash(path)
@@ -866,10 +894,9 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 		if !server.Offers(defines.method, defines.capability) {
 			return nil
 		}
-		return q.asked(server, at.file, func() (err error) {
-			leads[i], err = q.places(server, defines.method, at, nil)
-			return err
-		})
+		var err error
+		leads[i], err = q.definitionAt(server, at)
+		return err
 	})
 	if err != nil {
 		return nil, err
