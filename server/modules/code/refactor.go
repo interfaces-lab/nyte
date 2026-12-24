@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,16 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
+
+var errNoParameterLabels = errors.New("no parameter labels")
+
+func signatureHelpParams(file string, at position, trigger string) map[string]any {
+	return map[string]any{
+		"textDocument": map[string]string{"uri": language.URI(file)},
+		"position":     at,
+		"context":      map[string]any{"triggerKind": 2, "triggerCharacter": trigger, "isRetrigger": false},
+	}
+}
 
 // changing is the operations that change code through what a provider's row
 // says carries them out, in the order code.status lists them.
@@ -97,7 +108,7 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 	defer q.done()
 	s, err := q.spot(p.placeParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
@@ -105,10 +116,9 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 	file, server, at := s.file, s.server, s.at
 	names := server.Operations("extract")
 	if len(names) == 0 {
-		return changed{Changes: []Change{}, Answer: q.unoffered(server, "extract")}, nil
+		return changed{Answer: q.unoffered(server, "extract")}, nil
 	}
-	// Without what to extract to, every kind the row has is asked for, and
-	// the row's operation for the kind of the action taken says the rest.
+	// Without p.To, ask for every extract kind and let the picked action select its row.
 	var (
 		rows  []language.Operation
 		among []string
@@ -133,13 +143,13 @@ func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed
 	defer q.done()
 	t, err := q.target(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
 	}
 	if len(t.server.Operations("inline")) == 0 {
-		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "inline")}, nil
+		return changed{Answer: q.unoffered(t.server, "inline")}, nil
 	}
 	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: t.server.Operation("inline"), chosen: p.chosen}, p.planParams)
 }
@@ -149,15 +159,15 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	defer q.done()
 	t, err := q.target(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	switch {
 	case err != nil:
 		return changed{}, err
 	case len(t.server.Operations("move")) == 0:
-		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "move")}, nil
+		return changed{Answer: q.unoffered(t.server, "move")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return changed{Changes: []Change{}, Answer: q.lacks(t.server, refers)}, nil
+		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
 	// Asked to move a declaration to the file it is in, gopls takes away
 	// imports that file needs.
@@ -189,7 +199,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	defer q.done()
 	t, err := q.target(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	name := "signature"
 	if p.Unused {
@@ -199,23 +209,17 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	case err != nil:
 		return changed{}, err
 	case len(t.server.Operations(name)) == 0:
-		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "signature")}, nil
+		return changed{Answer: q.unoffered(t.server, "signature")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return changed{Changes: []Change{}, Answer: q.lacks(t.server, refers)}, nil
+		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server, row := t.server, t.server.Operation(name)
 	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, spread: toEvery}
 
-	// Every call changes with the parameters, so the provider is brought to
-	// load every file that could call the function. Addressed by a
-	// parameter, the function is what its file's outline has around it.
+	// Load every file that could call the function. For unused, resolve the enclosing symbol.
 	function := t
 	if p.Unused {
-		var symbols []symbol
-		err := q.askShowingOnRefusal(server, t.file, func() (err error) {
-			symbols, err = q.outline(server, t.file)
-			return err
-		})
+		symbols, err := q.outlineAt(server, t.file)
 		if err != nil {
 			return changed{}, err
 		}
@@ -242,37 +246,54 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 		return q.perform(d, p.planParams)
 	}
 
-	// The provider takes the parameters by where they are now. It says
-	// which they are where a call is written, to whoever would write one.
-	var labels []string
+	labels, err := q.parameterLabels(server, t.name, d.uses)
+	if err != nil {
+		return changed{}, err
+	}
+	names, err := parameterNames(row.Parameter, labels)
+	if err != nil {
+		return changed{}, err
+	}
+	parameters, already, err := arrangeParameters(p, labels, names, t.name)
+	if errors.Is(err, errNoParameterLabels) {
+		return q.none(server, fmt.Sprintf("%s says which parameters a function has where a call of it is written, and says none for %s: give every parameter that stays in order, by number, and remove the others by number", server.Name(), t.name)), nil
+	}
+	if err != nil {
+		return changed{}, err
+	}
+	d.already = already
+	d.values = signatureValues(t.file, d.at, parameters, p.Results)
+	return q.perform(d, p.planParams)
+}
+
+// parameterLabels queries signatureHelp at the first call site that answers
+// for name. It returns nil when no call answered, and a non-nil empty slice
+// when a call answered with zero parameters.
+func (q *query) parameterLabels(server *language.Server, name string, uses *used) ([]string, error) {
 	var triggers []string
 	_ = json.Unmarshal(server.Capability("signatureHelpProvider.triggerCharacters"), &triggers)
-reading:
-	for _, use := range d.uses.places {
+	for _, use := range uses.places {
 		lines, err := q.lines(server, use.file)
 		if err != nil {
-			return changed{}, err
+			return nil, err
 		}
-		if slices.Contains(d.uses.declared, use) || use.at.Line >= len(lines) {
+		if slices.Contains(uses.declared, use) || use.at.Line >= len(lines) {
 			continue
 		}
 		line := lines[use.at.Line]
 		from := byteOffset(line, use.at.Character)
-		rest, named := strings.CutPrefix(line[from:], t.name)
+		rest, ok := strings.CutPrefix(line[from:], name)
 		begins := slices.IndexFunc(triggers, func(trigger string) bool { return trigger != "" && strings.HasPrefix(rest, trigger) })
-		if !named || begins < 0 {
+		if !ok || begins < 0 {
 			continue
 		}
-		answer, err := server.Request(q.ctx, signed, map[string]any{
-			"textDocument": map[string]string{"uri": language.URI(use.file)},
-			"position":     position{Line: use.at.Line, Character: use.at.Character + units(t.name+triggers[begins])},
-			"context":      map[string]any{"triggerKind": 2, "triggerCharacter": triggers[begins], "isRetrigger": false},
-		})
+		after := position{Line: use.at.Line, Character: use.at.Character + units(name+triggers[begins])}
+		answer, err := server.Request(q.ctx, signed, signatureHelpParams(use.file, after, triggers[begins]))
 		if refused(err) {
 			continue
 		}
 		if err != nil {
-			return changed{}, err
+			return nil, err
 		}
 		var help struct {
 			Signatures []struct {
@@ -288,20 +309,16 @@ reading:
 		if json.Unmarshal(answer, &help) != nil || help.Signature >= len(help.Signatures) {
 			continue
 		}
-		// The call being written there is one of the function when the
-		// provider's words for it have the function's name, and the first
-		// parameter is the one being written.
+		// Match only when the active signature names this function at parameter 0.
 		signature := help.Signatures[help.Signature]
 		if signature.Active != nil {
 			help.Active = *signature.Active
 		}
-		if help.Active != 0 || len(occurrences([]string{signature.Label}, t.name)) == 0 {
+		if help.Active != 0 || len(occurrences([]string{signature.Label}, name)) == 0 {
 			continue
 		}
-		labels = []string{}
+		labels := []string{}
 		for _, parameter := range signature.Parameters {
-			// A parameter's label is its text, or where that is in the
-			// signature's, in UTF-16 units.
 			var (
 				text string
 				span [2]int
@@ -314,60 +331,87 @@ reading:
 			}
 			labels = append(labels, text)
 		}
-		break reading
+		return labels, nil
 	}
+	return nil, nil
+}
 
-	// A parameter is named by its number, or by the name the row's pattern
-	// finds in its label. Without the labels, what is removed and what stays
-	// must be all there is: the numbers from 1 with none left out.
+func parameterNames(pattern string, labels []string) ([]string, error) {
 	names := make([]string, len(labels))
-	if row.Parameter != "" {
-		pattern, err := regexp.Compile(row.Parameter)
-		if err != nil {
-			return changed{}, err
-		}
-		for i, label := range labels {
-			names[i] = pattern.FindString(label)
-		}
+	if pattern == "" {
+		return names, nil
 	}
-	has := t.name + " has no parameter"
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
 	for i, label := range labels {
-		has = fmt.Sprintf("%s, %d %s", has, i+1, label)
-		if i == 0 {
-			has = fmt.Sprintf("%s has the parameters 1 %s", t.name, label)
-		}
+		names[i] = re.FindString(label)
 	}
-	unread := q.none(server, fmt.Sprintf("%s says which parameters a function has where a call of it is written, and says none for %s: give every parameter that stays in order, by number, and remove the others by number", server.Name(), t.name))
+	return names, nil
+}
+
+func describeParameters(name string, labels []string) string {
+	if len(labels) == 0 {
+		return name + " has no parameter"
+	}
+	parts := make([]string, len(labels))
+	for i, label := range labels {
+		parts[i] = fmt.Sprintf("%d %s", i+1, label)
+	}
+	return name + " has the parameters " + strings.Join(parts, ", ")
+}
+
+func parameterIndex(written string, labels, names []string, has string) (int, error) {
+	at, err := strconv.Atoi(written)
+	if err != nil {
+		if labels == nil {
+			return 0, errNoParameterLabels
+		}
+		at = slices.Index(names, written)
+		if at < 0 || slices.Contains(names[at+1:], written) {
+			return 0, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is not the name of one parameter: %s; a parameter may be named by its number", written, has)}
+		}
+		return at, nil
+	}
+	at--
+	if at < 0 || labels != nil && at >= len(labels) {
+		return 0, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("there is no parameter %s: %s", written, has)}
+	}
+	return at, nil
+}
+
+func arrangeParameters(p signatureParams, labels, names []string, symbolName string) ([]any, bool, error) {
+	has := describeParameters(symbolName, labels)
 	var (
 		removed, kept []int
 		parameters    = []any{}
 		placed        = map[string]bool{}
 	)
-	for _, written := range slices.Concat(p.Remove, p.Order) {
-		into := &kept
-		if len(removed) < len(p.Remove) {
-			into = &removed
-		} else if slices.Contains(p.Add, written) {
+	for _, written := range p.Remove {
+		at, err := parameterIndex(written, labels, names, has)
+		if err != nil {
+			return nil, false, err
+		}
+		if slices.Contains(removed, at) {
+			return nil, false, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("parameter %d is given twice, in remove or in order", at+1)}
+		}
+		removed = append(removed, at)
+	}
+	for _, written := range p.Order {
+		if slices.Contains(p.Add, written) {
 			parameters, placed[written] = append(parameters, written), true
 			continue
 		}
-		at, err := strconv.Atoi(written)
-		switch at--; {
-		case err != nil && labels == nil:
-			return unread, nil
-		case err != nil:
-			if at = slices.Index(names, written); at < 0 || slices.Contains(names[at+1:], written) {
-				return changed{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is not the name of one parameter: %s; a parameter may be named by its number", written, has)}
-			}
-		case at < 0 || labels != nil && at >= len(labels):
-			return changed{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("there is no parameter %s: %s", written, has)}
+		at, err := parameterIndex(written, labels, names, has)
+		if err != nil {
+			return nil, false, err
 		}
 		if slices.Contains(removed, at) || slices.Contains(kept, at) {
-			return changed{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("parameter %d is given twice, in remove or in order", at+1)}
+			return nil, false, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("parameter %d is given twice, in remove or in order", at+1)}
 		}
-		if *into = append(*into, at); into == &kept {
-			parameters = append(parameters, at)
-		}
+		kept = append(kept, at)
+		parameters = append(parameters, at)
 	}
 	every := len(labels)
 	if labels == nil {
@@ -377,34 +421,36 @@ reading:
 		switch {
 		case slices.Contains(removed, at) || slices.Contains(kept, at):
 		case labels == nil:
-			return unread, nil
+			return nil, false, errNoParameterLabels
 		case p.Order == nil:
 			parameters = append(parameters, at)
 		default:
-			return changed{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("order leaves out parameter %d: %s; give every parameter that stays, or remove it", at+1, has)}
+			return nil, false, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("order leaves out parameter %d: %s; give every parameter that stays, or remove it", at+1, has)}
 		}
 	}
 	if labels == nil && p.Order == nil {
-		return unread, nil
+		return nil, false, errNoParameterLabels
 	}
 	for _, written := range p.Add {
 		if !placed[written] {
 			parameters = append(parameters, written)
 		}
 	}
-	// Every parameter where it is, with nothing else asked for, is how the
-	// function already is.
-	d.already = len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
-	d.values = map[string]any{"location": map[string]any{"uri": language.URI(t.file), "range": d.at}, "parameters": parameters}
-	if p.Results != nil {
-		results := make([]any, len(p.Results))
-		for i, written := range p.Results {
-			results[i] = written
+	already := len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
+	return parameters, already, nil
+}
+
+func signatureValues(file string, at span, parameters []any, results []string) map[string]any {
+	values := map[string]any{"location": map[string]any{"uri": language.URI(file), "range": at}, "parameters": parameters}
+	if results != nil {
+		mapped := make([]any, len(results))
+		for i, written := range results {
+			mapped[i] = written
 			if n, err := strconv.Atoi(written); err == nil {
-				results[i] = n - 1
+				mapped[i] = n - 1
 			}
 		}
-		d.values["results"] = results
+		values["results"] = mapped
 	}
-	return q.perform(d, p.planParams)
+	return values
 }

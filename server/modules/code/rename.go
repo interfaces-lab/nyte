@@ -60,43 +60,12 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if found.outside != "" {
 		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.rel(found.outside))}, nil
 	}
-	// A twin is declared for another build and renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
-
-	// A provider that says no, to the place or to the name, is answered as
-	// it said it.
-	renamed := func(at place) (*language.Edit, *Answer, error) {
-		var edit *language.Edit
-		err := q.askShowingOnRefusal(server, at.file, func() error {
-			if string(server.Capability("renameProvider.prepareProvider")) == "true" {
-				able, err := server.Request(q.ctx, "textDocument/prepareRename", map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
-				if err != nil {
-					return err
-				}
-				if able.Kind() == 'n' {
-					return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
-				}
-			}
-			answer, err := server.Request(q.ctx, renames.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at, "newName": p.NewName})
-			if err != nil {
-				return err
-			}
-			if answer.Kind() == 'n' {
-				return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
-			}
-			edit, err = language.ReadEdit(answer)
-			return err
-		})
-		if refused(err) {
-			return nil, new(q.unavailable(server.Name(), refusalLines(err))), nil
-		}
-		return edit, nil, err
-	}
-	edit, because, err := renamed(t.place)
-	switch {
-	case err != nil:
+	edit, because, err := q.renameAt(server, t.place, p.NewName)
+	if err != nil {
 		return renameResult{}, err
-	case because != nil:
+	}
+	if because != nil {
 		return renameResult{Answer: *because}, nil
 	}
 	made, err := q.plan(server, edit)
@@ -104,31 +73,14 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		return renameResult{}, err
 	}
 
-	// A use the edit leaves as it was is one the provider answers for from
-	// another view of the code, when the name there is this symbol or its
-	// twin. Asked to rename it from that place, it answers the edit for that
-	// view, which is joined to the first.
-	left := func() []place {
-		spans := map[string][]workspace.Span{}
-		for _, file := range made.planned {
-			spans[file.File] = file.Spans
-		}
-		return slices.DeleteFunc(slices.Clone(found.places), func(use place) bool {
-			return slices.ContainsFunc(spans[use.file], func(span workspace.Span) bool {
-				return comparePlaces(place{at: position(span.Start)}, place{at: use.at}) <= 0 && comparePlaces(place{at: use.at}, place{at: position(span.End)}) <= 0
-			})
-		})
-	}
+	// Uses left untouched may belong to another build view; retry from each such file.
+	left := untouchedUses(made.planned, found.places)
 	mine := map[place]bool{}
-	for _, use := range left() {
+	for _, use := range left {
 		if mine[use] = slices.Contains(declared, use); mine[use] || !server.Offers(defines.method, defines.capability) {
 			continue
 		}
-		var leads []place
-		err := q.askShowingOnRefusal(server, use.file, func() (err error) {
-			leads, err = q.places(server, defines.method, use, nil)
-			return err
-		})
+		leads, err := q.definitionAt(server, use)
 		if err != nil {
 			return renameResult{}, err
 		}
@@ -136,11 +88,11 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	}
 	from := map[string]bool{}
 	for _, use := range found.places {
-		if !mine[use] || from[use.file] || !slices.Contains(left(), use) {
+		if !mine[use] || from[use.file] || !slices.Contains(left, use) {
 			continue
 		}
 		from[use.file] = true
-		more, because, err := renamed(use)
+		more, because, err := q.renameAt(server, use, p.NewName)
 		if err != nil {
 			return renameResult{}, err
 		}
@@ -153,9 +105,10 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		if made, err = q.plan(server, edit); err != nil {
 			return renameResult{}, err
 		}
+		left = untouchedUses(made.planned, found.places)
 	}
 	var kept []string
-	for _, use := range left() {
+	for _, use := range left {
 		if mine[use] && !slices.Contains(kept, use.file) {
 			kept = append(kept, use.file)
 		}
@@ -171,4 +124,44 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	result := renameResult{ID: made.id, Answer: q.answer(server.Name(), checked)}
 	result.Changes, result.Applied, err = q.carry(server, made, p.planParams, result.Answer)
 	return result, err
+}
+
+func (q *query) renameAt(server *language.Server, at place, newName string) (*language.Edit, *Answer, error) {
+	var edit *language.Edit
+	err := q.askShowingOnRefusal(server, at.file, func() error {
+		if string(server.Capability("renameProvider.prepareProvider")) == "true" {
+			able, err := server.Request(q.ctx, "textDocument/prepareRename", map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
+			if err != nil {
+				return err
+			}
+			if able.Kind() == 'n' {
+				return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
+			}
+		}
+		answer, err := server.Request(q.ctx, renames.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at, "newName": newName})
+		if err != nil {
+			return err
+		}
+		if answer.Kind() == 'n' {
+			return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
+		}
+		edit, err = language.ReadEdit(answer)
+		return err
+	})
+	if refused(err) {
+		return nil, new(q.unavailable(server.Name(), refusalLines(err))), nil
+	}
+	return edit, nil, err
+}
+
+func untouchedUses(planned []language.Planned, uses []place) []place {
+	spans := map[string][]workspace.Span{}
+	for _, file := range planned {
+		spans[file.File] = file.Spans
+	}
+	return slices.DeleteFunc(slices.Clone(uses), func(use place) bool {
+		return slices.ContainsFunc(spans[use.file], func(span workspace.Span) bool {
+			return comparePlaces(place{at: position(span.Start)}, place{at: use.at}) <= 0 && comparePlaces(place{at: use.at}, place{at: position(span.End)}) <= 0
+		})
+	})
 }
