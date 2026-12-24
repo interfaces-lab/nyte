@@ -76,6 +76,7 @@ var capabilities = jsontext.Value(`{
 		"documentHighlight": {},
 		"documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
 		"callHierarchy": {},
+		"typeHierarchy": {},
 		"rename": {"prepareSupport": true},
 		"codeAction": {
 			"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.move", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"]}},
@@ -138,6 +139,10 @@ type instance struct {
 	working   []work
 	worked    *Progress
 	watchers  map[string][]watcher
+	// loaded is the files, by their paths under the root, that the server
+	// answered a question about since they, and the files that mark a
+	// project, last changed on disk.
+	loaded    map[string]bool
 	dynamic   map[string]string
 	watch     *workspace.DiskWatch
 	unwatched bool

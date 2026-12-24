@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -118,6 +119,26 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	var watchers []watcher
 	for _, registered := range in.watchers {
 		watchers = append(watchers, registered...)
+	}
+	in.mu.Unlock()
+
+	// A change to a file can change whether the server loads it, and a change
+	// to what marks a project whether it loads any file. The system names a
+	// file by where the root's links lead.
+	roots := []string{in.root}
+	if resolved, err := filepath.EvalSymlinks(in.root); err == nil {
+		roots = append(roots, resolved)
+	}
+	in.mu.Lock()
+	for _, event := range events {
+		if event.Rescan || slices.Contains(in.server.markers, filepath.Base(event.Path)) {
+			in.loaded = nil
+		}
+		for _, root := range roots {
+			if rel, err := filepath.Rel(root, event.Path); err == nil {
+				delete(in.loaded, rel)
+			}
+		}
 	}
 	in.mu.Unlock()
 

@@ -158,6 +158,49 @@ func (s *Server) Offers(method, capability string) bool {
 	return false
 }
 
+// Misses is what the server's answer to an LSP request leaves out though
+// its language counts it, as its row says. It is empty when the row says
+// nothing of the request.
+func (s *Server) Misses(method string) string { return s.in.server.misses[method] }
+
+// Shows says whether the server is shown a file now, by an editor or by a
+// caller. A server that loads its root may answer for such a file from
+// another view of the code than the one it loaded at the start.
+func (s *Server) Shows(file string) bool {
+	rel, _ := s.in.within(file)
+	s.in.syncing.Lock()
+	defer s.in.syncing.Unlock()
+	_, shown := s.in.shown[rel]
+	return shown
+}
+
+// Loaded says the server is known to have loaded a file without being shown
+// it: Answered recorded that it answered a question about the file, and
+// nothing has since changed the file on disk, or a file that marks a
+// project.
+func (s *Server) Loaded(file string) bool {
+	rel, _ := s.in.within(file)
+	s.in.mu.Lock()
+	defer s.in.mu.Unlock()
+	return s.in.loaded[rel]
+}
+
+// Answered records that the server answered a question about a file it was
+// not shown, as it does for a file it has loaded. It records nothing for a
+// server whose folder isn't watched for changes.
+func (s *Server) Answered(file string) {
+	rel, _ := s.in.within(file)
+	s.in.mu.Lock()
+	defer s.in.mu.Unlock()
+	if s.in.watch == nil {
+		return
+	}
+	if s.in.loaded == nil {
+		s.in.loaded = map[string]bool{}
+	}
+	s.in.loaded[rel] = true
+}
+
 // Show shows the server more files, as their editors share them, and keeps
 // them shown until Release. A server that loads a project only once it has
 // seen one of its files answers for that project from then on.

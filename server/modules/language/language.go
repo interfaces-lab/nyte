@@ -40,6 +40,10 @@ type server struct {
 	loads             loads
 	options, settings jsontext.Value
 	announce          bool
+	// misses is what the server's answer to a request leaves out though its
+	// language counts it, by the request's method. An answer made from it
+	// says so, and is never complete.
+	misses map[string]string
 	// diagnoses is the languages whose files the server answers
 	// textDocument/diagnostic for though it names no diagnosticProvider. Its
 	// answer for a file is then all it has to say about the file.
@@ -91,6 +95,7 @@ var servers = []server{
 		},
 		markers:  []string{"tsconfig.json", "jsconfig.json", "package.json"},
 		scope:    perWorkspace,
+		misses:   map[string]string{"textDocument/implementation": "what fits the type without naming it"},
 		options:  jsontext.Value(typescriptOptions),
 		settings: jsontext.Value(typescriptSettings),
 		announce: true,
