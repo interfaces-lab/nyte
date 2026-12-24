@@ -339,13 +339,13 @@ func TestARowServesAPackageByWhatItsMarkerSays(t *testing.T) {
 		{Runner{Marker: "package.json", Field: "/scripts/a~1b", Matches: `x`}, "map[]", true},
 		{Runner{Marker: "package.json", Field: "/scripts/build", Matches: `.*`}, "map[]", false},
 	} {
-		read, ok := tc.row.serves(dir)
+		read, ok := tc.row.Serves(dir)
 		if ok != tc.ok || fmt.Sprint(read) != tc.read {
 			t.Errorf("the row %+v serves the folder: %v, having read %v; want %v and %s", tc.row, ok, read, tc.ok, tc.read)
 		}
 	}
 	for i := range Runners {
-		if read, ok := Runners[i].serves(dir); ok != (Runners[i].Name == "go" || Runners[i].Name == "node") && Runners[i].Name != "script" {
+		if read, ok := Runners[i].Serves(dir); ok != (Runners[i].Name == "go" || Runners[i].Name == "node") && Runners[i].Name != "script" {
 			t.Errorf("the built-in row %s serves the folder: %v (%v); want go and node to, and script only as the last for package.json", Runners[i].Name, ok, read)
 		}
 	}
