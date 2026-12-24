@@ -71,7 +71,10 @@ func (in *instance) edit(ctx context.Context, edit jsontext.Value) error {
 	if err != nil {
 		return &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
 	}
-	done := in.apply(ctx, steps)
+	return refusal(in.apply(ctx, steps, nil))
+}
+
+func refusal(done applied) error {
 	switch {
 	case done.Applied:
 		return nil
@@ -92,7 +95,7 @@ func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applie
 	if err != nil {
 		return applied{FailureReason: err.Error()}
 	}
-	return in.apply(ctx, steps)
+	return in.apply(ctx, steps, nil)
 }
 
 func changes(raw jsontext.Value) ([]change, error) {
@@ -151,10 +154,17 @@ func changes(raw jsontext.Value) ([]change, error) {
 	return steps, nil
 }
 
-func (in *instance) apply(ctx context.Context, steps []change) applied {
+// apply applies an edit's steps. With what the edit was planned to do, it
+// first finds each file as the plan read it, or changes nothing.
+func (in *instance) apply(ctx context.Context, steps []change, planned []Planned) applied {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
+	for _, p := range planned {
+		if text, there, err := in.text(p.File); err != nil || there == p.Made || text != p.Before {
+			return applied{FailureReason: p.File + " changed since the edit was planned", FailedChange: new(0)}
+		}
+	}
 	versions := make([]string, len(steps))
 	for i, step := range steps {
 		rel, _ := in.within(step.path)

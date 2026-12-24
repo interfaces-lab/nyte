@@ -40,6 +40,10 @@ type server struct {
 	loads             loads
 	options, settings jsontext.Value
 	announce          bool
+	// diagnoses is the languages whose files the server answers
+	// textDocument/diagnostic for though it names no diagnosticProvider. Its
+	// answer for a file is then all it has to say about the file.
+	diagnoses []string
 }
 
 // scope says how much one process of a server is run for: the package a
@@ -74,6 +78,7 @@ var servers = []server{
 		markers:   []string{"go.work", "go.mod"},
 		scope:     perWorkspace,
 		loads:     loadsRoot,
+		diagnoses: []string{"go"},
 		options:   jsontext.Value(goplsSettings),
 		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 	},
