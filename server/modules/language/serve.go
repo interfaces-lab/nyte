@@ -215,42 +215,43 @@ func (s *Server) Answered(file string) {
 	s.in.loaded[rel] = true
 }
 
-// RefusedDefinition returns a remembered textDocument/definition reply for
-// a place in a file the server refused until shown, along with the cache
-// generation. ok is false when nothing is remembered or the folder is not watched.
-func (s *Server) RefusedDefinition(file string, line, character int) (result jsontext.Value, refusal string, gen uint64, ok bool) {
+// RememberedDefinition returns a remembered textDocument/definition reply
+// for a place in a file the server refused until shown, or calls ask to
+// fetch it. When ask returns remember == true, the reply or error is
+// stored unless a disk or editor change occurred in the meantime. hit is
+// true when the reply came from memory without calling ask.
+func (s *Server) RememberedDefinition(file string, line, character int, ask func() (jsontext.Value, bool, error)) (result jsontext.Value, hit bool, err error) {
 	rel, within := s.in.within(file)
 	if !within {
-		return nil, "", 0, false
+		result, _, err = ask()
+		return result, false, err
 	}
 	in := s.in
+	key := refusedDefKey{rel: rel, line: line, char: character}
 	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.watch == nil || in.unwatched {
-		return nil, "", 0, false
+	watched := in.watch != nil && !in.unwatched
+	gen := in.refusedGen
+	if watched {
+		if entry, found := in.refusedDefs[key]; found {
+			in.mu.Unlock()
+			return entry.result, true, entry.err
+		}
 	}
-	entry, found := in.refusedDefs[refusedDefKey{rel: rel, line: line, char: character}]
-	return entry.result, entry.refusal, in.refusedGen, found
-}
+	in.mu.Unlock()
 
-// RememberRefusedDefinition stores a textDocument/definition reply for a
-// place in a file the server refused until shown, unless a disk or editor
-// document change happened since gen or the folder is not watched.
-func (s *Server) RememberRefusedDefinition(file string, line, character int, gen uint64, result jsontext.Value, refusal string) {
-	rel, within := s.in.within(file)
-	if !within {
-		return
+	result, remember, err := ask()
+	if !watched || !remember {
+		return result, false, err
 	}
-	in := s.in
 	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.watch == nil || in.unwatched || in.refusedGen != gen {
-		return
+	if in.watch != nil && !in.unwatched && in.refusedGen == gen {
+		if in.refusedDefs == nil {
+			in.refusedDefs = map[refusedDefKey]refusedDef{}
+		}
+		in.refusedDefs[key] = refusedDef{result: result, err: err}
 	}
-	if in.refusedDefs == nil {
-		in.refusedDefs = map[refusedDefKey]refusedDef{}
-	}
-	in.refusedDefs[refusedDefKey{rel: rel, line: line, char: character}] = refusedDef{result: result, refusal: refusal}
+	in.mu.Unlock()
+	return result, false, err
 }
 
 // Show shows the server more files, as their editors share them, and keeps
