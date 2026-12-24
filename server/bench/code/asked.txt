@@ -1,5 +1,5 @@
 What nyte code answers for each task, asked without a model by `codebench -ask`
-on the build bea9a5e7616e of nyte, in a trusted copy with the declaration e261c4179ab8.
+on the build 1c52120400c9 of nyte, in a trusted copy with the declaration 6d4c0354c334.
 An exit code is 0 complete, 3 errors found, 4 partial, 5 unavailable, 2 misused, 1 failed.
 
 go-refs: base go question, expected: helps
