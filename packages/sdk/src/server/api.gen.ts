@@ -71,6 +71,13 @@ export interface AppWork {
   runs: AppWorkRun[];
   terminals: AppWorkTerminal[];
   documents?: AppWorkDocument[];
+  debugging?: AppWorkDebug[];
+}
+export interface AppWorkDebug {
+  session: string;
+  target: string;
+  folder: string;
+  chat?: IdChat;
 }
 export interface AppWorkDocument {
   path: string;
@@ -711,16 +718,29 @@ export interface DebugBreakpoint {
   moved?: number;
   message?: string;
 }
+export interface DebugBuild {
+  version: string;
+  url: string;
+  size: number;
+  installed: boolean;
+}
 export interface DebugEnd {
   why: DebugWhy;
   code?: number;
   message?: string;
+}
+export interface DebugExceptions {
+  filter: string;
+  label?: string;
+  description?: string;
+  stops: boolean;
 }
 export interface DebugFrame {
   index: number;
   function: string;
   path?: string;
   line?: number;
+  library?: boolean;
 }
 export interface DebugHit {
   path: string;
@@ -728,12 +748,19 @@ export interface DebugHit {
   text: string;
   cut?: number;
 }
+export interface DebugPrinted {
+  from: number;
+  next: number;
+  text: string;
+}
 export interface DebugRow {
   name: string;
   files?: string[];
   state: string;
   message?: string;
   launches: string[];
+  program?: string;
+  build?: DebugBuild;
 }
 export interface DebugSession {
   id: string;
@@ -749,6 +776,7 @@ export interface DebugSession {
   output?: string;
   logged?: DebugHit[];
   logged_cut?: number;
+  printed?: DebugPrinted;
 }
 export type DebugStatus = "starting" | "running" | "stopped" | "ended";
 export interface DebugStop {
@@ -756,14 +784,27 @@ export interface DebugStop {
   message?: string;
   path?: string;
   line?: number;
+  unwound?: boolean;
   function?: string;
   text?: string;
   thread?: number;
+  child?: string;
+  waiting?: number;
   frames: DebugFrame[];
   above?: number;
   more?: number;
   locals: DebugVariable[];
   locals_cut?: number;
+}
+export interface DebugThread {
+  id: number;
+  name: string;
+  status: DebugStatus;
+  current?: boolean;
+  reason?: string;
+  frames?: DebugFrame[];
+  above?: number;
+  more?: number;
 }
 export interface DebugValue {
   expression: string;
@@ -1426,6 +1467,14 @@ export interface TestsCovered {
   covered: number;
   total: number;
   unit: string;
+  missed?: TestsRange[];
+}
+export interface TestsDeclares {
+  name: string;
+  line: number;
+  end: number;
+  run: string;
+  also?: string[];
 }
 export interface TestsEdge {
   name: string;
@@ -1473,6 +1522,10 @@ export interface TestsMeasure {
   duration_ns?: number;
   types: string[];
 }
+export interface TestsNamed {
+  suite?: string;
+  name: string;
+}
 export type TestsOutcome = "passed" | "failed" | "skipped";
 export interface TestsPeek {
   name: string;
@@ -1483,6 +1536,13 @@ export interface TestsPeek {
   inlined?: boolean;
   callers: TestsEdge[];
   callees: TestsEdge[];
+}
+export interface TestsProgress {
+  runner: string;
+  folder: string;
+  each?: boolean;
+  began?: TestsNamed[];
+  ended?: TestsListed[];
 }
 export interface TestsRange {
   line: number;
@@ -2494,6 +2554,7 @@ export interface Methods {
     };
     result: {
       adapters: DebugRow[];
+      fetched?: boolean;
       answer: CodeAnswer;
     };
   };
@@ -2525,6 +2586,7 @@ export interface Methods {
         hits?: number;
         log?: string;
       };
+      thread?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2540,12 +2602,34 @@ export interface Methods {
       session: string;
       chat?: IdChat;
       expressions: string[];
+      thread?: number;
       frame?: number;
       length?: number;
     };
     result: {
       session?: DebugSession;
       values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.exceptions": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      stops?: string[];
+    };
+    result: {
+      exceptions: DebugExceptions[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.install": {
+    params: {
+      adapter: string;
+    };
+    result: {
+      adapters: DebugRow[];
+      fetched?: boolean;
       answer: CodeAnswer;
     };
   };
@@ -2564,6 +2648,8 @@ export interface Methods {
         hits?: number;
         log?: string;
       }[];
+      anyway?: boolean;
+      stops?: string[];
       evaluate?: string[];
       keep?: boolean;
       wait?: number;
@@ -2595,6 +2681,7 @@ export interface Methods {
         hits?: number;
         log?: string;
       };
+      thread?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2616,9 +2703,26 @@ export interface Methods {
         hits?: number;
         log?: string;
       };
+      thread?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.set": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      thread?: number;
+      frame?: number;
+      ref?: number;
+      name: string;
+      value: string;
     };
     result: {
       session?: DebugSession;
@@ -2630,6 +2734,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      thread?: number;
     };
     result: {
       folder: string;
@@ -2649,6 +2754,7 @@ export interface Methods {
         hits?: number;
         log?: string;
       };
+      thread?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2670,6 +2776,7 @@ export interface Methods {
         hits?: number;
         log?: string;
       };
+      thread?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2691,10 +2798,33 @@ export interface Methods {
       answer: CodeAnswer;
     };
   };
+  "debug.threads": {
+    params: {
+      session: string;
+      chat?: IdChat;
+    };
+    result: {
+      folder: string;
+      threads: DebugThread[];
+      more?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "debug.uninstall": {
+    params: {
+      adapter: string;
+    };
+    result: {
+      adapters: DebugRow[];
+      fetched?: boolean;
+      answer: CodeAnswer;
+    };
+  };
   "debug.variables": {
     params: {
       session: string;
       chat?: IdChat;
+      thread?: number;
       frame?: number;
       ref?: number;
       length?: number;
@@ -2709,6 +2839,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      printed?: number;
     };
     events: DebugSession;
     result: {};
@@ -3864,6 +3995,47 @@ export interface Methods {
     };
     result: {};
   };
+  "tests.follow": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+      run?: string;
+      cover?: boolean;
+      uncovered?: string;
+      missed?: boolean;
+      fresh?: boolean;
+      full?: boolean;
+      list?: TestsOutcome[];
+      timeout?: number;
+    };
+    events: TestsProgress;
+    result: {
+      failures: TestsFailure[];
+      tests?: TestsListed[];
+      counts: TestsCounts;
+      runs: TestsRun[];
+      unserved?: string[];
+      untested?: string[];
+      coverage?: TestsCovered[];
+      uncovered?: TestsRange[];
+      versions?: { [k: string]: string };
+      answer: CodeAnswer;
+    };
+  };
+  "tests.list": {
+    params: {
+      folder: AbsPath;
+      path: string;
+    };
+    result: {
+      runner?: string;
+      folder?: string;
+      tests: TestsDeclares[];
+      run?: string;
+      inside?: string;
+      answer: CodeAnswer;
+    };
+  };
   "tests.run": {
     params: {
       folder: AbsPath;
@@ -3871,6 +4043,7 @@ export interface Methods {
       run?: string;
       cover?: boolean;
       uncovered?: string;
+      missed?: boolean;
       fresh?: boolean;
       full?: boolean;
       list?: TestsOutcome[];
@@ -3885,6 +4058,7 @@ export interface Methods {
       untested?: string[];
       coverage?: TestsCovered[];
       uncovered?: TestsRange[];
+      versions?: { [k: string]: string };
       answer: CodeAnswer;
     };
   };
@@ -4391,41 +4565,88 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 11
   },
   "debug.continue": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.evaluate": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
+  },
+  "debug.exceptions": {
+    "since": 13
+  },
+  "debug.install": {
+    "since": 13,
+    "repeatable": true
   },
   "debug.launch": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "anyway": 13,
+      "stops": 13
+    }
   },
   "debug.list": {
     "since": 11,
     "repeatable": true
   },
   "debug.next": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.pause": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
+  },
+  "debug.set": {
+    "since": 13
   },
   "debug.stack": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.step_in": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.step_out": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.stop": {
     "since": 11
   },
+  "debug.threads": {
+    "since": 13
+  },
+  "debug.uninstall": {
+    "since": 13
+  },
   "debug.variables": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "thread": 13
+    }
   },
   "debug.watch": {
     "since": 11,
+    "params": {
+      "printed": 13
+    },
     "repeatable": true,
     "stream": true
   },
@@ -4733,8 +4954,19 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "terminals.write": {},
+  "tests.follow": {
+    "since": 13,
+    "stream": true
+  },
+  "tests.list": {
+    "since": 13,
+    "repeatable": true
+  },
   "tests.run": {
-    "since": 11
+    "since": 11,
+    "params": {
+      "missed": 13
+    }
   },
   "tools.call": {},
   "tools.list": {
@@ -4777,4 +5009,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":12,"oldestServer":0} as const;
+export const api = {"revision":13,"oldestServer":0} as const;
