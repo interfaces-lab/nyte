@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -244,5 +245,18 @@ func TestAFindingIsNamedByItsCheckerWhereItHasNoSource(t *testing.T) {
 		if got := checkerName(tc.row); got != tc.want {
 			t.Errorf("checkerName(%+v) = %q, want %q", tc.row, got, tc.want)
 		}
+	}
+}
+
+func TestAStopAtAFrameWithNoLineIsPrintedWithoutOne(t *testing.T) {
+	t.Parallel()
+
+	var got debugResult
+	if err := json.Unmarshal([]byte(`{"session": {"id": "abcdef", "status": "stopped", "folder": "/shop", "stop": {"reason": "pause", "path": "cart.js", "function": "total", "frames": [{"function": "total", "path": "cart.js"}, {"index": 1, "function": "main", "path": "cart.js", "line": 9}]}}, "answer": {"state": "complete"}}`), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := "at cart.js (no line) in total\nfrom cart.js:9 in main\ncomplete: stopped at cart.js (no line) on pause; kept as abcdef\n"
+	if printed := got.text("/shop", debugAsked{prints: "stop", limit: 100}); printed != want {
+		t.Errorf("the stop is printed as\n%s\nwant\n%s", printed, want)
 	}
 }

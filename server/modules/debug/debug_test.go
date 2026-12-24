@@ -298,6 +298,22 @@ func TestAnExceptionNothingCatchesStopsTheProgramAtTheFoldersOwnFrameWithWhatItS
 	differ(t, "total", local(t, at, "total"), "-5")
 }
 
+func TestAStopAtAFrameTheAdapterHasNoLineForHasNone(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{})
+	program := `answer stackTrace {"stackFrames": [{"id": 1, "name": "eval", "source": {"path": "` + dir + `/cart.fake"}, "line": 0}, {"id": 2, "name": "main", "source": {"path": "` + dir + `/cart.fake"}, "line": -1}]}` + "\nset a 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "cart.fake"), []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner := nytetest.New(t).Owner()
+
+	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("").Session
+	differ(t, "the frames", kept.Stop.Frames, []debug.Frame{{Function: "eval", Path: "cart.fake"}, {Index: 1, Function: "main", Path: "cart.fake"}})
+	differ(t, "the stop's own line and text", []any{kept.Stop.Line, kept.Stop.Text}, []any{0, ""})
+	stale := owner.Call("debug.next", params{"session": kept.ID, "stop": 9}).AssertCode(api.CodeConflict).Err()
+	differ(t, "where a call for another stop says it is", stale.Message, "the program is not at its stop 9 any more: it is stopped now at cart.fake, with no line, in eval on breakpoint. Nothing was done")
+}
+
 func TestLogpointsAnswerWithEveryHitOverTheWholeRunAndNeverStopIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"cart.fake": cart})
