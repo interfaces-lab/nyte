@@ -74,6 +74,9 @@ type query struct {
 	dirKeys map[dirRow]language.ProviderKey
 	texts   map[string][]string
 	gaps    []Unchecked
+	// showing guards shownOnRefusal across parallel q.asked calls.
+	showing        sync.Mutex
+	shownOnRefusal map[string]bool
 	// unused is what the folder declares for the providers asked that they
 	// were started without, and why. without is those providers.
 	unused  string
@@ -280,7 +283,29 @@ func (q *query) asked(server *language.Server, file string, ask func() error) er
 	if err := server.Show(file); err != nil {
 		return err
 	}
+	q.markShownOnRefusal(file)
 	return ask()
+}
+
+func (q *query) markShownOnRefusal(files ...string) {
+	if len(files) == 0 {
+		return
+	}
+	q.showing.Lock()
+	if q.shownOnRefusal == nil {
+		q.shownOnRefusal = map[string]bool{}
+	}
+	for _, file := range files {
+		q.shownOnRefusal[file] = true
+	}
+	q.showing.Unlock()
+}
+
+func (q *query) wasShownOnRefusal(file string) bool {
+	q.showing.Lock()
+	ok := q.shownOnRefusal[file]
+	q.showing.Unlock()
+	return ok
 }
 
 // limit is how many files one call takes up with a server.
