@@ -77,6 +77,8 @@ such as an ID no program has.`
 var (
 	debugPlace  = regexp.MustCompile(`^(.+):(\d+)$`)
 	debugLogged = regexp.MustCompile(`^(.+?):(\d+)=(.+)$`)
+	// debugFolders are the folders a type's packages are in.
+	debugFolders = regexp.MustCompile(`[\w.~-]+/`)
 )
 
 type (
@@ -503,7 +505,7 @@ func (e *env) debugLaunch(use, short, long, example, kind string) *cobra.Command
 	cmd.Flags().StringArrayVar(&breaks, "break", nil, "stop at `<PATH>:<LINE>`; may be given again")
 	cmd.Flags().StringVar(&when, "when", "", "stop at a --break only when `<EXPRESSION>` is true there")
 	cmd.Flags().IntVar(&hits, "hits", 0, "stop at a --break the `<N>`th time it is reached")
-	cmd.Flags().StringArrayVar(&logs, "log", nil, "print a message each time a line runs, and run on: `<PATH>:<LINE>=<MESSAGE>`, where {expression} is evaluated")
+	cmd.Flags().StringArrayVar(&logs, "log", nil, "at `<PATH>:<LINE>=<MESSAGE>` print the message each time the line runs, with {expression} evaluated, and run on")
 	cmd.Flags().StringArrayVar(&evals, "eval", nil, "evaluate `<EXPRESSION>` at the stop; may be given again")
 	cmd.Flags().BoolVar(&keep, "keep", false, "leave the program as it is, and print its ID for the other commands")
 	cmd.Flags().DurationVar(&timeout, "timeout", debugWithin, "wait `<DURATION>` for the stop, building included")
@@ -609,10 +611,11 @@ func (e *env) debugAsk(q debugAsked) error {
 }
 
 // valued writes a variable or a value as a row has it. The type is left out
-// where the value begins with it, as a Go struct's does.
+// where the value begins with it, as a Go struct's does, written in full or
+// without the folders of its packages.
 func (v debugVariable) valued() string {
 	said := printable(v.Name + v.Expression)
-	if v.Type != "" && !strings.HasPrefix(v.Value, v.Type) {
+	if v.Type != "" && !strings.HasPrefix(v.Value, v.Type) && !strings.HasPrefix(v.Value, debugFolders.ReplaceAllString(v.Type, "")) {
 		said += " " + printable(v.Type)
 	}
 	said += " = " + printable(v.Value)
@@ -714,7 +717,7 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 		}
 		if program.Output != "" {
 			for line := range strings.SplitSeq(strings.TrimSuffix(program.Output, "\n"), "\n") {
-				rows = append(rows, "out "+printable(strings.ReplaceAll(line, "\t", " ")))
+				rows = append(rows, "out "+printable(strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", " ")))
 			}
 		}
 	}

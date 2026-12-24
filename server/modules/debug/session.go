@@ -2,6 +2,7 @@ package debug
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -651,6 +652,8 @@ func (s *session) lacks(at *breakpoint) string {
 		return s.row.Name + " does not offer hit counts on breakpoints"
 	case at.Log != "" && !s.offers.Logpoints:
 		return s.row.Name + " does not offer logpoints"
+	case at.Log != "" && !s.row.Places:
+		return s.row.Name + "'s row does not say its logpoint hits carry their place, so they can't be told from what the program prints"
 	}
 	return ""
 }
@@ -968,7 +971,7 @@ func (s *session) evaluated(ctx context.Context, expressions []string, frame *in
 			Ref    int    `json:"variablesReference"`
 		}
 		values[i].Expression = expression
-		err := s.conn.request(ctx, "evaluate", map[string]any{"expression": expression, "frameId": frameID, "context": "repl"}, &answer)
+		err := s.conn.request(ctx, "evaluate", map[string]any{"expression": expression, "frameId": frameID, "context": cmp.Or(s.row.Context, "repl")}, &answer)
 		if refused, ok := errors.AsType[*refusedError](err); ok {
 			values[i].Error = refused.said
 			continue
@@ -1177,6 +1180,11 @@ func (s *session) outcome(values []Value, late string) outcome {
 	}
 	if late != "" {
 		answer.Unchecked = append(answer.Unchecked, code.Unchecked{What: "the program", Why: late})
+	}
+	// A session that something other than the call ended, while the call
+	// waited for it, did not give the call what it asked for.
+	if now.End != nil && slices.Contains([]Why{StoppedByOwner, Idle, RunEnded, ServerStopped}, now.End.Why) {
+		answer.Unchecked = append(answer.Unchecked, code.Unchecked{What: "the program", Why: "ended: " + s.d.why(s.id)})
 	}
 	if len(answer.Unchecked) > 0 {
 		answer.State = code.Partial
