@@ -49,6 +49,8 @@ import (
 // until then it answers for such a file alone, with an error it doesn't
 // have.
 //
+// With NYTE_TEST_ACTS it offers to change code, as acts says.
+//
 // With NYTE_TEST_PUBLISHES it publishes what it finds in a file once each
 // time the file is opened, with the version, as clangd does, but for a file
 // with silent in its name.
@@ -174,6 +176,14 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
+		if answer, failure, handled := f.acts(body, reader, write); handled {
+			if failure != "" {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": failure}})
+			} else {
+				write(map[string]any{"id": m.ID, "result": answer})
+			}
+			continue
+		}
 		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/implementation", "textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy", "textDocument/diagnostic"}, m.Method) {
 			if _, shown := f.open[file]; !shown && unloaded(file) {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + file}})
@@ -193,6 +203,12 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 			if os.Getenv("NYTE_TEST_LOADS") != "" {
 				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"gopls.packages"}}
+			}
+			if os.Getenv("NYTE_TEST_ACTS") != "" {
+				capabilities["codeActionProvider"] = map[string]any{"resolveProvider": true, "codeActionKinds": []string{"refactor.extract.function", "refactor.extract.variable", "refactor.inline.call", "refactor.move.moveDeclaration", "refactor.rewrite.implementInterface"}}
+				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"gopls.packages", "gopls.apply_fix", "gopls.move_declaration", "gopls.implement_interface"}}
+				capabilities["documentFormattingProvider"] = true
+				capabilities["experimental"] = map[string]any{"interactiveResolveProvider": map[string]any{"kinds": []string{"command"}}}
 			}
 			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
 				delete(capabilities, lacked)
