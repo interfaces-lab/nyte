@@ -17,7 +17,15 @@ export const HIDDEN_MODES = ["visible", "hidden", "minimized", "covered"] as con
 
 export type HiddenMode = (typeof HIDDEN_MODES)[number];
 
-export const SECTIONS = ["reveal", "splash", "settings", "hidden", "browser", "memory"] as const;
+export const SECTIONS = [
+  "reveal",
+  "splash",
+  "settings",
+  "hidden",
+  "browser",
+  "memory",
+  "code",
+] as const;
 
 export type Section = (typeof SECTIONS)[number];
 
