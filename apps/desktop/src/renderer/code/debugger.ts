@@ -325,12 +325,12 @@ export class Debugger {
     const { shown } = this.state;
 
     if (shown?.program.id === session.id) return;
+    if (shown !== undefined && !shown.own) this.leave(shown.program);
     if (this.own?.program.id === session.id) {
       this.show(this.own);
 
       return;
     }
-    if (shown !== undefined && !shown.own) this.leave(shown.program);
     this.show({
       program: this.follow(session, [...this.documents.get().documents]),
       own: false,
