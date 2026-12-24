@@ -5,8 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -154,5 +158,60 @@ func TestTruncatedLinesReportIsNotComplete(t *testing.T) {
 	want := []code.Unchecked{{What: "huge", Why: "its report is over 64 MiB", Files: []string{"x.txt"}}}
 	if got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Fatalf("checking x.txt with >64 MiB lines report answered %+v, want partial with %+v", got.Answer, want)
+	}
+}
+
+func TestDeclaredServerCheckerIsReleasedOnCancel(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"a.txt": "def a\n",
+		".nyte/code.json": `{
+			"version": 1,
+			"checkers": [
+				{
+					"name": "fake-lint",
+					"files": ["*.txt"],
+					"server": {
+						"command": ["fake-lint"],
+						"languages": {".txt": "plaintext"}
+					}
+				}
+			]
+		}`,
+	})
+	gate := t.TempDir()
+	hung := filepath.Join(gate, "hung")
+	while := filepath.Join(gate, "while")
+	asked := filepath.Join(gate, "asked")
+	if err := syscall.Mkfifo(hung, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(while, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lsptest.Install(t, dir, "fake-lint", "NYTE_TEST_HANGS=textDocument/diagnostic", "NYTE_TEST_WHILE="+while, "NYTE_TEST_HUNG="+hung, "NYTE_TEST_ASKED="+asked)
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+
+	paused := make(chan struct{})
+	go func() {
+		_, _ = os.ReadFile(hung)
+		close(paused)
+	}()
+	call := owner.Watch("code.check", params{"folder": dir, "paths": []string{"a.txt"}})
+	<-paused
+	if err := os.Remove(while); err != nil {
+		t.Fatal(err)
+	}
+	call.Cancel()
+	call.End().AssertCode(api.CodeCanceled)
+
+	owner.Call("code.check", params{"folder": dir, "paths": []string{"a.txt"}}).AssertOK()
+	log, err := os.ReadFile(asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opens, closes := strings.Count(string(log), "textDocument/didOpen "), strings.Count(string(log), "textDocument/didClose "); opens != 2 || closes < 1 {
+		t.Fatalf("after canceled check, got %d didOpen and %d didClose; want 2 didOpen and >=1 didClose:\n%s", opens, closes, log)
 	}
 }
