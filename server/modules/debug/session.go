@@ -87,8 +87,10 @@ type session struct {
 	// acting is held by a call while it moves the program or asks about its
 	// stop, so that one caller's stop is not another's. A pause and a change
 	// of the breakpoints do without it: another caller may be waiting for a
-	// stop, for as long as it likes.
-	acting, pausing sync.Mutex
+	// stop, for as long as it likes. sending is held while the adapter is
+	// told to let the program run or to pause it, so that a pause is never
+	// sent ahead of what it is to stop.
+	acting, sending sync.Mutex
 	// capturing is held while a stop is read from the adapter, and telling
 	// while the adapter is told of breakpoints, so that a part that starts
 	// has the same ones as the others.
@@ -967,7 +969,10 @@ func (s *session) unmarked(stream, text string) string {
 		number, message, _ := strings.Cut(inside, ">")
 		_, _ = rest.WriteString(text[:start])
 		if n, err := strconv.Atoi(number); err == nil && n > 0 && n <= len(s.marked) {
+			// One that was hit is bound, though a program that ends at once
+			// may be over before the adapter says so.
 			at := s.marked[n-1]
+			at.Bound, at.Message = true, ""
 			s.hit(at.Path, cmp.Or(at.Moved, at.Line), broken.ReplaceAllString(message, " "))
 		}
 		text = strings.TrimPrefix(after, "\n")
@@ -1894,6 +1899,7 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	// that follows is never taken for the one it is at. A thread moved in
 	// place of the one at the stop leaves that one first among those that
 	// wait.
+	s.sending.Lock()
 	s.mu.Lock()
 	was, at, queue := s.stop, s.current, slices.Clone(s.queue)
 	if !at.stops(t) {
@@ -1914,6 +1920,7 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	s.wake()
 	s.mu.Unlock()
 	err = t.part.request(ctx, command, map[string]any{"threadId": t.id}, nil)
+	s.sending.Unlock()
 	if _, refused := errors.AsType[*refusedError](err); refused {
 		s.mu.Lock()
 		if s.status == Running {
@@ -1938,8 +1945,8 @@ func (s *session) attend() {
 // pause asks the thread that is named, or one of every part, to stop. The
 // first that does is the stop. When one waits at a stop already, that is it.
 func (s *session) pause(ctx context.Context, on *int) error {
-	s.pausing.Lock()
-	defer s.pausing.Unlock()
+	s.sending.Lock()
+	defer s.sending.Unlock()
 	s.attend()
 	s.mu.Lock()
 	status, last := s.status, s.last
