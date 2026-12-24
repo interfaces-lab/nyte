@@ -1,0 +1,2473 @@
+{
+  "texts": {
+    "shop/price.go": "package shop\n\nimport \"fmt\"\n\ntype Item struct {\n\tName  string\n\tCents int\n}\n\n// Total is the price of items, with a discount on all but the first.\nfunc Total(items []Item, discount int) int {\n\tsum := 0\n\tfor i, item := range items {\n\t\tline := item.Cents\n\t\tif i > 0 {\n\t\t\tline -= line * discount / 100\n\t\t}\n\t\tsum += line\n\t}\n\tfmt.Println(\"total\", sum)\n\treturn sum\n}\n\nfunc Must(n int) int {\n\tif n < 0 {\n\t\tpanic(fmt.Sprintf(\"negative total %d\", n))\n\t}\n\treturn n\n}\n",
+    "shop/price_test.go": "package shop\n\nimport (\n\t\"sync\"\n\t\"testing\"\n)\n\nfunc TestTotal(t *testing.T) {\n\titems := []Item{{\"tea\", 450}, {\"cup\", 1200}, {\"spoon\", 300}}\n\tif got := Total(items, 10); got != 1800 {\n\t\tt.Errorf(\"Total = %d, want 1800\", got)\n\t}\n}\n\nfunc TestMust(t *testing.T) {\n\tMust(-5)\n}\n\nfunc TestTogether(t *testing.T) {\n\tvar all sync.WaitGroup\n\tfor i := range 3 {\n\t\tall.Go(func() {\n\t\t\tTotal([]Item{{\"tea\", i}}, 0)\n\t\t})\n\t}\n\tall.Wait()\n}\n",
+    "web/price.ts": "export interface Item {\n  name: string;\n  cents: number;\n}\n\nexport function total(items: Item[], discount: number): number {\n  let sum = 0;\n\n  for (const [index, item] of items.entries()) {\n    let line = item.cents;\n\n    if (index > 0) line -= (line * discount) / 100;\n    sum += line;\n  }\n\n  return sum;\n}\n",
+    "web/cart.ts": "import { total } from \"./price.ts\";\n\nconst items = [\n  { name: \"tea\", cents: 450 },\n  { name: \"cup\", cents: 1200 },\n];\n\nconsole.log(\"total\", total(items, 10));\n"
+  },
+  "adapters": {
+    "adapters": [
+      {
+        "name": "dlv",
+        "files": ["*.go"],
+        "state": "ready",
+        "launches": ["binary", "program", "test"],
+        "program": "/home/go/bin/dlv"
+      },
+      {
+        "name": "js-debug",
+        "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "state": "ready",
+        "launches": ["program", "test"],
+        "program": "/home/.nyte/server/adapters/js-debug-1.151.0-e106f4b93e28",
+        "build": {
+          "version": "1.151.0",
+          "url": "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
+          "size": 1265567,
+          "installed": true
+        }
+      }
+    ],
+    "answer": {
+      "state": "complete"
+    }
+  },
+  "missing": {
+    "adapters": [
+      {
+        "name": "dlv",
+        "files": ["*.go"],
+        "state": "ready",
+        "launches": ["binary", "program", "test"],
+        "program": "/home/go/bin/dlv"
+      },
+      {
+        "name": "js-debug",
+        "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "state": "missing",
+        "message": "js-debug-adapter is not on the PATH of the Nyte server; nyte debug adapters --install js-debug fetches version 1.151.0, 1.3 MB",
+        "launches": ["program", "test"],
+        "build": {
+          "version": "1.151.0",
+          "url": "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
+          "size": 1265567,
+          "installed": false
+        }
+      }
+    ],
+    "answer": {
+      "state": "complete"
+    }
+  },
+  "offline": {
+    "adapters": [
+      {
+        "name": "js-debug",
+        "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "state": "missing",
+        "message": "js-debug-adapter is not on the PATH of the Nyte server; nyte debug adapters --install js-debug fetches version 1.151.0, 1.3 MB",
+        "launches": ["program", "test"],
+        "build": {
+          "version": "1.151.0",
+          "url": "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
+          "size": 1265567,
+          "installed": false
+        }
+      }
+    ],
+    "answer": {
+      "state": "unavailable",
+      "provider": "js-debug",
+      "reason": "js-debug 1.151.0 was not installed: it could not be fetched: Get \"https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz\": proxyconnect tcp: dial tcp 127.0.0.1:9: connect: connection refused; nothing was left behind"
+    }
+  },
+  "installed": {
+    "adapters": [
+      {
+        "name": "js-debug",
+        "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "state": "ready",
+        "launches": ["program", "test"],
+        "program": "/home/.nyte/server/adapters/js-debug-1.151.0-e106f4b93e28",
+        "build": {
+          "version": "1.151.0",
+          "url": "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
+          "size": 1265567,
+          "installed": true
+        }
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "js-debug"
+    }
+  },
+  "list": {
+    "runner": "go",
+    "folder": ".",
+    "tests": [
+      {
+        "name": "TestTotal",
+        "line": 8,
+        "end": 13,
+        "run": "^TestTotal$"
+      },
+      {
+        "name": "TestMust",
+        "line": 15,
+        "end": 17,
+        "run": "^TestMust$"
+      },
+      {
+        "name": "TestTogether",
+        "line": 19,
+        "end": 27,
+        "run": "^TestTogether$"
+      }
+    ],
+    "run": "^(?:TestTotal|TestMust|TestTogether)$",
+    "inside": "/",
+    "answer": {
+      "state": "complete",
+      "provider": "go",
+      "checked": "3 tests"
+    }
+  },
+  "items": {
+    "variables": [
+      {
+        "name": "[0]",
+        "type": "example.com/till/shop.Item",
+        "value": "shop.Item {Name: \"tea\", Cents: 450}",
+        "ref": 1003
+      },
+      {
+        "name": "[1]",
+        "type": "example.com/till/shop.Item",
+        "value": "shop.Item {Name: \"cup\", Cents: 1200}",
+        "ref": 1004
+      },
+      {
+        "name": "[2]",
+        "type": "example.com/till/shop.Item",
+        "value": "shop.Item {Name: \"spoon\", Cents: 300}",
+        "ref": 1005
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "item": {
+    "variables": [
+      {
+        "name": "Name",
+        "type": "string",
+        "value": "\"cup\""
+      },
+      {
+        "name": "Cents",
+        "type": "int",
+        "value": "1200"
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "values": {
+    "values": [
+      {
+        "expression": "item.Name",
+        "type": "string",
+        "value": "\"cup\""
+      },
+      {
+        "expression": "len(items) * 2",
+        "type": "int",
+        "value": "6"
+      },
+      {
+        "expression": "gone",
+        "error": "Unable to evaluate expression: could not find symbol value for gone"
+      }
+    ],
+    "answer": {
+      "state": "partial",
+      "provider": "dlv",
+      "unchecked": [
+        {
+          "what": "shop/price.go:5",
+          "why": "did not bind: could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "what": "gone",
+          "why": "not evaluated: Unable to evaluate expression: could not find symbol value for gone"
+        }
+      ]
+    }
+  },
+  "stack": {
+    "folder": "/nyte-debug-test",
+    "frames": [
+      {
+        "index": 0,
+        "function": "shop.Total",
+        "path": "shop/price.go",
+        "line": 18
+      },
+      {
+        "index": 1,
+        "function": "shop.TestTotal",
+        "path": "shop/price_test.go",
+        "line": 10
+      },
+      {
+        "index": 2,
+        "function": "testing.tRunner",
+        "path": "/opt/go/1.27.5/src/testing/testing.go",
+        "line": 2195
+      },
+      {
+        "index": 3,
+        "function": "testing.(*T).Run.gowrap1",
+        "path": "/opt/go/1.27.5/src/testing/testing.go",
+        "line": 2260
+      },
+      {
+        "index": 4,
+        "function": "runtime.goexit",
+        "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+        "line": 1039
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "caller": {
+    "variables": [
+      {
+        "name": "t",
+        "type": "*testing.T",
+        "value": "*testing.T {common: testing.common {mu: (*sync.RWMutex)(0x3d187e1626c8), output: []uint8 len: 0, cap: 0, nil, w: io.Writer(testing.indenter) *(*io.Writer)(0x3d187e1626f8), o: *(*testing.outputWriter)(0x3d187e1e21c0), ran: false, failed: false, skipped: fal...",
+        "ref": 1007
+      },
+      {
+        "name": "items",
+        "type": "[]example.com/till/shop.Item",
+        "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+        "ref": 1008
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "threads": {
+    "folder": "/nyte-debug-test",
+    "threads": [
+      {
+        "id": 5,
+        "name": "* [Go 5] shop.Total (Thread 16552347)",
+        "status": "stopped",
+        "current": true,
+        "reason": "breakpoint",
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 18
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "name": "[Go 1] testing.(*T).Run",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 8,
+            "function": "main.main",
+            "path": "_testmain.go",
+            "line": 50
+          },
+          {
+            "index": 9,
+            "function": "runtime.main",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 302
+          },
+          {
+            "index": 10,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "above": 8
+      },
+      {
+        "id": 2,
+        "name": "[Go 2] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.forcegchelper",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 387
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "name": "[Go 17] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.bgsweep",
+            "path": "/opt/go/1.27.5/src/runtime/mgcsweep.go",
+            "line": 279
+          },
+          {
+            "index": 3,
+            "function": "runtime.gcenable.gowrap1",
+            "path": "/opt/go/1.27.5/src/runtime/mgc.go",
+            "line": 214
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "name": "[Go 18] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.(*scavengerState).park",
+            "path": "/opt/go/1.27.5/src/runtime/mgcscavenge.go",
+            "line": 425
+          },
+          {
+            "index": 3,
+            "function": "runtime.bgscavenge",
+            "path": "/opt/go/1.27.5/src/runtime/mgcscavenge.go",
+            "line": 653
+          },
+          {
+            "index": 4,
+            "function": "runtime.gcenable.gowrap2",
+            "path": "/opt/go/1.27.5/src/runtime/mgc.go",
+            "line": 215
+          },
+          {
+            "index": 5,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "[Go 3] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.updateMaxProcsGoroutine",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 7146
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "[Go 4] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.runFinalizers",
+            "path": "/opt/go/1.27.5/src/runtime/mfinal.go",
+            "line": 210
+          },
+          {
+            "index": 2,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "exceptions": {
+    "exceptions": [
+      {
+        "filter": "unrecovered-panic",
+        "label": "Unrecovered Panics",
+        "stops": true
+      },
+      {
+        "filter": "runtime-fatal-throw",
+        "label": "Fatal Throws",
+        "stops": true
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "set": {
+    "values": [
+      {
+        "expression": "discount",
+        "type": "int",
+        "value": "50"
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "afterSet": {
+    "id": "gjbyvz",
+    "status": "stopped",
+    "adapter": "dlv",
+    "kind": "test",
+    "target": "shop",
+    "folder": "/nyte-debug-test",
+    "stop": {
+      "number": 1,
+      "reason": "breakpoint",
+      "path": "shop/price.go",
+      "line": 18,
+      "function": "shop.Total",
+      "text": "sum += line",
+      "thread": 5,
+      "frames": [
+        {
+          "index": 0,
+          "function": "shop.Total",
+          "path": "shop/price.go",
+          "line": 18
+        },
+        {
+          "index": 1,
+          "function": "shop.TestTotal",
+          "path": "shop/price_test.go",
+          "line": 10
+        },
+        {
+          "index": 2,
+          "function": "testing.tRunner",
+          "path": "/opt/go/1.27.5/src/testing/testing.go",
+          "line": 2195
+        },
+        {
+          "index": 3,
+          "function": "testing.(*T).Run.gowrap1",
+          "path": "/opt/go/1.27.5/src/testing/testing.go",
+          "line": 2260
+        },
+        {
+          "index": 4,
+          "function": "runtime.goexit",
+          "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+          "line": 1039
+        }
+      ],
+      "locals": [
+        {
+          "name": "items",
+          "type": "[]example.com/till/shop.Item",
+          "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+          "ref": 1015
+        },
+        {
+          "name": "discount",
+          "type": "int",
+          "value": "50"
+        },
+        {
+          "name": "sum",
+          "type": "int",
+          "value": "450"
+        },
+        {
+          "name": "item",
+          "type": "example.com/till/shop.Item",
+          "value": "shop.Item {Name: \"cup\", Cents: 1200}",
+          "ref": 1016
+        },
+        {
+          "name": "i",
+          "type": "int",
+          "value": "1"
+        },
+        {
+          "name": "line",
+          "type": "int",
+          "value": "1080"
+        }
+      ]
+    },
+    "breakpoints": [
+      {
+        "path": "shop/price.go",
+        "line": 18,
+        "condition": "i == 1",
+        "bound": true
+      },
+      {
+        "path": "shop/price.go",
+        "line": 5,
+        "bound": false,
+        "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+      },
+      {
+        "path": "shop/price.go",
+        "line": 20,
+        "log": "sum={sum}",
+        "bound": true
+      }
+    ],
+    "printed": {
+      "from": 0,
+      "next": 0,
+      "text": ""
+    }
+  },
+  "stale": {
+    "code": "conflict",
+    "message": "the program is not at its stop 1 any more: it is stopped now at shop/price.go:13 in shop.Total on step. Nothing was done"
+  },
+  "goroutines": {
+    "folder": "/nyte-debug-test",
+    "threads": [
+      {
+        "id": 37,
+        "name": "* [Go 37] shop.Total (Thread 16552726)",
+        "status": "stopped",
+        "current": true,
+        "reason": "breakpoint",
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 12
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTogether.func1",
+            "path": "shop/price_test.go",
+            "line": 23
+          },
+          {
+            "index": 2,
+            "function": "sync.(*WaitGroup).Go.func1",
+            "path": "/opt/go/1.27.5/src/sync/waitgroup.go",
+            "line": 258
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "name": "[Go 1] testing.(*T).Run",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 8,
+            "function": "main.main",
+            "path": "_testmain.go",
+            "line": 50
+          },
+          {
+            "index": 9,
+            "function": "runtime.main",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 302
+          },
+          {
+            "index": 10,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "above": 8
+      },
+      {
+        "id": 2,
+        "name": "[Go 2] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.forcegchelper",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 387
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "name": "[Go 17] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.bgsweep",
+            "path": "/opt/go/1.27.5/src/runtime/mgcsweep.go",
+            "line": 279
+          },
+          {
+            "index": 3,
+            "function": "runtime.gcenable.gowrap1",
+            "path": "/opt/go/1.27.5/src/runtime/mgc.go",
+            "line": 214
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "name": "[Go 18] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.(*scavengerState).park",
+            "path": "/opt/go/1.27.5/src/runtime/mgcscavenge.go",
+            "line": 425
+          },
+          {
+            "index": 3,
+            "function": "runtime.bgscavenge",
+            "path": "/opt/go/1.27.5/src/runtime/mgcscavenge.go",
+            "line": 653
+          },
+          {
+            "index": 4,
+            "function": "runtime.gcenable.gowrap2",
+            "path": "/opt/go/1.27.5/src/runtime/mgc.go",
+            "line": 215
+          },
+          {
+            "index": 5,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "[Go 3] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.goparkunlock",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 480
+          },
+          {
+            "index": 2,
+            "function": "runtime.updateMaxProcsGoroutine",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 7146
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "name": "[Go 33] runtime.gopark",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "runtime.gopark",
+            "path": "/opt/go/1.27.5/src/runtime/proc.go",
+            "line": 475
+          },
+          {
+            "index": 1,
+            "function": "runtime.runFinalizers",
+            "path": "/opt/go/1.27.5/src/runtime/mfinal.go",
+            "line": 210
+          },
+          {
+            "index": 2,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 34,
+        "name": "[Go 34] sync.runtime_SemacquireWaitGroup",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 5,
+            "function": "shop.TestTogether",
+            "path": "shop/price_test.go",
+            "line": 26
+          },
+          {
+            "index": 6,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 7,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 8,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "above": 5
+      },
+      {
+        "id": 35,
+        "name": "[Go 35] shop.Total (Thread 16552757)",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 12
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTogether.func1",
+            "path": "shop/price_test.go",
+            "line": 23
+          },
+          {
+            "index": 2,
+            "function": "sync.(*WaitGroup).Go.func1",
+            "path": "/opt/go/1.27.5/src/sync/waitgroup.go",
+            "line": 258
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      },
+      {
+        "id": 36,
+        "name": "[Go 36] shop.Total (Thread 16552758)",
+        "status": "stopped",
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 12
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTogether.func1",
+            "path": "shop/price_test.go",
+            "line": 23
+          },
+          {
+            "index": 2,
+            "function": "sync.(*WaitGroup).Go.func1",
+            "path": "/opt/go/1.27.5/src/sync/waitgroup.go",
+            "line": 258
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ]
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "dlv"
+    }
+  },
+  "jsExceptions": {
+    "exceptions": [
+      {
+        "filter": "all",
+        "label": "Caught Exceptions",
+        "description": "Breaks on all throw errors, even if they're caught later.",
+        "stops": false
+      },
+      {
+        "filter": "uncaught",
+        "label": "Uncaught Exceptions",
+        "description": "Breaks only on errors or promise rejections that are not handled.",
+        "stops": true
+      }
+    ],
+    "answer": {
+      "state": "complete",
+      "provider": "js-debug"
+    }
+  },
+  "kept": {
+    "sessions": [
+      {
+        "id": "2u6rg2",
+        "status": "stopped",
+        "adapter": "dlv",
+        "kind": "test",
+        "target": "shop",
+        "folder": "/nyte-debug-test",
+        "chat": "chat_01a2a9be-6473-7ab8-8877-843f78c0b8b3",
+        "stop": {
+          "number": 1,
+          "reason": "breakpoint",
+          "path": "shop/price.go",
+          "line": 21,
+          "function": "shop.Total",
+          "text": "return sum",
+          "thread": 5,
+          "frames": [
+            {
+              "index": 0,
+              "function": "shop.Total",
+              "path": "shop/price.go",
+              "line": 21
+            },
+            {
+              "index": 1,
+              "function": "shop.TestTotal",
+              "path": "shop/price_test.go",
+              "line": 10
+            },
+            {
+              "index": 2,
+              "function": "testing.tRunner",
+              "path": "/opt/go/1.27.5/src/testing/testing.go",
+              "line": 2195
+            },
+            {
+              "index": 3,
+              "function": "testing.(*T).Run.gowrap1",
+              "path": "/opt/go/1.27.5/src/testing/testing.go",
+              "line": 2260
+            },
+            {
+              "index": 4,
+              "function": "runtime.goexit",
+              "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+              "line": 1039
+            }
+          ],
+          "locals": []
+        },
+        "breakpoints": [
+          {
+            "path": "shop/price.go",
+            "line": 21,
+            "bound": true
+          }
+        ]
+      }
+    ],
+    "answer": {
+      "state": "complete"
+    }
+  },
+  "crashEnd": {
+    "id": "9csxda",
+    "status": "ended",
+    "adapter": "dlv",
+    "kind": "test",
+    "target": "shop",
+    "folder": "/nyte-debug-test",
+    "stop": {
+      "number": 1,
+      "reason": "exception",
+      "message": "panic: \"negative total -5\"",
+      "path": "shop/price.go",
+      "line": 26,
+      "function": "shop.Must",
+      "text": "panic(fmt.Sprintf(\"negative total %d\", n))",
+      "thread": 7,
+      "frames": [
+        {
+          "index": 5,
+          "function": "shop.Must",
+          "path": "shop/price.go",
+          "line": 26
+        },
+        {
+          "index": 6,
+          "function": "shop.TestMust",
+          "path": "shop/price_test.go",
+          "line": 16
+        },
+        {
+          "index": 7,
+          "function": "testing.tRunner",
+          "path": "/opt/go/1.27.5/src/testing/testing.go",
+          "line": 2195
+        },
+        {
+          "index": 8,
+          "function": "testing.(*T).Run.gowrap1",
+          "path": "/opt/go/1.27.5/src/testing/testing.go",
+          "line": 2260
+        },
+        {
+          "index": 9,
+          "function": "runtime.goexit",
+          "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+          "line": 1039
+        }
+      ],
+      "above": 5,
+      "locals": [
+        {
+          "name": "n",
+          "type": "int",
+          "value": "-5"
+        }
+      ]
+    },
+    "end": {
+      "why": "stopped"
+    },
+    "printed": {
+      "from": 27,
+      "next": 27,
+      "text": ""
+    }
+  },
+  "total": [
+    {
+      "id": "gjbyvz",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": false
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": false
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 1,
+        "reason": "breakpoint",
+        "path": "shop/price.go",
+        "line": 18,
+        "function": "shop.Total",
+        "text": "sum += line",
+        "thread": 5,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 18
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+            "ref": 1001
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "10"
+          },
+          {
+            "name": "sum",
+            "type": "int",
+            "value": "450"
+          },
+          {
+            "name": "item",
+            "type": "example.com/till/shop.Item",
+            "value": "shop.Item {Name: \"cup\", Cents: 1200}",
+            "ref": 1002
+          },
+          {
+            "name": "i",
+            "type": "int",
+            "value": "1"
+          },
+          {
+            "name": "line",
+            "type": "int",
+            "value": "1080"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 1,
+        "reason": "breakpoint",
+        "path": "shop/price.go",
+        "line": 18,
+        "function": "shop.Total",
+        "text": "sum += line",
+        "thread": 5,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 18
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+            "ref": 1015
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "50"
+          },
+          {
+            "name": "sum",
+            "type": "int",
+            "value": "450"
+          },
+          {
+            "name": "item",
+            "type": "example.com/till/shop.Item",
+            "value": "shop.Item {Name: \"cup\", Cents: 1200}",
+            "ref": 1016
+          },
+          {
+            "name": "i",
+            "type": "int",
+            "value": "1"
+          },
+          {
+            "name": "line",
+            "type": "int",
+            "value": "1080"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 2,
+        "reason": "step",
+        "path": "shop/price.go",
+        "line": 13,
+        "function": "shop.Total",
+        "text": "for i, item := range items {",
+        "thread": 5,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 13
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+            "ref": 1001
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "50"
+          },
+          {
+            "name": "sum",
+            "type": "int",
+            "value": "1530"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 18,
+          "condition": "i == 1",
+          "bound": true
+        },
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 2,
+        "reason": "step",
+        "path": "shop/price.go",
+        "line": 13,
+        "function": "shop.Total",
+        "text": "for i, item := range items {",
+        "thread": 5,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 13
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+            "ref": 1001
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "50"
+          },
+          {
+            "name": "sum",
+            "type": "int",
+            "value": "1530"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "logged": [
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "text": "sum=1680"
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "logged": [],
+      "printed": {
+        "from": 0,
+        "next": 11,
+        "text": "total 1680\n"
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "logged": [],
+      "printed": {
+        "from": 11,
+        "next": 90,
+        "text": "--- FAIL: TestTotal (0.28s)\n    price_test.go:11: Total = 1680, want 1800\nFAIL\n"
+      }
+    },
+    {
+      "id": "gjbyvz",
+      "status": "ended",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "end": {
+        "why": "exited",
+        "code": 1
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 5,
+          "bound": false,
+          "message": "could not find statement at /nyte-debug-test/shop/price.go:5, please use a line with a statement"
+        },
+        {
+          "path": "shop/price.go",
+          "line": 20,
+          "log": "sum={sum}",
+          "bound": true
+        }
+      ],
+      "logged": [],
+      "printed": {
+        "from": 90,
+        "next": 90,
+        "text": ""
+      }
+    }
+  ],
+  "crash": [
+    {
+      "id": "9csxda",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "9csxda",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "9csxda",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "printed": {
+        "from": 0,
+        "next": 27,
+        "text": "--- FAIL: TestMust (0.00s)\n"
+      }
+    },
+    {
+      "id": "9csxda",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 1,
+        "reason": "exception",
+        "message": "panic: \"negative total -5\"",
+        "path": "shop/price.go",
+        "line": 26,
+        "function": "shop.Must",
+        "text": "panic(fmt.Sprintf(\"negative total %d\", n))",
+        "thread": 7,
+        "frames": [
+          {
+            "index": 5,
+            "function": "shop.Must",
+            "path": "shop/price.go",
+            "line": 26
+          },
+          {
+            "index": 6,
+            "function": "shop.TestMust",
+            "path": "shop/price_test.go",
+            "line": 16
+          },
+          {
+            "index": 7,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 8,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 9,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "above": 5,
+        "locals": [
+          {
+            "name": "n",
+            "type": "int",
+            "value": "-5"
+          }
+        ]
+      },
+      "printed": {
+        "from": 27,
+        "next": 27,
+        "text": ""
+      }
+    }
+  ],
+  "together": [
+    {
+      "id": "yc6cz6",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 12,
+          "bound": false
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "yc6cz6",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 12,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "yc6cz6",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 12,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "yc6cz6",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 1,
+        "reason": "breakpoint",
+        "path": "shop/price.go",
+        "line": 12,
+        "function": "shop.Total",
+        "text": "sum := 0",
+        "thread": 37,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 12
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTogether.func1",
+            "path": "shop/price_test.go",
+            "line": 23
+          },
+          {
+            "index": 2,
+            "function": "sync.(*WaitGroup).Go.func1",
+            "path": "/opt/go/1.27.5/src/sync/waitgroup.go",
+            "line": 258
+          },
+          {
+            "index": 3,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 1, cap: 1, [{Name: \"tea\", Cents: 2}]",
+            "ref": 1001
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "0"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 12,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    }
+  ],
+  "never": [
+    {
+      "id": "xkffc9",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 25,
+          "bound": false
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "xkffc9",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 25,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "xkffc9",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 25,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "xkffc9",
+      "status": "running",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 25,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 16,
+        "text": "total 1800\nPASS\n"
+      }
+    },
+    {
+      "id": "xkffc9",
+      "status": "ended",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "end": {
+        "why": "exited",
+        "code": 0
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 25,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 16,
+        "next": 16,
+        "text": ""
+      }
+    }
+  ],
+  "broken": [
+    {
+      "id": "3xvqzd",
+      "status": "starting",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "3xvqzd",
+      "status": "ended",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "end": {
+        "why": "refused",
+        "message": "dlv refused launch: Failed to launch: Build error: Check the debug console for details."
+      },
+      "output": "Building tests of .\nBuild Error: go test -c -o /var/folders/70/ll0pwzzn4m74dxzp5kp26mx80000gn/T/nyte-debug-1121fc9d/nyte-debug-1668910033/debuggee -gcflags all=-N -l .\n# example.com/till/shop [example.com/till/shop.test]\n./price.go:28:9: undefined: m (exit status 1)\n",
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    }
+  ],
+  "moved": [
+    {
+      "id": "nkav7q",
+      "status": "starting",
+      "adapter": "js-debug",
+      "kind": "program",
+      "target": "web/cart.ts",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "web/price.ts",
+          "line": 8,
+          "bound": false
+        },
+        {
+          "path": "web/price.ts",
+          "line": 99,
+          "bound": false
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "nkav7q",
+      "status": "starting",
+      "adapter": "js-debug",
+      "kind": "program",
+      "target": "web/cart.ts",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "web/price.ts",
+          "line": 8,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        },
+        {
+          "path": "web/price.ts",
+          "line": 99,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "nkav7q",
+      "status": "running",
+      "adapter": "js-debug",
+      "kind": "program",
+      "target": "web/cart.ts",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "web/price.ts",
+          "line": 8,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        },
+        {
+          "path": "web/price.ts",
+          "line": 99,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "nkav7q",
+      "status": "running",
+      "adapter": "js-debug",
+      "kind": "program",
+      "target": "web/cart.ts",
+      "folder": "/nyte-debug-test",
+      "breakpoints": [
+        {
+          "path": "web/price.ts",
+          "line": 8,
+          "bound": true,
+          "moved": 9
+        },
+        {
+          "path": "web/price.ts",
+          "line": 99,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    },
+    {
+      "id": "nkav7q",
+      "status": "stopped",
+      "adapter": "js-debug",
+      "kind": "program",
+      "target": "web/cart.ts",
+      "folder": "/nyte-debug-test",
+      "stop": {
+        "number": 1,
+        "reason": "breakpoint",
+        "path": "web/price.ts",
+        "line": 9,
+        "function": "total",
+        "text": "for (const [index, item] of items.entries()) {",
+        "thread": 1,
+        "child": "cart.ts [31346]",
+        "frames": [
+          {
+            "index": 0,
+            "function": "total",
+            "path": "web/price.ts",
+            "line": 9
+          },
+          {
+            "index": 1,
+            "function": "<anonymous>",
+            "path": "web/cart.ts",
+            "line": 8
+          },
+          {
+            "index": 2,
+            "function": "ModuleJobSync.#evaluateSync"
+          },
+          {
+            "index": 3,
+            "function": "ModuleJobSync.runSync"
+          },
+          {
+            "index": 4,
+            "function": "<anonymous>"
+          },
+          {
+            "index": 5,
+            "function": "TracingChannel.traceSync"
+          },
+          {
+            "index": 6,
+            "function": "ModuleLoader.importForEntryPoint"
+          },
+          {
+            "index": 7,
+            "function": "function Module(id = '', parent) {.executeUserEntryPoint"
+          }
+        ],
+        "more": 1,
+        "locals": [
+          {
+            "name": "discount",
+            "type": "number",
+            "value": "10"
+          },
+          {
+            "name": "items",
+            "type": "Array",
+            "value": "(2) [{…}, {…}]",
+            "ref": 4294967300
+          },
+          {
+            "name": "sum",
+            "type": "number",
+            "value": "0"
+          },
+          {
+            "name": "this",
+            "type": "undefined",
+            "value": "undefined"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "web/price.ts",
+          "line": 8,
+          "bound": true,
+          "moved": 9
+        },
+        {
+          "path": "web/price.ts",
+          "line": 99,
+          "bound": false,
+          "message": "no code at the line in what has loaded so far"
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 0,
+        "text": ""
+      }
+    }
+  ],
+  "chats": [
+    {
+      "id": "2u6rg2",
+      "status": "stopped",
+      "adapter": "dlv",
+      "kind": "test",
+      "target": "shop",
+      "folder": "/nyte-debug-test",
+      "chat": "chat_01a2a9be-6473-7ab8-8877-843f78c0b8b3",
+      "stop": {
+        "number": 1,
+        "reason": "breakpoint",
+        "path": "shop/price.go",
+        "line": 21,
+        "function": "shop.Total",
+        "text": "return sum",
+        "thread": 5,
+        "frames": [
+          {
+            "index": 0,
+            "function": "shop.Total",
+            "path": "shop/price.go",
+            "line": 21
+          },
+          {
+            "index": 1,
+            "function": "shop.TestTotal",
+            "path": "shop/price_test.go",
+            "line": 10
+          },
+          {
+            "index": 2,
+            "function": "testing.tRunner",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2195
+          },
+          {
+            "index": 3,
+            "function": "testing.(*T).Run.gowrap1",
+            "path": "/opt/go/1.27.5/src/testing/testing.go",
+            "line": 2260
+          },
+          {
+            "index": 4,
+            "function": "runtime.goexit",
+            "path": "/opt/go/1.27.5/src/runtime/asm_arm64.s",
+            "line": 1039
+          }
+        ],
+        "locals": [
+          {
+            "name": "items",
+            "type": "[]example.com/till/shop.Item",
+            "value": "[]shop.Item len: 3, cap: 3, [{Name: \"tea\", Cents: 450},{Name: \"cup\", Cents: 1200},{Name: \"spoon\", Cents: 300}]",
+            "ref": 1001
+          },
+          {
+            "name": "discount",
+            "type": "int",
+            "value": "10"
+          },
+          {
+            "name": "sum",
+            "type": "int",
+            "value": "1800"
+          }
+        ]
+      },
+      "breakpoints": [
+        {
+          "path": "shop/price.go",
+          "line": 21,
+          "bound": true
+        }
+      ],
+      "printed": {
+        "from": 0,
+        "next": 11,
+        "text": "total 1800\n"
+      }
+    }
+  ]
+}
