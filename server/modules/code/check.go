@@ -192,56 +192,63 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	found, refusals := make([][]finding, len(asks)), make([]string, len(asks))
 	pull := func(i int) error {
 		file, server := asks[i].file, asks[i].server
-		err := q.asked(server, file, func() error {
-			answer, err := server.Request(ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
-			if err != nil {
-				return err
-			}
-			var report struct {
-				Items []struct {
-					Range struct {
-						Start position `json:"start"`
-					} `json:"range"`
-					Severity int            `json:"severity"`
-					Code     jsontext.Value `json:"code"`
-					Source   string         `json:"source"`
-					Message  string         `json:"message"`
-				} `json:"items"`
-			}
-			if err := json.Unmarshal(answer, &report); err != nil {
-				return fmt.Errorf("%s answered %s with what isn't a report: %w", server.Name(), checks.method, err)
-			}
-			found[i] = nil
-			for _, item := range report.Items {
-				code := string(item.Code)
-				if item.Code.Kind() == '"' {
-					_ = json.Unmarshal(item.Code, &code)
-				}
-				// A finding without a severity is the client's to rank.
-				severity := min(max(item.Severity, 1), len(severities)) - 1
-				found[i] = append(found[i], finding{file: file, at: item.Range.Start, server: server, severity: severity, code: code, source: item.Source, message: item.Message})
-			}
-			return nil
-		})
+		answer, err := server.Request(ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
 		if refused(err) {
-			refusals[i], err = brief(err.Error()), nil
+			refusals[i] = brief(err.Error())
+			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		var report struct {
+			Items []struct {
+				Range struct {
+					Start position `json:"start"`
+				} `json:"range"`
+				Severity int            `json:"severity"`
+				Code     jsontext.Value `json:"code"`
+				Source   string         `json:"source"`
+				Message  string         `json:"message"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(answer, &report); err != nil {
+			return fmt.Errorf("%s answered %s with what isn't a report: %w", server.Name(), checks.method, err)
+		}
+		found[i], refusals[i] = nil, ""
+		for _, item := range report.Items {
+			code := string(item.Code)
+			if item.Code.Kind() == '"' {
+				_ = json.Unmarshal(item.Code, &code)
+			}
+			// A finding without a severity is the client's to rank.
+			severity := min(max(item.Severity, 1), len(severities)) - 1
+			found[i] = append(found[i], finding{file: file, at: item.Range.Start, server: server, severity: severity, code: code, source: item.Source, message: item.Message})
+		}
+		return nil
 	}
 	if err := each(len(asks), pull); err != nil {
 		return checkResult{}, err
 	}
-	// A server that loads its root answers about a file it didn't load by
+	// A server is asked about a file as it is. One that refuses is shown the
+	// file. One that loads its root answers about a file it didn't load by
 	// loading the file alone, where it can, and then finds errors the file
-	// doesn't have in its project. So a file it finds errors in is shown to
-	// it, which is when it loads what the file belongs to, and asked about
-	// again.
+	// doesn't have beside the rest of its project: so a file it finds errors
+	// in is shown to it too. Being shown a file is what makes it load what
+	// the file belongs to, so every file of the same folder is asked about
+	// again while it is.
+	beside := map[string]bool{}
+	for i, ask := range asks {
+		if refusals[i] == "" && !(ask.server.LoadsRoot() && slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 })) {
+			continue
+		}
+		if err := ask.server.Show(ask.file); err != nil {
+			return checkResult{}, err
+		}
+		beside[ask.server.Root()+"\x00"+filepath.Dir(ask.file)] = true
+	}
 	var again []int
 	for i, ask := range asks {
-		if ask.server.LoadsRoot() && slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 }) {
-			if err := ask.server.Show(ask.file); err != nil {
-				return checkResult{}, err
-			}
+		if beside[ask.server.Root()+"\x00"+filepath.Dir(ask.file)] && (refusals[i] != "" || ask.server.LoadsRoot()) {
 			again = append(again, i)
 		}
 	}
