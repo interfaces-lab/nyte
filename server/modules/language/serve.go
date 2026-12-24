@@ -33,7 +33,10 @@ type UnservedError struct {
 	Server string
 	// State is StateMissing or StateFailed.
 	State State
-	err   error
+	// Why is the commands to install one of, for a server that is missing,
+	// and what went wrong, for one that failed.
+	Why string
+	err error
 }
 
 func (u *UnservedError) Error() string { return u.err.Error() }
@@ -42,7 +45,9 @@ func (u *UnservedError) Unwrap() error { return u.err }
 // Serve answers with the server for the file at path in folder, as
 // language.request finds it: started when it isn't running, waited for until
 // it is ready, and shown the file and every file an editor has open under its
-// root. When no server can answer, the error is an *UnservedError.
+// root. A server that loads its root isn't shown the file unless an editor
+// has it open: it is told of every change made on disk before the call, where
+// it asked to be. When no server can answer, the error is an *UnservedError.
 func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, error) {
 	t, err := locate(folder, path)
 	if err != nil {
@@ -52,11 +57,42 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 	if err != nil {
 		return nil, err
 	}
-	if _, err := in.sync(t); err != nil {
+	if in.server.loads == loadsRoot {
+		in.mu.Lock()
+		watch := in.watch
+		in.mu.Unlock()
+		if watch != nil {
+			watch.Flush()
+		}
+		in.syncing.Lock()
+		err = in.follow()
+		in.syncing.Unlock()
+	} else {
+		_, err = in.sync(t)
+	}
+	if err != nil {
 		release()
 		return nil, err
 	}
 	return &Server{l: l, in: in, folder: t.folder, release: release}, nil
+}
+
+// LoadsRoot says the server loaded every project under its root when it
+// started and reads from the disk the files it isn't shown. It answers about
+// a file without being shown it, loading the file then if it can, and refuses
+// one it can't load until it is shown it.
+func (s *Server) LoadsRoot() bool { return s.in.server.loads == loadsRoot }
+
+// Shown says how many files the server is shown now, and how many it has
+// been shown since it started. A caller that finds none shown, and the same
+// count when it looks again, knows none was shown in between. A server that
+// loads its root answers every question from that one load for as long as it
+// is shown no file: a file it is shown may make it load the code another way,
+// and answer some questions from there.
+func (s *Server) Shown() (now int, ever uint64) {
+	s.in.syncing.Lock()
+	defer s.in.syncing.Unlock()
+	return len(s.in.shown), s.in.opened
 }
 
 // Name is the server's name in the table, such as gopls or typescript.

@@ -84,9 +84,9 @@ func (in *instance) register(params jsontext.Value) {
 		}
 		in.watchers[r.ID] = watchers
 	}
-	if len(in.watchers) > 0 && in.unwatch == nil && !in.unwatched {
-		if stop, err := workspace.WatchDisk(in.folder, in.changedOnDisk); err == nil {
-			in.unwatch = stop
+	if len(in.watchers) > 0 && in.watch == nil && !in.unwatched {
+		if watch, err := workspace.WatchDisk(in.folder, in.changedOnDisk); err == nil {
+			in.watch = watch
 		}
 	}
 }
