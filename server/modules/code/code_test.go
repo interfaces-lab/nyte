@@ -394,6 +394,54 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 	}
 }
 
+func TestRefusedFileDefinitionsAreRememberedUntilADiskOrEditorChange(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":              "module example.com/fake\n",
+		"lib/host.go":         "def host\n",
+		"app/other.go":        "// host\n",
+		"app/main_foreign.go": "// host\n",
+	})
+	openedLog := filepath.Join(t.TempDir(), "opened")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles", "NYTE_TEST_OPENED="+openedLog)
+	owner := nytetest.New(t).Owner()
+	refs := func() referenced {
+		t.Helper()
+		return owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"}).Decode[referenced]("")
+	}
+	foreignOpens := func() int {
+		t.Helper()
+		raw, _ := os.ReadFile(openedLog)
+		return strings.Count(string(raw), filepath.Join(dir, "app", "main_foreign.go"))
+	}
+
+	first := refs()
+	if second := refs(); !slices.Equal(rows(second.References), rows(first.References)) || foreignOpens() != 1 {
+		t.Fatalf("repeat call opened foreign file %d times, want 1; got %v want %v", foreignOpens(), rows(second.References), rows(first.References))
+	}
+	foreign := filepath.Join(dir, "app", "main_foreign.go")
+	if err := os.WriteFile(foreign, []byte("import ../lib/host.go\nuse host\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := refs(); !slices.Contains(rows(got.References), "app/main_foreign.go:2:5 use host") || foreignOpens() != 2 {
+		t.Fatalf("after disk edit to refused file, opens=%d refs=%v", foreignOpens(), rows(got.References))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app", "other.go"), []byte("// other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := refs(); got.Answer.State != code.Complete || foreignOpens() != 3 {
+		t.Fatalf("after disk edit to another file, opens=%d answer=%+v", foreignOpens(), got.Answer)
+	}
+	doc := owner.Watch("documents.open", params{"folder": dir, "path": "app/main_foreign.go"})
+	owner.Call("documents.change", params{
+		"folder": dir, "path": "app/main_foreign.go", "version": doc.Next().Decode[int]("version"),
+		"changes": []params{{"text": "// host\n"}},
+	}).AssertOK()
+	if got := refs(); slices.Contains(rows(got.References), "app/main_foreign.go:2:5 use host") {
+		t.Fatalf("after unsaved edit, refs still contain removed use: %v", rows(got.References))
+	}
+}
+
 func TestAnOperationAServerRegistersLaterIsOffered(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
