@@ -1,0 +1,198 @@
+package language
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// Server is the language server that serves a file, for one question asked of
+// it from Go. It stays running, and the files it was shown stay shown, until
+// Release. A file is named by its absolute path.
+type Server struct {
+	l       *Language
+	in      *instance
+	folder  string
+	release func()
+
+	mu   sync.Mutex
+	held []func()
+}
+
+// An UnservedError is why no language server answers for a file: none in the table
+// serves it, the one that does isn't installed, or it failed to start. It
+// reads, and is answered over the API, as language.request answers it.
+type UnservedError struct {
+	// Server is the server that serves the file. It is empty when none does.
+	Server string
+	// State is StateMissing or StateFailed.
+	State State
+	err   error
+}
+
+func (u *UnservedError) Error() string { return u.err.Error() }
+func (u *UnservedError) Unwrap() error { return u.err }
+
+// Serve answers with the server for the file at path in folder, as
+// language.request finds it: started when it isn't running, waited for until
+// it is ready, and shown the file and every file an editor has open under its
+// root. When no server can answer, the error is an *UnservedError.
+func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, error) {
+	t, err := locate(folder, path)
+	if err != nil {
+		return nil, err
+	}
+	in, release, err := l.serving(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := in.sync(t); err != nil {
+		release()
+		return nil, err
+	}
+	return &Server{l: l, in: in, folder: t.folder, release: release}, nil
+}
+
+// Name is the server's name in the table, such as gopls or typescript.
+func (s *Server) Name() string { return s.in.server.name }
+
+// Root is the folder the server runs for.
+func (s *Server) Root() string { return s.in.root }
+
+// Language is the language the server takes a file to be in, by its name.
+// It is empty for a file the server doesn't serve.
+func (s *Server) Language(file string) string { return s.in.server.language(file) }
+
+// Within says whether a file is under the server's root, where it can be
+// shown to it.
+func (s *Server) Within(file string) bool {
+	_, ok := s.in.within(file)
+	return ok
+}
+
+// Package is the folder of the package a file is in: the nearest folder
+// holding one of the server's marker files, from the file's up to the folder
+// the server was asked for in, or that folder when none does.
+func (s *Server) Package(file string) string {
+	for dir := filepath.Dir(file); dir != s.folder && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if s.in.server.marks(dir) {
+			return dir
+		}
+	}
+	return s.folder
+}
+
+// Capability is what the server answered initialize with for one of its
+// capabilities, such as referencesProvider or, with dots, a capability inside
+// another, such as workspace.fileOperations.willRename. It is nil when the
+// server didn't name it.
+func (s *Server) Capability(path string) jsontext.Value {
+	found := s.in.offered
+	for name := range strings.SplitSeq(path, ".") {
+		var inside map[string]jsontext.Value
+		if json.Unmarshal(found, &inside) != nil {
+			return nil
+		}
+		found = inside[name]
+	}
+	return found
+}
+
+// Offers says whether the server answers an LSP request: it named the
+// request's capability when it started, as anything but false or null, or has
+// registered the request's method since.
+func (s *Server) Offers(method, capability string) bool {
+	if named := bytes.TrimSpace(s.Capability(capability)); len(named) > 0 && !bytes.Equal(named, []byte("false")) && !bytes.Equal(named, []byte("null")) {
+		return true
+	}
+	s.in.mu.Lock()
+	defer s.in.mu.Unlock()
+	for _, registered := range s.in.dynamic {
+		if registered == method {
+			return true
+		}
+	}
+	return false
+}
+
+// Show shows the server more files, as their editors share them, and keeps
+// them shown until Release. A server that loads a project only once it has
+// seen one of its files answers for that project from then on.
+func (s *Server) Show(files ...string) error {
+	s.in.syncing.Lock()
+	defer s.in.syncing.Unlock()
+	for _, file := range files {
+		rel, ok := s.in.within(file)
+		if !ok {
+			return fmt.Errorf("%s is outside %s, the root %s runs for", file, s.in.root, s.in.server.name)
+		}
+		s.mu.Lock()
+		s.held = append(s.held, s.l.keep(s.in.key, s.in, rel))
+		s.mu.Unlock()
+		if _, err := s.in.show(rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Text is a file's text as the server is shown it: as its editors share it
+// when it is under the server's root, and as it is on disk when it isn't.
+func (s *Server) Text(file string) (string, error) {
+	if rel, ok := s.in.within(file); ok {
+		shared, err := s.in.files.Text(s.in.root, rel, "")
+		return shared.Text, err
+	}
+	return s.in.files.ReadText(filepath.Dir(file), filepath.Base(file))
+}
+
+// Request sends one LSP request and answers with its result, as
+// language.request does.
+func (s *Server) Request(ctx context.Context, method string, params any) (jsontext.Value, error) {
+	return s.in.call(ctx, method, params)
+}
+
+// Apply applies a workspace edit the server answered with, as language.apply
+// does.
+func (s *Server) Apply(ctx context.Context, edit jsontext.Value) error {
+	return s.in.edit(ctx, edit)
+}
+
+// Release lets go of the server and closes, in it, the files it was shown
+// that nothing else holds and no editor has open.
+func (s *Server) Release() {
+	s.mu.Lock()
+	held := slices.Clone(s.held)
+	s.held = nil
+	s.mu.Unlock()
+	for _, release := range held {
+		release()
+	}
+	s.release()
+	s.in.syncing.Lock()
+	defer s.in.syncing.Unlock()
+	_ = s.in.tidy()
+}
+
+// URI is the file:// URI of an absolute path, as LSP names a file.
+func URI(file string) string { return fileURI(file) }
+
+// Path is the absolute path a file:// URI names.
+func Path(uri string) (string, bool) { return uriPath(uri) }
+
+// Named is the name of the first server in the table that serves a file, by
+// its name. It is empty when none does.
+func Named(file string) string {
+	for i := range servers {
+		if servers[i].language(file) != "" {
+			return servers[i].name
+		}
+	}
+	return ""
+}

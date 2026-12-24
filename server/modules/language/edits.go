@@ -63,18 +63,22 @@ func (l *Language) edit(ctx context.Context, _ api.Owner, p editParams) (api.Non
 		return api.None{}, err
 	}
 	defer release()
-	steps, err := changes(jsontext.Value(p.Edit))
+	return api.None{}, in.edit(ctx, jsontext.Value(p.Edit))
+}
+
+func (in *instance) edit(ctx context.Context, edit jsontext.Value) error {
+	steps, err := changes(edit)
 	if err != nil {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
+		return &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
 	}
 	done := in.apply(ctx, steps)
 	switch {
 	case done.Applied:
-		return api.None{}, nil
+		return nil
 	case *done.FailedChange > 0:
-		return api.None{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s; the %d changes before it were applied", done.FailureReason, *done.FailedChange)}
+		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s; the %d changes before it were applied", done.FailureReason, *done.FailedChange)}
 	}
-	return api.None{}, &api.Error{Code: api.CodeConflict, Message: done.FailureReason + "; nothing was changed"}
+	return &api.Error{Code: api.CodeConflict, Message: done.FailureReason + "; nothing was changed"}
 }
 
 func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applied {
