@@ -9,7 +9,10 @@
 // or to a port. A session belongs to a chat, or to the owner, and ends when
 // it is stopped, when the call that started it for one stop answers, when
 // its chat's run ends, when nothing has asked it anything for ten minutes,
-// and when the server stops. Ending it ends every process it started.
+// and when the server stops. Ending it ends every process it started. The
+// owner reaches a chat's sessions, and keeps one that is open in an editor
+// when the chat's run ends. A chat is told what the owner did with its
+// program before anything it asks of the program is done.
 package debug
 
 import (
@@ -23,6 +26,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -115,6 +119,10 @@ type Debug struct {
 	closed   bool
 	sessions map[string]*session
 	gone     []gone
+
+	// news is closed when the list of sessions has changed.
+	newsMu sync.Mutex
+	news   chan struct{}
 }
 
 type gone struct{ id, chat, why string }
@@ -129,7 +137,7 @@ func New(trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan 
 	if after == nil {
 		after = time.After
 	}
-	d := &Debug{trees: trees, env: env, after: after, declares: declares, sessions: map[string]*session{}, fetching: make(chan struct{}, 1)}
+	d := &Debug{trees: trees, env: env, after: after, declares: declares, sessions: map[string]*session{}, fetching: make(chan struct{}, 1), news: make(chan struct{})}
 	if env.Home != "" {
 		// The folder is short, since a Unix socket's path is, and is the
 		// same for a home each time, so that what was left is found.
@@ -164,15 +172,43 @@ func (d *Debug) Close() error {
 }
 
 // RunEnded ends the sessions of a chat whose run has ended. It does not
-// wait for them.
+// wait for them. One the owner has open, and keeps, is the owner's from then
+// on.
 func (d *Debug) RunEnded(chat id.Chat) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, s := range d.sessions {
-		if s.chat == chat.String() {
-			go s.end(End{Why: RunEnded})
+		if s.chat != chat.String() {
+			continue
 		}
+		s.mu.Lock()
+		if s.kept == 0 {
+			s.mu.Unlock()
+			go s.end(End{Why: RunEnded})
+			continue
+		}
+		s.chat, s.owner, s.unseen = "", nil, ""
+		s.wake()
+		s.mu.Unlock()
+		d.went(gone{id: s.id, chat: chat.String(), why: "its chat's run ended, and the owner, who has it open, keeps it"})
+		d.stir()
 	}
+}
+
+// went remembers why a session is gone, for all or for its chat. mu is held.
+func (d *Debug) went(was gone) {
+	d.gone = append(d.gone, was)
+	if over := len(d.gone) - goneKept; over > 0 {
+		d.gone = slices.Delete(d.gone, 0, over)
+	}
+}
+
+// stir tells the clients that follow the list of sessions that it changed.
+func (d *Debug) stir() {
+	d.newsMu.Lock()
+	defer d.newsMu.Unlock()
+	close(d.news)
+	d.news = make(chan struct{})
 }
 
 type Status string
@@ -245,6 +281,7 @@ type Printed struct {
 // Stop is where a program is stopped and what it holds there: the compact
 // state an agent reads in one call and an editor draws.
 type Stop struct {
+	Number  int    `json:"number" jsonschema:"which stop of the session it is, counted from 1: what the calls that move the program or ask about it take as stop"`
 	Reason  string `json:"reason" jsonschema:"why it stopped, as the adapter names it: breakpoint, step, exception, pause, entry"`
 	Message string `json:"message,omitzero" jsonschema:"what an exception says, as the adapter gives it: for a Go panic, panic and its value"`
 	Path    string `json:"path,omitzero" jsonschema:"the file of the place, relative to folder, with slashes; absolute when it is outside. The place is the top frame, and for an exception or a pause the first frame in a file under folder, since the top ones are the runtime's"`
@@ -377,6 +414,7 @@ type (
 		Evaluate    []string      `json:"evaluate,omitzero" jsonschema:"expressions to evaluate at the stop, in the place's frame"`
 		Keep        bool          `json:"keep,omitzero" jsonschema:"leave the session as it is when the call answers; without it the session is ended before the call answers, whatever happened"`
 		Wait        *int          `json:"wait,omitzero" jsonschema:"seconds to wait for the program to stop or end, up to 1800; 120 when absent. 0 answers at once and keeps the session, as an editor that follows debug.watch wants"`
+		Idle        int           `json:"idle,omitzero" jsonschema:"seconds the session is kept with nothing asking it anything, from 60 to 600; 600 when absent. An editor that follows it gives a short one, so that a window that went away leaves no program running"`
 		Chat        *id.Chat      `json:"chat,omitzero" jsonschema:"the chat the session belongs to; the owner when absent"`
 	}
 	moveParams struct {
@@ -385,9 +423,16 @@ type (
 		Chat     *id.Chat     `json:"chat,omitzero" jsonschema:"the chat that asks; a chat reaches only its own sessions"`
 		To       *breakParams `json:"to,omitzero" jsonschema:"debug.continue: a place to run to, as a breakpoint that is removed once the program stops"`
 		Thread   *int         `json:"thread,omitzero" jsonschema:"the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"`
+		Stop     *int         `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 		Count    int          `json:"count,omitzero" jsonschema:"debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"`
 		Evaluate []string     `json:"evaluate,omitzero" jsonschema:"expressions to evaluate at the stop, in the place's frame"`
-		Wait     *int         `json:"wait,omitzero" jsonschema:"seconds to wait for the program to stop or end, up to 1800; 30 when absent"`
+		Wait     *int         `json:"wait,omitzero" jsonschema:"seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"`
+	}
+	threadsParams struct {
+		api.Object
+		Session string   `json:"session"`
+		Chat    *id.Chat `json:"chat,omitzero"`
+		Stop    *int     `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 	}
 	sessionParams struct {
 		api.Object
@@ -399,6 +444,7 @@ type (
 		Session     string   `json:"session"`
 		Chat        *id.Chat `json:"chat,omitzero"`
 		Expressions []string `json:"expressions" jsonschema:"up to 16"`
+		Stop        *int     `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 		Thread      *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
 		Frame       *int     `json:"frame,omitzero" jsonschema:"the index of the frame to evaluate in; the place's when absent"`
 		Length      int      `json:"length,omitzero" jsonschema:"bytes a value is cut at, up to 16384; 400 when absent"`
@@ -407,12 +453,14 @@ type (
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero"`
+		Stop    *int     `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of a thread that is stopped; the one at the stop when absent"`
 	}
 	watchParams struct {
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero" jsonschema:"the chat that asks; a chat reaches only its own sessions"`
+		Keep    bool     `json:"keep,omitzero" jsonschema:"when the run of the session's chat ends while this follows it, the session is not ended but becomes the owner's, as an editor the owner has it open in wants"`
 		Printed *int     `json:"printed,omitzero" jsonschema:"send what the program prints in pieces, from this many bytes of it on: 0 at first, and the last event's printed.next to go on after a break"`
 	}
 	exceptionsParams struct {
@@ -425,6 +473,7 @@ type (
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero"`
+		Stop    *int     `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
 		Frame   *int     `json:"frame,omitzero" jsonschema:"the index of the frame whose variable it is; the place's when absent"`
 		Ref     int      `json:"ref,omitzero" jsonschema:"the ref of the variable it is inside, for a field or an element"`
@@ -439,6 +488,7 @@ type (
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero"`
+		Stop    *int     `json:"stop,omitzero" jsonschema:"the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"`
 		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
 		Frame   *int     `json:"frame,omitzero" jsonschema:"the index of the frame whose arguments and local variables to list; the place's when absent"`
 		Ref     int      `json:"ref,omitzero" jsonschema:"list what is inside the variable or the value that has this ref, not a frame's"`
@@ -513,6 +563,7 @@ func (d *Debug) Methods() []api.Method {
 	const (
 		answered = " answer ends the result and says how the call ended. Its state is complete when all that was asked for is in the result; partial when unchecked lists what is not, each with why: a breakpoint the adapter did not bind, with its words, an expression it did not evaluate, or the program, still running when the wait was over; and unavailable, with reason, when nothing was debugged: no row debugs the target, the row's adapter is not installed, with what to install, the adapter lacks what was asked of it, as one without logpoints does, it refused to launch the program, in its words, as when the program does not build, or no breakpoint that was asked for bound, in which case the program was not run. provider is the adapter's row. declared says what the folder's .nyte/code.json declares for the adapter that was not used, and why. Partial and unavailable are results, not errors."
 		session  = " session is an ID debug.launch or debug.list answered. One that is not there is not_found, and one that has ended is ended, with why it ended. With chat, only that chat's sessions are reached."
+		shared   = " The owner reaches a chat's sessions too. When the owner has moved or paused a chat's program, or set a variable in it, since the chat's last call, the chat's next call that moves the program or asks about its stop is a conflict that says what the owner did and where the program is, and does nothing. The one after it is taken."
 		moved    = " The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. When the session is ended meanwhile, as by its chat's run ending, the answer is partial and says why. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted."
 	)
 	return []api.Method{
@@ -520,7 +571,7 @@ func (d *Debug) Methods() []api.Method {
 		api.Define("debug.install", "Fetch the one build of an adapter that its row names, and unpack it in the server's home. Only this call fetches anything. The build is downloaded from build.url, checked against the size and the sha256 this server has for it, and unpacked only when both are right; its folder gets its name last, so half a build is never used. An adapter that is on the PATH already, or was fetched before, is left as it is: the answer is complete, without fetched, and nothing is downloaded. Of two calls at once one fetches, and the other waits and finds it there. When it can't be fetched the answer is unavailable, with why, and nothing is left behind: the machine is offline, the address answers with an error, what it sent is not the build, or the disk is full. A row that names no build is unavailable, with what to install. adapters has the row as it is then.", d.install, api.Repeatable),
 		api.Define("debug.uninstall", "Remove the build of an adapter that debug.install fetched. While a debug session runs under it that is a conflict, and when none was fetched it is not_found. An adapter on the PATH is not Nyte's, and stays.", d.uninstall),
 		api.Define("debug.launch", "Start a program under the debug adapter for its language, run it to a stop, and answer with what it holds there. Only a program this call starts is debugged: nothing attaches to a process or to a port. folder is an absolute path, and path, relative to it, is what to launch as kind: a test, the tests of a package or a file, which run selects by name; a program, a main package or a script; or a binary, a file already built, for which adapter names the row. The adapter is the first row whose files match, started in the target's folder with the environment a chat's shell command gets, and with what the folder's .nyte/code.json declares for it once the folder is trusted: words before its command, variables, and launch arguments such as build flags. For Go that is dlv, which builds the program without optimizations into a folder of the session's, removed with it. For JavaScript and TypeScript it is js-debug, under which node runs the script, or the package's own test runner runs the file or the folder: vitest or node --test, by the package's test script, with its test timeouts off. bun's tests can't be debugged, and are unavailable. A breakpoint in TypeScript binds to the line of the source, by the source maps of what runs. A program in several parts, as one with worker threads or child processes is, is one session: a breakpoint is set in each part, session.stop is of the thread that stopped first, with child for the part it is in, and waiting counts those that stopped after it. breakpoints are set before the program runs: each a path and a line, with a condition, a number of hits to stop at, or a log message that makes it a logpoint, which does not stop the program. One the adapter did not bind is in session.breakpoints with bound false and its words, and in the unchecked of this answer, and of no later one. When none of those asked for bound, and the adapter binds a breakpoint when it is set, the program is not run and the answer is unavailable. With anyway it is run all the same, as an editor wants that sends every breakpoint its owner set, of any language. The program also stops at the exceptions stops names, or without it where the adapter's own defaults stop it, as dlv does at a Go panic nothing recovers, and js-debug at an error nothing catches: session.stop then has the reason exception, the panic's value as message, and as its place the first frame in a file under folder. With no breakpoint that stops, the program runs to its end, and session.logged has each logpoint hit in order: what an expression was every time a line ran, in one call."+moved+" Without keep the session is ended before the call answers, whatever happened, and everything it started is gone: the adapter, the program and what the program started. session.stop then still says where it was. With keep the session stays as it is for debug.continue, debug.next, debug.step_in, debug.step_out, debug.evaluate, debug.stack, debug.variables and debug.breakpoint, until debug.stop ends it, its chat's run ends, or nothing has asked it anything for ten minutes. A canceled call ends its session. A chat, or the owner, may have 4 sessions: one more is a conflict. An expression in evaluate, a condition or a log message runs code in the program and can change what it does next."+answered, d.launch),
-		api.Define("debug.continue", "Let a stopped program run on to its next stop or its end. Where other threads stopped after the one at the stop, that one goes on and the next of them is the stop at once. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop."+moved+session+answered, d.move("continue")),
+		api.Define("debug.continue", "Let a stopped program run on to its next stop or its end. Where other threads stopped after the one at the stop, that one goes on and the next of them is the stop at once. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop."+moved+session+shared+answered, d.move("continue")),
 		api.Define("debug.next", "Run a stopped program to the next line of the function it is in, stepping over calls. count repeats it, and ends early at a stop that is not a step's, as at a breakpoint in a function it called. A program that is not stopped is a conflict."+moved+session+answered, d.move("next")),
 		api.Define("debug.step_in", "Run a stopped program to the next line, stepping into the function a call there enters. count repeats it. A program that is not stopped is a conflict."+moved+session+answered, d.move("stepIn")),
 		api.Define("debug.step_out", "Run a stopped program until the function it is in returns to its caller. count repeats it. A program that is not stopped is a conflict."+moved+session+answered, d.move("stepOut")),
@@ -531,6 +582,7 @@ func (d *Debug) Methods() []api.Method {
 		api.Define("debug.breakpoint", "Set or remove a breakpoint in a session, and answer with the session as it is then. path and line name the place, and condition, hits and log are as in debug.launch. A breakpoint already at the line is replaced. session.breakpoints has every breakpoint of the session afterwards. One the adapter did not bind, as on a line with no code, is not set: the answer is unavailable, with the adapter's words, and so it is when the adapter lacks what the breakpoint asks for, as one without logpoints does. An adapter that binds a breakpoint only once its file loads, as js-debug does, keeps one it has not bound, with bound false, and binds it when the file does. One set while the program is still being launched goes with the launch's own. With remove, the one at the line is removed, and none there is not_found."+session+answered, d.breakpoint),
 		api.Define("debug.stop", "End a session: the adapter is asked to end the program and itself, and after 2 seconds everything the session started is killed, the program and what the program started included. The call answers once they are gone and the session's folder is removed. session.stop says where the program was, when it was stopped."+session+answered, d.stop),
 		api.Define("debug.list", "List the debug sessions there are, sorted by ID, each as debug.watch sends it but without its locals, its output and its hits. With chat, that chat's. answer is complete: the list is all of them.", d.list, api.Repeatable),
+		api.Stream("debug.sessions", "Follow the debug sessions there are. The first event is the list as debug.list answers it, and another comes whenever a session begins, stops, runs on or ends, or a chat's becomes the owner's. A change of a breakpoint is no event of its own. Following the list keeps no session from ending as idle, and starts nothing. With chat, that chat's. Cancel the call to stop following.", d.follow, api.Repeatable),
 		api.Define("debug.threads", "List the threads of a stopped program, up to 100, each with its stack from its place outward, up to 8 frames: goroutines for Go, and for JavaScript the one thread of each Node process and each worker thread. The one at the session's stop is first. A program in several parts, as one with workers or child processes is, has threads that run on while another is stopped, and those have no frames. One that stopped by itself after the session's stop has its own reason, and waits: debug.continue goes to it next. debug.stack lists the rest of a thread's frames. A program that is not stopped is a conflict."+session+answered, d.threads),
 		api.Define("debug.set", "Give a variable of a stopped program another value: an argument or a local variable of a frame by its name, or with ref a field or an element of what has that ref. value is an expression the adapter evaluates. values has the variable with the value it has now, and session.stop's own variables are read again. A name that is not there is not_found, and when the adapter does not offer it, or refuses the value, the answer is unavailable, in its words."+session+answered, d.assign),
 		api.Define("debug.exceptions", "List the kinds of exception the adapter can stop the program at, and whether it does. With stops, the program stops at those from now on, in every part of it, and at no others. js-debug has uncaught, which stops where an exception nothing catches is thrown and is on unless a launch says otherwise, and all, which stops at a caught one too. What nothing catches is node's guess: an error a test runner catches, or one an async function rejects with, is caught. A name the adapter has none of is unavailable."+session+answered, d.exceptions),
@@ -595,6 +647,13 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a call takes up to %d breakpoints and %d expressions", breakLimit, evaluateLimit)}
 	}
 	at := filepath.Join(folder, p.Path)
+	idle := idleFor
+	if p.Idle != 0 {
+		idle = time.Duration(p.Idle) * time.Second
+	}
+	if idle < time.Minute || idle > idleFor {
+		return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("idle is %d; give seconds from 60 to %d", p.Idle, int(idleFor.Seconds()))}
+	}
 	info, err := os.Stat(at)
 	if err != nil {
 		return outcome{}, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(p.Path) + " is not there"}
@@ -624,7 +683,7 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 	if command == nil {
 		return unavailable(row.Name, row.Name+" is not installed: "+listed.Message, ""), nil
 	}
-	l := launching{folder: folder, kind: p.Kind, chat: p.Chat, args: p.Args, breakpoints: p.Breakpoints, stops: p.Stops, anyway: p.Anyway}
+	l := launching{folder: folder, kind: p.Kind, chat: p.Chat, args: p.Args, breakpoints: p.Breakpoints, stops: p.Stops, anyway: p.Anyway, idle: idle}
 	how, ok := row.Launch[p.Kind]
 	switch {
 	case !ok:
@@ -776,12 +835,30 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 		}
 		release := s.hold()
 		defer release()
-		s.acting.Lock()
-		defer s.acting.Unlock()
+		did := "moved the program on"
+		if command == "pause" {
+			did = "paused the program"
+		} else {
+			s.acting.Lock()
+			defer s.acting.Unlock()
+			if err := s.about(p.Stop, p.Chat); err != nil {
+				return outcome{}, err
+			}
+		}
 
 		over, late := d.after(wait), ""
+		if wait == 0 {
+			passed := make(chan time.Time)
+			close(passed)
+			over = passed
+		}
 		for range max(p.Count, 1) {
+			before := s.snapshot().Stop
+			undo := s.touch(p.Chat, did)
 			unbound, err := s.resume(ctx, command, p.Thread, p.To)
+			if err != nil || unbound != "" || (command == "pause") == (before != nil) {
+				undo()
+			}
 			if err != nil {
 				return outcome{}, err
 			}
@@ -791,9 +868,6 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 				return result, nil
 			}
 			timedOut, err := s.settle(ctx, over)
-			if p.To != nil {
-				s.unplace(*p.To)
-			}
 			if err != nil {
 				return outcome{}, err
 			}
@@ -804,6 +878,7 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 				break
 			}
 		}
+		s.seen(p.Chat)
 		return s.moved(s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes), late), nil
 	}
 }
@@ -820,6 +895,9 @@ func (d *Debug) evaluate(ctx context.Context, _ api.Owner, p evaluateParams) (ou
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
+	if err := s.about(p.Stop, p.Chat); err != nil {
+		return outcome{}, err
+	}
 	t, err := s.atStop(p.Thread)
 	if err != nil {
 		return outcome{}, err
@@ -843,6 +921,9 @@ func (d *Debug) stack(ctx context.Context, _ api.Owner, p stackParams) (stackRes
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
+	if err := s.about(p.Stop, p.Chat); err != nil {
+		return stackResult{}, err
+	}
 	t, err := s.atStop(p.Thread)
 	if err != nil {
 		return stackResult{}, err
@@ -858,7 +939,7 @@ func (d *Debug) stack(ctx context.Context, _ api.Owner, p stackParams) (stackRes
 	return result, nil
 }
 
-func (d *Debug) threads(_ context.Context, _ api.Owner, p sessionParams) (threadsResult, error) {
+func (d *Debug) threads(_ context.Context, _ api.Owner, p threadsParams) (threadsResult, error) {
 	s, err := d.live(p.Session, p.Chat)
 	if err != nil {
 		return threadsResult{}, err
@@ -867,6 +948,9 @@ func (d *Debug) threads(_ context.Context, _ api.Owner, p sessionParams) (thread
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
+	if err := s.about(p.Stop, p.Chat); err != nil {
+		return threadsResult{}, err
+	}
 	if _, err := s.atStop(nil); err != nil {
 		return threadsResult{}, err
 	}
@@ -940,14 +1024,21 @@ func (d *Debug) assign(ctx context.Context, _ api.Owner, p assignParams) (outcom
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
+	if err := s.about(p.Stop, p.Chat); err != nil {
+		return outcome{}, err
+	}
 	if _, err := s.atStop(p.Thread); err != nil {
 		return outcome{}, err
 	}
 	var now Value
 	refused := s.row.Name + " does not offer to set a variable"
+	undo := s.touch(p.Chat, "set "+p.Name)
 	if s.offers.SetVariable {
 		refused = ""
 		now, err = s.assign(ctx, p)
+	}
+	if err != nil || refused != "" {
+		undo()
 	}
 	if said, ok := errors.AsType[*refusedError](err); ok {
 		refused = said.Error()
@@ -969,8 +1060,6 @@ func (d *Debug) exceptions(_ context.Context, _ api.Owner, p exceptionsParams) (
 	}
 	release := s.hold()
 	defer release()
-	s.acting.Lock()
-	defer s.acting.Unlock()
 	s.mu.Lock()
 	status := s.status
 	s.mu.Unlock()
@@ -1012,6 +1101,9 @@ func (d *Debug) variables(ctx context.Context, _ api.Owner, p variablesParams) (
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
+	if err := s.about(p.Stop, p.Chat); err != nil {
+		return variablesResult{}, err
+	}
 	t, err := s.atStop(p.Thread)
 	if err != nil {
 		return variablesResult{}, err
@@ -1043,17 +1135,19 @@ func (d *Debug) breakpoint(ctx context.Context, _ api.Owner, p breakpointParams)
 	}
 	release := s.hold()
 	defer release()
-	s.acting.Lock()
-	defer s.acting.Unlock()
 
 	asked := breakParams{Path: p.Path, Line: p.Line, Condition: p.Condition, Hits: p.Hits, Log: p.Log}
+	at, err := s.breakpointAt(asked)
+	if err != nil {
+		return outcome{}, err
+	}
 	if p.Remove {
 		if !s.unplace(asked) {
 			return outcome{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("the session has no breakpoint at %s:%d", p.Path, p.Line)}
 		}
 		return s.outcome(nil), nil
 	}
-	unset, err := s.place(ctx, asked)
+	unset, err := s.place(ctx, at)
 	if err != nil {
 		return outcome{}, s.lost(err)
 	}
@@ -1069,6 +1163,11 @@ func (d *Debug) stop(_ context.Context, _ api.Owner, p sessionParams) (outcome, 
 	if err != nil {
 		return outcome{}, err
 	}
+	s.mu.Lock()
+	if p.Chat == nil && s.chat != "" {
+		s.ender = "the owner ended it"
+	}
+	s.mu.Unlock()
 	s.end(End{Why: StoppedByOwner})
 	result := s.outcome(nil)
 	result.Answer = code.Answer{State: code.Complete, Provider: s.row.Name}
@@ -1095,13 +1194,10 @@ func (d *Debug) list(_ context.Context, _ api.Owner, p listParams) (listResult, 
 // without its locals, its output and its hits.
 func (d *Debug) Sessions(chat *id.Chat) []Session {
 	d.mu.Lock()
-	sessions := slices.Collect(maps.Values(d.sessions))
+	sessions := slices.DeleteFunc(slices.Collect(maps.Values(d.sessions)), func(s *session) bool { return chat != nil && s.chat != chat.String() })
 	d.mu.Unlock()
 	all := []Session{}
 	for _, s := range sessions {
-		if chat != nil && s.chat != chat.String() {
-			continue
-		}
 		listed := s.snapshot()
 		listed.Output, listed.Logged, listed.LoggedCut = "", nil, 0
 		if listed.Stop != nil {
@@ -1115,6 +1211,29 @@ func (d *Debug) Sessions(chat *id.Chat) []Session {
 	return all
 }
 
+// follow sends the list whenever a session begins, stops, runs on or ends.
+// It keeps no session from ending as idle.
+func (d *Debug) follow(ctx context.Context, _ api.Owner, p listParams, emit func(listResult) error) (api.None, error) {
+	var sent []Session
+	for {
+		d.newsMu.Lock()
+		news := d.news
+		d.newsMu.Unlock()
+		now := d.Sessions(p.Chat)
+		if sent == nil || !reflect.DeepEqual(now, sent) {
+			if err := emit(listResult{Sessions: now, Answer: code.Answer{State: code.Complete}}); err != nil {
+				return api.None{}, err
+			}
+			sent = now
+		}
+		select {
+		case <-news:
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		}
+	}
+}
+
 func (d *Debug) watch(ctx context.Context, _ api.Owner, p watchParams, emit func(Session) error) (api.None, error) {
 	s, err := d.find(p.Session, p.Chat)
 	if err != nil {
@@ -1122,6 +1241,16 @@ func (d *Debug) watch(ctx context.Context, _ api.Owner, p watchParams, emit func
 	}
 	release := s.hold()
 	defer release()
+	if p.Keep {
+		s.mu.Lock()
+		s.kept++
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			s.kept--
+			s.mu.Unlock()
+		}()
+	}
 	hits := 0
 	for {
 		s.mu.Lock()
