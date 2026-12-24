@@ -169,22 +169,22 @@ const COMMANDS: readonly Command[] = [
     inPrompt:
       "what a test holds at a line, with its callers and locals, in place of adding prints and running it again; `--log '<FILE>:<L>=x is {x}'` prints at every run of the line",
     inSkill:
-      "runs the tests of the package at the path, the working directory's without one, under the debug adapter for their language, to the first `--break` they get to or to a panic. Rows start with what they are: `at` where it stopped, `from` each caller in the repository, `local` each variable there, `eval` each `--eval`, `out` what the program printed. Then one line, and the program is ended. `--break` and `--eval` may be given again, and `--when <EXPR>` and `--hits <N>` stop only where a condition holds, or the Nth time. A value is cut at 120 bytes, 400 for an `--eval`. Exit codes: 0 stopped, 3 the tests ended and the line was never reached, 4 partial, as for an expression that was not evaluated, 5 unavailable, as for a line with no code, tests that do not build, or a file no adapter that is ready debugs. `nyte debug adapters` lists the adapters and what to install: dlv debugs Go.",
+      "runs the tests of the package at the path, the working directory's without one, under the debug adapter for their language, to the first `--break` they get to or to a panic. Rows start with `at` where it stopped, `from` each caller in the repository, `local` each variable there, `eval` each `--eval`, `out` what the program printed. Then one line, and the program is ended. `--break` and `--eval` may be given again; `--when <EXPR>` and `--hits <N>` stop only where a condition holds, or the Nth time. A value is cut at 120 bytes, 400 for an `--eval`. Exit codes: 0 stopped, 3 the tests ended and the line was never reached, 4 partial, as for an expression that was not evaluated, 5 unavailable, as for a line with no code, tests that do not build, or a file no adapter that is ready debugs. `nyte debug adapters` lists the adapters and what to install: dlv debugs Go, and js-debug JavaScript and TypeScript under vitest and node, not bun. `nyte debug adapters --install js-debug` fetches it, once.",
   },
   {
     afterNyte: "debug test [<PATH>] --run <PATTERN> --log '<FILE>:<L>=<MESSAGE>'",
     inSkill:
-      "runs the tests to their end and prints a `log` row each time the line runs, with each `{expression}` in the message evaluated: what a value was over the whole run, in one call and with no edit.",
+      "runs the tests to their end and prints a `log` row each time the line runs, with each `{expression}` in the message evaluated.",
   },
   {
     afterNyte: "debug run <PROGRAM> [-- <ARGUMENT>...]",
     inSkill:
-      "the same for a main package, by its folder or one of its files, with its arguments after `--`. It takes the options of `debug test` but `--run`.",
+      "the same for a main package or a script, with its arguments after `--`. It takes the options of `debug test` but `--run`.",
   },
   {
     afterNyte: "debug test|run ... --keep",
     inSkill:
-      "leaves the program as it is, and the last line ends in `kept as <ID>`. `debug continue <ID> [--to <FILE>:<L>]`, `next <ID>`, `step <ID>`, `out <ID>` and `pause <ID>` then move it and print the next stop, with `--eval`. `debug eval <ID> <EXPR>...`, `stack <ID>` and `vars <ID> [<FRAME>]` ask about where it is, `break <ID> <FILE>:<L>` sets a breakpoint, and `stop <ID>` ends it. It also ends with the chat's run, or after 10 minutes with no command for it, and a chat keeps 4 at most. Prefer one call with `--break` and `--eval`: keep a program only when one stop is not enough. An `--eval`, a `--when` and the expressions of a `--log` run code in the program, and can change what it does.",
+      "leaves the program as it is, and the last line ends in `kept as <ID>`. `debug continue <ID> [--to <FILE>:<L>]`, `next <ID>`, `step <ID>`, `out <ID>` and `pause <ID>` then move it and print the next stop, with `--eval`. `debug eval <ID> <EXPR>...`, `stack <ID>`, `vars <ID> [<FRAME>]` and `threads <ID>` ask about where it is, `set <ID> <NAME> <VALUE>` sets a variable, `break <ID> <FILE>:<L>` sets a breakpoint, and `stop <ID>` ends it. Of several threads that stopped, `continue` goes to the next. It also ends with the chat's run, or after 10 minutes with no command for it, and a chat keeps 4 at most. Keep a program only when one stop is not enough. `--eval`, `--when` and `--log` run code in the program, and can change what it does.",
   },
 ];
 
