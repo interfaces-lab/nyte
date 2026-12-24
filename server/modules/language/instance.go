@@ -774,6 +774,10 @@ func (in *instance) ask(ctx context.Context, method string, params any) (int64, 
 		}
 		in.mu.Lock()
 	}
+	if err := ctx.Err(); err != nil {
+		in.mu.Unlock()
+		return 0, nil, err
+	}
 	in.next++
 	id := in.next
 	answer := make(chan message, 1)
