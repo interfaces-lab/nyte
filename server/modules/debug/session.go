@@ -1155,9 +1155,11 @@ func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err 
 		s.mu.Unlock()
 		return "", &api.Error{Code: api.CodeConflict, Message: "the session has ended"}
 	}
-	if lacks := s.lacks(at); taking && lacks != "" {
-		s.mu.Unlock()
-		return lacks, nil
+	if taking {
+		if lacks := s.lacks(at); lacks != "" {
+			s.mu.Unlock()
+			return lacks, nil
+		}
 	}
 	was := slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })
 	switch {

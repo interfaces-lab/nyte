@@ -385,7 +385,7 @@ func TestABreakpointChangedWhileTheProgramIsLaunchedOrRunsIsSetInEveryPart(t *te
 	zero := 0
 
 	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.fake", "wait": zero, "breakpoints": []params{{"path": "app.fake", "line": 2}}}).Decode[outcome]("").Session.ID
-	early := owner.Call("debug.breakpoint", params{"session": id, "path": "app.fake", "line": 3}).Decode[outcome]("")
+	early := owner.Call("debug.breakpoint", params{"session": id, "path": "app.fake", "line": 3, "condition": "a == 1"}).Decode[outcome]("")
 	if early.Session.Status != debug.Starting || len(early.Session.Breakpoints) != 2 || early.Answer.State != code.Complete {
 		t.Errorf("a breakpoint set while the program is launched is answered %+v with %+v, want it taken", early.Answer, early.Session.Breakpoints)
 	}
