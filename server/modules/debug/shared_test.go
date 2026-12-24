@@ -92,10 +92,11 @@ func TestAPlaceRunToIsGoneFromTheAdapterBeforeTheStopIsSeen(t *testing.T) {
 	zero := 0
 
 	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 1}}}).Decode[outcome]("").Session.ID
-	owner.Call("debug.continue", params{"session": id, "wait": zero, "to": params{"path": "cart.fake", "line": 3}}).AssertOK()
+	moved := owner.Watch("debug.continue", params{"session": id, "wait": zero, "to": params{"path": "cart.fake", "line": 3}})
 	awaits(filepath.Join(dir, "told.asked"))
 	differ(t, "the program while the adapter is told", owner.Call("debug.list", nil).Decode[[]debug.Session]("sessions")[0].Status, debug.Running)
 	touch(t, dir, "told")
+	moved.End().AssertOK()
 	differ(t, "the stop", place(stops(owner, id)), "cart.fake:3 in main on breakpoint")
 }
 
