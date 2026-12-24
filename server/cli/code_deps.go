@@ -11,9 +11,11 @@ import (
 
 const depsHelp = `The project is the one <PATH> is in, the folder's when absent, and its
 manifest the nearest above <PATH> that the language server reads: go.mod for
-gopls. The language server runs its language's own tools, for gopls the go
-command, which reach the network: the module proxy, and for vulnerabilities
-the vulnerability database. The TypeScript servers answer unavailable.`
+gopls. A folder with none there and some under it answers unavailable and
+lists them. The language server runs its language's own tools, for gopls the
+go command, which reach the network: the module proxy, and for
+vulnerabilities the vulnerability database. The TypeScript servers answer
+unavailable.`
 
 // manifest is the params that say which project's manifest a command is
 // about: the path given, when one is.
