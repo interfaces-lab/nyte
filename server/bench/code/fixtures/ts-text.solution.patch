@@ -1,0 +1,32 @@
+diff --git a/packages/sdk/src/view/format.ts b/packages/sdk/src/view/format.ts
+index c1db75b497..f6d90de8ac 100644
+--- a/packages/sdk/src/view/format.ts
++++ b/packages/sdk/src/view/format.ts
+@@ -47,7 +47,7 @@ export function folderBasename(folder: string | undefined): string | undefined {
+ 
+ export function chatDisplayTitle(chat: Pick<ChatsRow, "title"> | undefined): string {
+   const trimmed = chat?.title.trim() ?? "";
+-  return trimmed.length > 0 ? trimmed : "New Chat";
++  return trimmed.length > 0 ? trimmed : "Untitled";
+ }
+ 
+ export function runIsActive(run: Pick<ChatsRunView, "status"> | undefined): boolean {
+diff --git a/packages/sdk/test/view/attention.test.ts b/packages/sdk/test/view/attention.test.ts
+index 8aa648da69..91d59ffa4b 100644
+--- a/packages/sdk/test/view/attention.test.ts
++++ b/packages/sdk/test/view/attention.test.ts
+@@ -226,12 +226,12 @@ test.each<{
+     plan: { seen: ["archived=waiting:p1"], deliveries: [] },
+   },
+   {
+-    name: "an unnamed chat is titled New Chat",
++    name: "an unnamed chat is titled Untitled",
+     previous: [["unnamed", "working"]],
+     rows: [chat("unnamed", "failed", { title: "" })],
+     plan: {
+       seen: ["unnamed=ended:failed"],
+-      deliveries: ['unnamed failed "New Chat": Failed [sound]'],
++      deliveries: ['unnamed failed "Untitled": Failed [sound]'],
+     },
+   },
+   {

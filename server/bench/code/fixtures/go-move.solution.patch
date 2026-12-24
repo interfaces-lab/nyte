@@ -1,0 +1,164 @@
+diff --git a/server/internal/supervisor/clip.go b/server/internal/supervisor/clip.go
+new file mode 100644
+index 0000000000..8a4777397e
+--- /dev/null
++++ b/server/internal/supervisor/clip.go
+@@ -0,0 +1,70 @@
++package supervisor
++
++import (
++	"bytes"
++	"fmt"
++	"strings"
++	"sync"
++	"unicode/utf8"
++)
++
++type Clip struct {
++	Head, Tail int
++
++	mu     sync.Mutex
++	head   []byte
++	tail   []byte
++	cut    int
++	before byte
++}
++
++func (c *Clip) Write(p []byte) (int, error) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++
++	n := len(p)
++	if room := c.Head - len(c.head); room > 0 {
++		took := min(room, len(p))
++		c.head = append(c.head, p[:took]...)
++		p = p[took:]
++	}
++	c.tail = append(c.tail, p...)
++	if over := len(c.tail) - c.Tail; over > 0 {
++		c.cut += over
++		c.before = c.tail[over-1]
++		c.tail = c.tail[over:]
++	}
++	return n, nil
++}
++
++func (c *Clip) String() string {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++
++	head, tail, cut := c.head, c.tail, c.cut
++	if cut == 0 {
++		return strings.ToValidUTF8(string(head)+string(tail), "\uFFFD")
++	}
++	if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
++		cut += len(head) - end - 1
++		head = head[:end]
++	}
++	if start := bytes.IndexByte(tail, '\n'); c.before != '\n' && start >= 0 && start < len(tail)-1 {
++		cut += start + 1
++		tail = tail[start+1:]
++	}
++	for i := len(head) - 1; i >= 0 && i >= len(head)-utf8.UTFMax; i-- {
++		if utf8.RuneStart(head[i]) {
++			if !utf8.FullRune(head[i:]) {
++				cut += len(head) - i
++				head = head[:i]
++			}
++			break
++		}
++	}
++	for i := 0; i < utf8.UTFMax-1 && len(tail) > 0 && !utf8.RuneStart(tail[0]); i++ {
++		cut++
++		tail = tail[1:]
++	}
++	return strings.ToValidUTF8(fmt.Sprintf("%s\n[… %d bytes cut …]\n%s", head, cut, tail), "\uFFFD")
++}
+diff --git a/server/internal/supervisor/supervisor.go b/server/internal/supervisor/supervisor.go
+index 10206c00ca..0d222837bc 100644
+--- a/server/internal/supervisor/supervisor.go
++++ b/server/internal/supervisor/supervisor.go
+@@ -1,18 +1,14 @@
+ package supervisor
+ 
+ import (
+-	"bytes"
+ 	"context"
+ 	"fmt"
+ 	"io"
+ 	"os"
+ 	"os/exec"
+ 	"slices"
+-	"strings"
+-	"sync"
+ 	"syscall"
+ 	"time"
+-	"unicode/utf8"
+ 	"uuid"
+ 
+ 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
+@@ -144,64 +140,3 @@ func Run(ctx context.Context, command Command) (Exit, error) {
+ 	}
+ 	return exit, nil
+ }
+-
+-type Clip struct {
+-	Head, Tail int
+-
+-	mu     sync.Mutex
+-	head   []byte
+-	tail   []byte
+-	cut    int
+-	before byte
+-}
+-
+-func (c *Clip) Write(p []byte) (int, error) {
+-	c.mu.Lock()
+-	defer c.mu.Unlock()
+-
+-	n := len(p)
+-	if room := c.Head - len(c.head); room > 0 {
+-		took := min(room, len(p))
+-		c.head = append(c.head, p[:took]...)
+-		p = p[took:]
+-	}
+-	c.tail = append(c.tail, p...)
+-	if over := len(c.tail) - c.Tail; over > 0 {
+-		c.cut += over
+-		c.before = c.tail[over-1]
+-		c.tail = c.tail[over:]
+-	}
+-	return n, nil
+-}
+-
+-func (c *Clip) String() string {
+-	c.mu.Lock()
+-	defer c.mu.Unlock()
+-
+-	head, tail, cut := c.head, c.tail, c.cut
+-	if cut == 0 {
+-		return strings.ToValidUTF8(string(head)+string(tail), "\uFFFD")
+-	}
+-	if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+-		cut += len(head) - end - 1
+-		head = head[:end]
+-	}
+-	if start := bytes.IndexByte(tail, '\n'); c.before != '\n' && start >= 0 && start < len(tail)-1 {
+-		cut += start + 1
+-		tail = tail[start+1:]
+-	}
+-	for i := len(head) - 1; i >= 0 && i >= len(head)-utf8.UTFMax; i-- {
+-		if utf8.RuneStart(head[i]) {
+-			if !utf8.FullRune(head[i:]) {
+-				cut += len(head) - i
+-				head = head[:i]
+-			}
+-			break
+-		}
+-	}
+-	for i := 0; i < utf8.UTFMax-1 && len(tail) > 0 && !utf8.RuneStart(tail[0]); i++ {
+-		cut++
+-		tail = tail[1:]
+-	}
+-	return strings.ToValidUTF8(fmt.Sprintf("%s\n[… %d bytes cut …]\n%s", head, cut, tail), "\uFFFD")
+-}

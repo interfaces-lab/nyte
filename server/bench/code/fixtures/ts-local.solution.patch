@@ -1,0 +1,16 @@
+diff --git a/packages/sdk/src/view/format.ts b/packages/sdk/src/view/format.ts
+index c1db75b497..f5f46b478a 100644
+--- a/packages/sdk/src/view/format.ts
++++ b/packages/sdk/src/view/format.ts
+@@ -29,6 +29,11 @@ export function formatDuration(ms: number): string {
+   const totalSeconds = Math.max(1, Math.round(ms / 1000));
+   if (totalSeconds < 60) return `${String(totalSeconds)}s`;
+   const minutes = Math.floor(totalSeconds / 60);
++  if (minutes >= 60) {
++    const hours = Math.floor(minutes / 60);
++    const rest = minutes % 60;
++    return rest === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(rest)}m`;
++  }
+   const seconds = totalSeconds % 60;
+   return seconds === 0 ? `${String(minutes)}m` : `${String(minutes)}m ${String(seconds)}s`;
+ }

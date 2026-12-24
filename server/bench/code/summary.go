@@ -217,7 +217,20 @@ func summarize(w io.Writer, records []record) {
 				ran = append(ran, r)
 			}
 		}
-		fmt.Fprintf(w, "\n%s %s: %d trials, %d more left out as errors\n", g.agent, g.variant, len(ran), errored)
+		var models []string
+		for _, r := range ran {
+			if r.Model != "" && !slices.Contains(models, r.Model) {
+				models = append(models, r.Model)
+			}
+		}
+		title := g.agent
+		if len(models) > 0 {
+			title += " (" + strings.Join(models, ", ") + ")"
+		}
+		if g.variant != "" {
+			title += " " + g.variant
+		}
+		fmt.Fprintf(w, "\n%s: %d trials, %d more left out as errors\n", title, len(ran), errored)
 		summarizeArms(w, ran)
 
 		// The none arm has nyte code on its PATH and is never told. A trial that

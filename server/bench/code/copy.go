@@ -16,18 +16,27 @@ func benchGit(ctx context.Context, dir string, args ...string) (string, error) {
 	return output(ctx, dir, "git", append([]string{"-c", "user.name=codebench", "-c", "user.email=codebench@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
 }
 
-// makeCopy checks a task's folders out at the pin into dir, which must not
+// makeCopy checks a task's folders out at its pin into dir, which must not
 // exist, and applies the task's setup. The copy borrows the repository's
 // objects, so it costs only its working files, and nothing it does reaches
 // the repository: its commits and its index are its own.
+//
+// The copy holds the files at the repository's root and the task's folders,
+// less this benchmark's own: its source says what the arms are, and its
+// tasks hold answers.
 func makeCopy(ctx context.Context, repo string, t task, dir string) error {
 	if _, err := output(ctx, repo, "git", "clone", "--quiet", "--shared", "--no-checkout", repo, dir); err != nil {
 		return err
 	}
-	if _, err := benchGit(ctx, dir, append([]string{"sparse-checkout", "set", "--cone"}, t.sparse...)...); err != nil {
+	patterns := []string{"/*", "!/*/"}
+	for _, folder := range t.sparse {
+		patterns = append(patterns, "/"+folder+"/")
+	}
+	patterns = append(patterns, "!/server/bench/code/")
+	if _, err := benchGit(ctx, dir, append([]string{"sparse-checkout", "set", "--no-cone"}, patterns...)...); err != nil {
 		return err
 	}
-	if _, err := benchGit(ctx, dir, "checkout", "--quiet", "--detach", pin); err != nil {
+	if _, err := benchGit(ctx, dir, "checkout", "--quiet", "--detach", t.pin); err != nil {
 		return err
 	}
 	if t.setup != "" {

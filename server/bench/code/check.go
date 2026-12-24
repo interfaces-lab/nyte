@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -64,8 +65,14 @@ func scoreAnswer(answer, dir string, truth []string) verdict {
 
 // output runs a command in dir and returns what it printed, cut to its end.
 func output(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // The bench runs git, go and tsc with arguments it wrote.
+	return outputWith(ctx, nil, dir, name, args...)
+}
+
+// outputWith is output with variables added to the bench's environment.
+func outputWith(ctx context.Context, env []string, dir, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // The bench runs git, go, node and tsc with arguments it wrote.
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	printed, err := cmd.CombinedOutput()
 	if len(printed) > 2000 {
 		printed = append([]byte("...\n"), printed[len(printed)-2000:]...)
@@ -108,17 +115,40 @@ func funcs(pkg string) ([]*ast.FuncDecl, error) {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		decls, err := declared(path)
 		if err != nil {
 			return nil, err
 		}
-		for _, decl := range file.Decls {
+		for _, decl := range decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
 				found = append(found, fn)
 			}
 		}
 	}
 	return found, nil
+}
+
+// declared parses one Go file and returns its declarations. A file that
+// isn't there declares nothing.
+func declared(path string) ([]ast.Decl, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return file.Decls, nil
+}
+
+// method finds the method of a receiver type among a package's functions.
+func method(fns []*ast.FuncDecl, receiver, name string) *ast.FuncDecl {
+	for _, fn := range fns {
+		if fn.Recv != nil && fn.Name.Name == name && strings.TrimPrefix(typeName(fn.Recv.List[0].Type), "*") == receiver {
+			return fn
+		}
+	}
+	return nil
 }
 
 func renamedStoreRead(ctx context.Context, dir string) verdict {
@@ -176,15 +206,22 @@ func typeName(expr ast.Expr) string {
 }
 
 func scalarDropsComments(ctx context.Context, dir string) verdict {
-	hidden := filepath.Join(dir, "server", "modules", "resources", "zz_codebench_test.go")
-	if err := os.WriteFile(hidden, fixture("go-local.hidden.go.txt"), 0o600); err != nil {
+	return hiddenGoTest(ctx, dir, "go-local.hidden.go.txt", "modules/resources")
+}
+
+// hiddenGoTest judges a change by a test the agent never saw: the fixture is
+// written into the package, its TestCodebench tests are run, and it is
+// removed again before the build is judged.
+func hiddenGoTest(ctx context.Context, dir, hidden, pkg string) verdict {
+	file := filepath.Join(dir, "server", pkg, "zz_codebench_test.go")
+	if err := os.WriteFile(file, fixture(hidden), 0o600); err != nil {
 		return verdict{Detail: err.Error()}
 	}
 	shape := ""
-	if _, err := output(ctx, filepath.Join(dir, "server"), "sh", "scripts/vt.sh", "go", "test", "-tags", "ts_omit_peerapiserver", "-count=1", "-run", "^TestCodebench", "./modules/resources/"); err != nil {
+	if _, err := output(ctx, filepath.Join(dir, "server"), "sh", "scripts/vt.sh", "go", "test", "-tags", "ts_omit_peerapiserver", "-count=1", "-run", "^TestCodebench", "./"+pkg+"/"); err != nil {
 		shape = err.Error()
 	}
-	if err := os.Remove(hidden); err != nil {
+	if err := os.Remove(file); err != nil {
 		return verdict{Detail: err.Error()}
 	}
 	return changed(shape, goBuilds(ctx, dir))

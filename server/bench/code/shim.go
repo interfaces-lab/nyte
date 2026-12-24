@@ -10,12 +10,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// ran is one nyte code command a trial ran, as the shim saw it.
+// ran is one command of the code engine a trial ran, nyte code or nyte test,
+// as the shim saw it.
 type ran struct {
 	// Args are the command's arguments after nyte.
 	Args    []string `json:"args"`
@@ -23,26 +25,42 @@ type ran struct {
 	Seconds float64  `json:"seconds"`
 }
 
-// subcommand is the word after nyte code in a nyte command's arguments, help
-// when there is none, and false for any other nyte command.
-func subcommand(args []string) (string, bool) {
+// valued are the options of nyte, nyte code and nyte test that take a value
+// as their next argument.
+var valued = []string{"--home", "--folder", "--expect", "--severity", "--run", "--uncovered", "--list", "--timeout"}
+
+// words drops a command's options and their values from its arguments.
+func words(args []string) []string {
+	var kept []string
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
-		case arg == "--home":
+		case slices.Contains(valued, arg):
 			i++
-		case strings.HasPrefix(arg, "-"):
-		case arg != "code":
-			return "", false
-		default:
-			for _, word := range args[i+1:] {
-				if !strings.HasPrefix(word, "-") {
-					return word, true
-				}
-			}
-			return "help", true
+		case !strings.HasPrefix(arg, "-"):
+			kept = append(kept, arg)
 		}
 	}
-	return "", false
+	return kept
+}
+
+// engineCommand says which command of the code engine a nyte command line
+// is, and what it was asked about: the word after nyte code, whatever it is,
+// and help when there is none, or test for nyte test, then the first argument
+// after it. It is false for any other nyte command.
+func engineCommand(args []string) (command, subject string, ok bool) {
+	kept := words(args)
+	switch {
+	case len(kept) == 0, kept[0] != "code" && kept[0] != "test":
+		return "", "", false
+	case kept[0] == "code" && len(kept) == 1:
+		return "help", "", true
+	case kept[0] == "code":
+		kept = kept[1:]
+	}
+	if len(kept) > 1 {
+		subject = kept[1]
+	}
+	return kept[0], subject, true
 }
 
 // installShim puts the bench between a trial's agent and nyte. A server keeps
@@ -50,7 +68,7 @@ func subcommand(args []string) (string, bool) {
 // everything a chat runs. The bench replaces the link with a script that runs
 // this program as shim, in both arms.
 //
-// A chat's transcript can't say how a nyte code command ended: a command
+// A chat's transcript can't say how a nyte code or nyte test command ended: a command
 // piped into head loses its exit code and its last line, and one of several
 // in a call has no exit code of its own. The shim sees every command, however
 // it was run, and its exit code.
@@ -68,8 +86,8 @@ func (b bench) installShim() error {
 }
 
 // shim runs nyte with a command's arguments on this process's own input and
-// output, and exits as it did. A nyte code command is also written to the
-// log, with its exit code and how long it took.
+// output, and exits as it did. A nyte code or nyte test command is also
+// written to the log, with its exit code and how long it took.
 func shim(nyte, log string, args []string) int {
 	began := time.Now()
 	cmd := exec.Command(nyte, args...) //nolint:gosec,noctx // The bench wrote the path, and the command ends when the agent's shell ends it.
@@ -92,7 +110,7 @@ func shim(nyte, log string, args []string) int {
 			code = exited.ExitCode()
 		}
 	}
-	if _, ok := subcommand(args); ok {
+	if _, _, ok := engineCommand(args); ok {
 		if line, err := json.Marshal(ran{Args: args, Exit: code, Seconds: time.Since(began).Seconds()}); err == nil {
 			if f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil { //nolint:gosec // The bench wrote the path.
 				_, _ = f.Write(append(line, '\n'))
@@ -103,7 +121,8 @@ func shim(nyte, log string, args []string) int {
 	return code
 }
 
-// readRan reads what the shim logged. A trial that ran no nyte code has no log.
+// readRan reads what the shim logged. A trial that ran none of the engine's
+// commands has no log.
 func readRan(log string) ([]ran, error) {
 	data, err := os.ReadFile(log) //nolint:gosec // The bench wrote the path.
 	if errors.Is(err, os.ErrNotExist) {

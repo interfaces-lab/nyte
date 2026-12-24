@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -22,10 +23,13 @@ var (
 	nyte     = flag.String("nyte", "", "the nyte binary whose server runs the trials: a build of your own, never the nyte on PATH")
 	repo     = flag.String("repo", ".", "the repository the trials' copies borrow from, which holds the pinned commit; it is read, never written")
 	scratch  = flag.String("scratch", "~/nyte-scratch/codebench", "the folder for a trial's copy and its server's home, each removed when the trial ends")
-	agent    = flag.String("agent", "claude-code/sonnet", "the model that does the tasks in every arm, as provider/id or provider/id@thinking")
+	agents   = flag.String("agent", "claude-code/sonnet,claude-code/haiku", "the models that each do every task in every arm, comma separated, each as provider/id or provider/id@thinking")
 	arms     = flag.String("arms", armNone+","+armEngine, "the arms to run, comma separated: none, which sets code.skill off, and engine, which leaves it on")
-	only     = flag.String("tasks", "", "the tasks to run, comma separated; every task when empty")
-	reps     = flag.Int("reps", 1, "how many times each arm runs each task")
+	only     = flag.String("tasks", "", "the tasks to run, comma separated; every task of the tier when empty")
+	tier     = flag.String("tier", "", "the tier to run: base, the first ten tasks, or hard; both when empty")
+	reps     = flag.Int("reps", 3, "how many times each model runs each task in each arm; under 3 a summary has no spread worth reading")
+	halt     = flag.Bool("halt", false, "stop at the first trial that fails as a trial, as when the server doesn't start, before more quota is spent")
+	list     = flag.Bool("list", false, "print every task with its prompt, what the engine is expected to do for it and why, then exit")
 	variant  = flag.String("variant", "", "a label for the server build, written on every record; summaries pair the arms within one")
 	out      = flag.String("out", "", "a file to append one JSON record per trial to")
 	again    = flag.String("rescore", "", "files of records, comma separated, to judge again from what they hold instead of running trials")
@@ -52,9 +56,15 @@ func main() {
 func run(ctx context.Context) error {
 	var picked []task
 	for _, t := range tasks {
-		if *only == "" || slices.Contains(strings.Split(*only, ","), t.name) {
+		if (*only == "" || slices.Contains(strings.Split(*only, ","), t.name)) && (*tier == "" || *tier == t.tier) {
 			picked = append(picked, t)
 		}
+	}
+	if *list {
+		for _, t := range picked {
+			fmt.Printf("%s  %s %s %s, at %.10s, expected: %s\n  prompt: %s\n  why: %s\n\n", t.name, t.tier, t.lang, t.kind, t.pin, t.expect, t.prompt, t.why)
+		}
+		return nil
 	}
 	if *summary != "" {
 		records, err := readRecords(*summary)
@@ -65,7 +75,7 @@ func run(ctx context.Context) error {
 		return nil
 	}
 
-	b := bench{nyte: *nyte, agent: *agent, variant: *variant, limit: *deadline}
+	b := bench{nyte: *nyte, variant: *variant, limit: *deadline}
 	var err error
 	if b.repo, err = output(ctx, *repo, "git", "rev-parse", "--show-toplevel"); err != nil {
 		return err
@@ -124,16 +134,24 @@ func run(ctx context.Context) error {
 				return errors.New("-arms takes none, engine or both")
 			}
 		}
+		// A repetition is whole before the next begins, so a run cut short
+		// still pairs what it finished.
 		for rep := range *reps {
 			for _, t := range picked {
-				for _, arm := range order {
-					r := b.trial(ctx, t, arm, rep)
-					if ctx.Err() != nil {
-						summarize(os.Stdout, records)
-						return ctx.Err()
-					}
-					if err := done(r); err != nil {
-						return err
+				for agent := range strings.SplitSeq(*agents, ",") {
+					for _, arm := range order {
+						r := b.trial(ctx, t, agent, arm, rep)
+						if ctx.Err() != nil {
+							summarize(os.Stdout, records)
+							return ctx.Err()
+						}
+						if err := done(r); err != nil {
+							return err
+						}
+						if *halt && r.Error != "" {
+							summarize(os.Stdout, records)
+							return errors.New("stopped at the first trial that failed as a trial")
+						}
 					}
 				}
 			}
@@ -150,7 +168,7 @@ func run(ctx context.Context) error {
 // copy and running the task's check there.
 func (b bench) rescore(ctx context.Context, r record) (record, error) {
 	at := slices.IndexFunc(tasks, func(t task) bool { return t.name == r.Task })
-	if at < 0 || r.Error != "" || r.Pin != pin {
+	if at < 0 || r.Error != "" || r.Pin != tasks[at].pin {
 		return r, nil
 	}
 	t := tasks[at]
@@ -179,8 +197,9 @@ func (b bench) rescore(ctx context.Context, r record) (record, error) {
 // selfcheck proves each task's check without a model. A question's check
 // must refuse an empty answer, the truth short of its last place and the
 // truth with one place more, and take the truth, every place of which must
-// hold the task's mark at the pin. A change's check must fail on the copy as
-// the agent finds it and pass with the reference solution applied.
+// match the task's mark at the pin. A change's check must fail on the copy as
+// the agent finds it, which must build, fail on the task's decoy if it has
+// one, and pass with the reference solution applied.
 func (b bench) selfcheck(ctx context.Context, picked []task) error {
 	var failed error
 	for _, t := range picked {
@@ -199,7 +218,7 @@ func (b bench) selfcheck(ctx context.Context, picked []task) error {
 		} else {
 			failed = errors.Join(failed, fmt.Errorf("%s: %s", t.name, problem))
 		}
-		fmt.Printf("%-11s %-8s copy %5.1f MB in %d files and links, made in %4d ms  %s\n", t.name, t.kind, float64(bytes)/1e6, files, took.Milliseconds(), problem)
+		fmt.Printf("%-17s %-4s %-8s %-7s copy %5.1f MB in %4d files and links, made in %4d ms  %s\n", t.name, t.tier, t.kind, t.expect, float64(bytes)/1e6, files, took.Milliseconds(), problem)
 		if err := b.clear(); err != nil {
 			return err
 		}
@@ -218,8 +237,8 @@ func (b bench) proves(ctx context.Context, t task) string {
 			}
 			lines := strings.Split(string(text), "\n")
 			var at int
-			if _, err := fmt.Sscan(number, &at); err != nil || at > len(lines) || !strings.Contains(lines[at-1], t.mark) {
-				return fmt.Sprintf("%s doesn't hold %q at the pin", where, t.mark)
+			if _, err := fmt.Sscan(number, &at); err != nil || at > len(lines) || !regexp.MustCompile(t.mark).MatchString(lines[at-1]) {
+				return fmt.Sprintf("%s doesn't match %q at the pin", where, t.mark)
 			}
 		}
 		whole := strings.Join(t.truth, "\n")
@@ -237,6 +256,17 @@ func (b bench) proves(ctx context.Context, t task) string {
 		return "the check passes on the untouched tree"
 	} else if v.Broken {
 		return "the untouched tree doesn't build: " + v.Detail
+	}
+	if t.decoy != "" {
+		if err := applyPatch(ctx, dir, fixture(t.decoy)); err != nil {
+			return err.Error()
+		}
+		if v := t.check(ctx, dir); v.OK || !v.Broken {
+			return fmt.Sprintf("the check doesn't call the decoy a broken build: %+v", v)
+		}
+		if _, err := benchGit(ctx, dir, "checkout", "--quiet", "."); err != nil {
+			return err.Error()
+		}
 	}
 	if err := applyPatch(ctx, dir, fixture(t.solution)); err != nil {
 		return err.Error()
