@@ -44,7 +44,7 @@ func TestUnfinishedReportWithBlankErrorIsNotComplete(t *testing.T) {
 		t.Fatalf("checkers is %+v, want none", got.Checkers)
 	}
 	want := []code.Unchecked{
-		{What: "doctor", Why: "react-doctor failed", Files: []string{"x.txt"}},
+		{What: "doctor", Why: "its report says it did not run to its end", Files: []string{"x.txt"}},
 		{What: "sariftool", Why: "its report says it did not run to its end", Files: []string{"x.txt"}},
 	}
 	if !slices.EqualFunc(got.Answer.Unchecked, want, code.Unchecked.Same) {
