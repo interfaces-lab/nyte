@@ -51,8 +51,9 @@ import { OutlineSection } from "./outline.tsx";
 import { PaneStage } from "./pane-stage.tsx";
 import { ProblemsPanel } from "./problems-panel.tsx";
 import { CodeProviders } from "./test-view.tsx";
-import { TestsPanel } from "./tests-panel.tsx";
-import { useWindowTests } from "./window-tests.ts";
+import { RunsDock } from "./runs-dock.tsx";
+import { showLine } from "./show-line.ts";
+import { useWindowRuns } from "./window-runs.ts";
 import { SearchPanel } from "./search-panel.tsx";
 import type { DeviceSettings } from "./settings/device.ts";
 import {
@@ -160,8 +161,6 @@ export function App({
   const [explorerCreate, setExplorerCreate] = useState<ExplorerCreateSignal | undefined>(undefined);
   const [findOpen, setFindOpen] = useState(false);
   const [findReplace, setFindReplace] = useState(false);
-  const [docked, setDocked] = useState<"problems" | "tests" | null>(null);
-  const problemsOpen = docked === "problems";
   const [diagnosticsByPath, setDiagnosticsByPath] = useState<
     ReadonlyMap<string, readonly DiagnosticItem[]>
   >(new Map());
@@ -276,15 +275,16 @@ export function App({
     host?.openNyte?.(open && shows.kind === "chat" ? shows.chat : undefined);
   };
 
-  const tests = useWindowTests({
+  const runs = useWindowRuns({
     connection,
     folder,
     path: activeFilePath,
     cursorSlot: activeSlot,
+    document: activeDocument,
     chat: chatDock,
-    onToggle: () => setDocked((panel) => (panel === "tests" ? null : "tests")),
-    onShow: () => setDocked("tests"),
+    onStop: (path, line) => revealLine(path, line),
   });
+  const { docked, setDocked } = runs;
 
   const menuActions: Record<string, () => void> = {
     settings: () => openSettings(),
@@ -342,7 +342,7 @@ export function App({
       editorSettings.outline.set(true);
     },
     "toggle-problems": () => setDocked((panel) => (panel === "problems" ? null : "problems")),
-    ...tests.actions,
+    ...runs.actions,
     "toggle-terminal": terminals.toggle,
     "toggle-chat": chatDock.toggle,
     "new-terminal": terminals.create,
@@ -490,6 +490,9 @@ export function App({
     });
   };
 
+  const revealLine = (path: string, line: number): void =>
+    showLine({ layout, setLayout, opened: openedDocs, open: openFile }, path, line);
+
   const handleOpenFile = useEffectEvent((path: string, line?: number) => openFile(path, { line }));
 
   const openReviewAt = (path: string, at: ReviewJump): void => {
@@ -559,7 +562,7 @@ export function App({
     sidebarOpen,
     chatOpen: chatDock.dock.open,
     reviewing: reviewing.files.length,
-    tests: tests.commands,
+    ...runs.commands,
   }).map((spec) => ({
     key: spec.key,
     label: spec.label,
@@ -574,7 +577,7 @@ export function App({
     workspace.changes.length > 0 ? `Changes (${String(workspace.changes.length)})` : "Changes";
 
   return (
-    <CodeProviders runs={tests.runs} send={tests.send}>
+    <CodeProviders {...runs.provided}>
       <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
         <FileTypeIconSprite />
         <div {...props(styles.body)}>
@@ -780,7 +783,7 @@ export function App({
                 />
               </ReviewProvider>
             </EditProvider>
-            {problemsOpen && (
+            {docked === "problems" && (
               <div {...props(cardSurface, styles.problemsDock)}>
                 <ProblemsPanel
                   diagnostics={allDiagnostics}
@@ -792,13 +795,14 @@ export function App({
                 />
               </div>
             )}
-            {docked === "tests" && tests.commands !== undefined && (
-              <div {...props(cardSurface, styles.problemsDock)}>
-                <TestsPanel
-                  onSelect={(path, line) => openFile(path, { line })}
-                  onClose={() => setDocked(null)}
-                />
-              </div>
+            {docked !== null && docked !== "problems" && runs.commands[docked] !== undefined && (
+              <RunsDock
+                shows={docked}
+                activePath={activeFilePath}
+                onSelect={(path, line) => openFile(path, { line })}
+                onShowLine={revealLine}
+                onClose={() => setDocked(null)}
+              />
             )}
             {terminals.sessions}
             <span role="status" {...props(styles.srStatus)}>
@@ -830,10 +834,12 @@ export function App({
           cursorSlot={activeSlot}
           errors={totalErrors}
           warnings={totalWarnings}
-          problemsOpen={problemsOpen}
+          problemsOpen={docked === "problems"}
           terminalOpen={terminals.open}
           testsOpen={docked === "tests"}
-          onToggleTests={tests.actions["toggle-tests"]}
+          onToggleTests={runs.actions["toggle-tests"]}
+          debugOpen={docked === "debug"}
+          onToggleDebug={runs.actions["toggle-debug"]}
           reviewFiles={reviewing.files.length}
           onReview={() => runMenuCommand("review-next")}
           onToggleProblems={() => runMenuCommand("toggle-problems")}

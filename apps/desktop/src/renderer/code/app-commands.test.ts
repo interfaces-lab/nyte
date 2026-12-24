@@ -2,6 +2,7 @@
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
 import { buildCommandSpecs, shortcutCommand } from "./app-commands.ts";
+import type { DebugCommands } from "./window-debug.ts";
 
 function key(init: KeyboardEventInit): KeyboardEvent {
   return new KeyboardEvent("keydown", init);
@@ -93,4 +94,74 @@ test("the commands for tests are there with something to act on, and not against
     pressed({ key: "®", code: "KeyR" }),
     pressed({ key: "≥", code: "Period" }),
   ]).toEqual(["run-test", "run-file-tests", "run-last-tests", "stop-tests"]);
+});
+
+test("the debugger's commands are there with something to act on, and its keys leave a terminal's alone", () => {
+  const specs = (debug: DebugCommands | undefined): string[] =>
+    buildCommandSpecs({
+      hasHost: true,
+      hasWindows: true,
+      currentTab: { kind: "file", path: "a_test.go" },
+      changedPaths: new Set(),
+      paneCount: 1,
+      zoomed: false,
+      sidebarOpen: true,
+      chatOpen: false,
+      debug,
+    })
+      .filter((spec) => spec.group === "Debug" || spec.label === "Toggle Debug")
+      .map((spec) => `${spec.label} ${spec.keys?.join("") ?? ""}`.trim());
+
+  expect(specs(undefined)).toEqual([]);
+  expect(specs({ state: "none", ran: false })).toEqual([
+    "Debug Test at Cursor F5",
+    "Debug File",
+    "Toggle Breakpoint at Cursor F9",
+    "Edit Breakpoint at Cursor… ⇧F9",
+    "Toggle Debug",
+  ]);
+  expect(specs({ state: "stopped", ran: true }).slice(4)).toEqual([
+    "Debug Last Again",
+    "Continue F5",
+    "Step Over F10",
+    "Step Into F11",
+    "Step Out ⇧F11",
+    "Run to Cursor",
+    "Stop Program ⇧F5",
+    "Toggle Debug",
+  ]);
+  expect(specs({ state: "running", ran: true }).slice(5)).toEqual([
+    "Pause Program",
+    "Stop Program ⇧F5",
+    "Toggle Debug",
+  ]);
+  const pressed = (init: KeyboardEventInit) => shortcutCommand(key(init), true, true);
+  const taken = key({ key: "F10", cancelable: true });
+
+  taken.preventDefault();
+  expect([
+    pressed({ key: "F5" }),
+    pressed({ key: "F5", shiftKey: true }),
+    pressed({ key: "F9" }),
+    pressed({ key: "F9", shiftKey: true }),
+    pressed({ key: "F10" }),
+    pressed({ key: "F11" }),
+    pressed({ key: "F11", shiftKey: true }),
+    pressed({ key: ";", code: "Semicolon", metaKey: true }),
+    pressed({ key: ":", code: "Semicolon", metaKey: true, shiftKey: true }),
+    pressed({ key: "F5", metaKey: true }),
+    shortcutCommand(taken, true, true),
+  ]).toEqual([
+    "debug-go",
+    "debug-stop",
+    "toggle-breakpoint",
+    "edit-breakpoint",
+    "debug-step-over",
+    "debug-step-into",
+    "debug-step-out",
+    "debug-step-into",
+    "debug-step-out",
+    null,
+    null,
+  ]);
 });

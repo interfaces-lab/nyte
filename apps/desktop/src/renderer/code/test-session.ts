@@ -2,6 +2,7 @@ import type { TestsCovered, TestsDeclares, TestsFailure } from "@nyte-ai/sdk/ser
 import { adoptSheet } from "../editing/pierre-editor.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { AnnotationLines } from "./annotation-lines.ts";
+import type { GutterSlots } from "./gutter-slots.ts";
 import { shiftLine } from "./line-shift.ts";
 import type { LineChange } from "./line-shift.ts";
 import { failuresIn, resultHolds } from "./test-runs.ts";
@@ -30,28 +31,7 @@ const EMPTY: DocumentTestsState = {
   failures: new Map(),
 };
 
-const MARK = "data-nyte-test";
-
-/** The slot a line's gutter has for the control of the test declared on it. */
-export function testSlot(line: number): string {
-  return `nyte-test-${String(line)}`;
-}
-
 const MISSED = "var(--diffs-editor-warning-fg)";
-
-const SLOT_CSS = `
-slot[${MARK}] {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: -3px;
-  display: flex;
-  align-items: center;
-  height: 1lh;
-}
-[data-disable-line-numbers] :is([data-column-number], [data-gutter-buffer]) {
-  min-width: 20px;
-}
-`;
 
 function missedCss(lines: readonly number[], current: boolean): string {
   if (lines.length === 0) return "";
@@ -85,6 +65,8 @@ export class DocumentTests {
 
   private readonly annotations: AnnotationLines;
 
+  private readonly slots: GutterSlots;
+
   private readonly listeners = listenerSet();
 
   private readonly sheet: CSSStyleSheet | undefined =
@@ -94,10 +76,6 @@ export class DocumentTests {
 
   private state = EMPTY;
 
-  private observer: MutationObserver | undefined;
-
-  private frame: number | undefined;
-
   private file: TestFile | undefined;
 
   private covered: TestsCovered | undefined;
@@ -106,10 +84,11 @@ export class DocumentTests {
 
   private placed = new Map<TestsFailure, number | undefined>();
 
-  constructor(path: string, runs: TestRuns, annotations: AnnotationLines) {
+  constructor(path: string, runs: TestRuns, annotations: AnnotationLines, slots: GutterSlots) {
     this.path = path;
     this.runs = runs;
     this.annotations = annotations;
+    this.slots = slots;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => this.listeners.subscribe(listener);
@@ -118,28 +97,23 @@ export class DocumentTests {
 
   start(): () => void {
     const stop = this.runs.subscribe(() => this.follow());
+    const stopSlots = this.slots.subscribe(() => {
+      const { host } = this.slots;
+      const drawn = this.slots.drawn("test");
+
+      if (host !== this.state.host || drawn !== this.state.drawn) this.set({ host, drawn });
+    });
 
     this.follow();
 
     return () => {
       stop();
-      this.observer?.disconnect();
-      this.observer = undefined;
-      if (this.frame !== undefined) cancelAnimationFrame(this.frame);
-      this.frame = undefined;
+      stopSlots();
     };
   }
 
   attach(host: HTMLElement): void {
-    const root = host.shadowRoot;
-
-    if (root === null || host === this.state.host) return;
     if (this.sheet !== undefined) adoptSheet(host, this.sheet);
-    this.observer?.disconnect();
-    this.observer = new MutationObserver(() => this.schedule());
-    this.observer.observe(root, { childList: true, subtree: true });
-    this.set({ host });
-    this.schedule();
   }
 
   attached(): void {
@@ -205,15 +179,12 @@ export class DocumentTests {
     if (tests !== this.state.tests || !same) {
       this.set({ tests, failures });
       this.annotations.set(this, failures.keys());
-      this.schedule();
+      this.slots.set("test", new Set(tests.map((placed) => placed.line)));
     }
-    const css =
-      tests.length === 0 && this.missed.length === 0
-        ? ""
-        : `${tests.length === 0 ? "" : SLOT_CSS}${missedCss(
-            this.missed,
-            resultHolds(state, this.path, state.coverage?.versions[this.path]),
-          )}`;
+    const css = missedCss(
+      this.missed,
+      resultHolds(state, this.path, state.coverage?.versions[this.path]),
+    );
 
     if (css === this.sheetText || this.sheet === undefined) return;
     this.sheetText = css;
@@ -223,49 +194,5 @@ export class DocumentTests {
   private set(change: Partial<DocumentTestsState>): void {
     this.state = { ...this.state, ...change };
     this.listeners.notify();
-  }
-
-  private schedule(): void {
-    if (this.frame !== undefined) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = undefined;
-      this.slot();
-    });
-  }
-
-  private slot(): void {
-    const root = this.state.host?.shadowRoot;
-
-    if (root === null || root === undefined) return;
-    const lines = new Set(this.state.tests.map((placed) => placed.line));
-    const drawn = new Set<number>();
-
-    for (const cell of root.querySelectorAll("[data-column-number]")) {
-      const line = Number(cell.getAttribute("data-column-number"));
-      const held = cell.querySelector<HTMLSlotElement>(`slot[${MARK}]`);
-
-      if (!lines.has(line)) {
-        held?.remove();
-        continue;
-      }
-      drawn.add(line);
-      if (held !== null) {
-        if (held.name !== testSlot(line)) held.name = testSlot(line);
-        continue;
-      }
-      const slot = document.createElement("slot");
-
-      slot.name = testSlot(line);
-      slot.setAttribute(MARK, "");
-      // WARNING: without this a press selects the line, and takes the focus from the text.
-      for (const press of ["pointerdown", "mousedown"]) {
-        slot.addEventListener(press, (event) => {
-          event.stopPropagation();
-          event.preventDefault();
-        });
-      }
-      cell.append(slot);
-    }
-    if (drawn.symmetricDifference(this.state.drawn).size > 0) this.set({ drawn });
   }
 }

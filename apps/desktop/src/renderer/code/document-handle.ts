@@ -3,6 +3,7 @@ import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { useState } from "react";
 import type { DocumentSession } from "../editing/document-session.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
+import type { DocumentDebug } from "./document-debug.ts";
 import type { DocumentReview } from "./review-session.ts";
 
 export type DocumentHandle = ReturnType<typeof documentHandle>;
@@ -18,6 +19,7 @@ function documentHandle(input: {
   readonly onFocusRequest: () => void;
   readonly onSaved: () => void;
   readonly review: () => DocumentReview | undefined;
+  readonly debug: () => DocumentDebug | null;
   readonly reveal: (line: number) => boolean;
 }) {
   const { session } = input;
@@ -62,7 +64,18 @@ function documentHandle(input: {
       if (attached !== undefined) attached.focus({ preventScroll: true });
       else input.onFocusRequest();
     },
+    showLine: (line: number): void => {
+      if (input.editor()?.getFile() === undefined && input.reveal(line)) return;
+      input.viewer()?.scrollTo({
+        type: "line",
+        id: input.path,
+        lineNumber: line,
+        align: "nearest",
+        offset: 60,
+      });
+    },
     review: input.review,
+    debug: input.debug,
   };
 }
 

@@ -1,0 +1,207 @@
+import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import type { DebugSession, DebugStop } from "@nyte-ai/sdk/server";
+import { expect, test, vi } from "vitest";
+import { listenerSet } from "../lib/listener-set.ts";
+import { DebugProgram } from "./debug-program.ts";
+import type { DebugProgramState } from "./debug-program.ts";
+import { endLook, programLabelNow, programNotes } from "./debug-text.ts";
+
+const SESSION: DebugSession = {
+  id: "abc",
+  status: "running",
+  adapter: "dlv",
+  kind: "test",
+  target: "shop",
+  folder: "/repo",
+};
+
+const STOP: DebugStop = {
+  number: 1,
+  reason: "breakpoint",
+  path: "a.go",
+  line: 3,
+  function: "main.main",
+  thread: 1,
+  frames: [{ index: 0, function: "main.main", path: "a.go", line: 3 }],
+  locals: [],
+};
+
+function followed(watches: readonly string[] = []) {
+  const listeners = listenerSet();
+  const calls: { readonly method: string; readonly params: unknown }[] = [];
+  const events: DebugSession[] = [];
+  let wake: (() => void) | undefined;
+  let kind: ConnectionState["kind"] = "open";
+  const stub = {
+    state: { get: () => ({ kind }), subscribe: listeners.subscribe },
+    call: (method: string, params: { readonly expressions?: readonly string[] }) => {
+      calls.push({ method, params });
+
+      return Promise.resolve({
+        values: (params.expressions ?? []).map((expression) => ({ expression, value: "1" })),
+        answer: { state: "complete" },
+      });
+    },
+    async *watch() {
+      for (;;) {
+        const next = events.shift();
+
+        if (next !== undefined) yield next;
+        else {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        }
+      }
+    },
+  };
+  const program = new DebugProgram({
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- a stub of what a program asks of the server
+    connection: stub as unknown as Connection,
+    session: SESSION,
+    watches: () => watches,
+    onStop: () => undefined,
+  });
+
+  void program.follow();
+
+  return {
+    program,
+    calls,
+    send: async (event: Partial<DebugSession>): Promise<DebugProgramState> => {
+      events.push({ ...SESSION, ...event });
+      wake?.();
+      await vi.waitFor(() => expect(events).toEqual([]));
+      await Promise.resolve();
+
+      return program.get();
+    },
+    turn: (next: ConnectionState["kind"]): void => {
+      kind = next;
+      listeners.notify();
+    },
+  };
+}
+
+const printed = (from: number, text: string) => ({ from, next: from + text.length, text });
+
+test("what a program prints is there once over a break of the connection, and says what is no longer kept", async () => {
+  const { program, send, turn } = followed();
+  const read = (): readonly string[] =>
+    program.get().lines.map((line) => (line.kind === "value" ? line.value.expression : line.text));
+
+  await send({ printed: printed(0, "one ") });
+  await send({
+    printed: printed(4, "two\n"),
+    logged: [{ path: "a.go", line: 3, text: "i=1" }],
+  });
+  await send({ printed: printed(8, "three\n") });
+  expect(read()).toEqual(["one two\n", "i=1", "three\n"]);
+
+  turn("away");
+  expect(program.get().away).toBe(true);
+  turn("open");
+  await send({
+    printed: printed(4, "two\nthree\nfour\n"),
+    logged: [{ path: "a.go", line: 3, text: "i=1" }],
+  });
+  expect(program.get().away).toBe(false);
+  expect(read()).toEqual(["4 bytes before this are no longer kept.", "two\nthree\nfour\n", "i=1"]);
+  program.leave();
+});
+
+test("a step keeps the stop it left on the panel for a moment, and a long run takes it off", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { program, send } = followed();
+
+  await send({ status: "stopped", stop: STOP });
+  void program.move("next");
+  expect((await send({ status: "running" })).stop?.number).toBe(1);
+  const stepped = await send({ status: "stopped", stop: { ...STOP, number: 2, line: 4 } });
+
+  expect([stepped.stop?.line, stepped.moving]).toEqual([4, false]);
+  void program.move("continue");
+  await send({ status: "running" });
+  vi.advanceTimersByTime(1000);
+  expect([program.get().stop, programLabelNow(program.get(), false)]).toEqual([
+    undefined,
+    "Running",
+  ]);
+  program.leave();
+  vi.useRealTimers();
+});
+
+test("a move names the stop it is about, and watch expressions are asked for as a call takes them", async () => {
+  const watches = Array.from({ length: 20 }, (_, index) => `x${String(index)}`);
+  const { program, calls, send } = followed(watches);
+
+  await send({ status: "stopped", stop: STOP });
+  await vi.waitFor(() => expect(program.get().watched.size).toBe(20));
+  expect(calls.map(({ method, params }) => [method, Object.entries(params ?? {}).length])).toEqual([
+    ["debug.evaluate", 5],
+    ["debug.evaluate", 5],
+  ]);
+  await program.move("continue", { path: "a.go", line: 9 });
+  expect(calls.at(-1)).toEqual({
+    method: "debug.continue",
+    params: { session: "abc", wait: 0, stop: 1, to: { path: "a.go", line: 9 } },
+  });
+  expect(programLabelNow({ ...program.get(), stop: undefined }, false)).toBe("Running to a.go:9");
+  program.leave();
+});
+
+test("every end says how it came, and none that did not stop reads as a success", async () => {
+  const { program, send } = followed();
+  const base = await send({ status: "stopped", stop: STOP });
+
+  program.leave();
+  const ended = (end: DebugSession["end"], stopped: boolean): readonly unknown[] => {
+    const state: DebugProgramState = {
+      ...base,
+      stop: undefined,
+      stopped,
+      session: { ...SESSION, status: "ended", ...(end === undefined ? {} : { end }) },
+    };
+
+    return [programLabelNow(state, false), endLook(state)];
+  };
+
+  expect([
+    ended({ why: "exited", code: 0 }, true),
+    ended({ why: "exited", code: 0 }, false),
+    ended({ why: "exited" }, false),
+    ended({ why: "stopped" }, true),
+    ended({ why: "idle" }, true),
+    ended({ why: "run_ended" }, true),
+    ended({ why: "server_stopped" }, true),
+    ended({ why: "asked" }, true),
+    ended({ why: "refused", message: "no" }, false),
+    ended({ why: "failed", message: "no" }, false),
+  ]).toEqual([
+    ["Ended with exit code 0", undefined],
+    ["Ended with exit code 0, never stopped", "warning"],
+    ["Ended, exit code not known, never stopped", "warning"],
+    ["Ended by a debug.stop from elsewhere", undefined],
+    ["Ended, since nothing followed it", undefined],
+    ["Ended with its chat's run", undefined],
+    ["Ended with the Nyte server", undefined],
+    ["Ended with the command that started it", undefined],
+    ["Didn't start", "danger"],
+    ["The debug adapter failed", "danger"],
+  ]);
+  expect(
+    programNotes({
+      state: { ...base, stop: { ...STOP, unwound: true, waiting: 2 } },
+      own: true,
+      handed: true,
+      unsaved: ["a.go"],
+      changed: [],
+      breakpoints: [],
+    }),
+  ).toEqual([
+    "Its chat’s run has ended. The program is yours now, and ends when this window closes.",
+    "The error names this place. Its frames were gone when the program stopped, so there are no variables.",
+    "2 more threads stopped after this one. Continue goes to the next.",
+    "Runs without the unsaved changes in a.go.",
+  ]);
+});
