@@ -1067,7 +1067,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 			return changed{}, err
 		}
 	}
-	made := q.planned(edit, planned)
+	made := q.buildPlan(edit, planned)
 	if len(made.changes) == 0 && d.already {
 		return q.unchanged(server, wanted)
 	}
