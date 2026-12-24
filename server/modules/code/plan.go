@@ -33,6 +33,10 @@ func (q *query) plan(server *language.Server, edit *language.Edit) (plan, error)
 	if err != nil {
 		return plan{}, err
 	}
+	return q.planned(edit, planned), nil
+}
+
+func (q *query) planned(edit *language.Edit, planned []language.Planned) plan {
 	made, hash := plan{edit: edit, planned: planned, changes: make([]Change, len(planned))}, sha256.New()
 	for i, file := range planned {
 		change := Change{Path: q.shown(file.File), Edits: len(file.Spans)}
@@ -47,7 +51,7 @@ func (q *query) plan(server *language.Server, edit *language.Edit) (plan, error)
 		made.changes[i] = change
 	}
 	made.id = hex.EncodeToString(hash.Sum(nil))[:16]
-	return made, nil
+	return made
 }
 
 // carry answers a plan's rows and applies them when the caller asked for

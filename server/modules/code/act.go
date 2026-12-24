@@ -1039,17 +1039,25 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 	// An edit made of several is written again as one, for the text as it
 	// is: each run of lines that differ is one span of it.
 	if supposed {
+		planned = slices.Clone(planned)
 		var steps []any
-		for _, file := range planned {
+		for i, file := range planned {
 			uri := language.URI(file.File)
 			if file.Gone {
+				planned[i].Spans = nil
 				steps = append(steps, map[string]any{"kind": "delete", "uri": uri})
 				continue
 			}
 			if file.Made {
 				steps = append(steps, map[string]any{"kind": "create", "uri": uri})
 			}
-			steps = append(steps, map[string]any{"textDocument": map[string]any{"uri": uri, "version": nil}, "edits": rewritten(file.Before, file.After)})
+			edits := rewritten(file.Before, file.After)
+			spans := make([]workspace.Span, len(edits))
+			for j, e := range edits {
+				spans[j] = workspace.Span{Start: workspace.Position(e.Range.Start), End: workspace.Position(e.Range.End)}
+			}
+			planned[i].Spans = spans
+			steps = append(steps, map[string]any{"textDocument": map[string]any{"uri": uri, "version": nil}, "edits": edits})
 		}
 		raw, err := json.Marshal(map[string]any{"documentChanges": steps}, json.Deterministic(true))
 		if err != nil {
@@ -1059,10 +1067,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 			return changed{}, err
 		}
 	}
-	made, err := q.plan(server, edit)
-	if err != nil {
-		return changed{}, err
-	}
+	made := q.planned(edit, planned)
 	if len(made.changes) == 0 && d.already {
 		return q.unchanged(server, wanted)
 	}
@@ -1109,9 +1114,14 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 	return result, err
 }
 
+type lineEdit struct {
+	Range   span   `json:"range"`
+	NewText string `json:"newText"`
+}
+
 // rewritten is the edits that turn one text into another, as LSP writes
 // them: one for each run of lines that differ.
-func rewritten(before, after string) []any {
+func rewritten(before, after string) []lineEdit {
 	a, b := strings.SplitAfter(before, "\n"), strings.SplitAfter(after, "\n")
 	a, b = a[:len(a)-1+min(len(a[len(a)-1]), 1)], b[:len(b)-1+min(len(b[len(b)-1]), 1)]
 	// The place before line n of the text before, which past its last line
@@ -1122,7 +1132,7 @@ func rewritten(before, after string) []any {
 		}
 		return position{Line: n}
 	}
-	edits := []any{}
+	edits := []lineEdit{}
 	steps := script(a, b)
 	for at, i, j := 0, 0, 0; at < len(steps); {
 		if steps[at] == ' ' {
@@ -1137,7 +1147,7 @@ func rewritten(before, after string) []any {
 				text, j = text+b[j], j+1
 			}
 		}
-		edits = append(edits, map[string]any{"range": span{Start: start(from), End: start(i)}, "newText": text})
+		edits = append(edits, lineEdit{Range: span{Start: start(from), End: start(i)}, NewText: text})
 	}
 	return edits
 }
