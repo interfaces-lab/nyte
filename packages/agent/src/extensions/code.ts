@@ -164,6 +164,28 @@ const COMMANDS: readonly Command[] = [
     inSkill:
       "answers again from a saved profile and runs nothing: `top` the functions that cost most, `peek <ID> <FUNCTION>` who called one and what it called, `lines <ID> <FUNCTION>` its lines that cost something.",
   },
+  {
+    afterNyte: "debug test [<PATH>] --run <PATTERN> --break <FILE>:<L> --eval <EXPR>",
+    inPrompt:
+      "what a test holds at a line, with its callers and locals, in place of adding prints and running it again; `--log '<FILE>:<L>=x is {x}'` prints at every run of the line",
+    inSkill:
+      "runs the tests of the package at the path, the working directory's without one, under the debug adapter for their language, to the first `--break` they get to or to a panic. Rows start with what they are: `at` where it stopped, `from` each caller in the repository, `local` each variable there, `eval` each `--eval`, `out` what the program printed. Then one line, and the program is ended. `--break` and `--eval` may be given again, and `--when <EXPR>` and `--hits <N>` stop only where a condition holds, or the Nth time. A value is cut at 120 bytes, 400 for an `--eval`. Exit codes: 0 stopped, 3 the tests ended and the line was never reached, 4 partial, as for an expression that was not evaluated, 5 unavailable, as for a line with no code, tests that do not build, or a file no adapter that is ready debugs. `nyte debug adapters` lists the adapters and what to install: dlv debugs Go.",
+  },
+  {
+    afterNyte: "debug test [<PATH>] --run <PATTERN> --log '<FILE>:<L>=<MESSAGE>'",
+    inSkill:
+      "runs the tests to their end and prints a `log` row each time the line runs, with each `{expression}` in the message evaluated: what a value was over the whole run, in one call and with no edit.",
+  },
+  {
+    afterNyte: "debug run <PROGRAM> [-- <ARGUMENT>...]",
+    inSkill:
+      "the same for a main package, by its folder or one of its files, with its arguments after `--`. It takes the options of `debug test` but `--run`.",
+  },
+  {
+    afterNyte: "debug test|run ... --keep",
+    inSkill:
+      "leaves the program as it is, and the last line ends in `kept as <ID>`. `debug continue <ID> [--to <FILE>:<L>]`, `next <ID>`, `step <ID>`, `out <ID>` and `pause <ID>` then move it and print the next stop, with `--eval`. `debug eval <ID> <EXPR>...`, `stack <ID>` and `vars <ID> [<FRAME>]` ask about where it is, `break <ID> <FILE>:<L>` sets a breakpoint, and `stop <ID>` ends it. It also ends with the chat's run, or after 10 minutes with no command for it, and a chat keeps 4 at most. Prefer one call with `--break` and `--eval`: keep a program only when one stop is not enough. An `--eval`, a `--when` and the expressions of a `--log` run code in the program, and can change what it does.",
+  },
 ];
 
 const SEARCH = "Use text search for strings, comments and config keys";
@@ -197,11 +219,11 @@ function prompt(skill: string): string {
 const SKILL = [
   "---",
   "name: nyte-code",
-  "description: Reference for nyte code, which asks language servers about symbols, checks and fixes files, refactors and lists dependencies, and for nyte test and nyte profile. The prompt has what it takes to run most of them. Read this for the details of an answer, an edit, a test run or a profile.",
+  "description: Reference for nyte code, which asks language servers about symbols, checks and fixes files, refactors and lists dependencies, and for nyte test, nyte profile and nyte debug. The prompt has what it takes to run most of them. Read this for the details of an answer, an edit, a test run, a profile or a stop in a debugger.",
   "disable-model-invocation: true",
   "---",
   "",
-  "# nyte code, nyte test, nyte profile",
+  "# nyte code, nyte test, nyte profile, nyte debug",
   "",
   "Run them in your shell. For `nyte code` a language server answers, so the answer is about a symbol, not about text that looks like its name. Answers cover the repository your working directory is in. Paths you give and paths in rows are relative to your working directory.",
   "",
@@ -246,7 +268,7 @@ const SKILL = [
 ].join("\n");
 
 /**
- * Teaches agents the `nyte code`, `nyte test` and `nyte profile` commands: one prompt section that
+ * Teaches agents the `nyte code`, `nyte test`, `nyte profile` and `nyte debug` commands: one prompt section that
  * is enough to run them, and a skill that is their reference. Both are registered only while the owner's switch is on, so the extension
  * starts without them and takes itself over once it is told its setting. `replace` registers the
  * extension anew.
@@ -261,13 +283,13 @@ export function codeExtension(skillDir: string, replace: (next: Extension) => vo
     manifest: {
       name: "code",
       title: "Code",
-      description: "Teaches agents the nyte code, nyte test and nyte profile commands.",
+      description: "Teaches agents the nyte code, nyte test, nyte profile and nyte debug commands.",
       settings: [
         {
           id: CODE_SKILL_SETTING,
           title: "Code skill",
           description:
-            "Agents are told of nyte code, which asks language servers about symbols, checks files and refactors, of nyte test and nyte profile, and of the skill that is their reference. When off, nothing about them is added to a prompt.",
+            "Agents are told of nyte code, which asks language servers about symbols, checks files and refactors, of nyte test, nyte profile and nyte debug, and of the skill that is their reference. When off, nothing about them is added to a prompt.",
           page: "server",
           section: "Agents",
           type: "switch",

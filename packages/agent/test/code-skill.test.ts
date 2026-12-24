@@ -222,6 +222,9 @@ test("the skill has a line for every command, and the prompt is enough to run th
   expect(section).toContain("`act` does one");
   expect(section).toContain("\n`nyte test [<PATH>...]`: ");
   expect(section).toContain("\n`nyte profile test <PATH> --bench <PATTERN>`: ");
+  expect(section).toContain(
+    "\n`nyte debug test [<PATH>] --run <PATTERN> --break <FILE>:<L> --eval <EXPR>`: what a test holds at a line, with its callers and locals, in place of adding prints and running it again; `--log '<FILE>:<L>=x is {x}'` prints at every run of the line.\n",
+  );
   expect(
     [...skill.matchAll(/^- `nyte (?<command>[a-z]+ [a-z|]+)[ `]/gmu)].map(
       (match) => match.groups?.["command"],
@@ -234,6 +237,10 @@ test("the skill has a line for every command, and the prompt is enough to run th
     ...inSkillAlone.slice(3).map((command) => `code ${command}`),
     "profile test",
     "profile top|peek|lines",
+    "debug test",
+    "debug test",
+    "debug run",
+    "debug test|run",
   ]);
   expect(section).toContain(
     ` Reference, also for ${inSkillAlone.map((command) => `\`${command}\``).join(", ")}: `,
@@ -248,10 +255,10 @@ test("the skill has a line for every command, and the prompt is enough to run th
     "Refactor with `rename` to `signature`, not the edit tool; `--plan` only prints the diff. Run `check` and `nyte test` on what you changed before you say done.",
   );
   expect(section).not.toMatch(/\bread\b/iu);
-  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1700);
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1950);
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );
   expect(`${section}${skill}`).not.toMatch(/\u2014|!/u);
-  expect(Buffer.byteLength(skill)).toBeLessThan(12_000);
+  expect(Buffer.byteLength(skill)).toBeLessThan(14_000);
 });
