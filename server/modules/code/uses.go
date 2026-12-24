@@ -103,7 +103,7 @@ func (q *query) uses(t *target) (used, error) {
 	}
 	quiet := unlisted()
 	if !confirmed && len(quiet) > 0 {
-		q.gap("mentions in "+q.some(quiet), fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
+		q.leave("mentions in ", quiet, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
 		quiet = nil
 	}
 
@@ -227,11 +227,11 @@ func (q *query) uses(t *target) (used, error) {
 				}
 			}
 			if files = slices.DeleteFunc(files, func(file string) bool { return slices.Contains(unplaced, file) }); len(unplaced) > 0 {
-				q.gap("mentions in "+q.some(unplaced), outside)
+				q.leave("mentions in ", unplaced, outside)
 			}
 		}
 		if len(files) > 0 {
-			q.gap("mentions in "+q.some(files), why)
+			q.leave("mentions in ", files, why)
 		}
 	}
 

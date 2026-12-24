@@ -372,7 +372,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		covered = map[string]bool{}
 		// apart is the files left unchecked for a reason that holds for a
 		// folder's files together, by the reason and then the folder.
-		apart = map[string]map[string]int{}
+		apart = map[string]map[string][]string{}
 	)
 	for i, ask := range asks {
 		errors := slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 })
@@ -392,9 +392,9 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		}
 		if why != "" {
 			if apart[why] == nil {
-				apart[why] = map[string]int{}
+				apart[why] = map[string][]string{}
 			}
-			apart[why][filepath.Dir(ask.file)]++
+			apart[why][filepath.Dir(ask.file)] = append(apart[why][filepath.Dir(ask.file)], ask.file)
 			continue
 		}
 		checked[ask.server.Name()]++
@@ -410,28 +410,28 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	all = merged(append(all, declaredFound...))
 
 	for why, files := range unread {
-		q.gap(q.some(files), why)
+		q.leave("", files, why)
 	}
 	for why, folders := range apart {
 		if len(folders) <= foldersNamed {
 			for folder, files := range folders {
-				q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(folder)), why)
+				q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.shown(folder)), why, files...)
 			}
 			continue
 		}
 		// Many folders are named by the one they are all under.
 		var (
 			under string
-			total int
+			all   []string
 			slash = string(filepath.Separator)
 		)
 		for folder, files := range folders {
-			total += files
+			all = append(all, files...)
 			for under = cmp.Or(under, folder); !strings.HasPrefix(folder+slash, strings.TrimSuffix(under, slash)+slash); {
 				under = filepath.Dir(under)
 			}
 		}
-		q.gap(fmt.Sprintf("%s under %s", count(total, "file"), q.shown(under)), why)
+		q.gap(fmt.Sprintf("%s under %s", count(len(all), "file"), q.shown(under)), why, all...)
 	}
 
 	result := checkResult{Diagnostics: []Diagnostic{}, Checkers: []Checker{}}

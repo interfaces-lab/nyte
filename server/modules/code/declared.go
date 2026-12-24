@@ -293,7 +293,7 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 	unsaved := q.code.files.Unsaved()
 	var parts []*part
 	// stale is the commands that cover files an editor holds unsaved text
-	// of, by how an answer names those files.
+	// of, by those files.
 	stale := map[string][]string{}
 	for i, row := range k.rows {
 		within := map[string]*part{}
@@ -314,7 +314,8 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 			within[dir].files = append(within[dir].files, file)
 		}
 		if len(unread) > 0 {
-			stale[q.some(unread)] = append(stale[q.some(unread)], row.Name)
+			held := strings.Join(unread, "\x00")
+			stale[held] = append(stale[held], row.Name)
 		}
 	}
 	switch {
@@ -326,25 +327,25 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 		q.unused = ""
 		return nil, nil
 	default:
-		var names []string
+		var names, left []string
 		for _, p := range parts {
-			if !slices.Contains(names, p.row.Name) {
+			if left = append(left, p.files...); !slices.Contains(names, p.row.Name) {
 				names = append(names, p.row.Name)
 			}
 		}
 		if len(names) > 0 {
 			slices.Sort(names)
-			q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused))
+			q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused), left...)
 		}
 		return nil, nil
 	}
 
-	for files, names := range stale {
+	for held, names := range stale {
 		reads := "reads"
 		if len(names) > 1 {
 			reads = "read"
 		}
-		q.gap(files, fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
+		q.leave("", strings.Split(held, "\x00"), fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
 	}
 
 	// The paths asked, as each command is told them.
@@ -421,7 +422,7 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 			what += " in " + q.shown(p.dir)
 		}
 		if p.failure != "" {
-			q.gap(what, p.failure)
+			q.gap(what, p.failure, p.files...)
 			continue
 		}
 		checked[p.row.Name] += len(p.files)

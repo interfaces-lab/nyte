@@ -194,8 +194,8 @@ func TestARenameThatCannotReachEveryUseIsNotAppliedUnlessAsked(t *testing.T) {
 	before := files(t, dir)
 
 	partial := owner.Call("code.rename", params{"folder": dir, "symbol": "one/thing.py:thing", "new_name": "item"}).Decode[renamed]("")
-	unchecked := []code.Unchecked{{What: "1 file in two", Why: "outside one, the root of pyright"}}
-	if partial.Applied || partial.Answer.State != code.Partial || !slices.Equal(partial.Answer.Unchecked, unchecked) || !slices.Equal(partial.Changes, []code.Change{{Path: "one/thing.py", Edits: 2}}) {
+	unchecked := []code.Unchecked{{What: "1 file in two", Why: "outside one, the root of pyright", Files: []string{"two/uses.py"}}}
+	if partial.Applied || partial.Answer.State != code.Partial || !slices.EqualFunc(partial.Answer.Unchecked, unchecked, code.Unchecked.Same) || !slices.Equal(partial.Changes, []code.Change{{Path: "one/thing.py", Edits: 2}}) {
 		t.Errorf("a rename that can't reach a package answers %+v, want it partial, not applied, with the one file it would change", partial)
 	}
 	sameFiles(t, "after a partial rename", files(t, dir), before)

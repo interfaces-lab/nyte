@@ -109,6 +109,14 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 		t.Errorf("after a partial rename the files are %q, want them as they were", got)
 	}
 
+	// The lines --all adds to a plan are ones git apply passes over.
+	stdout, _, _ = runIn(t, repo, home, "code", "rename", "host", "guest", "--plan", "--all")
+	apply := exec.CommandContext(t.Context(), "git", "apply", "--check", "-")
+	apply.Dir, apply.Stdin = repo, strings.NewReader(stdout)
+	if out, err := apply.CombinedOutput(); err != nil || !strings.Contains(stdout, "\nnot checked: notes.ts (") {
+		t.Errorf("git apply of a partial plan printed with --all: %v\n%s\n%s\nwant it taken, with the file not checked on a line of its own", err, out, stdout)
+	}
+
 	stdout, stderr, code = runIn(t, repo, home, "code", "rename", "host", "guest", "--partial")
 	if code != 4 || stderr != "" || !strings.HasPrefix(stdout, "host.ts: 2 edits\npartial: 2 edits in 1 file made; not checked: ") {
 		t.Errorf("nyte code rename --partial = exit %d, stderr %q, stdout\n%s\nwant exit 4, the file's row, and that the edits were made", code, stderr, stdout)

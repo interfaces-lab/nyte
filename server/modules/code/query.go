@@ -257,12 +257,31 @@ func (q *query) answer(provider, checked string) Answer {
 	if len(q.gaps) == 0 {
 		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
 	}
-	slices.SortFunc(q.gaps, func(a, b Unchecked) int { return cmp.Or(cmp.Compare(a.What, b.What), cmp.Compare(a.Why, b.Why)) })
-	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.Compact(q.gaps), Declared: q.unused}
+	slices.SortFunc(q.gaps, Unchecked.Compare)
+	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.CompactFunc(q.gaps, Unchecked.Same), Declared: q.unused}
 }
 
-func (q *query) gap(what, why string) {
-	q.gaps = append(q.gaps, Unchecked{What: what, Why: q.local(why)})
+// gap leaves something unchecked. files are the ones what stands for, where
+// it does not name each of them.
+func (q *query) gap(what, why string, files ...string) {
+	left := Unchecked{What: what, Why: q.local(why)}
+	for _, file := range files {
+		left.Files = append(left.Files, q.shown(file))
+	}
+	slices.Sort(left.Files)
+	left.Files = slices.Compact(left.Files)
+	q.gaps = append(q.gaps, left)
+}
+
+// leave leaves files unchecked, or what of them the words before their names
+// say, such as uses in. They are named by the first of them and how many
+// follow, and listed unless that is the one file alone.
+func (q *query) leave(of string, files []string, why string) {
+	if of == "" && len(files) == 1 {
+		q.gap(q.some(files), why)
+		return
+	}
+	q.gap(of+q.some(files), why, files...)
 }
 
 // present refuses a file that is not there: one neither on disk nor among
@@ -583,7 +602,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 		}
 	}
 	for why, files := range unread {
-		q.gap(q.some(files), why)
+		q.leave("", files, why)
 	}
 	if result.files == 0 && len(unserved) == 1 && len(unread) == 1 {
 		for _, because := range unserved {
@@ -832,7 +851,7 @@ func (q *query) mentions(t *target) (mentioned, error) {
 	slices.Sort(files)
 	var (
 		found   = mentioned{at: map[string][]position{}}
-		outside = map[string]int{}
+		outside = map[string][]string{}
 	)
 	for _, rel := range slices.Compact(files) {
 		file := filepath.Join(q.folder, rel)
@@ -841,7 +860,7 @@ func (q *query) mentions(t *target) (mentioned, error) {
 		}
 		if !server.Within(file) {
 			if _, has := slices.BinarySearch(onDisk, rel); has {
-				outside[server.Package(file)]++
+				outside[server.Package(file)] = append(outside[server.Package(file)], file)
 			}
 			continue
 		}
@@ -855,7 +874,7 @@ func (q *query) mentions(t *target) (mentioned, error) {
 	}
 	q.beyond(server, outside)
 	if most := limit(server); len(found.files) > most {
-		q.gap(q.some(found.files[most:]), fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
+		q.leave("", found.files[most:], fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
 		found.files = found.files[:most]
 	}
 	if server.LoadsRoot() {
@@ -865,9 +884,9 @@ func (q *query) mentions(t *target) (mentioned, error) {
 }
 
 // beyond leaves in the query's gaps the packages that hold files a server
-// serves outside its root, where it can't be shown them, each with how many.
-func (q *query) beyond(server *language.Server, outside map[string]int) {
+// serves outside its root, where it can't be shown them, each with the files.
+func (q *query) beyond(server *language.Server, outside map[string][]string) {
 	for dir, files := range outside {
-		q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(dir)), fmt.Sprintf("outside %s, the root of %s", q.shown(server.Root()), server.Name()))
+		q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.shown(dir)), fmt.Sprintf("outside %s, the root of %s", q.shown(server.Root()), server.Name()), files...)
 	}
 }

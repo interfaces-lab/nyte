@@ -216,7 +216,17 @@ price.go:6:6 func Total(price, discount int, label string) string {
 complete: 1 definition under .; .nyte/code.json declares how gopls starts, not used: the folder is not trusted
 ```
 
-At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
+At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. A last line that counts files it does not name, as `node_test.go and 10 more`, has them all with `--all`, each on a line above it that no row looks like, and with `--json`, under `files`:
+
+```sh
+$ nyte code impls join.go:Namer --all
+join.go:7:6 struct Tag
+not checked: sep_linux.go (not loaded by gopls)
+not checked: sep_windows.go (not loaded by gopls)
+partial: 1 implementation under .; 57 more outside it, which --outside lists; not checked: sep_linux.go and 1 more (not loaded by gopls)
+```
+
+`--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
 Agents learn `nyte code`, `nyte test`, `nyte profile`, and `nyte debug` from one section of their prompt, with a line for each command that stands in for a search or a hand edit, the symbol address, and what the last line means. The other commands, from `fix` to `tidy`, are named there and described in the skill. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
 
@@ -417,16 +427,16 @@ complete: 1 passed; go ./sub/... in . (from its cache)
 
 A row is a test that failed: its place, its name, and what the runner wrote about it, cut at 12 lines unless `--full` is passed. The place is where the failure was reported, else where the test is, else its file. Of a Go panic the row keeps the panic and the calls in the folder. A package that did not compile has a row for each error, `<PATH>:<LINE>:<COLUMN> build: <MESSAGE>`, and a suite that failed outside its tests, as a file that did not load does, has a row that says `suite failed`. The last line counts the tests that failed, passed, and were skipped, and names each runner with what it ran. A run where nothing failed prints that line alone. No duration is printed, so the same tests print the same bytes; `(from its cache)` is added when `go test` answered from its cache.
 
-| Option                 | Behavior                                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--run <PATTERN>`      | Run the tests whose name matches, as the runner takes it: `go test -run`, `-t`, or `--test-name-pattern`  |
-| `--cover`              | Measure coverage: statements for Go, lines for bun and node, printed for each folder and in the last line |
-| `--uncovered <FILE>`   | Print the line ranges of `<FILE>` no test ran; with no path, the tests of its folder run                  |
-| `--fresh`              | Take no result from a runner's cache (`go test -count=1`)                                                 |
-| `--full`               | Print all a runner wrote about each failure                                                               |
-| `--list <WHAT>`        | Also print `passed` or `skipped` tests, `suites` with their counts, or `files` with their coverage        |
-| `--timeout <DURATION>` | End the tests after this long (default `10m`) and answer partial with what finished                       |
-| `--all`, `--json`      | Print every row past the first 100; print the server's result as it is, with paths relative to the folder |
+| Option                 | Behavior                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--run <PATTERN>`      | Run the tests whose name matches, as the runner takes it: `go test -run`, `-t`, or `--test-name-pattern`                                         |
+| `--cover`              | Measure coverage: statements for Go, lines for bun and node, printed for each folder and in the last line                                        |
+| `--uncovered <FILE>`   | Print the line ranges of `<FILE>` no test ran; with no path, the tests of its folder run                                                         |
+| `--fresh`              | Take no result from a runner's cache (`go test -count=1`)                                                                                        |
+| `--full`               | Print all a runner wrote about each failure                                                                                                      |
+| `--list <WHAT>`        | Also print `passed` or `skipped` tests, `suites` with their counts, or `files` with their coverage                                               |
+| `--timeout <DURATION>` | End the tests after this long (default `10m`) and answer partial with what finished                                                              |
+| `--all`, `--json`      | Print every row past the first 100, and a line for each thing not checked; print the server's result as it is, with paths relative to the folder |
 
 ```sh
 $ nyte test --uncovered price.go

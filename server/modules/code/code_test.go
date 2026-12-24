@@ -79,7 +79,7 @@ var packages = map[string]string{
 }
 
 func same(a, b code.Answer) bool {
-	return a.State == b.State && a.Provider == b.Provider && a.Checked == b.Checked && a.Reason == b.Reason && slices.Equal(a.Unchecked, b.Unchecked)
+	return a.State == b.State && a.Provider == b.Provider && a.Checked == b.Checked && a.Reason == b.Reason && slices.EqualFunc(a.Unchecked, b.Unchecked, code.Unchecked.Same)
 }
 
 func offers(p code.Provider, operations ...string) bool {
@@ -265,8 +265,8 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	if want := []string{"one/thing.py:1:5 def thing (declaration)"}; !slices.Equal(rows(got.References), want) {
 		t.Errorf("the references are %q, want %q", rows(got.References), want)
 	}
-	unchecked := []code.Unchecked{{What: "2 files in two", Why: "outside one, the root of pyright"}}
-	if got.Answer.State != code.Partial || got.Answer.Checked != "1 file mentions thing" || !slices.Equal(got.Answer.Unchecked, unchecked) {
+	unchecked := []code.Unchecked{{What: "2 files in two", Why: "outside one, the root of pyright", Files: []string{"two/more.py", "two/uses.py"}}}
+	if got.Answer.State != code.Partial || got.Answer.Checked != "1 file mentions thing" || !slices.EqualFunc(got.Answer.Unchecked, unchecked, code.Unchecked.Same) {
 		t.Errorf("the answer ends %+v, want it partial, without\n%+v", got.Answer, unchecked)
 	}
 

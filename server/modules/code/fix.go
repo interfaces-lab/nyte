@@ -214,7 +214,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 	// With no file to do it to, for one provider's reason, the provider is
 	// what the answer is about.
 	for why, files := range unread {
-		q.gap(q.some(files), why)
+		q.leave("", files, why)
 	}
 	result := changed{Changes: []Change{}}
 	if len(asks) == 0 {
@@ -237,7 +237,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 			continue
 		}
 		if err := s.ready(server, by[server]); refused(err) {
-			q.gap(q.some(by[server]), said(err))
+			q.leave("", by[server], said(err))
 			asks = slices.DeleteFunc(asks, func(ask asked) bool { return ask.server == server })
 		} else if err != nil {
 			return changed{}, err
@@ -264,7 +264,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		done++
 	}
 	for why, files := range refusals {
-		q.gap(q.some(files), why)
+		q.leave("", files, why)
 	}
 	if len(asks) == 0 {
 		result.Answer = q.answer("", "no file")

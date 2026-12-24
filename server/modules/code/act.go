@@ -1069,7 +1069,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 			}
 		}
 		if len(kept) > 0 {
-			q.gap("uses in "+q.some(kept), "the edit "+server.Name()+" answers leaves them as they are")
+			q.leave("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
 		}
 	}
 

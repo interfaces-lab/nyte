@@ -122,7 +122,7 @@ func TestACallInAnotherViewIsFoundFromTheFunctionAroundIt(t *testing.T) {
 		"lib/host.ts:7:8 call host, in method Box.open",
 	}, got.Answer, code.Answer{
 		State: code.Partial, Provider: "typescript", Checked: "3 files mention host; asked about 4 mentions it did not list",
-		Unchecked: []code.Unchecked{{What: "uses in app/main.ts", Why: "typescript answers for them from another view of the code, outside any function it lists calls for"}},
+		Unchecked: []code.Unchecked{{What: "uses in app/main.ts", Why: "typescript answers for them from another view of the code, outside any function it lists calls for", Files: []string{"app/main.ts"}}},
 	})
 }
 
@@ -289,7 +289,7 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 	changed := owner.Call("code.implementations", params{"folder": dir, "symbol": "Shape"}).Decode[implemented]("")
 	differ(t, "with a file the server stopped loading, the implementations of Shape", titles(changed.Implementations), want[1:], changed.Answer, code.Answer{
 		State: code.Partial, Provider: "gopls", Checked: "gopls has loaded 2 of 4 files",
-		Unchecked: []code.Unchecked{{What: "app/box.go and 1 more", Why: "not loaded by gopls"}},
+		Unchecked: []code.Unchecked{{What: "app/box.go and 1 more", Why: "not loaded by gopls", Files: []string{"app/box.go", "app/box_foreign.go"}}},
 	})
 }
 
@@ -522,7 +522,7 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 	changed := owner.Call("code.implementations", params{"folder": dir, "symbol": "Reader"}).Decode[implemented]("")
 	differ(t, "with that file built for another system, the implementations of Reader", titles(changed.Implementations), kinds, changed.Answer, code.Answer{
 		State: code.Partial, Provider: "gopls", Checked: "gopls has loaded 4 of 6 files",
-		Unchecked: []code.Unchecked{{What: "app/more.go and 1 more", Why: "not loaded by gopls"}},
+		Unchecked: []code.Unchecked{{What: "app/more.go and 1 more", Why: "not loaded by gopls", Files: []string{"app/more.go", "lib/lib_plan9.go"}}},
 	})
 }
 

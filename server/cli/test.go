@@ -55,8 +55,10 @@ With --run, it is partial when no test the pattern matches ran, and with
 No duration is printed, so the same tests print the same bytes.
 
 At most 100 rows are printed. The last line says when rows were left out, and
---all prints every row. --json prints the server's result as it is, with
-paths relative to the folder.
+--all prints every row, then a line for each thing left out:
+  not checked: <PATH> (<WHY>)
+--json prints the server's result as it is, with paths relative to the
+folder.
 
 Exit codes: 0 complete and nothing failed, 3 a test failed or did not build,
 4 partial, 5 unavailable, 2 a command that can't run as given (mistyped, a
@@ -280,7 +282,7 @@ func testCommand(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&full, "full", false, "print all a runner wrote about each failure")
 	cmd.Flags().StringSliceVar(&list, "list", nil, "also print `<WHAT>`: passed or skipped tests, suites with their counts, or files with their coverage")
 	cmd.Flags().DurationVar(&timeout, "timeout", testsWithin, "end the tests after `<DURATION>` and answer partial with what finished")
-	cmd.Flags().BoolVar(&all, "all", false, "print every row, however many")
+	cmd.Flags().BoolVar(&all, "all", false, "print every row, and name everything not checked")
 	cmd.Flags().BoolVar(&e.json, "json", false, "print the server's result as JSON")
 	return cmd
 }
@@ -414,6 +416,7 @@ func (r testResult) text(s codeScope, asked testAsked) string {
 	if kinds["run"] > 0 {
 		more = append(more, counted(kinds["run"], "suite")+" failed outside a test")
 	}
+	out.WriteString(r.Answer.left(asked.limit, s.shown))
 	counts := r.Counts.said(more...)
 	if counts == "" {
 		counts = "no tests ran"

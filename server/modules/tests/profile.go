@@ -228,8 +228,8 @@ func (v *viewing) answer(checked string) (code.Answer, Capture) {
 	if v.thin() {
 		v.gaps = append(v.gaps, code.Unchecked{What: c.Folder, Why: fmt.Sprintf("the profile was measured from %s, and under %d can't say where it went: profile a benchmark, or one for longer with benchtime", count(int(v.profile.samples), "sample"), fewSamples)})
 	}
-	slices.SortFunc(v.gaps, func(x, y code.Unchecked) int { return cmp.Or(cmp.Compare(x.What, y.What), cmp.Compare(x.Why, y.Why)) })
-	a := code.Answer{State: code.Complete, Provider: c.Runner, Checked: checked, Unchecked: slices.Compact(v.gaps)}
+	slices.SortFunc(v.gaps, code.Unchecked.Compare)
+	a := code.Answer{State: code.Complete, Provider: c.Runner, Checked: checked, Unchecked: slices.CompactFunc(v.gaps, code.Unchecked.Same)}
 	if len(a.Unchecked) > 0 {
 		a.State = code.Partial
 	}
@@ -435,7 +435,7 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 		return topResult{}, err
 	}
 	unavailable := func(output string) (topResult, error) {
-		slices.SortFunc(a.gaps, func(x, y code.Unchecked) int { return cmp.Or(cmp.Compare(x.What, y.What), cmp.Compare(x.Why, y.Why)) })
+		slices.SortFunc(a.gaps, code.Unchecked.Compare)
 		why := make([]string, len(a.gaps))
 		for i, gap := range a.gaps {
 			why[i] = gap.What + ": " + gap.Why

@@ -128,6 +128,7 @@ func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) {
 	got := check(t, owner, dir)
 	differ(t, "the findings in a folder nobody trusted", got.rows(), []string{"src/a.ts:1:1 error by typescript: fake bad: type"})
 	differ(t, "what was not checked there", unchecked(got.Answer), []string{"lint (declared in .nyte/code.json, not run: the folder is not trusted)"})
+	differ(t, "the files that checker did not check", got.Answer.Unchecked[0].Files, []string{"src/a.ts"})
 	if ran() || got.Answer.State != code.Partial {
 		t.Errorf("the checker ran: %v, and the answer is %+v; want it not started and the answer partial", ran(), got.Answer)
 	}
