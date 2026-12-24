@@ -42,6 +42,32 @@ type UnservedError struct {
 func (u *UnservedError) Error() string { return u.err.Error() }
 func (u *UnservedError) Unwrap() error { return u.err }
 
+// ProviderKey identifies the language server process that Serve uses for a
+// file. Server is empty when no server in the table serves the file, and
+// Command is empty when none is installed for it.
+type ProviderKey struct {
+	Server  string
+	Root    string
+	Command string
+}
+
+// ProviderFor returns the identity of the language server that Serve selects
+// for path in folder without starting it.
+func (l *Language) ProviderFor(folder, path string) (ProviderKey, error) {
+	t, err := locate(folder, path)
+	if err != nil {
+		return ProviderKey{}, err
+	}
+	s, root, argv, first, wanted := resolve(t)
+	if s != nil {
+		return ProviderKey{Server: s.name, Root: root, Command: argv[0]}, nil
+	}
+	if len(wanted) > 0 {
+		return ProviderKey{Server: first}, nil
+	}
+	return ProviderKey{}, nil
+}
+
 // Serve answers with the server for the file at path in folder, as
 // language.request finds it: started when it isn't running, waited for until
 // it is ready, and shown the file and every file an editor has open under its

@@ -71,6 +71,7 @@ type query struct {
 	folder  string
 	roots   []string
 	servers []*language.Server
+	dirKeys map[dirRow]language.ProviderKey
 	texts   map[string][]string
 	gaps    []Unchecked
 	// unused is what the folder declares for the providers asked that they
@@ -82,7 +83,8 @@ type query struct {
 }
 
 type (
-	place struct {
+	dirRow struct{ dir, row string }
+	place  struct {
 		file string
 		at   position
 	}
@@ -119,6 +121,43 @@ func (q *query) done() {
 	for _, server := range q.servers {
 		server.Release()
 	}
+}
+
+func (q *query) providerKey(file string) (language.ProviderKey, error) {
+	dr := dirRow{filepath.Dir(file), language.Named(file)}
+	if key, ok := q.dirKeys[dr]; ok {
+		return key, nil
+	}
+	rel, err := filepath.Rel(q.folder, file)
+	if err != nil {
+		return language.ProviderKey{}, err
+	}
+	key, err := q.code.language.ProviderFor(q.folder, rel)
+	if err != nil {
+		return language.ProviderKey{}, err
+	}
+	if q.dirKeys == nil {
+		q.dirKeys = map[dirRow]language.ProviderKey{}
+	}
+	q.dirKeys[dr] = key
+	return key, nil
+}
+
+func singleUnserved(unserved map[language.ProviderKey]Answer) (Answer, bool) {
+	var (
+		first Answer
+		set   bool
+	)
+	for _, because := range unserved {
+		if !set {
+			first, set = because, true
+			continue
+		}
+		if because.Provider != first.Provider || because.Reason != first.Reason {
+			return Answer{}, false
+		}
+	}
+	return first, set
 }
 
 func (q *query) serve(file string) (*language.Server, error) {
@@ -526,27 +565,31 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	}
 	var (
 		result   = scanned{by: map[string]*language.Server{}}
-		readers  []*language.Server
-		taken    []int
+		readers  = map[language.ProviderKey]*language.Server{}
+		taken    = map[language.ProviderKey]int{}
 		reads    []read
-		unserved = map[string]Answer{}
+		unserved = map[language.ProviderKey]Answer{}
 		unread   = map[string][]string{}
 	)
 	for _, rel := range files {
-		file, row := filepath.Join(q.folder, rel), language.Named(rel)
+		file := filepath.Join(q.folder, rel)
 		if info, err := os.Stat(file); err == nil && info.Size() > sizeLimit {
 			unread["over 512 KiB"] = append(unread["over 512 KiB"], file)
 			continue
 		}
-		if because, ok := unserved[row]; ok {
+		key, err := q.providerKey(file)
+		if err != nil {
+			return scanned{}, err
+		}
+		if because, ok := unserved[key]; ok {
 			unread[because.Reason] = append(unread[because.Reason], file)
 			continue
 		}
-		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
-		if at < 0 {
-			server, err := q.serve(file)
+		server, ok := readers[key]
+		if !ok {
+			server, err = q.serve(file)
 			if because, ok := q.unserved(err); ok {
-				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
 			if err != nil {
@@ -554,13 +597,12 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 			}
 			if !server.Offers(outlines.method, outlines.capability) {
 				because := q.lacks(server, outlines)
-				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
-			at, readers, taken = len(readers), append(readers, server), append(taken, 0)
+			readers[key] = server
 		}
-		server := readers[at]
-		if taken[at]++; taken[at] > limit(server) {
+		if taken[key]++; taken[key] > limit(server) {
 			why := fmt.Sprintf("over the %d files a call takes up with %s", limit(server), server.Name())
 			unread[why] = append(unread[why], file)
 			continue
@@ -604,8 +646,8 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	for why, files := range unread {
 		q.leave("", files, why)
 	}
-	if result.files == 0 && len(unserved) == 1 && len(unread) == 1 {
-		for _, because := range unserved {
+	if result.files == 0 && len(unread) == 1 {
+		if because, ok := singleUnserved(unserved); ok {
 			result.none = new(q.unavailable(because.Provider, because.Reason))
 		}
 	}
