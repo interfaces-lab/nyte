@@ -1,0 +1,38 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+
+// Written by kit/boards.mjs from the settings-rename-account scene in kit/scenes/settings-providers.mjs.
+export settingsRenameAccount = frame {
+  meta: {surface: "desktop-settings/Rename account form", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, renameAccountField, renameAccountSave, renameAccountCancel],
+
+  drawn = frame : settingsProvidersCode.SettingsRenameAccount {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+renameAccountField = frame {
+  meta: {surface: "desktop-settings/Rename account form", actions: "rename-account.field"},
+  left: 296px, top: 147px, width: 502px, height: 28px
+}
+
+renameAccountSave = frame {
+  meta: {surface: "desktop-settings/Rename account form", actions: "rename-account.save"},
+  left: 812px, top: 147px, width: 50px, height: 28px
+}
+
+renameAccountCancel = frame {
+  meta: {surface: "desktop-settings/Rename account form", actions: "rename-account.cancel"},
+  left: 871px, top: 147px, width: 63px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-rename-account-saving scene in kit/scenes/settings-providers.mjs.
+settingsRenameAccountSaving = frame {
+  meta: {surface: "desktop-settings/Rename account form", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsRenameAccountSaving {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}

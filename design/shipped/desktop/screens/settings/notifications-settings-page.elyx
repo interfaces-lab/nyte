@@ -1,0 +1,63 @@
+import "components/settings-rows.tsx" as settingsRowsCode
+
+// Written by kit/boards.mjs from the settings-notifications scene in kit/scenes/settings-rows.mjs.
+export settingsNotifications = frame {
+  doc: "Badge the Dock icon also turns its bounce on or off.",
+meta: {surface: "desktop-settings/Notifications settings page", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, notificationsWaiting, notificationsFailed, notificationsDone, notificationsSubagents, notificationsDock],
+
+  drawn = frame : settingsRowsCode.SettingsNotifications {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+notificationsWaiting = frame {
+  meta: {surface: "desktop-settings/Notifications settings page", actions: "notifications.waiting"},
+  left: 905px, top: 89px, width: 30px, height: 18px
+}
+
+notificationsFailed = frame {
+  meta: {surface: "desktop-settings/Notifications settings page", actions: "notifications.failed"},
+  left: 905px, top: 133px, width: 30px, height: 18px
+}
+
+notificationsDone = frame {
+  meta: {surface: "desktop-settings/Notifications settings page", actions: "notifications.done"},
+  left: 905px, top: 177px, width: 30px, height: 18px
+}
+
+notificationsSubagents = frame {
+  meta: {surface: "desktop-settings/Notifications settings page", actions: "notifications.subagents"},
+  left: 905px, top: 245px, width: 30px, height: 18px
+}
+
+notificationsDock = frame {
+  meta: {surface: "desktop-settings/Notifications settings page", actions: "notifications.dock"},
+  left: 905px, top: 289px, width: 30px, height: 18px
+}
+}
+
+// Written by kit/boards.mjs from the settings-notifications-partial scene in kit/scenes/settings-rows.mjs.
+settingsNotificationsPartial = frame {
+  doc: "Rows the server doesn't declare are hidden.",
+meta: {surface: "desktop-settings/Notifications settings page", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsRowsCode.SettingsNotificationsPartial {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-notifications-blank scene in kit/scenes/settings-rows.mjs.
+settingsNotificationsBlank = frame {
+  doc: "While settings load, or when they can't be read. No message shows.",
+meta: {surface: "desktop-settings/Notifications settings page", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsRowsCode.SettingsNotificationsBlank {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}

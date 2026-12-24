@@ -1,0 +1,52 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+
+// Written by kit/boards.mjs from the settings-search-key scene in kit/scenes/settings-providers.mjs.
+export settingsSearchKey = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchKeyField, searchKeyReveal, searchKeySave],
+
+  drawn = frame : settingsProvidersCode.SettingsSearchKey {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+searchKeyField = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.field"},
+  left: 264px, top: 377px, width: 386px, height: 28px
+}
+
+searchKeyReveal = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.reveal"},
+  left: 656px, top: 379px, width: 24px, height: 24px
+}
+
+searchKeySave = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.save"},
+  left: 694px, top: 377px, width: 50px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-search-key-saved scene in kit/scenes/settings-providers.mjs.
+settingsSearchKeySaved = frame {
+  doc: "Remove deletes the key at once.",
+meta: {surface: "desktop-settings/Web search key dialog", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, searchKeyField, searchKeySave, searchKeyRemove],
+
+  drawn = frame : settingsProvidersCode.SettingsSearchKeySaved {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+searchKeyField = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.field"},
+  left: 264px, top: 377px, width: 308px, height: 28px
+}
+
+searchKeySave = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.save"},
+  left: 616px, top: 377px, width: 50px, height: 28px
+}
+
+searchKeyRemove = frame {
+  meta: {surface: "desktop-settings/Web search key dialog", actions: "search-key.remove"},
+  left: 674px, top: 377px, width: 70px, height: 28px
+}
+}

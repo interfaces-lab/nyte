@@ -1,0 +1,79 @@
+import "components/settings-customize.tsx" as settingsCustomizeCode
+import "screens/settings/mcp-servers-tab.elyx" as desktopSettingsMcpServersTabScreen
+import "screens/settings/skills-tab.elyx" as desktopSettingsSkillsTabScreen
+import "screens/settings/mcp-server-dialog.elyx" as desktopSettingsMcpServerDialogScreen
+import "screens/settings/new-skill-dialog.elyx" as desktopSettingsNewSkillDialogScreen
+
+// Written by kit/boards.mjs from the settings-customize scene in kit/scenes/settings-customize.mjs.
+export settingsCustomize = frame {
+  doc: "Replaces the chat panes. The count beside each tab follows the search.",
+meta: {surface: "desktop-settings/Customize", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, customizeClose, customizeTabMcp, customizeTabSkills, customizeSearch, customizeAddServer],
+
+  drawn = frame : settingsCustomizeCode.SettingsCustomize {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+customizeClose = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.close"},
+  left: 1069px, top: 58px, width: 28px, height: 28px
+}
+
+customizeTabMcp = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.tab-mcp"},
+  connections: {target: desktopSettingsMcpServersTabScreen.settingsMcp},
+left: 421px, top: 110px, width: 140px, height: 28px
+}
+
+customizeTabSkills = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.tab-skills"},
+  connections: {target: desktopSettingsSkillsTabScreen.settingsSkills},
+left: 565px, top: 110px, width: 75px, height: 28px
+}
+
+customizeSearch = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.search"},
+  left: 832px, top: 110px, width: 148px, height: 28px
+}
+
+customizeAddServer = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.add-server"},
+  connections: {target: desktopSettingsMcpServerDialogScreen.settingsMcpDialog},
+left: 994px, top: 110px, width: 107px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-customize-skills scene in kit/scenes/settings-customize.mjs.
+settingsCustomizeSkills = frame {
+  meta: {surface: "desktop-settings/Customize", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, customizeNewSkill, customizeTabSkills],
+
+  drawn = frame : settingsCustomizeCode.SettingsCustomizeSkills {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+customizeNewSkill = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.new-skill"},
+  connections: {target: desktopSettingsNewSkillDialogScreen.settingsNewSkill},
+left: 1007px, top: 110px, width: 94px, height: 28px
+}
+
+customizeTabSkills = frame {
+  meta: {surface: "desktop-settings/Customize", actions: "customize.tab-skills"},
+  connections: {target: desktopSettingsSkillsTabScreen.settingsSkills},
+left: 565px, top: 110px, width: 75px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-customize-editor scene in kit/scenes/settings-customize.mjs.
+settingsCustomizeEditor = frame {
+  doc: "A skill open beside the page. Command+Option+B hides and shows it.",
+meta: {surface: "desktop-settings/Customize", actions: "customize.toggle-workbench"},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsCustomizeEditor {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

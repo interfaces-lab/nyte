@@ -1,0 +1,90 @@
+import "components/settings-server.tsx" as settingsServerCode
+import "screens/settings/server-restart-moon.elyx" as desktopSettingsServerRestartMoonScreen
+
+// Written by kit/boards.mjs from the settings-server-question-restart scene in kit/scenes/settings-server.mjs.
+export settingsServerQuestionRestart = frame {
+  doc: "A macOS message box, drawn from its text in main/server-question.ts.",
+meta: {surface: "desktop-settings/Server interruption question", actions: ""},
+  left: 0px, top: 0px, width: 420px, height: 340px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, serverQuestionConfirm, serverQuestionCancel],
+
+  drawn = frame : settingsServerCode.SettingsServerQuestionRestart {left: 0px, top: 0px, width: 420px, height: 340px}
+
+serverQuestionConfirm = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.confirm"},
+  connections: {target: desktopSettingsServerRestartMoonScreen.settingsMoon},
+left: 214px, top: 226px, width: 113px, height: 28px
+}
+
+serverQuestionCancel = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.cancel"},
+  left: 93px, top: 226px, width: 113px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-server-question-update scene in kit/scenes/settings-server.mjs.
+settingsServerQuestionUpdate = frame {
+  doc: "A macOS message box, drawn from its text in main/server-question.ts.",
+meta: {surface: "desktop-settings/Server interruption question", actions: ""},
+  left: 0px, top: 660px, width: 420px, height: 340px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, serverQuestionConfirm, serverQuestionCancel],
+
+  drawn = frame : settingsServerCode.SettingsServerQuestionUpdate {left: 0px, top: 0px, width: 420px, height: 340px}
+
+serverQuestionConfirm = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.confirm"},
+  connections: {target: desktopSettingsServerRestartMoonScreen.settingsMoon},
+left: 214px, top: 226px, width: 113px, height: 28px
+}
+
+serverQuestionCancel = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.cancel"},
+  left: 93px, top: 226px, width: 113px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-server-question-stop scene in kit/scenes/settings-server.mjs.
+settingsServerQuestionStop = frame {
+  doc: "Restart and Update warn the same way when work would be lost. Cancel is the default.",
+meta: {surface: "desktop-settings/Server interruption question", actions: ""},
+  left: 0px, top: 1320px, width: 420px, height: 340px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, serverQuestionConfirm, serverQuestionCancel],
+
+  drawn = frame : settingsServerCode.SettingsServerQuestionStop {left: 0px, top: 0px, width: 420px, height: 340px}
+
+serverQuestionConfirm = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.confirm"},
+  connections: {target: desktopSettingsServerRestartMoonScreen.settingsMoon},
+left: 214px, top: 240px, width: 113px, height: 28px
+}
+
+serverQuestionCancel = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.cancel"},
+  left: 93px, top: 240px, width: 113px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-server-question-unknown scene in kit/scenes/settings-server.mjs.
+settingsServerQuestionUnknown = frame {
+  doc: "The server didn't say what it is doing within 3 seconds.",
+meta: {surface: "desktop-settings/Server interruption question", actions: ""},
+  left: 0px, top: 1980px, width: 420px, height: 340px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, serverQuestionConfirm, serverQuestionCancel],
+
+  drawn = frame : settingsServerCode.SettingsServerQuestionUnknown {left: 0px, top: 0px, width: 420px, height: 340px}
+
+serverQuestionConfirm = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.confirm"},
+  connections: {target: desktopSettingsServerRestartMoonScreen.settingsMoon},
+left: 214px, top: 233px, width: 113px, height: 28px
+}
+
+serverQuestionCancel = frame {
+  meta: {surface: "desktop-settings/Server interruption question", actions: "server-question.cancel"},
+  left: 93px, top: 233px, width: 113px, height: 28px
+}
+}

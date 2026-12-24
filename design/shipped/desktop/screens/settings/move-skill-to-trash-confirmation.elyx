@@ -1,0 +1,33 @@
+import "components/settings-customize.tsx" as settingsCustomizeCode
+
+// Written by kit/boards.mjs from the settings-skill-trash scene in kit/scenes/settings-customize.mjs.
+export settingsSkillTrash = frame {
+  meta: {surface: "desktop-settings/Move skill to Trash confirmation", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, skillTrashConfirm, skillTrashCancel],
+
+  drawn = frame : settingsCustomizeCode.SettingsSkillTrash {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+skillTrashConfirm = frame {
+  meta: {surface: "desktop-settings/Move skill to Trash confirmation", actions: "skill-trash.confirm"},
+  left: 644px, top: 426px, width: 204px, height: 28px
+}
+
+skillTrashCancel = frame {
+  meta: {surface: "desktop-settings/Move skill to Trash confirmation", actions: "skill-trash.cancel"},
+  left: 432px, top: 426px, width: 204px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-skill-trash-pending scene in kit/scenes/settings-customize.mjs.
+settingsSkillTrashPending = frame {
+  meta: {surface: "desktop-settings/Move skill to Trash confirmation", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsSkillTrashPending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,115 @@
+import "components/settings-customize.tsx" as settingsCustomizeCode
+import "screens/settings/provider-sign-in-panel.elyx" as desktopSettingsProviderSignInPanelScreen
+import "screens/settings/mcp-server-dialog.elyx" as desktopSettingsMcpServerDialogScreen
+
+// Written by kit/boards.mjs from the settings-mcp scene in kit/scenes/settings-customize.mjs.
+export settingsMcp = frame {
+  doc: "Edit shows on the row under the pointer, and always on a failed one.",
+meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpSignIn, mcpEdit, mcpEnabled, mcpReconnect],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcp {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpSignIn = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.sign-in"},
+  connections: {target: desktopSettingsProviderSignInPanelScreen.settingsSignIn},
+left: 933px, top: 324px, width: 58px, height: 24px
+}
+
+mcpEdit = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.edit"},
+  connections: {target: desktopSettingsMcpServerDialogScreen.settingsMcpDialog},
+left: 1003px, top: 212px, width: 40px, height: 24px
+}
+
+mcpEnabled = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.enabled"},
+  left: 1055px, top: 215px, width: 30px, height: 18px
+}
+
+mcpReconnect = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.reconnect"},
+  left: 995px, top: 428px, width: 82px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-signing-in scene in kit/scenes/settings-customize.mjs.
+settingsMcpSigningIn = frame {
+  doc: "Cancel ends the sign-in at once, so its spinner is never seen.",
+meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpCancelSignIn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpSigningIn {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpCancelSignIn = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.cancel-sign-in"},
+  left: 932px, top: 324px, width: 59px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-reconnecting scene in kit/scenes/settings-customize.mjs.
+settingsMcpReconnecting = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpReconnecting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-mcp-loading scene in kit/scenes/settings-customize.mjs.
+settingsMcpLoading = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-mcp-error scene in kit/scenes/settings-customize.mjs.
+settingsMcpError = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpRetry],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpRetry = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: "mcp.retry"},
+  left: 425px, top: 216px, width: 76px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-empty scene in kit/scenes/settings-customize.mjs.
+settingsMcpEmpty = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-mcp-no-match scene in kit/scenes/settings-customize.mjs.
+settingsMcpNoMatch = frame {
+  meta: {surface: "desktop-settings/MCP servers tab", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpNoMatch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

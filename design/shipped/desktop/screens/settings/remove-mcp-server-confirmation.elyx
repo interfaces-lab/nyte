@@ -1,0 +1,48 @@
+import "components/settings-customize.tsx" as settingsCustomizeCode
+import "screens/settings/mcp-server-dialog.elyx" as desktopSettingsMcpServerDialogScreen
+
+// Written by kit/boards.mjs from the settings-mcp-remove scene in kit/scenes/settings-customize.mjs.
+export settingsMcpRemove = frame {
+  meta: {surface: "desktop-settings/Remove MCP server confirmation", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpRemoveConfirm, mcpRemoveCancel],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpRemove {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpRemoveConfirm = frame {
+  meta: {surface: "desktop-settings/Remove MCP server confirmation", actions: "mcp-remove.confirm"},
+  left: 644px, top: 417px, width: 204px, height: 28px
+}
+
+mcpRemoveCancel = frame {
+  meta: {surface: "desktop-settings/Remove MCP server confirmation", actions: "mcp-remove.cancel"},
+  connections: {target: desktopSettingsMcpServerDialogScreen.settingsMcpDialog},
+left: 432px, top: 417px, width: 204px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-remove-pending scene in kit/scenes/settings-customize.mjs.
+settingsMcpRemovePending = frame {
+  meta: {surface: "desktop-settings/Remove MCP server confirmation", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpRemovePending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-mcp-remove-failed scene in kit/scenes/settings-customize.mjs.
+settingsMcpRemoveFailed = frame {
+  doc: "The error shows in the dialog behind this one.",
+meta: {surface: "desktop-settings/Remove MCP server confirmation", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpRemoveFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

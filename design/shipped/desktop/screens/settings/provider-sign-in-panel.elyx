@@ -1,0 +1,171 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+
+// Written by kit/boards.mjs from the settings-sign-in scene in kit/scenes/settings-providers.mjs.
+export settingsSignIn = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInOpenPage],
+
+  drawn = frame : settingsProvidersCode.SettingsSignIn {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInOpenPage = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.open-page"},
+  left: 288px, top: 315px, width: 192px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-code scene in kit/scenes/settings-providers.mjs.
+settingsSignInCode = frame {
+  doc: "A provider that sends its own instructions replaces this sentence.",
+meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInOpenPage, signInCode, signInFinish],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInCode {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInOpenPage = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.open-page"},
+  left: 288px, top: 341px, width: 192px, height: 28px
+}
+
+signInCode = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.code"},
+  left: 296px, top: 377px, width: 519px, height: 28px
+}
+
+signInFinish = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.finish"},
+  left: 829px, top: 377px, width: 105px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-code-sending scene in kit/scenes/settings-providers.mjs.
+settingsSignInCodeSending = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInCode],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInCodeSending {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInCode = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.code"},
+  left: 296px, top: 377px, width: 519px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-finishing scene in kit/scenes/settings-providers.mjs.
+settingsSignInFinishing = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 3120px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInFinishing {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-device scene in kit/scenes/settings-providers.mjs.
+settingsSignInDevice = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 4160px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInDeviceLink, signInCopyCode],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInDevice {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInDeviceLink = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.device-link"},
+  left: 533px, top: 332px, width: 190px, height: 16px
+}
+
+signInCopyCode = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.copy-code"},
+  left: 889px, top: 326px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-device-copied scene in kit/scenes/settings-providers.mjs.
+settingsSignInDeviceCopied = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 5200px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInCopyCode],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInDeviceCopied {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInCopyCode = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.copy-code"},
+  left: 889px, top: 326px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-device-copy-failed scene in kit/scenes/settings-providers.mjs.
+settingsSignInDeviceCopyFailed = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 6240px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInDeviceCopyFailed {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-choice scene in kit/scenes/settings-providers.mjs.
+settingsSignInChoice = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 7280px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInChoice],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInChoice {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInChoice = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.choice"},
+  left: 288px, top: 341px, width: 108px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-prompt scene in kit/scenes/settings-providers.mjs.
+settingsSignInPrompt = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 8320px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInPrompt, signInContinue],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInPrompt {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInPrompt = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.prompt"},
+  left: 296px, top: 341px, width: 548px, height: 28px
+}
+
+signInContinue = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.continue"},
+  left: 858px, top: 341px, width: 76px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-sign-in-secret scene in kit/scenes/settings-providers.mjs.
+settingsSignInSecret = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: ""},
+  left: 0px, top: 9360px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, signInReveal, signInContinue],
+
+  drawn = frame : settingsProvidersCode.SettingsSignInSecret {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+signInReveal = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.reveal"},
+  left: 820px, top: 343px, width: 24px, height: 24px
+}
+
+signInContinue = frame {
+  meta: {surface: "desktop-settings/Provider sign-in panel", actions: "sign-in.continue"},
+  left: 858px, top: 341px, width: 76px, height: 28px
+}
+}

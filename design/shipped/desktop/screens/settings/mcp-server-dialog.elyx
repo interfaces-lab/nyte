@@ -1,0 +1,148 @@
+import "components/settings-customize.tsx" as settingsCustomizeCode
+import "screens/settings/remove-mcp-server-confirmation.elyx" as desktopSettingsRemoveMcpServerConfirmationScreen
+
+// Written by kit/boards.mjs from the settings-mcp-dialog scene in kit/scenes/settings-customize.mjs.
+export settingsMcpDialog = frame {
+  doc: "Add Server is off until the form is complete. Its tooltip gives the reason.",
+meta: {surface: "desktop-settings/MCP server dialog", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpDialogName, mcpDialogTransport, mcpDialogCommand, mcpDialogEnvName, mcpDialogEnvValue, mcpDialogEnvRemove, mcpDialogEnvAdd, mcpDialogTools, mcpDialogCancel, mcpDialogSave],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpDialog {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpDialogName = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.name"},
+  left: 512px, top: 289px, width: 148px, height: 28px
+}
+
+mcpDialogTransport = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.transport"},
+  left: 504px, top: 329px, width: 126px, height: 28px
+}
+
+mcpDialogCommand = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.command"},
+  left: 512px, top: 369px, width: 148px, height: 28px
+}
+
+mcpDialogEnvName = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.env-name"},
+  left: 512px, top: 409px, width: 116px, height: 28px
+}
+
+mcpDialogEnvValue = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.env-value"},
+  left: 648px, top: 409px, width: 200px, height: 28px
+}
+
+mcpDialogEnvRemove = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.env-remove"},
+  left: 860px, top: 411px, width: 24px, height: 24px
+}
+
+mcpDialogEnvAdd = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.env-add"},
+  left: 504px, top: 443px, width: 95px, height: 24px
+}
+
+mcpDialogTools = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.tools"},
+  left: 504px, top: 479px, width: 163px, height: 28px
+}
+
+mcpDialogCancel = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.cancel"},
+  left: 723px, top: 523px, width: 63px, height: 28px
+}
+
+mcpDialogSave = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.save"},
+  left: 794px, top: 523px, width: 90px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-dialog-url scene in kit/scenes/settings-customize.mjs.
+settingsMcpDialogUrl = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpDialogUrl, mcpDialogHeaderName, mcpDialogHeaderValue, mcpDialogHeaderRemove, mcpDialogHeaderAdd, mcpDialogSave],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpDialogUrl {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpDialogUrl = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.url"},
+  left: 512px, top: 369px, width: 148px, height: 28px
+}
+
+mcpDialogHeaderName = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.header-name"},
+  left: 512px, top: 409px, width: 116px, height: 28px
+}
+
+mcpDialogHeaderValue = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.header-value"},
+  left: 648px, top: 409px, width: 200px, height: 28px
+}
+
+mcpDialogHeaderRemove = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.header-remove"},
+  left: 860px, top: 411px, width: 24px, height: 24px
+}
+
+mcpDialogHeaderAdd = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.header-add"},
+  left: 504px, top: 443px, width: 90px, height: 24px
+}
+
+mcpDialogSave = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.save"},
+  left: 794px, top: 523px, width: 90px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-dialog-edit scene in kit/scenes/settings-customize.mjs.
+settingsMcpDialogEdit = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, mcpDialogRemove, mcpDialogSave],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpDialogEdit {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+mcpDialogRemove = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.remove"},
+  connections: {target: desktopSettingsRemoveMcpServerConfirmationScreen.settingsMcpRemove},
+left: 396px, top: 503px, width: 82px, height: 28px
+}
+
+mcpDialogSave = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: "mcp-dialog.save"},
+  left: 834px, top: 503px, width: 50px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-mcp-dialog-saving scene in kit/scenes/settings-customize.mjs.
+settingsMcpDialogSaving = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpDialogSaving {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-mcp-dialog-failed scene in kit/scenes/settings-customize.mjs.
+settingsMcpDialogFailed = frame {
+  meta: {surface: "desktop-settings/MCP server dialog", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCustomizeCode.SettingsMcpDialogFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

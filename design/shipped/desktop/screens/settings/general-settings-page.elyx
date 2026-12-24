@@ -1,13 +1,262 @@
 import "components/settings.tsx" as settingsCode
+import "screens/settings/server-details-popover.elyx" as desktopSettingsServerDetailsPopoverScreen
+import "screens/settings/restart-without-saving-question.elyx" as desktopSettingsRestartWithoutSavingQuestionScreen
 
 // Written by kit/boards.mjs from the settings-general scene in kit/scenes/settings.mjs.
 export settingsGeneral = frame {
   meta: {surface: "desktop-settings/General settings page", actions: ""},
-  left: 0px, top: 0px, width: 860px, height: 640px,
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalCheckUpdates, generalChannel, generalAutoInstall, generalOpenIn, generalStartWith, generalDefaultApp, generalConfirmRemoveFolder, generalDeveloperMode, generalSettleAfter],
+
+  drawn = frame : settingsCode.SettingsGeneral {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalCheckUpdates = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.check-updates"},
+  left: 844px, top: 62px, width: 91px, height: 28px
+}
+
+generalChannel = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.channel"},
+  left: 775px, top: 114px, width: 160px, height: 28px
+}
+
+generalAutoInstall = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.auto-install"},
+  left: 905px, top: 171px, width: 30px, height: 18px
+}
+
+generalOpenIn = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.open-in"},
+  left: 775px, top: 242px, width: 160px, height: 28px
+}
+
+generalStartWith = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.start-with"},
+  left: 775px, top: 294px, width: 160px, height: 28px
+}
+
+generalDefaultApp = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.default-app"},
+  left: 800px, top: 346px, width: 135px, height: 28px
+}
+
+generalConfirmRemoveFolder = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.confirm-remove-folder"},
+  left: 905px, top: 427px, width: 30px, height: 18px
+}
+
+generalDeveloperMode = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.developer-mode"},
+  connections: {target: desktopSettingsServerDetailsPopoverScreen.settingsServerDetails},
+left: 905px, top: 479px, width: 30px, height: 18px
+}
+
+generalSettleAfter = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.settle-after"},
+  left: 860px, top: 558px, width: 75px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-general-ready scene in kit/scenes/settings.mjs.
+settingsGeneralReady = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalRestartToUpdate],
+
+  drawn = frame : settingsCode.SettingsGeneralReady {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalRestartToUpdate = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.restart-to-update"},
+  connections: {target: desktopSettingsRestartWithoutSavingQuestionScreen.settingsRestartUnsaved},
+left: 806px, top: 62px, width: 129px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-general-staged scene in kit/scenes/settings.mjs.
+settingsGeneralStaged = frame {
+  doc: "A build made on this Mac is ready to install.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalRestartToUpdate],
+
+  drawn = frame : settingsCode.SettingsGeneralStaged {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalRestartToUpdate = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.restart-to-update"},
+  connections: {target: desktopSettingsRestartWithoutSavingQuestionScreen.settingsRestartUnsaved},
+left: 806px, top: 62px, width: 129px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-general-checking scene in kit/scenes/settings.mjs.
+settingsGeneralChecking = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 3120px, width: 1000px, height: 720px,
   overflow: .clip, corner-radius: 12px,
   children: [drawn],
 
-  drawn = frame : settingsCode.SettingsGeneral {left: 0px, top: 0px, width: 860px, height: 640px}
+  drawn = frame : settingsCode.SettingsGeneralChecking {left: 0px, top: 0px, width: 1000px, height: 720px}
 
 
+}
+
+// Written by kit/boards.mjs from the settings-general-unreachable scene in kit/scenes/settings.mjs.
+settingsGeneralUnreachable = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 4160px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralUnreachable {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-downloading scene in kit/scenes/settings.mjs.
+settingsGeneralDownloading = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 5200px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralDownloading {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-installing scene in kit/scenes/settings.mjs.
+settingsGeneralInstalling = frame {
+  doc: "The Mac app closes a moment later.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 6240px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralInstalling {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-download-failed scene in kit/scenes/settings.mjs.
+settingsGeneralDownloadFailed = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 7280px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralDownloadFailed {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-update-loading scene in kit/scenes/settings.mjs.
+settingsGeneralUpdateLoading = frame {
+  doc: "Before the Mac app reports its version.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 8320px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralUpdateLoading {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-updates-unavailable scene in kit/scenes/settings.mjs.
+settingsGeneralUpdatesUnavailable = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 9360px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralUpdatesUnavailable {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-default-nyte scene in kit/scenes/settings.mjs.
+settingsGeneralDefaultNyte = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 10400px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralDefaultNyte {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-default-unavailable scene in kit/scenes/settings.mjs.
+settingsGeneralDefaultUnavailable = frame {
+  doc: "The default app row hides when macOS can't say. Off macOS it never shows.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 11440px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralDefaultUnavailable {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-web scene in kit/scenes/settings.mjs.
+settingsGeneralWeb = frame {
+  doc: "In a browser only these rows show.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 12480px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneralWeb {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-general-channel-menu scene in kit/scenes/settings.mjs.
+settingsGeneralChannelMenu = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 13520px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalChannel],
+
+  drawn = frame : settingsCode.SettingsGeneralChannelMenu {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalChannel = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.channel"},
+  left: 775px, top: 114px, width: 160px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-general-open-in-menu scene in kit/scenes/settings.mjs.
+settingsGeneralOpenInMenu = frame {
+  doc: "Start with offers the same two apps.",
+meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 14560px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalOpenIn],
+
+  drawn = frame : settingsCode.SettingsGeneralOpenInMenu {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalOpenIn = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.open-in"},
+  left: 775px, top: 242px, width: 160px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-general-settle-menu scene in kit/scenes/settings.mjs.
+settingsGeneralSettleMenu = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 15600px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, generalSettleAfter],
+
+  drawn = frame : settingsCode.SettingsGeneralSettleMenu {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+generalSettleAfter = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: "general.settle-after"},
+  left: 860px, top: 558px, width: 75px, height: 28px
+}
 }

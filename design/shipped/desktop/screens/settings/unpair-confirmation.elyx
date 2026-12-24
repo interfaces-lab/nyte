@@ -1,0 +1,33 @@
+import "components/settings-server.tsx" as settingsServerCode
+
+// Written by kit/boards.mjs from the settings-unpair scene in kit/scenes/settings-server.mjs.
+export settingsUnpair = frame {
+  meta: {surface: "desktop-settings/Unpair confirmation", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, unpairConfirm, unpairCancel],
+
+  drawn = frame : settingsServerCode.SettingsUnpair {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+unpairConfirm = frame {
+  meta: {surface: "desktop-settings/Unpair confirmation", actions: "unpair.confirm"},
+  left: 504px, top: 386px, width: 204px, height: 28px
+}
+
+unpairCancel = frame {
+  meta: {surface: "desktop-settings/Unpair confirmation", actions: "unpair.cancel"},
+  left: 292px, top: 386px, width: 204px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-unpair-pending scene in kit/scenes/settings-server.mjs.
+settingsUnpairPending = frame {
+  meta: {surface: "desktop-settings/Unpair confirmation", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsServerCode.SettingsUnpairPending {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}

@@ -1,0 +1,152 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+import "screens/settings/add-provider-dialog.elyx" as desktopSettingsAddProviderDialogScreen
+import "screens/settings/web-search-key-dialog.elyx" as desktopSettingsWebSearchKeyDialogScreen
+import "screens/settings/saved-secrets-dialog.elyx" as desktopSettingsSavedSecretsDialogScreen
+
+// Written by kit/boards.mjs from the settings-models scene in kit/scenes/settings-providers.mjs.
+export settingsModels = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelsAddProvider, modelsProvider, modelsSearchProvider, modelsSearchKey, modelsSecrets],
+
+  drawn = frame : settingsProvidersCode.SettingsModels {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+modelsAddProvider = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.add-provider"},
+  connections: {target: desktopSettingsAddProviderDialogScreen.settingsAddProvider},
+left: 819px, top: 50px, width: 132px, height: 28px
+}
+
+modelsProvider = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.provider"},
+  left: 272px, top: 87px, width: 678px, height: 56px
+}
+
+modelsSearchProvider = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.search-provider"},
+  left: 764px, top: 348px, width: 57px, height: 28px
+}
+
+modelsSearchKey = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.search-key"},
+  connections: {target: desktopSettingsWebSearchKeyDialogScreen.settingsSearchKey},
+left: 829px, top: 348px, width: 106px, height: 28px
+}
+
+modelsSecrets = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.secrets"},
+  connections: {target: desktopSettingsSavedSecretsDialogScreen.settingsSecrets},
+left: 853px, top: 400px, width: 82px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-models-loading scene in kit/scenes/settings-providers.mjs.
+settingsModelsLoading = frame {
+  doc: "Before the model list arrives. No heading or progress shows.",
+meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsLoading {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-models-error scene in kit/scenes/settings-providers.mjs.
+settingsModelsError = frame {
+  doc: "There is no button to try again.",
+meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsError {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-models-problems scene in kit/scenes/settings-providers.mjs.
+settingsModelsProblems = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 3120px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsProblems {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-models-none scene in kit/scenes/settings-providers.mjs.
+settingsModelsNone = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 4160px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelsAddProvider],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsNone {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+modelsAddProvider = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.add-provider"},
+  connections: {target: desktopSettingsAddProviderDialogScreen.settingsAddProvider},
+left: 819px, top: 50px, width: 132px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-models-all-added scene in kit/scenes/settings-providers.mjs.
+settingsModelsAllAdded = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 5200px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsAllAdded {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-models-search-unkeyed scene in kit/scenes/settings-providers.mjs.
+settingsModelsSearchUnkeyed = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 6240px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelsSearchKey],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsSearchUnkeyed {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+modelsSearchKey = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.search-key"},
+  connections: {target: desktopSettingsWebSearchKeyDialogScreen.settingsSearchKey},
+left: 852px, top: 348px, width: 83px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-models-search-hidden scene in kit/scenes/settings-providers.mjs.
+settingsModelsSearchHidden = frame {
+  doc: "The server declares no search provider.",
+meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 7280px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsSearchHidden {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-models-search-menu scene in kit/scenes/settings-providers.mjs.
+settingsModelsSearchMenu = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: ""},
+  left: 0px, top: 8320px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelsSearchProvider],
+
+  drawn = frame : settingsProvidersCode.SettingsModelsSearchMenu {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+modelsSearchProvider = frame {
+  meta: {surface: "desktop-settings/Models settings page", actions: "models.search-provider"},
+  left: 764px, top: 348px, width: 57px, height: 28px
+}
+}

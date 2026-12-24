@@ -1,0 +1,61 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+import "screens/settings/provider-row.elyx" as desktopSettingsProviderRowScreen
+
+// Written by kit/boards.mjs from the settings-add-provider scene in kit/scenes/settings-providers.mjs.
+export settingsAddProvider = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, addProviderSearch, addProviderPick, addProviderMove, addProviderClose],
+
+  drawn = frame : settingsProvidersCode.SettingsAddProvider {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+addProviderSearch = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: "add-provider.search"},
+  left: 178px, top: 152px, width: 660px, height: 32px
+}
+
+addProviderPick = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: "add-provider.pick"},
+  connections: {target: desktopSettingsProviderRowScreen.settingsProviderRow},
+left: 148px, top: 224px, width: 704px, height: 36px
+}
+
+addProviderMove = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: "add-provider.move"},
+  left: 156px, top: 621px, width: 100px, height: 18px
+}
+
+addProviderClose = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: "add-provider.close"},
+  left: 356px, top: 621px, width: 79px, height: 18px
+}
+}
+
+// Written by kit/boards.mjs from the settings-add-provider-search scene in kit/scenes/settings-providers.mjs.
+settingsAddProviderSearch = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, addProviderSearch],
+
+  drawn = frame : settingsProvidersCode.SettingsAddProviderSearch {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+addProviderSearch = frame {
+  meta: {surface: "desktop-settings/Add Provider dialog", actions: "add-provider.search"},
+  left: 178px, top: 152px, width: 660px, height: 32px
+}
+}
+
+// Written by kit/boards.mjs from the settings-add-provider-no-match scene in kit/scenes/settings-providers.mjs.
+settingsAddProviderNoMatch = frame {
+  doc: "With every provider added the button is off, so “Every provider is added.” shows only if the last one connects while this is open.",
+meta: {surface: "desktop-settings/Add Provider dialog", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsAddProviderNoMatch {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}

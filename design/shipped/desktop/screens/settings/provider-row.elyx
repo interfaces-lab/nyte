@@ -1,0 +1,125 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+import "screens/settings/provider-connection-menu.elyx" as desktopSettingsProviderConnectionMenuScreen
+import "screens/settings/provider-models-panel.elyx" as desktopSettingsProviderModelsPanelScreen
+import "screens/settings/provider-sign-in-panel.elyx" as desktopSettingsProviderSignInPanelScreen
+import "screens/settings/connect-provider-menu.elyx" as desktopSettingsConnectProviderMenuScreen
+import "screens/settings/add-provider-dialog.elyx" as desktopSettingsAddProviderDialogScreen
+
+// Written by kit/boards.mjs from the settings-provider-row scene in kit/scenes/settings-providers.mjs.
+export settingsProviderRow = frame {
+  doc: "Connected providers first, then harnesses and ACP agents.",
+meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, providerConnection, providerModels, providerUse, providerConnect],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRow {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+providerConnection = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.connection"},
+  connections: {target: desktopSettingsProviderConnectionMenuScreen.settingsProviderMenu},
+left: 733px, top: 101px, width: 113px, height: 28px
+}
+
+providerModels = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.models"},
+  connections: {target: desktopSettingsProviderModelsPanelScreen.settingsProviderModels},
+left: 850px, top: 101px, width: 84px, height: 28px
+}
+
+providerUse = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.use"},
+  left: 816px, top: 218px, width: 30px, height: 18px
+}
+
+providerConnect = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.connect"},
+  connections: {target: desktopSettingsProviderSignInPanelScreen.settingsSignIn},
+left: 872px, top: 269px, width: 62px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-provider-row-kinds scene in kit/scenes/settings-providers.mjs.
+settingsProviderRowKinds = frame {
+  doc: "From models.json, a harness with no models yet, one switched off, and an agent that signs in from its own app.",
+meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 1040px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRowKinds {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-provider-row-adding scene in kit/scenes/settings-providers.mjs.
+settingsProviderRowAdding = frame {
+  doc: "Just picked in Add Provider. Cancel puts it back in the dialog.",
+meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 2080px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, providerConnectMenu, providerCancelAdding],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRowAdding {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+providerConnectMenu = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.connect-menu"},
+  connections: {target: desktopSettingsConnectProviderMenuScreen.settingsConnectMenu},
+left: 788px, top: 213px, width: 146px, height: 28px
+}
+
+providerCancelAdding = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.cancel-adding"},
+  connections: {target: desktopSettingsAddProviderDialogScreen.settingsAddProvider},
+left: 721px, top: 213px, width: 63px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-provider-row-single scene in kit/scenes/settings-providers.mjs.
+settingsProviderRowSingle = frame {
+  doc: "One sign-in method, so the button starts it with no menu.",
+meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 3120px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, providerConnect],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRowSingle {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+providerConnect = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.connect"},
+  connections: {target: desktopSettingsProviderSignInPanelScreen.settingsSignIn},
+left: 806px, top: 213px, width: 128px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-provider-row-recommended scene in kit/scenes/settings-providers.mjs.
+settingsProviderRowRecommended = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 4160px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, providerConnect],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRowRecommended {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+providerConnect = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.connect"},
+  connections: {target: desktopSettingsProviderSignInPanelScreen.settingsSignIn},
+left: 806px, top: 213px, width: 128px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-provider-row-waiting scene in kit/scenes/settings-providers.mjs.
+settingsProviderRowWaiting = frame {
+  doc: "The browser is open. Cancel ends the sign-in at once, so Cancelling is never seen.",
+meta: {surface: "desktop-settings/Provider row", actions: ""},
+  left: 0px, top: 5200px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, providerCancelSignIn],
+
+  drawn = frame : settingsProvidersCode.SettingsProviderRowWaiting {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+providerCancelSignIn = frame {
+  meta: {surface: "desktop-settings/Provider row", actions: "provider.cancel-sign-in"},
+  left: 871px, top: 269px, width: 63px, height: 28px
+}
+}

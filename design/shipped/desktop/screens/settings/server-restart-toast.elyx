@@ -1,0 +1,33 @@
+import "components/settings-updates.tsx" as settingsUpdatesCode
+
+// Written by kit/boards.mjs from the settings-restart-toast scene in kit/scenes/settings-updates.mjs.
+export settingsRestartToast = frame {
+  doc: "Dismissing it doesn't stop the restart.",
+meta: {surface: "desktop-settings/Server restart toast", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, restartToastDismiss],
+
+  drawn = frame : settingsUpdatesCode.SettingsRestartToast {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+restartToastDismiss = frame {
+  meta: {surface: "desktop-settings/Server restart toast", actions: "restart-toast.dismiss"},
+  left: 1230px, top: 753px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-restart-toast-back scene in kit/scenes/settings-updates.mjs.
+settingsRestartToastBack = frame {
+  doc: "Closes after 2.5 seconds.",
+meta: {surface: "desktop-settings/Server restart toast", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, restartToastDismiss],
+
+  drawn = frame : settingsUpdatesCode.SettingsRestartToastBack {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+restartToastDismiss = frame {
+  meta: {surface: "desktop-settings/Server restart toast", actions: "restart-toast.dismiss"},
+  left: 1230px, top: 753px, width: 24px, height: 24px
+}
+}

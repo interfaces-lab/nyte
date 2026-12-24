@@ -1,0 +1,25 @@
+import "components/settings-providers.tsx" as settingsProvidersCode
+import "screens/settings/provider-sign-in-panel.elyx" as desktopSettingsProviderSignInPanelScreen
+import "screens/settings/api-key-form.elyx" as desktopSettingsApiKeyFormScreen
+
+// Written by kit/boards.mjs from the settings-connect-menu scene in kit/scenes/settings-providers.mjs.
+export settingsConnectMenu = frame {
+  meta: {surface: "desktop-settings/Connect Provider menu", actions: ""},
+  left: 0px, top: 0px, width: 1000px, height: 720px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, connectMenuSignIn, connectMenuAddKey],
+
+  drawn = frame : settingsProvidersCode.SettingsConnectMenu {left: 0px, top: 0px, width: 1000px, height: 720px}
+
+connectMenuSignIn = frame {
+  meta: {surface: "desktop-settings/Connect Provider menu", actions: "connect-menu.sign-in"},
+  connections: {target: desktopSettingsProviderSignInPanelScreen.settingsSignIn},
+left: 740px, top: 251px, width: 188px, height: 28px
+}
+
+connectMenuAddKey = frame {
+  meta: {surface: "desktop-settings/Connect Provider menu", actions: "connect-menu.add-key"},
+  connections: {target: desktopSettingsApiKeyFormScreen.settingsApiKey},
+left: 740px, top: 279px, width: 188px, height: 28px
+}
+}

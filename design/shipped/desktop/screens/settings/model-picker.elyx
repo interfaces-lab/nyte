@@ -1,0 +1,232 @@
+import "components/settings-picker.tsx" as settingsPickerCode
+import "screens/settings/model-options-submenu.elyx" as desktopSettingsModelOptionsSubmenuScreen
+import "screens/settings/model-preview-card.elyx" as desktopSettingsModelPreviewCardScreen
+import "screens/settings/settings-window.elyx" as desktopSettingsSettingsWindowScreen
+
+// Written by kit/boards.mjs from the settings-model-picker scene in kit/scenes/settings-picker.mjs.
+export settingsModelPicker = frame {
+  doc: "Right arrow opens Edit on the highlighted row, and Return chooses it. Escape or a click outside closes the menu.",
+meta: {surface: "desktop-settings/Model picker", actions: "model-picker.edit-key model-picker.close"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerTrigger, modelPickerSearch, modelPickerPick, modelPickerEdit, modelPickerPeek, modelPickerManageProviders],
+
+  drawn = frame : settingsPickerCode.SettingsModelPicker {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerTrigger = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.trigger"},
+  left: 836px, top: 733px, width: 118px, height: 24px
+}
+
+modelPickerSearch = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.search"},
+  left: 866px, top: 413px, width: 190px, height: 28px
+}
+
+modelPickerPick = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.pick"},
+  left: 842px, top: 572px, width: 218px, height: 28px
+}
+
+modelPickerEdit = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.edit"},
+  connections: {target: desktopSettingsModelOptionsSubmenuScreen.settingsModelOptions},
+left: 1034px, top: 527px, width: 22px, height: 18px
+}
+
+modelPickerPeek = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.peek"},
+  connections: {target: desktopSettingsModelPreviewCardScreen.settingsModelCard},
+left: 842px, top: 522px, width: 218px, height: 28px
+}
+
+modelPickerManageProviders = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.manage-providers"},
+  connections: {target: desktopSettingsSettingsWindowScreen.settingsWindow},
+left: 842px, top: 693px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-closed scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerClosed = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerTrigger],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerClosed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerTrigger = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.trigger"},
+  left: 836px, top: 733px, width: 118px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-changed scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerChanged = frame {
+  doc: "The highlighted row's effort or modes differ from the default, so it shows a reset mark.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerResetRow, modelPickerEdit],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerChanged {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerResetRow = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.reset-row"},
+  left: 1012px, top: 580px, width: 12px, height: 12px
+}
+
+modelPickerEdit = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.edit"},
+  connections: {target: desktopSettingsModelOptionsSubmenuScreen.settingsModelOptions},
+left: 1034px, top: 577px, width: 22px, height: 18px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-no-model scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerNoModel = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerTrigger],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerNoModel {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerTrigger = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.trigger"},
+  left: 824px, top: 733px, width: 130px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-loading scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerLoading = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-disabled scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerDisabled = frame {
+  doc: "Off while a message is sent.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerDisabled {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-no-providers scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerNoProviders = frame {
+  doc: "No provider has a model.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerAddProvider],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerNoProviders {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerAddProvider = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.add-provider"},
+  connections: {target: desktopSettingsSettingsWindowScreen.settingsWindow},
+left: 842px, top: 733px, width: 112px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-one-provider scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerOneProvider = frame {
+  doc: "One group, so its name is hidden.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerOneProvider {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-disconnected scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerDisconnected = frame {
+  doc: "The chat's model belongs to a provider that was signed out.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerDisconnected {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-search scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerSearch = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerSearch],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerSearch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerSearch = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: "model-picker.search"},
+  left: 866px, top: 591px, width: 190px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-no-match scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerNoMatch = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerNoMatch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-hidden scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerHidden = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 12320px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerHidden {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-none-connected scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerNoneConnected = frame {
+  meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 13440px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerNoneConnected {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the settings-model-picker-offline scene in kit/scenes/settings-picker.mjs.
+settingsModelPickerOffline = frame {
+  doc: "The server can't reach the engine that lists models.",
+meta: {surface: "desktop-settings/Model picker", actions: ""},
+  left: 0px, top: 14560px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsPickerCode.SettingsModelPickerOffline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
