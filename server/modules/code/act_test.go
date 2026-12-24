@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
@@ -224,33 +224,30 @@ func TestConcurrentEditDuringFollowUpConflictsInsteadOfOverwriting(t *testing.T)
 	t.Parallel()
 	dir := repository(t, shop)
 	gate := t.TempDir()
-	hold := filepath.Join(gate, "hold")
 	hung := filepath.Join(gate, "hung")
-	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+	wait := filepath.Join(gate, "wait")
+	if err := syscall.Mkfifo(hung, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lsptest.Install(t, dir, "gopls",
-		"NYTE_TEST_LOADS=1",
-		"NYTE_TEST_ACTS=1",
-		"NYTE_TEST_HOLD_METHOD=textDocument/formatting",
-		"NYTE_TEST_WHILE="+hold,
-		"NYTE_TEST_HUNG="+hung,
-	)
+	if err := syscall.Mkfifo(wait, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_HOLD=textDocument/formatting", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
 	owner := nytetest.New(t).Owner()
 
+	paused := make(chan struct{})
+	go func() {
+		_, _ = os.ReadFile(hung)
+		close(paused)
+	}()
 	done := make(chan *nytetest.Result, 1)
 	go func() {
 		done <- owner.Call("code.inline", params{"folder": dir, "path": "lib/price.go", "line": 4, "column": 6})
 	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(hung); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for formatting request to pause")
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-paused:
+	case resp := <-done:
+		t.Fatalf("code.inline finished before formatting was held: %v", resp.Err())
 	}
 	priceFile := filepath.Join(dir, "lib", "price.go")
 	orig, err := os.ReadFile(priceFile)
@@ -258,26 +255,14 @@ func TestConcurrentEditDuringFollowUpConflictsInsteadOfOverwriting(t *testing.T)
 		t.Fatal(err)
 	}
 	updated := strings.Replace(string(orig), "call total", "call other", 1)
-	if len(updated) != len(orig) || updated == string(orig) {
-		t.Fatalf("expected same-length replacement in %q", string(orig))
-	}
 	if err := os.WriteFile(priceFile, []byte(updated), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(hold); err != nil {
+	if err := os.WriteFile(wait, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	resp := <-done
-	if resp.Err() == nil {
-		after, _ := os.ReadFile(priceFile)
-		t.Fatalf("code.inline succeeded and left %q, want conflict preserving \"call other\"", string(after))
-	}
-	resp.AssertCode(api.CodeConflict)
-	after, err := os.ReadFile(priceFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(after), "call other") {
-		t.Fatalf("lib/price.go after conflict is %q, want \"call other\" preserved", string(after))
+	(<-done).AssertCode(api.CodeConflict)
+	if after, err := os.ReadFile(priceFile); err != nil || !strings.Contains(string(after), "call other") {
+		t.Fatalf("lib/price.go after conflict is %q (%v), want \"call other\" preserved", string(after), err)
 	}
 }

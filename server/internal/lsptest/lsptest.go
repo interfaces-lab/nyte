@@ -247,6 +247,16 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				continue
 			}
 		}
+		if os.Getenv("NYTE_TEST_HOLD") == m.Method {
+			if hung := os.Getenv("NYTE_TEST_HUNG"); hung != "" {
+				if f, err := os.OpenFile(hung, os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
+					_ = f.Close()
+				}
+			}
+			if wait := os.Getenv("NYTE_TEST_WAIT"); wait != "" {
+				_, _ = os.ReadFile(wait)
+			}
+		}
 		var result any
 		_, shown := f.open[file]
 		f.other = shown && unloaded(file)

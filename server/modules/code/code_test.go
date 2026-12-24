@@ -1,19 +1,13 @@
 package code_test
 
 import (
-	"bufio"
-	"context"
-	"encoding/json/v2"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
@@ -26,76 +20,10 @@ type params = nytetest.Params
 // The language server of these tests is lsptest's, which the test binary
 // serves as when it is started as one.
 func TestMain(m *testing.M) {
-	if method := os.Getenv("NYTE_TEST_HOLD_METHOD"); method != "" {
-		holdProxy(method, os.Getenv("NYTE_TEST_WHILE"), os.Getenv("NYTE_TEST_HUNG"))
-		return
-	}
 	if lsptest.Served() {
 		return
 	}
 	os.Exit(m.Run())
-}
-
-// holdProxy wraps the lsptest subprocess and pauses one JSON-RPC method
-// until the gate file is removed, letting tests mutate files mid-request.
-func holdProxy(method, whileFile, hungFile string) {
-	cmd := exec.CommandContext(context.Background(), os.Args[0])
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "NYTE_TEST_HOLD_METHOD=") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	childIn, err := cmd.StdinPipe()
-	if err != nil {
-		return
-	}
-	if err := cmd.Start(); err != nil {
-		return
-	}
-	r := bufio.NewReader(os.Stdin)
-	for {
-		var length int
-		for {
-			line, err := r.ReadString('\n')
-			if err != nil {
-				_ = childIn.Close()
-				_ = cmd.Wait()
-				return
-			}
-			line = strings.TrimRight(line, "\r\n")
-			if line == "" {
-				break
-			}
-			if v, ok := strings.CutPrefix(line, "Content-Length:"); ok {
-				length, _ = strconv.Atoi(strings.TrimSpace(v))
-			}
-		}
-		body := make([]byte, length)
-		if _, err := io.ReadFull(r, body); err != nil {
-			break
-		}
-		var msg struct {
-			Method string `json:"method"`
-		}
-		if json.Unmarshal(body, &msg) == nil && msg.Method == method {
-			if hungFile != "" {
-				_ = os.WriteFile(hungFile, nil, 0o644)
-			}
-			for {
-				if _, err := os.Stat(whileFile); err != nil {
-					break
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
-		}
-		if _, err := fmt.Fprintf(childIn, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
-			break
-		}
-	}
-	_ = childIn.Close()
-	_ = cmd.Wait()
 }
 
 type (

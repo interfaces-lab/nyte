@@ -33,12 +33,12 @@ func (q *query) plan(server *language.Server, edit *language.Edit) (plan, error)
 	if err != nil {
 		return plan{}, err
 	}
-	return q.planned(edit, planned), nil
+	return q.buildPlan(edit, planned), nil
 }
 
-func (q *query) planned(edit *language.Edit, planned []language.Planned) plan {
-	made, hash := plan{edit: edit, planned: planned, changes: make([]Change, len(planned))}, sha256.New()
-	for i, file := range planned {
+func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
+	made, hash := plan{edit: edit, planned: files, changes: make([]Change, len(files))}, sha256.New()
+	for i, file := range files {
 		change := Change{Path: q.shown(file.File), Edits: len(file.Spans)}
 		switch {
 		case file.Made:
