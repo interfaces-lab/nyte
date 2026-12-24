@@ -244,10 +244,18 @@ func (q *query) checking(declared Declared) *checking {
 	return k
 }
 
-// covers says whether a checker the folder declares covers a file, by its
-// path relative to the folder. No checker does outside a check.
-func (k *checking) covers(rel string) bool {
-	return k != nil && slices.ContainsFunc(k.matches, func(match func(string) bool) bool { return match(rel) })
+// covers says whether a checker the folder declares is eligible for a file,
+// by its absolute path. No checker is outside a check.
+func (k *checking) covers(file string) bool {
+	if k == nil {
+		return false
+	}
+	for i := range k.rows {
+		if k.where(i, file) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // where is the folder a checker's command runs in for a file: the folder,
@@ -290,6 +298,32 @@ type part struct {
 // covered.
 func (k *checking) run(files, asked []string, checked map[string]int, covered map[string]bool) ([]finding, error) {
 	q := k.q
+	if k.declared.Unused != "" {
+		if len(k.rows) == 0 && len(k.declared.Providers) == 0 {
+			// A file that can't be read declares nothing that is known, and
+			// is said once.
+			q.gap(declaredIn, "not used: "+k.declared.Unused)
+			q.unused = ""
+			return nil, nil
+		}
+		var names, left []string
+		for i, row := range k.rows {
+			hit := false
+			for _, file := range files {
+				if k.where(i, file) != "" {
+					left, hit = append(left, file), true
+				}
+			}
+			if hit && !slices.Contains(names, row.Name) {
+				names = append(names, row.Name)
+			}
+		}
+		if len(names) > 0 {
+			slices.Sort(names)
+			q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused), left...)
+		}
+		return nil, nil
+	}
 	unsaved := q.code.files.Unsaved()
 	var parts []*part
 	// stale is the commands that cover files an editor holds unsaved text
@@ -317,27 +351,6 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 			held := strings.Join(unread, "\x00")
 			stale[held] = append(stale[held], row.Name)
 		}
-	}
-	switch {
-	case k.declared.Unused == "":
-	case len(k.rows) == 0 && len(k.declared.Providers) == 0:
-		// A file that can't be read declares nothing that is known, and
-		// is said once.
-		q.gap(declaredIn, "not used: "+k.declared.Unused)
-		q.unused = ""
-		return nil, nil
-	default:
-		var names, left []string
-		for _, p := range parts {
-			if left = append(left, p.files...); !slices.Contains(names, p.row.Name) {
-				names = append(names, p.row.Name)
-			}
-		}
-		if len(names) > 0 {
-			slices.Sort(names)
-			q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused), left...)
-		}
-		return nil, nil
 	}
 
 	for held, names := range stale {

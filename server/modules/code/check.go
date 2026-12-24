@@ -124,7 +124,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 		case err == nil && info.IsDir():
 			served := false
 			for _, rel := range listed {
-				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && (language.Named(rel) != "" || q.own.covers(rel)) {
+				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && (language.Named(rel) != "" || q.own.covers(filepath.Join(q.folder, rel))) {
 					files, served = append(files, filepath.Join(q.folder, rel)), true
 				}
 			}
@@ -195,7 +195,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	for _, file := range files {
 		row := language.Named(file)
 		if row == "" {
-			if !q.own.covers(q.shown(file)) {
+			if !q.own.covers(file) {
 				unread["no language server serves it"] = append(unread["no language server serves it"], file)
 			}
 			continue
