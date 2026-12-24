@@ -219,6 +219,15 @@ func modules(dir string) []string {
 	return found
 }
 
+// tidied are the modules of a copy whose go mod tidy has what it needs. Of
+// Kubernetes' many it is the root and the task's.
+func tidied(dir string, in instance) []string {
+	return slices.DeleteFunc(modules(dir), func(module string) bool {
+		own, _ := filepath.Rel(dir, module)
+		return in.id == "kubernetes__kubernetes-133982" && own != "." && own != in.module
+	})
+}
+
 // fetchModules downloads, into the shared module cache, every module the base
 // and the official patch need, and those go mod tidy reads for either, so a
 // trial that adds an import or tidies finds them with the proxy off. This is
@@ -246,11 +255,8 @@ func (b bench) fetchModules(ctx context.Context, in instance) error {
 				fmt.Printf("%s: the test patch does not go on for the download: %v\n", in.id, err)
 			}
 		}
-		for _, module := range modules(dir) {
+		for _, module := range tidied(dir, in) {
 			own, _ := filepath.Rel(dir, module)
-			if in.id == "kubernetes__kubernetes-133982" && own != "." && own != in.module {
-				continue
-			}
 			for _, args := range [][]string{{"list", "-e", "-deps", "-test", "./..."}, {"mod", "tidy", "-e"}} {
 				if said, err := outputWith(ctx, env, module, "go", args...); err != nil {
 					fmt.Printf("%s: go %s in %s: %v %.300s\n", in.id, strings.Join(args[:2], " "), own, err, said)
@@ -265,8 +271,9 @@ func (b bench) fetchModules(ctx context.Context, in instance) error {
 }
 
 // slim removes what nothing reads again: the archives, which Go unpacks once,
-// and the test data of the dependencies, whose tests nobody runs. The two are
-// some 3 of 11 GB.
+// and the files that are not Go in the test data of the dependencies, whose
+// tests nobody runs. The Go files there stay: grpc has a package among them
+// that go mod tidy looks for.
 func (b bench) slim() error {
 	return filepath.WalkDir(b.modDir(), func(path string, entry fs.DirEntry, err error) error {
 		switch {
@@ -274,11 +281,8 @@ func (b bench) slim() error {
 			return err
 		case strings.HasSuffix(path, ".zip") && strings.HasPrefix(path, filepath.Join(b.modDir(), "cache", "download")):
 			return os.Remove(path) //nolint:gosec // Nothing else writes to the bench's module cache.
-		case entry.IsDir() && entry.Name() == "testdata":
-			if err := errors.Join(os.Chmod(filepath.Dir(path), 0o700), removeAll(path)); err != nil { //nolint:gosec // The folder is the bench's own.
-				return err
-			}
-			return filepath.SkipDir
+		case !entry.IsDir() && strings.Contains(path, "/testdata/") && !strings.HasSuffix(path, ".go") && entry.Name() != "go.mod":
+			return errors.Join(os.Chmod(filepath.Dir(path), 0o700), os.Remove(path)) //nolint:gosec // The folder is the bench's own.
 		}
 		return nil
 	})

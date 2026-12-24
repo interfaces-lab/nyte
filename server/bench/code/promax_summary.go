@@ -166,6 +166,10 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 	fewest := math.MaxInt
 	for _, name := range []string{armNone, armEngine} {
 		rows := arm(name)
+		if len(rows) == 0 {
+			fmt.Fprintf(w, "%-7s no trial\n", name)
+			continue
+		}
 		var passes, timeouts int
 		var spent, inPasses, cost float64
 		for _, r := range rows {
@@ -180,7 +184,7 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 			}
 		}
 		fewest = min(fewest, passes)
-		success, each := "no pass", "no pass"
+		success, each := "-", "-"
 		if passes > 0 {
 			success, each = tokens(inPasses/float64(passes)), "$"+dollars(cost/float64(passes))
 		}

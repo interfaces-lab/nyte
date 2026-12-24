@@ -65,7 +65,9 @@ func (g *gate) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodConnect || port != "443" || !passes(host) {
 		g.mu.Lock()
-		g.refused[host]++
+		// git, curl, Go and Claude Code itself each say who they are.
+		who, _, _ := strings.Cut(r.UserAgent(), " ")
+		g.refused[strings.TrimSpace(host+" "+who)]++
 		g.mu.Unlock()
 		http.Error(w, "no network", http.StatusForbidden)
 		return
@@ -91,7 +93,8 @@ func (g *gate) serve(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// taken gives the hosts refused since the last call, with how often each was.
+// taken gives the hosts refused since the last call, each with the program
+// that asked, and how often.
 func (g *gate) taken() map[string]int {
 	g.mu.Lock()
 	defer g.mu.Unlock()

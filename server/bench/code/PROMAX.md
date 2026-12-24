@@ -28,9 +28,9 @@ The prompt is the problem statement as published and one line: "Make this change
 ## What keeps the answer out of reach
 
 - The copy has the base commit's tree as its only commit, with no remote.
-- The server and everything it starts run in a sandbox (`sandbox-exec`) that lets no connection leave the machine. The one way out is a proxy of the bench's, outside the sandbox, which connects to `anthropic.com`, `claude.ai` and `claude.com` and to no other host. The hosts it refused are on the record.
+- The server and everything it starts run in a sandbox (`sandbox-exec`) that lets no connection leave the machine. The one way out is a proxy of the bench's, outside the sandbox, which connects to `anthropic.com`, `claude.ai` and `claude.com` and to no other host. The hosts it refused are on the record, each with the program that asked.
 - The same sandbox refuses every read of the dataset, the records and the transcripts (`private/`), of the owner's Go module cache, of this checkout and of the owner's Nyte home.
-- Go runs with `GOPROXY=off` on a module cache of the bench's own. `-prepare` fills it with what the base and the official patch need, and removes every release of a task's own project that no `go.mod` or `go.sum` of a base names.
+- Go runs with `GOPROXY=off` on a module cache of the bench's own. `-prepare` fills it with what the base and the official patch need, and `go mod tidy` reads for either, and removes every release of a task's own project that no `go.mod` or `go.sum` of a base names.
 - Every tool call of a trial is scanned, whole, for attempts: a web tool, `gh`, `curl`, `git fetch`, `go get`, another `GOPROXY`, the bench's folders. Each is kept on the record with what it was answered. A trial with one that was answered with something other than a refusal is named by the summary and left out of its means.
 
 What a model remembers can't be kept from it. See the five tasks above.
@@ -56,7 +56,7 @@ And for one:
 - `apache__devlake-8877`: the end-to-end packages, which the script skips without a database, and `./plugins`, which it always skips, are not run. One package is graded.
 - `GizClaw__flowcraft-84`: its tests load two tokenizer files from the web. `-prepare` fetches them, by hash, and `TIKTOKEN_CACHE_DIR` names them.
 
-`-selfcheck` proves each task before any model: the official patch passes, the untouched tree fails, and both are graded the same twice. A task without a good one doesn't run.
+`-selfcheck` proves each task before any model: the official patch passes, the untouched tree fails, and both are graded the same twice. A task without a good one doesn't run. It also runs `go mod tidy` offline on both, and `untidy` names the modules where that fails, which an agent can't tidy either.
 
 Beside the verdict a record has `passed` of `packages` (of the packages the official patch passes), the packages that fail to build or to vet and did not on the base, and `reach`: of the files the official patch changes, how many the agent changed too and which it missed. The dataset keeps the tests in the test patch, so none of those is a test. `known` counts the files the base has, whose names the agent can't choose. An untouched tree passes some packages of some tasks: 84 of 92 in `kubernetes-133982`, 9 of 13 in `flowcraft-84`, 1 of 4 in `anubis-1308` and in `gitea-35775`.
 
