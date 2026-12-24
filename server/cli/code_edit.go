@@ -175,7 +175,8 @@ func (edit *codeEdit) declined(r codeResult, declared string) string {
 		}
 		out.WriteString(row + "\n")
 	}
-	why := printable(r.Answer.Reason)
+	// A reason names what a caller does next by its method.
+	why := strings.NewReplacer("; code.check lists", "; nyte code check lists", "; code.move moves", "; nyte code move moves").Replace(printable(r.Answer.Reason))
 	switch {
 	case len(r.Inputs) > 0:
 		lacks := make([]string, len(r.Inputs))

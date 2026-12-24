@@ -113,7 +113,7 @@ func TestGoplsFixesFormatsImplementsAndWritesFromASubdirectory(t *testing.T) {
 	matched([]string{"code", "fix", "lint.go:9:9", "--title", title}, `^lint\.go: \d edits?\ncomplete: \d edits? in 1 file made\n$`, 0)
 	// One fix is taken, and what has none says so in the language server's words.
 	matched([]string{"code", "fix", "../broken/broken.go:8:9", "--plan"}, `(?s)^diff --git a/broken/broken\.go b/broken/broken\.go\n.*\n\+\t"fmt"\n.*\ncomplete: \d edits? in 1 file planned as [0-9a-f]{16}; nothing changed; git -C \.\. apply takes the diff\n$`, 0)
-	matched([]string{"code", "fix", "lint.go:1:1"}, `^unavailable: gopls finds nothing at lint/lint\.go:1:1[^\n]*; nothing changed\n$`, 5)
+	matched([]string{"code", "fix", "lint.go:1:1"}, `^unavailable: gopls finds nothing at lint/lint\.go:1:1; nyte code check lists what it finds; nothing changed\n$`, 5)
 	matched([]string{"code", "fix", ".."}, `^(.+: \d+ edits?\n)*complete: (nothing to change in \d+ files|\d+ edits? in \d+ files? made(, \d+ files? left as they are)?)\n$`, 0)
 
 	// The imports a file needs are added and the ones it does not are
