@@ -1,0 +1,74 @@
+{
+  "$schema": "../server/modules/declared/code.schema.json",
+  "version": 1,
+  "checkers": [
+    {
+      "name": "oxlint",
+      "files": ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+      "needs": "oxlint",
+      "bin": "node_modules/.bin",
+      "command": "oxlint --type-check -f sarif {paths}",
+      "all": ".",
+      "folder": "{path}",
+      "file": "{path}",
+      "reader": "sarif",
+      "columns": "bytes"
+    },
+    {
+      "name": "golangci-lint",
+      "files": ["server/**/*.go"],
+      "marker": "go.mod",
+      "command": "sh scripts/vt.sh golangci-lint run --output.sarif.path {tmp}/report.sarif {paths}",
+      "all": "./...",
+      "folder": "./{path}/...",
+      "file": "./{dir}",
+      "reader": "sarif",
+      "report": "{tmp}/report.sarif",
+      "timeout": 900
+    }
+  ],
+  "runners": [
+    {
+      "name": "go",
+      "marker": "go.mod",
+      "matches": "module github\\.com/interfaces-lab/nyte/server",
+      "files": ["*.go"],
+      "command": "sh scripts/vt.sh go test -json -tags ts_omit_peerapiserver {fresh} {cover} {profile} {run} {paths}",
+      "all": "./...",
+      "folder": "./{path}/...",
+      "file": "./{dir}",
+      "file_runs": "the package in its folder",
+      "run": "-run {pattern}",
+      "fresh": "-count=1",
+      "reader": "go-test-json",
+      "cover": {
+        "option": "-coverprofile={tmp}/cover.out",
+        "reader": "go-cover",
+        "profile": "{tmp}/cover.out"
+      },
+      "profile": {
+        "kinds": [
+          { "kind": "cpu", "option": "-o {tmp}/test -cpuprofile={tmp}/profile.pprof" },
+          { "kind": "heap", "option": "-o {tmp}/test -memprofile={tmp}/profile.pprof" },
+          { "kind": "block", "option": "-o {tmp}/test -blockprofile={tmp}/profile.pprof" },
+          { "kind": "mutex", "option": "-o {tmp}/test -mutexprofile={tmp}/profile.pprof" }
+        ],
+        "out": "{tmp}/profile.pprof",
+        "reader": "pprof",
+        "bench": "-bench {pattern}",
+        "long": "-benchtime={seconds}s",
+        "alone": "-run '^$'",
+        "tests": ["*_test.go"],
+        "one": "./{path}",
+        "own": "."
+      }
+    }
+  ],
+  "untested": ["."],
+  "providers": {
+    "gopls": {
+      "wrap": ["sh", "{folder}/server/scripts/vt.sh"],
+      "options": { "buildFlags": ["-tags=codebench,delegation,memload,ts_omit_peerapiserver"] }
+    }
+  }
+}
