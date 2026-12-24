@@ -245,11 +245,10 @@ export class Debugger {
 
         return;
       }
-      const breakpoints = this.breakpoints
-        .get()
-        .breakpoints.filter(
-          (held) => held.disabled !== true && this.adapter(held.path)?.name === adapter.name,
-        );
+      const known = this.breakpoints.get().breakpoints;
+      const breakpoints = known.filter(
+        (held) => held.disabled !== true && this.adapter(held.path)?.name === adapter.name,
+      );
       const needed = [...new Set([target.path, ...breakpoints.map((held) => held.path)])];
 
       await this.documents.save(needed);
@@ -294,6 +293,8 @@ export class Debugger {
       };
       program.answered(answer);
       this.show(this.own);
+      this.known = known;
+      this.sync();
     } catch (cause: unknown) {
       fail(errorMessage(cause));
     }
@@ -641,13 +642,14 @@ export class Debugger {
     const sent = this.programSent.get(held.id);
 
     if (sent === undefined && this.changed(held.path, program)) return;
-    const place = sent ?? { path: held.path, line: held.line };
+    const { path, line } = sent ?? held;
+    const now: Sent = { path, line };
 
-    this.programSent.set(held.id, { path: place.path, line: place.line });
-    const refused = await program.breakpoint({ ...sendable(held), ...place }, false);
+    this.programSent.set(held.id, now);
+    const refused = await program.breakpoint({ ...sendable(held), path, line }, false);
 
-    if (refused === undefined || !this.programSent.has(held.id)) return;
-    this.programSent.set(held.id, { ...place, refused });
+    if (refused === undefined || this.programSent.get(held.id) !== now) return;
+    this.programSent.set(held.id, { ...now, refused });
     this.publish({});
   }
 

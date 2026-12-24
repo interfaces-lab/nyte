@@ -162,3 +162,50 @@ test("a window that closes while a program is launched ends it once it is there,
   expect(early.asked("debug.launch")).toEqual([]);
 });
 
+test("breakpoints changed while a program is launched are changed in it once it is there", async () => {
+  const { debug, breakpoints, close, launching, asked } = opened();
+
+  breakpoints.set({ path: "a.go", line: 3 });
+  const launch = debug.launch(TARGET);
+  const answer = await launching(0);
+
+  breakpoints.remove(new Set(breakpoints.get().breakpoints.map((held) => held.id)));
+  breakpoints.set({ path: "a.go", line: 5 });
+  answer.resolve(session("own"));
+  await launch;
+  expect(asked("debug.breakpoint")).toEqual([
+    { session: "own", path: "a.go", line: 5 },
+    { session: "own", path: "a.go", line: 3, remove: true },
+  ]);
+  close();
+});
+
+test("what a program that was replaced refused is not said of the one that is there", async () => {
+  const { debug, breakpoints, close, launching, refusals } = opened();
+  const first = debug.launch(TARGET);
+
+  (await launching(0)).resolve(session("first"));
+  await first;
+  const refusal = Promise.withResolvers<string>();
+
+  refusals.push(refusal);
+  breakpoints.set({ path: "a.go", line: 5 });
+  const second = debug.launch(TARGET);
+
+  (await launching(1)).resolve(session("second"));
+  await second;
+  refusals.push(Promise.withResolvers<string>());
+  refusals[0]?.resolve("no code here either");
+  refusal.resolve("no code there");
+  breakpoints.set({ path: "a.go", line: 7 });
+  const states = (): readonly string[] =>
+    [...debug.get().statuses.values()].map((status) => status.state);
+
+  await new Promise<void>((resolve) => {
+    debug.subscribe(() => {
+      if (states().includes("unbound")) resolve();
+    });
+  });
+  expect(states()).toEqual(["set", "unbound"]);
+  close();
+});
