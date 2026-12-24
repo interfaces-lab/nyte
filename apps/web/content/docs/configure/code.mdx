@@ -47,7 +47,7 @@ Trust is of the folder, not of one version of the file. Trusting a folder lets i
 
 ## Checks after a run [#after-a-run]
 
-When a run that changed files ends, the server checks what it changed and keeps the result with the run, for you. The agent is told nothing: the result is in no message, no tool result, and no prompt. When errors are new, the turn shows a row such as `2 new errors in server/modules/code`. It opens to each finding and to what was not checked, and **Send to Agent** sends the findings to the chat as your message.
+When a run that changed files ends, the server checks what it changed and keeps the result with the run, for you. The agent is told nothing: the result is in no message, no tool result, and no prompt. When errors are new, the turn shows a row such as `2 new errors in server/modules/code`. It opens to each finding and to what was not checked, and **Send to Agent** sends the findings to the chat as your message. A run with no error to show has no row, also when its check was partial, did not end, or could not be made.
 
 - **What changed.** In a repository, the files that differ between the snapshots taken as the run started and as it ended, whoever wrote them: the agent's edit tool, a command, another chat, or your editor. Elsewhere, the files and folders written since the run started.
 - **What is checked.** For each changed file a language server serves, the package it is in: the nearest folder with one of that server's markers, such as `go.mod` or `tsconfig.json`, so a caller in the same package is checked too. A package with more than 600 such files is checked by the changed file's own folder. One check covers at most 8 of these, lists errors only, and is ended after 1 minute.
@@ -106,7 +106,7 @@ Commands see the disk. When an editor holds unsaved text of a file, the answer n
 
 ## Test runners [#runners]
 
-`runners` holds rows of the kind [`nyte test`](/docs/cli#test) has built in. A declared row is tried before the built-in rows for the same `marker`, so a repository whose tests need a wrapper says so once:
+`runners` holds rows of the kind [`nyte test`](/docs/cli#test) has built in. A declared row is tried before the built-in rows for the same `marker`, so a repository whose tests need a wrapper says so once. The schema has every field, with those of `profile` and `cover`:
 
 ```json
 {
