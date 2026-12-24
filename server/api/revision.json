@@ -1,5 +1,5 @@
 {
-  "revision": 11,
+  "revision": 12,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -17,6 +17,7 @@
     "chats.UsageChat.project": 1,
     "chats.delete.params.stop": 10,
     "chats.settle": 1,
+    "code.Unchecked.files": 12,
     "code.act": 11,
     "code.actions": 11,
     "code.callees": 11,

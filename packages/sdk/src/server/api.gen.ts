@@ -679,6 +679,7 @@ export interface CodeSymbol {
 export interface CodeUnchecked {
   what: string;
   why: string;
+  files?: string[];
 }
 export interface CodeUpgrade {
   path: string;
@@ -4776,4 +4777,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":11,"oldestServer":0} as const;
+export const api = {"revision":12,"oldestServer":0} as const;
