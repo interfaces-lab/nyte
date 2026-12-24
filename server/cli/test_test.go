@@ -60,6 +60,22 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		}
 	}
 
+	// The last line names one package without a runner, and --all each. They
+	// declare no tests, so the answer is complete.
+	quiet := map[string]string{"go.mod": shop["go/go.mod"], "s.go": "package shop\n"}
+	for _, name := range []string{"a", "b", "c"} {
+		quiet[name+"/package.json"] = `{"name": "` + name + `"}`
+	}
+	bare := gittest.New(t).Dir
+	writeTree(t, bare, quiet)
+	last := "complete: no tests ran; go ./... in .; no runner for a and 2 more\n"
+	if stdout, _, code := runIn(t, bare, home, "test"); code != 0 || stdout != last {
+		t.Errorf("nyte test over packages without tests = exit %d, stdout\n%s\nwant exit 0 and\n%s", code, stdout, last)
+	}
+	if stdout, _, code := runIn(t, bare, home, "test", "--all"); code != 0 || stdout != "no runner for a\nno runner for b\nno runner for c\n"+last {
+		t.Errorf("nyte test --all over packages without tests = exit %d, stdout\n%s\nwant exit 0, each package, then\n%s", code, stdout, last)
+	}
+
 	// The same tests print the same bytes: no duration is among them.
 	first, _, _ := runIn(t, repo, home, "test", "--fresh")
 	again, _, code := runIn(t, repo, home, "test", "--fresh")

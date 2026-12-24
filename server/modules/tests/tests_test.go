@@ -249,6 +249,39 @@ func TestAScriptAbovePackagesThatRanIsLeftOutAndNamed(t *testing.T) {
 	}
 }
 
+func TestAPackageThatDeclaresTestsNoRowCanRunMakesTheAnswerPartial(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":             module["go.mod"],
+		"s.go":               "package shop\n",
+		"none/package.json":  `{"name": "none", "scripts": {"build": "tsc"}}`,
+		"blank/package.json": `{"scripts": {"test": " "}}`,
+		"list/package.json":  `{"scripts": {"test": ["one", "two"]}}`,
+		"torn/package.json":  `{"scripts": {"test": "vitest --run"`,
+		"php/composer.json":  `{"scripts": {"test": "pest"}}`,
+		"bare/composer.json": `{}`,
+		".nyte/code.json":    `{"version": 1, "runners": [{"name": "phpunit", "marker": "composer.json", "field": "/scripts/test", "matches": "phpunit", "command": "phpunit"}]}`,
+	})
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+
+	got := owner.Call("tests.run", params{"folder": dir}).Decode[ran]("")
+	differ(t, "the packages that declare no tests", got.Unserved, []string{"bare", "blank", "none"})
+	differ(t, "the packages whose tests did not run", unchecked(got.Answer), []string{
+		"list (its package.json has tests at /scripts/test that are not written as text, and no runner's row reads them)",
+		"php (its composer.json has tests at /scripts/test that no runner's row matches)",
+		"torn (its package.json can't be read as JSON)",
+	})
+	if got.Answer.State != code.Partial {
+		t.Errorf("the answer is %+v, want it partial", got.Answer)
+	}
+	// Asked for alone, it is said of the package itself, and the module it is
+	// inside runs for the folder.
+	if one := owner.Call("tests.run", params{"folder": dir, "paths": []string{"php"}}).Decode[ran](""); one.Answer.State != code.Partial || !slices.Contains(unchecked(one.Answer), "php (its composer.json has tests at /scripts/test that no runner's row matches)") {
+		t.Errorf("that package alone answers %+v, want it partial, and why it did not run", one.Answer)
+	}
+}
+
 func TestAFolderGitIgnoresRunsWhenItIsAskedForAndNotWhenTheFolderAboveItIs(t *testing.T) {
 	t.Parallel()
 	repo := gittest.New(t)

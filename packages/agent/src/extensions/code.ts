@@ -151,7 +151,7 @@ const COMMANDS: readonly Command[] = [
     afterNyte: "test [<PATH>...]",
     inPrompt: "failed tests with place and message",
     inSkill:
-      "runs the tests of the packages at or under each path with their own runner (go test, vitest, bun test, node --test), the working directory's without one. One row for each failed test, `path:line name: message`, and each build error, then one line of counts. Nothing failed is that line alone. `--run <PATTERN>` runs some, `--full` prints all of a long message, `--cover` adds coverage, and `--uncovered <FILE>` prints the lines no test ran. Exit codes: 0 nothing failed, 3 a test failed or did not build, 4 partial, as when no test `--run` names ran, 5 unavailable.",
+      "runs the tests of the packages at or under each path with their own runner (go test, vitest, bun test, node --test), the working directory's without one. One row for each failed test, `path:line name: message`, and each build error, then one line of counts. Nothing failed is that line alone. `--run <PATTERN>` runs some, `--full` prints all of a long message, `--cover` adds coverage, and `--uncovered <FILE>` prints the lines no test ran. `no runner for <PATH> and 3 more` counts packages that declare no tests, and `--all` names them. Exit codes: 0 nothing failed, 3 a test failed or did not build, 4 partial, as when no test `--run` names ran, 5 unavailable.",
   },
   {
     afterNyte: "profile test <PATH> --bench <PATTERN>",
