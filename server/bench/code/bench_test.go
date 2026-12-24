@@ -104,21 +104,82 @@ func TestMeasuresAreCountedFromTheToolCalls(t *testing.T) {
 			[]call{{Name: "read", Command: "nl -ba store/store.go"}, {Name: "search", Command: "rg -n Reader store"}},
 			measures{Steps: 2, Reads: 1, Searches: 1},
 		},
-		{"nyte code by subcommand, with the states its answers end in", []call{
-			{Name: "shell", Command: "nyte code references server/internal/tree/tree.go:39 End --json", Output: `{"references":[],"answer":{"state":"complete","provider":"gopls"}}`},
-			{Name: "shell", Command: "cd packages/agent && nyte code move src/read.ts toolInput src/extensions/input.ts", Output: "unavailable: typescript does not offer the operation"},
-			{Name: "shell", Command: "NYTE_LOG=1 nyte code references a.ts:1 x; nyte code rename a.ts:1 x y", Output: `{"answer":{"state":"partial"}}` + "\n" + `{"answer":{"state":"complete"}}`},
-			{Name: "shell", Command: "nyte server status && nyte code"},
-		}, measures{Steps: 4, Engine: map[string]int{"references": 2, "move": 1, "rename": 1, "help": 1}, Unavailable: 1, Partial: 1}},
 		{
-			"a word that only looks like the engine",
-			[]call{{Name: "shell", Command: `echo "nyte code references" && grep -rn "nyte code" docs`}},
-			measures{Steps: 1, Searches: 1},
+			"nyte code is neither a search nor a read, and the skill is read by its path or in a command",
+			[]call{
+				{Name: "shell", Command: "nyte code refs Tree.End | head -5"},
+				{Name: "read", Path: "/scratch/home/agent/skills/nyte-code/SKILL.md"},
+			},
+			measures{Steps: 2, Reads: 1, SkillRead: true},
+		},
+		{
+			"the skill read with cat",
+			[]call{{Name: "shell", Command: "cat /scratch/home/agent/skills/nyte-code/SKILL.md"}},
+			measures{Steps: 1, Reads: 1, SkillRead: true},
 		},
 	} {
-		if got := measure(c.calls); !reflect.DeepEqual(got, c.want) {
+		if got := measure(c.calls, nil); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: measured %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestNyteCodeCommandsAreCountedByTheirWordAndExitCodeFromWhatTheShimSaw(t *testing.T) {
+	t.Parallel()
+
+	for args, want := range map[string]string{
+		"code refs Tree.End":            "refs",
+		"--home /h code --json impls X": "impls",
+		"code generate test X":          "generate",
+		"code":                          "help",
+		"code --help":                   "help",
+		"server status":                 "",
+		"api call code.references {}":   "",
+	} {
+		if got, ok := subcommand(strings.Fields(args)); got != want || ok != (want != "") {
+			t.Errorf("nyte %s is the subcommand %q (%t), want %q", args, got, ok, want)
+		}
+	}
+
+	// A stand-in for nyte exits with the code its last argument names.
+	dir := t.TempDir()
+	nyte, log := filepath.Join(dir, "nyte"), filepath.Join(dir, "ran.jsonl")
+	if err := os.WriteFile(nyte, []byte("#!/bin/sh\nfor last; do :; done\necho \"asked $*\"\nexit \"$last\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := readRan(log); err != nil || seen != nil {
+		t.Fatalf("no log reads as %v (%v), want nothing", seen, err)
+	}
+	for _, c := range []struct {
+		args string
+		exit int
+	}{
+		{"code refs 0", 0},
+		{"code refs 4", 4},
+		{"code move 5", 5},
+		{"code def 2", 2},
+		{"code def 1", 1},
+		{"code refs 0", 0},
+		{"server status 3", 3},
+	} {
+		if got := shim(nyte, log, strings.Fields(c.args)); got != c.exit {
+			t.Errorf("the shim exited %d for nyte %s, want %d", got, c.args, c.exit)
+		}
+	}
+	seen, err := readRan(log)
+	if err != nil || len(seen) != 6 {
+		t.Fatalf("the shim logged %v (%v), want the six nyte code commands", seen, err)
+	}
+	want := measures{
+		Engine:   map[string]int{"refs": 3, "move": 1, "def": 2},
+		Exits:    map[string]int{"refs 0": 2, "refs 4": 1, "move 5": 1, "def 2": 1, "def 1": 1},
+		Complete: 2, Partial: 1, Unavailable: 1, Misused: 1, Failed: 1,
+	}
+	if got := measure(nil, seen); !reflect.DeepEqual(got, want) {
+		t.Errorf("measured %+v, want %+v", got, want)
+	}
+	if got, want := exitsOf(record{measures: want}), "1 def exit 1, 1 def exit 2, 1 move exit 5, 2 refs exit 0, 1 refs exit 4"; got != want {
+		t.Errorf("a trial's line lists %q, want %q", got, want)
 	}
 }
 
@@ -187,41 +248,18 @@ func TestATrialWhoseServerNeverStartsLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-func TestTheEngineArmsSkillIsListedWhereAgentsLookAndStaysOutOfThePatch(t *testing.T) {
+func TestANoneTrialThatRanNyteCodeIsFlagged(t *testing.T) {
 	t.Parallel()
 
-	b := checkout(t)
-	skill := filepath.Join(t.TempDir(), "nyte-code")
-	if err := os.Mkdir(skill, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: nyte-code\ndescription: A stand-in.\n---\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := makeCopy(t.Context(), b.repo, named(t, "go-param"), b.copyDir()); err != nil {
-		t.Fatal(err)
-	}
-
-	if sum, err := listSkill(armNone, skill, b.copyDir()); err != nil || sum != "" {
-		t.Errorf("the none arm listed %q (%v), want nothing", sum, err)
-	}
-	if _, err := os.Stat(filepath.Join(b.copyDir(), ".claude")); err == nil {
-		t.Error("the none arm's copy has a .claude folder")
-	}
-	sum, err := listSkill(armEngine, skill, b.copyDir())
-	if err != nil || len(sum) != 64 {
-		t.Fatalf("the engine arm listed %q (%v), want the skill's SHA-256", sum, err)
-	}
-	for _, listed := range []string{".claude/skills/nyte-code/SKILL.md", ".agents/skills/nyte-code/SKILL.md"} {
-		if _, err := os.Stat(filepath.Join(b.copyDir(), listed)); err != nil {
-			t.Error(err)
-		}
-	}
-	if patch, err := patchOf(t.Context(), b.copyDir()); err != nil || patch != "" {
-		t.Errorf("the untouched copy's patch is %q (%v), want none: the setup is committed and the skill is out of git's sight", patch, err)
-	}
-	if checkArm(armEngine, "") == nil || checkArm("both", skill) == nil || checkArm(armEngine, skill) != nil {
-		t.Error("the engine arm must need -skill, and only none and engine are arms")
+	ranIt := measure(nil, []ran{{Args: []string{"code", "refs", "Tree.End"}}})
+	var printed strings.Builder
+	summarize(&printed, []record{
+		{Arm: armNone, Task: "go-refs", measures: ranIt},
+		{Arm: armNone, Task: "ts-key"},
+		{Arm: armEngine, Task: "go-refs", measures: ranIt, Setting: true, Listed: true},
+	})
+	if got := strings.Count(printed.String(), "CONTAMINATED"); got != 1 || !strings.Contains(printed.String(), "CONTAMINATED: the none arm's go-refs, rep 0, had the skill listed (false), read it (false) or ran nyte code: 1 refs exit 0") {
+		t.Errorf("the summary flags %d trials, want only the none arm's go-refs:\n%s", got, printed.String())
 	}
 }
 
@@ -233,9 +271,10 @@ func TestARecordIsJudgedAgainFromWhatItHolds(t *testing.T) {
 	r := record{
 		Arm: armNone, Task: asked.name, Kind: question, Pin: pin, Ended: "completed", Answer: strings.Join(asked.truth, "\n"),
 		Calls: []call{{Name: "shell", Command: "rg -n 'queries\\(\\)' server/store"}, {Name: "read"}},
+		Ran:   []ran{{Args: []string{"code", "refs", "Reader"}, Exit: 4}},
 	}
 	got, err := b.rescore(t.Context(), r)
-	if err != nil || !got.OK || got.Found != 4 || got.Searches != 1 || got.Reads != 1 || got.Steps != 2 {
+	if err != nil || !got.OK || got.Found != 4 || got.Searches != 1 || got.Reads != 1 || got.Steps != 2 || got.Partial != 1 || got.Engine["refs"] != 1 {
 		t.Errorf("the truth rescored as %+v (%v), want it to pass with its calls counted", got, err)
 	}
 	r.Answer = asked.truth[0]
