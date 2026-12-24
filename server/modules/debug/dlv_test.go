@@ -56,7 +56,6 @@ func Must(n int) int {
 	"price_test.go": `package shop
 
 import (
-	"maps"
 	"os/exec"
 	"testing"
 )
@@ -222,9 +221,9 @@ func TestADlvSessionIsSteppedAskedAndStoppedAndTakesTheTestsChildWithIt(t *testi
 	differ(t, "the sessions there are", sessions(t, owner, nil), []string{id})
 
 	differ(t, "after stepping in", place(call("debug.step_in", params{"session": id}).Session.Stop), "price.go:16 in shop.Total on step")
-	stepped := call("debug.next", params{"session": id, "count": 3, "evaluate": []string{"item.Cents"}})
+	stepped := call("debug.next", params{"session": id, "count": 3, "evaluate": []string{"discount"}})
 	differ(t, "after three lines", place(stepped.Session.Stop), "price.go:19 in shop.Total on step")
-	differ(t, "the item there", value(t, stepped.Values, "item.Cents"), "450")
+	differ(t, "the argument there", value(t, stepped.Values, "discount"), "10")
 
 	stack := owner.Call("debug.stack", params{"session": id}).Decode[[]debug.Frame]("frames")
 	differ(t, "the top of the stack", stack[:2], []debug.Frame{{Index: 0, Function: "shop.Total", Path: "price.go", Line: 19}, {Index: 1, Function: "shop.TestTotal", Path: "price_test.go", Line: 10}})
