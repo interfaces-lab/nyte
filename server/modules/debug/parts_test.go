@@ -1,6 +1,7 @@
 package debug_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -207,6 +208,89 @@ func TestAChoiceOfExceptionsTheAdapterWasGoneForIsNotAnsweredAsMade(t *testing.T
 	owner := nytetest.New(t).Owner()
 	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("").Session.ID
 	owner.Call("debug.exceptions", params{"session": id, "stops": []string{"all"}}).AssertCode(api.CodeEnded)
+}
+
+func TestAThreadThatGoesOnUnaskedOrIsGoneIsNoLongerAtAStop(t *testing.T) {
+	t.Parallel()
+	const told = "print told\nuntil done\n"
+	for name, tc := range map[string]struct {
+		before, after, stop string
+		threads             []string
+	}{
+		"the one at the stop goes on":                    {`tell stopped {"reason": "step", "threadId": 7}`, `tell continued {"threadId": 7, "allThreadsContinued": false}`, "none", nil},
+		"all go on":                                      {`tell stopped {"reason": "step", "threadId": 7}`, `tell continued {"threadId": 8}`, "none", nil},
+		"all go on from a stop of no thread":             {`tell stopped {"reason": "step", "allThreadsStopped": true}`, `tell continued {"threadId": 7}`, "none", nil},
+		"it stops again at once":                         {`tell stopped {"reason": "step", "threadId": 7}`, "tell continued {\"threadId\": 7}\ntell stopped {\"reason\": \"breakpoint\", \"threadId\": 7}", "7 on breakpoint, 0 wait", []string{"current stopped at app.fake breakpoint", "running"}},
+		"another goes on":                                {`tell stopped {"reason": "step", "threadId": 7}`, `tell continued {"threadId": 8, "allThreadsContinued": false}`, "7 on step, 0 wait", []string{"current stopped at app.fake step", "running"}},
+		"another goes on from a stop of all":             {`tell stopped {"reason": "step", "threadId": 7, "allThreadsStopped": true}`, `tell continued {"threadId": 8, "allThreadsContinued": false}`, "7 on step, 0 wait", []string{"current stopped at app.fake step", "running"}},
+		"the one at the stop goes on from a stop of all": {`tell stopped {"reason": "step", "threadId": 7, "allThreadsStopped": true}`, `tell continued {"threadId": 7, "allThreadsContinued": false}`, "8 on pause, 0 wait", []string{"current stopped at app.fake pause", "running"}},
+		"it goes on while its stop is read":              {"hold threads late\ntell stopped {\"reason\": \"step\"}\nuntil late.asked", "tell continued {\"threadId\": 7}\ntell stopped {\"reason\": \"breakpoint\", \"threadId\": 7}", "7 on breakpoint, 0 wait", nil},
+		"it stops again while its stop is read":          {"hold threads late\ntell stopped {\"reason\": \"step\"}\nuntil late.asked", `tell stopped {"reason": "breakpoint"}`, "7 on breakpoint, 0 wait", nil},
+		"one that waits exits":                           {"tell stopped {\"reason\": \"step\", \"threadId\": 7}\ntell stopped {\"reason\": \"breakpoint\", \"threadId\": 8}", `tell thread {"reason": "exited", "threadId": 8}`, "7 on step, 0 wait", nil},
+		"the one at the stop exits":                      {"tell stopped {\"reason\": \"step\", \"threadId\": 7}\ntell stopped {\"reason\": \"breakpoint\", \"threadId\": 8}", `tell thread {"reason": "exited", "threadId": 7}`, "8 on breakpoint, 0 wait", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			program := `answer threads {"threads": [{"id": 7, "name": "main"}, {"id": 8, "name": "worker"}]}` + "\n" + tc.before + "\nuntil shown\n" + tc.after + "\n" + told
+			if strings.HasPrefix(tc.before, "hold") {
+				program = tc.before + "\n" + tc.after + "\n" + told
+			}
+			dir := tree(t, map[string]string{"app.fake": program})
+			owner := nytetest.New(t).Owner()
+			id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.fake", "anyway": true, "wait": new(int)}).Decode[outcome]("").Session.ID
+			is := func(passes func(debug.Session) bool) {
+				until(owner.Watch("debug.watch", params{"session": id}), passes)
+			}
+			is(func(s debug.Session) bool { return s.Status == debug.Stopped || strings.Contains(s.Output, "told") })
+			touch(t, dir, "shown")
+			is(func(s debug.Session) bool { return strings.Contains(s.Output, "told") })
+			touch(t, dir, "late")
+			is(func(s debug.Session) bool {
+				at := "none"
+				if s.Stop != nil {
+					at = fmt.Sprintf("%d on %s, %d wait", s.Stop.Thread, s.Stop.Reason, s.Stop.Waiting)
+				}
+				return at == tc.stop
+			})
+			if tc.threads != nil {
+				differ(t, "the threads", threads(t, owner, id), tc.threads)
+			}
+		})
+	}
+}
+
+func TestACallWhoseStopIsOverMeanwhileSaysSo(t *testing.T) {
+	t.Parallel()
+	program := func(held string) string {
+		return "set a 1\nhold " + held + " asked\ntell stopped {\"reason\": \"step\", \"threadId\": 7}\nuntil asked.asked\ntell continued {\"threadId\": 7}\nprint told\nuntil done\n"
+	}
+	dir := tree(t, map[string]string{"asks/app.fake": program("evaluate"), "moves/app.fake": program("setBreakpoints")})
+	owner := nytetest.New(t).Owner()
+	told := func(s debug.Session) bool { return strings.Contains(s.Output, "told") }
+
+	launched := owner.Watch("debug.launch", params{"folder": dir, "kind": "program", "path": "asks/app.fake", "keep": true, "evaluate": []string{"a"}})
+	until(started(t, owner), told)
+	touch(t, dir, "asks/asked")
+	got := launched.End().Decode[outcome]("")
+	differ(t, "the answer", []any{got.Session.Status, got.Answer.State, unchecked(got.Answer)}, []any{debug.Running, code.Partial, []string{"the program (went on by itself from where it stopped)"}})
+	owner.Call("debug.stop", params{"session": got.Session.ID}).AssertOK()
+
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "moves/app.fake", "keep": true}).Decode[outcome]("").Session.ID
+	moved := owner.Watch("debug.continue", params{"session": id, "to": params{"path": "moves/app.fake", "line": 1}})
+	until(owner.Watch("debug.watch", params{"session": id}), told)
+	touch(t, dir, "moves/asked")
+	moved.End().AssertCode(api.CodeConflict)
+}
+
+func TestAStepWhoseThreadExitsEndsAtTheNextStop(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"app.fake": "set a 1\ntell stopped {\"reason\": \"breakpoint\", \"threadId\": 8}\ntell thread {\"reason\": \"exited\", \"threadId\": 7}\nuntil done\n"})
+	owner := nytetest.New(t).Owner()
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.fake", "keep": true, "breakpoints": []params{{"path": "app.fake", "line": 1}}}).Decode[outcome]("").Session.ID
+	at := owner.Call("debug.step_out", params{"session": id, "wait": 5}).Decode[outcome]("").Session.Stop
+	if at == nil || at.Thread != 8 {
+		t.Errorf("the step ended at %+v, want the stop of thread 8, since the step's own is gone", at)
+	}
 }
 
 func TestTheFirstPartToStopAnswersAPauseAndTheOthersAreLetGoOn(t *testing.T) {

@@ -41,6 +41,7 @@ const fakeVar = "NYTE_TEST_DEBUG_ADAPTER"
 //	until FILE       run until there is such a file beside the program
 //	throw TEXT       stop as an exception that is caught does, where all are asked for
 //	part FILE        ask the client to open a child session that runs FILE, by that name
+//	tell EVENT X     send the event with the JSON X, and run on
 //	drop             the connection closes, with no word to the client
 //	drop COMMAND     from here on the client's request COMMAND closes it
 //	refuse COMMAND   from here on COMMAND is refused
@@ -531,6 +532,9 @@ func (f *fake) run(step string) {
 		case "set":
 			name, value, _ := strings.Cut(rest, " ")
 			f.set(name, value)
+		case "tell":
+			name, body, _ := strings.Cut(rest, " ")
+			f.event(name, jsontext.Value(body))
 		case "print":
 			f.mu.Unlock()
 			f.event("output", map[string]any{"category": "stdout", "output": rest + "\n"})

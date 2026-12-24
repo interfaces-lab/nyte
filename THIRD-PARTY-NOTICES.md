@@ -521,7 +521,10 @@ SOFTWARE.
 - Repository: https://github.com/microsoft/vscode
 - What: the zsh and bash startup scripts in `packages/host/src/local/process/shell-integration`
   adapt portions of VS Code's shell integration scripts at tag `1.105.1`; the
-  folder's `UPSTREAM.md` lists them.
+  folder's `UPSTREAM.md` lists them. Cases of
+  `TestAThreadThatGoesOnUnaskedOrIsGoneIsNoLongerAtAStop` in
+  `server/modules/debug/parts_test.go` are adapted from `debugSession.test.ts`
+  at commit `318fc67206`.
 
 License: MIT, with the following notice:
 
