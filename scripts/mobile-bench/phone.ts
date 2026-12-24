@@ -192,6 +192,7 @@ export function createDerivationTracker(): DerivationTracker {
       });
       const items = selectItems({
         turns,
+        runs: snap.runs,
         inbox: snap.inbox,
         held: snap.chat.held,
         unsent: [],
@@ -199,6 +200,7 @@ export function createDerivationTracker(): DerivationTracker {
         earlier: snap.earlier !== undefined,
         unread: undefined,
         fresh: true,
+        compacting: snap.live?.items.some((item) => item.kind === "compaction") === true,
       });
       const deriveMs = performance.now() - t0;
       return { items, deriveMs };
