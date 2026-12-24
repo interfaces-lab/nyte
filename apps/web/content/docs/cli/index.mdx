@@ -131,24 +131,32 @@ nyte api call chats.send - < params.json
 
 `nyte code` asks the language servers the Nyte server runs: gopls, a TypeScript server, rust-analyzer, clangd, sourcekit-lsp, or pyright, whichever serves the file. It needs a running server and never starts one.
 
-| Command                                | Behavior                                                       |
-| -------------------------------------- | -------------------------------------------------------------- |
-| `nyte code refs <SYMBOL>`              | List every place a symbol is used, and its declaration         |
-| `nyte code calls <SYMBOL>`             | List every call of a function, or with `--callees` its calls   |
-| `nyte code impls <SYMBOL>`             | List what implements an interface or a method of one           |
-| `nyte code types <SYMBOL>`             | List the types a type is a kind of, and the kinds of it        |
-| `nyte code def <SYMBOL>`               | Print where a symbol is defined                                |
-| `nyte code outline <FILE>`             | List the symbols a file declares                               |
-| `nyte code symbols <QUERY>`            | Find symbols by part of their name path                        |
-| `nyte code check [<PATH>...]`          | Say what is wrong in files, as their language servers find     |
-| `nyte code rename <SYMBOL> <NEW_NAME>` | Rename a symbol everywhere it is used                          |
-| `nyte code extract <RANGE>`            | Extract code to a function, method, variable, constant or file |
-| `nyte code inline <SYMBOL>`            | Replace a call by the function's body, or a use by its value   |
-| `nyte code move <SYMBOL> --to <FILE>`  | Move a declaration to another file, and fix what uses it       |
-| `nyte code signature <SYMBOL>`         | Remove or reorder a function's parameters, in every call too   |
-| `nyte code actions <RANGE>`            | List what the language server offers to do at a place          |
-| `nyte code act <RANGE>`                | Do one thing the language server offers at a place             |
-| `nyte code status [<PATH>]`            | List the language servers for a file or a folder               |
+| Command                                         | Behavior                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------- |
+| `nyte code refs <SYMBOL>`                       | List every place a symbol is used, and its declaration           |
+| `nyte code calls <SYMBOL>`                      | List every call of a function, or with `--callees` its calls     |
+| `nyte code impls <SYMBOL>`                      | List what implements an interface or a method of one             |
+| `nyte code types <SYMBOL>`                      | List the types a type is a kind of, and the kinds of it          |
+| `nyte code def <SYMBOL>`                        | Print where a symbol is defined                                  |
+| `nyte code outline <FILE>`                      | List the symbols a file declares                                 |
+| `nyte code symbols <QUERY>`                     | Find symbols by part of their name path                          |
+| `nyte code check [<PATH>...]`                   | Say what is wrong in files, as their language servers find       |
+| `nyte code rename <SYMBOL> <NEW_NAME>`          | Rename a symbol everywhere it is used                            |
+| `nyte code extract <RANGE>`                     | Extract code to a function, method, variable, constant or file   |
+| `nyte code inline <SYMBOL>`                     | Replace a call by the function's body, or a use by its value     |
+| `nyte code move <SYMBOL> --to <FILE>`           | Move a declaration to another file, and fix what uses it         |
+| `nyte code signature <SYMBOL>`                  | Remove or reorder a function's parameters, in every call too     |
+| `nyte code actions <RANGE>`                     | List what the language server offers to do at a place            |
+| `nyte code act <RANGE>`                         | Do one thing the language server offers at a place               |
+| `nyte code fix [<PATH>[:<LINE>:<COLUMN>]]`      | Fix what a language server finds wrong, at a place or all it can |
+| `nyte code format [<PATH>...]`                  | Format files as their language servers format them               |
+| `nyte code imports [<PATH>...]`                 | Add, remove and sort the imports of files                        |
+| `nyte code implement <SYMBOL>`                  | Give a type the methods an interface has and it lacks            |
+| `nyte code generate <WHAT> <SYMBOL>`            | Have the language server write a test, or a literal's fields     |
+| `nyte code deps [<PATH>]`                       | List the upgrades and known vulnerabilities of dependencies      |
+| `nyte code upgrade [<PATH>] <MODULE> <VERSION>` | Ask for another version of a dependency in the manifest          |
+| `nyte code tidy [<PATH>]`                       | Make the manifest say what the code needs                        |
+| `nyte code status [<PATH>]`                     | List the language servers for a file or a folder                 |
 
 `<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place.
 
@@ -169,14 +177,15 @@ complete: 1 call under .
 
 Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, in `actions`, and in the commands that change code:
 
-| Command            | The rest of a row                                                       |
-| ------------------ | ----------------------------------------------------------------------- |
-| `def`, `refs`      | That line's text, after `declaration:` where the symbol is declared     |
-| `calls`            | `in`, the name path of the function the call is in, and the line's text |
-| `calls --callees`  | The kind and name path of a function the symbol calls                   |
-| `impls`, `symbols` | The symbol's kind and name path                                         |
-| `types`            | `supertype` or `subtype`, then the kind and name path                   |
-| `check`            | The severity, `<SOURCE>(<CODE>)`, and the first line of the message     |
+| Command            | The rest of a row                                                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `def`, `refs`      | That line's text, after `declaration:` where the symbol is declared, or `twin declaration:` where it is declared again for another build |
+| `calls`            | `in`, the name path of the function the call is in, and the line's text                                                                  |
+| `calls --callees`  | The kind and name path of a function the symbol calls                                                                                    |
+| `impls`, `symbols` | The symbol's kind and name path                                                                                                          |
+| `types`            | `supertype` or `subtype`, then the kind and name path                                                                                    |
+| `check`            | The severity, `<SOURCE>(<CODE>)`, and the first line of the message                                                                      |
+| `deps`             | `upgrade` or `vulnerability`, then what it is of                                                                                         |
 
 Every answer ends with one line that says how much of the question was checked, and the exit code says the same:
 
@@ -188,9 +197,27 @@ Every answer ends with one line that says how much of the question was checked, 
 
 Other failures exit with code `1`, such as a name no symbol has, and commands that can't run as given exit with code `2`.
 
+`impls`, `calls`, and the subtypes of `types` list rows for the folder's own files. Rows in other files, outside the folder as in a library or ignored by git in it as under `node_modules`, are counted in the last line, and `--outside` lists them too. Supertypes and callees are listed wherever they are declared.
+
+```sh
+$ nyte code impls join.go:Namer
+join.go:7:6 struct Tag
+partial: 1 implementation under .; 57 more outside it, which --outside lists; not checked: sep_linux.go (not loaded by gopls)
+$ nyte code impls join.go:Namer --outside | tail -1
+partial: 58 implementations in 29 files, 57 of them outside .; not checked: sep_linux.go (not loaded by gopls)
+```
+
+A folder's [`.nyte/code.json`](/docs/configure/code) may declare checkers of its own and how its language servers start. Until the folder is trusted, the last line of each answer ends in what was left out:
+
+```sh
+$ nyte code def price.go:Total
+price.go:6:6 func Total(price, discount int, label string) string {
+complete: 1 definition under .; .nyte/code.json declares how gopls starts, not used: the folder is not trusted
+```
+
 At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
-Agents learn `nyte code`, `nyte test`, and `nyte profile` from one section of their prompt, with a line for each command, the symbol address, and what the last line means. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
+Agents learn `nyte code`, `nyte test`, and `nyte profile` from one section of their prompt, with a line for each command that stands in for a search or a hand edit, the symbol address, and what the last line means. The other commands, from `fix` to `tidy`, are named there and described in the skill. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
 
 ## Check code [#code-check]
 
@@ -204,7 +231,17 @@ $ nyte code check provider.ts
 complete: no errors; typescript checked 1 file
 ```
 
-A repository can declare checkers of its own, such as a linter, in [`.nyte/code.json`](/docs/configure/code#checkers). In a trusted directory each one that covers the paths runs beside the language servers, its findings are rows among theirs, and the last line names it. In a directory that is not trusted none is started, and the last line says so.
+A repository can declare checkers of its own, such as a linter, in [`.nyte/code.json`](/docs/configure/code#checkers). In a trusted directory each one that covers the paths runs beside the language servers, its findings are rows among theirs, and the last line names it. In a directory that is not trusted none is started, and the last line says so. A finding that has no source of its own is named by its checker, and what a checker says of a whole folder, as one that only exits with a code does, is a row with the path alone:
+
+```sh
+$ nyte code check vetme --severity warning
+. error vet: vet exited 1
+vetme/vet.go:10:14 warning printf(default): fmt.Printf format %d has arg "three" of wrong type string
+vetme/vet.go:19:13 warning S1010(default): should omit second index in slice, s[a:len(s)] is identical to s[a:]
+complete: 1 error, 2 warnings; 1 information, 3 hints not listed; gopls checked 1 file, vet checked 1 file
+```
+
+[`nyte code fix`](#code-fix) takes the place of a row.
 
 `check` exits with code `3` when it found errors, however much was checked. Codes `0`, `4`, and `5` then mean no errors were found: in everything, in what could be checked, and in nothing because nothing could be.
 
@@ -275,6 +312,77 @@ shapes.go: 1 edit
 complete: 1 edit in 1 file made
 ```
 
+## Fix, format, and generate [#code-fix]
+
+`fix`, `format`, `imports`, `implement`, and `generate` change files as the refactorings do: they make the edit and print one row for each file, take `--plan`, `--expect <ID>`, and `--partial`, and check nothing afterwards.
+
+`nyte code fix <PATH>:<LINE>:<COLUMN>` makes the language server's fix for the finding `check` lists at that place. One fix is taken. Several are listed and none is taken: `--title` takes one, and `--code` says which finding is meant where several are at the place. A finding with no fix answers `unavailable`.
+
+```sh
+$ nyte code fix vetme/vet.go:31:9
+quickfix: Convert single rune to string (preserves behavior)
+quickfix: Format number as decimal (changes behavior)
+unavailable: gopls offers 2 actions at vetme/vet.go:31:9, for stringintconv default: conversion from int to string yields a string of one rune, not a string of digits that match; --title <TITLE> takes one of the rows above; nothing changed
+$ nyte code fix vetme/vet.go:31:9 --title "Format number as decimal (changes behavior)"
+vetme/vet.go: 2 edits
+complete: 2 edits in 1 file made
+$ nyte code fix consumer.ts:3:26
+unavailable: typescript offers no action of kind quickfix at consumer.ts:3:26-3:27, for ts 2554: Expected 1 arguments, but got 2.; nothing changed
+```
+
+With a file or a folder, or with nothing for the whole folder, `fix` makes every fix the language server makes in one go, which for gopls is few. `format` and `imports` take files and folders the same way. Each makes one edit of all the files, and the last line counts the files left as they are. `format` reads no formatter configuration: gopls formats as gofmt does, and where a repository has a formatter of its own, that is the one to run.
+
+```sh
+$ nyte code format
+vetme/vet.go: 5 edits
+complete: 5 edits in 1 file made, 8 files left as they are
+$ nyte code imports broken
+broken/broken.go: 1 edit
+complete: 1 edit in 1 file made
+```
+
+`nyte code implement <SYMBOL>` gives a type a method for each one an interface has and it lacks, with a body that panics or throws. gopls asks which interface: `--interface` names it in full, such as `io.Reader`, or short when only one has the name. The TypeScript servers do it for a class that says it implements an interface, and take the interface from the class.
+
+```sh
+$ nyte code implement shapes.go:Circle --interface Reader
+unavailable: gopls refuses --interface: Reader names 7 things; give one in full, one of: io.ReadCloser.Reader, io.ReadSeekCloser.Reader, io.ReadSeeker.Reader, io.ReadWriteCloser.Reader, io.ReadWriteSeeker.Reader, io.ReadWriter.Reader, io.Reader; nothing changed
+$ nyte code implement shapes.go:Circle --interface Shape
+shapes.go: 1 edit
+complete: 1 edit in 1 file made
+```
+
+`nyte code generate test <SYMBOL>` writes a test for a function into its package's test file, and `generate fill <SYMBOL>` writes every field a struct literal leaves out. Both are gopls's. The last line ends with what the language server is known to leave undone:
+
+```sh
+$ nyte code generate test shapes.go:circleArea
+shapes_test.go: created
+complete: 1 edit in 1 file made; gopls writes the test whether or not one of its name is there, and two of one name do not build
+```
+
+## Dependencies [#code-deps]
+
+`nyte code deps` lists what the language server finds out about a project's dependencies from its manifest, `go.mod` for gopls: the ones a newer version of is to be had, each at the line that names it, and the known vulnerabilities in the versions in use. A vulnerability the code reaches is at the call that leads to the weak function. One that is only imported or required is at the manifest. `--upgrades` or `--vulnerabilities` lists one kind.
+
+```sh
+$ nyte code deps
+go.mod:6:2 upgrade golang.org/x/sync v0.1.0 to v0.25.0
+go.mod:7:2 upgrade golang.org/x/text v0.3.0 to v0.45.0
+main.go:11:46 vulnerability GO-2021-0113 golang.org/x/text v0.3.0, fixed in v0.3.7, reaches golang.org/x/text/language.ParseAcceptLanguage: Out-of-bounds read in golang.org/x/text/language
+main.go:11:46 vulnerability GO-2022-1059 golang.org/x/text v0.3.0, fixed in v0.3.8, reaches golang.org/x/text/language.ParseAcceptLanguage: Denial of service via crafted Accept-Language header in golang.org/x/text/language
+complete: 2 upgrades, 2 vulnerabilities in go.mod
+```
+
+`nyte code upgrade <MODULE> <VERSION>` edits the manifest, and what goes with it, to ask for that version, and `nyte code tidy` edits them to what the code needs. Both take `--plan`, `--expect <ID>`, and `--partial`. A path before the module names the project where a folder has several.
+
+```sh
+$ nyte code upgrade golang.org/x/text v0.3.8
+go.mod: 1 edit
+go.sum: 1 edit
+complete: 2 edits in 2 files made
+```
+
+These three have the language server run its language's own tools, for gopls the go command, which reach the network: the module proxy, and for vulnerabilities the vulnerability database. gopls says nothing when it can't reach the proxy, so an answer with no upgrade is `partial`. The TypeScript servers answer `unavailable`.
+
 ## Run tests [#test]
 
 `nyte test` has the Nyte server run each package's own test runner and read its results. A folder runs every package at or under it, among the files git doesn't ignore, and the package it is in for that folder alone. A file runs its tests, or its package's where the runner runs no less, which the last line says. With no path, the working directory runs. It needs a running server and never starts one. The folder and the paths are those of `nyte code`: `--folder <DIR>`, else the nearest folder that holds `.git`, and paths relative to the working directory, also in what the last line says was not checked.
@@ -334,7 +442,7 @@ The exit code is `3` when a test failed or did not build, however much ran. Othe
 | `partial: ...`     | `4`       | The line names what did not run or was not read: a script with no reader, a timeout        |
 | `unavailable: ...` | `5`       | Nothing ran: no runner serves the path, the runner is not installed, or it has no coverage |
 
-A test script no row recognizes answers partial, with its exit code and the last 20 lines it printed. `--cover` on a vitest package answers unavailable unless `@vitest/coverage-v8` or `@vitest/coverage-istanbul` is installed. A timeout or `Ctrl+C` ends everything the tests started.
+A package that the folder's `.nyte/code.json` lists under `untested` is not run, and the last line names it as `no tests in <PATH>`. A test script no row recognizes answers partial, with its exit code and the last 20 lines it printed. `--cover` on a vitest package answers unavailable unless `@vitest/coverage-v8` or `@vitest/coverage-istanbul` is installed. A timeout or `Ctrl+C` ends everything the tests started.
 
 ## Profile tests [#profile]
 
