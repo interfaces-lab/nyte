@@ -129,26 +129,46 @@ nyte api call chats.send - < params.json
 
 `nyte code` asks the language servers the Nyte server runs: gopls, a TypeScript server, rust-analyzer, clangd, sourcekit-lsp, or pyright, whichever serves the file. It needs a running server and never starts one.
 
-| Command                     | Behavior                                               |
-| --------------------------- | ------------------------------------------------------ |
-| `nyte code refs <SYMBOL>`   | List every place a symbol is used, and its declaration |
-| `nyte code def <SYMBOL>`    | Print where a symbol is defined                        |
-| `nyte code outline <FILE>`  | List the symbols a file declares                       |
-| `nyte code symbols <QUERY>` | Find symbols by part of their name path                |
-| `nyte code status [<PATH>]` | List the language servers for a file or a folder       |
+| Command                                | Behavior                                                     |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `nyte code refs <SYMBOL>`              | List every place a symbol is used, and its declaration       |
+| `nyte code calls <SYMBOL>`             | List every call of a function, or with `--callees` its calls |
+| `nyte code impls <SYMBOL>`             | List what implements an interface or a method of one         |
+| `nyte code types <SYMBOL>`             | List the types a type is a kind of, and the kinds of it      |
+| `nyte code def <SYMBOL>`               | Print where a symbol is defined                              |
+| `nyte code outline <FILE>`             | List the symbols a file declares                             |
+| `nyte code symbols <QUERY>`            | Find symbols by part of their name path                      |
+| `nyte code check [<PATH>...]`          | Say what is wrong in files, as their language servers find   |
+| `nyte code rename <SYMBOL> <NEW_NAME>` | Rename a symbol everywhere it is used                        |
+| `nyte code status [<PATH>]`            | List the language servers for a file or a folder             |
 
 `<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place.
 
-Answers cover one folder: `--folder <DIR>`, else the nearest folder at or above the working directory that holds `.git`, else the working directory. Paths you give and paths printed are relative to the working directory.
+Answers cover one folder: `--folder <DIR>`, else the nearest folder at or above the working directory that holds `.git`, else the working directory. Paths you give and paths in rows are relative to the working directory. What the last line says was not checked is named by paths relative to the folder.
 
 ```sh
-$ nyte code refs codeCommand
-server/cli/cli.go:172:3 codeCommand(e),
-server/cli/code.go:113:6 declaration: func codeCommand(e *env) *cobra.Command {
-complete: 2 references in 2 files under .
+$ nyte code refs provider.ts:area
+consumer.ts:1:10 import { area } from "./provider";
+consumer.ts:3:18 export const a = area(2, 3);
+provider.ts:1:17 declaration: export function area(size: { w: number; h: number }): number {
+complete: 3 references in 2 files under .
+$ nyte code calls provider.ts:area
+consumer.ts:3:18 in consumer.ts: export const a = area(2, 3);
+complete: 1 call under .
 ```
 
-`def` and `refs` print `<PATH>:<LINE>:<COLUMN>` and that line's text. `symbols` prints the place, the symbol's kind, and its name path. `outline` prints `<LINE>:<COLUMN>`, the kind, and the name path. Every answer ends with one line that says how much of the question was checked, and the exit code says the same:
+Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, and in `rename`:
+
+| Command            | The rest of a row                                                       |
+| ------------------ | ----------------------------------------------------------------------- |
+| `def`, `refs`      | That line's text, after `declaration:` where the symbol is declared     |
+| `calls`            | `in`, the name path of the function the call is in, and the line's text |
+| `calls --callees`  | The kind and name path of a function the symbol calls                   |
+| `impls`, `symbols` | The symbol's kind and name path                                         |
+| `types`            | `supertype` or `subtype`, then the kind and name path                   |
+| `check`            | The severity, `<SOURCE>(<CODE>)`, and the first line of the message     |
+
+Every answer ends with one line that says how much of the question was checked, and the exit code says the same:
 
 | Last line          | Exit code | Meaning                                                    |
 | ------------------ | --------- | ---------------------------------------------------------- |
@@ -158,9 +178,38 @@ complete: 2 references in 2 files under .
 
 Other failures exit with code `1`, such as a name no symbol has, and commands that can't run as given exit with code `2`.
 
-At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder. A command waits up to five minutes for a language server that starts cold.
+At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
-Agents learn the command from a skill, `nyte-code`, and from one line of their prompt that says when to read it. Nyte's own agent, Claude Code, and Codex are each given that line. The Code skill setting (`code.skill`) takes both away.
+Agents learn the commands from one section of their prompt, with a line for each command, the symbol address, and what the last line means. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
+
+## Check code [#code-check]
+
+Nothing is checked unless `nyte code check` is run. It checks the files and folders given, or the whole folder, and prints one row for each error. The last line counts the findings it did not list and names each language server that checked. A clean check prints that one line. `--severity <LEVEL>` lists findings down to `warning`, `information`, or `hint`.
+
+```sh
+$ nyte code check
+consumer.ts:3:26 error ts(2554): Expected 1 arguments, but got 2.
+complete: 1 error; typescript checked 2 files
+$ nyte code check provider.ts
+complete: no errors; typescript checked 1 file
+```
+
+`check` exits with code `3` when it found errors, however much was checked. Codes `0`, `4`, and `5` then mean no errors were found: in everything, in what could be checked, and in nothing because nothing could be.
+
+## Rename a symbol [#code-rename]
+
+`nyte code rename` makes the edit in every file and prints one row for each file changed. It checks nothing afterwards. A partial answer changes nothing unless `--partial` is passed, and the last line says so.
+
+```sh
+$ nyte code rename provider.ts:area surface
+consumer.ts: 2 edits
+provider.ts: 1 edit
+complete: 3 edits in 2 files made
+```
+
+`--plan` changes nothing and prints the edit as a diff. Its last line names the plan, and `--expect <ID>` makes the edit only if it is still that one. The diff's paths are relative to the folder, and `git apply` passes over the last line, so `nyte code rename ... --plan | git apply` works at the top of a repository. Below it, `git apply` skips the files outside the working directory without saying so; the last line there names `git -C <DIR> apply`, which applies all of it.
+
+A rename that is interrupted, or whose answer is lost, may still have been made: the command says so and points at `git diff`.
 
 ## Forward a port [#forward]
 
