@@ -10,6 +10,15 @@ export interface DocumentSymbol {
   readonly depth: number;
 }
 
+export interface WorkspaceSymbolItem {
+  readonly name: string;
+  readonly kind: SymbolKindName;
+  readonly container: string;
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 export function enclosingSymbolIndex(
   symbols: readonly { readonly line: number; readonly endLine: number }[],
   caretLine: number | undefined,

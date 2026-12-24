@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { paletteTabStyles } from "../editing/palette-tabs.stylex.ts";
 import { fuzzyScore, searchPaths } from "@nyte-ai/sdk/view";
-import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
+import type { WorkspaceSymbolItem } from "../language/symbols.ts";
 import { WORKSPACE_SYMBOL_PREFIX } from "./workspace-symbols.ts";
 import type { WorkspaceSymbolResults } from "./workspace-symbols.ts";
 
@@ -314,7 +314,9 @@ function emptyMessage(
 
       return workspaceSymbols?.loading === true || workspaceSymbols?.needle !== mode.needle
         ? "Searching…"
-        : `No symbols in the project match “${mode.needle}”`;
+        : [`No symbols in the project match “${mode.needle}”`, workspaceSymbols.note]
+            .filter((part) => part !== undefined)
+            .join(". ");
     case "line":
       return activeFileLineCount !== undefined && activeFileLineCount > 0
         ? `Type a line number from 1 to ${String(activeFileLineCount)}`
@@ -369,7 +371,7 @@ export function CommandMenu({
       ? [...Map.groupBy(rows, (row) => (row.kind === "command" ? row.group : ""))].map(
           ([heading, grouped]) => ({ heading, rows: grouped }),
         )
-      : [{ heading: undefined, rows }];
+      : [{ heading: mode.kind === "workspace" ? workspaceSymbols?.note : undefined, rows }];
 
   const skipFinalFocus = useRef(false);
 

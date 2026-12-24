@@ -4,7 +4,6 @@ import type { DiagnosticSeverity } from "@nyte-ai/ui/editor/diagnostic";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
 import { parseSnippet, SnippetSession } from "./snippet.ts";
 import type { SnippetStop } from "./snippet.ts";
-import type { DocumentSymbol } from "./symbols.ts";
 
 export type { DiagnosticSeverity };
 
@@ -45,6 +44,10 @@ export interface DefinitionTarget {
   readonly line: number;
   readonly column: number;
   readonly range?: LspRange;
+  /** The line it is on, without the space around it, when the code engine answered. */
+  readonly text?: string;
+  /** This is where the symbol is declared, as the code engine marks a reference. */
+  readonly declaration?: boolean;
 }
 
 export interface LspCommand {
@@ -595,54 +598,6 @@ export function parseHoverResult(raw: unknown): HoverInfo | undefined {
   return range === undefined ? { contents } : { contents, range };
 }
 
-export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
-  const rows: DocumentSymbol[] = [];
-
-  const visit = (entries: unknown, depth: number, container: string | undefined): void => {
-    if (!Array.isArray(entries)) return;
-
-    for (const value of entries) {
-      if (!objectRecord(value)) continue;
-      const name = value["name"];
-
-      if (typeof name !== "string" || name === "") continue;
-      const rawKind = value["kind"];
-      const kind: SymbolKindName =
-        typeof rawKind === "number" ? (SYMBOL_KINDS[rawKind - 1] ?? "variable") : "variable";
-      const location = value["location"];
-      const selection = parseRange(value["selectionRange"]);
-      const fullRange =
-        parseRange(value["range"]) ??
-        selection ??
-        (objectRecord(location) ? parseRange(location["range"]) : undefined);
-      const startRange = selection ?? fullRange;
-
-      if (startRange === undefined || fullRange === undefined) continue;
-      const detail =
-        typeof value["detail"] === "string" && value["detail"] !== ""
-          ? value["detail"]
-          : typeof value["containerName"] === "string" && value["containerName"] !== ""
-            ? value["containerName"]
-            : container;
-
-      rows.push({
-        name,
-        ...(detail === undefined ? {} : { detail }),
-        kind,
-        line: startRange.start.line + 1,
-        endLine: fullRange.end.line + 1,
-        column: startRange.start.character + 1,
-        depth,
-      });
-      visit(value["children"], depth + 1, name);
-    }
-  };
-
-  visit(raw, 0, undefined);
-
-  return rows;
-}
-
 export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
   if (edit === null) return false;
   const documentChanges = edit["documentChanges"];
@@ -726,28 +681,6 @@ export function positionParams(
   };
 }
 
-export async function lookupDefinitions(
-  input: LspPositionRequest,
-): Promise<readonly DefinitionTarget[]> {
-  return parseLocationTargets(
-    await languageCall(input, "textDocument/definition", positionParams(input)),
-    input.folder,
-  );
-}
-
-export async function lookupReferences(
-  input: LspPositionRequest & { readonly includeDeclaration?: boolean },
-): Promise<readonly DefinitionTarget[]> {
-  return parseLocationTargets(
-    await languageCall(
-      input,
-      "textDocument/references",
-      positionParams(input, { context: { includeDeclaration: input.includeDeclaration ?? true } }),
-    ),
-    input.folder,
-  );
-}
-
 export async function requestCompletions(
   input: LspPositionRequest & {
     readonly triggerKind?: 1 | 2 | 3;
@@ -770,16 +703,6 @@ export async function resolveCompletionItem(
 
 export async function requestHover(input: LspPositionRequest): Promise<HoverInfo | undefined> {
   return parseHoverResult(await languageCall(input, "textDocument/hover", positionParams(input)));
-}
-
-export async function requestDocumentSymbols(
-  input: LspFileRequest,
-): Promise<readonly DocumentSymbol[]> {
-  return parseDocumentSymbols(
-    await languageCall(input, "textDocument/documentSymbol", {
-      textDocument: { uri: toFileUri(input.folder, input.path) },
-    }),
-  );
 }
 
 export async function requestCodeActions(
@@ -821,18 +744,6 @@ export async function requestPrepareRename(
   return parsePrepareRename(
     await languageCall(input, "textDocument/prepareRename", positionParams(input)),
   );
-}
-
-export async function requestRename(
-  input: LspPositionRequest & { readonly newName: string },
-): Promise<WorkspaceEdit | null> {
-  const edit = await languageCall(
-    input,
-    "textDocument/rename",
-    positionParams(input, { newName: input.newName }),
-  );
-
-  return objectRecord(edit) ? edit : null;
 }
 
 export async function requestFormat(

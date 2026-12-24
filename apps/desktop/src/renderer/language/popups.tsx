@@ -54,6 +54,15 @@ export interface CompletionPopupState {
   readonly resolvedDetail: CompletionCandidate | undefined;
 }
 
+/** A rename the code engine planned and left unapplied, since it could not check every use. */
+export interface PartialRename {
+  readonly newName: string;
+  readonly id: string;
+  readonly places: number;
+  readonly files: number;
+  readonly note: string;
+}
+
 interface LocationPreviewItem {
   readonly target: DefinitionTarget;
   readonly snippet: string;
@@ -77,6 +86,7 @@ export type IntellisensePopupState =
       readonly title: string;
       readonly items: readonly LocationPreviewItem[];
       readonly loadingSnippets: boolean;
+      readonly note?: string;
     }
   | {
       readonly kind: "peek";
@@ -96,6 +106,7 @@ export type IntellisensePopupState =
       readonly position: LspPosition;
       readonly name: string;
       readonly busy: boolean;
+      readonly partial?: PartialRename;
     }
   | {
       readonly kind: "calls";
@@ -189,6 +200,7 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
             title={popup.title}
             items={popup.items}
             loadingSnippets={popup.loadingSnippets}
+            note={popup.note}
             onPick={p.onPickLocation}
             onClose={p.onClosePopup}
           />
@@ -222,6 +234,7 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
             anchor={anchor}
             name={popup.name}
             busy={popup.busy}
+            partial={popup.partial}
             onSubmit={p.onSubmitRename}
             onCancel={p.onCancelRename}
             onClose={p.onClosePopup}
@@ -445,6 +458,7 @@ function LocationsPickerMenu({
   title,
   items,
   loadingSnippets,
+  note,
   onPick,
   onClose,
 }: {
@@ -452,12 +466,25 @@ function LocationsPickerMenu({
   readonly title: string;
   readonly items: readonly LocationPreviewItem[];
   readonly loadingSnippets: boolean;
+  readonly note: string | undefined;
   readonly onPick: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onClose: () => void;
 }): ReactElement {
   return (
     <Menu open onOpenChange={(open) => !open && onClose()}>
-      <MenuContent anchor={anchor} align="start" sideOffset={4} xstyle={styles.locationsMenu}>
+      <MenuContent
+        anchor={anchor}
+        align="start"
+        sideOffset={4}
+        xstyle={styles.locationsMenu}
+        footer={
+          note === undefined ? undefined : (
+            <p role="note" {...props(text.sm, styles.checkedNote, styles.locationsNote)}>
+              {note}
+            </p>
+          )
+        }
+      >
         <MenuGroup>
           <MenuGroupLabel>
             <span {...props(styles.locationsHeader)}>
@@ -731,10 +758,18 @@ function CallHierarchyMenu({
   );
 }
 
+function renameCount(partial: PartialRename): string {
+  const places = `${String(partial.places)} ${partial.places === 1 ? "place" : "places"}`;
+  const files = `${String(partial.files)} ${partial.files === 1 ? "file" : "files"}`;
+
+  return `Renames ${places} in ${files}.`;
+}
+
 function RenamePopoverCard({
   anchor,
   name,
   busy,
+  partial,
   onSubmit,
   onCancel,
   onClose,
@@ -742,6 +777,7 @@ function RenamePopoverCard({
   readonly anchor: EditorPopupAnchor;
   readonly name: string;
   readonly busy: boolean;
+  readonly partial: PartialRename | undefined;
   readonly onSubmit: (name: string) => void;
   readonly onCancel: () => void;
   readonly onClose: () => void;
@@ -768,7 +804,7 @@ function RenamePopoverCard({
               variant="code"
               aria-label="New symbol name"
               aria-busy={busy}
-              readOnly={busy}
+              readOnly={busy || partial !== undefined}
               defaultValue={name}
               spellCheck={false}
               autoComplete="off"
@@ -790,9 +826,14 @@ function RenamePopoverCard({
                 }
               }}
             />
+            {partial !== undefined && (
+              <p role="note" {...props(text.sm, styles.checkedNote, styles.renameNote)}>
+                {`${partial.note} ${renameCount(partial)} Uses in what was not checked keep the old name.`}
+              </p>
+            )}
             <div {...props(styles.renameActions)}>
               <Button size="sm" variant="solid" disabled={busy} onClick={commit}>
-                {busy ? "Renaming…" : "Rename"}
+                {busy ? "Renaming…" : partial === undefined ? "Rename" : "Rename Anyway"}
               </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
                 Cancel
@@ -876,7 +917,10 @@ const styles = create({
     textUnderlinePosition: "from-font",
   },
   callRow: { display: "inline-flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
+  checkedNote: { margin: 0, color: role.contentSecondary, textWrap: "pretty" },
+  locationsNote: { paddingBlock: menu.itemPaddingBlock, paddingInline: menu.itemPaddingInline },
   renamePopup: { display: "flex", flexDirection: "column", gap: space.s1_5, padding: space.s1_5 },
+  renameNote: { maxWidth: menu.width, paddingInline: space.s1 },
   renameInput: { width: menu.width, maxWidth: "var(--available-width)" },
   renameActions: {
     display: "flex",

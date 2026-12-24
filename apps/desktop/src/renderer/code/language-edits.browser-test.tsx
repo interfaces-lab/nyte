@@ -73,7 +73,7 @@ function stubConnection(recorded: Recorded): Connection {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
     wake: () => {},
     close: () => {},
-    supports: () => true,
+    supports: (method: string) => !method.startsWith("code."),
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
       switch (method) {
         case "documents.read":

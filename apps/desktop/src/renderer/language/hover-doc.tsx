@@ -103,7 +103,9 @@ export function rangeCoversPosition(
   position: LspPosition,
 ): boolean {
   if (target.path !== path) return false;
-  if (target.range === undefined) return target.line === position.line + 1;
+  if (target.range === undefined) {
+    return target.line === position.line + 1 && target.column === position.character + 1;
+  }
   const { start, end } = target.range;
   return (
     start.line <= position.line &&

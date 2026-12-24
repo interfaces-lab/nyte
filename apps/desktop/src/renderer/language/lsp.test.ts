@@ -13,16 +13,15 @@ import {
   fileUriToRelative,
   parseCodeActions,
   parseCompletionResult,
-  parseDocumentSymbols,
   parseHoverResult,
   parseLocationTargets,
   parseLspDiagnostics,
   parsePrepareRename,
   rankCompletionCandidates,
-  requestRename,
   toFileUri,
   workspaceEditChanges,
 } from "./lsp.ts";
+import { parseDocumentSymbols, requestRename } from "./lsp-fallback.ts";
 import { enclosingSymbolIndex } from "./symbols.ts";
 
 describe("lsp URI helpers", () => {
