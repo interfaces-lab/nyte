@@ -378,7 +378,7 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(map[string]any
 			wanted, version, _ := strings.Cut(p.Arguments[0].Get[0], "@")
 			switch {
 			case wanted == "hang":
-				fixing.hung = jsontext.Value(m.ID)
+				fixing.hung = m.ID
 				if log := os.Getenv("NYTE_TEST_HUNG"); log != "" {
 					_ = os.WriteFile(log, []byte("held\n"), 0o644)
 				}

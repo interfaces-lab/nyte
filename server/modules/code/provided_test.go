@@ -1,6 +1,7 @@
 package code_test
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -245,9 +246,7 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 		"other/sized.go":     "package other\n\ntype Sized interface{ Size() int }\n",
 		"store/container.go": "package store\n\ntype Sized interface{ Size() int }\n\ntype Container[T any] interface {\n\tPut(v T)\n\tGet() T\n}\n\ntype Config struct {\n\tName    string\n\tRetries int\n}\n\nfunc Fresh() Config {\n\treturn Config{}\n}\n",
 	}
-	for path, text := range goods {
-		tree[path] = text
-	}
+	maps.Copy(tree, goods)
 	dir := repository(t, tree)
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {

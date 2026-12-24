@@ -41,8 +41,8 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	first := owner.Call("code.deps", params{"folder": dir})
 	listed := first.Decode[depended]("")
 	upgrades := []code.Upgrade{
-		{Location: code.Location{Path: "go.mod", Line: 2, Column: 9, Text: "require text v1"}, Module: "text", Version: "v1", Latest: "v9"},
-		{Location: code.Location{Path: "go.mod", Line: 3, Column: 9, Text: "require unused v1"}, Module: "unused", Version: "v1", Latest: "v9"},
+		{Path: "go.mod", Line: 2, Column: 9, Text: "require text v1", Module: "text", Version: "v1", Latest: "v9"},
+		{Path: "go.mod", Line: 3, Column: 9, Text: "require unused v1", Module: "unused", Version: "v1", Latest: "v9"},
 	}
 	if listed.Manifest != "go.mod" || !slices.Equal(listed.Upgrades, upgrades) || len(listed.Vulnerabilities) != 2 || !same(listed.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "2 upgrades, 2 vulnerabilities"}) {
 		t.Errorf("the dependencies are %+v, want %+v, two vulnerabilities, complete", listed, upgrades)
