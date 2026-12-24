@@ -662,6 +662,7 @@ func (q *query) made(d doing) (madeEdit, *changed, error) {
 		var picked offer
 		picked, row, stopped, err = q.pickAction(d)
 		if err == nil && stopped == nil {
+			d.row = row
 			edit, run, stopped, err = q.actionEdit(server, picked)
 		}
 	}
@@ -677,11 +678,11 @@ func (q *query) made(d doing) (madeEdit, *changed, error) {
 		}
 		return madeEdit{edit: edit, row: row, already: d.already}, nil, nil
 	}
-	run, stopped, err = q.answerInputs(d, row, run)
+	run, stopped, err = q.answerInputs(d, run)
 	if err != nil || stopped != nil {
 		return madeEdit{}, stopped, err
 	}
-	return q.runForEdit(d, row, run)
+	return q.runForEdit(d, run)
 }
 
 func (q *query) inputsNeeded(server *language.Server, wrong []Input) changed {
@@ -770,6 +771,8 @@ func (q *query) pickAction(d doing) (offer, language.Operation, *changed, error)
 	return picked, row, nil, nil
 }
 
+// actionEdit returns the action's edit, resolving the action when the provider
+// resolves, or, when it carries no edit, the command that makes it.
 func (q *query) actionEdit(server *language.Server, picked offer) (*language.Edit, command, *changed, error) {
 	// The edit is in the action, or the provider resolves the action to it,
 	// or it comes from running the action's command.
@@ -811,8 +814,7 @@ func (q *query) actionEdit(server *language.Server, picked offer) (*language.Edi
 	return edit, command{}, nil, nil
 }
 
-func (q *query) answerInputs(d doing, row language.Operation, run command) (command, *changed, error) {
-	d.row = row
+func (q *query) answerInputs(d doing, run command) (command, *changed, error) {
 	run, wrong, err := q.answered(d, run)
 	if refused(err) {
 		return command{}, new(q.none(d.server, refusalText(err))), nil
@@ -826,8 +828,8 @@ func (q *query) answerInputs(d doing, row language.Operation, run command) (comm
 	return run, nil, nil
 }
 
-func (q *query) runForEdit(d doing, row language.Operation, run command) (madeEdit, *changed, error) {
-	server := d.server
+func (q *query) runForEdit(d doing, run command) (madeEdit, *changed, error) {
+	server, row := d.server, d.row
 	answer, sent, because, err := q.ran(server, row, d.file, run)
 	if err != nil {
 		return madeEdit{}, nil, err
@@ -875,7 +877,9 @@ func (q *query) finished(d doing, m madeEdit, wanted planParams) (changed, error
 	if err != nil {
 		return changed{}, err
 	}
-	reached, supposed := planned, false
+	// The plan of the provider's own edit, before the follow-up steps: untouched
+	// uses are judged on it.
+	providerPlanned, supposed := planned, false
 	for _, step := range row.Then {
 		var (
 			more    *language.Edit
@@ -914,7 +918,7 @@ func (q *query) finished(d doing, m madeEdit, wanted planParams) (changed, error
 	checked := ""
 	if d.uses != nil {
 		checked = d.uses.checked
-		q.skipUntouchedUses(server, d.uses, d.spread, reached)
+		q.skipUntouchedUses(server, d.uses, d.spread, providerPlanned)
 	}
 	result.ID, result.Answer = made.id, q.answer(server.Name(), checked)
 	result.Changes, result.Applied, err = q.carry(server, made, wanted, result.Answer)
@@ -1022,12 +1026,12 @@ func (q *query) formatPlanned(server *language.Server, planned []language.Planne
 // For toEvery, a use counts as changed when an edit span starts between it and
 // the next use; for toSome, an apart use counts as left when its file has no
 // edit span.
-func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spread, reached []language.Planned) {
+func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spread, providerPlanned []language.Planned) {
 	var kept []string
 	for i, use := range uses.places {
 		var spans []workspace.Span
-		if at := slices.IndexFunc(reached, func(file language.Planned) bool { return file.File == use.file }); at >= 0 {
-			spans = reached[at].Spans
+		if at := slices.IndexFunc(providerPlanned, func(file language.Planned) bool { return file.File == use.file }); at >= 0 {
+			spans = providerPlanned[at].Spans
 		}
 		var touched bool
 		switch kind {

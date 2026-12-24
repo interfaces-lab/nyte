@@ -188,9 +188,9 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 			}
 			return "", false
 		},
-		limit:          limit,
-		limitVerb:      "takes up",
-		recordUnserved: func(file string) bool { return given[file] },
+		limit:        limit,
+		limitVerb:    "takes up",
+		nameUnserved: func(file string) bool { return given[file] },
 	})
 	if err != nil {
 		return changed{}, err

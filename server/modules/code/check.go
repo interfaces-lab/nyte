@@ -159,6 +159,9 @@ func (d rawDiagnostic) codeString() string {
 	return code
 }
 
+// parseDiagnostics reads LSP diagnostics for file. by names the declared
+// checker that reported them; for a language server's own (by nil), the
+// server's placeholder code (Uncoded) is dropped.
 func (q *query) parseDiagnostics(server *language.Server, file string, items []jsontext.Value, by []string) ([]finding, error) {
 	out := make([]finding, 0, len(items))
 	for _, raw := range items {
@@ -213,13 +216,13 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 
 	var (
-		toRoute  []string
-		unserved = []string{}
+		toRoute       []string
+		unservedFiles = []string{}
 	)
 	for _, file := range files {
 		if language.Named(file) == "" {
 			if !q.own.covers(file) {
-				unserved = append(unserved, file)
+				unservedFiles = append(unservedFiles, file)
 			}
 			continue
 		}
@@ -248,8 +251,8 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	if err != nil {
 		return checkResult{}, err
 	}
-	if len(unserved) > 0 {
-		unread["no language server serves it"] = unserved
+	if len(unservedFiles) > 0 {
+		unread["no language server serves it"] = unservedFiles
 	}
 
 	var pulling, publishing []routed
@@ -339,6 +342,9 @@ func (q *query) pullDiagnostics(asks []routed) ([]fileCheck, error) {
 	for i, ask := range asks {
 		checks[i] = fileCheck{file: ask.file, server: ask.server}
 	}
+	// A root-loading server answers about a file in none of its projects as if
+	// the file were all there is, and reports errors it doesn't have. So it is
+	// asked which files those are first, and they are not pulled.
 	if err := each(len(checks), func(i int) error {
 		if checks[i].server.Places() == "" {
 			return nil
@@ -476,6 +482,7 @@ func (q *query) skipByFolder(apart map[string]map[string][]string) {
 			}
 			continue
 		}
+		// Many folders are named by the one they are all under.
 		var (
 			under string
 			files []string

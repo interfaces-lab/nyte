@@ -174,6 +174,10 @@ func singleUnserved(unserved map[language.ProviderKey]Answer) (Answer, bool) {
 	return first, set
 }
 
+// unavailableError ends a lookup with an unavailable answer instead of a
+// result. Handlers turn it into their result with unavailableAnswer; it is
+// never a refusal (see refused). state is the provider's state, for
+// code.status.
 type unavailableError struct {
 	answer Answer
 	state  language.State
@@ -217,7 +221,8 @@ func (q *query) unavailable(provider, reason string) Answer {
 func (q *query) relativeIn(reason string) string {
 	for _, root := range q.roots {
 		reason = strings.ReplaceAll(reason, language.URI(root)+"/", "")
-		// Strip the prefix only where a path starts: at the beginning, or after space, a quote or punctuation. /mnt/repo/x stays as it is when the folder is /repo.
+		// Strip the prefix only where a path starts: at the beginning, or after
+		// space, a quote or punctuation. /mnt/repo/x stays when the folder is /repo.
 		under := root + string(filepath.Separator)
 		for from := 0; from < len(reason); {
 			at := strings.Index(reason[from:], under)
@@ -589,20 +594,26 @@ type routed struct {
 }
 
 type routePolicy struct {
-	supports       func(*language.Server) *Answer
-	skipFile       func(*language.Server, string) (why string, skip bool)
-	limit          func(*language.Server) int
-	limitVerb      string
-	recordUnserved func(file string) bool
+	supports     func(*language.Server) *Answer
+	skipFile     func(*language.Server, string) (why string, skip bool)
+	limit        func(*language.Server) int
+	limitVerb    string
+	nameUnserved func(file string) bool
 }
 
+// route gives each file to the running server for its language, starting one
+// per language as needed, and returns the files to ask with their servers,
+// the files left out by reason, and the answer for each provider that can't
+// serve them. policy.supports refuses a whole provider; skipFile leaves out
+// one file, named under why unless why is empty; nameUnserved, when set,
+// says which files of an unserved provider are named.
 func (q *query) route(files []string, policy routePolicy) (asks []routed, unread map[string][]string, unserved map[language.ProviderKey]Answer, err error) {
 	readers := map[language.ProviderKey]*language.Server{}
 	taken := map[language.ProviderKey]int{}
 	unserved = map[language.ProviderKey]Answer{}
 	unread = map[string][]string{}
 	record := func(file, why string) {
-		if policy.recordUnserved == nil || policy.recordUnserved(file) {
+		if policy.nameUnserved == nil || policy.nameUnserved(file) {
 			unread[why] = append(unread[why], file)
 		}
 	}
