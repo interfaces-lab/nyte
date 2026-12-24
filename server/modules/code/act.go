@@ -267,7 +267,7 @@ func (q *query) spot(p placeParams) (spot, error) {
 	at := span{Start: position{Line: p.Line - 1, Character: p.Column - 1}, End: position{Line: p.EndLine - 1, Character: p.EndColumn - 1}}
 	for _, end := range []position{at.Start, at.End} {
 		if end.Line >= len(lines) || end.Character > units(lines[end.Line]) {
-			return spot{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.shown(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
+			return spot{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.rel(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
 		}
 	}
 	return spot{file: file, server: server, at: at}, nil
@@ -276,9 +276,9 @@ func (q *query) spot(p placeParams) (spot, error) {
 // where writes a range as a call gives one.
 func (q *query) where(file string, at span) string {
 	if at.Start == at.End {
-		return fmt.Sprintf("%s:%d:%d", q.shown(file), at.Start.Line+1, at.Start.Character+1)
+		return fmt.Sprintf("%s:%d:%d", q.rel(file), at.Start.Line+1, at.Start.Character+1)
 	}
-	return fmt.Sprintf("%s:%d:%d-%d:%d", q.shown(file), at.Start.Line+1, at.Start.Character+1, at.End.Line+1, at.End.Character+1)
+	return fmt.Sprintf("%s:%d:%d-%d:%d", q.rel(file), at.Start.Line+1, at.Start.Character+1, at.End.Line+1, at.End.Character+1)
 }
 
 // offered asks a provider for the actions it offers at a range, of the
@@ -300,7 +300,7 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 			context["only"] = kinds
 		}
 		var answer jsontext.Value
-		err := q.asked(server, file, func() (err error) {
+		err := q.askShowingOnRefusal(server, file, func() (err error) {
 			answer, err = server.Request(q.ctx, acts.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "range": at, "context": context})
 			return err
 		})
@@ -343,7 +343,7 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 				each.Disabled = cmp.Or(item.Disabled.Reason, "disabled")
 			}
 			if len(item.Diagnostics) > 0 {
-				each.Fixes = brief(item.Diagnostics[0].Message)
+				each.Fixes = firstLine(item.Diagnostics[0].Message)
 			}
 			switch item.Command.Kind() {
 			case '"':
@@ -511,7 +511,7 @@ func (q *query) answered(d doing, run command) (command, []Input, error) {
 				_ = json.Unmarshal(answer, &entries)
 				for _, entry := range entries {
 					before, ends := strings.CutSuffix(entry.Value, given)
-					if last, _ := utf8.DecodeLastRuneInString(before); ends && before != "" && !named(last) {
+					if last, _ := utf8.DecodeLastRuneInString(before); ends && before != "" && !isNameRune(last) {
 						asked.Options = append(asked.Options, entry.Value)
 					}
 				}
@@ -691,8 +691,8 @@ func (q *query) unchanged(server *language.Server, wanted planParams) (changed, 
 func (q *query) ran(server *language.Server, row language.Operation, file string, run command) (answer jsontext.Value, sent []*language.Edit, because string, err error) {
 	for _, name := range row.Shows {
 		beside := filepath.Join(filepath.Dir(file), name)
-		if _, missing := os.Stat(beside); missing != nil && !slices.Contains(q.code.files.Open(q.folder), q.shown(beside)) {
-			return nil, nil, fmt.Sprintf("%s is not there, and %s writes it itself when it is not shown it, so %s was not run; make the file, which may be empty", q.shown(beside), server.Name(), run.Command), nil
+		if _, missing := os.Stat(beside); missing != nil && !slices.Contains(q.code.files.Open(q.folder), q.rel(beside)) {
+			return nil, nil, fmt.Sprintf("%s is not there, and %s writes it itself when it is not shown it, so %s was not run; make the file, which may be empty", q.rel(beside), server.Name(), run.Command), nil
 		}
 		if err := server.Show(beside); err != nil {
 			return nil, nil, "", err
@@ -1108,7 +1108,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 			}
 		}
 		if len(kept) > 0 {
-			q.leave("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
+			q.skipFiles("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
 		}
 	}
 

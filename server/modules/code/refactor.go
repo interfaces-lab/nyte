@@ -212,7 +212,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	function := t
 	if p.Unused {
 		var symbols []symbol
-		err := q.asked(server, t.file, func() (err error) {
+		err := q.askShowingOnRefusal(server, t.file, func() (err error) {
 			symbols, err = q.outline(server, t.file)
 			return err
 		})
@@ -227,7 +227,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 		}
 	}
 	if function == nil {
-		q.gap("calls of the function", fmt.Sprintf("the outline %s gives %s has no symbol around the place", server.Name(), q.shown(t.file)))
+		q.gap("calls of the function", fmt.Sprintf("the outline %s gives %s has no symbol around the place", server.Name(), q.rel(t.file)))
 	} else {
 		found, err := q.uses(function)
 		if refused(err) {

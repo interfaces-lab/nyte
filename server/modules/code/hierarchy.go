@@ -169,15 +169,15 @@ func (q *query) items(server *language.Server, method string, params any) ([]ite
 // words when it gave any.
 func (q *query) prepared(server *language.Server, op operation, at place) ([]item, *Answer, error) {
 	var found []item
-	err := q.asked(server, at.file, func() (err error) {
+	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
 		found, err = q.items(server, op.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
 		return err
 	})
 	switch {
 	case refused(err):
-		return nil, new(q.unavailable(server.Name(), brief(err.Error()))), nil
+		return nil, new(q.unavailable(server.Name(), firstLine(err.Error()))), nil
 	case err == nil && len(found) == 0:
-		return nil, new(q.unavailable(server.Name(), fmt.Sprintf("%s answers %s with nothing at %s:%d:%d", server.Name(), op.method, q.shown(at.file), at.at.Line+1, at.at.Character+1))), nil
+		return nil, new(q.unavailable(server.Name(), fmt.Sprintf("%s answers %s with nothing at %s:%d:%d", server.Name(), op.method, q.rel(at.file), at.at.Line+1, at.at.Character+1))), nil
 	}
 	return found, nil, err
 }
@@ -185,7 +185,7 @@ func (q *query) prepared(server *language.Server, op operation, at place) ([]ite
 // byPath orders places as an answer's rows are: by the path a row gives,
 // which is absolute for a file outside the folder, then by line and column.
 func (q *query) byPath(a, b place) int {
-	return cmp.Or(cmp.Compare(q.shown(a.file), q.shown(b.file)), comparePlaces(place{at: a.at}, place{at: b.at}))
+	return cmp.Or(cmp.Compare(q.rel(a.file), q.rel(b.file)), comparePlaces(place{at: a.at}, place{at: b.at}))
 }
 
 // folded puts what a hierarchy found in the order an answer lists it in, each
@@ -209,7 +209,7 @@ func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 	}
 	own := make([]bool, len(files))
 	err = each(len(files), func(i int) (err error) {
-		if _, own[i] = slices.BinarySearch(listed, q.shown(files[i])); !own[i] {
+		if _, own[i] = slices.BinarySearch(listed, q.rel(files[i])); !own[i] {
 			own[i], err = q.ours(files[i])
 		}
 		return err
@@ -254,7 +254,7 @@ func (q *query) outlined(server *language.Server, files []string) (map[string][]
 		// A file outside the root can't be shown when the server refuses.
 		var err error
 		if server.Within(files[i]) {
-			err = q.asked(server, files[i], ask)
+			err = q.askShowingOnRefusal(server, files[i], ask)
 		} else {
 			err = ask()
 		}
@@ -342,9 +342,9 @@ func (q *query) reach(t *target) ([]place, string, error) {
 			files = append(files, file)
 		}
 	}
-	q.beyond(server, outside)
+	q.skipOutsideRoot(server, outside)
 	if len(files) > askLimit {
-		q.leave("", files[askLimit:], fmt.Sprintf("over the %d files a call takes up with %s", askLimit, server.Name()))
+		q.skipFiles("", files[askLimit:], fmt.Sprintf("over the %d files a call takes up with %s", askLimit, server.Name()))
 		files = files[:askLimit]
 	}
 	if !server.Offers(defines.method, defines.capability) {
@@ -382,10 +382,10 @@ func (q *query) reach(t *target) ([]place, string, error) {
 		}
 	}
 	if len(unloaded) > 0 {
-		q.leave("", unloaded, "not loaded by "+server.Name())
+		q.skipFiles("", unloaded, "not loaded by "+server.Name())
 	}
 	if len(unsure) > 0 {
-		q.leave("", unsure, fmt.Sprintf("shown to %s, which may then load code another way", server.Name()))
+		q.skipFiles("", unsure, fmt.Sprintf("shown to %s, which may then load code another way", server.Name()))
 	}
 	return []place{t.place}, fmt.Sprintf("%s has loaded %d of %s", server.Name(), len(files)-len(unloaded)-len(unsure), count(len(files), "file")), err
 }
@@ -413,15 +413,15 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 	var found []item
 	for i, at := range from {
 		var places []place
-		err := q.asked(server, at.file, func() (err error) {
+		err := q.askShowingOnRefusal(server, at.file, func() (err error) {
 			places, err = q.places(server, implements.method, at, nil)
 			return err
 		})
 		switch {
 		case refused(err) && i == 0:
-			return implementationsResult{Answer: q.unavailable(server.Name(), brief(err.Error()))}, nil
+			return implementationsResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
 		case refused(err):
-			q.gap("what "+q.shown(at.file)+" is loaded with", brief(err.Error()))
+			q.gap("what "+q.rel(at.file)+" is loaded with", firstLine(err.Error()))
 		case err != nil:
 			return implementationsResult{}, err
 		}
@@ -513,7 +513,7 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 		case because != nil && i == 0:
 			return nil, 0, *because, nil
 		case because != nil:
-			q.gap("what "+q.shown(at.file)+" is loaded with", because.Reason)
+			q.gap("what "+q.rel(at.file)+" is loaded with", because.Reason)
 		}
 		for _, each := range types {
 			related, err := q.items(server, "typeHierarchy/"+op.name, map[string]any{"item": each.raw})
@@ -565,7 +565,7 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 		case because != nil && from == t.place:
 			return callersResult{Answer: *because}, nil
 		case because != nil:
-			q.gap(fmt.Sprintf("callers of the twin at %s:%d", q.shown(from.file), from.at.Line+1), because.Reason)
+			q.gap(fmt.Sprintf("callers of the twin at %s:%d", q.rel(from.file), from.at.Line+1), because.Reason)
 		}
 		for _, function := range functions {
 			callers, err := q.items(server, incoming, map[string]any{"item": function.raw})
@@ -636,7 +636,7 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 		}
 	}
 	if len(unknown) > 0 {
-		q.leave("uses in ", slices.Compact(unknown), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
+		q.skipFiles("uses in ", slices.Compact(unknown), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
 	}
 
 	made, outside, err := folded(q, made, func(c call) place { return c.place })
@@ -739,7 +739,7 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 					if !body.holds(after) {
 						continue
 					}
-					where := fmt.Sprintf("%s:%d:%d", q.shown(file), n+1, units(lines[n][:i])+1)
+					where := fmt.Sprintf("%s:%d:%d", q.rel(file), n+1, units(lines[n][:i])+1)
 					if asked++; asked > askLimit {
 						unread, why = "calls from "+where, fmt.Sprintf("over the %d places a call asks %s about", askLimit, server.Name())
 						break reading

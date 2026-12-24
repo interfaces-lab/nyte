@@ -67,7 +67,7 @@ func (q *query) uses(t *target) (used, error) {
 
 	unlisted := filesWithoutRows(found.files, listed)
 	if !server.Offers(defines.method, defines.capability) && len(unlisted) > 0 {
-		q.leave("mentions in ", unlisted, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
+		q.skipFiles("mentions in ", unlisted, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
 		unlisted = nil
 	}
 
@@ -190,7 +190,7 @@ func (q *query) askEachMention(server *language.Server, found mentioned, unliste
 		var err error
 		asked[i].leads, err = q.definitionAt(server, asked[i].at)
 		if refused(err) {
-			asked[i].refusal, err = brief(err.Error()), nil
+			asked[i].refusal, err = firstLine(err.Error()), nil
 		}
 		return err
 	})
@@ -220,10 +220,10 @@ func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAns
 			stillRefused = append(stillRefused, file)
 		}
 		if len(unplaced) > 0 {
-			q.leave("mentions in ", unplaced, outside)
+			q.skipFiles("mentions in ", unplaced, outside)
 		}
 		if len(stillRefused) > 0 {
-			q.leave("mentions in ", stillRefused, why)
+			q.skipFiles("mentions in ", stillRefused, why)
 		}
 	}
 }
@@ -336,7 +336,7 @@ func (q *query) describeUses(serverName, symbolName string, mentionedCount, load
 	if len(twins) > 0 {
 		at := make([]string, len(twins))
 		for i, twin := range twins {
-			at[i] = fmt.Sprintf("%s:%d", q.shown(twin.file), twin.at.Line+1)
+			at[i] = fmt.Sprintf("%s:%d", q.rel(twin.file), twin.at.Line+1)
 		}
 		checked += "; declared again for another build at " + strings.Join(at, ", ")
 	}

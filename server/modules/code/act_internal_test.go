@@ -83,7 +83,7 @@ func TestAReasonNamesTheFolderOwnFilesAsAnAnswerDoes(t *testing.T) {
 		"cannot read /work/repository/a.go":   "cannot read /work/repository/a.go",
 		"/work/repo/a.go and /work/repo/b.go": "a.go and b.go",
 	} {
-		if got := q.local(said); got != want {
+		if got := q.relativeIn(said); got != want {
 			t.Errorf("%q is written %q, want %q", said, got, want)
 		}
 	}

@@ -263,7 +263,7 @@ func (k *checking) covers(file string) bool {
 // empty for a file the checker does not cover.
 func (k *checking) where(i int, file string) string {
 	q, row := k.q, k.rows[i]
-	if !k.matches[i](q.shown(file)) {
+	if !k.matches[i](q.rel(file)) {
 		return ""
 	}
 	for at := filepath.Dir(file); row.Marker != ""; at = filepath.Dir(at) {
@@ -358,7 +358,7 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 		if len(names) > 1 {
 			reads = "read"
 		}
-		q.leave("", strings.Split(held, "\x00"), fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
+		q.skipFiles("", strings.Split(held, "\x00"), fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
 	}
 
 	// The paths asked, as each command is told them.
@@ -432,7 +432,7 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 	for _, p := range parts {
 		what := p.row.Name
 		if p.row.Marker != "" {
-			what += " in " + q.shown(p.dir)
+			what += " in " + q.rel(p.dir)
 		}
 		if p.failure != "" {
 			q.gap(what, p.failure, p.files...)
@@ -567,7 +567,7 @@ func (k *checking) command(p *part, paths string) error {
 	if !slices.Contains(exits.Clean, exit.Code) && !slices.Contains(exits.Findings, exit.Code) {
 		p.failure = fmt.Sprintf("exited %d", exit.Code)
 		if last := ending(); last != "" {
-			p.failure += ": " + brief(last)
+			p.failure += ": " + firstLine(last)
 		}
 		return nil
 	}
@@ -614,13 +614,13 @@ func (k *checking) command(p *part, paths string) error {
 		p.failure = fmt.Sprintf("its report is over %d MiB", reportLimit>>20)
 		return nil
 	case err != nil:
-		p.failure = fmt.Sprintf("its output can't be read as %s: %s; it exited %d", row.Reader, brief(strings.TrimPrefix(err.Error(), "jsontext: ")), exit.Code)
+		p.failure = fmt.Sprintf("its output can't be read as %s: %s; it exited %d", row.Reader, firstLine(strings.TrimPrefix(err.Error(), "jsontext: ")), exit.Code)
 		if last := ending(); row.Reader != "lines" && last != "" {
-			p.failure += " and said: " + brief(last)
+			p.failure += " and said: " + firstLine(last)
 		}
 		return nil
 	case read.finished != nil && !*read.finished:
-		p.failure = cmp.Or(brief(read.unfinished), "its report says it did not run to its end")
+		p.failure = cmp.Or(firstLine(read.unfinished), "its report says it did not run to its end")
 		return nil
 	case slices.Contains(exits.Findings, exit.Code) && len(read.findings) == 0:
 		p.failure = fmt.Sprintf("exited %d, and its report names no finding", exit.Code)
@@ -698,7 +698,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 		}
 		answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
 		if err != nil {
-			return fmt.Errorf("%s: %w", q.shown(file), err)
+			return fmt.Errorf("%s: %w", q.rel(file), err)
 		}
 		var report struct {
 			Items []struct {
@@ -712,7 +712,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 			} `json:"items"`
 		}
 		if err := json.Unmarshal(answer, &report); err != nil {
-			return fmt.Errorf("it answered for %s with what isn't a report: %w", q.shown(file), err)
+			return fmt.Errorf("it answered for %s with what isn't a report: %w", q.rel(file), err)
 		}
 		for _, item := range report.Items {
 			code := string(item.Code)
@@ -730,7 +730,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 	case q.ctx.Err() != nil:
 		return q.ctx.Err()
 	case err != nil:
-		p.failure = brief(err.Error())
+		p.failure = firstLine(err.Error())
 		return nil
 	}
 	p.found = slices.Concat(found...)
@@ -757,7 +757,7 @@ func (q *query) found(f finding) Location {
 	case f.server != nil:
 		return q.location(f.server, f.place)
 	case f.at.Line < 0:
-		return Location{Path: q.shown(f.file)}
+		return Location{Path: q.rel(f.file)}
 	}
 	q.disk(f.file)
 	return q.location(nil, f.place)

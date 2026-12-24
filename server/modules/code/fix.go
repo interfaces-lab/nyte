@@ -84,7 +84,7 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 			Message string         `json:"message"`
 		}
 		if err := json.Unmarshal(raw, &item); err != nil {
-			return nil, span{}, "", "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.shown(file), err)
+			return nil, span{}, "", "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
 		}
 		named := string(item.Code)
 		if item.Code.Kind() == '"' {
@@ -217,7 +217,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 	// With no file to do it to, for one provider's reason, the provider is
 	// what the answer is about.
 	for why, files := range unread {
-		q.leave("", files, why)
+		q.skipFiles("", files, why)
 	}
 	result := changed{Changes: []Change{}}
 	if len(asks) == 0 {
@@ -238,7 +238,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 			continue
 		}
 		if err := s.ready(server, by[server]); refused(err) {
-			q.leave("", by[server], said(err))
+			q.skipFiles("", by[server], said(err))
 			asks = slices.DeleteFunc(asks, func(ask asked) bool { return ask.server == server })
 		} else if err != nil {
 			return changed{}, err
@@ -265,7 +265,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		done++
 	}
 	for why, files := range refusals {
-		q.leave("", files, why)
+		q.skipFiles("", files, why)
 	}
 	if len(asks) == 0 {
 		result.Answer = q.answer("", "no file")
@@ -370,10 +370,10 @@ func (q *query) unparsed(server *language.Server, file string, items []jsontext.
 			Message string `json:"message"`
 		}
 		if err := json.Unmarshal(raw, &item); err != nil {
-			return "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.shown(file), err)
+			return "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
 		}
 		if item.Source == server.Unparsed() {
-			return fmt.Sprintf("%s: %d:%d: %s", server.Name(), item.Range.Start.Line+1, item.Range.Start.Character+1, brief(item.Message)), nil
+			return fmt.Sprintf("%s: %d:%d: %s", server.Name(), item.Range.Start.Line+1, item.Range.Start.Character+1, firstLine(item.Message)), nil
 		}
 	}
 	return "", nil

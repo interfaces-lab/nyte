@@ -39,7 +39,7 @@ func (q *query) plan(server *language.Server, edit *language.Edit) (plan, error)
 func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
 	made, hash := plan{edit: edit, planned: files, changes: make([]Change, len(files))}, sha256.New()
 	for i, file := range files {
-		change := Change{Path: q.shown(file.File), Edits: len(file.Spans)}
+		change := Change{Path: q.rel(file.File), Edits: len(file.Spans)}
 		switch {
 		case file.Made:
 			change.Operation = "create"
