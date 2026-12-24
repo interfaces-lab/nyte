@@ -69,3 +69,22 @@ func TestTwoTextsAreOneEditForEachRunOfLinesThatDiffer(t *testing.T) {
 		})
 	}
 }
+
+func TestAReasonNamesTheFolderOwnFilesAsAnAnswerDoes(t *testing.T) {
+	t.Parallel()
+	q := &query{folder: "/work/repo", roots: []string{"/work/repo", "/private/work/repo"}}
+	for said, want := range map[string]string{
+		"gopls: loading packages: /work/repo/vetme/vet.go:23:2: declared and not used: x": "gopls: loading packages: vetme/vet.go:23:2: declared and not used: x",
+		"no package metadata for file file:///work/repo/lib/a%20b.go":                     "no package metadata for file lib/a%20b.go",
+		"exited 2: open '/private/work/repo/out/report.json': no such file":               "exited 2: open 'out/report.json': no such file",
+		// A path that only has the folder's inside it is another file, and
+		// one outside the folder stays as it is.
+		"cannot read /backup/work/repo/a.go":  "cannot read /backup/work/repo/a.go",
+		"cannot read /work/repository/a.go":   "cannot read /work/repository/a.go",
+		"/work/repo/a.go and /work/repo/b.go": "a.go and b.go",
+	} {
+		if got := q.local(said); got != want {
+			t.Errorf("%q is written %q, want %q", said, got, want)
+		}
+	}
+}

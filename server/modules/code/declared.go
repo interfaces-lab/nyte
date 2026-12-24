@@ -634,7 +634,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 		p.failure = because.Reason
 		return nil
 	case err != nil && q.ctx.Err() == nil && waiting.Err() != nil:
-		p.failure = fmt.Sprintf("nothing from %s in %s", p.row.Name, toldWithin)
+		p.failure = fmt.Sprintf("nothing from %s in %d s", p.row.Name, int(toldWithin.Seconds()))
 		return nil
 	case err != nil:
 		return err

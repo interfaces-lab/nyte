@@ -55,7 +55,7 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 	// Several actions are listed, and one is taken by its kind.
 	several := call("code.extract", params{"path": "lib/price.go", "line": 2, "column": 5, "to": "variable"})
 	listed := []code.Action{{Kind: "refactor.extract.variable", Title: "Extract variable"}, {Kind: "refactor.extract.variable-all", Title: "Extract 2 occurrences of total"}}
-	if !unavailable(several, "gopls offers 2 actions at lib/price.go:2:5 that match; name one by kind, and by title where several have the kind") || !slices.EqualFunc(several.Actions, listed, func(a, b code.Action) bool { return a.Kind == b.Kind && a.Title == b.Title }) {
+	if !unavailable(several, "gopls offers 2 actions that match at lib/price.go:2:5; name one by kind, and by title where several have the kind") || !slices.EqualFunc(several.Actions, listed, func(a, b code.Action) bool { return a.Kind == b.Kind && a.Title == b.Title }) {
 		t.Errorf("a name used twice answers %+v, want both actions listed and none taken", several)
 	}
 	all := call("code.extract", params{"path": "lib/price.go", "line": 2, "column": 5, "kind": "refactor.extract.variable-all", "title": "Extract 2 occurrences of total", "name": "sum", "plan": true})

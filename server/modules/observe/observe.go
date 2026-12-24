@@ -368,7 +368,7 @@ func (o *Observer) observe(work *job) error {
 		observed.At = time.Now().UTC()
 		select {
 		case <-lapsed:
-			observed.State, observed.Reason = chats.ObservedUnfinished, fmt.Sprintf("the check did not end within %s", within)
+			observed.State, observed.Reason = chats.ObservedUnfinished, fmt.Sprintf("the check did not end within %d s", int(within.Seconds()))
 			return found, true, o.opts.Save(ctx, ended.Run, observed)
 		default:
 		}

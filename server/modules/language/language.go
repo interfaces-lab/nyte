@@ -82,6 +82,9 @@ type server struct {
 	// not asked for, each with why, which the answer to a caller that names
 	// the kind says.
 	withholds map[string]string
+	// uncoded is what the server writes as the code of a finding it has no
+	// code for, which says nothing of the finding. An answer leaves it out.
+	uncoded string
 }
 
 // An Operation is how a server carries out an operation that changes code,
@@ -181,10 +184,14 @@ var servers = []server{
 		scope:     perWorkspace,
 		loads:     loadsRoot,
 		diagnoses: []string{"go"},
-		places:    placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
-		views:     viewing{command: "gopls.views", id: "ID"},
-		options:   jsontext.Value(goplsSettings),
-		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
+		// gopls names the analyzer that found a thing as the finding's
+		// source, and the analyzer's category for it as its code: default
+		// where the analyzer has none.
+		uncoded:  "default",
+		places:   placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
+		views:    viewing{command: "gopls.views", id: "ID"},
+		options:  jsontext.Value(goplsSettings),
+		settings: jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 		// gopls offers an action that asks a question only to a client that
 		// reads every kind of answer the action may ask for. It asks for a
 		// file to move a declaration to, and for an interface to implement.

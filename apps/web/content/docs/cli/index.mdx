@@ -236,8 +236,8 @@ A repository can declare checkers of its own, such as a linter, in [`.nyte/code.
 ```sh
 $ nyte code check vetme --severity warning
 . error vet: vet exited 1
-vetme/vet.go:10:14 warning printf(default): fmt.Printf format %d has arg "three" of wrong type string
-vetme/vet.go:19:13 warning S1010(default): should omit second index in slice, s[a:len(s)] is identical to s[a:]
+vetme/vet.go:10:14 warning printf: fmt.Printf format %d has arg "three" of wrong type string
+vetme/vet.go:19:13 warning S1010: should omit second index in slice, s[a:len(s)] is identical to s[a:]
 complete: 1 error, 2 warnings; 1 information, 3 hints not listed; gopls checked 1 file, vet checked 1 file
 ```
 
@@ -295,7 +295,7 @@ unavailable: gopls needs --to <FILE>; nothing changed
 $ nyte code extract shapes.go:19-21
 refactor.extract.function: Extract function
 refactor.extract.method: Extract method
-unavailable: gopls offers 2 actions at shapes.go:19:1-21:14 that match; --kind <KIND> takes one of the rows above; nothing changed
+unavailable: gopls offers 2 actions that match at shapes.go:19:1-21:14; --kind <KIND> takes one of the rows above; nothing changed
 $ nyte code signature price.go:Total --add "v bool"
 unavailable: gopls: adding new parameters is currently unsupported; nothing changed
 ```
@@ -322,7 +322,7 @@ complete: 1 edit in 1 file made
 $ nyte code fix vetme/vet.go:31:9
 quickfix: Convert single rune to string (preserves behavior)
 quickfix: Format number as decimal (changes behavior)
-unavailable: gopls offers 2 actions at vetme/vet.go:31:9, for stringintconv default: conversion from int to string yields a string of one rune, not a string of digits that match; --title <TITLE> takes one of the rows above; nothing changed
+unavailable: gopls offers 2 actions that match at vetme/vet.go:31:9 for stringintconv; --title <TITLE> takes one of the rows above; nothing changed
 $ nyte code fix vetme/vet.go:31:9 --title "Format number as decimal (changes behavior)"
 vetme/vet.go: 2 edits
 complete: 2 edits in 1 file made

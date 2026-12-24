@@ -141,7 +141,31 @@ func (q *query) serve(file string) (*language.Server, error) {
 
 // unavailable ends a result with nothing checked, for the reason given.
 func (q *query) unavailable(provider, reason string) Answer {
-	return Answer{State: Unavailable, Provider: provider, Reason: reason, Declared: q.unused}
+	return Answer{State: Unavailable, Provider: provider, Reason: q.local(reason), Declared: q.unused}
+}
+
+// local is a reason with the files under the folder named as an answer
+// names them, relative to the folder, where a provider or a checker wrote
+// one as an absolute path or as a file URI.
+func (q *query) local(reason string) string {
+	for _, root := range q.roots {
+		reason = strings.ReplaceAll(reason, language.URI(root)+"/", "")
+		// A path that only ends as the folder's begins is another path.
+		under := root + string(filepath.Separator)
+		for from := 0; from < len(reason); {
+			at := strings.Index(reason[from:], under)
+			if at < 0 {
+				break
+			}
+			at += from
+			if before, _ := utf8.DecodeLastRuneInString(reason[:at]); at > 0 && !strings.ContainsRune(" \t\n\"'`([<=:,;", before) {
+				from = at + len(under)
+				continue
+			}
+			reason, from = reason[:at]+reason[at+len(under):], at
+		}
+	}
+	return reason
 }
 
 // unserved is the answer for a file no server answers for.
@@ -237,7 +261,9 @@ func (q *query) answer(provider, checked string) Answer {
 	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.Compact(q.gaps), Declared: q.unused}
 }
 
-func (q *query) gap(what, why string) { q.gaps = append(q.gaps, Unchecked{What: what, Why: why}) }
+func (q *query) gap(what, why string) {
+	q.gaps = append(q.gaps, Unchecked{What: what, Why: q.local(why)})
+}
 
 // shown is a file's path as an answer gives it: relative to the folder, with
 // slashes, or absolute when it is outside.

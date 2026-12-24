@@ -102,8 +102,12 @@ func TestGoplsFixesFormatsImplementsAndWritesFromASubdirectory(t *testing.T) {
 	matched([]string{"code", "types", "../shape.go:Namer"}, `(?s)^/.* supertype interface [^\n]+\n\.\./shape\.go:13:6 subtype struct Tag\n(complete|partial): \d+ supertypes?, 1 subtype under \.\.; \d+ of the supertypes outside it; \d+ more subtypes outside it, which --outside lists`, -1)
 	matched([]string{"code", "calls", "../shape.go:Tag.String", "--callees"}, `^complete: no callees\n$`, 0)
 
+	// A finding gopls gives no code of its own is named by the analyzer
+	// that found it, alone.
+	matched([]string{"code", "check", "lint.go", "--severity", "hint"}, `(?m)^lint\.go:9:9 hint stringintconv: conversion from int to string`, 0)
+
 	// Two fixes for one finding are listed, and a title takes one.
-	listed := matched([]string{"code", "fix", "lint.go:9:9"}, `^quickfix: [^\n]+\nquickfix: [^\n]+\nunavailable: gopls offers 2 actions at lint/lint\.go:9:9[^\n]*; --title <TITLE> takes one of the rows above; nothing changed\n$`, 5)
+	listed := matched([]string{"code", "fix", "lint.go:9:9"}, `^quickfix: [^\n]+\nquickfix: [^\n]+\nunavailable: gopls offers 2 actions that match at lint/lint\.go:9:9 for stringintconv; --title <TITLE> takes one of the rows above; nothing changed\n$`, 5)
 	title, _, _ := strings.Cut(strings.TrimPrefix(listed, "quickfix: "), "\n")
 	matched([]string{"code", "fix", "lint.go:9:9", "--title", title}, `^lint\.go: \d edits?\ncomplete: \d edits? in 1 file made\n$`, 0)
 	// One fix is taken, and what has none says so in the language server's words.

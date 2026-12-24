@@ -40,7 +40,7 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	// Two fixes for one finding are listed with the finding they are for,
 	// and the one named is taken.
 	two := call("code.fix", params{"path": "lib/list.go", "line": 4, "column": 5})
-	if !unavailable(two, "gopls offers 2 actions at lib/list.go:4:5-4:12, for fake undefined: undefined: missing that match; name one by kind, and by title where several have the kind") || len(two.Actions) != 2 || two.Actions[0].Title != "Declare missing" || two.Actions[1].Title != "Remove the use of missing" || two.Actions[1].Fixes != "undefined: missing" {
+	if !unavailable(two, "gopls offers 2 actions that match at lib/list.go:4:5-4:12 for fake(undefined); name one by kind, and by title where several have the kind") || len(two.Actions) != 2 || two.Actions[0].Title != "Declare missing" || two.Actions[1].Title != "Remove the use of missing" || two.Actions[1].Fixes != "undefined: missing" {
 		t.Errorf("a finding with two fixes answers %+v, want both listed and none taken", two)
 	}
 	named := params{"path": "lib/list.go", "line": 4, "column": 5, "title": "Remove the use of missing", "plan": true}
@@ -59,9 +59,9 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	}
 	// No fix, and no finding, are answers.
 	for with, reason := range map[*params]string{
-		{"path": "lib/list.go", "line": 6, "column": 1}:                  "gopls offers no action of kind quickfix at lib/list.go:6:1-6:10, for fake noted: seen",
+		{"path": "lib/list.go", "line": 6, "column": 1}:                  "gopls offers no action of kind quickfix at lib/list.go:6:1-6:10 for fake(noted)",
 		{"path": "lib/list.go", "line": 3, "column": 5}:                  "gopls finds nothing at lib/list.go:3:5; code.check lists what it finds",
-		{"path": "lib/list.go", "line": 5, "column": 1, "code": "other"}: "gopls finds nothing at lib/list.go:5:1 with the code other; code.check lists what it finds",
+		{"path": "lib/list.go", "line": 5, "column": 1, "code": "other"}: "gopls finds nothing with the code other at lib/list.go:5:1; code.check lists what it finds",
 	} {
 		if got := call("code.fix", *with); !unavailable(got, reason) {
 			t.Errorf("code.fix %v answers %+v, want it unavailable because %s", *with, got, reason)

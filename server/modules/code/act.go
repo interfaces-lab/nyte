@@ -208,7 +208,7 @@ type (
 		// them, which it is told with the question: it offers a fix for a
 		// finding only then.
 		findings []jsontext.Value
-		// about is what the action is for, in a few words, for an answer
+		// about names the finding the action is a fix for, for an answer
 		// that says the provider offers none.
 		about string
 		// inputs answer what the provider asks, lists those of its
@@ -673,7 +673,7 @@ func (q *query) ran(server *language.Server, row language.Operation, file string
 	case refused(err):
 		return nil, nil, said(err), nil
 	case err != nil && ctx.Err() != nil && q.ctx.Err() == nil:
-		return nil, nil, fmt.Sprintf("%s did not finish %s within %s and was told to stop; it reaches %s", server.Name(), run.Command, reachWithin, row.Reaches), nil
+		return nil, nil, fmt.Sprintf("%s did not finish %s within %d s and was told to stop; it reaches %s", server.Name(), run.Command, int(reachWithin.Seconds()), row.Reaches), nil
 	}
 	return answer, sent, "", err
 }
@@ -755,7 +755,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		})
 		at := q.where(d.file, d.at)
 		if d.about != "" {
-			at += ", for " + d.about
+			at += " for " + d.about
 		}
 		switch {
 		case len(there) == 0:
@@ -768,7 +768,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 				because.Answer.Reason = fmt.Sprintf("%s offers no action of kind %s with the title %q at %s; actions has what it offers there", server.Name(), strings.Join(asked, " or "), d.Title, at)
 			}
 			if len(matching) > 1 {
-				because.Answer.Reason = fmt.Sprintf("%s offers %s at %s that match; name one by kind, and by title where several have the kind", server.Name(), count(len(matching), "action"), at)
+				because.Answer.Reason = fmt.Sprintf("%s offers %s that match at %s; name one by kind, and by title where several have the kind", server.Name(), count(len(matching), "action"), at)
 				there = matching
 			}
 			if because.Actions, err = q.listed(server, there); err != nil {

@@ -706,7 +706,7 @@ func TestAnObservationIsBoundedAndOneAtATimeForAFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.app.Clock().Pass(time.Minute)
-	if got := w.observed(slow); got == nil || got.State != "unfinished" || got.Reason != "the check did not end within 1m0s" || len(got.Findings) != 0 || !slices.Equal(got.Scopes, []scope{{"app", "none"}}) {
+	if got := w.observed(slow); got == nil || got.State != "unfinished" || got.Reason != "the check did not end within 60 s" || len(got.Findings) != 0 || !slices.Equal(got.Scopes, []scope{{"app", "none"}}) {
 		t.Errorf("the run whose check hung was observed as %+v, want it unfinished after a minute, with the scope it was for", got)
 	}
 	if got := w.observed(waited); got == nil || got.State != "unfinished" || !strings.HasPrefix(got.Reason, "a later run ended in this folder before the check started") {
