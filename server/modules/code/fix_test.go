@@ -182,3 +182,30 @@ func TestAFileItsProviderCantParseIsNotAnsweredAsOneWithNothingToChange(t *testi
 		t.Errorf("a file with its imports in order answers %+v, want it complete", fine)
 	}
 }
+
+func TestNoOpSweepPropagatesDiagnosticRefusalAndReusesPulledFindings(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		"go.mod":       "module example.com/fake\n",
+		"lib/clean.go": "def clean\n",
+		"lib/bad.go":   "def bad\nrefuse\n",
+	})
+	log := filepath.Join(t.TempDir(), "asked")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_ASKED="+log)
+	owner := nytetest.New(t).Owner()
+
+	got := owner.Call("code.imports", params{"folder": dir, "paths": []string{"lib/bad.go"}}).Decode[acted]("")
+	want := []code.Unchecked{{What: "lib/bad.go", Why: "gopls: this file is not to be read"}}
+	if got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, want, code.Unchecked.Same) {
+		t.Fatalf("code.imports on refused file answered %+v, want partial with %+v", got.Answer, want)
+	}
+
+	_ = owner.Call("code.fix", params{"folder": dir, "path": "lib/clean.go"}).Decode[acted]("")
+	asked, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(asked), "textDocument/diagnostic "+filepath.Join(dir, "lib", "clean.go")); n != 1 {
+		t.Fatalf("fix.all pulled diagnostics %d times for lib/clean.go, want 1\n%s", n, asked)
+	}
+}
