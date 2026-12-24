@@ -83,8 +83,19 @@ function formatSourceCode(
   return cleanSource ?? cleanCode;
 }
 
+function useSameList<Item>(list: readonly Item[]): readonly Item[] {
+  const [held, setHeld] = useState(list);
+
+  if (held.length === list.length && held.every((item, index) => item === list[index])) return held;
+  setHeld(list);
+
+  return list;
+}
+
 function useProblems(source: ProblemsSource): ProblemsState {
-  const { connection, folder, paths, diagnostics } = source;
+  const { connection, folder } = source;
+  const paths = useSameList(source.paths);
+  const diagnostics = useSameList(source.diagnostics);
   const checks = connection.supports("code.check");
   const [check] = useState(() => new ProblemsCheck(connection, folder));
   const state = useSyncExternalStore(check.subscribe, check.get);
