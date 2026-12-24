@@ -17,13 +17,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// writtenLimit is how many places a name path is written at that one call
-// asks about to learn what it names: the first in each of as many files. A
-// server that loads the projects of the files it is shown loads one for each.
 const writtenLimit = 24
 
-// receiversAsked is how many different names before a dot one file is asked
-// about, to learn which are of a type.
 const receiversAsked = 8
 
 var (
@@ -31,12 +26,8 @@ var (
 	typing = operation{"type", "textDocument/typeDefinition", "typeDefinitionProvider"}
 )
 
-// inside says a file is under the folder.
 func (q *query) inside(file string) bool { return q.rel(file) != file }
 
-// ours says a file is one of the folder's own: under it, and not one git
-// ignores, as what a project depends on or builds is. What is declared in
-// any other file is not the folder's to change.
 func (q *query) ours(file string) (bool, error) {
 	if !q.inside(file) {
 		return false, nil
@@ -45,10 +36,6 @@ func (q *query) ours(file string) (bool, error) {
 	return !ignored, err
 }
 
-// targetByUse finds the symbol a name path names by reading it as written at
-// a use: it asks definition at the first place the dot-joined names appear in
-// up to writtenLimit files. It returns *unresolvedNameError when uses lead to
-// several symbols.
 func (q *query) targetByUse(name string, want []string) (*target, error) {
 	last, reader := want[len(want)-1], q.reader()
 	files, err := q.mentioning(name)
@@ -65,7 +52,7 @@ func (q *query) targetByUse(name string, want []string) (*target, error) {
 		if err != nil {
 			return nil, err
 		}
-		if server == nil || !server.Offers(defines.method, defines.capability) {
+		if server == nil || !defines.offeredBy(server) {
 			continue
 		}
 		lines, err := q.lines(server, file)
@@ -93,9 +80,6 @@ func (q *query) targetByUse(name string, want []string) (*target, error) {
 	return nil, nil
 }
 
-// targetBySearch asks workspace/symbol for a name path on providers serving
-// files that mention its first segment. It returns *unresolvedNameError when
-// several symbols match.
 func (q *query) targetBySearch(name string, want []string) (*target, error) {
 	last, reader := want[len(want)-1], q.reader()
 	files, err := q.mentioning(want[0])
@@ -119,7 +103,7 @@ func (q *query) targetBySearch(name string, want []string) (*target, error) {
 		if err != nil {
 			return nil, err
 		}
-		if server == nil || !server.Offers(finds.method, finds.capability) {
+		if server == nil || !finds.offeredBy(server) {
 			continue
 		}
 		answer, err := server.Request(q.ctx, finds.method, map[string]string{"query": name})
@@ -173,15 +157,12 @@ func hasSuffix(a, b []string) bool {
 	return len(a) >= len(b) && slices.Equal(a[len(a)-len(b):], b)
 }
 
-// use is a place a name is written, and what its provider says it leads to.
 type use struct {
 	place
 	server *language.Server
 	leads  []place
 }
 
-// mentioning is the files under the folder that a server serves and that
-// have a text as a whole word, on disk or in an open document, in path order.
 func (q *query) mentioning(text string) ([]string, error) {
 	found, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: text, CaseSensitive: true, WholeWord: true})
 	if err != nil {
@@ -196,8 +177,6 @@ func (q *query) mentioning(text string) ([]string, error) {
 	return files, nil
 }
 
-// reader answers with the server at hand for a file's kind, started for the
-// first file of the kind it is asked for. It is nil when none serves it.
 func (q *query) reader() func(file string) (*language.Server, error) {
 	readers := map[language.ProviderKey]*language.Server{}
 	return func(file string) (*language.Server, error) {
@@ -219,8 +198,6 @@ func (q *query) reader() func(file string) (*language.Server, error) {
 	}
 }
 
-// leading asks for each use what it leads to, by a request that answers with
-// places. A use its provider refuses to answer about leads nowhere.
 func (q *query) leading(method string, asked []use) error {
 	return each(len(asked), func(i int) error {
 		err := q.askShowingOnRefusal(asked[i].server, asked[i].file, func() (err error) {
@@ -236,14 +213,10 @@ func (q *query) leading(method string, asked []use) error {
 	})
 }
 
-// meant is the symbol that uses of a name lead to, when they lead to one
-// thing. When they lead to several, several lists each with a place it is
-// written at. Both are nil when they lead nowhere.
 func (q *query) meant(name string, asked []use) (found *target, several []string, err error) {
 	if err := q.leading(defines.method, asked); err != nil {
 		return nil, nil, err
 	}
-	// The first use for each thing the name leads to stands for it.
 	var named []use
 	for _, each := range asked {
 		if len(each.leads) > 0 && !slices.ContainsFunc(named, func(n use) bool { return slices.Equal(n.leads, each.leads) }) {
@@ -255,9 +228,7 @@ func (q *query) meant(name string, asked []use) (found *target, several []string
 		return nil, nil, nil
 	case 1:
 		one := named[0]
-		// One declaration in a file of the folder's own is addressed as its
-		// outline would address it. Anything else is addressed where it is
-		// written.
+		// Declarations inside the folder resolve to the declaration; external ones stay at the use site.
 		if to := one.leads[0]; len(one.leads) == 1 {
 			own, err := q.ours(to.file)
 			if err != nil {
@@ -283,14 +254,9 @@ type receiverCall struct {
 	receiverTypes []place
 }
 
-// member finds a member a type gets from another type, such as a method on an
-// embedded or extended type, by checking the receiver type of receiver.last
-// expressions. It returns *unresolvedNameError when uses lead to several
-// symbols or when limits stopped it from checking every receiver.
 func (q *query) member(want []string) (*target, error) {
 	last := want[len(want)-1]
-	// Use a forked query so failures while resolving the receiver type do not
-	// show up as gaps in the answer about the member.
+	// Fork so failures resolving the receiver type do not leak into the member's gaps.
 	sub := q.fork()
 	of, err := sub.target(symbolParams{Symbol: strings.Join(want[:len(want)-1], ".")})
 	if _, ok := unavailableAnswer(err); ok {
@@ -299,7 +265,7 @@ func (q *query) member(want []string) (*target, error) {
 	if said, ok := errors.AsType[*api.Error](err); ok && (said.Code == api.CodeNotFound || said.Code == api.CodeBadRequest) {
 		return nil, nil
 	}
-	if err != nil || !of.server.Offers(defines.method, defines.capability) {
+	if err != nil || !defines.offeredBy(of.server) {
 		return nil, err
 	}
 	types := []use{{place: of.place, server: of.server}}
@@ -347,7 +313,7 @@ func (q *query) member(want []string) (*target, error) {
 		if err != nil {
 			return nil, err
 		}
-		if server == nil || !server.Offers(typing.method, typing.capability) || !server.Offers(defines.method, defines.capability) {
+		if server == nil || !typing.offeredBy(server) || !defines.offeredBy(server) {
 			continue
 		}
 		lines, err := q.lines(server, file)
@@ -422,5 +388,4 @@ func receiversIn(lines []string, file string, server *language.Server, dotted *r
 	return found, more
 }
 
-// referencesLimit is how many uses one call lists.
 const referencesLimit = 1000

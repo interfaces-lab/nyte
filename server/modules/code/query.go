@@ -23,32 +23,34 @@ import (
 )
 
 const (
-	// showLimit is how many files one call shows a server, which takes each
-	// as an editor opening it and may load a project for it. askLimit is how
-	// many it asks a server that loads its root about without showing them,
-	// which costs that server one check of a package each.
 	showLimit = 400
 	askLimit  = 1000
-	// asking is how many requests one call has with a server at a time.
-	asking = 16
-	// sizeLimit is the longest file a search for a name reads the outline of.
+	asking    = 16
 	sizeLimit = 512 << 10
 	textLimit = 400
-	// listLimit is how many symbols an error lists.
 	listLimit = 50
 	saidLimit = 160
 )
 
-// operation is one thing the engine asks a provider for, with the LSP request
-// that asks it and the capability a server offers the request with.
 type operation struct{ name, method, capability string }
+
+func (op operation) offeredBy(s *language.Server) bool {
+	return s.Offers(op.method, op.capability)
+}
+
+func textDoc(file string) map[string]string {
+	return map[string]string{"uri": language.URI(file)}
+}
+
+func textDocPos(at place) map[string]any {
+	return map[string]any{"textDocument": textDoc(at.file), "position": at.at}
+}
 
 var (
 	outlines = operation{"symbols", "textDocument/documentSymbol", "documentSymbolProvider"}
 	defines  = operation{"definition", "textDocument/definition", "definitionProvider"}
 	refers   = operation{"references", "textDocument/references", "referencesProvider"}
-	// operations is everything the engine asks a provider for, in the order
-	// code.status lists it: a line for each.
+	// operations is listed in the order code.status reports them.
 	operations = []operation{
 		defines,
 		refers,
@@ -64,8 +66,6 @@ var (
 	}
 )
 
-// query is one call's work: the shared resources it holds and the gaps it
-// recorded.
 type query struct {
 	ctx    context.Context
 	code   *Code
@@ -73,23 +73,17 @@ type query struct {
 	roots  []string
 	*queryResources
 	gaps []Unchecked
-	// own is the checkers the folder declares, for a check.
-	own *checking
+	own  *checking
 }
 
 type queryResources struct {
-	servers []*language.Server
-	dirKeys map[dirRow]language.ProviderKey
-	texts   map[string][]string
-	// unloaded is the files a server refused until it was shown them in this
-	// query: it had not loaded them, and answers for them from another view
-	// than the ones it started with.
+	servers    []*language.Server
+	dirKeys    map[dirRow]language.ProviderKey
+	texts      map[string][]string
 	unloadedMu sync.Mutex
 	unloaded   map[servedFile]bool
-	// unused is what the folder declares for the providers asked that they
-	// were started without, and why. without is those providers.
-	unused  string
-	without []string
+	unused     string
+	without    []string
 }
 
 type (
@@ -104,21 +98,16 @@ type (
 	}
 	symbol struct {
 		place
-		path []string
-		raw  string
-		kind int
-		// start and end are where all of it is written, its body included.
+		path       []string
+		raw        string
+		kind       int
 		start, end position
-		// detail is what its server says of it beside its name.
-		detail string
+		detail     string
 	}
 	target struct {
 		place
-		server *language.Server
-		// name is the word uses of the symbol are written with.
-		name string
-		// declared says the place is the symbol's declaration, as it is when a
-		// name path found it.
+		server   *language.Server
+		name     string
 		declared bool
 	}
 )
@@ -137,8 +126,7 @@ func (c *Code) ask(ctx context.Context, folder string) *query {
 	return q
 }
 
-// fork returns a query sharing servers and cached text with q but with its own
-// empty gap list, so nested lookups cannot leak gaps into q's answer.
+// fork shares servers and cached text with q while isolating gaps.
 func (q *query) fork() *query {
 	return &query{ctx: q.ctx, code: q.code, folder: q.folder, roots: q.roots, queryResources: q.queryResources}
 }
@@ -206,8 +194,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 		return nil, err
 	}
 	server, err := q.code.language.Serve(q.ctx, q.folder, rel)
-	// A provider that failed was started, without what the folder declares
-	// for it where that is not used.
+	// A failed provider was started, without unused folder declarations.
 	if unserved, ok := errors.AsType[*language.UnservedError](err); ok {
 		if unserved.State == language.StateFailed {
 			if err := q.noteDeclarationUnused(unserved.Server); err != nil {
@@ -223,13 +210,10 @@ func (q *query) serve(file string) (*language.Server, error) {
 	return server, q.noteDeclarationUnused(server.Name())
 }
 
-// unavailable ends a result with nothing checked, for the reason given.
 func (q *query) unavailable(provider, reason string) Answer {
 	return Answer{State: Unavailable, Provider: provider, Reason: q.relativeIn(reason), Declared: q.unused}
 }
 
-// relativeIn replaces folder prefixes inside a provider or checker message
-// with relative paths.
 func (q *query) relativeIn(reason string) string {
 	for _, root := range q.roots {
 		reason = strings.ReplaceAll(reason, language.URI(root)+"/", "")
@@ -251,7 +235,6 @@ func (q *query) relativeIn(reason string) string {
 	return reason
 }
 
-// unservedAnswer is the answer for a file no server answers for.
 func (q *query) unservedAnswer(unserved *language.UnservedError) Answer {
 	switch {
 	case unserved.Server == "":
@@ -262,25 +245,20 @@ func (q *query) unservedAnswer(unserved *language.UnservedError) Answer {
 	return q.unavailable(unserved.Server, firstLine(unserved.Why))
 }
 
-// lacks is the answer for an operation a file's server doesn't offer.
 func (q *query) lacks(server *language.Server, op operation) Answer {
 	return q.unavailable(server.Name(), fmt.Sprintf("%s has no %s", server.Name(), op.capability))
 }
 
-// refused says a server answered a request with an error of its own.
 func refused(err error) bool {
 	said, ok := errors.AsType[*api.Error](err)
 	return ok && said.Code == api.CodeBadRequest
 }
 
-// firstLine is the first line of what a server said, cut short.
 func firstLine(said string) string {
 	said, _, _ = strings.Cut(strings.TrimSpace(said), "\n")
 	return text.Truncate(said, saidLimit)
 }
 
-// each runs do for every index below n, a fixed number at a time, and answers
-// with the error of the lowest index that has one.
 func each(n int, do func(i int) error) error {
 	errs := make([]error, n)
 	var (
@@ -303,10 +281,7 @@ func each(n int, do func(i int) error) error {
 	return nil
 }
 
-// askShowingOnRefusal runs a request about a file that the server may not have
-// been shown. When it refuses, it is shown the file, recorded as unloaded, and
-// asked again: a server that loads its root refuses a file it didn't load. A
-// file outside its root can't be shown to it, and its refusal stands.
+// askShowingOnRefusal retries after showing the file; files outside the server root cannot be shown.
 func (q *query) askShowingOnRefusal(server *language.Server, file string, ask func() error) error {
 	err := ask()
 	if !refused(err) || !server.Within(file) {
@@ -337,8 +312,7 @@ func (q *query) wasUnloaded(server *language.Server, file string) bool {
 
 var includeDeclaration = map[string]any{"context": map[string]bool{"includeDeclaration": true}}
 
-// referencesAt, definitionAt and outlineAt ask through q.askShowingOnRefusal: a file the
-// server refuses is shown to it, recorded as unloaded, and asked about again.
+// referencesAt, definitionAt and outlineAt ask through askShowingOnRefusal.
 func (q *query) referencesAt(server *language.Server, at place) ([]place, error) {
 	var found []place
 	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
@@ -349,7 +323,7 @@ func (q *query) referencesAt(server *language.Server, at place) ([]place, error)
 }
 
 func (q *query) definitionAt(server *language.Server, at place) ([]place, error) {
-	params := map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at}
+	params := textDocPos(at)
 	answer, hit, err := server.RememberedDefinition(at.file, at.at.Line, at.at.Character, func() (jsontext.Value, bool, error) {
 		var raw jsontext.Value
 		err := q.askShowingOnRefusal(server, at.file, func() (err error) {
@@ -376,7 +350,6 @@ func (q *query) outlineAt(server *language.Server, file string) ([]symbol, error
 	return found, err
 }
 
-// limit is how many files one call takes up with a server.
 func limit(server *language.Server) int {
 	if server.LoadsRoot() {
 		return askLimit
@@ -384,7 +357,6 @@ func limit(server *language.Server) int {
 	return showLimit
 }
 
-// answer ends a result: complete when nothing was left unchecked.
 func (q *query) answer(provider, checked string) Answer {
 	if len(q.gaps) == 0 {
 		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
@@ -393,8 +365,6 @@ func (q *query) answer(provider, checked string) Answer {
 	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.CompactFunc(q.gaps, Unchecked.Same), Declared: q.unused}
 }
 
-// gap leaves something unchecked. files are the ones what stands for, where
-// it does not name each of them.
 func (q *query) gap(what, why string, files ...string) {
 	left := Unchecked{What: what, Why: q.relativeIn(why)}
 	for _, file := range files {
@@ -405,9 +375,6 @@ func (q *query) gap(what, why string, files ...string) {
 	q.gaps = append(q.gaps, left)
 }
 
-// skipFiles leaves files unchecked, or what of them the words before their names
-// say, such as uses in. They are named by the first of them and how many
-// follow, and listed unless that is the one file alone.
 func (q *query) skipFiles(of string, files []string, why string) {
 	if of == "" && len(files) == 1 {
 		q.gap(q.firstAndCount(files), why)
@@ -416,9 +383,7 @@ func (q *query) skipFiles(of string, files []string, why string) {
 	q.gap(of+q.firstAndCount(files), why, files...)
 }
 
-// present refuses a file that is not there: one neither on disk nor among
-// the documents an editor has open. A server asked about such a file answers
-// as if it were empty, which is not an answer about a file.
+// A server treats a missing file as empty, so refuse it here.
 func (q *query) present(file string) error {
 	if _, err := os.Stat(file); err == nil || slices.Contains(q.code.files.Open(q.folder), filepath.FromSlash(q.rel(file))) {
 		return nil
@@ -426,8 +391,6 @@ func (q *query) present(file string) error {
 	return &api.Error{Code: api.CodeNotFound, Message: q.rel(file) + " is not there"}
 }
 
-// rel is a file's path as an answer gives it: relative to the folder, with
-// slashes, or absolute when it is outside.
 func (q *query) rel(file string) string {
 	for _, root := range q.roots {
 		if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
@@ -437,7 +400,6 @@ func (q *query) rel(file string) string {
 	return file
 }
 
-// firstAndCount names files, in path order, by the first of them and how many follow.
 func (q *query) firstAndCount(files []string) string {
 	if len(files) == 1 {
 		return q.rel(files[0])
@@ -478,10 +440,8 @@ func comparePlaces(a, b place) int {
 	return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.at.Line, b.at.Line), cmp.Compare(a.at.Character, b.at.Character))
 }
 
-// places asks a server a request that answers with locations, as
-// textDocument/definition and textDocument/references do.
 func (q *query) places(server *language.Server, method string, at place, more map[string]any) ([]place, error) {
-	params := map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at}
+	params := textDocPos(at)
 	maps.Copy(params, more)
 	answer, err := server.Request(q.ctx, method, params)
 	if err != nil {
@@ -531,8 +491,7 @@ func (q *query) decodePlaces(server *language.Server, method string, answer json
 	return places, nil
 }
 
-// file is the path a server's URI names, under the folder as the caller
-// wrote it: a server may name a file by where the folder's links lead.
+// Map symlinked roots back to the caller's folder path.
 func (q *query) file(uri string) (string, bool) {
 	file, ok := language.Path(uri)
 	for _, root := range q.roots[1:] {
@@ -543,10 +502,8 @@ func (q *query) file(uri string) (string, bool) {
 	return file, ok
 }
 
-// outline asks a server for the symbols of a file, each with the names that
-// lead to it.
 func (q *query) outline(server *language.Server, file string) ([]symbol, error) {
-	answer, err := server.Request(q.ctx, outlines.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
+	answer, err := server.Request(q.ctx, outlines.method, map[string]any{"textDocument": textDoc(file)})
 	if err != nil {
 		return nil, err
 	}
@@ -554,8 +511,7 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 		Start position `json:"start"`
 		End   position `json:"end"`
 	}
-	// A server answers with symbols that hold their children, or with a flat
-	// list where each names its container.
+	// Servers return nested documentSymbols or flat SymbolInformation rows.
 	type documentSymbol struct {
 		Name           string `json:"name"`
 		Detail         string `json:"detail"`
@@ -621,8 +577,6 @@ func (q *query) symbolRow(server *language.Server, s symbol) Symbol {
 	return row
 }
 
-// outlineRow is a symbol's row in an outline, which has where all of the
-// symbol ends and what its server says of it as well.
 func (q *query) outlineRow(server *language.Server, s symbol) Symbol {
 	row := q.symbolRow(server, s)
 	row.EndLine, row.EndColumn, row.Detail = s.end.Line+1, s.end.Character+1, s.detail
@@ -642,8 +596,6 @@ type routePolicy struct {
 	recordUnserved func(file string) bool
 }
 
-// route gives each file to the running server for its language, starting one
-// per language as needed.
 func (q *query) route(files []string, policy routePolicy) (asks []routed, unread map[string][]string, unserved map[language.ProviderKey]Answer, err error) {
 	readers := map[language.ProviderKey]*language.Server{}
 	taken := map[language.ProviderKey]int{}
@@ -702,21 +654,13 @@ func (q *query) route(files []string, policy routePolicy) (asks []routed, unread
 	return asks, unread, unserved, nil
 }
 
-// scanned is what reading the outlines of many files found.
 type scanned struct {
 	symbols []symbol
-	// by is the server that read each file a symbol is in.
-	by map[string]*language.Server
-	// files is how many files had their outline read.
-	files int
-	// none is the answer when no file could be read, all for one reason.
-	none *Answer
+	by      map[string]*language.Server
+	files   int
+	none    *Answer
 }
 
-// scan reads the outline of every file under the folder whose text has
-// all that is looked for, each with the server that serves it, and answers
-// with the symbols keep takes. A document an editor has open is read whatever
-// its file has. What could not be read is left in the query's gaps.
 func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanned, error) {
 	var files []string
 	for i, each := range looked {
@@ -748,7 +692,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	}
 	reads, unread, unserved, err := q.route(toRoute, routePolicy{
 		supports: func(server *language.Server) *Answer {
-			if !server.Offers(outlines.method, outlines.capability) {
+			if !outlines.offeredBy(server) {
 				return new(q.lacks(server, outlines))
 			}
 			return nil
@@ -812,8 +756,6 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	return result, nil
 }
 
-// describe lists symbols as an error does: where each is, what kind it is,
-// and its name path.
 func (q *query) describe(symbols []symbol) string {
 	lines := make([]string, 0, listLimit+1)
 	for _, s := range symbols[:min(len(symbols), listLimit)] {
@@ -844,8 +786,6 @@ type unresolvedNameError struct {
 
 func (e *unresolvedNameError) Error() string { return "unresolved symbol name" }
 
-// target finds the one symbol a call addresses. When no provider can find
-// it, it returns an *unavailableError.
 func (q *query) target(p symbolParams) (*target, error) {
 	cursor := p.Path != "" || p.Line != 0 || p.Column != 0
 	if p.Symbol == "" && !cursor || p.Symbol != "" && cursor {
@@ -908,7 +848,7 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !server.Offers(outlines.method, outlines.capability) {
+		if !outlines.offeredBy(server) {
 			because := q.lacks(server, outlines)
 			because.Reason += "; address the symbol by path, line and column"
 			return nil, &unavailableError{answer: because}
@@ -940,8 +880,7 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 			return nil, err
 		}
 	}
-	// A name path no outline has may name what is declared outside the
-	// folder, or name a symbol with more than its outline does.
+	// Try resolving symbols absent from outlines via uses, search, or embedded members.
 	var unresolved *unresolvedNameError
 	if len(exact) == 0 && path == "" {
 		t, err := q.targetOutsideOutline(name, want)
@@ -974,8 +913,7 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 
 	one := exact[0]
 	server := by[one.file]
-	// A scan reads a file with whichever server of its kind is at hand. The
-	// symbol is then asked about as if it had been addressed with its file.
+	// Re-resolve through serve so scan's reader choice does not affect the caller's handle.
 	if path == "" {
 		var err error
 		if server, err = q.serve(one.file); err != nil {
@@ -998,11 +936,8 @@ func (q *query) targetOutsideOutline(name string, want []string) (*target, error
 	return nil, nil
 }
 
-// distinct drops, from symbols with one name path, those their provider says
-// are another of them under the same name: where the definition of one leads
-// to another, as from a re-export to what it exports or between the
-// signatures of an overloaded function, they are one symbol, and the one led
-// to stands for it.
+// distinct collapses duplicate symbols (such as re-exports or overloads)
+// when one's definition leads to another.
 func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]symbol, error) {
 	same := make([]int, len(symbols))
 	led := make([]bool, len(symbols))
@@ -1012,7 +947,7 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	leads := make([][]place, len(symbols))
 	err := each(len(symbols), func(i int) error {
 		at, server := symbols[i].place, by[symbols[i].file]
-		if !server.Offers(defines.method, defines.capability) {
+		if !defines.offeredBy(server) {
 			return nil
 		}
 		var err error
@@ -1052,19 +987,11 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	return distinct, nil
 }
 
-// mentioned is where a symbol's name is written under its server's root: the
-// files, in path order, and the places in each.
 type mentioned struct {
 	files []string
 	at    map[string][]position
 }
 
-// mentions finds every file under a symbol's server's root that has the
-// symbol's name in its text as a whole word, on disk or in an open document,
-// among the files the server serves. A server that answers for the projects
-// of the files it is shown is shown each, so that it has loaded every project
-// that could use the symbol. Files it can't be shown, and files past the
-// limit, are left in the query's gaps.
 func (q *query) mentions(t *target) (mentioned, error) {
 	server := t.server
 	onDisk, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
@@ -1107,8 +1034,6 @@ func (q *query) mentions(t *target) (mentioned, error) {
 	return found, server.Show(found.files...)
 }
 
-// skipOutsideRoot leaves in the query's gaps the packages that hold files a server
-// serves outside its root, where it can't be shown them, each with the files.
 func (q *query) skipOutsideRoot(server *language.Server, outside map[string][]string) {
 	for dir, files := range outside {
 		q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.rel(dir)), fmt.Sprintf("outside %s, the root of %s", q.rel(server.Root()), server.Name()), files...)

@@ -21,27 +21,21 @@ var errNoParameterLabels = errors.New("no parameter labels")
 
 func signatureHelpParams(file string, at position, trigger string) map[string]any {
 	return map[string]any{
-		"textDocument": map[string]string{"uri": language.URI(file)},
+		"textDocument": textDoc(file),
 		"position":     at,
 		"context":      map[string]any{"triggerKind": 2, "triggerCharacter": trigger, "isRetrigger": false},
 	}
 }
 
-// changing is the operations that change code through what a provider's row
-// says carries them out, in the order code.status lists them.
 var changing = []string{"extract", "inline", "move", "signature", "fix", "format", "imports", "implement", "generate", "deps", "upgrade", "tidy"}
 
-// able says a provider offers one of those operations: its row names an
-// action or a command for it, or for one named after it and a dot, and it
-// lists actions or runs commands. It formats when it says so and its row
-// has the options it takes.
 func able(server *language.Server, name string) bool {
 	if name == "format" {
 		return server.Formatting() != nil && server.Offers(formats, "documentFormattingProvider")
 	}
 	for _, each := range server.Operations(name) {
 		row := server.Operation(each)
-		if row.Command != "" && server.Offers(commands.method, commands.capability) || row.Kinds != nil && server.Offers(acts.method, acts.capability) {
+		if row.Command != "" && commands.offeredBy(server) || row.Kinds != nil && acts.offeredBy(server) {
 			return true
 		}
 	}
@@ -78,8 +72,6 @@ type (
 	}
 )
 
-// unoffered is the answer for an operation a provider's row names nothing
-// for, with what the provider declares it can do.
 func (q *query) unoffered(server *language.Server, name string) Answer {
 	var (
 		kinds, commands []string
@@ -166,16 +158,13 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 		return changed{}, err
 	case len(t.server.Operations("move")) == 0:
 		return changed{Answer: q.unoffered(t.server, "move")}, nil
-	case !t.server.Offers(refers.method, refers.capability):
+	case !refers.offeredBy(t.server):
 		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
-	// Asked to move a declaration to the file it is in, gopls takes away
-	// imports that file needs.
+	// Moving a declaration to its own file makes gopls drop needed imports.
 	if p.To != "" && filepath.Join(q.folder, p.To) == t.file {
 		return q.unchanged(t.server, p.planParams)
 	}
-	// A move changes the uses that then reach the symbol another way, so
-	// the provider is brought to load every file that could use it.
 	found, err := q.uses(t)
 	if refused(err) {
 		return q.none(t.server, refusalText(err)), nil
@@ -210,7 +199,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 		return changed{}, err
 	case len(t.server.Operations(name)) == 0:
 		return changed{Answer: q.unoffered(t.server, "signature")}, nil
-	case !t.server.Offers(refers.method, refers.capability):
+	case !refers.offeredBy(t.server):
 		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server, row := t.server, t.server.Operation(name)

@@ -127,7 +127,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 }
 
 func (q *query) pulled(server *language.Server, file string) (items []jsontext.Value, refusal string, err error) {
-	answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
+	answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": textDoc(file)})
 	if refused(err) {
 		return nil, firstLine(err.Error()), nil
 	}

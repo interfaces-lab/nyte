@@ -70,14 +70,9 @@ type (
 	}
 )
 
-// upgradeReaders read, by the name a row gives the form, a finding a
-// provider left on a manifest where a dependency can be upgraded: text is
-// what the manifest has where the finding is, and fixes the fixes offered
-// for it.
+// gopls omits upgrades silently when the proxy is unreachable, so return the
+// provider's silent reason when no upgrades are reported.
 var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
-	// gopls marks the line that requires the module, as path and version,
-	// and offers to run go get with the path, an at sign and the newest
-	// version.
 	"gopls upgrade": func(text string, fixes []offer) Upgrade {
 		found := Upgrade{}
 		if fields := strings.Fields(text); len(fields) >= 2 {
@@ -98,16 +93,8 @@ var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
 	},
 }
 
-// vulnerabilityReaders read, by the name a row gives the form, what a
-// provider's command answers about the weaknesses a project's dependencies
-// have. A row's At has a path relative to the manifest's folder, and no
-// text.
 var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerability, error){
-	// govulncheck says each weakness once for the module that has it, once
-	// more for each package of it the code imports, and once more for each
-	// function of it the code calls, with the calls that lead there from
-	// the weak function back to the code's own. gopls answers with those
-	// findings and the advisories they name.
+	// govulncheck emits module, package, and function traces; keep the highest reach.
 	"govulncheck": func(result jsontext.Value) ([]Vulnerability, error) {
 		var answer struct {
 			Result struct {
@@ -176,11 +163,6 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 	},
 }
 
-// manifest finds the manifest a call is about and its provider: the file at
-// the path when it is one, and else the nearest one above the path, up to
-// the folder, that has the name the provider of a file there gives its
-// manifest. When no provider reads one there, it returns an *unavailableError.
-// The error for a folder with manifests under it names them, and none is taken.
 func (q *query) manifest(path, operation string) (string, *language.Server, error) {
 	if path = cmp.Or(path, "."); !filepath.IsLocal(path) {
 		return "", nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", path)}
@@ -190,8 +172,6 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 	if err != nil {
 		return "", nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(path) + " is not there"}
 	}
-	// none is the error where no manifest is found from the path: for a
-	// folder, the manifests under it are what the caller can choose from.
 	none := func(because Answer) (string, *language.Server, error) {
 		if !info.IsDir() {
 			return "", nil, &unavailableError{answer: because}
@@ -205,8 +185,6 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 		}
 		return "", nil, &unavailableError{answer: q.unavailable("", fmt.Sprintf("no manifest is in %s or above it, and under it are %s: give the path of one", filepath.ToSlash(filepath.Clean(path)), under))}
 	}
-	// A folder is asked about by a file in it that a provider serves, and
-	// first by one whose provider reads a manifest.
 	if info.IsDir() {
 		entries, err := os.ReadDir(from)
 		if err != nil {
@@ -247,8 +225,6 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 	}
 }
 
-// manifests lists the manifests under a folder, among the files git doesn't
-// ignore, in path order.
 func (q *query) manifests(under string) (string, error) {
 	listed, truncated, err := q.code.files.Listed(q.ctx, under)
 	if err != nil {

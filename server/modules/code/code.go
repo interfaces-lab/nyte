@@ -219,7 +219,7 @@ func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (def
 	switch {
 	case err != nil:
 		return definitionResult{}, err
-	case !t.server.Offers(defines.method, defines.capability):
+	case !defines.offeredBy(t.server):
 		return definitionResult{Answer: q.lacks(t.server, defines)}, nil
 	}
 	var found []place
@@ -253,7 +253,7 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	switch {
 	case err != nil:
 		return referencesResult{}, err
-	case !t.server.Offers(refers.method, refers.capability):
+	case !refers.offeredBy(t.server):
 		return referencesResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	found, err := q.uses(t)
@@ -297,7 +297,7 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 		if err != nil {
 			return symbolsResult{}, err
 		}
-		if !server.Offers(outlines.method, outlines.capability) {
+		if !outlines.offeredBy(server) {
 			return symbolsResult{Answer: q.lacks(server, outlines)}, nil
 		}
 		if err := q.present(file); err != nil {
@@ -438,7 +438,7 @@ func (q *query) providerStatus(file string) (Provider, error) {
 	}
 	found := Provider{Name: server.Name(), State: language.StateReady, Root: server.Root()}
 	for _, op := range operations {
-		if server.Offers(op.method, op.capability) || op == checks && server.Checks() {
+		if op.offeredBy(server) || op == checks && server.Checks() {
 			found.Offers = append(found.Offers, op.name)
 		} else {
 			found.Lacks = append(found.Lacks, op.name)

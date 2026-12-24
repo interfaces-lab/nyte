@@ -10,18 +10,11 @@ import (
 )
 
 const (
-	// around is how many unchanged lines a diff shows on each side of a change.
 	around = 3
-	// reach is how many lines may differ between two texts for their diff to
-	// be the shortest one. Past it, the diff replaces all that is between
-	// the lines the texts start and end with alike.
+	// Past reach differing lines, replace everything between matching prefix and suffix.
 	reach = 2000
 )
 
-// unified writes what turns one text of a file into another as git writes a
-// diff, which git apply takes in the folder the path is relative to. A file
-// that is made has no text before, and one that is removed none after. The
-// same texts give the same diff.
 func unified(path string, file language.Planned) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "diff --git a/%s b/%s\n", path, path)
@@ -48,8 +41,6 @@ func unified(path string, file language.Planned) string {
 			at, i, j = at+1, i+1, j+1
 			continue
 		}
-		// A hunk runs from a few lines before a change to a few after the
-		// last change that has another within reach of its lines around.
 		start, end := max(at-around, 0), at
 		for next := at; next < len(steps) && next-end <= 2*around; next++ {
 			if steps[next] != ' ' {
@@ -89,10 +80,6 @@ func unified(path string, file language.Planned) string {
 	return out.String()
 }
 
-// script is the shortest way from one list of lines to another: a space for
-// a line both have, a minus for one only the first has, a plus for one only
-// the second has. It is found as Myers finds it, between the lines the lists
-// start and end with alike.
 func script(a, b []string) []byte {
 	head := 0
 	for head < len(a) && head < len(b) && a[head] == b[head] {
