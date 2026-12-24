@@ -429,6 +429,17 @@ func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
 	if got := owner.Call("tests.run", params{"folder": tree(t, map[string]string{"go.mod": module["go.mod"], "price.go": module["price.go"]})}).Decode[ran](""); got.Answer.State != code.Complete {
 		t.Errorf("a package with no tests answers %+v, want it complete", got.Answer)
 	}
+
+	// node --test names a file it picked no test in as a test that passed.
+	dir = tree(t, map[string]string{
+		"own.marker": "", "a.test.js": "",
+		"run.sh":          "printf 'TAP version 13\\nok 1 - adds\\nok 2 - a.test.js\\n' > \"$1\"\n",
+		".nyte/code.json": `{"version": 1, "runners": [{"name": "own", "marker": "own.marker", "command": "sh run.sh {tmp}/report.tap {run}", "run": "{pattern}", "reader": "tap", "report": "{tmp}/report.tap"}]}`,
+	})
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+	if got := run("adds").Counts; got != (tests.Counts{Passed: 1}) {
+		t.Errorf("a name one test has counts %+v, want that test alone", got)
+	}
 }
 
 // waiting is a test script that starts a process, writes that process's ID

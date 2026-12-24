@@ -769,7 +769,11 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	inFolder := func(file string) string { return a.inFolder(u, file) }
 	suites := map[string]*Suite{}
 	for _, t := range got.tests {
-		a.selected = a.selected || t.outcome != Skipped && !t.file
+		if t.file && a.p.Run != "" {
+			// The name picked no test in the file.
+			continue
+		}
+		a.selected = a.selected || t.outcome != Skipped
 		name := inFolder(t.suite)
 		if suites[name] == nil {
 			suites[name] = &Suite{Name: name, Cached: slices.Contains(got.cached, t.suite)}
