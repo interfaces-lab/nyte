@@ -1,0 +1,45 @@
+diff --git a/server/api/patch.go b/server/api/patch.go
+index cf901f7b3e..d754ad647c 100644
+--- a/server/api/patch.go
++++ b/server/api/patch.go
+@@ -103,15 +103,9 @@ func (d *differ) object(base, next []byte, depth int) bool {
+ 		}
+ 	}
+ 	d.out = append(d.out, '}')
+-	removed := false
+-	for i, k := range kept {
+-		if k {
+-			continue
+-		}
+-		if named(was[:i], was[i].name) >= 0 || named(was[i+1:], was[i].name) >= 0 {
+-			return false
+-		}
+-		removed = true
++	removed, ok := dropped(was, kept)
++	if !ok {
++		return false
+ 	}
+ 	if removed || !ordered {
+ 		d.out = append(d.out, ",["...)
+@@ -142,6 +136,21 @@ func (d *differ) object(base, next []byte, depth int) bool {
+ 	return true
+ }
+ 
++// dropped says whether a member of was is not kept. It is not ok when one that
++// is not kept shares its name with another member.
++func dropped(was []member, kept []bool) (removed, ok bool) {
++	for i, k := range kept {
++		if k {
++			continue
++		}
++		if named(was[:i], was[i].name) >= 0 || named(was[i+1:], was[i].name) >= 0 {
++			return false, false
++		}
++		removed = true
++	}
++	return removed, true
++}
++
+ func (d *differ) array(base, next []byte, depth int) bool {
+ 	var wasBuf, nowBuf [16][]byte
+ 	was, ok := splitArray(base, wasBuf[:0])

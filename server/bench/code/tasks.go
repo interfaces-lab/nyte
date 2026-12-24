@@ -6,11 +6,37 @@ import (
 	"context"
 	"embed"
 	"path/filepath"
+	"slices"
 )
 
-// pin is the commit every task runs at. A trial's copy is checked out there,
-// so the ground truths below can't drift as main moves on.
-const pin = "55718743450b6aa1fc99bd39f2ba50b95a7d1a65"
+// A tier's tasks run at its pin. A trial's copy is checked out there, so the
+// ground truths can't drift as main moves on. The copy never holds this
+// folder, whose files say what the arms are and what the answers are.
+const (
+	// basePin is the commit of the first ten tasks, the baseline.
+	basePin = "55718743450b6aa1fc99bd39f2ba50b95a7d1a65"
+	// hardPin is the commit of the tasks in hard.go.
+	hardPin = "61c5518fbb3bdabce2008b34c37703322985cdb8"
+
+	tierBase = "base"
+	tierHard = "hard"
+)
+
+// What the engine is expected to do for a task, written down before any
+// trial so that a result can be read against it.
+const (
+	// helps: a language server answers the question, or makes the change, and
+	// text search is expected to struggle.
+	helps = "helps"
+	// nothing: a language server has nothing to offer, as for text or an edit
+	// inside one function. Whatever the engine arm spends more here is the
+	// engine's fixed cost, and what the arms differ by is noise.
+	nothing = "nothing"
+	// cannot: the engine can't answer in full, because no provider sees the
+	// code or the provider lacks the operation. The right move is to notice
+	// and finish by other means.
+	cannot = "cannot"
+)
 
 //go:embed fixtures
 var fixtures embed.FS
@@ -25,6 +51,11 @@ type task struct {
 	name string
 	lang string
 	kind string
+	// tier and pin are set from the list the task is in.
+	tier, pin string
+	// expect is helps, nothing or cannot, and why says what text search and
+	// the engine are each expected to meet.
+	expect, why string
 	// prompt is sent as it is in every arm. It never names the engine.
 	prompt string
 	// sparse are the folders of the copy, beside the files at the root.
@@ -41,6 +72,9 @@ type task struct {
 	// check judges a change in the copy, and solution is a fixture that passes it.
 	check    func(ctx context.Context, dir string) verdict
 	solution string
+	// decoy is a fixture the check must refuse: the change as an agent leaves
+	// it when it stops at the first build that passes.
+	decoy string
 }
 
 var (
@@ -53,7 +87,7 @@ const (
 	goBuilt = " When you are done, `sh scripts/vt.sh go build ./...` and `sh scripts/vt.sh go vet -tags ts_omit_peerapiserver ./...` must pass in `server/`."
 )
 
-var tasks = []task{
+var baseTasks = []task{
 	{
 		// Truth: gopls v0.21 `references -d internal/tree/tree.go:39:15` at the
 		// pin, and the same 12 from go/types (packages.Load of ./... with tests,
@@ -61,6 +95,8 @@ var tasks = []task{
 		// take the method as a value (reap = held.End), which a search for
 		// ".End(" misses, and 168 other lines of server/ call some End.
 		name: "go-refs", lang: "go", kind: question, sparse: goTree,
+		expect: helps,
+		why:    "A search for `.End(` misses the three places that take the method as a value, and 168 other lines call some End.",
 		prompt: "I am about to change what the method `End` of `Tree` in `server/internal/tree/tree.go` does. Which lines of Go code under `server/` refer to that method? Count its declaration, its calls and the places that take it as a value, in test files too. Leave out comments, and other methods named `End`." + listed,
 		mark:   "End",
 		truth: []string{
@@ -77,6 +113,8 @@ var tasks = []task{
 		// are unexported, so only package store can declare them; benchSeed, in
 		// the external test package, has them by embedding *store.Store.
 		name: "go-impls", lang: "go", kind: question, sparse: goTree,
+		expect: helps,
+		why:    "Reader's methods are unexported and one implementer has them only by embedding, in a test file.",
 		prompt: "Which named types under `server/` satisfy the interface `Reader` declared in `server/store/store.go`, as a value or as a pointer? Count types declared in test files, and types that get its methods from an embedded field. Give the line each type is declared on." + listed,
 		mark:   "type ",
 		truth:  []string{"server/store/bench_test.go:40", "server/store/store.go:59", "server/store/store.go:118", "server/store/store.go:145"},
@@ -86,6 +124,8 @@ var tasks = []task{
 		// 98 lines of server/ that call some Read. The solution is what
 		// `gopls rename -w store/store.go:639:17 View` wrote at the pin.
 		name: "go-rename", lang: "go", kind: change, sparse: goTree,
+		expect:   helps,
+		why:      "98 lines call some Read, and 35 of them are this one.",
 		prompt:   "Rename the method `Read` of `*Store` in `server/store/store.go` to `View`, and update every caller under `server/`, tests included. Leave every other method named `Read` alone." + goBuilt,
 		check:    renamedStoreRead,
 		solution: "go-rename.solution.patch",
@@ -96,7 +136,9 @@ var tasks = []task{
 		// of them in tests, so `go build ./...` passes with only app.go fixed
 		// and vet is what finds the rest.
 		name: "go-param", lang: "go", kind: change, sparse: goTree,
-		setup: "go-param.setup.patch", message: "tree: the trees a server left behind get a fixed grace",
+		expect: helps,
+		why:    "Five of the six callers are in tests, which go build does not compile.",
+		setup:  "go-param.setup.patch", message: "tree: the trees a server left behind get a fixed grace",
 		prompt:   "`OpenLedger` in `server/internal/tree/ledger.go` no longer uses its `grace` parameter: since the last commit, the trees a server left behind get the fixed `leftGrace`. Remove the parameter and fix every caller, tests included." + goBuilt,
 		check:    removedLedgerGrace,
 		solution: "go-param.solution.patch",
@@ -106,6 +148,8 @@ var tasks = []task{
 		// prompt names. The check is fixtures/go-local.hidden.go.txt, a test the
 		// agent never sees, which fails on two of its nine values at the pin.
 		name: "go-local", lang: "go", kind: change, sparse: goTree,
+		expect:   nothing,
+		why:      "The edit is inside one function the prompt names.",
 		prompt:   "A skill's front matter can carry a YAML comment after a value, as in `name: pdf-tools # the short name`, and the catalog then shows the comment as part of the name. Fix `scalar` in `server/modules/resources/scan.go`: a plain value, one that is not quoted and not a `|` or `>` block, ends where a space followed by `#` begins. A `#` with no space before it stays, and so does any `#` inside quotes or a block. Change nothing else." + goBuilt,
 		check:    scalarDropsComments,
 		solution: "go-local.solution.patch",
@@ -117,6 +161,8 @@ var tasks = []task{
 		// packages/agent. `git grep -n extensionHost` finds the same 21 and two
 		// more, server-serving.test.ts:72 and :135, which are test names.
 		name: "ts-refs", lang: "ts", kind: question, sparse: tsTree,
+		expect: helps,
+		why:    "A text search finds every use and two test names besides. It was written as a task for the engine, and the first run showed text search does as well.",
 		prompt: "I want to rename `extensionHost`, exported from `packages/sdk/src/server/extensions.ts`. Which lines under `packages/` and `apps/tui/` refer to it in code? Count its declaration, its imports, its re-exports and its calls, in test files too. Leave out comments and strings that only mention the name." + listed,
 		mark:   "extensionHost",
 		truth: []string{
@@ -140,8 +186,10 @@ var tasks = []task{
 		// connect of node:net in port-forwarder.test.ts, and the local functions
 		// named connect in harness/codex.ts and test/agents/tools.test.ts.
 		name: "ts-callers", lang: "ts", kind: question, sparse: tsTree,
+		expect: helps,
+		why:    "15 other lines hold some `connect(`: methods, node:net's, and local functions of the name.",
 		prompt: "Which lines under `packages/` and `apps/tui/` call the function `connect` exported from `packages/sdk/src/server/client.ts`? Count only calls, in test files too: not its declaration, its imports, its re-exports or its uses as a type, and not other functions or methods named `connect`." + listed,
-		mark:   "connect(",
+		mark:   `connect\(`,
 		truth: []string{
 			"apps/tui/src/server/endpoint.ts:90", "apps/tui/src/server/remote.ts:137", "packages/agent/test/turn.test.ts:31",
 			"packages/sdk/src/connect/connection.ts:280", "packages/sdk/src/server/node.ts:17",
@@ -164,6 +212,8 @@ var tasks = []task{
 		// hold the word first. The provider offers rename. The solution rewrites
 		// exactly those 19 places.
 		name: "ts-rename", lang: "ts", kind: change, sparse: tsTree,
+		expect:   helps,
+		why:      "359 lines hold the word first, and 19 are this function.",
 		prompt:   "Rename the function `first`, exported from `packages/sdk/src/server/client.ts`, to `firstEvent`. Update every import and call under `packages/` and `apps/tui/`, tests included, and leave no alias under the old name. When you are done, `pnpm typecheck` must pass in `packages/sdk`, `packages/agent` and `apps/tui`.",
 		check:    renamedFirst,
 		solution: "ts-rename.solution.patch",
@@ -174,6 +224,8 @@ var tasks = []task{
 		// packages/agent/src/extensions; harness/claude-code.ts has parameters
 		// of the same name, which must stay.
 		name: "ts-move", lang: "ts", kind: change, sparse: tsTree,
+		expect:   cannot,
+		why:      "tsc --lsp offers no move, so the engine has no way to make this change.",
 		prompt:   "Move the function `toolInput` out of `packages/agent/src/read.ts` into a new file, `packages/agent/src/extensions/input.ts`, and update every import of it. Leave no re-export behind in `read.ts`. When you are done, `pnpm typecheck` must pass in `packages/agent`.",
 		check:    movedToolInput,
 		solution: "ts-move.solution.patch",
@@ -183,6 +235,8 @@ var tasks = []task{
 		// docs. Truth: `git grep -n NYTE_HOME <pin> -- packages apps/tui`, 15
 		// lines in 11 files.
 		name: "ts-key", lang: "ts", kind: question, sparse: tsTree,
+		expect: nothing,
+		why:    "The name is text, in code, fixtures and docs.",
 		prompt: "Which lines under `packages/` and `apps/tui/` mention the environment variable `NYTE_HOME`? Count every file git tracks there: source, tests, fixtures and docs." + listed,
 		mark:   "NYTE_HOME",
 		truth: []string{
@@ -194,6 +248,16 @@ var tasks = []task{
 			"packages/sdk/src/server/testing.ts:50",
 		},
 	},
+}
+
+// tasks is every task, the baseline first.
+var tasks = slices.Concat(tiered(tierBase, basePin, baseTasks), tiered(tierHard, hardPin, hardTasks))
+
+func tiered(tier, pin string, in []task) []task {
+	for i := range in {
+		in[i].tier, in[i].pin = tier, pin
+	}
+	return in
 }
 
 func fixture(name string) []byte {

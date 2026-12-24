@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,11 +26,18 @@ type record struct {
 	Variant string `json:"variant,omitzero"`
 	Arm     string `json:"arm"`
 	Agent   string `json:"agent"`
-	Task    string `json:"task"`
-	Lang    string `json:"lang"`
-	Kind    string `json:"kind"`
-	Rep     int    `json:"rep"`
-	Pin     string `json:"pin"`
+	// Model is the name the provider gives the model, because an alias such
+	// as sonnet names another model after an update of the agent's CLI.
+	Model string `json:"model,omitzero"`
+	Task  string `json:"task"`
+	Lang  string `json:"lang"`
+	Kind  string `json:"kind"`
+	// Tier and Expect are the task's, written on the record so a summary
+	// reads them as they were when the trial ran.
+	Tier   string `json:"tier,omitzero"`
+	Expect string `json:"expect,omitzero"`
+	Rep    int    `json:"rep"`
+	Pin    string `json:"pin"`
 	// taught is what the trial confirmed about the skill before its chat was made.
 	taught
 	// Error says the trial itself failed, as when the server didn't start or
@@ -43,7 +51,8 @@ type record struct {
 	measures
 	verdict
 	Calls []call `json:"calls"`
-	// Ran is every nyte code command of the trial, in the order they ended.
+	// Ran is every nyte code and nyte test command of the trial, in the order
+	// they ended.
 	Ran    []ran  `json:"ran,omitzero"`
 	Answer string `json:"answer,omitzero"`
 	Patch  string `json:"patch,omitzero"`
@@ -125,7 +134,6 @@ type bench struct {
 	// scratch holds the copy, the server's home and its log while a trial
 	// runs. Each is removed when the trial ends, however it ends.
 	scratch string
-	agent   string
 	variant string
 	limit   time.Duration
 }
@@ -228,9 +236,10 @@ func (b bench) logTail() string {
 	return string(log[max(0, len(log)-1000):])
 }
 
-// trial runs one task once in one arm, and leaves nothing behind.
-func (b bench) trial(ctx context.Context, t task, arm string, rep int) record {
-	r := record{Variant: b.variant, Arm: arm, Agent: b.agent, Task: t.name, Lang: t.lang, Kind: t.kind, Rep: rep, Pin: pin, Calls: []call{}}
+// trial runs one task once in one arm with one model, and leaves nothing
+// behind.
+func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) record {
+	r := record{Variant: b.variant, Arm: arm, Agent: agent, Task: t.name, Lang: t.lang, Kind: t.kind, Tier: t.tier, Expect: t.expect, Rep: rep, Pin: t.pin, Calls: []call{}}
 	failed := func(err error) record {
 		r.Error = err.Error()
 		return r
@@ -247,6 +256,18 @@ func (b bench) trial(ctx context.Context, t task, arm string, rep int) record {
 	if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
 		return failed(err)
 	}
+	there := map[string]bool{}
+	if entries, err := os.ReadDir("/tmp"); err == nil {
+		for _, entry := range entries {
+			there[entry.Name()] = true
+		}
+	}
+	// An agent writes logs and scripts to /tmp by name, whatever its TMPDIR.
+	defer func() {
+		for _, left := range strays(r.Calls, there) {
+			_ = os.RemoveAll(left)
+		}
+	}()
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return failed(err)
@@ -282,6 +303,24 @@ func (b bench) trial(ctx context.Context, t task, arm string, rep int) record {
 	return r
 }
 
+var inTmp = regexp.MustCompile(`(?:^|[^\w.-])/(?:private/)?tmp/([\w.+-]+)`)
+
+// strays are the entries of /tmp that a trial's tool calls name and that were
+// not there when it began. What another session put there, and what this
+// trial wrote without a tool call that names it, is left alone.
+func strays(calls []call, there map[string]bool) []string {
+	var left []string
+	for _, c := range calls {
+		for _, named := range inTmp.FindAllStringSubmatch(c.Command+" "+c.Path, -1) {
+			path := "/tmp/" + named[1]
+			if _, err := os.Lstat(path); err == nil && !there[named[1]] && !slices.Contains(left, path) {
+				left = append(left, path)
+			}
+		}
+	}
+	return left
+}
+
 func judge(ctx context.Context, t task, dir, answer string) verdict {
 	if t.kind == question {
 		return scoreAnswer(answer, dir, t.truth)
@@ -312,7 +351,7 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 	if err := owner.Call(ctx, "workspace.trust", map[string]any{"folder": dir, "trusted": true}, nil); err != nil {
 		return err
 	}
-	agent, thinking, _ := strings.Cut(b.agent, "@")
+	agent, thinking, _ := strings.Cut(r.Agent, "@")
 	provider, model, _ := strings.Cut(agent, "/")
 	chat, sent := "chat_"+uuid.NewV7().String(), "entry_"+uuid.NewV7().String()
 	create := map[string]any{"id": chat, "title": "codebench " + r.Task, "folder": dir, "model": map[string]string{"provider": provider, "id": model}}
@@ -328,9 +367,29 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 			break
 		}
 		if time.Now().After(offered) || ctx.Err() != nil {
-			return fmt.Errorf("the server offers no %s after 90 s: %w", b.agent, err)
+			return fmt.Errorf("the server offers no %s after 90 s: %w", r.Agent, err)
 		}
 		time.Sleep(time.Second)
+	}
+
+	var offer struct {
+		Providers []struct {
+			ID     string `json:"id"`
+			Models []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if err := owner.First(ctx, "models.watch", map[string]any{}, &offer); err != nil {
+		return err
+	}
+	for _, p := range offer.Providers {
+		for _, m := range p.Models {
+			if p.ID == provider && m.ID == model {
+				r.Model = m.Name
+			}
+		}
 	}
 
 	began := time.Now()
@@ -446,6 +505,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 			made := call{Name: st.Name, Outcome: st.Outcome}
 			made.Command, _ = st.Input["command"].(string)
 			made.Path, _ = st.Input["path"].(string)
+			made.Pattern, _ = st.Input["pattern"].(string)
 			// A step leaves out an input over 2 KB, and clips a result to its start.
 			if st.Input == nil && st.Name == "shell" {
 				var said entry
@@ -458,7 +518,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 					}
 				}
 			}
-			if strings.Contains(made.Command, "nyte code") && st.Result != "" {
+			if (strings.Contains(made.Command, "nyte code") || strings.Contains(made.Command, "nyte test")) && st.Result != "" {
 				var result entry
 				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Result}, &result); err != nil {
 					return err
@@ -507,6 +567,15 @@ func readRecords(paths string) ([]record, error) {
 			var r record
 			if err := json.Unmarshal([]byte(line), &r); err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			// A record from before tasks had tiers takes its task's, and one from
+			// before the engine's commands were put beside the tool calls is
+			// counted again from the calls it holds.
+			if at := slices.IndexFunc(tasks, func(t task) bool { return t.name == r.Task }); at >= 0 && r.Tier == "" {
+				r.Tier, r.Expect = tasks[at].tier, tasks[at].expect
+			}
+			if len(r.Ran) > 0 && len(r.Uses) == 0 {
+				r.measures = measure(r.Calls, r.Ran)
 			}
 			records = append(records, r)
 		}

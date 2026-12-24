@@ -1,0 +1,38 @@
+package tailnet_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet"
+)
+
+// The assignment is the check that Offline, or a pointer to it, has every
+// method of Node: it doesn't compile otherwise.
+var offline tailnet.Node = new(tailnet.Offline)
+
+func TestCodebenchAnOfflineNodeAnswersEveryQuestionOfANode(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := offline.Next(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Next on a canceled context answers %v, want the context's error", err)
+	}
+	if err := offline.Rename(t.Context(), "studio"); !errors.Is(err, tailnet.ErrOffline) {
+		t.Errorf("Rename answers %v, want ErrOffline", err)
+	}
+	if device, err := offline.WhoIs(t.Context(), "100.64.0.1"); device != nil || !errors.Is(err, tailnet.ErrOffline) {
+		t.Errorf("WhoIs answers %v and %v, want no device and ErrOffline", device, err)
+	}
+	if err := offline.Certify(t.Context(), "studio.example.ts.net"); !errors.Is(err, tailnet.ErrOffline) {
+		t.Errorf("Certify answers %v, want ErrOffline", err)
+	}
+	if listener, domain, err := offline.ListenHTTPS(t.Context()); listener != nil || domain != "" || !errors.Is(err, tailnet.ErrOffline) {
+		t.Errorf("ListenHTTPS answers %v, %q and %v, want no listener, no domain and ErrOffline", listener, domain, err)
+	}
+	if err := offline.Close(); err != nil {
+		t.Errorf("Close answers %v, want nil", err)
+	}
+}

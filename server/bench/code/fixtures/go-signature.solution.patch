@@ -1,0 +1,79 @@
+diff --git a/server/internal/data/messages.go b/server/internal/data/messages.go
+index 341f8407df..6bee14545e 100644
+--- a/server/internal/data/messages.go
++++ b/server/internal/data/messages.go
+@@ -71,7 +71,7 @@ func (m *Messages) Reset(reason string) {
+ 	closeReset(m.ws, reason)
+ }
+ 
+-func (m *Messages) Close() error {
++func (m *Messages) Close(reason string) error {
+ 	m.mu.Lock()
+ 	err := m.err
+ 	if err == nil {
+@@ -80,7 +80,7 @@ func (m *Messages) Close() error {
+ 	m.mu.Unlock()
+ 
+ 	if err == nil {
+-		_ = m.ws.Close(websocket.StatusNormalClosure, "")
++		_ = m.ws.Close(websocket.StatusNormalClosure, reason)
+ 	}
+ 	m.resetting.Wait()
+ 	m.cancel()
+diff --git a/server/internal/data/server.go b/server/internal/data/server.go
+index 0bb0a7a19f..ee8af3648f 100644
+--- a/server/internal/data/server.go
++++ b/server/internal/data/server.go
+@@ -138,7 +138,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		messages := newMessages(ws, helloLimit)
+ 		stream, serve = messages, func() {
+ 			entry.messages(messages.Context(), hello, messages)
+-			_ = messages.Close()
++			_ = messages.Close("")
+ 		}
+ 	}
+ 
+diff --git a/server/modules/terminals/lane_test.go b/server/modules/terminals/lane_test.go
+index cddf0c6d5b..f04420af33 100644
+--- a/server/modules/terminals/lane_test.go
++++ b/server/modules/terminals/lane_test.go
+@@ -60,7 +60,7 @@ func connect(t *testing.T, owner *nytetest.Client, term, client, name string, ep
+ 		t.Fatalf("couldn't attach to %s: %v", term, err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = conn.Close() })
++	t.Cleanup(func() { _ = conn.Close("") })
+ 
+ 	return &viewer{t: t, conn: conn, client: client, epoch: epoch, at: after, acked: after}
+ }
+@@ -208,7 +208,7 @@ func TestALaneResumesAfterADropWithoutLosingOrRepeatingAByte(t *testing.T) {
+ 		t.Errorf("attached after 0, the lane sent %d snapshots", first.snapshots)
+ 	}
+ 
+-	if err := first.conn.Close(); err != nil {
++	if err := first.conn.Close(""); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 
+@@ -313,7 +313,7 @@ func TestTheSizeFollowsItsOwner(t *testing.T) {
+ 	check("the studio takes it", studio.want(100, 30, 1), sized{100, 30, true, "Studio"}, [2]uint16{100, 30})
+ 	check("the studio gives it back", studio.want(100, 30, 2), sized{50, 20, false, "iPhone"}, [2]uint16{50, 20})
+ 
+-	if err := phone.conn.Close(); err != nil {
++	if err := phone.conn.Close(""); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 
+diff --git a/server/modules/terminals/terminals_test.go b/server/modules/terminals/terminals_test.go
+index c94548ab82..22b2e450c2 100644
+--- a/server/modules/terminals/terminals_test.go
++++ b/server/modules/terminals/terminals_test.go
+@@ -278,7 +278,7 @@ func TestATerminalsLife(t *testing.T) {
+ 	r.Call("terminals.write", params{"id": term, "data": "\x04"}).AssertOK()
+ 	first.until("the size", func() bool { return bytes.Contains(first.out, []byte("30 100\r\n")) })
+ 
+-	if err := first.conn.Close(); err != nil {
++	if err := first.conn.Close(""); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 

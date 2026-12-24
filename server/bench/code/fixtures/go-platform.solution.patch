@@ -1,0 +1,55 @@
+diff --git a/server/cli/server.go b/server/cli/server.go
+index ef38e339c3..dc68947eda 100644
+--- a/server/cli/server.go
++++ b/server/cli/server.go
+@@ -277,7 +277,7 @@ func (e *env) run(opts *runOptions) error {
+ 		}, func() {
+ 			log.Info("the machine woke; resuming the agents once the network is back")
+ 			upkeep.Go(func() {
+-				if err := server.Wake(ctx, power.Online); err != nil {
++				if err := server.Wake(ctx, func(ctx context.Context) { power.Online(ctx) }); err != nil {
+ 					log.Error("couldn't resume the agents", "error", err)
+ 				}
+ 			})
+diff --git a/server/internal/power/online_darwin.go b/server/internal/power/online_darwin.go
+index 7d0dbfab3d..2077ac07ed 100644
+--- a/server/internal/power/online_darwin.go
++++ b/server/internal/power/online_darwin.go
+@@ -12,20 +12,23 @@ import (
+ 	"sync"
+ )
+ 
+-func Online(ctx context.Context) {
++// Online waits for the network, and says whether it came before ctx ended.
++func Online(ctx context.Context) bool {
+ 	ready := make(chan struct{})
+ 	handle := cgo.NewHandle(sync.OnceFunc(func() { close(ready) }))
+ 	defer handle.Delete()
+ 
+ 	w := C.onlineWatch(C.uintptr_t(handle))
+ 	if w == nil {
+-		return
++		return true
+ 	}
+ 	defer C.onlineUnwatch(w)
+ 
+ 	select {
+ 	case <-ready:
++		return true
+ 	case <-ctx.Done():
++		return false
+ 	}
+ }
+ 
+diff --git a/server/internal/power/power_other.go b/server/internal/power/power_other.go
+index c8ea5d5378..f9b5f4059a 100644
+--- a/server/internal/power/power_other.go
++++ b/server/internal/power/power_other.go
+@@ -10,6 +10,6 @@ func Watch(ctx context.Context, sleep, wake func()) error {
+ 	return nil
+ }
+ 
+-func Online(context.Context) {}
++func Online(context.Context) bool { return true }
+ 
+ func PluggedIn() bool { return false }

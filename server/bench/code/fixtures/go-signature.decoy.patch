@@ -1,0 +1,35 @@
+diff --git a/server/internal/data/messages.go b/server/internal/data/messages.go
+index 341f8407df..6bee14545e 100644
+--- a/server/internal/data/messages.go
++++ b/server/internal/data/messages.go
+@@ -71,7 +71,7 @@ func (m *Messages) Reset(reason string) {
+ 	closeReset(m.ws, reason)
+ }
+ 
+-func (m *Messages) Close() error {
++func (m *Messages) Close(reason string) error {
+ 	m.mu.Lock()
+ 	err := m.err
+ 	if err == nil {
+@@ -80,7 +80,7 @@ func (m *Messages) Close() error {
+ 	m.mu.Unlock()
+ 
+ 	if err == nil {
+-		_ = m.ws.Close(websocket.StatusNormalClosure, "")
++		_ = m.ws.Close(websocket.StatusNormalClosure, reason)
+ 	}
+ 	m.resetting.Wait()
+ 	m.cancel()
+diff --git a/server/internal/data/server.go b/server/internal/data/server.go
+index 0bb0a7a19f..ee8af3648f 100644
+--- a/server/internal/data/server.go
++++ b/server/internal/data/server.go
+@@ -138,7 +138,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		messages := newMessages(ws, helloLimit)
+ 		stream, serve = messages, func() {
+ 			entry.messages(messages.Context(), hello, messages)
+-			_ = messages.Close()
++			_ = messages.Close("")
+ 		}
+ 	}
+ 

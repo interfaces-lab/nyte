@@ -1,0 +1,174 @@
+diff --git a/server/bench/run/main.go b/server/bench/run/main.go
+index 268318d83c..4f39edce98 100644
+--- a/server/bench/run/main.go
++++ b/server/bench/run/main.go
+@@ -136,7 +136,7 @@ func run(ctx context.Context) error {
+ 
+ 	dial := func(socket string) (c *client.Client, err error) {
+ 		for range 200 {
+-			if c, err = client.Dial(ctx, filepath.Join(home, "server", socket)); err == nil {
++			if c, err = client.Dial(filepath.Join(home, "server", socket)); err == nil {
+ 				return c, nil
+ 			}
+ 			time.Sleep(25 * time.Millisecond)
+diff --git a/server/cli/client.go b/server/cli/client.go
+index ab3150a245..5d25b2e30c 100644
+--- a/server/cli/client.go
++++ b/server/cli/client.go
+@@ -141,7 +141,7 @@ func call(ctx context.Context, p paths, method string, params any, within time.D
+ 		return broken
+ 	}
+ 
+-	conn, err := client.Dial(ctx, p.owner)
++	conn, err := client.Dial(p.owner)
+ 	if err != nil {
+ 		return nil, lost(unreachable(p, err))
+ 	}
+diff --git a/server/cli/code_edit_test.go b/server/cli/code_edit_test.go
+index 4e530b2ee3..86cf3d360e 100644
+--- a/server/cli/code_edit_test.go
++++ b/server/cli/code_edit_test.go
+@@ -144,7 +144,7 @@ func TestARenameWhoseAnswerIsLostPointsAtWhatChanged(t *testing.T) {
+ 		}
+ 	}
+ 	until("the server answering", func() bool {
+-		owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
++		owner, err := client.Dial(filepath.Join(home, "server", "nyte.sock"))
+ 		if err == nil {
+ 			_ = owner.Close()
+ 		}
+diff --git a/server/cli/engine_test.go b/server/cli/engine_test.go
+index 067e23bf49..d34e8324dd 100644
+--- a/server/cli/engine_test.go
++++ b/server/cli/engine_test.go
+@@ -113,11 +113,11 @@ func TestANyteCommandAChatRunsReachesTheServerThatRunsTheChat(t *testing.T) {
+ 	}
+ 	home := serve(t, "NYTE_HOME="+filepath.Join(other, "home"), "PATH="+other+":"+os.Getenv("PATH"))
+ 
+-	owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
++	owner, err := client.Dial(filepath.Join(home, "server", "nyte.sock"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	engine, err := client.Dial(t.Context(), filepath.Join(home, "server", "engine.sock"))
++	engine, err := client.Dial(filepath.Join(home, "server", "engine.sock"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/server/cli/forward.go b/server/cli/forward.go
+index 3d32a5d683..edcdcdb259 100644
+--- a/server/cli/forward.go
++++ b/server/cli/forward.go
+@@ -93,7 +93,7 @@ func (e *env) forward(target string, localPort int) error {
+ 	ctx, stop := context.WithCancelCause(interrupted)
+ 	defer stop(nil)
+ 
+-	control, err := client.Dial(ctx, p.owner)
++	control, err := client.Dial(p.owner)
+ 	if err != nil {
+ 		return unreachable(p, err)
+ 	}
+diff --git a/server/cli/server.go b/server/cli/server.go
+index ef38e339c3..fd0b3f0710 100644
+--- a/server/cli/server.go
++++ b/server/cli/server.go
+@@ -517,7 +517,7 @@ func (e *env) status() error {
+ 		memory  *serverMemory
+ 	)
+ 	probeCtx, cancel := context.WithTimeout(context.Background(), probeWithin)
+-	conn, err := client.Dial(probeCtx, p.owner)
++	conn, err := client.Dial(p.owner)
+ 	if err != nil {
+ 		cancel()
+ 		if notRunning(unreachable(p, err)) {
+diff --git a/server/cli/server_test.go b/server/cli/server_test.go
+index fc17d28ba5..2b1c95ff37 100644
+--- a/server/cli/server_test.go
++++ b/server/cli/server_test.go
+@@ -131,7 +131,7 @@ func serve(t *testing.T, env ...string) string {
+ 	})
+ 
+ 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+-		owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
++		owner, err := client.Dial(filepath.Join(home, "server", "nyte.sock"))
+ 		if err == nil {
+ 			_ = owner.Close()
+ 
+diff --git a/server/client/client.go b/server/client/client.go
+index 48aa5ed987..5b02f92fd3 100644
+--- a/server/client/client.go
++++ b/server/client/client.go
+@@ -40,7 +40,7 @@ type call struct {
+ // dialWithin is how long Dial waits for the server to take the connection.
+ const dialWithin = 10 * time.Second
+ 
+-func Dial(ctx context.Context, socket string) (*Client, error) {
++func Dial(socket string) (*Client, error) {
+ 	dialing, cancel := context.WithTimeout(context.Background(), dialWithin)
+ 	defer cancel()
+ 	return DialServing(dialing, socket, nil)
+diff --git a/server/client/client_test.go b/server/client/client_test.go
+index b5d498a61e..e5570dbe61 100644
+--- a/server/client/client_test.go
++++ b/server/client/client_test.go
+@@ -51,7 +51,7 @@ func serve(t *testing.T) (string, <-chan string) {
+ 
+ func dial(tb testing.TB, socket string) *client.Client {
+ 	tb.Helper()
+-	c, err := client.Dial(tb.Context(), socket)
++	c, err := client.Dial(socket)
+ 	if err != nil {
+ 		tb.Fatal(err)
+ 	}
+diff --git a/server/modules/language/language_test.go b/server/modules/language/language_test.go
+index 2e4f08b84e..ded016fa31 100644
+--- a/server/modules/language/language_test.go
++++ b/server/modules/language/language_test.go
+@@ -329,7 +329,7 @@ func TestAMalformedLanguageServerFailsPromptly(t *testing.T) {
+ 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+ 	defer cancel()
+ 
+-	raw, err := client.Dial(ctx, owner.Socket())
++	raw, err := client.Dial(owner.Socket())
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/server/modules/ports/ports_test.go b/server/modules/ports/ports_test.go
+index 03830ec402..2916ff9455 100644
+--- a/server/modules/ports/ports_test.go
++++ b/server/modules/ports/ports_test.go
+@@ -173,7 +173,7 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
+ 		}
+ 	}()
+ 
+-	asker, err := client.Dial(t.Context(), owner.Socket())
++	asker, err := client.Dial(owner.Socket())
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/server/workspace/files_darwin_test.go b/server/workspace/files_darwin_test.go
+index ee8f843df1..4f61a88bff 100644
+--- a/server/workspace/files_darwin_test.go
++++ b/server/workspace/files_darwin_test.go
+@@ -826,7 +826,7 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
+ 	ctx, cancel := context.WithTimeout(t.Context(), within)
+ 	defer cancel()
+ 
+-	raw, err := client.Dial(ctx, server.Socket())
++	raw, err := client.Dial(server.Socket())
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/server/workspace/workspace_darwin_test.go b/server/workspace/workspace_darwin_test.go
+index 435aff4287..fe998c2456 100644
+--- a/server/workspace/workspace_darwin_test.go
++++ b/server/workspace/workspace_darwin_test.go
+@@ -727,7 +727,7 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
+ 			hook(t, filepath.Join(bare.Dir, "hooks", c.blocked), script)
+ 
+ 			app := nytetest.New(t)
+-			before, dialErr := client.Dial(t.Context(), app.Owner().Socket())
++			before, dialErr := client.Dial(app.Owner().Socket())
+ 			if dialErr != nil {
+ 				t.Fatal(dialErr)
+ 			}

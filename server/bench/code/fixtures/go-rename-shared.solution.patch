@@ -1,0 +1,672 @@
+diff --git a/server/app/app.go b/server/app/app.go
+index 03c6a388de..35273b5dba 100644
+--- a/server/app/app.go
++++ b/server/app/app.go
+@@ -180,7 +180,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 
+ 	if opts.Trees != "" {
+ 		if a.Trees, err = tree.OpenLedger(opts.Trees, reapAfter); a.Trees == nil {
+-			return nil, errors.Join(err, st.Close())
++			return nil, errors.Join(err, st.Shutdown())
+ 		}
+ 		if err != nil && opts.Log != nil {
+ 			opts.Log.Error("couldn't end everything a server before this one left running", "error", err)
+@@ -189,13 +189,13 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 
+ 	if opts.Agents != (agentenv.Env{}) {
+ 		if err = opts.Agents.Link(); err != nil {
+-			return nil, errors.Join(err, st.Close())
++			return nil, errors.Join(err, st.Shutdown())
+ 		}
+ 	}
+ 
+ 	a.review = review.New(st, func(write func()) { a.files.Exclusive(write) })
+ 	if err = a.review.Load(ctx); err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 	a.files = workspace.New(opts.Workspace, a.review)
+ 	a.models = models.New(st)
+@@ -216,7 +216,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 			}
+ 		},
+ 	}); err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 	if a.chats, err = chats.New(chats.Options{
+ 		Store:     st,
+@@ -236,16 +236,16 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 			StopJob: func(ctx context.Context, job id.Terminal) error { return a.terminals.Stop(ctx, job) },
+ 		},
+ 	}); err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 	a.settings = settings.New(st, builtIn, builtInSections)
+ 	a.extensions = extensions.New(st, a.settings, a.chats)
+ 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 
+ 	if err = a.chats.Recover(ctx); err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 
+ 	a.uploads = attachments.New(opts.Attachments, a.chats)
+@@ -257,12 +257,12 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After)
+ 	lost, err := a.terminals.Recover(ctx)
+ 	if err != nil {
+-		return nil, errors.Join(err, st.Close())
++		return nil, errors.Join(err, st.Shutdown())
+ 	}
+ 
+ 	a.secrets = secrets.New(opts.Secrets)
+ 	if err := a.secrets.Expire(); err != nil {
+-		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), a.files.Close(), st.Close())
++		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), a.files.Close(), st.Shutdown())
+ 	}
+ 	a.tailscale = tailscale.New(tailscale.Options{
+ 		Dir:      opts.Tailscale,
+@@ -417,7 +417,7 @@ func (a *App) Close() error {
+ 	a.chats.Close()
+ 	a.pausing.Unlock()
+ 
+-	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
++	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Shutdown())
+ }
+ 
+ func (s *services) registry(opts Options, serverID string) *api.Registry {
+diff --git a/server/bench/mobile/main.go b/server/bench/mobile/main.go
+index 15ea037256..955d3fd76e 100644
+--- a/server/bench/mobile/main.go
++++ b/server/bench/mobile/main.go
+@@ -104,7 +104,7 @@ func seed(ctx context.Context, path string) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	defer func() { _ = st.Close() }()
++	defer func() { _ = st.Shutdown() }()
+ 
+ 	for i := range 30 {
+ 		if _, err := seedChat(ctx, st, fmt.Sprintf("Background chat %d", i+1), 2, i*100); err != nil {
+diff --git a/server/internal/storetest/storetest.go b/server/internal/storetest/storetest.go
+index 9c06d6a61c..e71501ccf8 100644
+--- a/server/internal/storetest/storetest.go
++++ b/server/internal/storetest/storetest.go
+@@ -24,7 +24,7 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if err := s.Close(); err != nil {
++	if err := s.Shutdown(); err != nil {
+ 		return nil, err
+ 	}
+ 
+diff --git a/server/modules/settings/settings_test.go b/server/modules/settings/settings_test.go
+index b3392ee31a..96c8f094cc 100644
+--- a/server/modules/settings/settings_test.go
++++ b/server/modules/settings/settings_test.go
+@@ -22,7 +22,7 @@ func start(t *testing.T, builtIn []settings.Declaration) (*nytetest.Client, *set
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := db.Close(); err != nil {
++		if err := db.Shutdown(); err != nil {
+ 			t.Error(err)
+ 		}
+ 	})
+@@ -204,7 +204,7 @@ func TestTheFirstSourceToGiveASectionAnIconKeepsIt(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := db.Close(); err != nil {
++		if err := db.Shutdown(); err != nil {
+ 			t.Error(err)
+ 		}
+ 	})
+@@ -239,7 +239,7 @@ func TestAMultipleKeepsEachOfItsChoicesOnceInTheirOrder(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := db.Close(); err != nil {
++		if err := db.Shutdown(); err != nil {
+ 			t.Error(err)
+ 		}
+ 	})
+diff --git a/server/modules/terminals/terminals_test.go b/server/modules/terminals/terminals_test.go
+index c94548ab82..1d80e7a6a6 100644
+--- a/server/modules/terminals/terminals_test.go
++++ b/server/modules/terminals/terminals_test.go
+@@ -754,7 +754,7 @@ func open(tb testing.TB, path string) *store.Store {
+ 		tb.Fatal(err)
+ 	}
+ 
+-	tb.Cleanup(func() { _ = opened.Close() })
++	tb.Cleanup(func() { _ = opened.Shutdown() })
+ 
+ 	return opened
+ }
+diff --git a/server/store/bench_test.go b/server/store/bench_test.go
+index 76bd79c3c1..cc6ca8cc2d 100644
+--- a/server/store/bench_test.go
++++ b/server/store/bench_test.go
+@@ -58,7 +58,7 @@ func seedBench(ctx context.Context, b *testing.B) *benchSeed {
+ 	if err != nil {
+ 		b.Fatal(err)
+ 	}
+-	b.Cleanup(func() { _ = s.Close() })
++	b.Cleanup(func() { _ = s.Shutdown() })
+ 	seed := &benchSeed{Store: s}
+ 
+ 	output := strings.Repeat("a line of the file that was read, with \"quotes\" in it.\n", 80)
+diff --git a/server/store/commit_test.go b/server/store/commit_test.go
+index 472884a785..554ef7b975 100644
+--- a/server/store/commit_test.go
++++ b/server/store/commit_test.go
+@@ -34,7 +34,7 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := s.Close(); err != nil {
++		if err := s.Shutdown(); err != nil {
+ 			t.Errorf("close store: %v", err)
+ 		}
+ 	})
+@@ -210,7 +210,7 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := s.Close(); err != nil {
++		if err := s.Shutdown(); err != nil {
+ 			t.Errorf("close store: %v", err)
+ 		}
+ 	})
+@@ -331,7 +331,7 @@ func TestGroupCommitConcurrentCancellationStorm(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() {
+-		if err := s.Close(); err != nil {
++		if err := s.Shutdown(); err != nil {
+ 			t.Errorf("close store: %v", err)
+ 		}
+ 	})
+@@ -492,7 +492,7 @@ func TestGroupCommitCrashSafetyMidBatch(t *testing.T) {
+ 				t.Fatalf("reopen store after SIGKILL: %v", openErr)
+ 			}
+ 			t.Cleanup(func() {
+-				if closeErr := reopened.Close(); closeErr != nil {
++				if closeErr := reopened.Shutdown(); closeErr != nil {
+ 					t.Errorf("close reopened store: %v", closeErr)
+ 				}
+ 			})
+diff --git a/server/store/desks_migration_test.go b/server/store/desks_migration_test.go
+index ffa4a46624..c5c7629ad2 100644
+--- a/server/store/desks_migration_test.go
++++ b/server/store/desks_migration_test.go
+@@ -62,7 +62,7 @@ func TestEveryKindOfBenchTabKeepsWhatItShowed(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	defer s.Close()
++	defer s.Shutdown()
+ 	err = s.Read(t.Context(), func(from *store.Snapshot) error {
+ 		desks, err := store.Desks(t.Context(), from)
+ 		for _, desk := range desks {
+diff --git a/server/store/maintain_test.go b/server/store/maintain_test.go
+index 3fc6c3b3a0..58021bf109 100644
+--- a/server/store/maintain_test.go
++++ b/server/store/maintain_test.go
+@@ -157,7 +157,7 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	seedTree(ctx, t, s, 7, 40)
+ 
+ 	sent, err := store.SentFiles(ctx, s)
+@@ -205,7 +205,7 @@ func TestADamagedDatabaseNamesTheFilesToMoveAside(t *testing.T) {
+ 	}
+ 	s, err := store.Open(t.Context(), path)
+ 	if err == nil {
+-		_ = s.Close()
++		_ = s.Shutdown()
+ 		t.Fatal("a file of text opened as a database")
+ 	}
+ 	for _, named := range []string{path + ",", path + "-wal", path + "-shm", "aside"} {
+@@ -225,7 +225,7 @@ func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *
+ 		t.Fatal(err)
+ 	}
+ 	seedTree(ctx, t, s, 1, 30)
+-	if err := s.Close(); err != nil {
++	if err := s.Shutdown(); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	old, err := sql.Open("sqlite", "file:"+path)
+@@ -251,7 +251,7 @@ func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *
+ 
+ 	s, err = store.Open(ctx, path)
+ 	if err == nil {
+-		_ = s.Close()
++		_ = s.Shutdown()
+ 		t.Fatal("a database damaged where its entries are opened: open has to fail on what the rebuild found, in open in store/store.go")
+ 	}
+ 	if !strings.Contains(err.Error(), path+"-wal") || !strings.Contains(err.Error(), "aside") {
+@@ -287,7 +287,7 @@ func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	holds := &slowHolds{mu: make(chan struct{}, 1)}
+ 	s.Log = slog.New(holds)
+ 
+@@ -315,7 +315,7 @@ func TestDeletingATreeIsSplitIntoWritesAndGivesItsSpaceBack(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	root, _ := seedTree(ctx, t, s, 13, 300)
+ 	if err := s.Checkpoint(ctx); err != nil {
+@@ -357,7 +357,7 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	root, tree := seedTree(ctx, t, s, 10, 30)
+ 	kept, _ := seedTree(ctx, t, s, 2, 30)
+@@ -404,7 +404,7 @@ func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	source, err := os.ReadFile("queries.sql")
+ 	if err != nil {
+@@ -488,7 +488,7 @@ func TestATreeOfMoreChatsThanSQLiteTakesParametersIsDeleted(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	root, _ := seedTree(ctx, t, s, 1, 2)
+ 	var run id.Run
+@@ -537,7 +537,7 @@ func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	if err := s.Exec(ctx, `CREATE TABLE ballast AS WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 7) SELECT zeroblob(4 << 20) FROM n;
+ DROP TABLE ballast`); err != nil {
+@@ -592,7 +592,7 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	seedTree(ctx, t, s, 1, 30)
+ 
+ 	other, err := sql.Open("sqlite", "file:"+path)
+@@ -625,7 +625,7 @@ func TestSentFilesAreReadWhileAWriteHoldsTheWriter(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	release := make(chan struct{})
+ 	held := s.HoldWriter("test", release)
+@@ -646,7 +646,7 @@ func TestOneChatTooBigForAWriteIsDeletedASliceAtATime(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	chat := id.NewChat()
+ 	if err := s.Write(ctx, func(tx *store.Tx) error {
+diff --git a/server/store/memory_test.go b/server/store/memory_test.go
+index 2375f99f97..3d0d3bc6ac 100644
+--- a/server/store/memory_test.go
++++ b/server/store/memory_test.go
+@@ -83,7 +83,7 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	seedTranscripts(ctx, t, s, 20, 100)
+ 
+@@ -189,7 +189,7 @@ func TestEveryConnectionHasTheCacheAndTheProcessTheBudgetTheyAreGiven(t *testing
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	writer, reader, err := s.Pragma(ctx, "cache_size")
+ 	if err != nil {
+@@ -236,7 +236,7 @@ func TestTheWriterSyncsItsCheckpointsAndBoundsItsLog(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	for pragma, want := range map[string]int64{"synchronous": 2, "checkpoint_fullfsync": 1, "journal_size_limit": 64 << 20} {
+ 		if got, _, err := s.Pragma(ctx, pragma); err != nil || got != want {
+@@ -251,7 +251,7 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	chat, run := id.NewChat(), id.NewRun()
+ 	var head *id.Entry
+@@ -360,7 +360,7 @@ func TestIdleWatchesOfChatsThatReadBigFilesKeepToTheirBudget(t *testing.T) { //n
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	read := []id.Chat{seedToolTurns(ctx, t, s, 8, 20), seedToolTurns(ctx, t, s, 8, 20)}
+ 	opts := nytetest.ChatsOptions(s)
+diff --git a/server/store/migrate_test.go b/server/store/migrate_test.go
+index 2d012641e5..b6746a9afa 100644
+--- a/server/store/migrate_test.go
++++ b/server/store/migrate_test.go
+@@ -154,7 +154,7 @@ func TestEveryDatabaseAReleasedBuildLeftOpensToTheSameSchema(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if err := s.Close(); err != nil {
++	if err := s.Shutdown(); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	wantSchema, wantLedger := schemaOf(ctx, t, fresh)
+@@ -175,7 +175,7 @@ func TestEveryDatabaseAReleasedBuildLeftOpensToTheSameSchema(t *testing.T) {
+ 				t.Errorf("a database build %s left at user_version %d (%s last) doesn't open: %v", build, version, applied[version-1], err)
+ 				continue
+ 			}
+-			if err := s.Close(); err != nil {
++			if err := s.Shutdown(); err != nil {
+ 				t.Fatal(err)
+ 			}
+ 			if schema, ledger := schemaOf(ctx, t, path); schema != wantSchema || ledger != wantLedger {
+@@ -197,7 +197,7 @@ func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if err := s.Close(); err != nil {
++	if err := s.Shutdown(); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	newer, err := sql.Open("sqlite", "file:"+path)
+@@ -224,7 +224,7 @@ func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
+ 
+ 	s, err = store.Open(ctx, path)
+ 	if err == nil {
+-		_ = s.Close()
++		_ = s.Shutdown()
+ 		t.Fatal("a database a newer server migrated opened")
+ 	}
+ 	if !strings.Contains(err.Error(), "9999_from_the_future.sql") && !strings.Contains(err.Error(), "99") {
+diff --git a/server/store/outlines_test.go b/server/store/outlines_test.go
+index dbf519cd6d..51f2246f09 100644
+--- a/server/store/outlines_test.go
++++ b/server/store/outlines_test.go
+@@ -27,7 +27,7 @@ func openOutlined(t *testing.T, chats ...id.Chat) *store.Store {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	if err := s.Write(t.Context(), func(tx *store.Tx) error {
+ 		for _, chat := range chats {
+ 			if err := store.InsertChat(t.Context(), tx, store.Chat{ID: chat, Title: "outlined", CreatedAt: time.Now().UTC()}); err != nil {
+diff --git a/server/store/settings_migration_test.go b/server/store/settings_migration_test.go
+index 7831a9fd4f..58c1844425 100644
+--- a/server/store/settings_migration_test.go
++++ b/server/store/settings_migration_test.go
+@@ -48,7 +48,7 @@ func migrateSettings(t *testing.T, template string, stored map[string]string) ma
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	defer s.Close()
++	defer s.Shutdown()
+ 	migrated, err := store.Setting[map[string]jsontext.Value](t.Context(), s, "settings")
+ 	if err != nil {
+ 		t.Fatal(err)
+diff --git a/server/store/state_test.go b/server/store/state_test.go
+index 5e5e9903fc..70e725b7b8 100644
+--- a/server/store/state_test.go
++++ b/server/store/state_test.go
+@@ -24,7 +24,7 @@ func TestADeletedChatsTerminalsBelongToNoChat(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	chat, run, entry, term := id.NewChat(), id.NewRun(), id.NewEntry(), id.NewTerminal()
+ 
+@@ -134,7 +134,7 @@ func TestUpgradingKeepsChatsReadAndTheirInboxInOrder(t *testing.T) {
+ 		t.Fatalf("upgrading the store: %v", err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	rows, err := store.RootRows(t.Context(), records, store.Top, 10)
+ 	if err != nil {
+@@ -215,7 +215,7 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
+ 		t.Fatalf("upgrading v7 store: %v", err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	for _, legacy := range []string{"project_chats", "projects"} {
+ 		leftover, err := store.Setting[any](t.Context(), records, legacy)
+@@ -301,7 +301,7 @@ func TestOnDeleteFiresAfterCommitAndNotOnRollback(t *testing.T) {
+ 		t.Fatal(openErr)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	chat1, chat2, chat3, chat4 := id.NewChat(), id.NewChat(), id.NewChat(), id.NewChat()
+ 
+@@ -445,7 +445,7 @@ func TestUpgradingKeepsSideChatsAndTheirSubagentsToTheKindsThatRead(t *testing.T
+ 		t.Fatalf("upgrading the store: %v", err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	reading := []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
+ 	for _, want := range []struct {
+diff --git a/server/store/store.go b/server/store/store.go
+index 8b043e27da..8d941f2be5 100644
+--- a/server/store/store.go
++++ b/server/store/store.go
+@@ -252,19 +252,19 @@ func open(ctx context.Context, path string) (*Store, error) {
+ 		idErr = s.writeQueries.InsertServer(ctx, saved)
+ 	}
+ 	if idErr != nil {
+-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, idErr), s.Close())
++		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, idErr), s.Shutdown())
+ 	}
+ 	s.id = saved
+ 
+ 	latest, seqErr := s.writeQueries.LatestSequence(ctx)
+ 	if seqErr != nil {
+-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, seqErr), s.Close())
++		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, seqErr), s.Shutdown())
+ 	}
+ 	s.seq.Store(latest)
+ 
+ 	chatSeqs, chatSeqErr := s.writeQueries.ChatSequences(ctx)
+ 	if chatSeqErr != nil {
+-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, chatSeqErr), s.Close())
++		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, chatSeqErr), s.Shutdown())
+ 	}
+ 	for _, row := range chatSeqs {
+ 		s.chatSeq[row.ID] = Sequence(row.Sequence)
+@@ -377,7 +377,7 @@ func (s *Store) keepLock() error {
+ 	return nil
+ }
+ 
+-func (s *Store) Close() error {
++func (s *Store) Shutdown() error {
+ 	s.writeMu.Lock()
+ 	if s.writeClosed {
+ 		s.writeMu.Unlock()
+diff --git a/server/store/store_test.go b/server/store/store_test.go
+index 0ee0aa75bb..e31d5c45a2 100644
+--- a/server/store/store_test.go
++++ b/server/store/store_test.go
+@@ -49,7 +49,7 @@ func TestStoresInOddlyNamedFoldersStayApart(t *testing.T) {
+ 					t.Fatalf("open the store in %q: %v", folder, err)
+ 				}
+ 
+-				t.Cleanup(func() { _ = records.Close() })
++				t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 				if _, err := os.Stat(database); err != nil {
+ 					t.Errorf("the store in %q isn't at %s: %v", folder, database, err)
+@@ -107,7 +107,7 @@ func TestAFileThisServerCantReadIsRefused(t *testing.T) {
+ 
+ 			records, err := store.Open(t.Context(), database)
+ 			if err == nil {
+-				_ = records.Close()
++				_ = records.Shutdown()
+ 			}
+ 
+ 			if err == nil || !strings.Contains(err.Error(), c.says) {
+@@ -164,7 +164,7 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 
+ 	chat, waiting, withdrawn := id.NewChat(), id.NewEntry(), id.NewEntry()
+ 
+@@ -203,7 +203,7 @@ func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = records.Close() })
++	t.Cleanup(func() { _ = records.Shutdown() })
+ 	if err = records.Write(ctx, func(tx *store.Tx) error {
+ 		_, err := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
+ 		return err
+@@ -240,7 +240,7 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	type part struct {
+ 		Type string `json:"type"`
+@@ -444,14 +444,14 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
+ 		t.Errorf("ChatSequence after MarkRead = (%d, %v), want (%d, true)", seq, ok, afterMark.Version())
+ 	}
+ 
+-	if err := s.Close(); err != nil {
++	if err := s.Shutdown(); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	s, err = store.Open(ctx, dbPath)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	if seq, ok := s.ChatSequence(chat); !ok || seq != afterMark.Version() {
+ 		t.Errorf("ChatSequence after reopen = (%d, %v), want (%d, true)", seq, ok, afterMark.Version())
+ 	}
+@@ -538,7 +538,7 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
+ 			refused = append(refused, err)
+ 			continue
+ 		}
+-		if err := s.Close(); err != nil {
++		if err := s.Shutdown(); err != nil {
+ 			t.Fatal(err)
+ 		}
+ 	}
+@@ -551,7 +551,7 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 	holder, err := os.ReadFile(database + ".lock")
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -573,7 +573,7 @@ func TestALockFileRemovedWhileTheServerRunsIsPutBack(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	if err := os.Remove(database + ".lock"); err != nil {
+ 		t.Fatal(err)
+@@ -585,7 +585,7 @@ func TestALockFileRemovedWhileTheServerRunsIsPutBack(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	if second, err := store.Open(ctx, database); err == nil {
+-		_ = second.Close()
++		_ = second.Shutdown()
+ 		t.Error("a second store opened the database once its lock file was removed; the store in store/store.go has to put its lock file back before it writes")
+ 	}
+ 	if !store.InUse(database) {
+@@ -602,7 +602,7 @@ func TestAServerWhoseLockAnotherTookStopsWriting(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = first.Close() })
++	t.Cleanup(func() { _ = first.Shutdown() })
+ 
+ 	if err := os.Remove(database + ".lock"); err != nil {
+ 		t.Fatal(err)
+@@ -611,7 +611,7 @@ func TestAServerWhoseLockAnotherTookStopsWriting(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = second.Close() })
++	t.Cleanup(func() { _ = second.Shutdown() })
+ 
+ 	put := func(s *store.Store) error {
+ 		return s.Write(ctx, func(tx *store.Tx) error {
+diff --git a/server/store/tree_test.go b/server/store/tree_test.go
+index f44adf1f8b..e24f98db46 100644
+--- a/server/store/tree_test.go
++++ b/server/store/tree_test.go
+@@ -17,7 +17,7 @@ func TestAppendingAnEntryIDTwiceSaysTheEntryExists(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	t.Cleanup(func() { _ = s.Close() })
++	t.Cleanup(func() { _ = s.Shutdown() })
+ 
+ 	chat, run, entry := id.NewChat(), id.NewRun(), id.NewEntry()
+ 	if err := s.Write(t.Context(), func(tx *store.Tx) error {

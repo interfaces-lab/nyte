@@ -1,0 +1,40 @@
+diff --git a/server/modules/tailscale/tailnet/tailnet.go b/server/modules/tailscale/tailnet/tailnet.go
+index b82fe1ef6e..a38cee9f10 100644
+--- a/server/modules/tailscale/tailnet/tailnet.go
++++ b/server/modules/tailscale/tailnet/tailnet.go
+@@ -4,6 +4,7 @@ package tailnet
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"log/slog"
+ 	"net"
+ )
+@@ -61,3 +62,27 @@ type Device struct {
+ 	Name  string
+ 	Login string
+ }
++
++// ErrOffline is what an Offline node answers when asked for the tailnet.
++var ErrOffline = errors.New("the server is kept off the tailnet")
++
++// Offline is the node of a server kept off the tailnet.
++type Offline struct{}
++
++// Next waits for ctx to end, because an offline node never changes.
++func (Offline) Next(ctx context.Context) (Status, error) {
++	<-ctx.Done()
++	return Status{}, ctx.Err()
++}
++
++func (Offline) Rename(context.Context, string) error { return ErrOffline }
++
++func (Offline) WhoIs(context.Context, string) (*Device, error) { return nil, ErrOffline }
++
++func (Offline) Certify(context.Context, string) error { return ErrOffline }
++
++func (Offline) ListenHTTPS(context.Context) (net.Listener, string, error) {
++	return nil, "", ErrOffline
++}
++
++func (Offline) Close() error { return nil }

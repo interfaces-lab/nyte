@@ -1,0 +1,10 @@
+package power_test
+
+import (
+	"context"
+
+	"github.com/interfaces-lab/nyte/server/internal/power"
+)
+
+// The assignment is the check, on every platform the package builds for.
+var _ func(context.Context) bool = power.Online

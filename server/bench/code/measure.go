@@ -18,32 +18,60 @@ type call struct {
 	Name string `json:"name"`
 	// Command is the command line of a call that ran one.
 	Command string `json:"command,omitzero"`
-	// Path is the file or folder a read, an edit or a search named.
+	// Path is the file or folder a read, an edit or a search named, and
+	// Pattern what a search looked for.
 	Path    string `json:"path,omitzero"`
+	Pattern string `json:"pattern,omitzero"`
 	Outcome string `json:"outcome,omitzero"`
-	// Output is the end of what a command that names nyte code printed, kept
-	// for a reader of the record. Nothing is counted from it.
+	// Output is the end of what a command that names nyte code or nyte test
+	// printed, kept for a reader of the record. Nothing is counted from it.
 	Output string `json:"output,omitzero"`
+}
+
+// A use is one command of the engine as a trial ran it, in the order the
+// commands ended.
+type use struct {
+	// Command is the word after nyte code, or test for nyte test, and Subject
+	// its first argument: a symbol, a file or a path.
+	Command string `json:"command"`
+	Subject string `json:"subject,omitzero"`
+	Exit    int    `json:"exit"`
+	// Step is the tool call that ran it, from 1, and 0 when no call's command
+	// line shows it, as when a script ran it.
+	Step int `json:"step,omitzero"`
+	// Confirmed says a text search for the symbol's name came after an answer
+	// that was complete: "same" when it was in the same tool call, written
+	// before the answer was read, and "next" when it was in one of the two
+	// calls after. It is "" when there was none, when the answer was not
+	// complete, and when the symbol was given as a place, which has no name
+	// to look for.
+	Confirmed string `json:"confirmed,omitzero"`
 }
 
 // measures are counted from a trial's tool calls and from what the shim saw.
 type measures struct {
 	// Steps is every tool call.
 	Steps int `json:"steps"`
-	// Engine is the nyte code commands the trial ran, by the word after
-	// nyte code, whatever it is.
+	// Engine is the engine's commands the trial ran, by command, and Exits the
+	// same by command and exit code, as "refs 0".
 	Engine map[string]int `json:"engine,omitzero"`
-	// Exits is the same commands by that word and their exit code, as "refs 0".
-	Exits map[string]int `json:"exits,omitzero"`
+	Exits  map[string]int `json:"exits,omitzero"`
+	// Uses is those commands in order.
+	Uses []use `json:"uses,omitzero"`
 	// Complete, Partial and Unavailable are the answers that exited 0, 4 and 5.
+	// Errors are the ones that exited 3: check found errors, or a test failed.
 	// Misused are the commands that exited 2: they couldn't run as given, as
 	// with a mistyped address or a name several symbols share. Failed are the
 	// ones that exited 1, as with a name no symbol has.
 	Complete    int `json:"complete,omitzero"`
+	Errors      int `json:"found_errors,omitzero"`
 	Partial     int `json:"partial,omitzero"`
 	Unavailable int `json:"unavailable,omitzero"`
 	Misused     int `json:"misused,omitzero"`
 	Failed      int `json:"failed,omitzero"`
+	// Confirmed counts the complete answers a text search for the same name
+	// followed, in the same call or the next two.
+	Confirmed int `json:"confirmed,omitzero"`
 	// Direct is the language servers the agent reached without nyte code:
 	// gopls, tsc --lsp, tsgo --lsp or typescript-language-server at the head
 	// of a pipeline, and Claude Code's own LSP tool. Either arm can.
@@ -195,20 +223,110 @@ func reads(args []string) bool {
 	return false
 }
 
-// measure counts a trial's measures from its tool calls, and its nyte code
+// searches says whether a command's words are a text search.
+func searches(words []string) bool {
+	return slices.Contains(searchers, filepath.Base(words[0])) || filepath.Base(words[0]) == "git" && slices.Contains(words[1:min(len(words), 5)], "grep")
+}
+
+// nameOf is the name a symbol is searched by: the last part of a name path,
+// and "" for a place, a file or a query.
+func nameOf(command, subject string) string {
+	if !slices.Contains([]string{"refs", "calls", "impls", "types", "def", "rename"}, command) {
+		return ""
+	}
+	if at := strings.LastIndex(subject, ":"); at >= 0 {
+		subject = subject[at+1:]
+	}
+	name := subject[strings.LastIndex(subject, ".")+1:]
+	if name == "" || strings.Trim(name, "0123456789") == "" {
+		return ""
+	}
+	return name
+}
+
+// classes are the escapes of a search pattern that end in a letter, as the \b
+// of \bName\b, which would otherwise read as part of the name.
+var classes = regexp.MustCompile(`\\[a-zA-Z<>]`)
+
+// searched says whether a tool call searched text for a name.
+func searched(c call, name string) bool {
+	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	names := func(pattern string) bool { return word.MatchString(classes.ReplaceAllString(pattern, " ")) }
+	if c.Command == "" {
+		return slices.Contains([]string{"search", "grep"}, strings.ToLower(c.Name)) && names(c.Pattern)
+	}
+	for _, words := range heads(c.Command) {
+		if words = bare(words); len(words) > 0 && searches(words) && names(strings.Join(words[1:], " ")) {
+			return true
+		}
+	}
+	return false
+}
+
+// uses puts the engine's commands the shim saw beside the tool calls that ran
+// them. The shim knows how a command ended and the transcript knows when it
+// ran, so each command is matched to the first call not yet matched whose
+// command line has it with the same arguments, or else the same command.
+func uses(calls []call, seen []ran) []use {
+	type shown struct {
+		step int
+		args []string
+		used bool
+	}
+	var lines []*shown
+	for i, c := range calls {
+		for _, words := range heads(c.Command) {
+			if words = bare(words); len(words) > 1 && filepath.Base(words[0]) == "nyte" {
+				if _, _, ok := engineCommand(words[1:]); ok {
+					lines = append(lines, &shown{step: i + 1, args: words[1:]})
+				}
+			}
+		}
+	}
+	var found []use
+	for _, r := range seen {
+		command, subject, _ := engineCommand(r.Args)
+		u := use{Command: command, Subject: subject, Exit: r.Exit}
+		for _, same := range []func(l *shown) bool{
+			func(l *shown) bool { return slices.Equal(l.args, r.Args) },
+			func(l *shown) bool { said, _, _ := engineCommand(l.args); return said == command },
+		} {
+			if at := slices.IndexFunc(lines, func(l *shown) bool { return !l.used && same(l) }); at >= 0 {
+				lines[at].used, u.Step = true, lines[at].step
+				break
+			}
+		}
+		if name := nameOf(command, subject); name != "" && r.Exit == 0 && u.Step > 0 {
+			for step := u.Step; step <= min(u.Step+2, len(calls)) && u.Confirmed == ""; step++ {
+				switch {
+				case !searched(calls[step-1], name):
+				case step == u.Step:
+					u.Confirmed = "same"
+				default:
+					u.Confirmed = "next"
+				}
+			}
+		}
+		found = append(found, u)
+	}
+	return found
+}
+
+// measure counts a trial's measures from its tool calls, and the engine's
 // commands from what the shim saw of them.
 func measure(calls []call, seen []ran) measures {
-	m := measures{Steps: len(calls)}
-	for _, r := range seen {
-		sub, _ := subcommand(r.Args)
+	m := measures{Steps: len(calls), Uses: uses(calls, seen)}
+	for _, u := range m.Uses {
 		if m.Engine == nil {
 			m.Engine, m.Exits = map[string]int{}, map[string]int{}
 		}
-		m.Engine[sub]++
-		m.Exits[fmt.Sprintf("%s %d", sub, r.Exit)]++
-		switch r.Exit {
+		m.Engine[u.Command]++
+		m.Exits[fmt.Sprintf("%s %d", u.Command, u.Exit)]++
+		switch u.Exit {
 		case 0:
 			m.Complete++
+		case 3:
+			m.Errors++
 		case 4:
 			m.Partial++
 		case 5:
@@ -217,6 +335,9 @@ func measure(calls []call, seen []ran) measures {
 			m.Misused++
 		case 1:
 			m.Failed++
+		}
+		if u.Confirmed != "" {
+			m.Confirmed++
 		}
 	}
 	for _, c := range calls {
@@ -231,7 +352,7 @@ func measure(calls []call, seen []ran) measures {
 			switch name := filepath.Base(words[0]); {
 			case name == "gopls", name == "typescript-language-server", (name == "tsc" || name == "tsgo") && slices.Contains(words, "--lsp"):
 				m.Direct++
-			case slices.Contains(searchers, name), name == "git" && slices.Contains(words[1:min(len(words), 5)], "grep"):
+			case searches(words):
 				m.Searches++
 			case slices.Contains(readers, name) && reads(words[1:]), name == "sed" && slices.Contains(words, "-n"):
 				m.Reads++

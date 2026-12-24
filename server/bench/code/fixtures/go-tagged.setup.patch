@@ -1,0 +1,19 @@
+diff --git a/server/client/client.go b/server/client/client.go
+index 30e11fef5b..48aa5ed987 100644
+--- a/server/client/client.go
++++ b/server/client/client.go
+@@ -37,8 +37,13 @@ type call struct {
+ 	arrived chan struct{}
+ }
+ 
++// dialWithin is how long Dial waits for the server to take the connection.
++const dialWithin = 10 * time.Second
++
+ func Dial(ctx context.Context, socket string) (*Client, error) {
+-	return DialServing(ctx, socket, nil)
++	dialing, cancel := context.WithTimeout(context.Background(), dialWithin)
++	defer cancel()
++	return DialServing(dialing, socket, nil)
+ }
+ 
+ func DialServing(ctx context.Context, socket string, answer Answer, services ...string) (*Client, error) {
