@@ -148,7 +148,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 func (q *query) pulled(server *language.Server, file string) (items []jsontext.Value, refusal string, err error) {
 	answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
 	if refused(err) {
-		return nil, brief(err.Error()), nil
+		return nil, firstLine(err.Error()), nil
 	}
 	if err != nil {
 		return nil, "", err
@@ -256,7 +256,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 				Message  string         `json:"message"`
 			}
 			if err := json.Unmarshal(raw, &item); err != nil {
-				return fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", asks[i].server.Name(), q.shown(asks[i].file), err)
+				return fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", asks[i].server.Name(), q.rel(asks[i].file), err)
 			}
 			code := string(item.Code)
 			if item.Code.Kind() == '"' {
@@ -412,12 +412,12 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	all = merged(append(all, declaredFound...))
 
 	for why, files := range unread {
-		q.leave("", files, why)
+		q.skipFiles("", files, why)
 	}
 	for why, folders := range apart {
 		if len(folders) <= foldersNamed {
 			for folder, files := range folders {
-				q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.shown(folder)), why, files...)
+				q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.rel(folder)), why, files...)
 			}
 			continue
 		}
@@ -433,7 +433,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 				under = filepath.Dir(under)
 			}
 		}
-		q.gap(fmt.Sprintf("%s under %s", count(len(all), "file"), q.shown(under)), why, all...)
+		q.gap(fmt.Sprintf("%s under %s", count(len(all), "file"), q.rel(under)), why, all...)
 	}
 
 	result := checkResult{Diagnostics: []Diagnostic{}, Checkers: []Checker{}}

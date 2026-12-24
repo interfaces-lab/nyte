@@ -223,7 +223,7 @@ func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (def
 		return definitionResult{Answer: q.lacks(t.server, defines)}, nil
 	}
 	var found []place
-	err = q.asked(t.server, t.file, func() (err error) {
+	err = q.askShowingOnRefusal(t.server, t.file, func() (err error) {
 		found, err = q.places(t.server, defines.method, t.place, nil)
 		return err
 	})
@@ -258,7 +258,7 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	}
 	found, err := q.uses(t)
 	if refused(err) {
-		return referencesResult{Answer: q.unavailable(t.server.Name(), brief(err.Error()))}, nil
+		return referencesResult{Answer: q.unavailable(t.server.Name(), firstLine(err.Error()))}, nil
 	}
 	if err != nil {
 		return referencesResult{}, err
@@ -269,7 +269,7 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 		for _, use := range listed[referencesLimit:] {
 			in = append(in, use.file)
 		}
-		q.gap(fmt.Sprintf("%s after %s:%d", count(more, "use"), q.shown(listed[referencesLimit-1].file), listed[referencesLimit-1].at.Line+1), fmt.Sprintf("over the %d a call lists", referencesLimit), in...)
+		q.gap(fmt.Sprintf("%s after %s:%d", count(more, "use"), q.rel(listed[referencesLimit-1].file), listed[referencesLimit-1].at.Line+1), fmt.Sprintf("over the %d a call lists", referencesLimit), in...)
 		listed = listed[:referencesLimit]
 	}
 	result := referencesResult{References: make([]Reference, len(listed))}
@@ -304,7 +304,7 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 			return symbolsResult{}, err
 		}
 		var found []symbol
-		err = q.asked(server, file, func() (err error) {
+		err = q.askShowingOnRefusal(server, file, func() (err error) {
 			found, err = q.outline(server, file)
 			return err
 		})

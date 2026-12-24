@@ -211,7 +211,7 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 			at = slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
 		}
 		if at < 0 {
-			return none(q.unavailable("", "no language server serves a file in "+q.shown(from)))
+			return none(q.unavailable("", "no language server serves a file in "+q.rel(from)))
 		}
 		from = filepath.Join(from, entries[at].Name())
 	}
@@ -236,7 +236,7 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 			return file, server, err
 		}
 		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
-			return none(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from))))
+			return none(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.rel(from))))
 		}
 	}
 }
@@ -251,7 +251,7 @@ func (q *query) manifests(under string) (string, error) {
 	var found []string
 	for _, rel := range listed {
 		if name := filepath.Base(rel); name == language.ManifestOf(name) {
-			found = append(found, q.shown(filepath.Join(under, rel)))
+			found = append(found, q.rel(filepath.Join(under, rel)))
 		}
 	}
 	if more := len(found) - listLimit; more > 0 {
@@ -293,7 +293,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 		result.Answer = q.unoffered(server, "deps")
 		return result, nil
 	}
-	result.Manifest = q.shown(manifest)
+	result.Manifest = q.rel(manifest)
 	var checked []string
 	for _, each := range what {
 		row := server.Operation("deps." + each)
@@ -335,7 +335,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 		// which it publishes in its own time. It has published them once
 		// it has worked out what it finds in a file of the project it
 		// checks, which its row says how to have it do.
-		files, _, err := q.scope([]string{q.shown(filepath.Dir(manifest))})
+		files, _, err := q.scope([]string{q.rel(filepath.Dir(manifest))})
 		if err != nil {
 			return depsResult{}, err
 		}

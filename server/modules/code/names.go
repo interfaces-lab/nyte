@@ -86,7 +86,7 @@ func count(n int, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
-func named(r rune) bool {
+func isNameRune(r rune) bool {
 	return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
@@ -103,7 +103,7 @@ func occurrences(lines []string, name string) []position {
 			from = at + len(name)
 			before, _ := utf8.DecodeLastRuneInString(line[:at])
 			after, _ := utf8.DecodeRuneInString(line[from:])
-			if at > 0 && named(before) || from < len(line) && named(after) {
+			if at > 0 && isNameRune(before) || from < len(line) && isNameRune(after) {
 				from = at + 1
 				continue
 			}
@@ -119,14 +119,14 @@ func wordAt(line string, character int) string {
 	start, end := at, at
 	for start > 0 {
 		r, size := utf8.DecodeLastRuneInString(line[:start])
-		if !named(r) {
+		if !isNameRune(r) {
 			break
 		}
 		start -= size
 	}
 	for end < len(line) {
 		r, size := utf8.DecodeRuneInString(line[end:])
-		if !named(r) {
+		if !isNameRune(r) {
 			break
 		}
 		end += size

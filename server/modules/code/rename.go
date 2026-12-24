@@ -50,7 +50,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	// load every file that could use the symbol, as for its references.
 	found, err := q.uses(t)
 	if refused(err) {
-		return renameResult{Answer: q.unavailable(server.Name(), brief(err.Error()))}, nil
+		return renameResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
 	}
 	if err != nil {
 		return renameResult{}, err
@@ -58,7 +58,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	// What is declared in a file that isn't the folder's own is not the
 	// caller's to rename.
 	if found.outside != "" {
-		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.shown(found.outside))}, nil
+		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.rel(found.outside))}, nil
 	}
 	// A twin is declared for another build and renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
@@ -67,7 +67,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	// it said it.
 	renamed := func(at place) (*language.Edit, *Answer, error) {
 		var edit *language.Edit
-		err := q.asked(server, at.file, func() error {
+		err := q.askShowingOnRefusal(server, at.file, func() error {
 			if string(server.Capability("renameProvider.prepareProvider")) == "true" {
 				able, err := server.Request(q.ctx, "textDocument/prepareRename", map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
 				if err != nil {
@@ -125,7 +125,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 			continue
 		}
 		var leads []place
-		err := q.asked(server, use.file, func() (err error) {
+		err := q.askShowingOnRefusal(server, use.file, func() (err error) {
 			leads, err = q.places(server, defines.method, use, nil)
 			return err
 		})
@@ -148,7 +148,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 			continue
 		}
 		if err := edit.Join(more); err != nil {
-			return renameResult{}, &api.Error{Code: api.CodeConflict, Message: server.Name() + " answers the rename differently from " + q.shown(use.file) + ": " + err.Error() + "; nothing was changed"}
+			return renameResult{}, &api.Error{Code: api.CodeConflict, Message: server.Name() + " answers the rename differently from " + q.rel(use.file) + ": " + err.Error() + "; nothing was changed"}
 		}
 		if made, err = q.plan(server, edit); err != nil {
 			return renameResult{}, err
@@ -161,7 +161,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		}
 	}
 	if len(kept) > 0 {
-		q.leave("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
+		q.skipFiles("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
 	}
 	checked := found.checked
 	if len(found.twins) > 0 && !slices.ContainsFunc(found.twins, func(twin place) bool { return slices.Contains(kept, twin.file) }) {
