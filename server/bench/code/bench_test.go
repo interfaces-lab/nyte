@@ -429,8 +429,9 @@ func TestARecordIsJudgedAgainFromWhatItHolds(t *testing.T) {
 	// type-checks on a Mac, is a broken build.
 	twin := named(t, "go-platform")
 	r = record{Arm: armEngine, Task: twin.name, Kind: change, Pin: twin.pin, Ended: "completed", Patch: string(fixture(twin.decoy))}
-	if got, err := b.rescore(t.Context(), r); err != nil || got.OK || !got.Broken || !strings.Contains(got.Detail, "on linux") {
-		t.Errorf("the decoy rescored as %+v (%v), want a build broken on linux", got, err)
+	r.Expect = helps
+	if got, err := b.rescore(t.Context(), r); err != nil || got.OK || !got.Broken || !strings.Contains(got.Detail, "on linux") || got.Expect != cannot || got.Tier != tierHard {
+		t.Errorf("the decoy rescored as %+v (%v), want a build broken on linux, with the task's tier and what it expects now", got, err)
 	}
 	r.Pin = named(t, "go-refs").pin
 	if got, err := b.rescore(t.Context(), r); err != nil || got.Detail != "" {
