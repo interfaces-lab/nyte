@@ -250,7 +250,7 @@ var servers = []server{
 				Reads: "govulncheck", Reaches: "the Go vulnerability database (GOVULNDB)",
 			},
 			"upgrade": {
-				Command: "gopls.upgrade_dependency", Arguments: `[{"URI": "${manifest}", "GoCmdArgs": ["${module}@${version}"], "AddRequire": false}]`,
+				Command: "gopls.upgrade_dependency", Arguments: `[{"URI": "${manifest}", "GoCmdArgs": ["${spec}"], "AddRequire": false}]`,
 				Already: true, Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
 			},
 			"tidy": {

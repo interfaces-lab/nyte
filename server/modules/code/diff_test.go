@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
 func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
@@ -49,8 +51,9 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			diff := unified("sub/file.txt", texts[0], texts[1], made, gone)
-			if again := unified("sub/file.txt", texts[0], texts[1], made, gone); again != diff {
+			filePlan := language.Planned{Before: texts[0], After: texts[1], Made: made, Gone: gone}
+			diff := unified("sub/file.txt", filePlan)
+			if again := unified("sub/file.txt", filePlan); again != diff {
 				t.Errorf("the same texts gave two diffs:\n%s\nand\n%s", diff, again)
 			}
 			apply := exec.CommandContext(t.Context(), "git", "apply", "-")
@@ -68,7 +71,7 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 		})
 	}
 	want := "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
-	if got := unified("x.go", "a\nb\nc\n", "a\nB\nc\n", false, false); got != want {
+	if got := unified("x.go", language.Planned{Before: "a\nb\nc\n", After: "a\nB\nc\n"}); got != want {
 		t.Errorf("the diff is\n%s\nwant\n%s", got, want)
 	}
 }

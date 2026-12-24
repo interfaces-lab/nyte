@@ -46,7 +46,7 @@ func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
 		case file.Gone:
 			change.Operation = "delete"
 		}
-		change.Diff = unified(change.Path, file.Before, file.After, file.Made, file.Gone)
+		change.Diff = unified(change.Path, file)
 		_, _ = io.WriteString(hash, change.Diff)
 		made.changes[i] = change
 	}

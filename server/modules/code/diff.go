@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
 const (
@@ -20,20 +22,19 @@ const (
 // diff, which git apply takes in the folder the path is relative to. A file
 // that is made has no text before, and one that is removed none after. The
 // same texts give the same diff.
-func unified(path, before, after string, made, gone bool) string {
+func unified(path string, file language.Planned) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "diff --git a/%s b/%s\n", path, path)
 	from, to := "a/"+path, "b/"+path
 	switch {
-	case made:
+	case file.Made:
 		out.WriteString("new file mode 100644\n")
 		from = "/dev/null"
-	case gone:
+	case file.Gone:
 		out.WriteString("deleted file mode 100644\n")
 		to = "/dev/null"
 	}
-	a, b := strings.SplitAfter(before, "\n"), strings.SplitAfter(after, "\n")
-	a, b = a[:len(a)-1+min(len(a[len(a)-1]), 1)], b[:len(b)-1+min(len(b[len(b)-1]), 1)]
+	a, b := slices.Collect(strings.Lines(file.Before)), slices.Collect(strings.Lines(file.After))
 	steps := script(a, b)
 	if !bytes.ContainsAny(steps, "+-") {
 		return out.String()

@@ -168,7 +168,7 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	// the provider is brought to load every file that could use it.
 	found, err := q.uses(t)
 	if refused(err) {
-		return q.none(t.server, said(err)), nil
+		return q.none(t.server, refusalText(err)), nil
 	}
 	if err != nil {
 		return changed{}, err
@@ -231,7 +231,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	} else {
 		found, err := q.uses(function)
 		if refused(err) {
-			return q.none(server, said(err)), nil
+			return q.none(server, refusalText(err)), nil
 		}
 		if err != nil {
 			return changed{}, err
