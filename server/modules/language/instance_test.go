@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -110,7 +112,7 @@ func pipeServer(srv *server, dir string, handle func(m message, send func(outMes
 			}
 		}
 	}()
-	return &Server{in: in, folder: dir, release: func() {}}, func() {
+	return &Server{l: &Language{}, in: in, folder: dir, release: func() {}}, func() {
 		_ = stdoutW.Close()
 		_ = stdinW.Close()
 		_ = stdinR.Close()
@@ -177,5 +179,130 @@ func TestCanceledQueuedCommandIsNotDispatched(t *testing.T) {
 	mu.Unlock()
 	if len(got) != 2 || got[0] != "hold" || got[1] != "after" {
 		t.Fatalf("server saw commands %v, want [hold after]", got)
+	}
+}
+
+func TestSupposeDrainsInFlightAndBlocksUnrelatedRequests(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(file, []byte("REAL\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := workspace.New(dir, nil)
+	defer func() { _ = files.Close() }()
+	var (
+		mu         sync.Mutex
+		text       = "REAL\n"
+		hoverCount int
+		gates      = [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+		seen       = [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+		supMoved   = make(chan struct{}, 1)
+	)
+	srv := servers[0]
+	srv.views = viewing{}
+	s, stop := pipeServer(&srv, dir, func(m message, send func(outMessage)) {
+		switch m.Method {
+		case "textDocument/didChange":
+			var p struct {
+				ContentChanges []struct {
+					Text string `json:"text"`
+				} `json:"contentChanges"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			mu.Lock()
+			text = p.ContentChanges[0].Text
+			mu.Unlock()
+			select {
+			case supMoved <- struct{}{}:
+			default:
+			}
+		case "textDocument/hover":
+			mu.Lock()
+			idx := hoverCount
+			hoverCount++
+			mu.Unlock()
+			if idx < 2 {
+				close(seen[idx])
+				go func() {
+					<-gates[idx]
+					mu.Lock()
+					cur := text
+					mu.Unlock()
+					send(outMessage{ID: m.ID, Result: cur})
+				}()
+				return
+			}
+			mu.Lock()
+			cur := text
+			mu.Unlock()
+			send(outMessage{ID: m.ID, Result: cur})
+		}
+	})
+	defer stop()
+	s.in.files = files
+	s.in.shown["a.go"] = shown{number: 1}
+	hover := func(ctx context.Context) string {
+		raw, err := s.Request(ctx, "textDocument/hover", nil)
+		if err != nil {
+			t.Errorf("hover failed: %v", err)
+		}
+		var got string
+		_ = json.Unmarshal(raw, &got)
+		return got
+	}
+
+	ctx := t.Context()
+	h1, hSup, hBlocked := make(chan string, 1), make(chan string, 1), make(chan string, 1)
+	supDone, wholeDone := make(chan error, 1), make(chan error, 1)
+	go func() { h1 <- hover(ctx) }()
+	<-seen[0]
+	go func() {
+		supDone <- s.Suppose(ctx, map[string]string{file: "HYPOTHETICAL\n"}, func(ctx context.Context) error {
+			hSup <- hover(ctx)
+			return nil
+		})
+	}()
+	// Yield so an unguarded Suppose sends didChange before hover1 completes.
+	for range 10 {
+		runtime.Gosched()
+	}
+	select {
+	case <-supMoved:
+		close(gates[0])
+		close(gates[1])
+		<-h1
+		if err := <-supDone; err != nil {
+			t.Errorf("Suppose failed: %v", err)
+		}
+		t.Fatal("Suppose sent didChange while normal hover was still in flight")
+	default:
+	}
+	close(gates[0])
+	if got := <-h1; got != "REAL\n" {
+		close(gates[1])
+		if err := <-supDone; err != nil {
+			t.Errorf("Suppose failed: %v", err)
+		}
+		t.Fatalf("in-flight normal hover saw %q, want %q", got, "REAL\n")
+	}
+	<-seen[1]
+	go func() { hBlocked <- hover(ctx) }()
+	go func() { _, _, err := s.Whole(ctx); wholeDone <- err }()
+	for range 10 {
+		runtime.Gosched()
+	}
+	close(gates[1])
+	if err := <-supDone; err != nil {
+		t.Fatalf("Suppose failed: %v", err)
+	}
+	if got := <-hSup; got != "HYPOTHETICAL\n" {
+		t.Fatalf("Suppose hover saw %q, want %q", got, "HYPOTHETICAL\n")
+	}
+	if got := <-hBlocked; got != "REAL\n" {
+		t.Fatalf("blocked hover saw %q, want %q", got, "REAL\n")
+	}
+	if err := <-wholeDone; err != nil {
+		t.Fatalf("Whole failed: %v", err)
 	}
 }

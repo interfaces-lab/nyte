@@ -67,18 +67,27 @@ func (in *instance) viewed(ctx context.Context) (string, error) {
 func (s *Server) Whole(ctx context.Context) (whole bool, told uint64, err error) {
 	in := s.in
 	in.syncing.Lock()
-	defer in.syncing.Unlock()
 	if in.server.loads != loadsRoot {
-		return false, in.opened, nil
+		opened := in.opened
+		in.syncing.Unlock()
+		return false, opened, nil
 	}
+	before, empty := in.opened, len(in.shown) == 0
+	in.syncing.Unlock()
+
 	now, err := in.viewed(ctx)
 	if err != nil {
-		return false, in.opened, err
+		return false, before, err
 	}
+
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	switch {
-	case len(in.shown) == 0:
+	case in.opened != before:
+		return false, in.opened, nil
+	case empty && len(in.shown) == 0:
 		in.views = now
 		return true, in.opened, nil
 	case now == "":

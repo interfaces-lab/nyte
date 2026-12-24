@@ -96,11 +96,11 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 			in.collected = nil
 			in.mu.Unlock()
 		}()
-		id, answer, err := in.ask(ctx, method, params)
+		id, answer, release, err := in.ask(ctx, method, params)
 		if got.err = err; err != nil {
 			return
 		}
-		defer in.forget(id)
+		defer release()
 		select {
 		case m := <-answer:
 			got.result, got.err = in.answerOf(m)
@@ -151,19 +151,52 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 // ask must not show the server a file.
 func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(context.Context) error) error {
 	in := s.in
-	in.syncing.Lock()
-	defer in.syncing.Unlock()
-	over := make(chan struct{})
+	// Claim supposed and drain in-flight normal requests before locking
+	// syncing, so Whole can call viewed without deadlocking.
 	in.mu.Lock()
+	for in.supposed != nil {
+		over := in.supposed
+		in.mu.Unlock()
+		select {
+		case <-over:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		in.mu.Lock()
+	}
+	if err := ctx.Err(); err != nil {
+		in.mu.Unlock()
+		return err
+	}
+	over := make(chan struct{})
 	in.supposed = over
-	in.mu.Unlock()
 	defer func() {
 		in.mu.Lock()
 		in.supposed = nil
 		in.mu.Unlock()
 		close(over)
 	}()
+	for in.normalActive > 0 {
+		if in.drained == nil {
+			in.drained = make(chan struct{})
+		}
+		drained := in.drained
+		in.mu.Unlock()
+		select {
+		case <-drained:
+			in.mu.Lock()
+		case <-in.done:
+			_, msg := in.status()
+			return fmt.Errorf("%s failed: %s", in.server.name, msg)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	in.mu.Unlock()
 	ctx = context.WithValue(ctx, supposing{}, over)
+
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
 
 	type document struct {
 		URI        string `json:"uri"`
