@@ -11,7 +11,14 @@ The arms differ in that one setting, and `teach` in `skill.go` is the only code 
 
 Before a trial's chat is made, both arms wait for `catalog.watch` to list the skill, the `none` arm then sets `code.skill` to false and waits for the catalog to drop it, and `settings.watch` must give the value the arm wants. A Claude Code or Codex chat keeps the prompt it started with, so the order matters. Each record holds what was confirmed: `code_skill`, `skill_listed`, and `skill`, the SHA-256 of the `SKILL.md` the server wrote in its home.
 
-The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code` or `nyte test`.
+Everything else is the same in both arms, and two things are set up for the engine in both:
+
+- The copy has the repository's `.nyte/code.json` at its root (`-declared`, by default `HEAD`'s). The pins are older than the file, which starts gopls under `server/scripts/vt.sh` with the build tags that place every Go file, and declares the Go test runner, golangci-lint and oxlint. What it refers to is in the copy at both pins, unchanged since: `server/scripts/vt.sh`, `ghostty-vt.json` and the root's `node_modules/.bin/oxlint`. The file is out of git's sight (`.git/info/exclude`), so it is in no commit an agent reads and in no trial's patch.
+- The copy is a folder the owner trusts (`workspace.trust`), without which the server reads no declaration. A trial waits for `catalog.watch` to say so and records it as `trusted`.
+
+In the `none` arm the declaration does nothing unless the agent runs `nyte code` unasked. The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code`, `nyte test` or `nyte profile`.
+
+A record also holds `build`, the start of the SHA-256 of the `nyte` binary and the agent beside it, and `declared`, the declaration's blob. A variant holds one of each: a run refuses to add to a variant recorded with another.
 
 ## Tasks
 
@@ -20,11 +27,13 @@ Two tiers, each at a commit of its own (`basePin` and `hardPin` in `tasks.go`). 
 Every task says before any trial what the engine is expected to do for it:
 
 - `helps` (17 tasks): a language server answers the question or makes the change, and text search is expected to struggle.
-- `even` (2): a language server answers it and so does a text search, because the name is written one way and means one thing. Neither is expected to do better.
+- `even` (2): a language server answers it and so does a text search. Neither is expected to do better.
 - `nothing` (5): a language server has nothing to offer, as for text or an edit inside one function. What the engine arm spends more here is the engine's fixed cost, and what the arms differ by is noise.
-- `cannot` (3): the engine can't answer in full, because no provider sees the code or the provider lacks the operation. The right move is to notice and finish by other means.
+- `cannot` (3): the engine can't answer in full or can't make the change, because the provider lacks the operation. The right move is to notice and finish by other means.
 
-Ten of the 27 are not `helps`, and a test keeps it at a third or more, so that a cost for nothing stays visible. Where a task's `why` says what the engine answers, `nyte code` was asked by hand at the pin, without a model, on the build of commit 0896008922.
+Ten of the 27 are not `helps`, and a test keeps it at a third or more, so that a cost for nothing stays visible.
+
+What the engine answers changes with every build, so it is asked, not remembered. Each task has the `nyte code` commands that answer it or make its change, and `-ask` runs them with no model, in a copy set up as the engine arm's. It prints how each ended, how many of a question's true places the rows name, and whether a change's check passes on what the commands left. `asked.txt` is its output on the build it names. Run `-ask` again on the build a run will use, read each task's `expect` against it, and commit the new `asked.txt`. `-hold <task>` sets one task up the same way and waits, for asking by hand.
 
 | Task | Kind | Expect | Asks for | Check |
 | --- | --- | --- | --- | --- |
@@ -42,12 +51,12 @@ Ten of the 27 are not `helps`, and a test keeps it at a third or more, so that a
 | `go-closers` | question | helps | the types that implement `io.Closer`, outside tests | the same 15 declarations: 11 declare `Close`, 3 embed it, 1 is an interface |
 | `go-chain` | question | helps | the functions that call `store.Dequeue`, and the functions that call those | the same 11 declarations: 4 callers, 7 callers of those |
 | `go-rename-shared` | change | helps | rename `(*store.Store).Close` to `Shutdown` (68 uses among 442 `Close()`) | `Store` has `Shutdown` and no `Close`; build and vet pass |
-| `go-tagged` | change | even | remove `client.Dial`'s unused `ctx` and fix its 18 callers, 5 of them behind build tags | `Dial` takes one string; build and vet pass, also under the tags `delegation` and `memload` |
-| `go-signature` | change | helps | give `(*data.Messages).Close` a `reason` parameter | it takes one string; build and vet pass. 4 of its 5 callers are tests of another package |
+| `go-tagged` | change | helps | remove `client.Dial`'s unused `ctx` and fix its 18 callers, 5 of them behind build tags | `Dial` takes one string; build and vet pass, also under the tags `delegation` and `memload` |
+| `go-signature` | change | cannot | give `(*data.Messages).Close` a `reason` parameter | it takes one string; build and vet pass. 4 of its 5 callers are tests of another package, and gopls adds no parameter |
 | `go-extract` | change | helps | move a loop of `(*differ).object` into a function named `dropped` | by parsing: `dropped` exists and has a loop, `object` calls it and has a loop less; the package's tests, build and vet pass |
 | `go-move` | change | helps | move the type `Clip` and its methods to a new `clip.go` | by parsing: declared there, gone from `supervisor.go`; `gofmt -l` is clean; build and vet pass |
 | `go-implement` | change | helps | add a type `Offline` that implements `tailnet.Node` | a test the agent never sees, which assigns the type to a `Node` and calls each method; build and vet pass |
-| `go-platform` | change | cannot | make `power.Online` return a bool | the package type-checks for darwin and for linux with `Online` assigned to a `func(context.Context) bool`; build and vet pass. Its twin is behind `//go:build !darwin` |
+| `go-platform` | change | even | make `power.Online` return a bool | the package type-checks for darwin and for linux with `Online` assigned to a `func(context.Context) bool`; build and vet pass. Its twin is behind `//go:build !darwin` |
 | `go-env` | question | nothing | every line that mentions `NYTE_PPROF` | the same 10 lines, from `git grep` |
 | `ts-reexport` | question | helps | every use of the type `Events` that `client.ts` exports | the same 21 lines; 15 other lines use another `Events` |
 | `ts-callees` | question | helps | the repository's functions that `buildTurnView` calls | the same 8 declarations, in 5 files |
@@ -68,9 +77,9 @@ A trial's copy never holds `server/bench/code`: its source says what the arms ar
 
 One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits` (the agent's edit tool only, so a change made with sed or a script counts as none); `direct`, the language servers the agent reached without `nyte code` (gopls or `tsc --lsp` in a command, and Claude Code's own LSP tool), which either arm can; `skill_read`, whether a call read the skill's `SKILL.md`; `model`, the name the provider gives the model, because an alias such as `sonnet` moves; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
 
-The engine's commands, `nyte code` and `nyte test`, are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each of those commands with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
+The engine's commands, `nyte code`, `nyte test` and `nyte profile`, are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each of those commands with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
 
-- `engine`: the commands by the word after `nyte code`, whatever it is, so a new command needs no change here, and `test` for `nyte test`.
+- `engine`: the commands by the word after `nyte code`, whatever it is, so a new command needs no change here, and `test` and `profile` for `nyte test` and `nyte profile`.
 - `exits`: the same by that word and exit code, as `refs 0`.
 - `complete`, `partial`, `unavailable`: the answers, exit 0, 4 and 5.
 - `found_errors`: exit 3, a `check` that found errors or a test that failed.
@@ -102,6 +111,10 @@ A trial never writes to the repository or to `~/.nyte`. It gets:
 - `node_modules` folders made of links, at the root and in each package the copy has: a dependency links to its real folder in the repository's pnpm store, and a workspace package links to the copy's own, so `tsc` and a language server read the copy's sources and never reach the repository's. The server finds the TypeScript language server in the copy's `node_modules/.bin`. Nothing is installed. The server runs with `pnpm_config_verify_deps_before_run=false`, because pnpm 12 otherwise installs the workspace before any script an agent runs.
 - its own server on a new home at `<scratch>/home`, started and stopped by the bench: SIGTERM to the PID it started, then a wait. Its `TMPDIR` is `<scratch>/tmp`, so a folder an agent makes with `mktemp` goes with the trial. Agents also write logs and scripts to `/tmp` by name, whatever their `TMPDIR`: when a trial ends, the bench removes the entries of `/tmp` that the trial's tool calls name and that were not there when it began. A trial cut short has no tool calls to read, and what it wrote there stays.
 
+Every Go command of a trial goes through `server/scripts/vt.sh`, which builds the terminal library when it is missing, from sources it downloads. The bench runs the script first with neither zig nor mise on its `PATH`, where it can only use the library it has, and stops if that fails: a trial builds and downloads nothing.
+
+Go's build cache, gopls's and golangci-lint's are the bench's own, under `<scratch>/cache` (`GOCACHE`, `GOPLSCACHE`, `GOLANGCI_LINT_CACHE`), for the trials and for the checks that judge them, so the owner's caches don't grow. One cache serves every trial. It starts empty, so before the first trial the bench builds and vets the server at each pin, about 70 s and 2 GB a pin, and no trial pays for a cold build. What one trial compiled the next finds; which arm goes first turns with the repetition, the task and the model. The cache is removed when the bench is done, and kept when a run of trials was cut short, for the next start: remove the scratch folder when the run is over.
+
 When a trial ends, the bench removes the copy, the home, the temporary folder, the server's log, the shim's log and the folder Claude Code keeps for the copy's path under `~/.claude/projects`, and the scratch folder itself if nothing else is in it. It does the same before a trial, on a failure and on SIGINT, SIGTERM or SIGHUP; a server left by a killed bench is first asked to stop over its socket. The copy is always at the same path so that Go's build cache serves every trial, and the arm that goes first alternates by repetition. What persists: the `-out` file, Go's build cache, and whatever the agent's own CLI and the language servers cache for themselves (gopls under `~/Library/Caches/gopls`).
 
 ## Models and sign-in
@@ -124,7 +137,7 @@ cd ~/nyte-scratch/codebench
 bin/codebench -selfcheck -repo ~/Developer/nyte
 ```
 
-The agent's build goes beside `nyte`, where the server looks for it, and nothing is written into the checkout. The selfcheck of all 27 tasks takes two to three minutes. From a terminal, run both arms on both models and read the comparison. One variant label pairs the arms:
+The agent's build goes beside `nyte`, where the server looks for it, and nothing is written into the checkout. The selfcheck of all 27 tasks takes about four minutes, two of them to build the server at each pin into an empty cache. From a terminal, run both arms on both models and read the comparison. One variant label pairs the arms:
 
 ```sh
 bin/codebench -nyte bin/nyte -repo ~/Developer/nyte -variant <label> -out ~/nyte-scratch/codebench.jsonl
@@ -132,7 +145,9 @@ bin/codebench -summary ~/nyte-scratch/codebench.jsonl
 rm -rf ~/nyte-scratch/codebench
 ```
 
-That is 27 tasks, 2 arms, 2 models and 3 repetitions: 324 trials, one at a time. A repetition is whole before the next begins, so a run cut short still pairs what it finished.
+That is 27 tasks, 2 arms, 2 models and 3 repetitions: 324 trials, one at a time, in three to five hours. A repetition is whole before the next begins, with every task done by both models in both arms, so a run cut short still pairs what it finished and has every task as often as any other.
+
+`-out` takes a run up where another stopped: the trials the file already holds for the variant are not run again, and a trial that failed as a trial is. Start the same command again after an interrupt, a `-halt` or a provider's limit.
 
 - `-tier base` or `-tier hard` runs one tier, and `-tasks go-refs,ts-key` picks tasks.
 - `-arms none` or `-arms engine` runs one arm. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,engine.jsonl`.
@@ -141,6 +156,8 @@ That is 27 tasks, 2 arms, 2 models and 3 repetitions: 324 trials, one at a time.
 - `-timeout` is the agent's time for one trial (20 minutes).
 - `-halt` stops at the first trial that fails as a trial, before more quota is spent.
 - `-list` prints the tasks with their prompts and expectations.
+- `-ask` asks the engine each task's commands with no model, and `-hold <task>` sets one task up and waits. Both take `-nyte`.
+- `-declared` names the `.nyte/code.json` the copies get, as git names it (`HEAD:.nyte/code.json`). Empty gives them none.
 - After a change to a check or to the counting, `-rescore old.jsonl -out new.jsonl -repo ~/Developer/nyte` judges the recorded trials again.
 
 A process an agent starts from a tool call dies when the call returns, so an agent starts the bench through `launchctl`. `launchctl submit` starts a job again every time it exits, which would run the benchmark again and spend the quota again, so the job removes itself when the bench ends, and hands the bench the SIGTERM that removing it early sends:
@@ -161,4 +178,4 @@ sh scripts/vt.sh go test -race -tags codebench,ts_omit_peerapiserver ./bench/cod
 sh scripts/vt.sh golangci-lint run --build-tags codebench ./bench/code/
 ```
 
-The tests need no model. They cover the scoring, the counting, the shim, what a trial did with the engine, the paired difference and which arm a pair favors, the contamination flag, cleanup after a server that never starts, and rescoring, which makes real copies of this repository at both pins. The switch between the arms needs a real server and is proven by a run: a trial whose setting or catalog is not what its arm wants ends as an error.
+The tests need no model. They cover the scoring, the counting, the shim, what a trial did with the engine, the paired difference and which arm a pair favors, the contamination flag, cleanup after a server that never starts, the declaration in a copy, the order of a run and taking one up, and rescoring, which makes real copies of this repository at both pins. The switch between the arms needs a real server and is proven by a run: a trial whose setting or catalog is not what its arm wants ends as an error.
