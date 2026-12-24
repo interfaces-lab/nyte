@@ -2147,11 +2147,24 @@ func (s *session) unbound() []code.Unchecked {
 	return gaps
 }
 
-// lost writes what a call failed with once its session is ending: the
-// session has ended, and why.
+// lost writes what a call failed with when the adapter was gone: the session
+// has ended, and why, or only a part of the program broke off.
 func (s *session) lost(err error) error {
 	if err == nil || !errors.Is(err, errGone) && s.life.Err() == nil {
 		return err
+	}
+	s.mu.Lock()
+	ending := s.ended != nil
+	if !ending {
+		select {
+		case <-s.parts[0].done:
+			ending = true
+		default:
+		}
+	}
+	s.mu.Unlock()
+	if !ending {
+		return &api.Error{Code: api.CodeConflict, Message: "the part of the program this was asked of broke off; debug.threads has the threads there are"}
 	}
 	<-s.gone
 	_, ended := s.d.find(s.id, nil)
