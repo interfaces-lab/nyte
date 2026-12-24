@@ -284,3 +284,42 @@ func TestAnLcovTracefileIsReadAsLinesAndTheRangesNoTestRan(t *testing.T) {
 		}
 	}
 }
+
+func TestARowServesAPackageByWhatItsMarkerSays(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":       "module example.com/shop/server\n\ngo 1.24\n",
+		"package.json": `{"scripts": {"test": "node --test scripts/*.test.mjs 'lib/**/*.test.mjs'", "a/b": "x"}}`,
+	} {
+		if err := os.WriteFile(dir+"/"+name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		row  Runner
+		read string
+		ok   bool
+	}{
+		{Runner{Marker: "go.mod"}, "map[]", true},
+		{Runner{Marker: "go.work"}, "map[]", false},
+		// A row a repository declares for one of its modules names that
+		// module's line.
+		{Runner{Marker: "go.mod", Matches: `module example\.com/shop/server`}, "map[]", true},
+		{Runner{Marker: "go.mod", Matches: `module example\.com/shop`}, "map[]", false},
+		{Runner{Marker: "package.json", Field: "/scripts/test", Matches: `node --test(?P<files>.*)`}, "map[{files}:scripts/*.test.mjs 'lib/**/*.test.mjs']", true},
+		{Runner{Marker: "package.json", Field: "/scripts/test", Matches: `vitest`}, "map[]", false},
+		{Runner{Marker: "package.json", Field: "/scripts/a~1b", Matches: `x`}, "map[]", true},
+		{Runner{Marker: "package.json", Field: "/scripts/build", Matches: `.*`}, "map[]", false},
+	} {
+		read, ok := tc.row.serves(dir)
+		if ok != tc.ok || fmt.Sprint(read) != tc.read {
+			t.Errorf("the row %+v serves the folder: %v, having read %v; want %v and %s", tc.row, ok, read, tc.ok, tc.read)
+		}
+	}
+	for i := range Runners {
+		if read, ok := Runners[i].serves(dir); ok != (Runners[i].Name == "go" || Runners[i].Name == "node") && Runners[i].Name != "script" {
+			t.Errorf("the built-in row %s serves the folder: %v (%v); want go and node to, and script only as the last for package.json", Runners[i].Name, ok, read)
+		}
+	}
+}
