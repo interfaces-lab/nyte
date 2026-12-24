@@ -82,6 +82,11 @@ function answer(method: string, params: unknown): unknown {
           kind: "refactor.extract.function",
           command: { title: "Extract", command: "_typescript.applyRefactoring", arguments: [1] },
         },
+        {
+          title: "Move declaration count",
+          kind: "refactor.move.moveDeclaration",
+          command: { title: "Move", command: "gopls.move_declaration", arguments: [{}] },
+        },
       ];
     case "codeAction/resolve":
       return params;
@@ -131,6 +136,18 @@ function stubConnection(requests: string[], commands: unknown[]): Connection {
           return Promise.resolve({ types: [], modifiers: [], data: [] });
         case "language.status":
           return Promise.resolve({ servers: [] });
+        case "code.actions":
+          return Promise.resolve({
+            actions: [
+              { kind: "refactor.extract.function", title: "Extract to function" },
+              {
+                kind: "refactor.move.moveDeclaration",
+                title: "Move declaration count",
+                inputs: [{ name: "to", kind: "file", required: true }],
+              },
+            ],
+            answer: { state: "complete", provider: "gopls", checked: "2 actions" },
+          });
         default:
           return Promise.resolve({});
       }
@@ -361,11 +378,16 @@ export async function run(): Promise<string> {
       "the code actions",
     );
 
+    const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
+      (item) => item.textContent,
+    );
+
     if (extract instanceof HTMLElement) extract.click();
     await until(() => requests.includes("workspace/executeCommand"), "the refactor's command");
     const refactor = requests.slice(requests.indexOf("textDocument/codeAction"));
 
     return JSON.stringify({
+      offered,
       refactor,
       commands,
       writes,
