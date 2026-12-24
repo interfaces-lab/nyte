@@ -515,6 +515,9 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		}
 		row = &Adapters[named]
 	}
+	if row == nil && info.IsDir() {
+		return unavailable("", fmt.Sprintf("no debug adapter debugs a file in %s itself, and the folders under it are not looked in: the rows are %s", filepath.ToSlash(p.Path), rows()), ""), nil
+	}
 	if row == nil {
 		return unavailable("", fmt.Sprintf("no debug adapter debugs %s: the rows are %s", filepath.ToSlash(p.Path), rows()), ""), nil
 	}
