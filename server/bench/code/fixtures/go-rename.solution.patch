@@ -1,0 +1,440 @@
+diff --git a/server/app/name.go b/server/app/name.go
+index e6cc1f379d..67940fd2a3 100644
+--- a/server/app/name.go
++++ b/server/app/name.go
+@@ -28,7 +28,7 @@ type renameParams struct {
+ 
+ func loadName(ctx context.Context, s *store.Store, first string) (*name, error) {
+ 	n := &name{store: s, first: first, changed: make(chan struct{})}
+-	err := s.Read(ctx, func(from *store.Snapshot) error {
++	err := s.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		n.given, err = store.Setting[string](ctx, from, nameKept)
+ 		return err
+diff --git a/server/chats/attachments.go b/server/chats/attachments.go
+index eedde789f2..9fe2bace3f 100644
+--- a/server/chats/attachments.go
++++ b/server/chats/attachments.go
+@@ -144,7 +144,7 @@ func (c *Chats) located(path string) string {
+ 
+ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.File, error) {
+ 	var sent *store.File
+-	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	if err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		if _, err := requireChat(ctx, from, chat); err != nil {
+ 			return err
+ 		}
+diff --git a/server/chats/entries.go b/server/chats/entries.go
+index 58ce5d8f9b..76a8d88f87 100644
+--- a/server/chats/entries.go
++++ b/server/chats/entries.go
+@@ -183,7 +183,7 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None,
+ 	var paths []string
+ 	var again, running bool
+ 	var live store.Run
+-	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	if err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, err := requireChat(ctx, from, p.Chat)
+ 		if err != nil {
+ 			return err
+diff --git a/server/chats/going.go b/server/chats/going.go
+index f400370525..099e1b88db 100644
+--- a/server/chats/going.go
++++ b/server/chats/going.go
+@@ -20,7 +20,7 @@ type Going struct {
+ func (c *Chats) Going(ctx context.Context) ([]Going, error) {
+ 	var going []Going
+ 
+-	err := c.store.Read(ctx, func(snap *store.Snapshot) (err error) {
++	err := c.store.View(ctx, func(snap *store.Snapshot) (err error) {
+ 		going, err = readGoing(ctx, snap)
+ 
+ 		return err
+diff --git a/server/chats/list.go b/server/chats/list.go
+index 27f745c195..cd1ce254b9 100644
+--- a/server/chats/list.go
++++ b/server/chats/list.go
+@@ -147,7 +147,7 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage,
+ 	}
+ 	after.Query = p.Query
+ 	var listed []store.Row
+-	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	if err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		switch {
+ 		case p.Side:
+@@ -250,7 +250,7 @@ func (v *listView) refresh(ctx context.Context) (ListChange, error) {
+ }
+ 
+ func (v *listView) load(ctx context.Context) error {
+-	return v.chats.store.Read(ctx, func(from *store.Snapshot) (err error) {
++	return v.chats.store.View(ctx, func(from *store.Snapshot) (err error) {
+ 		if v.roots, err = store.RootRows(ctx, from, store.Top, v.count+1); err != nil {
+ 			return err
+ 		}
+diff --git a/server/chats/side.go b/server/chats/side.go
+index bf4af0fde8..c0b3cb35d7 100644
+--- a/server/chats/side.go
++++ b/server/chats/side.go
+@@ -69,7 +69,7 @@ func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error
+ func (c *Chats) sideSection(ctx context.Context, side store.Side) (resources.Section, error) {
+ 	var lines []string
+ 	if side.Entry != nil {
+-		err := c.store.Read(ctx, func(from *store.Snapshot) error {
++		err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 			path, err := store.Path[Message](ctx, from, side.Chat, *side.Entry)
+ 			for _, node := range path {
+ 				lines = append(lines, sideLines(node.Body)...)
+diff --git a/server/chats/subagents.go b/server/chats/subagents.go
+index 1946f6cbac..51933841b5 100644
+--- a/server/chats/subagents.go
++++ b/server/chats/subagents.go
+@@ -175,7 +175,7 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
+ 
+ func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat) ([]Message, error) {
+ 	var said []Message
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, err := subagentOf(ctx, from, call, child)
+ 		if err != nil {
+ 			return err
+diff --git a/server/chats/threads.go b/server/chats/threads.go
+index 57bac64216..437f92decb 100644
+--- a/server/chats/threads.go
++++ b/server/chats/threads.go
+@@ -56,7 +56,7 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
+ 
+ func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count int) ([]Row, error) {
+ 	var rows []store.Row
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		rows, err = store.RootRows(ctx, from, store.Mark{Query: query, Sequence: store.Top.Sequence}, count+1)
+ 		return err
+diff --git a/server/chats/tools.go b/server/chats/tools.go
+index 964b6555aa..3df1a00348 100644
+--- a/server/chats/tools.go
++++ b/server/chats/tools.go
+@@ -51,7 +51,7 @@ func startsAgents(chat store.Chat) bool {
+ 
+ func (c *Chats) Reach(ctx context.Context, run id.Run) (Reach, error) {
+ 	var reach Reach
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		saved, err := requireRun(ctx, from, run)
+ 		if err != nil {
+ 			return err
+diff --git a/server/chats/tree.go b/server/chats/tree.go
+index a582ddcc1b..3fe07ee6ea 100644
+--- a/server/chats/tree.go
++++ b/server/chats/tree.go
+@@ -31,7 +31,7 @@ type Tree struct {
+ 
+ func (c *Chats) tree(ctx context.Context, _ api.Owner, p chatParams) (Tree, error) {
+ 	var answer Tree
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, err := requireChat(ctx, from, p.Chat)
+ 		if err != nil {
+ 			return err
+diff --git a/server/chats/usage.go b/server/chats/usage.go
+index 5321260c3f..c66fddc0ca 100644
+--- a/server/chats/usage.go
++++ b/server/chats/usage.go
+@@ -80,7 +80,7 @@ func (c *Chats) usage(ctx context.Context, _ api.Owner, p usageParams) (UsageLis
+ 		model store.Model
+ 	}
+ 	list := UsageList{Entries: []UsageEntry{}, Chats: []UsageChat{}}
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		first, spent, err := store.FirstSpent(ctx, from)
+ 		if err != nil || !spent {
+ 			return err
+diff --git a/server/chats/view.go b/server/chats/view.go
+index 9cda58887a..c1775b4437 100644
+--- a/server/chats/view.go
++++ b/server/chats/view.go
+@@ -256,7 +256,7 @@ func (v *view) refresh(ctx context.Context) error {
+ }
+ 
+ func (v *view) reread(ctx context.Context, starts []id.Entry) error {
+-	return v.chats.store.Read(ctx, func(from *store.Snapshot) error {
++	return v.chats.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, err := requireChat(ctx, from, v.chat)
+ 		if err != nil {
+ 			return err
+diff --git a/server/chats/work.go b/server/chats/work.go
+index 02eb1c476b..9e42df62d3 100644
+--- a/server/chats/work.go
++++ b/server/chats/work.go
+@@ -107,7 +107,7 @@ type WorkChange struct {
+ 
+ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, error) {
+ 	var answer Turns
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, path, at, err := onPath(ctx, from, p.Chat, p.Before, "turns.list")
+ 		if err != nil {
+ 			return err
+@@ -453,7 +453,7 @@ func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange
+ 	var change WorkChange
+ 	var going *store.Run
+ 	detail := detailOf(p.Brief)
+-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
++	err := c.store.View(ctx, func(from *store.Snapshot) error {
+ 		chat, err := requireChat(ctx, from, p.Chat)
+ 		if err != nil {
+ 			return err
+diff --git a/server/modules/canvas/canvas.go b/server/modules/canvas/canvas.go
+index 471d164e0d..23ba3ad4ab 100644
+--- a/server/modules/canvas/canvas.go
++++ b/server/modules/canvas/canvas.go
+@@ -197,7 +197,7 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
+ 	defer s.drafts.drop(p.Call)
+ 	chatFound, canvasFound := false, p.Canvas == ""
+ 	var before store.Canvas
+-	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
++	if err := s.records.View(ctx, func(from *store.Snapshot) (err error) {
+ 		if _, chatFound, err = store.GetChat(ctx, from, p.Chat); err != nil || !chatFound || canvasFound {
+ 			return err
+ 		}
+@@ -268,7 +268,7 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
+ 	var sentIslands []*IslandView
+ 	for first := true; ; first = false {
+ 		var event Canvases
+-		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
++		if err := s.records.View(ctx, func(from *store.Snapshot) error {
+ 			kept, err := store.ChatCanvases(ctx, from, p.Chat)
+ 			event.Canvases = make([]View, len(kept))
+ 			for i, c := range kept {
+@@ -303,7 +303,7 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
+ func (s *Service) read(ctx context.Context, _ api.Owner, p readParams) (Drawn, error) {
+ 	var drawn Drawn
+ 	var found bool
+-	err := s.records.Read(ctx, func(from *store.Snapshot) error {
++	err := s.records.View(ctx, func(from *store.Snapshot) error {
+ 		kept, ok, err := store.GetCanvas(ctx, from, p.Chat, p.Canvas, p.Version)
+ 		drawn, found = Drawn{View: view(kept), Code: kept.Code, State: api.JSONObject(kept.State)}, ok
+ 		return err
+diff --git a/server/modules/canvas/drafts.go b/server/modules/canvas/drafts.go
+index 07f92d959b..2a0f3b3ba3 100644
+--- a/server/modules/canvas/drafts.go
++++ b/server/modules/canvas/drafts.go
+@@ -131,7 +131,7 @@ func (d *drafts) compile(draft *callDraft) {
+ 	if in.canvas != "" && in.canvas != canvas {
+ 		canvas, before = in.canvas, store.Canvas{}
+ 		ctx := context.Background()
+-		_ = d.records.Read(ctx, func(from *store.Snapshot) (err error) {
++		_ = d.records.View(ctx, func(from *store.Snapshot) (err error) {
+ 			before, _, err = store.GetCanvas(ctx, from, draft.chat, canvas, 0)
+ 			return err
+ 		})
+diff --git a/server/modules/desks/desks.go b/server/modules/desks/desks.go
+index 9c18ef1245..5e9d09f6b4 100644
+--- a/server/modules/desks/desks.go
++++ b/server/modules/desks/desks.go
+@@ -84,7 +84,7 @@ func (d *Desks) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(De
+ 
+ func (d *Desks) list(ctx context.Context) (DeskList, error) {
+ 	var list DeskList
+-	err := d.store.Read(ctx, func(from *store.Snapshot) error {
++	err := d.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		list.Desks, err = read(ctx, from)
+ 		return err
+diff --git a/server/modules/models/blobs.go b/server/modules/models/blobs.go
+index 237242e2d7..1826ac8d48 100644
+--- a/server/modules/models/blobs.go
++++ b/server/modules/models/blobs.go
+@@ -32,7 +32,7 @@ type (
+ 
+ func (m *Models) readBlob(ctx context.Context, _ api.Engine, p readBlobParams) (blobResult, error) {
+ 	var read blobResult
+-	err := m.store.Read(ctx, func(from *store.Snapshot) error {
++	err := m.store.View(ctx, func(from *store.Snapshot) error {
+ 		blob, found, err := store.GetBlob(ctx, from, p.Name)
+ 		if found {
+ 			read = blobResult{Value: &blob.Value, Version: blob.Version}
+diff --git a/server/modules/models/models.go b/server/modules/models/models.go
+index 1a2b26cf99..248497d8c8 100644
+--- a/server/modules/models/models.go
++++ b/server/modules/models/models.go
+@@ -165,7 +165,7 @@ const (
+ const publishedSetting = "published"
+ 
+ func (m *Models) Restore(ctx context.Context) error {
+-	return m.store.Read(ctx, func(from *store.Snapshot) error {
++	return m.store.View(ctx, func(from *store.Snapshot) error {
+ 		providers, err := store.Setting[[]Provider](ctx, from, publishedSetting)
+ 		if err != nil {
+ 			return err
+@@ -214,7 +214,7 @@ func (m *Models) view(ctx context.Context) (View, error) {
+ 	m.mu.Unlock()
+ 
+ 	view := View{Connected: connected, Providers: providers, Problems: problems}
+-	err := m.store.Read(ctx, func(from *store.Snapshot) error {
++	err := m.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		if view.Default, err = store.GetDefault(ctx, from); err != nil {
+ 			return err
+diff --git a/server/modules/resources/resources.go b/server/modules/resources/resources.go
+index b5b3180704..13654f7d91 100644
+--- a/server/modules/resources/resources.go
++++ b/server/modules/resources/resources.go
+@@ -207,7 +207,7 @@ func (r *Resources) trust(ctx context.Context, _ api.Owner, p trustParams) (api.
+ func (r *Resources) find(ctx context.Context, folder string, mode scanMode) (scanned, error) {
+ 	var decisions map[string]bool
+ 	if folder != "" {
+-		err := r.store.Read(ctx, func(from *store.Snapshot) error {
++		err := r.store.View(ctx, func(from *store.Snapshot) error {
+ 			var err error
+ 			decisions, err = store.GetTrust(ctx, from)
+ 			return err
+diff --git a/server/modules/review/review.go b/server/modules/review/review.go
+index 2de7a70d60..d30f51ed83 100644
+--- a/server/modules/review/review.go
++++ b/server/modules/review/review.go
+@@ -34,7 +34,7 @@ func New(s *store.Store, exclusive func(write func())) *Review {
+ }
+ 
+ func (r *Review) Load(ctx context.Context) error {
+-	return r.store.Read(ctx, func(from *store.Snapshot) error {
++	return r.store.View(ctx, func(from *store.Snapshot) error {
+ 		files, err := store.ReviewFiles(ctx, from)
+ 		if err != nil {
+ 			return err
+diff --git a/server/modules/settings/settings.go b/server/modules/settings/settings.go
+index 56e658997d..9e30df5553 100644
+--- a/server/modules/settings/settings.go
++++ b/server/modules/settings/settings.go
+@@ -214,7 +214,7 @@ func (s *Settings) load(ctx context.Context) error {
+ 	if s.loaded {
+ 		return nil
+ 	}
+-	err := s.store.Read(ctx, func(from *store.Snapshot) error {
++	err := s.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 		s.values, err = store.Setting[map[string]jsontext.Value](ctx, from, kept)
+ 		return err
+diff --git a/server/modules/terminals/terminals.go b/server/modules/terminals/terminals.go
+index 40ce77b6bf..b712ff11a2 100644
+--- a/server/modules/terminals/terminals.go
++++ b/server/modules/terminals/terminals.go
+@@ -336,7 +336,7 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
+ 	}
+ 
+ 	if p.Chat != nil {
+-		err := t.store.Read(ctx, func(from *store.Snapshot) error {
++		err := t.store.View(ctx, func(from *store.Snapshot) error {
+ 			if _, found, err := store.GetChat(ctx, from, *p.Chat); err != nil || found {
+ 				return err
+ 			}
+diff --git a/server/modules/workspaces/workspaces.go b/server/modules/workspaces/workspaces.go
+index ffc23487af..d12eac5bef 100644
+--- a/server/modules/workspaces/workspaces.go
++++ b/server/modules/workspaces/workspaces.go
+@@ -163,7 +163,7 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
+ 		folders   map[string]int
+ 	)
+ 
+-	err := w.store.Read(ctx, func(from *store.Snapshot) error {
++	err := w.store.View(ctx, func(from *store.Snapshot) error {
+ 		var err error
+ 
+ 		if records, err = store.Setting[[]workspaceRecord](ctx, from, workspacesSetting); err != nil {
+diff --git a/server/store/bench_test.go b/server/store/bench_test.go
+index 76bd79c3c1..9f3f586e9f 100644
+--- a/server/store/bench_test.go
++++ b/server/store/bench_test.go
+@@ -266,7 +266,7 @@ func BenchmarkStore(b *testing.B) {
+ 	b.Run("read/Snapshot", func(b *testing.B) {
+ 		b.ReportAllocs()
+ 		for b.Loop() {
+-			if err := s.Read(ctx, func(from *store.Snapshot) error {
++			if err := s.View(ctx, func(from *store.Snapshot) error {
+ 				_, _, err := store.GetChat(ctx, from, s.big)
+ 				return err
+ 			}); err != nil {
+diff --git a/server/store/desks_migration_test.go b/server/store/desks_migration_test.go
+index ffa4a46624..0021263ee2 100644
+--- a/server/store/desks_migration_test.go
++++ b/server/store/desks_migration_test.go
+@@ -63,7 +63,7 @@ func TestEveryKindOfBenchTabKeepsWhatItShowed(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	defer s.Close()
+-	err = s.Read(t.Context(), func(from *store.Snapshot) error {
++	err = s.View(t.Context(), func(from *store.Snapshot) error {
+ 		desks, err := store.Desks(t.Context(), from)
+ 		for _, desk := range desks {
+ 			want := map[string]string{"desk_1": after, "desk_2": noBenches}[desk.ID]
+diff --git a/server/store/maintain_test.go b/server/store/maintain_test.go
+index 3fc6c3b3a0..a8c2c1637f 100644
+--- a/server/store/maintain_test.go
++++ b/server/store/maintain_test.go
+@@ -492,7 +492,7 @@ func TestATreeOfMoreChatsThanSQLiteTakesParametersIsDeleted(t *testing.T) {
+ 
+ 	root, _ := seedTree(ctx, t, s, 1, 2)
+ 	var run id.Run
+-	if err := s.Read(ctx, func(from *store.Snapshot) error {
++	if err := s.View(ctx, func(from *store.Snapshot) error {
+ 		latest, _, err := store.LatestRun(ctx, from, root)
+ 		run = latest.ID
+ 		return err
+@@ -510,7 +510,7 @@ SELECT printf('chat_01a28000-0000-7000-8000-%%012x', i), '', '', '%s', '%s', 'ca
+ 	}
+ 
+ 	var live error
+-	if err := s.Read(ctx, func(from *store.Snapshot) error {
++	if err := s.View(ctx, func(from *store.Snapshot) error {
+ 		tree, err := store.Subtree(ctx, from, root)
+ 		if err == nil {
+ 			_, _, live = store.LiveRunIn(ctx, from, tree)
+diff --git a/server/store/memory_test.go b/server/store/memory_test.go
+index 2375f99f97..8f5ca23e73 100644
+--- a/server/store/memory_test.go
++++ b/server/store/memory_test.go
+@@ -289,7 +289,7 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
+ 		store.ResetSQLitePeak()
+ 		before := store.ReadSQLiteMemory().Used
+ 		var n int
+-		if err := s.Read(ctx, func(from *store.Snapshot) (err error) { n, err = read(from); return err }); err != nil {
++		if err := s.View(ctx, func(from *store.Snapshot) (err error) { n, err = read(from); return err }); err != nil {
+ 			t.Fatal(err)
+ 		}
+ 		if sorted := store.ReadSQLiteMemory().Peak - before; n != 40 || sorted > 4<<20 {
+diff --git a/server/store/outlines_test.go b/server/store/outlines_test.go
+index dbf519cd6d..7c8bbdf6de 100644
+--- a/server/store/outlines_test.go
++++ b/server/store/outlines_test.go
+@@ -160,7 +160,7 @@ func TestAHeldOutlineIsWhatSQLiteReadsWhateverWasWritten(t *testing.T) {
+ 					continue
+ 				}
+ 				for _, tip := range []id.Entry{entries[len(entries)-1], entries[random.IntN(len(entries))]} {
+-					if err := s.Read(ctx, func(from *store.Snapshot) error { return checkOutline(ctx, from, chat, tip, turns()) }); err != nil {
++					if err := s.View(ctx, func(from *store.Snapshot) error { return checkOutline(ctx, from, chat, tip, turns()) }); err != nil {
+ 						t.Fatalf("step %d: %v", step, err)
+ 					}
+ 				}
+@@ -199,7 +199,7 @@ func TestReadersFindTheirOwnOutlineWhileRunsAreTakenBack(t *testing.T) {
+ 					return
+ 				default:
+ 				}
+-				if err := s.Read(ctx, func(from *store.Snapshot) error {
++				if err := s.View(ctx, func(from *store.Snapshot) error {
+ 					saved, _, err := store.GetChat(ctx, from, chat)
+ 					if err != nil {
+ 						return err
+diff --git a/server/store/store.go b/server/store/store.go
+index 8b043e27da..0197841398 100644
+--- a/server/store/store.go
++++ b/server/store/store.go
+@@ -636,7 +636,7 @@ func (s *Store) savepoint(req *writeReq, now time.Time, latest Sequence) error {
+ 	return errors.Join(rolledBack, released)
+ }
+ 
+-func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
++func (s *Store) View(ctx context.Context, read func(*Snapshot) error) error {
+ 	outlines := s.outlines.reader()
+ 	rc, err := s.getReadConn(ctx)
+ 	if err != nil {

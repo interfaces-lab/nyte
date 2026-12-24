@@ -1,0 +1,14 @@
+diff --git a/server/modules/resources/scan.go b/server/modules/resources/scan.go
+index f011378074..5a06501d62 100644
+--- a/server/modules/resources/scan.go
++++ b/server/modules/resources/scan.go
+@@ -502,7 +502,8 @@ func scalar(first string, more []string) string {
+ 	case len(text) >= 2 && text[0] == '\'' && text[len(text)-1] == '\'':
+ 		return strings.TrimSpace(strings.ReplaceAll(text[1:len(text)-1], "''", "'"))
+ 	default:
+-		return strings.TrimSpace(text)
++		plain, _, _ := strings.Cut(text, " #")
++		return strings.TrimSpace(plain)
+ 	}
+ }
+ 

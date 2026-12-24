@@ -1,0 +1,24 @@
+package resources
+
+import "testing"
+
+func TestCodebenchAPlainValueEndsAtItsComment(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct{ value, want string }{
+		{"pdf-tools # the short name", "pdf-tools"},
+		{"Reads files   # and more # than once", "Reads files"},
+		{"c#-tools", "c#-tools"},
+		{"tools#1", "tools#1"},
+		{`"Use # to comment"`, "Use # to comment"},
+		{`'It''s # one'`, "It's # one"},
+		{"|\n  first # kept\n  second", "first # kept\nsecond"},
+		{">\n  folded # kept\n  line", "folded # kept line"},
+		{"plain", "plain"},
+	} {
+		got := frontmatter("---\nname: " + c.value + "\ndescription: unchanged\n---\nbody # text\n")
+		if got["name"] != c.want || got["description"] != "unchanged" {
+			t.Errorf("the value %q reads as name %q and description %q, want %q and unchanged", c.value, got["name"], got["description"], c.want)
+		}
+	}
+}

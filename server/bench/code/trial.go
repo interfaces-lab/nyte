@@ -1,0 +1,505 @@
+//go:build codebench
+
+package main
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+	"uuid"
+
+	"github.com/interfaces-lab/nyte/server/client"
+)
+
+// A record is one trial. It holds what the trial was judged from, the answer,
+// the patch and the tool calls, so -rescore needs no server and no chat.
+type record struct {
+	Variant string `json:"variant,omitzero"`
+	Arm     string `json:"arm"`
+	Agent   string `json:"agent"`
+	Task    string `json:"task"`
+	Lang    string `json:"lang"`
+	Kind    string `json:"kind"`
+	Rep     int    `json:"rep"`
+	Pin     string `json:"pin"`
+	// Skill is the SHA-256 of the SKILL.md the engine arm listed.
+	Skill string `json:"skill,omitzero"`
+	// Error says the trial itself failed, as when the server didn't start or
+	// the provider refused the run. Such a trial is left out of the summaries.
+	Error string `json:"error,omitzero"`
+	// Ended is how the agent's run ended: completed, failed, stopped, timeout
+	// or asked, when it stopped to ask the owner something.
+	Ended   string  `json:"ended,omitzero"`
+	Seconds float64 `json:"seconds"`
+	Tokens  usage   `json:"tokens"`
+	measures
+	verdict
+	Calls  []call `json:"calls"`
+	Answer string `json:"answer,omitzero"`
+	Patch  string `json:"patch,omitzero"`
+}
+
+// usage is what the provider reported through runs.append, added up over the
+// trial's runs, its subagents' included.
+type usage struct {
+	Input      int64   `json:"input,omitzero"`
+	Output     int64   `json:"output,omitzero"`
+	CacheRead  int64   `json:"cache_read,omitzero"`
+	CacheWrite int64   `json:"cache_write,omitzero"`
+	Cost       float64 `json:"cost,omitzero"`
+}
+
+type snapshot struct {
+	Turns []struct {
+		ID     string `json:"id"`
+		Answer *struct {
+			ID      string `json:"id"`
+			Text    string `json:"text"`
+			Clipped int    `json:"clipped"`
+		} `json:"answer"`
+		Steps   []step `json:"steps"`
+		Earlier string `json:"earlier_steps"`
+	} `json:"turns"`
+	Runs []struct {
+		ID      string     `json:"id"`
+		Status  string     `json:"status"`
+		Error   string     `json:"error"`
+		Failure string     `json:"failure"`
+		EndedAt *time.Time `json:"ended_at"`
+		Waiting *struct {
+			On string `json:"on"`
+		} `json:"waiting"`
+	} `json:"runs"`
+}
+
+type step struct {
+	Key     string         `json:"key"`
+	Entry   string         `json:"entry"`
+	Kind    string         `json:"kind"`
+	Name    string         `json:"name"`
+	Input   map[string]any `json:"input"`
+	Result  string         `json:"result"`
+	Outcome string         `json:"outcome"`
+	Child   string         `json:"child"`
+}
+
+type entry struct {
+	Entry struct {
+		Message struct {
+			Parts []struct {
+				Type  string         `json:"type"`
+				ID    string         `json:"id"`
+				Text  string         `json:"text"`
+				Input map[string]any `json:"input"`
+			} `json:"parts"`
+		} `json:"message"`
+	} `json:"entry"`
+}
+
+func (e entry) text() string {
+	var parts []string
+	for _, part := range e.Entry.Message.Parts {
+		if part.Type == "text" {
+			parts = append(parts, part.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// A bench is one invocation's settings and the folders it works in.
+type bench struct {
+	// repo is the repository the copies borrow from. It is never written to.
+	repo string
+	// nyte is the self-built binary whose server runs the trials.
+	nyte string
+	// scratch holds the copy, the server's home and its log while a trial
+	// runs. Each is removed when the trial ends, however it ends.
+	scratch string
+	agent   string
+	variant string
+	skill   string
+	limit   time.Duration
+}
+
+func (b bench) copyDir() string { return filepath.Join(b.scratch, "copy") }
+func (b bench) homeDir() string { return filepath.Join(b.scratch, "home") }
+
+var unsafeInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// leftovers are the folders a trial writes outside the scratch folder: Claude
+// Code keeps a folder of sessions and memory for each working folder under
+// ~/.claude/projects, named by the folder's path. A trial's copy is always at
+// the same path, so what one trial left there the next would read.
+func (b bench) leftovers() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	return []string{filepath.Join(home, ".claude", "projects", unsafeInSlug.ReplaceAllString(b.copyDir(), "-"))}
+}
+
+// clear removes everything a trial made. It runs before a trial too, so one
+// that was killed leaves nothing for the next: a server still running on the
+// home is asked to stop first, over its own socket.
+func (b bench) clear() error {
+	if _, err := os.Stat(filepath.Join(b.homeDir(), "server", "nyte.sock")); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		_, _ = output(ctx, b.scratch, b.nyte, "server", "stop", "--home", b.homeDir())
+		cancel()
+	}
+	var failed error
+	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), filepath.Join(b.scratch, "server.log")) {
+		failed = errors.Join(failed, os.RemoveAll(dir))
+	}
+	return failed
+}
+
+// serve starts the bench's own server on a new home and returns a client and
+// what stops it. The server is this process's child, stopped by its PID.
+func (b bench) serve(ctx context.Context) (*client.Client, func(), error) {
+	if err := os.MkdirAll(b.homeDir(), 0o700); err != nil {
+		return nil, nil, err
+	}
+	log, err := os.Create(filepath.Join(b.scratch, "server.log"))
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.Command(b.nyte, "server", "run", "--home", b.homeDir()) //nolint:gosec,noctx // The owner names the binary, and stop ends it with SIGTERM, which a context can't send.
+	cmd.Stdout, cmd.Stderr = log, log
+	// WARNING: without this, pnpm 12 installs the workspace into the copy before any script an agent runs there.
+	cmd.Env = append(os.Environ(), "pnpm_config_verify_deps_before_run=false")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, errors.Join(err, log.Close())
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	stop := func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			_ = cmd.Process.Kill()
+			<-exited
+		}
+		_ = log.Close()
+	}
+
+	socket := filepath.Join(b.homeDir(), "server", "nyte.sock")
+	deadline := time.Now().Add(time.Minute)
+	for {
+		owner, err := client.Dial(ctx, socket)
+		if err == nil {
+			return owner, func() { _ = owner.Close(); stop() }, nil
+		}
+		select {
+		case <-exited:
+			stop()
+			return nil, nil, fmt.Errorf("the server exited before it answered: %s", b.logTail())
+		case <-ctx.Done():
+			stop()
+			return nil, nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			stop()
+			return nil, nil, fmt.Errorf("the server didn't answer in a minute: %w", err)
+		}
+	}
+}
+
+func (b bench) logTail() string {
+	log, _ := os.ReadFile(filepath.Join(b.scratch, "server.log"))
+	return string(log[max(0, len(log)-1000):])
+}
+
+// trial runs one task once in one arm, and leaves nothing behind.
+func (b bench) trial(ctx context.Context, t task, arm string, rep int) record {
+	r := record{Variant: b.variant, Arm: arm, Agent: b.agent, Task: t.name, Lang: t.lang, Kind: t.kind, Rep: rep, Pin: pin, Calls: []call{}}
+	failed := func(err error) record {
+		r.Error = err.Error()
+		return r
+	}
+	if err := b.clear(); err != nil {
+		return failed(err)
+	}
+	defer func() {
+		if err := b.clear(); err != nil {
+			fmt.Fprintln(os.Stderr, "codebench: clean up:", err)
+		}
+	}()
+
+	if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
+		return failed(err)
+	}
+	var err error
+	if r.Skill, err = listSkill(arm, b.skill, b.copyDir()); err != nil {
+		return failed(err)
+	}
+	owner, stop, err := b.serve(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	defer stop()
+
+	if err := b.ask(ctx, owner, t.prompt, &r); err != nil {
+		return failed(fmt.Errorf("%w; the server's log ends: %s", err, b.logTail()))
+	}
+	r.measures = measure(r.Calls)
+
+	// The trial's own time limit may have passed; judging gets its own.
+	judging, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+	if t.kind == change {
+		if r.Patch, err = patchOf(judging, b.copyDir()); err != nil {
+			return failed(err)
+		}
+	}
+	r.verdict = judge(judging, t, b.copyDir(), r.Answer)
+	if r.Ended != "completed" {
+		r.OK = false
+	}
+	return r
+}
+
+func judge(ctx context.Context, t task, dir, answer string) verdict {
+	if t.kind == question {
+		return scoreAnswer(answer, dir, t.truth)
+	}
+	return t.check(ctx, dir)
+}
+
+// patchOf is everything the agent changed in the copy, new files included,
+// as a patch against the commit the trial began at.
+func patchOf(ctx context.Context, dir string) (string, error) {
+	if _, err := benchGit(ctx, dir, "add", "--all"); err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, "git", "diff", "--cached", "--binary", "HEAD")
+	cmd.Dir = dir
+	patch, err := cmd.Output()
+	return string(patch), err
+}
+
+func live(status string) bool {
+	return status == "queued" || status == "running" || status == "stopping" || status == "unresponsive"
+}
+
+// ask sends the prompt to a new chat in the copy, waits for the agent to
+// finish, and reads what it did into r.
+func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *record) error {
+	dir := b.copyDir()
+	if err := owner.Call(ctx, "workspace.trust", map[string]any{"folder": dir, "trusted": true}, nil); err != nil {
+		return err
+	}
+	agent, thinking, _ := strings.Cut(b.agent, "@")
+	provider, model, _ := strings.Cut(agent, "/")
+	chat, sent := "chat_"+uuid.NewV7().String(), "entry_"+uuid.NewV7().String()
+	create := map[string]any{"id": chat, "title": "codebench " + r.Task, "folder": dir, "model": map[string]string{"provider": provider, "id": model}}
+	if thinking != "" {
+		create["thinking"] = thinking
+	}
+	// The engine publishes a harness's models some seconds after the server
+	// starts, and until then the model is refused.
+	offered := time.Now().Add(90 * time.Second)
+	for {
+		err := owner.Call(ctx, "chats.create", create, nil)
+		if err == nil {
+			break
+		}
+		if time.Now().After(offered) || ctx.Err() != nil {
+			return fmt.Errorf("the server offers no %s after 90 s: %w", b.agent, err)
+		}
+		time.Sleep(time.Second)
+	}
+
+	began := time.Now()
+	if err := owner.Call(ctx, "chats.send", map[string]any{"chat": chat, "id": sent, "text": prompt}, nil); err != nil {
+		return err
+	}
+	limit, cancel := context.WithTimeout(ctx, b.limit)
+	defer cancel()
+	var s snapshot
+	for idle := 0; idle < 2; {
+		select {
+		case <-limit.Done():
+			r.Ended = "timeout"
+		case <-time.After(time.Second):
+		}
+		// The reads outlive the limit, so a trial that ran out of time is still measured.
+		if err := owner.Call(context.WithoutCancel(ctx), "chats.read", map[string]any{"chat": chat}, &s); err != nil {
+			return err
+		}
+		going := len(s.Runs) > 0 && live(s.Runs[len(s.Runs)-1].Status)
+		switch waiting := going && s.Runs[len(s.Runs)-1].Waiting != nil && s.Runs[len(s.Runs)-1].Waiting.On == "owner"; {
+		case len(s.Runs) > 0 && !going:
+			// A run that ended can be followed by another, when a background job reports.
+			idle++
+		case waiting && r.Ended == "":
+			r.Ended = "asked"
+		default:
+			idle = 0
+		}
+		if r.Ended == "" {
+			continue
+		}
+		if going {
+			if err := owner.Call(context.WithoutCancel(ctx), "runs.stop", map[string]any{"chat": chat, "run": s.Runs[len(s.Runs)-1].ID}, nil); err != nil {
+				return err
+			}
+		}
+		break
+	}
+	r.Seconds = time.Since(began).Seconds()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	ctx = context.WithoutCancel(ctx)
+	if err := owner.Call(ctx, "chats.read", map[string]any{"chat": chat}, &s); err != nil {
+		return err
+	}
+	if len(s.Runs) == 0 {
+		return errors.New("the chat never started a run")
+	}
+	last := s.Runs[len(s.Runs)-1]
+	if r.Ended == "" {
+		r.Ended = last.Status
+	}
+	if last.EndedAt != nil && r.Ended == "completed" {
+		r.Seconds = last.EndedAt.Sub(began).Seconds()
+	}
+	// A task too large for the model's context is the agent's failure. Any
+	// other failure is the provider's or the runner's, and no trial at all.
+	if last.Status == "failed" && last.Failure != "context_window" {
+		return fmt.Errorf("the run failed (%s): %s", last.Failure, last.Error)
+	}
+
+	var spent struct {
+		Entries []struct {
+			Usage usage `json:"usage"`
+		} `json:"entries"`
+	}
+	if err := owner.Call(ctx, "usage.list", map[string]any{}, &spent); err != nil {
+		return err
+	}
+	for _, e := range spent.Entries {
+		r.Tokens.Input += e.Usage.Input
+		r.Tokens.Output += e.Usage.Output
+		r.Tokens.CacheRead += e.Usage.CacheRead
+		r.Tokens.CacheWrite += e.Usage.CacheWrite
+		r.Tokens.Cost += e.Usage.Cost
+	}
+
+	if turn := s.Turns[len(s.Turns)-1]; turn.Answer != nil {
+		r.Answer = turn.Answer.Text
+		if turn.Answer.Clipped > 0 {
+			var whole entry
+			if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": turn.Answer.ID}, &whole); err != nil {
+				return err
+			}
+			r.Answer = whole.text()
+		}
+	}
+	return b.calls(ctx, owner, chat, s, r)
+}
+
+// calls reads every tool call of a chat's turns into r, and those of the
+// chats its subagents ran in.
+func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s snapshot, r *record) error {
+	for _, turn := range s.Turns {
+		steps := turn.Steps
+		for earlier := turn.Earlier; earlier != ""; {
+			var page struct {
+				Steps   []step `json:"steps"`
+				Earlier string `json:"earlier"`
+			}
+			if err := owner.Call(ctx, "work.list", map[string]any{"chat": chat, "turn": turn.ID, "before": earlier}, &page); err != nil {
+				return err
+			}
+			steps, earlier = append(page.Steps, steps...), page.Earlier
+		}
+		for _, st := range steps {
+			if st.Kind != "tool" {
+				continue
+			}
+			made := call{Name: st.Name, Outcome: st.Outcome}
+			made.Command, _ = st.Input["command"].(string)
+			// A step leaves out an input over 2 KB, and clips a result to its start.
+			if st.Input == nil && st.Name == "shell" {
+				var said entry
+				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Entry}, &said); err != nil {
+					return err
+				}
+				for _, part := range said.Entry.Message.Parts {
+					if "call:"+part.ID == st.Key {
+						made.Command, _ = part.Input["command"].(string)
+					}
+				}
+			}
+			if strings.Contains(made.Command, "nyte") && measure([]call{made}).engineCalls() > 0 && st.Result != "" {
+				var result entry
+				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Result}, &result); err != nil {
+					return err
+				}
+				text := result.text()
+				made.Output = text[max(0, len(text)-2000):]
+			}
+			r.Calls = append(r.Calls, made)
+			if st.Child == "" {
+				continue
+			}
+			var child snapshot
+			if err := owner.Call(ctx, "chats.read", map[string]any{"chat": st.Child}, &child); err != nil {
+				return err
+			}
+			if err := b.calls(ctx, owner, st.Child, child, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func appendRecord(path string, r record) error {
+	line, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(append(line, '\n'))
+	return err
+}
+
+func readRecords(paths string) ([]record, error) {
+	var records []record
+	for path := range strings.SplitSeq(paths, ",") {
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(data)) {
+			var r record
+			if err := json.Unmarshal([]byte(line), &r); err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			records = append(records, r)
+		}
+	}
+	return records, nil
+}
