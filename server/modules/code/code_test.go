@@ -100,7 +100,7 @@ func TestReferencesListEveryUseInEveryPackageThatHasTheName(t *testing.T) {
 	if !slices.Equal(rows(got.References), want) {
 		t.Errorf("the references to lib/host.ts:host are\n%s\nwant\n%s", strings.Join(rows(got.References), "\n"), strings.Join(want, "\n"))
 	}
-	checked := "typescript was shown every file in the folder with host in its text (5 files in 2 packages) before it answered textDocument/references for host; where it listed nothing (2 files), it was asked with textDocument/definition what the name is at each place it is written (3 places), which added 0 rows"
+	checked := "5 files mention host; asked about 3 mentions it did not list"
 	if got.Answer.State != code.Complete || got.Answer.Provider != "typescript" || got.Answer.Checked != checked || got.Answer.Unchecked != nil {
 		t.Errorf("the answer ends %+v, want it complete with\n%s", got.Answer, checked)
 	}
@@ -148,7 +148,7 @@ func TestAUseTheServerLeftOutIsFoundByAskingWhereTheNameLeads(t *testing.T) {
 	if !slices.Equal(rows(got.References), want) {
 		t.Errorf("the references are\n%s\nwant\n%s", strings.Join(rows(got.References), "\n"), strings.Join(want, "\n"))
 	}
-	if got.Answer.State != code.Complete || !strings.HasSuffix(got.Answer.Checked, "where it listed nothing (3 files), it was asked with textDocument/definition what the name is at each place it is written (5 places), which added 1 row") {
+	if got.Answer.State != code.Complete || got.Answer.Checked != "5 files mention host; asked about 5 mentions it did not list" {
 		t.Errorf("the answer ends %+v, want it complete, with the use in app added by asking", got.Answer)
 	}
 }
@@ -199,12 +199,12 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 				{Path: "lib/host.ts", Line: 3, Column: 7, Text: "def open", Name: "open", Kind: "method", Container: "Box"},
 				{Path: "lib/host.ts", Line: 4, Column: 7, Text: "def shut", Name: "shut", Kind: "method", Container: "Box"},
 			}
-			if !slices.Equal(outline.Symbols, want) || outline.Answer.State != code.Complete || outline.Answer.Checked != "typescript listed every symbol it reports in lib/host.ts (4 symbols)" {
+			if !slices.Equal(outline.Symbols, want) || !same(outline.Answer, code.Answer{State: code.Complete, Provider: "typescript"}) {
 				t.Errorf("the outline of lib/host.ts is\n%+v\n%+v\nwant\n%+v", outline.Symbols, outline.Answer, want)
 			}
 
 			search := owner.Call("code.symbols", params{"folder": dir, "query": "box.O"}).Decode[listed]("")
-			if !slices.Equal(search.Symbols, want[2:3]) || search.Answer.State != code.Complete {
+			if !slices.Equal(search.Symbols, want[2:3]) || !same(search.Answer, code.Answer{State: code.Complete, Checked: "2 files read"}) {
 				t.Errorf("the symbols with box.O in their name are %+v, %+v, want Box.open alone", search.Symbols, search.Answer)
 			}
 			owner.Call("code.symbols", params{"folder": dir}).AssertCode(api.CodeBadRequest)
@@ -251,13 +251,13 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	if want := []string{"one/thing.py:1:5 def thing (declaration)"}; !slices.Equal(rows(got.References), want) {
 		t.Errorf("the references are %q, want %q", rows(got.References), want)
 	}
-	unchecked := []code.Unchecked{{What: "two, with thing in the text of 2 files: two/more.py, two/uses.py", Why: "it is outside one, the root pyright runs for, so pyright can't be shown it"}}
-	if got.Answer.State != code.Partial || !slices.Equal(got.Answer.Unchecked, unchecked) {
+	unchecked := []code.Unchecked{{What: "2 files in two", Why: "outside one, the root of pyright"}}
+	if got.Answer.State != code.Partial || got.Answer.Checked != "1 file mentions thing" || !slices.Equal(got.Answer.Unchecked, unchecked) {
 		t.Errorf("the answer ends %+v, want it partial, without\n%+v", got.Answer, unchecked)
 	}
 
 	lacking := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[referenced]("")
-	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript does not offer textDocument/references: it has no referencesProvider"}); len(lacking.References) > 0 || !same(lacking.Answer, want) {
+	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no referencesProvider"}); len(lacking.References) > 0 || !same(lacking.Answer, want) {
 		t.Errorf("references from a server without them answer %+v, want %+v", lacking, want)
 	}
 	if offered := owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[defined](""); len(offered.Definitions) != 1 || offered.Answer.State != code.Complete {
@@ -282,6 +282,83 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	one := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
 	if len(one.Providers) != 1 || one.Providers[0].Name != "typescript" || !slices.Equal(one.Providers[0].Lacks, []string{"references"}) {
 		t.Errorf("the provider of lib/host.ts is %+v, want typescript without references", one.Providers)
+	}
+}
+
+// workspace is a root whose server loads it when it starts: lib declares
+// host, and app uses it from a file the server loads, from one it loads once
+// asked about it, and from one it loads only when shown it.
+var workspace = map[string]string{
+	"go.mod":              "module example.com/fake\n",
+	"lib/host.go":         "def host\nuse host\n",
+	"app/main.go":         "import ../lib/host.go\nuse host\n",
+	"app/main_foreign.go": "import ../lib/host.go\nuse host\n",
+	"app/main_late.go":    "import ../lib/host.go\nuse host\n",
+	"app/other.go":        "def host\nuse host\n",
+	"app/notes.go":        "the host is only written about here\n",
+}
+
+func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, workspace)
+	log := filepath.Join(t.TempDir(), "opened")
+	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
+	owner := nytetest.New(t).Owner()
+	opened := func() string {
+		t.Helper()
+		said, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(said)
+	}
+
+	several := owner.Call("code.definition", params{"folder": dir, "symbol": "host"}).AssertCode(api.CodeBadRequest).Err()
+	if want := "host names 2 symbols; address one with its file before the name, as path:host, or by path, line and column:\napp/other.go:1:5 function host\nlib/host.go:1:5 function host"; several == nil || several.Message != want {
+		t.Errorf("a name two files declare is refused with %+v, want\n%s", several, want)
+	}
+	if shown := opened(); shown != "" {
+		t.Errorf("to find a name, the server was shown\n%swant it shown nothing", shown)
+	}
+
+	want := []string{
+		"app/main.go:2:5 use host",
+		"app/main_foreign.go:2:5 use host",
+		"app/main_late.go:2:5 use host",
+		"lib/host.go:1:5 def host (declaration)",
+		"lib/host.go:2:5 use host",
+	}
+	first := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"})
+	got := first.Decode[referenced]("")
+	if !slices.Equal(rows(got.References), want) {
+		t.Errorf("the references to lib/host.go:host are\n%s\nwant\n%s", strings.Join(rows(got.References), "\n"), strings.Join(want, "\n"))
+	}
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention host; gopls had loaded 2 it listed nothing in; asked about 2 mentions it did not list"}); !same(got.Answer, answer) {
+		t.Errorf("the answer ends %+v, want %+v", got.Answer, answer)
+	}
+	if shown, only := opened(), filepath.Join(dir, "app", "main_foreign.go")+"\n"; shown != only {
+		t.Errorf("the server was shown\n%swant only the file it refused,\n%s", shown, only)
+	}
+	again := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"})
+	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
+		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
+	}
+
+	// With a document open the server is shown a file, so that one load no
+	// longer answers for all: each mention is asked about. Unsaved text counts.
+	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.go"})
+	version := document.Next().Decode[int]("version")
+	owner.Call("documents.change", params{
+		"folder": dir, "path": "app/notes.go", "version": version,
+		"changes": []params{{"text": "import ../lib/host.go\nuse host\n"}},
+	}).AssertOK()
+	edited := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"}).Decode[referenced]("")
+	want = slices.Insert(want, 3, "app/notes.go:2:5 use host")
+	if !slices.Equal(rows(edited.References), want) {
+		t.Errorf("with a use in unsaved text, the references are\n%s\nwant\n%s", strings.Join(rows(edited.References), "\n"), strings.Join(want, "\n"))
+	}
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention host; asked about 4 mentions it did not list"}); !same(edited.Answer, answer) {
+		t.Errorf("the answer ends %+v, want %+v", edited.Answer, answer)
 	}
 }
 
@@ -363,8 +440,8 @@ func TestAFileWhoseServerIsNotInstalledIsUnavailableWithWhatToInstall(t *testing
 	owner := nytetest.New(t).Owner()
 
 	for path, want := range map[string]code.Answer{
-		"thing.py": {State: code.Unavailable, Provider: "pyright", Reason: "thing.py needs a language server that isn't installed: install basedpyright-langserver or pyright-langserver"},
-		"main.rs":  {State: code.Unavailable, Provider: "rust-analyzer", Reason: "main.rs needs a language server that isn't installed: install rust-analyzer"},
+		"thing.py": {State: code.Unavailable, Provider: "pyright", Reason: "pyright is not installed: install basedpyright-langserver or pyright-langserver"},
+		"main.rs":  {State: code.Unavailable, Provider: "rust-analyzer", Reason: "rust-analyzer is not installed: install rust-analyzer"},
 	} {
 		for _, method := range []string{"code.references", "code.definition"} {
 			got := owner.Call(method, params{"folder": dir, "path": path, "line": 1, "column": 5}).Decode[struct {
@@ -376,7 +453,7 @@ func TestAFileWhoseServerIsNotInstalledIsUnavailableWithWhatToInstall(t *testing
 		}
 	}
 	status := owner.Call("code.status", params{"folder": dir, "path": "thing.py"}).Decode[served]("")
-	if len(status.Providers) != 1 || status.Providers[0].State != "missing" || status.Providers[0].Message != "thing.py needs a language server that isn't installed: install basedpyright-langserver or pyright-langserver" {
+	if len(status.Providers) != 1 || status.Providers[0].State != "missing" || status.Providers[0].Message != "pyright is not installed: install basedpyright-langserver or pyright-langserver" {
 		t.Errorf("the provider of thing.py is %+v, want pyright missing with what to install", status.Providers)
 	}
 }
@@ -387,29 +464,64 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Skip("this machine has no gopls")
 	}
 	dir := tree(t, map[string]string{
-		"go.work":           "go 1.24\n\nuse (\n\t./lib\n\t./app\n)\n",
-		"lib/go.mod":        "module example.com/lib\n\ngo 1.24\n",
-		"lib/lib.go":        "package lib\n\ntype Host struct{}\n\nfunc (h *Host) Serve() {}\n\nfunc Serve() { new(Host).Serve() }\n",
-		"lib/lib_plan9.go":  "package lib\n\nfunc onPlan9() { new(Host).Serve() }\n",
-		"app/go.mod":        "module example.com/app\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n",
-		"app/main.go":       "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\tvar h lib.Host\n\th.Serve()\n\tlib.Serve()\n}\n",
+		"go.work":          "go 1.24\n\nuse (\n\t./lib\n\t./app\n)\n",
+		"lib/go.mod":       "module example.com/lib\n\ngo 1.24\n",
+		"lib/lib.go":       "package lib\n\ntype Host struct{}\n\nfunc (h *Host) Serve() {}\n\nfunc Serve() { new(Host).Serve() }\n",
+		"lib/lib_plan9.go": "package lib\n\nfunc onPlan9() { new(Host).Serve() }\n",
+		"app/go.mod":       "module example.com/app\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n",
+		"app/main.go":      "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\tvar h lib.Host\n\th.Serve()\n\tlib.Serve()\n}\n",
+		// The workspace loads neither a file for another system nor a module
+		// go.work leaves out.
+		"ext/go.mod":        "module example.com/ext\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+		"ext/ext.go":        "package ext\n\nimport \"example.com/lib\"\n\nfunc Run(h *lib.Host) { h.Serve() }\n",
 		"app/notes/note.go": "package notes\n\n// Serve is only written about here.\n",
 	})
 	owner := nytetest.New(t).Owner()
 
-	got := owner.Call("code.references", params{"folder": dir, "symbol": "Host.Serve"}).Decode[referenced]("")
+	first := owner.Call("code.references", params{"folder": dir, "symbol": "Host.Serve"})
+	got := first.Decode[referenced]("")
 	want := []string{
 		"app/main.go:7:4 h.Serve()",
+		"ext/ext.go:5:27 func Run(h *lib.Host) { h.Serve() }",
 		"lib/lib.go:5:16 func (h *Host) Serve() {} (declaration)",
 		"lib/lib.go:7:26 func Serve() { new(Host).Serve() }",
 		"lib/lib_plan9.go:3:28 func onPlan9() { new(Host).Serve() }",
 	}
-	if !slices.Equal(rows(got.References), want) || got.Answer.State != code.Complete || got.Answer.Provider != "gopls" {
-		t.Errorf("the references to Host.Serve are\n%s\n%+v\nwant, complete,\n%s", strings.Join(rows(got.References), "\n"), got.Answer, strings.Join(want, "\n"))
+	if !slices.Equal(rows(got.References), want) {
+		t.Errorf("the references to Host.Serve are\n%s\nwant\n%s", strings.Join(rows(got.References), "\n"), strings.Join(want, "\n"))
+	}
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "5 files mention Serve; gopls had loaded 1 it listed nothing in; asked about 2 mentions it did not list"}); !same(got.Answer, answer) {
+		t.Errorf("the answer ends %+v, want %+v", got.Answer, answer)
+	}
+	again := owner.Call("code.references", params{"folder": dir, "symbol": "lib/lib.go:Host.Serve"})
+	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
+		t.Errorf("the name alone answered\n%s\nand with its file\n%s", a, b)
 	}
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "app/main.go"}).Decode[served]("")
 	if len(status.Providers) != 1 || status.Providers[0].Root != dir || !slices.Equal(status.Providers[0].Offers, []string{"definition", "references", "symbols"}) {
 		t.Errorf("the provider of app/main.go is %+v, want gopls for the whole workspace, offering each operation", status.Providers)
+	}
+
+	// A file written to disk is read from there by the next call.
+	if err := os.WriteFile(filepath.Join(dir, "app", "more.go"), []byte("package main\n\nimport \"example.com/lib\"\n\nfunc more(h *lib.Host) { h.Serve() }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	written := owner.Call("code.references", params{"folder": dir, "symbol": "Host.Serve"}).Decode[referenced]("")
+	want = slices.Insert(want, 1, "app/more.go:5:28 func more(h *lib.Host) { h.Serve() }")
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention Serve; gopls had loaded 1 it listed nothing in; asked about 2 mentions it did not list"}); !slices.Equal(rows(written.References), want) || !same(written.Answer, answer) {
+		t.Errorf("with a use in a file just written, the references are\n%s\n%+v\nwant, complete,\n%s", strings.Join(rows(written.References), "\n"), written.Answer, strings.Join(want, "\n"))
+	}
+
+	// A use in text an editor has not saved counts, and so does the rest.
+	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes/note.go"})
+	owner.Call("documents.change", params{
+		"folder": dir, "path": "app/notes/note.go", "version": document.Next().Decode[int]("version"),
+		"changes": []params{{"text": "package notes\n\nimport \"example.com/lib\"\n\nvar _ = (*lib.Host).Serve\n"}},
+	}).AssertOK()
+	edited := owner.Call("code.references", params{"folder": dir, "symbol": "Host.Serve"}).Decode[referenced]("")
+	want = slices.Insert(want, 2, "app/notes/note.go:5:21 var _ = (*lib.Host).Serve")
+	if !slices.Equal(rows(edited.References), want) || edited.Answer.State != code.Complete {
+		t.Errorf("with a use in unsaved text, the references are\n%s\n%+v\nwant, complete,\n%s", strings.Join(rows(edited.References), "\n"), edited.Answer, strings.Join(want, "\n"))
 	}
 }
