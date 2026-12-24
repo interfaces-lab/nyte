@@ -7,10 +7,13 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -32,11 +35,57 @@ var (
 	rounds = 8
 )
 
+// reachWithin is how long a command that reaches the network has to answer.
+const reachWithin = 2 * time.Minute
+
+// indented is the options a text is formatted with: its own indentation,
+// which is a tab when more of its lines begin with one than with a space,
+// and else as many spaces as its lines most often go in by from the line
+// before. A text with no line indented is formatted with the options given,
+// which are its provider's.
+func indented(text string, otherwise jsontext.Value) any {
+	var (
+		tabs, spaces int
+		steps        = map[int]int{}
+		before       = 0
+	)
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		width := len(line) - len(strings.TrimLeft(line, " "))
+		switch {
+		case strings.HasPrefix(line, "\t"):
+			tabs++
+		case width > 0:
+			spaces++
+		}
+		if width > before {
+			steps[width-before]++
+		}
+		before = width
+	}
+	if tabs == 0 && spaces == 0 {
+		return otherwise
+	}
+	size := 0
+	for step, lines := range steps {
+		if lines > steps[size] || lines == steps[size] && step < size {
+			size = step
+		}
+	}
+	if tabs > spaces || size == 0 {
+		size = 8
+	}
+	return map[string]any{"tabSize": size, "insertSpaces": tabs <= spaces}
+}
+
 // Action is one thing a provider offers to do to the code at a place.
 type Action struct {
 	Kind     string  `json:"kind,omitzero" jsonschema:"the provider's kind for it, as LSP names the kinds of code actions, such as refactor.extract.function; absent for one it gives no kind"`
 	Title    string  `json:"title" jsonschema:"the provider's words for it"`
 	Disabled string  `json:"disabled,omitzero" jsonschema:"why the provider lists it and will not do it here, in its words"`
+	Fixes    string  `json:"fixes,omitzero" jsonschema:"for a fix, the message of the finding the provider says it fixes; absent when it names none"`
 	Inputs   []Input `json:"inputs,omitzero" jsonschema:"what the provider asks before it does it"`
 }
 
@@ -91,7 +140,12 @@ type (
 		Inputs  []Input  `json:"inputs,omitzero" jsonschema:"when answer is unavailable because the provider asked for what the call did not give, or refused what it gave: each such input"`
 		Leaves  string   `json:"leaves,omitzero" jsonschema:"what the provider is known to leave undone when it does this, whether or not it shows in this edit"`
 		Result  api.JSON `json:"result,omitzero" jsonschema:"what the provider's command answered, when that is not an edit"`
-		Answer  Answer   `json:"answer"`
+		// Unchanged is counted by the methods that take several files.
+		Unchanged int    `json:"unchanged,omitzero" jsonschema:"for a call about several files: how many of them the provider was asked about and leaves as they are"`
+		Answer    Answer `json:"answer"`
+		// nothing says the provider offered no action where it was asked, or
+		// one that does nothing.
+		nothing bool
 	}
 )
 
@@ -140,15 +194,28 @@ type (
 		server *language.Server
 		file   string
 		at     span
-		// row is how the provider's row carries it out.
-		row language.Operation
-		// among narrows the row's kinds to those the caller asked for, and
-		// chosen names the one action to take.
-		among []string
+		// row is how the provider's row carries it out. Where several of the
+		// row's operations could, they are rows, and row is then the one
+		// that has the kind of the action taken.
+		row  language.Operation
+		rows []language.Operation
+		// kinds are the kinds of action asked for, those of row and rows
+		// when it is nil. among narrows them to those the caller asked for,
+		// and chosen names the one action to take.
+		kinds, among []string
 		chosen
-		// inputs answer what the provider asks, values fill the arguments
-		// of the row's command, and name is what to call what it makes.
+		// findings are what the provider finds at the place, as it wrote
+		// them, which it is told with the question: it offers a fix for a
+		// finding only then.
+		findings []jsontext.Value
+		// about is what the action is for, in a few words, for an answer
+		// that says the provider offers none.
+		about string
+		// inputs answer what the provider asks, lists those of its
+		// questions that come numbered, values fill the arguments of the
+		// row's command, and name is what to call what it makes.
 		inputs map[string]string
+		lists  map[string][]string
 		values map[string]any
 		name   string
 		// uses is every use of the symbol the operation is on, where spread
@@ -207,7 +274,7 @@ func (q *query) where(file string, at span) string {
 // offered asks a provider for the actions it offers at a range, of the
 // kinds given, or of every kind when none is given. They are sorted by kind
 // and title, each once.
-func (q *query) offered(server *language.Server, file string, at span, kinds []string) ([]offer, error) {
+func (q *query) offered(server *language.Server, file string, at span, kinds []string, findings []jsontext.Value) ([]offer, error) {
 	// A provider may list nothing unless a kind is asked for, as tsc --lsp
 	// does, and may leave out, when all the kinds it names are asked for, a
 	// kind it does not name, as gopls does. The empty kind is over every
@@ -218,7 +285,7 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 	}
 	var found []offer
 	for _, kinds := range only {
-		context := map[string]any{"diagnostics": []any{}, "triggerKind": 1}
+		context := map[string]any{"diagnostics": slices.Concat([]jsontext.Value{}, findings), "triggerKind": 1}
 		if kinds != nil {
 			context["only"] = kinds
 		}
@@ -243,9 +310,12 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 				Disabled *struct {
 					Reason string `json:"reason"`
 				} `json:"disabled"`
-				Edit      jsontext.Value   `json:"edit"`
-				Command   jsontext.Value   `json:"command"`
-				Arguments []jsontext.Value `json:"arguments"`
+				Edit        jsontext.Value   `json:"edit"`
+				Command     jsontext.Value   `json:"command"`
+				Arguments   []jsontext.Value `json:"arguments"`
+				Diagnostics []struct {
+					Message string `json:"message"`
+				} `json:"diagnostics"`
 			}
 			// The two answers have an action each, written alike or with
 			// its members in another order.
@@ -261,6 +331,9 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 			each := offer{Kind: item.Kind, Title: item.Title, raw: raw, edit: item.Edit}
 			if item.Disabled != nil {
 				each.Disabled = cmp.Or(item.Disabled.Reason, "disabled")
+			}
+			if len(item.Diagnostics) > 0 {
+				each.Fixes = brief(item.Diagnostics[0].Message)
 			}
 			switch item.Command.Kind() {
 			case '"':
@@ -374,6 +447,7 @@ func (q *query) answered(d doing, run command) (command, []Input, error) {
 		answers = map[string]string{}
 		looked  = map[string]bool{}
 		used    = map[string]bool{}
+		taken   = map[string]int{}
 		wrong   []Input
 	)
 	for range rounds {
@@ -389,6 +463,20 @@ func (q *query) answered(d doing, run command) (command, []Input, error) {
 		for _, field := range fields {
 			name := cmp.Or(d.row.Answers[field.ID], field.ID)
 			given, has := d.inputs[name]
+			// A question asked again comes numbered, as typeParam1 after
+			// typeParam, and takes the next of the list that answers the
+			// first.
+			nth := 0
+			if first := strings.TrimRight(field.ID, "0123456789"); d.row.Answers[field.ID] == "" && d.row.Answers[first] != "" {
+				name = d.row.Answers[first]
+				nth, _ = strconv.Atoi(field.ID[len(first):])
+			}
+			if list, listed := d.lists[name]; listed {
+				if has = nth < len(list); has {
+					given = list[nth]
+				}
+				taken[name] = max(taken[name], nth+1)
+			}
 			used[name] = true
 			asked := input(field, name)
 			_, sent := answers[field.ID]
@@ -446,14 +534,24 @@ func (q *query) answered(d doing, run command) (command, []Input, error) {
 			break
 		}
 	}
-	return run, append(wrong, unasked(server, d.inputs, used)...), nil
+	for _, name := range slices.Sorted(maps.Keys(d.lists)) {
+		if n := len(d.lists[name]); used[name] && n > taken[name] {
+			wrong = append(wrong, Input{Name: name, Error: fmt.Sprintf("%s asks for %d of these here, and %d were given", server.Name(), taken[name], n)})
+		}
+	}
+	return run, append(wrong, unasked(server, d.inputs, d.lists, used)...), nil
 }
 
 // unasked is each thing the caller gave that the provider did not ask for.
-func unasked(server *language.Server, inputs map[string]string, used map[string]bool) []Input {
+func unasked(server *language.Server, inputs map[string]string, lists map[string][]string, used map[string]bool) []Input {
 	var wrong []Input
 	for _, name := range slices.Sorted(maps.Keys(inputs)) {
 		if !used[name] {
+			wrong = append(wrong, Input{Name: name, Error: server.Name() + " asks for no such thing here"})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(lists)) {
+		if !used[name] && len(lists[name]) > 0 {
 			wrong = append(wrong, Input{Name: name, Error: server.Name() + " asks for no such thing here"})
 		}
 	}
@@ -473,11 +571,28 @@ func filled(arguments string, values map[string]any) ([]jsontext.Value, error) {
 	fill = func(value any) any {
 		switch value := value.(type) {
 		case string:
-			if name, ok := strings.CutPrefix(value, "${"); ok && strings.HasSuffix(name, "}") {
+			if name, ok := strings.CutPrefix(value, "${"); ok && strings.HasSuffix(name, "}") && !strings.Contains(name, "${") {
 				if given, has := values[strings.TrimSuffix(name, "}")]; has {
 					return given
 				}
 				return absent
+			}
+			// A name inside a longer text is replaced by its value's text.
+			text, rest := "", value
+			for {
+				before, after, more := strings.Cut(rest, "${")
+				if text += before; !more {
+					return text
+				}
+				name, tail, closed := strings.Cut(after, "}")
+				given, has := values[name]
+				switch {
+				case !closed:
+					return text + "${" + after
+				case !has:
+					return absent
+				}
+				text, rest = text+fmt.Sprint(given), tail
 			}
 		case map[string]any:
 			for key, inside := range value {
@@ -525,6 +640,44 @@ func none(server *language.Server, reason string) changed {
 	return changed{Changes: []Change{}, Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: reason}}
 }
 
+// ran runs a command of a provider's row and answers with its result and
+// the edits it sent, which are collected and not applied. The provider is
+// first shown the files beside the one the command is about that the row
+// names: it may write one it is not shown itself. A command that reaches the
+// network is told to stop when it has not answered in time. because is why
+// the command did nothing, in the provider's words where it refused.
+func (q *query) ran(server *language.Server, row language.Operation, file string, run command) (answer jsontext.Value, sent []*language.Edit, because string, err error) {
+	for _, name := range row.Shows {
+		beside := filepath.Join(filepath.Dir(file), name)
+		if _, missing := os.Stat(beside); missing != nil && !slices.Contains(q.code.files.Open(q.folder), q.shown(beside)) {
+			return nil, nil, fmt.Sprintf("%s is not there, and %s writes it itself when it is not shown it, so %s was not run; make the file, which may be empty", q.shown(beside), server.Name(), run.Command), nil
+		}
+		if err := server.Show(beside); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	ctx, stop := context.WithCancel(q.ctx)
+	defer stop()
+	if row.Reaches != "" {
+		late := q.code.after(reachWithin)
+		go func() {
+			select {
+			case <-late:
+				stop()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	answer, sent, err = server.Collect(ctx, commands.method, run)
+	switch {
+	case refused(err):
+		return nil, nil, said(err), nil
+	case err != nil && ctx.Err() != nil && q.ctx.Err() == nil:
+		return nil, nil, fmt.Sprintf("%s did not finish %s within %s and was told to stop; it reaches %s", server.Name(), run.Command, reachWithin, row.Reaches), nil
+	}
+	return answer, sent, "", err
+}
+
 // perform is the one path every operation that changes code takes. It finds
 // the provider's action for it, or the row's command; lists what matched
 // when that is not one thing; has the provider make the edit, answering what
@@ -533,35 +686,58 @@ func none(server *language.Server, reason string) changed {
 // after, each step on the text the last one left; and plans the whole as one
 // edit, which is answered or applied. Whatever stops it changes nothing.
 func (q *query) perform(d doing, wanted planParams) (changed, error) {
+	edit, stopped, err := q.made(&d)
+	switch {
+	case err != nil:
+		return changed{}, err
+	case stopped != nil:
+		return *stopped, nil
+	}
+	return q.finished(d, edit, wanted)
+}
+
+// made is the first half of the path: it answers with the edit the provider
+// made for an operation, or with the answer that ends the operation without
+// one. It leaves in d the row that says what follows the edit.
+func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 	server, row := d.server, d.row
 	run := command{Command: row.Command}
+	stop := func(because changed) (*language.Edit, *changed, error) { return nil, &because, nil }
 	var edit *language.Edit
 	// A provider is asked to change a file it is shown, as an editor that
 	// has the file open asks it. gopls answers for a file it is not shown
 	// by what it happens to have worked out before, and so not always
 	// alike: it takes what a declaration needs along on a move, or not.
 	if err := server.Show(d.file); err != nil {
-		return changed{}, err
+		return nil, nil, err
 	}
 	if row.Command != "" {
 		if !server.Offers(commands.method, commands.capability) {
-			return changed{Changes: []Change{}, Answer: lacks(server, commands)}, nil
+			return stop(changed{Changes: []Change{}, Answer: lacks(server, commands)})
 		}
 		var err error
 		if run.Arguments, err = filled(row.Arguments, d.values); err != nil {
-			return changed{}, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+			return nil, nil, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
 		}
 	} else {
 		if !server.Offers(acts.method, acts.capability) {
-			return changed{Changes: []Change{}, Answer: lacks(server, acts)}, nil
+			return stop(changed{Changes: []Change{}, Answer: lacks(server, acts)})
 		}
 		if why := server.Withholds(d.Kind); why != "" {
-			return none(server, why), nil
+			return stop(none(server, why))
 		}
-		kinds := row.Kinds
-		there, err := q.offered(server, d.file, d.at, kinds)
+		rows, kinds := d.rows, d.kinds
+		if rows == nil {
+			rows = []language.Operation{row}
+		}
+		if kinds == nil {
+			for _, each := range rows {
+				kinds = append(kinds, each.Kinds...)
+			}
+		}
+		there, err := q.offered(server, d.file, d.at, kinds, d.findings)
 		if err != nil {
-			return changed{}, err
+			return nil, nil, err
 		}
 		// A provider answers for the kinds asked for and may add others.
 		there = slices.DeleteFunc(there, func(each offer) bool {
@@ -578,9 +754,14 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 			return !slices.ContainsFunc(asked, func(kind string) bool { return under(each.Kind, kind) }) || d.Title != "" && each.Title != d.Title
 		})
 		at := q.where(d.file, d.at)
+		if d.about != "" {
+			at += ", for " + d.about
+		}
 		switch {
 		case len(there) == 0:
-			return none(server, fmt.Sprintf("%s offers no action of kind %s at %s", server.Name(), strings.Join(asked, " or "), at)), nil
+			because := none(server, fmt.Sprintf("%s offers no action of kind %s at %s", server.Name(), strings.Join(asked, " or "), at))
+			because.nothing = true
+			return stop(because)
 		case len(matching) != 1:
 			because := none(server, fmt.Sprintf("%s offers no action of kind %s at %s; actions has what it offers there", server.Name(), strings.Join(asked, " or "), at))
 			if d.Title != "" {
@@ -591,20 +772,21 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 				there = matching
 			}
 			if because.Actions, err = q.listed(server, there); err != nil {
-				return changed{}, err
+				return nil, nil, err
 			}
-			return because, nil
+			return stop(because)
 		}
 		picked := matching[0]
 		if picked.Disabled != "" {
-			return none(server, fmt.Sprintf("%s: %s", server.Name(), picked.Disabled)), nil
+			return stop(none(server, fmt.Sprintf("%s: %s", server.Name(), picked.Disabled)))
 		}
 		// What follows an action is what the row says follows the operation
 		// that has its kind.
-		if named := follows(server, picked.Kind); named.Kinds != nil {
-			row = named
-			d.row = row
+		row = language.Operation{}
+		if at := slices.IndexFunc(rows, func(each language.Operation) bool { return slices.Contains(each.Kinds, picked.Kind) }); at >= 0 {
+			row = rows[at]
 		}
+		d.row = row
 		// The edit is in the action, or the provider resolves the action to
 		// it, or it comes of running the action's command.
 		raw, resolves := picked.edit, string(server.Capability("codeActionProvider.resolveProvider")) == "true"
@@ -618,58 +800,60 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 				err = json.Unmarshal(answer, &resolved)
 			}
 			if refused(err) {
-				return none(server, said(err)), nil
+				return stop(none(server, said(err)))
 			}
 			if err != nil {
-				return changed{}, err
+				return nil, nil, err
 			}
 			raw, picked.command = resolved.Edit, resolved.Command
 		}
 		if raw.Kind() == '{' {
 			if edit, err = language.ReadEdit(raw); err != nil {
-				return changed{}, err
+				return nil, nil, err
 			}
 		}
 		if edit == nil || edit.Empty() {
 			if edit = nil; picked.command == nil {
-				return none(server, fmt.Sprintf("%s answered no edit and no command for %q", server.Name(), picked.Title)), nil
+				because := none(server, fmt.Sprintf("%s answered no edit and no command for %q", server.Name(), picked.Title))
+				because.nothing = true
+				return stop(because)
 			}
 			run = *picked.command
 		}
 	}
 	if d.name != "" && !slices.Contains(row.Then, "rename") {
-		return none(server, server.Name()+" names what this makes itself, and nothing says how to rename it; leave name out"), nil
+		return stop(none(server, server.Name()+" names what this makes itself, and nothing says how to rename it; leave name out"))
 	}
 
-	result := changed{Changes: []Change{}, Leaves: row.Leaves}
-	wrong := unasked(server, d.inputs, nil)
+	wrong := unasked(server, d.inputs, d.lists, nil)
 	if edit == nil {
 		var err error
-		if run, wrong, err = q.answered(d, run); refused(err) {
-			return none(server, said(err)), nil
+		if run, wrong, err = q.answered(*d, run); refused(err) {
+			return stop(none(server, said(err)))
 		} else if err != nil {
-			return changed{}, err
+			return nil, nil, err
 		}
 	}
 	if len(wrong) > 0 {
 		because := none(server, fmt.Sprintf("%s needs %s that the call does not give, or gives as it does not take it; inputs says which", server.Name(), count(len(wrong), "input")))
 		because.Inputs = wrong
-		return because, nil
+		return stop(because)
 	}
 	if edit == nil {
-		answer, sent, err := server.Collect(q.ctx, commands.method, run)
-		if refused(err) {
-			return none(server, said(err)), nil
-		}
-		if err != nil {
-			return changed{}, err
+		answer, sent, because, err := q.ran(server, row, d.file, run)
+		switch {
+		case err != nil:
+			return nil, nil, err
+		case because != "":
+			return stop(none(server, because))
 		}
 		// A command answers with its edit, or sends it.
+		result := changed{Changes: []Change{}, Leaves: row.Leaves}
 		var keys map[string]jsontext.Value
 		if _ = json.Unmarshal(answer, &keys); keys["documentChanges"] != nil || keys["changes"] != nil {
 			answered, err := language.ReadEdit(answer)
 			if err != nil {
-				return changed{}, err
+				return nil, nil, err
 			}
 			sent = append(sent, answered)
 		} else if answer.Kind() != 'n' && answer.Kind() != 0 {
@@ -678,17 +862,25 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 		switch len(sent) {
 		case 0:
 			if result.Result == nil {
-				return none(server, fmt.Sprintf("%s ran %s and answered no edit", server.Name(), run.Command)), nil
+				return stop(none(server, fmt.Sprintf("%s ran %s and answered no edit", server.Name(), run.Command)))
 			}
 			result.Answer = q.answer(server.Name(), fmt.Sprintf("%s ran %s", server.Name(), run.Command))
-			return result, nil
+			return stop(result)
 		case 1:
 			edit = sent[0]
 		default:
-			return none(server, fmt.Sprintf("%s sent %d edits for %s, each for the text as it is, which do not make one edit", server.Name(), len(sent), run.Command)), nil
+			return stop(none(server, fmt.Sprintf("%s sent %d edits for %s, each for the text as it is, which do not make one edit", server.Name(), len(sent), run.Command)))
 		}
 	}
+	return edit, nil, nil
+}
 
+// finished is the second half of the path: what the row says follows the
+// edit is done to the text it leaves, and the whole is planned as one edit,
+// which is answered or applied.
+func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (changed, error) {
+	server, row := d.server, d.row
+	result := changed{Changes: []Change{}, Leaves: row.Leaves}
 	// What follows is done to the text the edit leaves, which the provider
 	// is shown in place of the files while it is asked.
 	planned, err := server.Plan(edit)
@@ -767,7 +959,7 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 			edits := map[string]jsontext.Value{}
 			err := server.Suppose(q.ctx, shown, func(ctx context.Context) error {
 				for _, file := range slices.Sorted(maps.Keys(shown)) {
-					answer, err := server.Request(ctx, formats, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "options": server.Formatting()})
+					answer, err := server.Request(ctx, formats, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "options": indented(shown[file], server.Formatting())})
 					if err != nil {
 						return err
 					}
@@ -917,7 +1109,7 @@ func (c *Code) actions(ctx context.Context, _ api.Owner, p actionsParams) (actio
 	if err := server.Show(file); err != nil {
 		return actionsResult{}, err
 	}
-	there, err := q.offered(server, file, at, p.Kinds)
+	there, err := q.offered(server, file, at, p.Kinds, nil)
 	if err != nil {
 		return actionsResult{}, err
 	}
@@ -949,5 +1141,11 @@ func (c *Code) act(ctx context.Context, _ api.Owner, p actParams) (changed, erro
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	}
-	return q.perform(doing{server: server, file: file, at: at, row: language.Operation{Kinds: []string{p.Kind}}, chosen: p.chosen, inputs: p.Inputs}, p.planParams)
+	// What follows the action is what the row says follows the operation
+	// that has its kind.
+	rows := []language.Operation{}
+	for _, name := range server.Operations("") {
+		rows = append(rows, server.Operation(name))
+	}
+	return q.perform(doing{server: server, file: file, at: at, rows: rows, kinds: []string{p.Kind}, chosen: p.chosen, inputs: p.Inputs}, p.planParams)
 }

@@ -1,0 +1,372 @@
+package code
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/modules/language"
+)
+
+// Upgrade is a dependency a newer version of is to be had.
+type Upgrade struct {
+	Location
+	Module  string `json:"module" jsonschema:"the dependency's name, as the manifest writes it"`
+	Version string `json:"version" jsonschema:"the version the manifest asks for"`
+	Latest  string `json:"latest" jsonschema:"the newest version the provider found"`
+}
+
+// Vulnerability is a known weakness in a version of a dependency.
+type Vulnerability struct {
+	ID      string    `json:"id" jsonschema:"the advisory's name in the provider's database, such as GO-2021-0113"`
+	Aliases []string  `json:"aliases,omitzero" jsonschema:"its names elsewhere, such as a CVE"`
+	Summary string    `json:"summary,omitzero"`
+	Module  string    `json:"module"`
+	Version string    `json:"version" jsonschema:"the version in use"`
+	Fixed   string    `json:"fixed,omitzero" jsonschema:"the first version without it; absent when none is"`
+	Reach   string    `json:"reach" jsonschema:"called: the code calls what is weak, by the path the provider found. imported: it imports the package that has it, and calls nothing weak. required: it only requires the module"`
+	Calls   string    `json:"calls,omitzero" jsonschema:"for called, the weak function that is reached"`
+	At      *Location `json:"at,omitzero" jsonschema:"for called, where this code makes the call that leads there"`
+}
+
+type (
+	manifestParams struct {
+		api.Object
+		Folder abs.Path `json:"folder"`
+		Path   string   `json:"path,omitzero" jsonschema:"the manifest, or a file or a folder of its project, relative to folder; folder itself when absent"`
+	}
+	depsParams struct {
+		manifestParams
+		What []string `json:"what,omitzero" jsonschema:"what to list, among upgrades and vulnerabilities; both when absent"`
+	}
+	depsResult struct {
+		api.Object
+		Manifest        string          `json:"manifest,omitzero" jsonschema:"the manifest asked about, relative to folder"`
+		Upgrades        []Upgrade       `json:"upgrades" jsonschema:"sorted by where the manifest names them"`
+		Vulnerabilities []Vulnerability `json:"vulnerabilities" jsonschema:"sorted by id and module"`
+		Answer          Answer          `json:"answer"`
+	}
+	upgradeParams struct {
+		manifestParams
+		planParams
+		Module  string `json:"module" jsonschema:"the dependency, as code.deps names it"`
+		Version string `json:"version" jsonschema:"the version to ask for, such as the latest code.deps lists"`
+	}
+	tidyParams struct {
+		manifestParams
+		planParams
+	}
+)
+
+// upgradeReaders read, by the name a row gives the form, a finding a
+// provider left on a manifest where a dependency can be upgraded: text is
+// what the manifest has where the finding is, and fixes the fixes offered
+// for it.
+var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
+	// gopls marks the line that requires the module, as path and version,
+	// and offers to run go get with the path, an at sign and the newest
+	// version.
+	"gopls upgrade": func(text string, fixes []offer) Upgrade {
+		found := Upgrade{}
+		if fields := strings.Fields(text); len(fields) >= 2 {
+			found.Module, found.Version = fields[0], fields[1]
+		}
+		for _, fix := range fixes {
+			var run struct {
+				Get []string `json:"GoCmdArgs"`
+			}
+			if fix.command == nil || len(fix.command.Arguments) == 0 || json.Unmarshal(fix.command.Arguments[0], &run) != nil || len(run.Get) == 0 {
+				continue
+			}
+			if module, version, ok := strings.Cut(run.Get[0], "@"); ok && module == found.Module {
+				found.Latest = version
+			}
+		}
+		return found
+	},
+}
+
+// vulnerabilityReaders read, by the name a row gives the form, what a
+// provider's command answers about the weaknesses a project's dependencies
+// have. A row's At has a path relative to the manifest's folder, and no
+// text.
+var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerability, error){
+	// govulncheck says each weakness once for the module that has it, once
+	// more for each package of it the code imports, and once more for each
+	// function of it the code calls, with the calls that lead there from
+	// the weak function back to the code's own. gopls answers with those
+	// findings and the advisories they name.
+	"govulncheck": func(result jsontext.Value) ([]Vulnerability, error) {
+		var answer struct {
+			Result struct {
+				Entries map[string]struct {
+					Aliases []string `json:"aliases"`
+					Summary string   `json:"summary"`
+				}
+				Findings []struct {
+					OSV   string `json:"osv"`
+					Fixed string `json:"fixed_version"`
+					Trace []struct {
+						Module   string `json:"module"`
+						Version  string `json:"version"`
+						Package  string `json:"package"`
+						Function string `json:"function"`
+						Receiver string `json:"receiver"`
+						Position *struct {
+							Filename string `json:"filename"`
+							Line     int    `json:"line"`
+							Column   int    `json:"column"`
+						} `json:"position"`
+					} `json:"trace"`
+				}
+			}
+		}
+		if err := json.Unmarshal(result, &answer); err != nil {
+			return nil, err
+		}
+		reach := []string{"required", "imported", "called"}
+		var found []Vulnerability
+		for _, finding := range answer.Result.Findings {
+			if len(finding.Trace) == 0 {
+				continue
+			}
+			weak, entry := finding.Trace[0], answer.Result.Entries[finding.OSV]
+			at := slices.IndexFunc(found, func(v Vulnerability) bool { return v.ID == finding.OSV && v.Module == weak.Module })
+			if at < 0 {
+				at, found = len(found), append(found, Vulnerability{ID: finding.OSV, Aliases: entry.Aliases, Summary: entry.Summary, Module: weak.Module, Version: weak.Version, Fixed: finding.Fixed, Reach: reach[0]})
+			}
+			level := 0
+			switch {
+			case weak.Function != "":
+				level = 2
+			case weak.Package != "":
+				level = 1
+			}
+			if level <= slices.Index(reach, found[at].Reach) {
+				continue
+			}
+			if found[at].Reach = reach[level]; level < 2 {
+				continue
+			}
+			found[at].Calls = weak.Package + "." + strings.TrimPrefix(weak.Receiver+"."+weak.Function, ".")
+			if last := finding.Trace[len(finding.Trace)-1]; last.Module != weak.Module && last.Position != nil {
+				found[at].At = &Location{Path: last.Position.Filename, Line: last.Position.Line, Column: last.Position.Column}
+			}
+		}
+		slices.SortFunc(found, func(a, b Vulnerability) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Module, b.Module)) })
+		return found, nil
+	},
+}
+
+// manifest finds the manifest a call is about and its provider: the file at
+// the path when it is one, and else the nearest one above the path, up to
+// the folder, that has the name the provider of a file there gives its
+// manifest. It answers with an Answer when no provider reads one there.
+func (q *query) manifest(path, operation string) (string, *language.Server, *Answer, error) {
+	if path = cmp.Or(path, "."); !filepath.IsLocal(path) {
+		return "", nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", path)}
+	}
+	from := filepath.Join(q.folder, path)
+	info, err := os.Stat(from)
+	if err != nil {
+		return "", nil, nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(path) + " is not there"}
+	}
+	// A folder is asked about by a file in it that a provider serves.
+	if info.IsDir() {
+		entries, err := os.ReadDir(from)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
+		if at < 0 {
+			return "", nil, &Answer{State: Unavailable, Reason: "no language server serves a file in " + q.shown(from)}, nil
+		}
+		from = filepath.Join(from, entries[at].Name())
+	}
+	server, err := q.serve(from)
+	if because, ok := unavailable(err); ok {
+		return "", nil, &because, nil
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	name := server.Manifest()
+	if name == "" {
+		because := unoffered(server, operation)
+		return "", nil, &because, nil
+	}
+	for dir := filepath.Dir(from); ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			file := filepath.Join(dir, name)
+			if server, err = q.serve(file); err != nil {
+				return "", nil, nil, err
+			}
+			return file, server, nil, server.Show(file)
+		}
+		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
+			return "", nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("no %s is at or above %s", name, q.shown(from))}, nil
+		}
+	}
+}
+
+func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult, error) {
+	what := p.What
+	if len(what) == 0 {
+		what = []string{"upgrades", "vulnerabilities"}
+	}
+	for _, each := range what {
+		if each != "upgrades" && each != "vulnerabilities" {
+			return depsResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("what has %q; it lists upgrades, vulnerabilities, or both", each)}
+		}
+	}
+	q := c.ask(ctx, string(p.Folder))
+	defer q.done()
+	result := depsResult{Upgrades: []Upgrade{}, Vulnerabilities: []Vulnerability{}}
+	manifest, server, because, err := q.manifest(p.Path, "deps")
+	switch {
+	case err != nil:
+		return depsResult{}, err
+	case because != nil:
+		result.Answer = *because
+		return result, nil
+	case len(server.Operations("deps")) == 0:
+		result.Answer = unoffered(server, "deps")
+		return result, nil
+	}
+	result.Manifest = q.shown(manifest)
+	var checked []string
+	for _, each := range what {
+		row := server.Operation("deps." + each)
+		if row.Command == "" {
+			q.gap(each, fmt.Sprintf("%s has no command known to list them", server.Name()))
+			continue
+		}
+		arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
+		if err != nil {
+			return depsResult{}, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+		}
+		// An edit the command sends is collected and dropped: a list
+		// changes nothing.
+		answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
+		switch {
+		case err != nil:
+			return depsResult{}, err
+		case because != "":
+			q.gap(each, because)
+			continue
+		}
+		if each == "vulnerabilities" {
+			found, err := vulnerabilityReaders[row.Reads](answer)
+			if err != nil {
+				return depsResult{}, fmt.Errorf("%s answered %s with what isn't a %s result: %w", server.Name(), row.Command, row.Reads, err)
+			}
+			for i := range found {
+				if found[i].At != nil {
+					at := q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})
+					found[i].At = &at
+				}
+			}
+			result.Vulnerabilities = found
+			if checked = append(checked, fmt.Sprintf("%d vulnerabilities", len(found))); len(found) == 1 {
+				checked[len(checked)-1] = "1 vulnerability"
+			}
+			continue
+		}
+		// The provider says what it found as findings on the manifest,
+		// which it publishes in its own time. It has published them once
+		// it has worked out what it finds in a file of the project it
+		// checks, which its row says how to have it do.
+		files, _, err := q.scope([]string{q.shown(filepath.Dir(manifest))})
+		if err != nil {
+			return depsResult{}, err
+		}
+		at := slices.IndexFunc(files, func(file string) bool { return server.Pulls(file) && server.Within(file) })
+		if at < 0 || server.Operation("settle").Command == "" {
+			q.gap(each, fmt.Sprintf("%s publishes them when it likes, and nothing says when it has", server.Name()))
+			continue
+		}
+		if err := q.settled(server, files[at:at+1]); refused(err) {
+			q.gap(each, said(err))
+			continue
+		} else if err != nil {
+			return depsResult{}, err
+		}
+		lines, err := q.lines(server, manifest)
+		if err != nil {
+			return depsResult{}, err
+		}
+		for _, raw := range server.Published(manifest) {
+			var finding struct {
+				Range  span   `json:"range"`
+				Source string `json:"source"`
+			}
+			if err := json.Unmarshal(raw, &finding); err != nil || finding.Source != row.Source || finding.Range.Start.Line >= len(lines) {
+				continue
+			}
+			fixes, err := q.offered(server, manifest, finding.Range, server.Operation("fix").Kinds, []jsontext.Value{raw})
+			if err != nil {
+				return depsResult{}, err
+			}
+			// What the finding marks is read from its line, where LSP
+			// counts in UTF-16 units.
+			line := lines[finding.Range.Start.Line]
+			from, to := len(line), len(line)
+			for i := len(line); i >= 0; i-- {
+				if at := units(line[:i]); at >= finding.Range.Start.Character {
+					if from = i; finding.Range.End.Line == finding.Range.Start.Line && at >= finding.Range.End.Character {
+						to = i
+					}
+				}
+			}
+			found := upgradeReaders[row.Reads](line[from:to], fixes)
+			found.Location = q.location(server, place{file: manifest, at: finding.Range.Start})
+			result.Upgrades = append(result.Upgrades, found)
+		}
+		slices.SortFunc(result.Upgrades, func(a, b Upgrade) int { return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column)) })
+		// No row is not none to be had, where the provider says nothing
+		// when it could not find out.
+		if len(result.Upgrades) == 0 && row.Silent != "" {
+			q.gap(each, row.Silent)
+			continue
+		}
+		checked = append(checked, count(len(result.Upgrades), "upgrade"))
+	}
+	result.Answer = q.answer(server.Name(), strings.Join(checked, ", "))
+	return result, nil
+}
+
+func (c *Code) upgrade(ctx context.Context, _ api.Owner, p upgradeParams) (changed, error) {
+	if p.Module == "" || p.Version == "" {
+		return changed{}, &api.Error{Code: api.CodeBadRequest, Message: "give the module and the version to ask for; code.deps lists the newest of each"}
+	}
+	return c.depend(ctx, p.manifestParams, p.planParams, "upgrade", map[string]any{"module": p.Module, "version": p.Version})
+}
+
+func (c *Code) tidy(ctx context.Context, _ api.Owner, p tidyParams) (changed, error) {
+	return c.depend(ctx, p.manifestParams, p.planParams, "tidy", map[string]any{})
+}
+
+// depend has a provider change a manifest by a command of its row.
+func (c *Code) depend(ctx context.Context, p manifestParams, wanted planParams, name string, values map[string]any) (changed, error) {
+	q := c.ask(ctx, string(p.Folder))
+	defer q.done()
+	manifest, server, because, err := q.manifest(p.Path, name)
+	switch {
+	case err != nil:
+		return changed{}, err
+	case because != nil:
+		return changed{Changes: []Change{}, Answer: *because}, nil
+	case server.Operation(name).Command == "":
+		return changed{Changes: []Change{}, Answer: unoffered(server, name)}, nil
+	}
+	values["manifest"] = language.URI(manifest)
+	return q.perform(doing{server: server, file: manifest, row: server.Operation(name), values: values}, wanted)
+}

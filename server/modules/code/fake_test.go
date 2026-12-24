@@ -177,9 +177,11 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		}
 		var result any
 		if answer, failure, handled := f.acts(body, reader, write); handled {
-			if failure != "" {
+			switch {
+			case len(m.ID) == 0 || answer == any(held):
+			case failure != "":
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": failure}})
-			} else {
+			default:
 				write(map[string]any{"id": m.ID, "result": answer})
 			}
 			continue
@@ -321,7 +323,7 @@ func (f *fake) diagnose(file string) []any {
 			finding(w.line, w.column, w.column+len(w.name), 1, "undefined", "undefined: "+w.name)
 		}
 	}
-	return found
+	return append(found, f.lacking(file)...)
 }
 
 // placed says the file is in a package the server loaded.

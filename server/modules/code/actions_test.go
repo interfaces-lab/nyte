@@ -19,7 +19,9 @@ type (
 		Actions []code.Action `json:"actions"`
 		Inputs  []code.Input  `json:"inputs"`
 		Leaves  string        `json:"leaves"`
-		Answer  code.Answer   `json:"answer"`
+		// Unchanged is counted by the methods that take several files.
+		Unchanged int         `json:"unchanged"`
+		Answer    code.Answer `json:"answer"`
 	}
 	offered struct {
 		Actions []code.Action `json:"actions"`
@@ -79,7 +81,7 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 	if len(there.Actions) != 1 || there.Actions[0].Kind != "refactor.rewrite.implementInterface" || len(there.Actions[0].Inputs) != 1 || there.Actions[0].Inputs[0].Name != "interface" || there.Actions[0].Inputs[0].Default != "error" || !same(there.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "1 action"}) {
 		t.Errorf("the actions at a class are %+v, want the one, with the interface it asks for", there)
 	}
-	if moves := owner.Call("code.actions", params{"folder": dir, "path": "lib/notes.go", "line": 1, "column": 5}).Decode[offered](""); len(moves.Actions) != 1 || !asks(acted{Inputs: moves.Actions[0].Inputs}, code.Input{Name: "to", Description: "destination file uri for the moved declaration", Kind: "file", Required: true}) {
+	if moves := owner.Call("code.actions", params{"folder": dir, "path": "lib/notes.go", "line": 1, "column": 5}).Decode[offered](""); len(moves.Actions) != 2 || moves.Actions[1].Kind != "source.addTest" || !asks(acted{Inputs: moves.Actions[0].Inputs}, code.Input{Name: "to", Description: "destination file uri for the moved declaration", Kind: "file", Required: true}) {
 		t.Errorf("the actions at a declaration are %+v, want the move, asking for to as the operation that has its kind names it", moves)
 	}
 	if narrowed := owner.Call("code.actions", params{"folder": dir, "path": "lib/price.go", "line": 2, "column": 5, "kinds": []string{"refactor.inline"}}).Decode[offered](""); len(narrowed.Actions) != 0 || narrowed.Answer.State != code.Complete {
