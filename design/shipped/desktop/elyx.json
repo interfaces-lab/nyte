@@ -1,0 +1,9 @@
+{
+  "code": {
+    "include": ["components"]
+  },
+  "files": {
+    "include": [".", "kit/out"],
+    "exclude": ["kit/node_modules", "kit/app"]
+  }
+}

@@ -57,6 +57,8 @@ __pycache__/
 # A symlink, which node_modules/ above does not match
 /design/*/kit/node_modules
 /design/*/kit/gen/
+/design/shipped/*/kit/node_modules
+/design/shipped/*/kit/app/
 
 .zig-cache/
 

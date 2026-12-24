@@ -27,6 +27,18 @@ export function inventory() {
   return new Map([...surfaces].filter(([, actions]) => actions.length > 0));
 }
 
+/** The surfaces each action's result names, by "file/action". */
+export function results() {
+  const found = new Map();
+  for (const file of readdirSync(here).filter((name) => name.endsWith(".md")))
+    for (const line of readFileSync(join(here, file), "utf8").split("\n")) {
+      const cells = line.split(/(?<!\\)\|/u).map((cell) => cell.trim());
+      const id = /^`?([a-z][\w-]*(?:\.[\w-]+)+)`?$/u.exec(cells[1] ?? "")?.[1];
+      if (id !== undefined) found.set(`${file.replace(".md", "")}/${id}`, [...(cells[6] ?? "").matchAll(/\[([^\]]+)\]/gu)].map(([, name]) => name));
+    }
+  return found;
+}
+
 function* boards(folder) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     if (entry.isSymbolicLink() || entry.name === "out") continue;

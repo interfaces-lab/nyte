@@ -1,0 +1,13 @@
+import "components/shell.tsx" as shellCode
+
+// Written by kit/boards.mjs from the chat-window scene in kit/scenes/shell.mjs.
+export chatWindow = frame {
+  meta: {surface: "desktop-shell/Sidebar chat list", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : shellCode.ChatWindow {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

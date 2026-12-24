@@ -24,8 +24,36 @@ Kits compile the app's own code for Elyx. Their output is ignored by git, so bui
 
 ```sh
 design/nds/kit/build.sh
+design/shipped/desktop/kit/build.sh
 design/desktop/kit/build.sh
 ```
+
+`elyx` is in `/Applications/Elyx.app/Contents/Resources/bin` when it is not on your `PATH`.
+
+## Desktop scenes
+
+`shipped/desktop/kit` runs the shipped renderer in headless Chromium against a sample server, brings it to a state, and keeps the markup for Elyx. A scene in `kit/scenes/*.mjs` is sample data, the clicks that reach a state, and where each action's control is:
+
+```js
+{
+  ...base,                                   // the usual server and Mac bridge, from sample.mjs
+  name: "chat-row-menu",                     // unique; the layer's name
+  surface: "desktop-shell/Chat row menu",    // its section in coverage/
+  doc: "Right click on a chat.",             // optional: what the board can't show
+  server: withServer({ watch: {}, call: {} }), // answers that differ
+  steps: (page) => page.getByText("Benchmark cold start").click({ button: "right" }),
+  actions: {
+    "chat-menu.pin": (page) => page.getByRole("menuitem", { name: "Pin Chat" }),
+    "chat-row.next": null,                   // a shortcut or gesture with no control
+  },
+}
+```
+
+- `node capture.mjs <file or scene> --verbose --shots <folder>` captures some scenes, prints each server call that had no answer, and saves screenshots. An action whose control isn't drawn is an error.
+- `node boards.mjs <file>` writes those boards. With no file it rewrites all of them, and connects each control to the surface the inventory says it opens.
+- A surface's first scene stands for it in connections, so put its usual state first and give each other state a scene of its own.
+- `markup` in place of a page draws what macOS draws, such as the menu bar, with the app's styles.
+- `pictures` lists selectors to keep as images, such as a terminal's canvas.
 
 ## Coverage
 

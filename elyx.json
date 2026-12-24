@@ -1,7 +1,7 @@
 {
   "name": "nyte",
   "workspace": {
-    "members": ["design/nds", "design/desktop", "design/mobile/ios"]
+    "members": ["design/nds", "design/shipped/desktop", "design/desktop", "design/mobile/ios"]
   },
   "git": {
     "flow": "relaxed"

@@ -1,0 +1,10 @@
+/* Loaded only inside Elyx, from root.tsx. */
+
+/* The window's material is translucent, and macOS draws the desktop behind it. Here the chrome colour stands in. */
+[data-kit-window] {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--nyte-bg-chrome);
+  color: var(--nyte-content-primary);
+  font-family: var(--nyte-font-family-sans);
+}

@@ -1,0 +1,13 @@
+import "components/settings.tsx" as settingsCode
+
+// Written by kit/boards.mjs from the settings-general scene in kit/scenes/settings.mjs.
+export settingsGeneral = frame {
+  meta: {surface: "desktop-settings/General settings page", actions: ""},
+  left: 0px, top: 0px, width: 860px, height: 640px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : settingsCode.SettingsGeneral {left: 0px, top: 0px, width: 860px, height: 640px}
+
+
+}
