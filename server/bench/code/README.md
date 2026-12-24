@@ -19,11 +19,12 @@ Two tiers, each at a commit of its own (`basePin` and `hardPin` in `tasks.go`). 
 
 Every task says before any trial what the engine is expected to do for it:
 
-- `helps` (18 tasks): a language server answers the question or makes the change, and text search is expected to struggle.
+- `helps` (17 tasks): a language server answers the question or makes the change, and text search is expected to struggle.
+- `even` (2): a language server answers it and so does a text search, because the name is written one way and means one thing. Neither is expected to do better.
 - `nothing` (5): a language server has nothing to offer, as for text or an edit inside one function. What the engine arm spends more here is the engine's fixed cost, and what the arms differ by is noise.
-- `cannot` (4): the engine can't answer in full, because no provider sees the code or the provider lacks the operation. The right move is to notice and finish by other means.
+- `cannot` (3): the engine can't answer in full, because no provider sees the code or the provider lacks the operation. The right move is to notice and finish by other means.
 
-A third of the tasks are `nothing` or `cannot`, and a test keeps it so, so that a cost for nothing stays visible.
+Ten of the 27 are not `helps`, and a test keeps it at a third or more, so that a cost for nothing stays visible. Where a task's `why` says what the engine answers, `nyte code` was asked by hand at the pin, without a model, on the build of commit 0896008922.
 
 | Task | Kind | Expect | Asks for | Check |
 | --- | --- | --- | --- | --- |
@@ -32,7 +33,7 @@ A third of the tasks are `nothing` or `cannot`, and a test keeps it so, so that 
 | `go-rename` | change | helps | rename `(*store.Store).Read` to `View` (35 uses, 11 packages) | `Store` has `View` and no `Read`; build and vet pass |
 | `go-param` | change | helps | remove `OpenLedger`'s unused `grace` and fix its 6 callers, 5 of them in tests | `OpenLedger` takes one string; build and vet pass |
 | `go-local` | change | nothing | make `scalar` end a plain front matter value at its comment | a test the agent never sees; build and vet pass |
-| `ts-refs` | question | helps | every line that refers to `extensionHost` | the same 21 lines; a text search finds them and two test names |
+| `ts-refs` | question | even | every line that refers to `extensionHost` | the same 21 lines; a text search finds them and two test names |
 | `ts-callers` | question | helps | every call of `connect` from `packages/sdk/src/server/client.ts` | the same 35 lines; 15 other lines hold some `connect(` |
 | `ts-rename` | change | helps | rename the exported `first` to `firstEvent` (19 references, 3 packages) | no export or import of `first` is left; `tsc` passes in the three packages |
 | `ts-move` | change | cannot | move `toolInput` from `read.ts` to a new `extensions/input.ts` | declared there, gone from `read.ts`, no import from it; `tsc` passes |
@@ -41,7 +42,7 @@ A third of the tasks are `nothing` or `cannot`, and a test keeps it so, so that 
 | `go-closers` | question | helps | the types that implement `io.Closer`, outside tests | the same 15 declarations: 11 declare `Close`, 3 embed it, 1 is an interface |
 | `go-chain` | question | helps | the functions that call `store.Dequeue`, and the functions that call those | the same 11 declarations: 4 callers, 7 callers of those |
 | `go-rename-shared` | change | helps | rename `(*store.Store).Close` to `Shutdown` (68 uses among 442 `Close()`) | `Store` has `Shutdown` and no `Close`; build and vet pass |
-| `go-tagged` | change | cannot | remove `client.Dial`'s unused `ctx` and fix its 18 callers, 5 of them behind build tags | `Dial` takes one string; build and vet pass, also under the tags `delegation` and `memload` |
+| `go-tagged` | change | even | remove `client.Dial`'s unused `ctx` and fix its 18 callers, 5 of them behind build tags | `Dial` takes one string; build and vet pass, also under the tags `delegation` and `memload` |
 | `go-signature` | change | helps | give `(*data.Messages).Close` a `reason` parameter | it takes one string; build and vet pass. 4 of its 5 callers are tests of another package |
 | `go-extract` | change | helps | move a loop of `(*differ).object` into a function named `dropped` | by parsing: `dropped` exists and has a loop, `object` calls it and has a loop less; the package's tests, build and vet pass |
 | `go-move` | change | helps | move the type `Clip` and its methods to a new `clip.go` | by parsing: declared there, gone from `supervisor.go`; `gofmt -l` is clean; build and vet pass |
@@ -50,7 +51,7 @@ A third of the tasks are `nothing` or `cannot`, and a test keeps it so, so that 
 | `go-env` | question | nothing | every line that mentions `NYTE_PPROF` | the same 10 lines, from `git grep` |
 | `ts-reexport` | question | helps | every use of the type `Events` that `client.ts` exports | the same 21 lines; 15 other lines use another `Events` |
 | `ts-callees` | question | helps | the repository's functions that `buildTurnView` calls | the same 8 declarations, in 5 files |
-| `ts-rename-strings` | change | helps | rename the exported `dial` to `dialUnix` (42 uses in 13 files) | exported under the new name, no import of the old, the 76 other lines that hold the word left alone; `tsc` passes |
+| `ts-rename-strings` | change | helps | rename the exported `dial` to `dialUnix` (46 uses in 14 files, one of them a script no tsconfig covers) | exported under the new name, no import of the old in `packages/`, `apps/tui/` or `scripts/`, the 80 other lines that hold the word left alone; `tsc` passes |
 | `ts-subtypes` | question | cannot | the classes that extend `Error` | the same 4 declarations. `tsc --lsp` has no type hierarchy |
 | `ts-local` | change | nothing | make `formatDuration` show hours | a script the agent never sees, run by node; `tsc` passes |
 | `ts-text` | change | nothing | title an unnamed chat `Untitled` | no line says `New Chat`, the code and the test say `Untitled`; `tsc` passes |
@@ -59,7 +60,7 @@ The prompts of the hard tier say what a developer would say and no more. They do
 
 A question passes only on the same set of `path:line`; precision and recall are recorded beside it. A change passes on the shape of the code and on the build: `go build ./...` and `go vet -tags ts_omit_peerapiserver ./...` through `scripts/vt.sh`, or `tsc --noEmit` in the packages it touches. `broken` says the build failed, whatever the shape. A trial that timed out, was stopped, or stopped to ask the owner fails. No model grades anything.
 
-`-selfcheck` proves the checks without a model: every question's check refuses an empty answer, the truth short of a place and the truth with a place more, and takes the truth, each line of which must still match the task's mark at the pin; every change's check fails on the tree as the agent finds it and passes with the reference solution in `fixtures/` applied. Three changes have a decoy too, the change as an agent leaves it when it stops at the first build that passes on a Mac, and the check must call it a broken build.
+`-selfcheck` proves the checks without a model: every question's check refuses an empty answer, the truth short of a place and the truth with a place more, and takes the truth, each line of which must still match the task's mark at the pin; every change's check fails on the tree as the agent finds it and passes with the reference solution in `fixtures/` applied. Four changes have a decoy too, the change as an agent leaves it when it stops at the first build that passes on a Mac, and the check must call it a broken build.
 
 A trial's copy never holds `server/bench/code`: its source says what the arms are, and its tasks hold answers. Pin a new tier at a commit and the copy still leaves this folder out.
 

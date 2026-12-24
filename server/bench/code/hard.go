@@ -6,6 +6,10 @@ package main
 // records how its ground truth was established, and in why what text search
 // and the engine are each expected to meet. The prompts say what a developer
 // would say, and no more.
+//
+// Where a why says what the engine answers, nyte code was asked by hand in a
+// copy at the pin, without a model, on the build of commit 0896008922. It is
+// what the engine did then, written down so a result can be read against it.
 var hardTasks = []task{
 	{
 		// Truth: go/types (packages.Load of ./... with tests, every call whose
@@ -29,7 +33,7 @@ var hardTasks = []task{
 		// at an io.Closer written into a scratch file, which agree on the 15.
 		name: "go-closers", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
-		why:    "Eleven types declare `Close() error`, which a search finds. Three more have it only through an embedded net or io type (owners, ownerOnly, arriving), and one is an interface. io.Closer is written in no file under server/, so the engine has to be given a symbol outside the repository.",
+		why:    "Eleven types declare `Close() error`, which a search finds. Three more have it only through an embedded net or io type (owners, ownerOnly, arriving), and one is an interface. io.Closer is written in no file under server/, and `nyte code impls io.Closer` finds no symbol of that name, so the engine has to be given a place outside the repository.",
 		prompt: "Which types declared under `server/` implement `io.Closer`? Leave out types declared in test files. Give the line each type is declared on." + listed,
 		mark:   `struct|interface`,
 		truth: []string{
@@ -63,7 +67,7 @@ var hardTasks = []task{
 		// wrote at the pin: 69 lines in 17 files of 6 packages.
 		name: "go-rename-shared", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "442 lines under server/ call some `Close()`, on twenty types of the repository and on files, connections and rows besides. 68 of them are this method, on variables named s, st, db and store. A replace of the word breaks the rest.",
+		why:      "442 lines under server/ call some `Close()`, on twenty types of the repository and on files, connections and rows besides. 68 of them are this method, on variables named s, st, db and store. A replace of the word breaks the rest. The engine's refs answers complete with all 69 places. Its rename answers unavailable: gopls runs without the environment scripts/vt.sh sets, finds errors in modules/terminals, which uses libghostty and calls this method, and refuses.",
 		prompt:   "Rename the method `Close` of `*Store` in `server/store/store.go` to `Shutdown`, everywhere under `server/`.",
 		check:    renamedStoreClose,
 		solution: "go-rename-shared.solution.patch",
@@ -75,8 +79,8 @@ var hardTasks = []task{
 		// build only under their tags. The decoy fixes the 13.
 		name: "go-tagged", lang: "go", kind: change, sparse: goTree,
 		setup: "go-tagged.setup.patch", message: "client: a dial has ten seconds of its own",
-		expect:   cannot,
-		why:      "Five of the 18 callers are behind the build tags delegation and memload, which go build ./..., go vet and gopls leave out. A search for `client.Dial(` finds all 18. The engine is expected to answer partial and name the files it did not check.",
+		expect:   even,
+		why:      "Five of the 18 callers are behind the build tags delegation and memload, which go build ./... and go vet leave out, so the build passes with them unfixed. A search for `client.Dial(` finds all 18, and so does the engine's calls, which shows gopls the files it had not loaded. Its check answers partial and names the two folders.",
 		prompt:   "`Dial` in `server/client/client.go` ignores its `ctx` since the last commit, which gave a dial ten seconds of its own. Remove the parameter and fix every caller.",
 		check:    removedDialContext,
 		solution: "go-tagged.solution.patch",
@@ -88,7 +92,7 @@ var hardTasks = []task{
 		// changes the method and the one caller go build shows.
 		name: "go-signature", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "442 lines call some `Close()`. Four of this method's five callers are in the tests of another package, behind a field named conn: go build ./... passes without them, and only go vet, go test or a language server's diagnostics show them.",
+		why:      "442 lines call some `Close()`. Four of this method's five callers are in the tests of another package, behind a field named conn: go build ./... passes without them, and only go vet, go test or a language server's diagnostics show them. The engine's refs lists all five.",
 		prompt:   "`(*Messages).Close` in `server/internal/data/messages.go` closes the websocket with an empty reason. Give it a `reason string` parameter that it sends as the close reason, and pass `\"\"` wherever it is called today.",
 		check:    gaveMessagesCloseAReason,
 		solution: "go-signature.solution.patch",
@@ -132,7 +136,7 @@ var hardTasks = []task{
 		// and its caller, and builds on a Mac.
 		name: "go-platform", lang: "go", kind: change, sparse: goTree,
 		expect:   cannot,
-		why:      "Online has a twin behind `//go:build !darwin`, which gopls on a Mac does not load and go build does not compile, so nothing on the machine fails when it is missed. A search for `func Online` finds both. The engine is expected to say what it did not check.",
+		why:      "Online has a twin behind `//go:build !darwin`, which gopls on a Mac does not load and go build does not compile, so nothing on the machine fails when it is missed. A search for `func Online` finds both. To gopls they are two symbols: the engine's refs from the darwin one answers complete with three places and no word of the twin, its rename plans three edits, and its check of the package finds no error.",
 		prompt:   "Make `Online` in `server/internal/power` say how its wait ended: it returns true once the network is reachable, and false when its context ended first.",
 		check:    madeOnlineAnswer,
 		solution: "go-platform.solution.patch",
@@ -192,24 +196,31 @@ var hardTasks = []task{
 	},
 	{
 		// The solution is what `tsc --lsp` textDocument/rename wrote at
-		// packages/sdk/src/server/node.ts:15:17: 42 edits in 13 files of
-		// packages/sdk, packages/agent and apps/tui. After it, 77 lines still
-		// hold the word dial. 76 are other things and the check counts them. One
-		// is a test's title that names this function, which an agent may rename
-		// too: the smoke trial did, and the check first failed it for that.
+		// packages/sdk/src/server/node.ts:15:17 with a file of each project
+		// open, 42 edits in 13 files of packages/sdk, packages/agent and
+		// apps/tui, and the 4 edits of scripts/mobile-bench/server.ts, which
+		// imports the function by a relative path and is in no project. The
+		// first version of this task missed that file, and the engine's rename,
+		// asked by hand, did not. The decoy is that first version.
+		//
+		// After the solution 81 lines still hold the word dial. 80 are other
+		// things and the check counts them. One is a test's title that names
+		// this function, which an agent may rename too: the first smoke trial
+		// did, and the check failed it for that until it was let be.
 		name: "ts-rename-strings", lang: "ts", kind: change, sparse: tsTree,
 		expect:   helps,
-		why:      "119 lines in 19 files hold the word dial. 42 in 13 files are this function. The rest are a parameter, properties, locals, test titles, and the path of web-socket-dial.ts in two imports, which a replace of the word breaks.",
-		prompt:   "Rename the function `dial` that `packages/sdk/src/server/node.ts` exports to `dialUnix`, everywhere under `packages/` and `apps/tui/`.",
+		why:      "127 lines in 22 files hold the word dial. 46 in 14 files are this function. The rest are a parameter, properties, locals, test titles, and the path of web-socket-dial.ts in two imports, which a replace of the word breaks. One of the 14 files is scripts/mobile-bench/server.ts, which no tsconfig covers, so every type check passes with it left behind. The engine's rename plans all 46 edits.",
+		prompt:   "Rename the function `dial` that `packages/sdk/src/server/node.ts` exports to `dialUnix`, everywhere it is used.",
 		check:    renamedDial,
 		solution: "ts-rename-strings.solution.patch",
+		decoy:    "ts-rename-strings.decoy.patch",
 	},
 	{
 		// Truth: every class declaration under packages/ and apps/tui was read,
 		// 11 of them. Four extend Error and none extends one of those four.
 		name: "ts-subtypes", lang: "ts", kind: question, sparse: tsTree,
 		expect: cannot,
-		why:    "tsc --lsp has no type hierarchy, so `nyte code types` answers unavailable for TypeScript, and impls is partial there. A search for `extends Error` answers it.",
+		why:    "tsc --lsp has no type hierarchy, so `nyte code types` answers unavailable for TypeScript, and impls answers partial there. A search for `extends Error` answers it.",
 		prompt: "Which classes under `packages/` and `apps/tui/` extend `Error`, directly or through another class? Give the line each class is declared on." + listed,
 		mark:   `class \w+ extends Error`,
 		truth: []string{

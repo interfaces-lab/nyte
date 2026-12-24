@@ -1,0 +1,410 @@
+diff --git a/apps/tui/e2e/stack.ts b/apps/tui/e2e/stack.ts
+index 8b9ae4be32..cd3215f0aa 100644
+--- a/apps/tui/e2e/stack.ts
++++ b/apps/tui/e2e/stack.ts
+@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, rmSync, writeFileSync } f
+ import { join, resolve } from "node:path";
+ import { setTimeout as sleep } from "node:timers/promises";
+ import type { IdChat, IdEntry, Server } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ 
+ const ROOT = resolve(import.meta.dirname, "../../..");
+ 
+@@ -157,7 +157,7 @@ async function answering(socket: string, daemon: ChildProcess, log: string): Pro
+     }
+ 
+     if (existsSync(socket)) {
+-      const server = dial(socket);
++      const server = dialUnix(socket);
+       const answered = await server.call("server.version", {}).then(
+         () => true,
+         () => false,
+diff --git a/packages/agent/src/manager.ts b/packages/agent/src/manager.ts
+index 0d587006b7..f933dd34fc 100644
+--- a/packages/agent/src/manager.ts
++++ b/packages/agent/src/manager.ts
+@@ -1,7 +1,7 @@
+ import { setTimeout as sleep } from "node:timers/promises";
+ import { ServerError } from "@nyte-ai/sdk/server";
+ import type { Events, IdRun, Server, Serving, StoreFailure, StoreModel } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import type { Link } from "./link.ts";
+ import { errorMessage } from "./read.ts";
+ import { RunFailure } from "./run-failure.ts";
+@@ -45,7 +45,7 @@ export async function runManager(options: ManagerOptions): Promise<void> {
+   let retryDelayMs = INITIAL_RETRY_DELAY_MS;
+ 
+   while (!signal.aborted) {
+-    const server = dial(socket, options.services);
++    const server = dialUnix(socket, options.services);
+     let disconnectError: unknown;
+     let disconnectLink: (() => void) | undefined;
+     let serveTask: Promise<void> | undefined;
+diff --git a/packages/agent/test/code-skill.test.ts b/packages/agent/test/code-skill.test.ts
+index cec09b5ff5..509772ea5b 100644
+--- a/packages/agent/test/code-skill.test.ts
++++ b/packages/agent/test/code-skill.test.ts
+@@ -6,7 +6,7 @@ import { join } from "node:path";
+ import { afterAll, beforeAll, expect, test } from "vitest";
+ import { extensionHost } from "@nyte-ai/sdk/server";
+ import type { Extension, StoreModel } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { apiEngine } from "../src/api/engine.ts";
+ import { CODE_SKILL_SECTION, CODE_SKILL_SETTING, codeExtension } from "../src/extensions/code.ts";
+ import { claudeCode } from "../src/harness/claude-code.ts";
+@@ -91,7 +91,7 @@ beforeAll(async () => {
+   ]);
+ 
+   const host = extensionHost();
+-  const worker = dial(rig.test.engineSocket, { extension: host.service });
++  const worker = dialUnix(rig.test.engineSocket, { extension: host.service });
+ 
+   host.add(
+     codeExtension(join(scratch, "skills", "nyte-code"), (next) => {
+diff --git a/packages/agent/test/codemode.test.ts b/packages/agent/test/codemode.test.ts
+index 8317e7e8d3..0428c63858 100644
+--- a/packages/agent/test/codemode.test.ts
++++ b/packages/agent/test/codemode.test.ts
+@@ -4,7 +4,7 @@ import process from "node:process";
+ import { afterAll, beforeAll, expect, test } from "vitest";
+ import { extensionHost } from "@nyte-ai/sdk/server";
+ import type { ChatsMessage, ChatsStep, IdChat, IdRun, Server } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
+ import type { TestServer } from "@nyte-ai/sdk/server/testing";
+ import { codemodeExtension } from "../src/extensions/codemode.ts";
+@@ -31,7 +31,7 @@ beforeAll(async () => {
+   const rig = await startServer();
+   const namespaces: Namespaces = new Map();
+   const host = extensionHost([codemodeExtension(namespaces)]);
+-  const worker = dial(rig.engineSocket, { extension: host.service });
++  const worker = dialUnix(rig.engineSocket, { extension: host.service });
+   const hosted = Promise.all([
+     host.register(worker, stopping.signal),
+     followMcp(worker, host, "test", stopping.signal, namespaces).catch(() => undefined),
+@@ -43,7 +43,7 @@ beforeAll(async () => {
+     args: [join(import.meta.dirname, "fixtures", "fake-mcp-server.mjs")],
+   });
+ 
+-  harness = { rig, engine: dial(rig.engineSocket), hosted };
++  harness = { rig, engine: dialUnix(rig.engineSocket), hosted };
+ 
+   for await (const { servers } of rig.server.watch("mcp.watch", {}, { signal: stopping.signal })) {
+     if (servers[0]?.state === "connected") break;
+diff --git a/packages/agent/test/extensions.test.ts b/packages/agent/test/extensions.test.ts
+index 29af88ccef..1fab80d7e5 100644
+--- a/packages/agent/test/extensions.test.ts
++++ b/packages/agent/test/extensions.test.ts
+@@ -17,7 +17,7 @@ import type {
+   IdRun,
+   Server,
+ } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
+ import type { TestServer } from "@nyte-ai/sdk/server/testing";
+ import { browserExtension } from "../src/extensions/browser.ts";
+@@ -135,8 +135,8 @@ beforeAll(async () => {
+     questionExtension(questionTiming),
+     observedWeb(),
+   ]);
+-  const worker = dial(rig.engineSocket, { extension: host.service });
+-  const engine = dial(rig.engineSocket);
++  const worker = dialUnix(rig.engineSocket, { extension: host.service });
++  const engine = dialUnix(rig.engineSocket);
+   const hosted = Promise.all([
+     host.register(worker, stopping.signal),
+     followMcp(worker, host, "test", stopping.signal).catch(() => undefined),
+@@ -254,7 +254,7 @@ test("the worker's extensions offer their tools to every run", async () => {
+ test("the browser tool runs its action in the browser of the owner's client", async () => {
+   await expect.poll(toolNames).toContain("browser");
+ 
+-  const owner = dial(active().rig.socket, {
++  const owner = dialUnix(active().rig.socket, {
+     browser: {
+       async "browser.act"(params) {
+         return {
+@@ -294,7 +294,7 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
+   });
+ 
+   const heights: (number | undefined)[] = [];
+-  const owner = dial(rig.socket, {
++  const owner = dialUnix(rig.socket, {
+     canvas: {
+       async "canvas.render"(params) {
+         heights.push(params.height);
+@@ -340,7 +340,7 @@ test("canvas_render rejects a non-integer height and draws with an integer heigh
+ test("canvas_render answers what fails to compile or render as the call's error", async () => {
+   await expect.poll(toolNames).toContain("canvas_render");
+ 
+-  const owner = dial(active().rig.socket, {
++  const owner = dialUnix(active().rig.socket, {
+     canvas: {
+       async "canvas.render"() {
+         return { errors: ["TypeError: rows.map is not a function (main.tsx:2)"] };
+@@ -377,7 +377,7 @@ test("canvas_render answers what fails to compile or render as the call's error"
+ test("canvas_render keeps a canvas with layout problems and tells the agent how to fix them", async () => {
+   await expect.poll(toolNames).toContain("canvas_render");
+ 
+-  const owner = dial(active().rig.socket, {
++  const owner = dialUnix(active().rig.socket, {
+     canvas: {
+       async "canvas.render"() {
+         const finding = { component: "Table", measured: -22, floor: 0 };
+diff --git a/packages/agent/test/live/code-skill.live.test.ts b/packages/agent/test/live/code-skill.live.test.ts
+index b7cb879606..fff4af8880 100644
+--- a/packages/agent/test/live/code-skill.live.test.ts
++++ b/packages/agent/test/live/code-skill.live.test.ts
+@@ -4,7 +4,7 @@ import { delimiter, dirname, join } from "node:path";
+ import { afterAll, beforeAll, describe, expect, test } from "vitest";
+ import { extensionHost } from "@nyte-ai/sdk/server";
+ import type { ModelsProvider } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { startServer } from "@nyte-ai/sdk/server/testing";
+ import { CODE_SKILL_SECTION, codeExtension } from "../../src/extensions/code.ts";
+ import { harnessEngine } from "../../src/harness/engine.ts";
+@@ -59,7 +59,7 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
+       running,
+     );
+     const host = extensionHost();
+-    const worker = dial(rig.test.engineSocket, { extension: host.service });
++    const worker = dialUnix(rig.test.engineSocket, { extension: host.service });
+ 
+     host.add(
+       codeExtension(join(scratch, "skills", "nyte-code"), (next) => {
+diff --git a/packages/agent/test/live/handoff.live.test.ts b/packages/agent/test/live/handoff.live.test.ts
+index 56fb9f2d89..c4702b742a 100644
+--- a/packages/agent/test/live/handoff.live.test.ts
++++ b/packages/agent/test/live/handoff.live.test.ts
+@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { afterAll, beforeAll, expect, test } from "vitest";
+ import type { ChatsStep, IdChat, ModelsProvider, StoreModel } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { ACP_AGENTS } from "../../src/acp/agents.ts";
+ import { acpHarness } from "../../src/acp/harness.ts";
+ import { harnessEngine } from "../../src/harness/engine.ts";
+@@ -101,7 +101,7 @@ test.runIf(live)(
+     if (first === undefined) return;
+     const { chat, events } = await rig.newChat({ model: first, folder: tempFolder() });
+     const words: string[] = [];
+-    const engine = dial(rig.test.engineSocket);
++    const engine = dialUnix(rig.test.engineSocket);
+     const session = async (): Promise<unknown> => {
+       const { value } = await engine.call("blobs.read", {
+         name: `sessions/${first.provider}/${chat}`,
+diff --git a/packages/agent/test/mcp-oauth.test.ts b/packages/agent/test/mcp-oauth.test.ts
+index 08d207db93..76ee83e1c5 100644
+--- a/packages/agent/test/mcp-oauth.test.ts
++++ b/packages/agent/test/mcp-oauth.test.ts
+@@ -10,7 +10,7 @@ import type {
+   ModelsStep,
+   Server,
+ } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
+ import type { TestServer } from "@nyte-ai/sdk/server/testing";
+ import { followMcp, mcpControl } from "../src/extensions/mcp.ts";
+@@ -258,9 +258,9 @@ beforeAll(async () => {
+   fake = await startFakeOAuthMcp();
+   const host = extensionHost([]);
+   const control = mcpControl();
+-  const worker = dial(rig.engineSocket, { extension: host.service, mcp: control.service });
++  const worker = dialUnix(rig.engineSocket, { extension: host.service, mcp: control.service });
+ 
+-  engine = dial(rig.engineSocket);
++  engine = dialUnix(rig.engineSocket);
+   hosted = Promise.all([
+     host.register(worker, stopping.signal),
+     followMcp(worker, host, "test", stopping.signal, new Map(), control).catch(() => undefined),
+diff --git a/packages/agent/test/mcp.test.ts b/packages/agent/test/mcp.test.ts
+index b95cfd6789..458157d822 100644
+--- a/packages/agent/test/mcp.test.ts
++++ b/packages/agent/test/mcp.test.ts
+@@ -8,7 +8,7 @@ import process from "node:process";
+ import { afterAll, beforeAll, expect, test } from "vitest";
+ import { extensionHost } from "@nyte-ai/sdk/server";
+ import type { ChatsMessage, ExtensionsMCPState, IdChat, IdRun, Server } from "@nyte-ai/sdk/server";
+-import { dial } from "@nyte-ai/sdk/server/node";
++import { dialUnix } from "@nyte-ai/sdk/server/node";
+ import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
+ import type { TestServer } from "@nyte-ai/sdk/server/testing";
+ import { followMcp } from "../src/extensions/mcp.ts";
+@@ -287,8 +287,8 @@ beforeAll(async () => {
+   const rig = await startServer();
+   const tempDir = mkdtempSync(join(tmpdir(), "nyte-mcp-test-"));
+   const host = extensionHost([]);
+-  const worker = dial(rig.engineSocket, { extension: host.service });
+-  const engine = dial(rig.engineSocket);
++  const worker = dialUnix(rig.engineSocket, { extension: host.service });
++  const engine = dialUnix(rig.engineSocket);
+   const hosted = Promise.all([
+     host.register(worker, stopping.signal),
+     followMcp(worker, host, "test", stopping.signal).catch(() => undefined),
+diff --git a/packages/sdk/src/server/node.ts b/packages/sdk/src/server/node.ts
+index 3852ab939e..8ef3119fa6 100644
+--- a/packages/sdk/src/server/node.ts
++++ b/packages/sdk/src/server/node.ts
+@@ -12,7 +12,7 @@ function openSocket(socketPath: string, serve?: readonly string[]): WebSocket {
+   return new WebSocket(`ws+unix://${socketPath}:/api/control${query}`).on("error", () => undefined);
+ }
+ 
+-export function dial(socketPath: string, serving?: Serving): Server {
++export function dialUnix(socketPath: string, serving?: Serving): Server {
+   const serve = Object.entries(serving ?? {}).flatMap(([k, v]) => (v === undefined ? [] : [k]));
+   return connect(openSocket(socketPath, serve), serving);
+ }
+diff --git a/packages/sdk/src/server/testing.ts b/packages/sdk/src/server/testing.ts
+index 540790d994..645ae9544b 100644
+--- a/packages/sdk/src/server/testing.ts
++++ b/packages/sdk/src/server/testing.ts
+@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
+ import { tmpdir } from "node:os";
+ import { dirname, join, resolve } from "node:path";
+ import type { Server } from "./client.ts";
+-import { dial } from "./node.ts";
++import { dialUnix } from "./node.ts";
+ 
+ export const SERVER_START_MS = 180_000;
+ const SERVER_STOP_MS = 5000;
+@@ -61,7 +61,7 @@ export async function startServer(): Promise<TestServer> {
+     const exited = new Promise<void>((done) => child.once("exit", () => done()));
+     for (; child.exitCode === null; await new Promise((r) => setTimeout(r, 10))) {
+       if (!existsSync(socket)) continue;
+-      const server = dial(socket);
++      const server = dialUnix(socket);
+       try {
+         await server.call("server.version", {});
+         return {
+diff --git a/packages/sdk/test/connect.test.ts b/packages/sdk/test/connect.test.ts
+index 0445b00cb1..564499412d 100644
+--- a/packages/sdk/test/connect.test.ts
++++ b/packages/sdk/test/connect.test.ts
+@@ -7,7 +7,7 @@ import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.t
+ import type { Connection, Upload } from "../src/connect/index.ts";
+ import { first, ServerError } from "../src/server/client.ts";
+ import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
+-import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
++import { dialUnix, fileOutbox, localSocket } from "../src/server/node.ts";
+ import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
+ import type { TestServer } from "../src/server/testing.ts";
+ 
+@@ -455,7 +455,7 @@ test(
+     const chat = newChat();
+     await connection.call("chats.create", { id: chat });
+     const run = `run_${crypto.randomUUID()}`;
+-    const engine1 = dial(rig.engineSocket);
++    const engine1 = dialUnix(rig.engineSocket);
+     try {
+       await expect(
+         engine1.call("browser.act", {
+@@ -488,7 +488,7 @@ test(
+     expect(served.length).toBeGreaterThanOrEqual(2);
+     expect(served.at(-1)).toEqual(["browser", "canvas"]);
+ 
+-    const engine2 = dial(rig.engineSocket);
++    const engine2 = dialUnix(rig.engineSocket);
+     try {
+       await expect(
+         engine2.call("browser.act", {
+diff --git a/packages/sdk/test/server-serving.test.ts b/packages/sdk/test/server-serving.test.ts
+index 4143be2098..4b3846e1bb 100644
+--- a/packages/sdk/test/server-serving.test.ts
++++ b/packages/sdk/test/server-serving.test.ts
+@@ -3,7 +3,7 @@ import { getEventListeners } from "node:events";
+ import { afterAll, beforeAll, expect, test } from "vitest";
+ import { connect, extensionHost, first, ServerError } from "../src/server/client.ts";
+ import type { Extension, ServiceHandlers } from "../src/server/client.ts";
+-import { dial, localSocket } from "../src/server/node.ts";
++import { dialUnix, localSocket } from "../src/server/node.ts";
+ import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
+ import type { TestServer } from "../src/server/testing.ts";
+ 
+@@ -51,7 +51,7 @@ test("the owner canceling a sign-in aborts the engine's callback, and the owner
+     },
+   };
+ 
+-  const engine = dial(rig.engineSocket, { models });
++  const engine = dialUnix(rig.engineSocket, { models });
+ 
+   await expect.poll(async () => (await first(rig.server, "models.watch", {})).connected).toBe(true);
+ 
+@@ -73,7 +73,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+   const stopping = new AbortController();
+ 
+   const emptyHost = extensionHost();
+-  const emptyWorker = dial(rig.engineSocket, { extension: emptyHost.service });
++  const emptyWorker = dialUnix(rig.engineSocket, { extension: emptyHost.service });
+   await emptyWorker.call("server.version", {});
+   const emptyRun = emptyHost.register(emptyWorker, stopping.signal);
+   emptyWorker.close();
+@@ -95,7 +95,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+   const closeHost = extensionHost([
+     makeExtension("server_close_test", () => closedReady.resolve()),
+   ]);
+-  const closeWorker = dial(rig.engineSocket, { extension: closeHost.service });
++  const closeWorker = dialUnix(rig.engineSocket, { extension: closeHost.service });
+   const closeRun = closeHost.register(closeWorker, stopping.signal);
+   await closedReady.promise;
+   closeWorker.close();
+@@ -107,7 +107,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+ 
+   const abortReady = Promise.withResolvers<void>();
+   const abortHost = extensionHost([makeExtension("abort_test", () => abortReady.resolve())]);
+-  const abortWorker = dial(rig.engineSocket, { extension: abortHost.service });
++  const abortWorker = dialUnix(rig.engineSocket, { extension: abortHost.service });
+   const abortCtrl = new AbortController();
+   const abortRun = abortHost.register(abortWorker, abortCtrl.signal);
+   await abortReady.promise;
+@@ -117,7 +117,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+   expect(getEventListeners(abortCtrl.signal, "abort")).toHaveLength(0);
+ 
+   const badHost = extensionHost([makeExtension("INVALID NAME")]);
+-  const badWorker = dial(rig.engineSocket, { extension: badHost.service });
++  const badWorker = dialUnix(rig.engineSocket, { extension: badHost.service });
+   await expect(badHost.register(badWorker, stopping.signal)).rejects.toSatisfy(
+     (error) => error instanceof ServerError && error.code === "bad_request",
+   );
+@@ -126,7 +126,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+ 
+   const alreadyAborted = new AbortController();
+   alreadyAborted.abort();
+-  const idleWorker = dial(rig.engineSocket);
++  const idleWorker = dialUnix(rig.engineSocket);
+   await emptyHost.register(idleWorker, alreadyAborted.signal);
+   idleWorker.close();
+   expect(getEventListeners(alreadyAborted.signal, "abort")).toHaveLength(0);
+@@ -134,7 +134,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
+ 
+ test("extensionHost supports dynamic add, replace by name, and remove without leaking abort listeners", async () => {
+   const host = extensionHost();
+-  const worker = dial(rig.engineSocket, { extension: host.service });
++  const worker = dialUnix(rig.engineSocket, { extension: host.service });
+   const stop = new AbortController();
+   const running = host.register(worker, stop.signal);
+ 
+@@ -196,7 +196,7 @@ test("localSocket sends ?serve params only when given, and dial skips undefined
+   for (const [label, server] of [
+     ["plain_test", connect(dialSocket())],
+     ["empty_serve_test", connect(dialSocket([]))],
+-    ["skipped_test", dial(rig.engineSocket, { extension: undefined })],
++    ["skipped_test", dialUnix(rig.engineSocket, { extension: undefined })],
+   ] as const) {
+     try {
+       await expect(tryRegister(server, label)).rejects.toSatisfy(
+@@ -236,7 +236,7 @@ test("localSocket sends ?serve params only when given, and dial skips undefined
+       },
+     },
+   ]);
+-  const mixed = dial(rig.engineSocket, { extension: toolHost.service, models: undefined });
++  const mixed = dialUnix(rig.engineSocket, { extension: toolHost.service, models: undefined });
+   const stopMixed = new AbortController();
+   const running = toolHost.register(mixed, stopMixed.signal);
+   try {

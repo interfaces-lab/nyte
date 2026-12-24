@@ -245,12 +245,12 @@ func typechecks(ctx context.Context, dir string, projects ...string) error {
 
 var imported = regexp.MustCompile(`(?s)(?:import|export)\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']`)
 
-// importers lists the TypeScript files under packages and apps/tui that
-// import or re-export name from the module at target, a path from the copy's
-// root, or from the package specifier that stands for it.
+// importers lists the TypeScript files under packages, apps/tui and scripts
+// that import or re-export name from the module at target, a path from the
+// copy's root, or from the package specifier that stands for it.
 func importers(dir, name, target, specifier string) ([]string, error) {
 	var found []string
-	for _, root := range []string{"packages", "apps/tui"} {
+	for _, root := range []string{"packages", "apps/tui", "scripts"} {
 		err := filepath.WalkDir(filepath.Join(dir, root), func(path string, entry fs.DirEntry, err error) error {
 			switch {
 			case err != nil:

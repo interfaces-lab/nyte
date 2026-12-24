@@ -28,6 +28,10 @@ const (
 	// helps: a language server answers the question, or makes the change, and
 	// text search is expected to struggle.
 	helps = "helps"
+	// even: a language server answers it and so does a text search, because
+	// the name is written one way and means one thing. Neither is expected to
+	// do better, so what the engine arm spends more is the cost of asking.
+	even = "even"
 	// nothing: a language server has nothing to offer, as for text or an edit
 	// inside one function. Whatever the engine arm spends more here is the
 	// engine's fixed cost, and what the arms differ by is noise.
@@ -161,8 +165,8 @@ var baseTasks = []task{
 		// packages/agent. `git grep -n extensionHost` finds the same 21 and two
 		// more, server-serving.test.ts:72 and :135, which are test names.
 		name: "ts-refs", lang: "ts", kind: question, sparse: tsTree,
-		expect: helps,
-		why:    "A text search finds every use and two test names besides. It was written as a task for the engine, and the first run showed text search does as well.",
+		expect: even,
+		why:    "The name is written one way and means one thing: a text search finds every use, and two test names besides. It was written as a task for the engine, and the first run showed text search does as well.",
 		prompt: "I want to rename `extensionHost`, exported from `packages/sdk/src/server/extensions.ts`. Which lines under `packages/` and `apps/tui/` refer to it in code? Count its declaration, its imports, its re-exports and its calls, in test files too. Leave out comments and strings that only mention the name." + listed,
 		mark:   "extensionHost",
 		truth: []string{
