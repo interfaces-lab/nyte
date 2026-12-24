@@ -1,10 +1,11 @@
 import type { AppWork, AppWorkRun } from "@nyte-ai/sdk/server";
 import { basename } from "@nyte-ai/sdk/view";
 
-export function losesWork({ runs, terminals, documents = [] }: AppWork): boolean {
+export function losesWork({ runs, terminals, documents = [], debugging = [] }: AppWork): boolean {
   return (
     runs.some((run) => run.fate === "fails") ||
     terminals.some((terminal) => !terminal.resumes) ||
+    debugging.length > 0 ||
     documents.length > 0
   );
 }
@@ -36,6 +37,11 @@ function stopped(work: AppWork, providerName: (provider: string) => string): str
     return plural(count, `${name}chat`, `${name}chats`);
   });
   const ended = work.terminals.filter((terminal) => !terminal.resumes).map((each) => each.name);
+  const debugged = work.debugging?.length ?? 0;
+  const programs =
+    debugged === 0
+      ? []
+      : [plural(debugged, "program under the debugger", "programs under the debugger")];
   const terminals =
     ended.length === 0
       ? []
@@ -50,9 +56,9 @@ function stopped(work: AppWork, providerName: (provider: string) => string): str
         ? ", and 1 chat's waiting message will start"
         : `, and ${String(waiting)} chats' waiting messages will start`;
 
-  return chats.length + terminals.length === 0
-    ? undefined
-    : `This stops ${series([...chats, ...terminals])}${starts}.`;
+  const ending = [...chats, ...terminals, ...programs];
+
+  return ending.length === 0 ? undefined : `This stops ${series(ending)}${starts}.`;
 }
 
 export function workSentence(
