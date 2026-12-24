@@ -74,8 +74,8 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 		{app, []string{"code", "outline", "../lib/host.ts"}, "1:5 function host\n2:7 class Box\n3:7 method Box.open\ncomplete: 3 symbols in ../lib/host.ts\n"},
 		{app, []string{"code", "symbols", "box.O"}, "../lib/host.ts:3:7 method Box.open\ncomplete: 1 symbol under ..\n"},
 		{app, []string{"code", "symbols", "nothingHasThis"}, "complete: no symbols under ..\n"},
-		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers definition references symbols\ncomplete: 1 language server under ..\n"},
-		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers definition references symbols\ncomplete: 1 language server for main.ts\n"},
+		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers definition references symbols, lacks check rename\ncomplete: 1 language server under ..\n"},
+		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers definition references symbols, lacks check rename\ncomplete: 1 language server for main.ts\n"},
 		{app, []string{"code", "status", "../notes.txt"}, "complete: no language servers for ../notes.txt\n"},
 	} {
 		stdout, stderr, code := runIn(t, tc.dir, home, tc.args...)
@@ -169,7 +169,7 @@ func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 	if stdout, stderr, code = runIn(t, lacking, home, "code", "refs", "Box.open"); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: typescript ") || !strings.Contains(stdout, "referencesProvider") || strings.Count(stdout, "\n") != 1 {
 		t.Errorf("nyte code refs from a server without references = exit %d, stderr %q, stdout %q; want exit 5 and one line that says typescript has no referencesProvider", code, stderr, stdout)
 	}
-	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., offers definition symbols, lacks references\n") {
+	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., offers definition symbols, lacks references check rename\n") {
 		t.Errorf("nyte code status = exit %d, stdout %q; want the server with what it lacks", code, stdout)
 	}
 }
