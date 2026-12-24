@@ -41,6 +41,10 @@ export function findExecutable(
 }
 
 /**
+ * The environment of an agent the engine starts. It keeps what the server started the engine with:
+ * `NYTE_HOME`, the server's home, and the server's link to its own `nyte` first on the `PATH`
+ * (`server/internal/agentenv`), so a `nyte` command the agent runs reaches that server on its build.
+ * The directories where agents are usually installed come after the `PATH`'s own.
  * `ELECTRON_RUN_AS_NODE` is removed, so an Electron app the agent starts runs as itself and not as
  * Node.
  */
