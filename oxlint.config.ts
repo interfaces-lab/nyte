@@ -160,6 +160,7 @@ export default defineConfig({
     "**/*.gen.*",
     "**/.local/**",
     "apps/web/public/**",
+    "design/**",
   ],
   plugins: [
     "react",

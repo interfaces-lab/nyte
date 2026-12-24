@@ -17,6 +17,9 @@
 /packages/*
 !/packages/ui
 
+# Elyx designs. Keep the leading slash: apps/web/content/design is the docs site.
+/design/
+
 # Never upload these, even inside the folders above
 node_modules/
 dist/

@@ -52,6 +52,9 @@ __pycache__/
 /apps/ios/build/
 /apps/ios/modules/nyte-terminal/ios/Frameworks/
 
+# Elyx designs, which no build reads
+/design/
+
 # With this file present EAS copies files instead of running `git archive`,
 # which would sweep in .git.
 .git/

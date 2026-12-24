@@ -8,5 +8,6 @@ export default defineConfig({
     "**/*-snapshots/**",
     "**/.local/**",
     "apps/web/public/**",
+    "design/**",
   ],
 });

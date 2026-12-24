@@ -54,7 +54,9 @@ __pycache__/
 /apps/web/src/routes/_site/_landing/good-nyte-3.tsx
 /apps/web/src/styles/good-nyte.css
 
-/design/
+# A symlink, which node_modules/ above does not match
+/design/*/kit/node_modules
+/design/*/kit/gen/
 
 .zig-cache/
 

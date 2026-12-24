@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "ignoreWorkspaces": ["packages/lab"],
   "ignoreBinaries": ["go", "mise", "mkfifo", "pgrep", "plutil", "screencapture", "tail"],
-  "ignoreFiles": [".agents/**", "server/**"],
+  "ignoreFiles": [".agents/**", "design/**", "server/**"],
   "workspaces": {
     ".": {
       // oxlint --type-check calls the tsrs binary; nothing imports it.
