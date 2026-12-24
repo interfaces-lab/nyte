@@ -1,9 +1,9 @@
 ---
 title: Terminal client
-description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, test runs, and port forwarding via the nyte CLI.
+description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, test runs, profiles, and port forwarding via the nyte CLI.
 ---
 
-Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, run tests, and forward ports.
+Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, run and profile tests, and forward ports.
 
 | Command                        | Behavior                                              |
 | ------------------------------ | ----------------------------------------------------- |
@@ -13,6 +13,7 @@ Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and 
 | `nyte api <command>`           | Call the running server API directly                  |
 | `nyte code <command>`          | Ask language servers where code is defined and used   |
 | `nyte test [<PATH>...]`        | Run tests and print the ones that failed              |
+| `nyte profile <command>`       | Capture profiles of tests and say where time went     |
 | `nyte forward [<HOST>:]<PORT>` | Forward a local port to a TCP port on the server host |
 | `nyte version`                 | Print the CLI version                                 |
 
@@ -272,6 +273,57 @@ The exit code is `3` when a test failed or did not build, however much ran. Othe
 | `unavailable: ...` | `5`       | Nothing ran: no runner serves the path, the runner is not installed, or it has no coverage |
 
 A test script no row recognizes answers partial, with its exit code and the last 20 lines it printed. `--cover` on a vitest package answers unavailable unless `@vitest/coverage-v8` or `@vitest/coverage-istanbul` is installed. A timeout or `Ctrl+C` ends everything the tests started.
+
+## Profile tests [#profile]
+
+`nyte profile` runs the tests or benchmarks of one package under their runner's profiler, keeps the profile on the server, and answers from it. `test` captures a profile and prints its top. `top`, `peek`, and `lines` answer from a saved profile by its ID and run nothing. The server's own Go profiles are a different thing: they are still served on `debug.sock` when it starts with `NYTE_PPROF=1`.
+
+| Command                              | Behavior                                                  |
+| ------------------------------------ | --------------------------------------------------------- |
+| `nyte profile test [<PATH>]`         | Profile a package's tests or benchmarks and print the top |
+| `nyte profile top <ID>`              | List the functions of a saved profile that cost most      |
+| `nyte profile peek <ID> <FUNCTION>`  | Print who called a function and what it called            |
+| `nyte profile lines <ID> <FUNCTION>` | Print the lines of a function that cost something         |
+| `nyte profile saved`                 | List the profiles the server keeps                        |
+| `nyte profile remove [<ID>...]`      | Remove saved profiles, or every one with `--all`          |
+
+A runner's row says how it captures a profile: the option for each kind, where the profile lands, and the format it is read in. `go test` captures `cpu`, `heap`, `block`, and `mutex` profiles (`--kind`), read as pprof's `profile.proto`. `node --test` and `bun test` capture `cpu` with `--cpu-prof`, read as a `.cpuprofile`. A vitest package answers unavailable, since vitest runs each file as vite rewrites it and a profile's lines would not be the file's.
+
+`go test` profiles one package at a time. `<PATH>` is its folder or a file in it; a folder with no test of its own stands for the one folder under it that has some, and several exit with code `2` and are listed. `--bench <PATTERN>` runs the benchmarks whose name matches and no test, unless `--run <PATTERN>` names some. A benchmark is the target to choose: it runs one piece of code for long enough to measure, and `--benchtime <DURATION>` runs each for longer than go test's one second when that gives too few samples.
+
+```sh
+$ nyte profile test --bench Sum
+hot.go:19 example.com/hot.square flat 500ms 54.9%, cum 530ms 58.2%
+/usr/local/go/src/testing/benchmark.go:502 testing.(*B).Loop (inline) flat 260ms 28.6%, cum 270ms 29.7%
+hot.go:10 example.com/hot.Sum (inline) flat 110ms 12.1%, cum 640ms 70.3%
+/usr/local/go/src/runtime/preempt_arm64.s:6 runtime.asyncPreempt flat 40ms 4.4%, cum 40ms 4.4%
+complete: cpu profile fbe84fb8 of go . --bench Sum in .: 910ms of cpu in 91 samples over 1.12s; ran BenchmarkSum 10000 times at 101978 ns/op; the first 4 of 7 functions by flat, --all prints every one; saved as /Users/me/.nyte/server/profiles/fbe84fb8/profile.pprof
+$ nyte profile peek fbe84fb8 'hot.Sum$'
+hot.go:10 example.com/hot.Sum (inline) flat 110ms 12.1%, cum 640ms 70.3%
+  called by hot_test.go:14 example.com/hot.BenchmarkSum 640ms 100%
+  calls hot.go:19 example.com/hot.square 530ms 82.8%
+complete: cpu profile fbe84fb8 of go . --bench Sum in .: 910ms of cpu in 91 samples over 1.12s; 1 function that hot.Sum$ names
+$ nyte profile lines fbe84fb8 'hot.Sum$'
+hot.go:10 example.com/hot.Sum (inline) flat 110ms 12.1%, cum 640ms 70.3%
+  12 flat 110ms, cum 110ms: for i := range n {
+  13 flat 0, cum 530ms: total += square(i) % 7
+complete: cpu profile fbe84fb8 of go . --bench Sum in .: 910ms of cpu in 91 samples over 1.12s; 1 function that hot.Sum$ names
+```
+
+A row is a function: where it begins, relative to the working directory or absolute outside the folder, its name, `flat`, what was measured in its own code, and `cum`, that and everything it called, each with its share of the total. The first 10 by flat that have some are printed; `--cum` sorts by cum, which finds the function of yours the time is under, and `--all` prints every one. What the profiler attributes is printed as it is: inlined functions, the frames of a runtime, and what V8 names in brackets are rows. `<FUNCTION>` is a name as rows print it, or a regular expression that names match in part. `lines` prints the text a file has now, and says when the file changed after the capture. `--sample <NAME>` prints another of what the profile measures, such as `alloc_objects` in a heap profile, whose default is `alloc_space`.
+
+The last line names the capture: its kind, its ID, the command it is of, and the commit the folder was at, with `-dirty` when a tracked file had changes. It says how much was measured from how many samples, and for `test` what ran and where the profile is. A profile of fewer than 50 samples prints no rows and is partial, since it can't say where time went. An answer from a saved profile is the same bytes each time. Two captures of the same code differ, since no sample is taken twice.
+
+The server keeps 20 profiles, 64 MiB of them, for 7 days. A capture past a bound removes the oldest first, and its last line names them.
+
+| Exit code | Meaning                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------ |
+| `0`       | Complete                                                                                         |
+| `3`       | `test`: the run that was profiled had a test that failed; the profile is kept and its rows stand |
+| `4`       | Partial: too few samples, or a file that changed since the capture                               |
+| `5`       | Unavailable: the runner captures no such profile, or the run wrote none                          |
+| `2`       | A command that can't run as given: several packages at a path, no server running                 |
+| `1`       | Any other failure, such as a profile or a function that is not there                             |
 
 ## Forward a port [#forward]
 
