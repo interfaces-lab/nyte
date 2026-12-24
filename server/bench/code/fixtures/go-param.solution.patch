@@ -1,0 +1,92 @@
+diff --git a/server/app/app.go b/server/app/app.go
+index 42945ebb31..c61eee2bf3 100644
+--- a/server/app/app.go
++++ b/server/app/app.go
+@@ -132,8 +132,6 @@ const (
+ 
+ 	wakeGate = 45 * time.Second
+ 
+-	reapAfter = 2 * time.Second
+-
+ 	pauseWithin = 10 * time.Second
+ )
+ 
+@@ -175,7 +173,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
+ 	st.Forget = a.desks.Forget
+ 
+ 	if opts.Trees != "" {
+-		if a.Trees, err = tree.OpenLedger(opts.Trees, reapAfter); a.Trees == nil {
++		if a.Trees, err = tree.OpenLedger(opts.Trees); a.Trees == nil {
+ 			return nil, errors.Join(err, st.Close())
+ 		}
+ 		if err != nil && opts.Log != nil {
+diff --git a/server/chats/stop_test.go b/server/chats/stop_test.go
+index 6c2da3c987..00f64c8c7e 100644
+--- a/server/chats/stop_test.go
++++ b/server/chats/stop_test.go
+@@ -35,7 +35,7 @@ func init() {
+ 		return
+ 	}
+ 
+-	ledger, err := tree.OpenLedger(trees, time.Second)
++	ledger, err := tree.OpenLedger(trees)
+ 	if err != nil {
+ 		fmt.Fprintln(os.Stderr, err)
+ 		os.Exit(1)
+diff --git a/server/internal/supervisor/supervisor_test.go b/server/internal/supervisor/supervisor_test.go
+index 382854dc06..f4deac3108 100644
+--- a/server/internal/supervisor/supervisor_test.go
++++ b/server/internal/supervisor/supervisor_test.go
+@@ -302,7 +302,7 @@ func TestACommandNothingCouldEndIsNotStarted(t *testing.T) {
+ 		t.Parallel()
+ 
+ 		dir := filepath.Join(t.TempDir(), "trees")
+-		ledger, err := tree.OpenLedger(dir, time.Second)
++		ledger, err := tree.OpenLedger(dir)
+ 		if err != nil {
+ 			t.Fatal(err)
+ 		}
+diff --git a/server/internal/tree/ledger.go b/server/internal/tree/ledger.go
+index f2f6afb662..d72c6eeafb 100644
+--- a/server/internal/tree/ledger.go
++++ b/server/internal/tree/ledger.go
+@@ -23,7 +23,7 @@ type Ledger struct {
+ 	dir string
+ }
+ 
+-func OpenLedger(dir string, grace time.Duration) (*Ledger, error) {
++func OpenLedger(dir string) (*Ledger, error) {
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return nil, err
+ 	}
+diff --git a/server/internal/tree/ledger_test.go b/server/internal/tree/ledger_test.go
+index 5f76980aa5..a1b55a985a 100644
+--- a/server/internal/tree/ledger_test.go
++++ b/server/internal/tree/ledger_test.go
+@@ -38,7 +38,7 @@ func TestTheNextLedgerEndsARecordedSessionWhoseProcessesShowNoTag(t *testing.T)
+ 	t.Parallel()
+ 
+ 	dir := t.TempDir()
+-	ledger, err := tree.OpenLedger(dir, time.Second)
++	ledger, err := tree.OpenLedger(dir)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -47,7 +47,7 @@ func TestTheNextLedgerEndsARecordedSessionWhoseProcessesShowNoTag(t *testing.T)
+ 		t.Fatal(err)
+ 	}
+ 
+-	if _, err := tree.OpenLedger(dir, 5*time.Second); err != nil {
++	if _, err := tree.OpenLedger(dir); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 
+@@ -81,7 +81,7 @@ func TestTheNextLedgerLeavesASessionWhoseLeaderTookAUsedPID(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 
+-	if _, err := tree.OpenLedger(dir, time.Second); err != nil {
++	if _, err := tree.OpenLedger(dir); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if err := syscall.Kill(session, 0); err != nil {

@@ -1,0 +1,23 @@
+diff --git a/server/internal/tree/ledger.go b/server/internal/tree/ledger.go
+index ad84f1f15f..f2f6afb662 100644
+--- a/server/internal/tree/ledger.go
++++ b/server/internal/tree/ledger.go
+@@ -16,6 +16,9 @@ import (
+ 
+ const clockDrift = 2 * time.Second
+ 
++// leftGrace is how long the trees a server left behind get to end.
++const leftGrace = 2 * time.Second
++
+ type Ledger struct {
+ 	dir string
+ }
+@@ -40,7 +43,7 @@ func OpenLedger(dir string, grace time.Duration) (*Ledger, error) {
+ 				return
+ 			}
+ 			left := recall(string(recorded))
+-			if err := left.End(grace); err != nil {
++			if err := left.End(leftGrace); err != nil {
+ 				errs[i] = fmt.Errorf("tree %s: %w", left.Tag, err)
+ 				return
+ 			}
