@@ -30,6 +30,11 @@ const (
 	// related says what complete means for a question about what a symbol's
 	// type is to other types.
 	related = " What was checked depends on how the provider loads code. One that loads its root when it starts, as gopls does, compares the symbol with every type in the packages it has loaded, whether they name the symbol or not. It has loaded more once it was asked about a file it had left out and could load, so it is first asked about every file in the symbol's language under its root, up to 1000, and its answer is then the same whatever it was asked before. It stays known to have loaded a file it answered about until the file, or one that marks a project, changes on disk. checked says how many of those files it has loaded, and complete means all of them. The files it refuses, such as a Go file built for another system, are named in unchecked: a type declared only there is not listed. So is a file an editor has open that the provider was not known to have loaded before, since a file it is shown is one it may load another way. A provider that answers for the projects of the files it is shown, as the TypeScript servers do, is brought to load the files that have the symbol's name as code.references brings it to, and checked and unchecked say what they say there. It is asked from the symbol, and from the first use in each file it knows from another view of the code. Such a provider finds what is written with the name: a class or an interface that extends or implements it, and an object, a class or a function written where the type is declared to be expected. Where its language lets a value fit a type without naming it, the answer is never complete, and unchecked says what the provider does not list: for the TypeScript servers, what fits the type without naming it."
+	// local and wide say which rows a method lists, by one rule for the five:
+	// what rests on the symbol is listed in the folder's own files, and what
+	// the symbol rests on is listed wherever it is.
+	local = " Which rows are listed is one rule for the hierarchy methods. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files: those under folder that git does not ignore. A row in any other file, outside folder as in a standard library or the module cache, or in a file git ignores in it as under node_modules, is counted in outside and not listed: such rows can be hundreds, and are not the folder's to change. With the param outside they are listed too, after the folder's own, each group sorted as rows are. outside is the same count with the param and without. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared."
+	wide  = " Which rows are listed is one rule for the hierarchy methods. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared, since that is often outside folder, as io.Closer is for a type that closes, and is what was asked. The rows in the folder's own files, those under folder that git does not ignore, come first, then the others, each group sorted as rows are, and outside counts the others. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files and counted in outside elsewhere."
 	// titles says how a row that is a symbol is named.
 	titles = " A row is a symbol as code.symbols lists one: name, kind and container are read from the outline of the row's file, where a symbol's name is written at the row's place. Where none is, as at an object written where a type is expected, name and kind are what the provider gave, kind symbol when it gave none, and container is the name path of the symbol the place is inside."
 )
@@ -51,29 +56,39 @@ type Call struct {
 }
 
 type (
+	// restingParams address a symbol for a question about what rests on it.
+	restingParams struct {
+		symbolParams
+		Outside bool `json:"outside,omitzero" jsonschema:"list the rows in files that are not the folder's own too, after the folder's own"`
+	}
 	implementationsResult struct {
 		api.Object
 		Implementations []Symbol `json:"implementations"`
+		Outside         int      `json:"outside,omitzero" jsonschema:"how many implementations are in files that are not the folder's own: outside folder, or ignored by git in it. They are listed, last, only when the param outside is set"`
 		Answer          Answer   `json:"answer"`
 	}
 	callersResult struct {
 		api.Object
 		Callers []Call `json:"callers" jsonschema:"one for each call, sorted by where the call is written"`
+		Outside int    `json:"outside,omitzero" jsonschema:"how many calls are in files that are not the folder's own: outside folder, or ignored by git in it. They are listed, last, only when the param outside is set"`
 		Answer  Answer `json:"answer"`
 	}
 	calleesResult struct {
 		api.Object
 		Callees []Symbol `json:"callees" jsonschema:"one for each function called, where it is declared"`
+		Outside int      `json:"outside,omitzero" jsonschema:"how many of the callees are in files that are not the folder's own: outside folder, or ignored by git in it. They are the last rows"`
 		Answer  Answer   `json:"answer"`
 	}
 	supertypesResult struct {
 		api.Object
 		Supertypes []Symbol `json:"supertypes"`
+		Outside    int      `json:"outside,omitzero" jsonschema:"how many of the supertypes are in files that are not the folder's own: outside folder, or ignored by git in it. They are the last rows"`
 		Answer     Answer   `json:"answer"`
 	}
 	subtypesResult struct {
 		api.Object
 		Subtypes []Symbol `json:"subtypes"`
+		Outside  int      `json:"outside,omitzero" jsonschema:"how many subtypes are in files that are not the folder's own: outside folder, or ignored by git in it. They are listed, last, only when the param outside is set"`
 		Answer   Answer   `json:"answer"`
 	}
 )
@@ -171,6 +186,43 @@ func (q *query) prepared(server *language.Server, op operation, at place) ([]ite
 // which is absolute for a file outside the folder, then by line and column.
 func (q *query) byPath(a, b place) int {
 	return cmp.Or(cmp.Compare(q.shown(a.file), q.shown(b.file)), comparePlaces(place{at: a.at}, place{at: b.at}))
+}
+
+// folded puts what a hierarchy found in the order an answer lists it in, each
+// place once: what is in the folder's own files, by path, line and column,
+// and then the rest, in that order too. It answers with how many are of the
+// rest.
+func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
+	slices.SortStableFunc(found, func(a, b T) int { return q.byPath(at(a), at(b)) })
+	found = slices.CompactFunc(found, func(a, b T) bool { return at(a) == at(b) })
+	var files []string
+	for _, each := range found {
+		if file := at(each).file; len(files) == 0 || files[len(files)-1] != file {
+			files = append(files, file)
+		}
+	}
+	// A file the workspace lists under the folder is one git does not
+	// ignore. Git is asked about the others the folder has, one at a time.
+	listed, _, err := q.code.files.Listed(q.ctx, q.folder)
+	if err != nil {
+		return nil, 0, err
+	}
+	own := make([]bool, len(files))
+	err = each(len(files), func(i int) (err error) {
+		if _, own[i] = slices.BinarySearch(listed, q.shown(files[i])); !own[i] {
+			own[i], err = q.ours(files[i])
+		}
+		return err
+	})
+	var ours, rest []T
+	for i := range found {
+		if own[slices.Index(files, at(found[i]).file)] {
+			ours = append(ours, found[i])
+		} else {
+			rest = append(rest, found[i])
+		}
+	}
+	return append(ours, rest...), len(rest), err
 }
 
 // holds says a symbol's text, its body included, has a position in it.
@@ -338,10 +390,10 @@ func (q *query) reach(t *target) ([]place, string, error) {
 	return []place{t.place}, fmt.Sprintf("%s has loaded %d of %s", server.Name(), len(files)-len(unloaded)-len(unsure), count(len(files), "file")), err
 }
 
-func (c *Code) implementations(ctx context.Context, _ api.Owner, p symbolParams) (implementationsResult, error) {
+func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams) (implementationsResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, because, err := q.target(p.symbolParams)
 	switch {
 	case err != nil:
 		return implementationsResult{}, err
@@ -379,91 +431,104 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p symbolParams)
 	if left := server.Misses(implements.method); left != "" {
 		q.gap(left, server.Name()+" does not list it")
 	}
-	rows, err := q.symbols(server, found)
+	rows, outside, err := q.symbols(server, found, p)
 	if err != nil {
 		return implementationsResult{}, err
 	}
-	return implementationsResult{Implementations: rows, Answer: q.answer(server.Name(), checked)}, nil
+	return implementationsResult{Implementations: rows, Outside: outside, Answer: q.answer(server.Name(), checked)}, nil
 }
 
-// symbols is the rows for the items a hierarchy listed: sorted by where each
-// is, each once, and named as its file's outline names it.
-func (q *query) symbols(server *language.Server, found []item) ([]Symbol, error) {
-	slices.SortStableFunc(found, func(a, b item) int { return q.byPath(a.place, b.place) })
-	found = slices.CompactFunc(found, func(a, b item) bool { return a.place == b.place })
+// symbols is the rows for the items a hierarchy listed, in the order folded
+// puts them in, each named as its file's outline names it, with how many are
+// outside the folder's own files. Those are among the rows when the call
+// asks for them, and are not read otherwise.
+func (q *query) symbols(server *language.Server, found []item, p restingParams) ([]Symbol, int, error) {
+	found, outside, err := folded(q, found, func(i item) place { return i.place })
+	if err != nil {
+		return nil, 0, err
+	}
+	if !p.Outside {
+		found = found[:len(found)-outside]
+	}
 	files := make([]string, len(found))
 	for i, each := range found {
 		files[i] = each.file
 	}
 	outlines, err := q.outlined(server, files)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	rows := make([]Symbol, len(found))
 	for i, each := range found {
 		rows[i] = q.titled(server, outlines, each)
 	}
-	return rows, nil
+	return rows, outside, nil
+}
+
+// everywhere is a call that lists what a symbol rests on: every row,
+// wherever it is declared.
+func everywhere(p symbolParams) restingParams {
+	return restingParams{symbolParams: p, Outside: true}
 }
 
 func (c *Code) supertypes(ctx context.Context, _ api.Owner, p symbolParams) (supertypesResult, error) {
-	rows, answer, err := c.related(ctx, p, above)
-	return supertypesResult{Supertypes: rows, Answer: answer}, err
+	rows, outside, answer, err := c.related(ctx, everywhere(p), above)
+	return supertypesResult{Supertypes: rows, Outside: outside, Answer: answer}, err
 }
 
-func (c *Code) subtypes(ctx context.Context, _ api.Owner, p symbolParams) (subtypesResult, error) {
-	rows, answer, err := c.related(ctx, p, below)
-	return subtypesResult{Subtypes: rows, Answer: answer}, err
+func (c *Code) subtypes(ctx context.Context, _ api.Owner, p restingParams) (subtypesResult, error) {
+	rows, outside, answer, err := c.related(ctx, p, below)
+	return subtypesResult{Subtypes: rows, Outside: outside, Answer: answer}, err
 }
 
 // related lists the types above or below a type, as a provider's type
-// hierarchy has them.
-func (c *Code) related(ctx context.Context, p symbolParams, op operation) ([]Symbol, Answer, error) {
+// hierarchy has them, with how many are outside the folder's own files.
+func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Symbol, int, Answer, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, because, err := q.target(p.symbolParams)
 	switch {
 	case err != nil:
-		return nil, Answer{}, err
+		return nil, 0, Answer{}, err
 	case because != nil:
-		return nil, *because, nil
+		return nil, 0, *because, nil
 	case !t.server.Offers(op.method, op.capability):
-		return nil, lacks(t.server, op), nil
+		return nil, 0, lacks(t.server, op), nil
 	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
-		return nil, lacks(t.server, refers), nil
+		return nil, 0, lacks(t.server, refers), nil
 	}
 	server := t.server
 	from, checked, err := q.reach(t)
 	if err != nil {
-		return nil, Answer{}, err
+		return nil, 0, Answer{}, err
 	}
 	var found []item
 	for i, at := range from {
 		types, because, err := q.prepared(server, op, at)
 		switch {
 		case err != nil:
-			return nil, Answer{}, err
+			return nil, 0, Answer{}, err
 		case because != nil && i == 0:
-			return nil, *because, nil
+			return nil, 0, *because, nil
 		case because != nil:
 			q.gap("what "+q.shown(at.file)+" is loaded with", because.Reason)
 		}
 		for _, each := range types {
 			related, err := q.items(server, "typeHierarchy/"+op.name, map[string]any{"item": each.raw})
 			if err != nil {
-				return nil, Answer{}, err
+				return nil, 0, Answer{}, err
 			}
 			found = append(found, related...)
 		}
 	}
-	rows, err := q.symbols(server, found)
-	return rows, q.answer(server.Name(), checked), err
+	rows, outside, err := q.symbols(server, found, p)
+	return rows, outside, q.answer(server.Name(), checked), err
 }
 
-func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (callersResult, error) {
+func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (callersResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, because, err := q.target(p.symbolParams)
 	switch {
 	case err != nil:
 		return callersResult{}, err
@@ -571,8 +636,13 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (caller
 		q.gap("uses in "+q.some(slices.Compact(unknown)), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
 	}
 
-	slices.SortStableFunc(made, func(a, b call) int { return q.byPath(a.place, b.place) })
-	made = slices.CompactFunc(made, func(a, b call) bool { return a.place == b.place })
+	made, outside, err := folded(q, made, func(c call) place { return c.place })
+	if err != nil {
+		return callersResult{}, err
+	}
+	if !p.Outside {
+		made = made[:len(made)-outside]
+	}
 	files = make([]string, len(made))
 	for i, each := range made {
 		files[i] = each.by.file
@@ -581,7 +651,7 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (caller
 	if err != nil {
 		return callersResult{}, err
 	}
-	result := callersResult{Callers: make([]Call, len(made))}
+	result := callersResult{Callers: make([]Call, len(made)), Outside: outside}
 	for i, each := range made {
 		by := q.titled(server, outlines, each.by)
 		result.Callers[i] = Call{Location: q.location(server, each.place), Name: by.Name, Kind: by.Kind, Container: by.Container}
@@ -694,9 +764,9 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 		}
 	}
 
-	rows, err := q.symbols(server, found)
+	rows, outside, err := q.symbols(server, found, everywhere(p))
 	if err != nil {
 		return calleesResult{}, err
 	}
-	return calleesResult{Callees: rows, Answer: q.answer(server.Name(), checked)}, nil
+	return calleesResult{Callees: rows, Outside: outside, Answer: q.answer(server.Name(), checked)}, nil
 }
