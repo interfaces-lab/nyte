@@ -597,6 +597,27 @@ func TestAnObservationIsBoundedAndOneAtATimeForAFolder(t *testing.T) {
 	}
 }
 
+func TestARunThatChangesNoFileLeavesTheOnesThatWaitedTheirCheck(t *testing.T) {
+	t.Parallel()
+	w := in(t, repository(t, packages), nil)
+	files(t, filepath.Dir(w.hangs), map[string]string{"hangs": ""})
+	w.run(edits("app/lib.ts", "def greet\n", "def greet\ndef part\n"))
+	waited := w.run(edits("app/main.ts", "use greet\n", "use gone\n"))
+	side := nytetest.NewID("chat")
+	w.owner.Call("chats.create", params{"id": side, "side_of": w.chat}).AssertOK()
+	w.owner.Call("chats.send", params{"chat": side, "id": nytetest.NewID("entry"), "text": "why?"}).AssertOK()
+	w.claimed(nil)
+
+	if err := os.Remove(w.hangs); err != nil {
+		t.Fatal(err)
+	}
+	w.app.Clock().Pass(time.Minute)
+	got := w.observed(waited)
+	if want := []string{"app/main.ts:2:5 undefined: gone | present in app"}; got == nil || !slices.Equal(got.found(), want) {
+		t.Errorf("the run that waited while a side chat's run ended was observed as %+v, want its error", got)
+	}
+}
+
 func TestAFolderOutsideARepositoryIsObservedByWhenItsFilesWereWritten(t *testing.T) {
 	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

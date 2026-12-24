@@ -270,30 +270,47 @@ func earlier(ctx context.Context, from store.Reader, folder, scope string) (*bas
 	}
 }
 
+// observable reads a run that ended, and says whether it is one to observe.
+// A subagent a call of its parent's run waits on is not: what it changed, it
+// changed while that run was going, and that run's check covers it. A side
+// chat only reads, and a compaction changes no file.
+func (o *Observer) observable(ended chats.Ended) (run store.Run, observable bool, err error) {
+	var chat store.Chat
+	err = o.opts.Store.Read(o.ctx, func(from *store.Snapshot) (err error) {
+		if run, observable, err = store.GetRun(o.ctx, from, ended.Run); err != nil || !observable {
+			return err
+		}
+		chat, _, err = store.GetChat(o.ctx, from, ended.Chat)
+		return err
+	})
+	return run, observable && run.Compact == nil && chat.Side == nil && (chat.Parent == nil || chat.Parent.Background), err
+}
+
 func (o *Observer) observe(work *job) error {
-	ctx, ended := o.ctx, work.ended
+	ctx := o.ctx
 	if !o.opts.Enabled(ctx) {
 		return nil
 	}
-	var (
-		run  store.Run
-		chat store.Chat
-	)
-	err := o.opts.Store.Read(ctx, func(from *store.Snapshot) error {
-		var found bool
-		var err error
-		if run, found, err = store.GetRun(ctx, from, ended.Run); err != nil || !found {
+	// The check is the last run's that is observed, and covers the others.
+	type observedRun struct {
+		run   store.Run
+		ended chats.Ended
+	}
+	var runs []observedRun
+	for _, ended := range append(slices.Clip(work.absorbed), work.ended) {
+		run, observable, err := o.observable(ended)
+		if err != nil {
 			return err
 		}
-		chat, _, err = store.GetChat(ctx, from, ended.Chat)
-		return err
-	})
-	// A subagent a call of its parent's run waits on is not observed: what it
-	// changed, it changed while that run was going, and that run's check
-	// covers it. A side chat only reads, and a compaction changes no file.
-	if err != nil || run.ID != ended.Run || run.Compact != nil || chat.Side != nil || chat.Parent != nil && !chat.Parent.Background {
-		return err
+		if observable {
+			runs = append(runs, observedRun{run, ended})
+		}
 	}
+	if len(runs) == 0 {
+		return nil
+	}
+	absorbed, last := runs[:len(runs)-1], runs[len(runs)-1]
+	run, ended := last.run, last.ended
 	folder := ended.Folder
 
 	listed, _, err := o.opts.Folders.Listed(ctx, folder)
@@ -304,19 +321,15 @@ func (o *Observer) observe(work *job) error {
 	if err != nil {
 		return err
 	}
-	for _, before := range work.absorbed {
+	for _, before := range absorbed {
 		// A run that waited is checked with this one. It says so, when it
 		// changed a file itself.
-		earlierRun, found, err := store.GetRun(ctx, o.opts.Store, before.Run)
-		if err != nil || !found {
-			continue
-		}
-		its, err := o.changes(ctx, earlierRun, before, listed)
+		its, err := o.changes(ctx, before.run, before.ended, listed)
 		if err != nil || len(its) == 0 {
 			continue
 		}
 		changed = append(changed, its...)
-		err = o.opts.Save(ctx, before.Run, chats.Observation{
+		err = o.opts.Save(ctx, before.run.ID, chats.Observation{
 			State: chats.ObservedUnfinished, Reason: "a later run ended in this folder before the check started, and its check covers these changes too",
 			At: time.Now().UTC(), Changed: len(its), Scopes: []chats.ObservedScope{}, Findings: []chats.ObservedFinding{},
 		})
@@ -349,7 +362,7 @@ func (o *Observer) observe(work *job) error {
 	stood := o.opts.Folders.Snapshot(ctx, folder)
 	checking, stop := context.WithCancel(ctx)
 	defer stop()
-	if !ended.Shell || slices.ContainsFunc(work.absorbed, func(before chats.Ended) bool { return !before.Shell }) {
+	if slices.ContainsFunc(runs, func(observed observedRun) bool { return !observed.ended.Shell }) {
 		checking = context.WithValue(checking, gated{}, noCommands)
 	}
 	late, lapsed := o.opts.After(within), make(chan struct{})
@@ -523,7 +536,7 @@ func (o *Observer) observe(work *job) error {
 		kept[i].State = stood
 		switch before := befores[i]; {
 		case before == nil:
-		case len(work.absorbed) == 0 && stood != "" && before.State == run.Before && stood == run.After:
+		case len(absorbed) == 0 && stood != "" && before.State == run.Before && stood == run.After:
 			observed.Scopes[i].Compared = chats.ComparedStart
 		default:
 			observed.Scopes[i].Compared = chats.ComparedEarlier
