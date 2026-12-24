@@ -447,3 +447,19 @@ func TestGoplsExtractsInADocumentAndLeavesItUnsaved(t *testing.T) {
 		t.Errorf("after the edit the provider outlines %+v, want the function it extracted among them", symbols.Symbols)
 	}
 }
+
+func TestSignatureInfersParameterLabelsAfterMultibytePrefix(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/mb\n\ngo 1.24\n",
+		"p/p.go": "package p\n\nfunc F(first, second int) int { return first }\n",
+		"use.go": "package mb\n\nimport 界 \"example.com/mb/p\"\n\nfunc useCJK() int { return 界.F(1, 2) }\n",
+	})
+	owner := nytetest.New(t).Owner()
+
+	cjk := owner.Call("code.signature", params{"folder": dir, "symbol": "p/p.go:F", "remove": []string{"second"}, "plan": true}).Decode[acted]("")
+	if cjk.Answer.State != code.Complete || !strings.Contains(diffs(cjk), "+func F(first int) int") {
+		t.Fatalf("signature after CJK answered %+v, want complete removing parameter second", cjk)
+	}
+}

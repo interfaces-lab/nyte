@@ -252,10 +252,8 @@ reading:
 		if slices.Contains(d.uses.declared, use) || use.at.Line >= len(lines) {
 			continue
 		}
-		line, from := lines[use.at.Line], 0
-		for seen := 0; from < len(line) && seen < use.at.Character; from++ {
-			seen = units(line[:from+1])
-		}
+		line := lines[use.at.Line]
+		from := byteOffset(line, use.at.Character)
 		rest, named := strings.CutPrefix(line[from:], t.name)
 		begins := slices.IndexFunc(triggers, func(trigger string) bool { return trigger != "" && strings.HasPrefix(rest, trigger) })
 		if !named || begins < 0 {
