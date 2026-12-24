@@ -130,7 +130,15 @@ type instance struct {
 
 	said tail
 
-	mu        sync.Mutex
+	// commands is held by each workspace/executeCommand while it runs, and
+	// alone by one whose edits are collected, so that an edit the server
+	// sends is the edit of the one command that could have made it send it.
+	commands sync.RWMutex
+
+	mu sync.Mutex
+	// collected is the edits the server sent while a request that collects
+	// them runs, and nil while none does.
+	collected *[]jsontext.Value
 	state     State
 	message   string
 	next      int64
@@ -520,7 +528,17 @@ func (in *instance) answer(ctx context.Context, request message) {
 	case "workspace/workspaceFolders":
 		reply.Result = []folder{{URI: fileURI(in.root), Name: filepath.Base(in.root)}}
 	case "workspace/applyEdit":
-		reply.Result = in.applyEdit(ctx, request.Params)
+		in.mu.Lock()
+		collected := in.collected
+		if collected != nil {
+			*collected = append(*collected, request.Params)
+		}
+		in.mu.Unlock()
+		if collected != nil {
+			reply.Result = applied{FailureReason: planning}
+		} else {
+			reply.Result = in.applyEdit(ctx, request.Params)
+		}
 	case "client/registerCapability":
 		in.register(request.Params)
 	case "client/unregisterCapability":

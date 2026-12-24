@@ -380,6 +380,13 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 		return nil, err
 	}
 	defer release()
+	// An edit the server sends while it runs a command is applied, unless
+	// it is the edit of a command whose edits are collected: the two never
+	// run at once.
+	if method == "workspace/executeCommand" {
+		in.commands.RLock()
+		defer in.commands.RUnlock()
+	}
 	return in.call(ctx, method, params)
 }
 
