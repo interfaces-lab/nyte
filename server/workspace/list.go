@@ -75,3 +75,14 @@ func ignoredAmong(ctx context.Context, root string, names []string) (map[string]
 	delete(ignored, "/")
 	return ignored, nil
 }
+
+// Ignores says whether git ignores a path under a folder, by a rule for it or
+// as part of a folder git ignores. Nothing is ignored outside a repository.
+func Ignores(ctx context.Context, folder, path string) (bool, error) {
+	out, err := ask(ctx, folder, nil, []byte(path), "check-ignore", "-z", "--stdin")
+	// git exits with 1 when it ignores none of what it was given.
+	if _, ok := errors.AsType[*gitError](err); err != nil && !ok {
+		return false, err
+	}
+	return strings.TrimSuffix(string(out), "\x00") == path, nil
+}
