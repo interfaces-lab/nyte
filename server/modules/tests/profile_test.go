@@ -233,6 +233,35 @@ func TestAProfileOfTooFewSamplesAnswersPartialWithoutRowsAndSaysTheRunFailed(t *
 	}
 }
 
+// scripted is a package in pkg whose tests a declared runner runs: a script
+// that writes a report, a profile of 90 samples and the coverage of a.js.
+func scripted(t *testing.T, script, report, cover, profile string) (dir string, owner *nytetest.Client) {
+	t.Helper()
+	costs, err := filepath.Abs("testdata/node.cpuprofile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = tree(t, map[string]string{
+		"pkg/own.marker": "", "pkg/a.js": "1\n",
+		"pkg/run.sh": "cp '" + costs + "' \"$3\"; printf 'SF:a.js\\nDA:1,1\\nend_of_record\\n' > \"$2\"\n" + script,
+		".nyte/code.json": fmt.Sprintf(`{"version": 1, "runners": [{"name": "own", "marker": "own.marker", "command": "sh run.sh %[1]s %[2]s %[3]s", "reader": "junit", "report": "%[1]s",
+			"cover": {"option": "x", "reader": "lcov", "profile": "%[2]s"}, "profile": {"kinds": [{"kind": "cpu", "option": "x"}], "out": "%[3]s", "reader": "cpuprofile"}}]}`, report, cover, profile),
+	})
+	owner = nytetest.New(t).Owner()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+	return dir, owner
+}
+
+func TestACaptureOfARunWhoseReportCantBeReadIsPartial(t *testing.T) {
+	t.Parallel()
+	dir, owner := scripted(t, "echo '<testsuite' > \"$1\"\n", "{tmp}/report.xml", "{tmp}/lcov.info", "{tmp}/a.cpuprofile")
+	got := owner.Call("profile.capture", params{"folder": dir, "path": "pkg"}).Decode[topped]("")
+	if len(got.Functions) == 0 {
+		t.Errorf("the answer %+v has no rows, want those of the profile all the same", got.Answer)
+	}
+	differ(t, "what was not checked", unchecked(got.Answer), []string{"pkg (the report of own can't be read: XML syntax error on line 2: unexpected EOF; it exited 0)"})
+}
+
 func TestACaptureOfAPackageThatIsDeclaredWithoutTestsSaysSo(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"go.mod": spinning["go.mod"], ".nyte/code.json": `{"version": 1, "untested": ["."]}`})
