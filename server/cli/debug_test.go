@@ -139,8 +139,15 @@ local discount int = 10
 	}
 
 	stdout, stderr, code := runIn(t, module, home, "debug", "run", "cart.ts", "--break", "cart.ts:1")
-	if code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: js-debug ") || !strings.Contains(stdout, "it asks its client for startDebugging, which Nyte does not do yet") {
-		t.Errorf("nyte debug run cart.ts = exit %d, stderr %q, stdout %q; want exit 5 and what js-debug needs", code, stderr, stdout)
+	if _, err := exec.LookPath("js-debug-adapter"); err != nil && (code != 5 || stderr != "" || stdout != "unavailable: js-debug is not installed: js-debug-adapter is not on the PATH of the Nyte server; nyte debug adapters --install js-debug fetches version 1.151.0, 1.3 MB\n") {
+		t.Errorf("nyte debug run cart.ts = exit %d, stderr %q, stdout %q; want exit 5 and the command that fetches js-debug", code, stderr, stdout)
+	}
+	stdout, stderr, code = runIn(t, module, home, "debug", "adapters", "--install", "dlv")
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "complete: fetched nothing, since dlv is there: /") {
+		t.Errorf("nyte debug adapters --install dlv = exit %d, stderr %q, stdout %q; want where dlv is", code, stderr, stdout)
+	}
+	if stdout, stderr, code = runIn(t, module, home, "debug", "adapters", "--remove", "js-debug"); code != 1 || stdout != "" || !strings.Contains(stderr, "Nyte has fetched no build of js-debug") {
+		t.Errorf("nyte debug adapters --remove js-debug = exit %d, stdout %q, stderr %q; want exit 1, since none was fetched", code, stdout, stderr)
 	}
 	stdout, stderr, code = runIn(t, module, home, "debug", "test", "--run", "^TestTotal$", "--break", "price.go:12", "--json")
 	if code != 0 || stderr != "" || !regexp.MustCompile(`^\{"session":\{"id":"[a-z0-9]{6}","status":"ended","adapter":"dlv","kind":"test","target":"go","folder":"[^"]+","stop":\{"reason":"breakpoint","path":"go/price.go","line":12,"function":"shop.Total","text":"sum \+= price",`).MatchString(stdout) {
@@ -157,6 +164,8 @@ local discount int = 10
 		{"debug", "eval", "abcdef"},
 		{"debug", "vars", "abcdef", "top"},
 		{"debug", "next"},
+		{"debug", "set", "abcdef", "sum"},
+		{"debug", "adapters", "price.go", "--install", "js-debug"},
 	} {
 		if stdout, stderr, code := runIn(t, module, home, args...); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "Error: ") {
 			t.Errorf("nyte %v = exit %d, stdout %q, stderr %q; want exit 2 and why on stderr", args, code, stdout, stderr)
@@ -206,6 +215,8 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 		{mine, []string{"debug", "next", id, "--count", "2", "--eval", "discount"}, "at price.go:8 in shop.Total: for i, price := range prices {\nfrom price_test.go:6 in shop.TestTotal\nfrom 3 frames outside the folder\nlocal prices = []int len: 3, cap: 3, [450,1200,300]\nlocal discount int = 10\nlocal sum int = 0\neval discount int = 10\ncomplete: stopped at go/price.go:8 on step\n", 0},
 		{mine, []string{"debug", "eval", id, "len(prices)", "prices[1] + discount", "nothing", "--frame", "0"}, "eval len(prices) int = 3\neval prices[1] + discount int = 1210\npartial: 2 values of " + id + "; not checked: nothing (not evaluated: Unable to evaluate expression: could not find symbol value for nothing)\n", 4},
 		{mine, []string{"debug", "vars", id}, "local prices = []int len: 3, cap: 3, [450,1200,300]\nlocal discount int = 10\nlocal sum int = 0\ncomplete: 3 variables of " + id + "\n", 0},
+		{mine, []string{"debug", "set", id, "discount", "20"}, "eval discount int = 20\ncomplete: 1 value of " + id + "\n", 0},
+		{mine, []string{"debug", "set", id, "discount", "10"}, "eval discount int = 10\ncomplete: 1 value of " + id + "\n", 0},
 		{mine, []string{"debug", "break", id, "price.go:15", "--when", "sum > 1000"}, "break price_test.go:6: bound\nbreak price.go:15 when sum > 1000: bound\ncomplete: 2 breakpoints in " + id + "\n", 0},
 		{mine, []string{"debug", "break", id, "price.go:5"}, "break price_test.go:6: bound\nbreak price.go:15 when sum > 1000: bound\nunavailable: go/price.go:5 did not bind (could not find statement at " + filepath.Join(module, "price.go") + ":5, please use a line with a statement); nothing was set\n", 5},
 		{mine, []string{"debug", "continue", id, "--to", "price.go:14", "--eval", "sum"}, "at price.go:14 in shop.Total: fmt.Println(\"total\", sum)\nfrom price_test.go:6 in shop.TestTotal\nfrom 3 frames outside the folder\nlocal prices = []int len: 3, cap: 3, [450,1200,300]\nlocal discount int = 10\nlocal sum int = 1800\neval sum int = 1800\ncomplete: stopped at go/price.go:14 on breakpoint\n", 0},
@@ -238,6 +249,10 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 	stdout, stderr, code = as(mine, "debug", "stack", kept[1])
 	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "0 price.go:12 in shop.Total\n1 price_test.go:6 in shop.TestTotal\n2 /") || !strings.HasSuffix(stdout, "\ncomplete: 5 frames of "+kept[1]+"\n") {
 		t.Errorf("nyte debug stack = exit %d, stderr %q, stdout\n%s", code, stderr, stdout)
+	}
+	stdout, stderr, code = as(mine, "debug", "threads", kept[1])
+	if code != 0 || stderr != "" || !regexp.MustCompile(`^\d+ stopped here at price\.go:12 in shop\.Total on breakpoint: .*\n(\d+ stopped .*\n)+complete: \d+ threads of `+kept[1]+`\n$`).MatchString(stdout) {
+		t.Errorf("nyte debug threads = exit %d, stderr %q, stdout\n%s\nwant the goroutine at the stop first", code, stderr, stdout)
 	}
 	if stdout, stderr, code := as(mine, "debug", "stop", kept[1]); code != 0 || stderr != "" || stdout != "complete: ended "+kept[1]+", which was at go/price.go:12\n" {
 		t.Errorf("nyte debug stop = exit %d, stderr %q, stdout %q", code, stderr, stdout)
