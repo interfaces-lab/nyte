@@ -233,6 +233,17 @@ func TestAProfileOfTooFewSamplesAnswersPartialWithoutRowsAndSaysTheRunFailed(t *
 	}
 }
 
+func TestACaptureOfAPackageThatIsDeclaredWithoutTestsSaysSo(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"go.mod": spinning["go.mod"], ".nyte/code.json": `{"version": 1, "untested": ["."]}`})
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+	got := owner.Call("profile.capture", params{"folder": dir}).Decode[topped]("").Answer
+	if got.State != code.Unavailable || got.Reason != ".: .nyte/code.json says it has no tests" {
+		t.Errorf("the capture answered %+v, want it unavailable, with what the folder declares", got)
+	}
+}
+
 func TestAProfileIsOfOnePackageAndOfARunnerThatCapturesOne(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{

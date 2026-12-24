@@ -449,6 +449,9 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	}
 	switch {
 	case len(units) == 0:
+		for _, where := range a.result.Untested {
+			a.gap(where, declaredIn+" says it has no tests")
+		}
 		return unavailable("")
 	case len(units) > 1:
 		found := make([]string, len(units))
