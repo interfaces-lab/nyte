@@ -190,6 +190,20 @@ export class Breakpoints {
     this.put(this.state.breakpoints.filter((held) => !ids.has(held.id)));
   }
 
+  /** Takes the breakpoints of a file, or of a folder's files, to its new name. A folder may end in a slash. */
+  renamed(from: string, to: string): void {
+    const was = from.replace(/\/$/u, "");
+    const now = to.replace(/\/$/u, "");
+
+    this.put(
+      this.state.breakpoints.map((held) =>
+        held.path === was || held.path.startsWith(`${was}/`)
+          ? { ...held, path: now + held.path.slice(was.length) }
+          : held,
+      ),
+    );
+  }
+
   watch(expression: string): void {
     if (this.state.watches.includes(expression)) return;
     this.write({ ...this.state, watches: [...this.state.watches, expression] });

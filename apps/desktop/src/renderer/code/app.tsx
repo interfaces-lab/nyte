@@ -679,9 +679,10 @@ export function App({
                   connection={connection}
                   createSignal={explorerCreate}
                   onOpen={(path, options) => openFile(path, options)}
-                  onRenamed={(from, to) =>
-                    setLayout((current) => updateRenamedTabs(current, from, to))
-                  }
+                  onRenamed={(from, to) => {
+                    runs.provided.debug.breakpoints.renamed(from, to);
+                    setLayout((current) => updateRenamedTabs(current, from, to));
+                  }}
                   onDeleted={(deletedPath) =>
                     setLayout((current) => closeDeletedTabs(current, deletedPath))
                   }

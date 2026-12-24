@@ -64,6 +64,16 @@ test("a breakpoint that is off stays off when what it does is changed", () => {
   expect(held.at("pkg/a.go", 2)).toMatchObject({ condition: "i == 1", disabled: true });
 });
 
+test("breakpoints go with their file, or its folder, to another name", () => {
+  const held = new Breakpoints(FOLDER, memory());
+
+  held.set({ path: "pkg/a.go", line: 2 });
+  held.set({ path: "pkg2/a.go", line: 2 });
+  held.renamed("pkg/", "cart/");
+  held.renamed("cart/a.go", "cart/b.go");
+  expect(lines(held).toSorted()).toEqual(["cart/b.go:2", "pkg2/a.go:2"]);
+});
+
 test("a file that changed while it was closed has its breakpoints at the nearest line with their text", () => {
   const store = memory();
   const held = new Breakpoints(FOLDER, store);
