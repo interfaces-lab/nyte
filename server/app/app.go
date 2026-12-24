@@ -23,6 +23,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/canvas"
 	"github.com/interfaces-lab/nyte/server/modules/capabilities"
 	"github.com/interfaces-lab/nyte/server/modules/code"
+	"github.com/interfaces-lab/nyte/server/modules/debug"
 	"github.com/interfaces-lab/nyte/server/modules/declared"
 	"github.com/interfaces-lab/nyte/server/modules/desks"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
@@ -105,6 +106,7 @@ type services struct {
 	canvas     *canvas.Service
 	chats      *chats.Chats
 	code       *code.Code
+	debug      *debug.Debug
 	desks      *desks.Desks
 	extensions *extensions.Extensions
 	files      *workspace.Workspace
@@ -240,7 +242,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		Optional: chats.Optional{
 			After:   opts.After,
 			StopJob: func(ctx context.Context, job id.Terminal) error { return a.terminals.Stop(ctx, job) },
-			Ended:   func(ended chats.Ended) { a.observer.Ended(ended) },
+			Ended: func(ended chats.Ended) {
+				a.observer.Ended(ended)
+				a.debug.RunEnded(ended.Chat)
+			},
 		},
 	}); err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -280,6 +285,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		Log:   opts.Log,
 	})
 	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After, opts.Profiles, declares.Tests)
+	a.debug = debug.New(a.Trees, opts.Agents, opts.After, declares.Adapters)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -385,6 +391,7 @@ func Manifest() api.Manifest {
 		canvas:     canvas.New(nil),
 		chats:      nil,
 		code:       code.New(nil, nil, nil, code.Commands{}, nil),
+		debug:      debug.New(nil, agentenv.Env{}, nil, nil),
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
 		language:   language.New(nil, nil, nil),
@@ -447,7 +454,7 @@ func (a *App) Close() error {
 	a.chats.Close()
 	a.pausing.Unlock()
 
-	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
+	return errors.Join(a.Tailscale.Close(), a.debug.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
 
 func (s *services) registry(opts Options, serverID string) *api.Registry {
@@ -521,6 +528,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.language.Methods(),
 		s.code.Methods(),
 		s.tests.Methods(),
+		s.debug.Methods(),
 		s.tailscale.Methods(),
 		s.resources.Methods(),
 		s.workspaces.Methods(),
