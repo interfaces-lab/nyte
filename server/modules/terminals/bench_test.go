@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"go.mitchellh.com/libghostty"
+
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 )
 
 func newBenchTerminal(b *testing.B) *terminal {
@@ -54,7 +56,7 @@ func BenchmarkRecordFlood(b *testing.B) {
 
 func BenchmarkParallelTerminalsRecord(b *testing.B) {
 	const numTerms = 4
-	mgr := New(nil, nil, nil, "", nil)
+	mgr := New(nil, nil, nil, "", agentenv.Env{}, nil)
 	terms := make([]*terminal, numTerms)
 	for i := range terms {
 		terms[i] = newBenchTerminal(b)

@@ -48,15 +48,15 @@ echo "trailing banner noise"
 	if got["KEEP_ME"] != "from-caller" {
 		t.Errorf("KEEP_ME = %q, want from-caller", got["KEEP_ME"])
 	}
-	if pathDirs := strings.Split(got["PATH"], string(os.PathListSeparator)); len(pathDirs) == 0 || pathDirs[0] != tools {
-		t.Errorf("PATH = %q, want %q first", got["PATH"], tools)
+	if want := filepath.Join(home, "server", "bin") + ":" + tools + ":"; !strings.HasPrefix(got["PATH"], want) {
+		t.Errorf("PATH = %q, want the server's link to itself, then %q", got["PATH"], tools)
 	}
 }
 
 func TestServerFallsBackToNonInteractiveLoginShell(t *testing.T) {
 	t.Parallel()
 
-	_, tools, got := runServerWithFakeShell(t, `#!/bin/sh
+	home, tools, got := runServerWithFakeShell(t, `#!/bin/sh
 for arg in "$@"; do
   if [ "$arg" = "-i" ]; then exit 1; fi
 done
@@ -66,8 +66,8 @@ for arg in "$@"; do script="$arg"; done
 eval "$script"
 `)
 
-	if pathDirs := strings.Split(got["PATH"], string(os.PathListSeparator)); len(pathDirs) == 0 || pathDirs[0] != tools {
-		t.Errorf("PATH = %q, want %q first after non-interactive fallback", got["PATH"], tools)
+	if want := filepath.Join(home, "server", "bin") + ":" + tools + ":"; !strings.HasPrefix(got["PATH"], want) {
+		t.Errorf("PATH = %q, want the server's link to itself, then %q after non-interactive fallback", got["PATH"], tools)
 	}
 }
 

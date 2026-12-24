@@ -18,6 +18,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 )
 
 const (
@@ -38,6 +39,7 @@ type paths struct {
 	server    string
 	owner     string
 	engine    string
+	bin       string
 	database  string
 	workspace string
 	tailscale string
@@ -45,7 +47,7 @@ type paths struct {
 }
 
 func (e *env) paths() (paths, error) {
-	home := cmp.Or(e.home, os.Getenv("NYTE_HOME"))
+	home := cmp.Or(e.home, os.Getenv(agentenv.Home))
 	if home == "" {
 		user, err := os.UserHomeDir()
 		if err != nil {
@@ -59,6 +61,7 @@ func (e *env) paths() (paths, error) {
 		server:    server,
 		owner:     filepath.Join(server, api.OwnerSocket),
 		engine:    filepath.Join(server, api.EngineSocket),
+		bin:       filepath.Join(server, "bin"),
 		database:  filepath.Join(server, "nyte.db"),
 		workspace: filepath.Join(server, "workspace"),
 		tailscale: filepath.Join(server, "tailscale"),

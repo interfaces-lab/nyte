@@ -24,6 +24,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/machine"
@@ -62,6 +63,7 @@ type Terminals struct {
 
 	activity *activity.Activity
 	server   string
+	env      agentenv.Env
 
 	closing atomic.Bool
 
@@ -140,12 +142,12 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
-func New(s *store.Store, data *data.Server, records *activity.Activity, server string, log *slog.Logger) *Terminals {
+func New(s *store.Store, data *data.Server, records *activity.Activity, server string, env agentenv.Env, log *slog.Logger) *Terminals {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	t := &Terminals{store: s, data: data, activity: records, server: server, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	t := &Terminals{store: s, data: data, activity: records, server: server, env: env, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
 	if s != nil {
 		t.unwatch = s.OnDelete(t.releaseChats)
 	}
@@ -361,7 +363,7 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
 		program, args = "/bin/sh", []string{"-c", p.Command}
 	}
 
-	term, err := launch(ctx, Terminal{ID: p.ID, Folder: string(p.Folder), Command: p.Command, Chat: p.Chat, Columns: p.Columns, Rows: p.Rows}, string(p.Folder), program, args)
+	term, err := t.launch(ctx, Terminal{ID: p.ID, Folder: string(p.Folder), Command: p.Command, Chat: p.Chat, Columns: p.Columns, Rows: p.Rows}, string(p.Folder), program, args)
 	if err != nil {
 		return written{}, err
 	}
@@ -403,7 +405,7 @@ func newScreen(columns, rows uint16) (*libghostty.Terminal, error) {
 	)
 }
 
-func launch(ctx context.Context, listed Terminal, dir, program string, args []string) (*terminal, error) {
+func (t *Terminals) launch(ctx context.Context, listed Terminal, dir, program string, args []string) (*terminal, error) {
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...) //nolint:gosec // Running the owner's shell and commands is what a terminal is for.
 	cmd.Dir = dir
 	now := time.Now()
@@ -416,6 +418,12 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 	}
 
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Nyte", started.Env())
+	// A command is what an agent runs, as a job. A shell is the owner's own:
+	// it keeps the NYTE_HOME it had, which their tools may read, and its
+	// profile orders its PATH.
+	if listed.Command != "" {
+		cmd.Env = append(cmd.Env, t.env.Vars(listed.Chat)...)
+	}
 	if token != "" {
 		cmd.Env = append(cmd.Env, TokenVariable+"="+token)
 	}
@@ -618,7 +626,7 @@ func (t *Terminals) rerun(ctx context.Context, _ api.Owner, p idParams) (written
 		program, args = "/bin/sh", []string{"-c", listed.Command}
 	}
 
-	term, err := launch(ctx, Terminal{ID: listed.ID, Folder: listed.Folder, Command: listed.Command, Title: listed.Title, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows}, listed.Folder, program, args)
+	term, err := t.launch(ctx, Terminal{ID: listed.ID, Folder: listed.Folder, Command: listed.Command, Title: listed.Title, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows}, listed.Folder, program, args)
 	if err != nil {
 		return written{}, err
 	}
@@ -981,7 +989,7 @@ func (t *Terminals) relaunch(ctx context.Context, listed Terminal, resume store.
 	shell := loginShell()
 	then := commandLine([]string{self, ResumeArg, saved}) + "; exec " + commandLine([]string{shell}) + " -l"
 
-	term, err := launch(ctx, listed, resume.Dir, shell, []string{"-l", "-i", "-c", then})
+	term, err := t.launch(ctx, listed, resume.Dir, shell, []string{"-l", "-i", "-c", then})
 	if err != nil {
 		_ = os.Remove(saved)
 

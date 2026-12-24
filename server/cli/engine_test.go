@@ -2,6 +2,9 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 type fakeFile struct {
@@ -93,6 +99,102 @@ func TestTheEngineIsToldTheServersHome(t *testing.T) {
 	if got["NYTE_HOME"] != home {
 		t.Errorf("engine NYTE_HOME = %q, want %q", got["NYTE_HOME"], home)
 	}
+	if want := filepath.Join(home, "server", "bin") + ":" + tools + ":"; !strings.HasPrefix(got["PATH"], want) {
+		t.Errorf("engine PATH = %q, want it to begin with the server's link to itself, %q", got["PATH"], want)
+	}
+}
+
+func TestANyteCommandAChatRunsReachesTheServerThatRunsTheChat(t *testing.T) {
+	t.Parallel()
+
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "nyte"), []byte("#!/bin/sh\necho another nyte\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home := serve(t, "NYTE_HOME="+filepath.Join(other, "home"), "PATH="+other+":"+os.Getenv("PATH"))
+
+	owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := client.Dial(t.Context(), filepath.Join(home, "server", "engine.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	chat := nytetest.NewID("chat")
+	if err := owner.Call(t.Context(), "chats.create", map[string]string{"id": chat}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Call(t.Context(), "chats.send", map[string]string{"chat": chat, "id": nytetest.NewID("entry"), "text": "go"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	claimed := make(chan string, 1)
+	go func() {
+		defer close(claimed)
+		err := engine.Stream(context.WithoutCancel(t.Context()), "runs.claim", map[string]bool{"wait": true}, func(event jsontext.Value) error {
+			var claim struct {
+				Run struct {
+					ID string `json:"id"`
+				} `json:"run"`
+			}
+			if err := json.Unmarshal(event, &claim); err != nil {
+				return err
+			}
+			select {
+			case claimed <- claim.Run.ID:
+			default:
+			}
+			return nil
+		}, nil)
+		if !errors.Is(err, client.ErrClosed) {
+			t.Errorf("the claim ended with %v, want it held until the engine hangs up", err)
+		}
+	}()
+	run := <-claimed
+	t.Cleanup(func() {
+		_, _ = owner.Close(), engine.Close()
+		for range claimed {
+		}
+	})
+
+	reached := func(how, printed string) {
+		t.Helper()
+
+		var status struct {
+			State     string `json:"state"`
+			Home      string `json:"home"`
+			Build     string `json:"build"`
+			ThisBuild string `json:"this_build"`
+		}
+		if err := json.Unmarshal([]byte(printed), &status); err != nil || status.State != "running" || status.Home != home || status.Build != status.ThisBuild {
+			t.Errorf("nyte server status from %s printed %q (%v), want the server at %s, running the build that asked", how, printed, err, home)
+		}
+	}
+	shell := func(input map[string]any) string {
+		t.Helper()
+
+		var ran struct {
+			Output string `json:"output"`
+		}
+		if err := engine.Call(t.Context(), "tools.run", map[string]any{"run": run, "name": "shell", "input": input}, &ran); err != nil {
+			t.Fatal(err)
+		}
+		return ran.Output
+	}
+
+	reached("a shell command", shell(map[string]any{"command": "nyte server status --json"}))
+
+	told := filepath.Join(other, "told")
+	if err := syscall.Mkfifo(told, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shell(map[string]any{"command": "nyte server status --json > '" + told + "'", "background": true})
+	printed, err := os.ReadFile(told)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached("a background job", string(printed))
 }
 
 func TestTheEngineRunsOnTheNodeItIsGivenAsNode(t *testing.T) {
