@@ -1306,7 +1306,6 @@ func (s *session) surface() {
 		s.queue = slices.Delete(s.queue, next, next+1)
 		s.mu.Unlock()
 		if s.capture(h) {
-			s.arrive()
 			return
 		}
 	}
@@ -1384,6 +1383,9 @@ func (s *session) capture(h halt) bool {
 			gaps = append(gaps, code.Unchecked{What: "the local variables", Why: "not read: " + err.Error()})
 		}
 	}
+
+	// The next place to run to is set by a call that has seen this stop.
+	s.arrive()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

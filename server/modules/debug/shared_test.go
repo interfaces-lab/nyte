@@ -1,6 +1,7 @@
 package debug_test
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,20 @@ func TestAPlaceToRunToIsThereUntilTheProgramStopsAndTakesNoBreakpointWithIt(t *t
 	differ(t, "the stop", []any{place(there.Stop), there.Stop.Number}, []any{"cart.fake:3 in main on breakpoint", 2})
 	differ(t, "the breakpoints after it", owner.Call("debug.pause", params{"session": first.ID}).Decode[outcome]("").Session.Breakpoints, first.Breakpoints)
 	owner.Call("debug.stop", params{"session": first.ID}).AssertOK()
+}
+
+func TestAPlaceRunToIsGoneFromTheAdapterBeforeTheStopIsSeen(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.fake": "set a 1\nhold setBreakpoints told\nset a 2\n"})
+	owner := nytetest.New(t).Owner()
+	zero := 0
+
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 1}}}).Decode[outcome]("").Session.ID
+	owner.Call("debug.continue", params{"session": id, "wait": zero, "to": params{"path": "cart.fake", "line": 3}}).AssertOK()
+	awaits(filepath.Join(dir, "told.asked"))
+	differ(t, "the program while the adapter is told", owner.Call("debug.list", nil).Decode[[]debug.Session]("sessions")[0].Status, debug.Running)
+	touch(t, dir, "told")
+	differ(t, "the stop", place(stops(owner, id)), "cart.fake:3 in main on breakpoint")
 }
 
 func TestAProgramTheOwnerHasOpenOutlastsItsChatsRunAndTheListSaysWhoseItIs(t *testing.T) {
