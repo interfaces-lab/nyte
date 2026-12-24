@@ -160,10 +160,11 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	case !refers.offeredBy(t.server):
 		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
-	// Moving a declaration to its own file makes gopls drop needed imports.
+	// gopls asked to move a declaration into the file it is already in drops imports that file needs; answer it as already done.
 	if p.To != "" && filepath.Join(q.folder, p.To) == t.file {
 		return q.unchanged(t.server, p.planParams)
 	}
+	// A move changes uses that then reach the symbol another way, so load every file that could use it.
 	found, err := q.uses(t)
 	if refused(err) {
 		return q.none(t.server, refusalText(err)), nil
@@ -311,6 +312,7 @@ func (q *query) parameterLabels(server *language.Server, name string, uses *used
 				text string
 				span [2]int
 			)
+			// A label is its text, or its [start, end) in the signature's label in UTF-16 units.
 			if json.Unmarshal(parameter.Label, &span) == nil {
 				coded := utf16.Encode([]rune(signature.Label))
 				text = string(utf16.Decode(coded[min(span[0], len(coded)):min(span[1], len(coded))]))
@@ -401,6 +403,7 @@ func arrangeParameters(p signatureParams, labels, names []string, symbolName str
 		kept = append(kept, at)
 		parameters = append(parameters, at)
 	}
+	// Without labels, remove and order must name every parameter, numbers from 1 with none left out.
 	every := len(labels)
 	if labels == nil {
 		every = len(removed) + len(kept)
@@ -424,6 +427,7 @@ func arrangeParameters(p signatureParams, labels, names []string, symbolName str
 			parameters = append(parameters, written)
 		}
 	}
+	// Every parameter where it is, with nothing else asked, is how the function already is.
 	already := len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
 	return parameters, already, nil
 }

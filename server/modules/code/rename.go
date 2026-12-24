@@ -46,6 +46,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		return renameResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
+	// The provider renames only in code it has loaded, so load every file that could use the symbol first.
 	found, err := q.uses(t)
 	if refused(err) {
 		return renameResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
@@ -56,6 +57,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if found.outside != "" {
 		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.rel(found.outside))}, nil
 	}
+	// A twin is renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
 	edit, because, err := q.renameAt(server, t.place, p.NewName)
 	if err != nil {

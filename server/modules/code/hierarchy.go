@@ -150,6 +150,8 @@ func (q *query) parseHierarchyItem(raw jsontext.Value) (item, bool, error) {
 	return each, true, nil
 }
 
+// An Answer in place of items says the server has none at the place; callers
+// decide whether that ends the call or is a gap.
 func (q *query) prepared(server *language.Server, op operation, at place) ([]item, *Answer, error) {
 	var found []item
 	err := q.askShowingOnRefusal(server, at.file, func() (err error) {

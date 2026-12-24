@@ -24,6 +24,10 @@ type reported struct {
 	unfinished string
 }
 
+// noted is one raw finding from a checker report: path is absolute or relative
+// to the folder the checker ran in, empty with no place; line and column count
+// from 1, 0 when absent; counts is "points" for code points; severity is -1
+// when the report gives none.
 type noted struct {
 	path                  string
 	line, column          int
@@ -130,6 +134,7 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 			read.unfinished = cmp.Or(firstLine(why), reportIncomplete)
 		}
 		for _, result := range run.Results {
+			// A result of kind pass or notApplicable is no finding.
 			if result.Kind == "pass" || result.Kind == "notApplicable" {
 				continue
 			}
@@ -241,6 +246,7 @@ func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 
 const linesPattern = `^(?P<path>[^\s:]+):(?P<line>\d+):(?:(?P<column>\d+):)?\s*(?:(?P<severity>error|warning|info|note|hint):\s*)?(?P<message>.+)$`
 
+// Such output never says whether the checker finished, so unfinished stays empty.
 func readLines(r io.Reader, row *CheckerRow) (reported, error) {
 	pattern := regexp.MustCompile(cmp.Or(row.Pattern, linesPattern))
 	var read reported

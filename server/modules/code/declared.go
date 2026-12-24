@@ -473,6 +473,7 @@ func (p *part) pathsArg(paths []askedPath) string {
 	return strings.Join(written, " ")
 }
 
+// Answer columns count UTF-16 units, as LSP does; a checker that counts code points or bytes is converted.
 func utf16Column(line string, column int, counts string) int {
 	switch counts {
 	case "points":

@@ -70,8 +70,7 @@ type (
 	}
 )
 
-// gopls omits upgrades silently when the proxy is unreachable, so return the
-// provider's silent reason when no upgrades are reported.
+// gopls marks the require line (module and version) and offers go get module@latest as its fix.
 var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
 	"gopls upgrade": func(text string, fixes []offer) Upgrade {
 		found := Upgrade{}
@@ -388,7 +387,8 @@ func (q *query) upgrades(server *language.Server, row language.Operation, manife
 		found = append(found, upgrade)
 	}
 	slices.SortFunc(found, func(a, b Upgrade) int { return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column)) })
-	// An empty result can also mean the proxy was unreachable.
+	// gopls omits upgrades silently when the proxy is unreachable, so return the
+	// provider's silent reason when no upgrades are reported.
 	if len(found) == 0 && row.Silent != "" {
 		return nil, row.Silent, nil
 	}
