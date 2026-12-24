@@ -197,6 +197,11 @@ func serveFake(kind string, args []string) {
 
 func newFake(kind string, out io.WriteCloser, all *family) *fake {
 	f := &fake{kind: kind, out: out, family: all, values: map[string]string{}, breaks: map[int]*fakeBreak{}, arranged: map[string]string{}, woken: make(chan struct{}, 1)}
+	// A program is not known yet when an adapter is asked to initialize, so
+	// what is to be done with that is in a file of that name.
+	if how, err := os.ReadFile("initialize"); err == nil {
+		f.arranged["initialize"] = string(how)
+	}
 	all.mu.Lock()
 	defer all.mu.Unlock()
 	if f.child = all.first != nil; !f.child {

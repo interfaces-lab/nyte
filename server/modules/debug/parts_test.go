@@ -378,17 +378,19 @@ func TestAVariableIsSetAndTheStopHasItsNewValue(t *testing.T) {
 func TestABreakpointChangedWhileTheProgramIsLaunchedOrRunsIsSetInEveryPart(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
-		"app.fake":  "# slow: built\nset a 1\nset a 2\n",
+		"app.fake": "# slow: built\nset a 1\nset a 2\n", "initialize": "hold greeted",
 		"app.parts": "part kid.parts\nuntil never\n", "kid.parts": "print up\nuntil go\nset a 1\nset a 2\n",
 	})
 	owner := nytetest.New(t).Owner()
 	zero := 0
 
 	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.fake", "wait": zero, "breakpoints": []params{{"path": "app.fake", "line": 2}}}).Decode[outcome]("").Session.ID
+	awaits(filepath.Join(dir, "greeted.asked"))
 	early := owner.Call("debug.breakpoint", params{"session": id, "path": "app.fake", "line": 3, "condition": "a == 1"}).Decode[outcome]("")
 	if early.Session.Status != debug.Starting || len(early.Session.Breakpoints) != 2 || early.Answer.State != code.Complete {
 		t.Errorf("a breakpoint set while the program is launched is answered %+v with %+v, want it taken", early.Answer, early.Session.Breakpoints)
 	}
+	touch(t, dir, "greeted")
 	owner.Call("debug.breakpoint", params{"session": id, "path": "app.fake", "line": 2, "remove": true}).AssertOK()
 	touch(t, dir, "built")
 	differ(t, "the stop", place(stops(owner, id)), "app.fake:3 in main on breakpoint")
