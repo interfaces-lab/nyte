@@ -5,7 +5,7 @@ const FOLDER = "/nyte-code-engine-test";
 const PATH = "packages/sdk/src/server/extensions.ts";
 const PARTIAL = "Partial. Not checked: apps/web/public/twin.js (over 512 KiB).";
 
-test("the editor asks the code engine for the outline, references, a rename and the problems of the open files, and shows what an answer left unchecked", async () => {
+test("the editor asks the code engine for the outline, references, a rename and the problems of the open files, shows what an answer left unchecked, and says it is checking once a check has run for a second", async () => {
   const output = await testRenderer(new URL("./code-engine.browser-test.tsx", import.meta.url));
 
   expect(output).toEqual({
@@ -24,6 +24,7 @@ test("the editor asks the code engine for the outline, references, a rename and 
       { folder: FOLDER, path: PATH, line: 1, column: 19 },
       { folder: FOLDER, path: PATH, line: 4, column: 19 },
     ],
+    finding: "Finding references…",
     unavailable: "Cannot find referencestypescript has no referencesProvider",
     partial: {
       note: `${PARTIAL} Renames 3 places in 2 files. Uses in what was not checked keep the old name.`,
@@ -48,6 +49,9 @@ test("the editor asks the code engine for the outline, references, a rename and 
     },
     undone: ["export function extensionHost(): number {", "export const made = extensionHost();"],
     problems: {
+      opened: { rows: [], status: [] },
+      checking: { status: "Checking open files…", rows: [] },
+      status: [],
       rows: [`warning: 'made' is declared but its value is never read., ${PATH}:4:14`],
       note: ["Partial. Not checked: notes.rs (rust-analyzer has no diagnosticProvider)."],
       asked: [{ folder: FOLDER, paths: [PATH], severity: "hint" }],

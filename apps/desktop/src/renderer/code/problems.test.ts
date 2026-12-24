@@ -24,19 +24,32 @@ function row(found: Problem) {
 
 function server(answer: (paths: readonly string[]) => unknown) {
   const asked: (readonly string[])[] = [];
+  const signals: AbortSignal[] = [];
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one call a check makes, answered by the test
   const connection = {
-    call: (method: string, params: { readonly paths: readonly string[] }) => {
+    call: (
+      method: string,
+      params: { readonly paths: readonly string[] },
+      options: { readonly signal: AbortSignal },
+    ) => {
       expect(method).toBe("code.check");
       expect(params).toEqual({ folder: FOLDER, paths: params.paths, severity: "hint" });
       asked.push(params.paths);
+      signals.push(options.signal);
 
-      return Promise.resolve().then(() => answer(params.paths));
+      return Promise.race([
+        Promise.resolve().then(() => answer(params.paths)),
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+      ]);
     },
   } as unknown as Connection;
 
-  return { connection, asked };
+  return { connection, asked, signals };
 }
+
+const never = (): Promise<never> => new Promise(() => {});
 
 const complete = (found: readonly Problem[]) => ({
   diagnostics: found.map(row),
@@ -69,12 +82,12 @@ test("lists what code.check finds in the open files, and says what the check lef
   const seen: unknown[] = [];
 
   check.subscribe(() => seen.push(check.get()));
-  expect(check.get()).toBeUndefined();
+  expect(check.get()).toEqual({ checked: undefined, waiting: false });
   check.update(["loose/broken.h", "app/main.ts"], [gone, problem("loose/broken.h", 1, "guessed")]);
   await settle();
 
   expect(asked).toEqual([["app/main.ts", "loose/broken.h"]]);
-  expect(check.get()).toEqual({
+  expect(check.get().checked).toEqual({
     problems: [gone],
     note: "Partial. Not checked: 1 file in loose (clangd finds errors building by guess).",
   });
@@ -111,7 +124,7 @@ test("checks again when a file's language server reports what the check has not 
   check.update(["lib/a.c"], [after]);
   await settle();
   expect(asked).toHaveLength(3);
-  expect(check.get()?.problems).toEqual([after]);
+  expect(check.get().checked?.problems).toEqual([after]);
 });
 
 test("checks again when a file opens or closes, and asks nothing with none open", async () => {
@@ -121,7 +134,7 @@ test("checks again when a file opens or closes, and asks nothing with none open"
   check.update([], []);
   await settle();
   expect(asked).toEqual([]);
-  expect(check.get()).toEqual({ problems: [], note: undefined });
+  expect(check.get()).toEqual({ checked: { problems: [], note: undefined }, waiting: false });
 
   check.update(["a.ts"], []);
   await settle();
@@ -140,14 +153,14 @@ test("says why nothing was checked, and keeps the last list when a check fails",
 
   check.update(["a.rs"], [gone]);
   await settle();
-  expect(check.get()).toEqual({ problems: [gone], note: undefined });
+  expect(check.get().checked).toEqual({ problems: [gone], note: undefined });
 
   answer = () => {
     throw new Error("The connection to the server closed.");
   };
   check.update(["a.rs", "b.rs"], [gone]);
   await settle();
-  expect(check.get()).toEqual({
+  expect(check.get().checked).toEqual({
     problems: [gone],
     note: "Can't check: The connection to the server closed.",
   });
@@ -163,8 +176,68 @@ test("says why nothing was checked, and keeps the last list when a check fails",
   });
   check.update(["a.rs"], [gone]);
   await settle();
-  expect(check.get()).toEqual({
+  expect(check.get().checked).toEqual({
     problems: [],
     note: "Unavailable: rust-analyzer has no diagnosticProvider",
   });
+});
+
+test("says it is waiting once a check has run for a second, with nothing listed before the first answer and the last list kept after it", async () => {
+  const gone = problem("a.ts", 1, "undefined: gone");
+  let answer: () => unknown = never;
+  const { connection } = server(() => answer());
+  const check = new ProblemsCheck(connection, FOLDER);
+
+  check.update(["a.ts"], [gone]);
+  await vi.advanceTimersByTimeAsync(900);
+  expect(check.get()).toEqual({ checked: undefined, waiting: false });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(check.get()).toEqual({ checked: undefined, waiting: true });
+
+  answer = () => complete([gone]);
+  check.update(["a.ts", "b.ts"], [gone]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(check.get()).toEqual({ checked: { problems: [gone], note: undefined }, waiting: false });
+
+  answer = never;
+  check.update(["b.ts"], []);
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(check.get()).toEqual({ checked: { problems: [gone], note: undefined }, waiting: false });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(check.get()).toEqual({ checked: { problems: [gone], note: undefined }, waiting: true });
+});
+
+test("cancels a check in flight when a file opens or closes and when the panel closes, and not when a language server reports", async () => {
+  const gone = problem("a.ts", 1, "undefined: gone");
+  let answer: () => unknown = never;
+  const { connection, asked, signals } = server(() => answer());
+  const check = new ProblemsCheck(connection, FOLDER);
+
+  check.update(["a.ts"], []);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked).toEqual([["a.ts"]]);
+
+  check.update(["a.ts"], [gone]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(signals[0]?.aborted).toBe(false);
+  expect(asked).toHaveLength(1);
+
+  check.update(["a.ts", "b.ts"], [gone]);
+  expect(signals[0]?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked).toEqual([["a.ts"], ["a.ts", "b.ts"]]);
+  expect(signals[1]?.aborted).toBe(false);
+
+  check.update(["a.ts"], [gone]);
+  expect(signals[1]?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked).toEqual([["a.ts"], ["a.ts", "b.ts"], ["a.ts"]]);
+
+  check.stop();
+  expect(signals[2]?.aborted).toBe(true);
+  expect(check.get()).toEqual({ checked: undefined, waiting: false });
+  answer = () => complete([gone]);
+  await settle();
+  expect(asked).toHaveLength(3);
+  expect(check.get().checked).toBeUndefined();
 });
