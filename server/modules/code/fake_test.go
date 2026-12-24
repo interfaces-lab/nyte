@@ -30,8 +30,17 @@ import (
 // about. With NYTE_TEST_FLAT it lists a method beside its class, named
 // (*Class).name as gopls names one. NYTE_TEST_LACKS names capabilities it
 // leaves out, and NYTE_TEST_REGISTERS a request it registers once started.
+//
+// With NYTE_TEST_LOADS it loads its root when it starts, as gopls does: it
+// answers references from every file under the folder it runs in, read from
+// the disk, but for two kinds it didn't load. It refuses a question about a
+// file with foreign in its name until it is shown the file, and then answers
+// from a view that has the file too. A file with late in its name it loads
+// once it is asked about it. It writes the path of each file it is shown to
+// the file NYTE_TEST_OPENED names.
 type fake struct {
 	open map[string]string
+	late map[string]bool
 }
 
 type (
@@ -80,7 +89,7 @@ func fakeServer(t *testing.T, dir, command string, env ...string) {
 
 func TestMain(m *testing.M) {
 	if os.Getenv("NYTE_TEST_CODE_SERVER") != "" {
-		(&fake{open: map[string]string{}}).serve(os.Stdin, os.Stdout)
+		(&fake{open: map[string]string{}, late: map[string]bool{}}).serve(os.Stdin, os.Stdout)
 		return
 	}
 	os.Exit(m.Run())
@@ -142,6 +151,13 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
+		if m.Method == "textDocument/definition" || m.Method == "textDocument/references" {
+			if _, shown := f.open[file]; !shown && unloaded(file) {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + file}})
+				continue
+			}
+			f.late[file] = true
+		}
 		switch m.Method {
 		case "exit":
 			return
@@ -161,6 +177,11 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 		case "textDocument/didOpen":
 			f.open[file] = m.Params.TextDocument.Text
+			if log := os.Getenv("NYTE_TEST_OPENED"); log != "" {
+				opened, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+				_, _ = fmt.Fprintln(opened, file)
+				_ = opened.Close()
+			}
 		case "textDocument/didChange":
 			for _, change := range m.Params.ContentChanges {
 				f.open[file] = change.Text
@@ -184,6 +205,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		}
 		write(map[string]any{"id": m.ID, "result": result})
 	}
+}
+
+func unloaded(file string) bool {
+	return os.Getenv("NYTE_TEST_LOADS") != "" && strings.Contains(filepath.Base(file), "foreign")
 }
 
 func (f *fake) text(file string) string {
@@ -283,6 +308,16 @@ func (f *fake) references(file string, at point, declaration bool) []spot {
 		}
 	}
 	var files []string
+	if os.Getenv("NYTE_TEST_LOADS") != "" {
+		root, _ := os.Getwd()
+		projects = nil
+		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, _ error) error {
+			if !entry.IsDir() && filepath.Ext(path) == filepath.Ext(file) && (path == file || !unloaded(path)) && (f.late[path] || !strings.Contains(filepath.Base(path), "late")) {
+				files = append(files, path)
+			}
+			return nil
+		})
+	}
 	for dir := range projects {
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {

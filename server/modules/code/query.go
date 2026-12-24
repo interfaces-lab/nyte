@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -19,11 +22,20 @@ import (
 )
 
 const (
-	// showLimit is how many files one question shows a server, or reads the
-	// outline of. A server takes each as an editor opening it.
+	// showLimit is how many files one call shows a server, which takes each
+	// as an editor opening it and may load a project for it. askLimit is how
+	// many it asks a server that loads its root about without showing them,
+	// which costs that server one check of a package each.
 	showLimit = 200
+	askLimit  = 1000
+	// asking is how many requests one call has with a server at a time.
+	asking = 16
+	// sizeLimit is the longest file a search for a name reads the outline of.
+	sizeLimit = 512 << 10
 	textLimit = 400
-	listLimit = 20
+	// listLimit is how many symbols an error lists.
+	listLimit = 50
+	saidLimit = 160
 )
 
 // operation is one thing the engine asks a provider for, with the LSP request
@@ -63,9 +75,8 @@ type (
 	target struct {
 		place
 		server *language.Server
-		// name is the word uses of the symbol are written with, and label is
-		// what an answer calls it.
-		name, label string
+		// name is the word uses of the symbol are written with.
+		name string
 		// declared says the place is the symbol's declaration, as it is when a
 		// name path found it.
 		declared bool
@@ -102,15 +113,84 @@ func (q *query) serve(file string) (*language.Server, error) {
 // unavailable is the answer for a file no server answers for.
 func unavailable(err error) (Answer, bool) {
 	unserved, ok := errors.AsType[*language.UnservedError](err)
-	if !ok {
+	switch {
+	case !ok:
 		return Answer{}, false
+	case unserved.Server == "":
+		return Answer{State: Unavailable, Reason: unserved.Error()}, true
+	case unserved.State == language.StateMissing:
+		return Answer{State: Unavailable, Provider: unserved.Server, Reason: fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why)}, true
 	}
-	return Answer{State: Unavailable, Provider: unserved.Server, Reason: unserved.Error()}, true
+	return Answer{State: Unavailable, Provider: unserved.Server, Reason: brief(unserved.Why)}, true
 }
 
 // lacks is the answer for an operation a file's server doesn't offer.
 func lacks(server *language.Server, op operation) Answer {
-	return Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("%s does not offer %s: it has no %s", server.Name(), op.method, op.capability)}
+	return Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("%s has no %s", server.Name(), op.capability)}
+}
+
+// refused says a server answered a request with an error of its own.
+func refused(err error) bool {
+	said, ok := errors.AsType[*api.Error](err)
+	return ok && said.Code == api.CodeBadRequest
+}
+
+// brief is the first line of what a server said, cut short.
+func brief(said string) string {
+	said, _, _ = strings.Cut(strings.TrimSpace(said), "\n")
+	if cut := saidLimit; len(said) > cut {
+		for cut > 0 && !utf8.RuneStart(said[cut]) {
+			cut--
+		}
+		said = said[:cut]
+	}
+	return said
+}
+
+// each runs do for every index below n, a fixed number at a time, and answers
+// with the error of the lowest index that has one.
+func each(n int, do func(i int) error) error {
+	errs := make([]error, n)
+	var (
+		next atomic.Int64
+		wg   sync.WaitGroup
+	)
+	for range min(n, asking) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				errs[i] = do(i)
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// asked runs a request about a file. A server that loads its root is asked
+// without being shown the file. When it refuses, the file is one it didn't
+// load: it is shown the file and asked again.
+func (q *query) asked(server *language.Server, file string, ask func() error) error {
+	err := ask()
+	if !refused(err) || !server.LoadsRoot() {
+		return err
+	}
+	if err := server.Show(file); err != nil {
+		return err
+	}
+	return ask()
+}
+
+// limit is how many files one call takes up with a server.
+func limit(server *language.Server) int {
+	if server.LoadsRoot() {
+		return askLimit
+	}
+	return showLimit
 }
 
 // answer ends a result: complete when nothing was left unchecked.
@@ -135,15 +215,12 @@ func (q *query) shown(file string) string {
 	return file
 }
 
-func (q *query) list(files []string) string {
-	names := make([]string, 0, listLimit+1)
-	for _, file := range files[:min(len(files), listLimit)] {
-		names = append(names, q.shown(file))
+// some names files, in path order, by the first of them and how many follow.
+func (q *query) some(files []string) string {
+	if len(files) == 1 {
+		return q.shown(files[0])
 	}
-	if more := len(files) - listLimit; more > 0 {
-		names = append(names, fmt.Sprintf("%d more", more))
-	}
-	return strings.Join(names, ", ")
+	return fmt.Sprintf("%s and %d more", q.shown(files[0]), len(files)-1)
 }
 
 func (q *query) lines(server *language.Server, file string) ([]string, error) {
@@ -229,8 +306,8 @@ func (q *query) places(server *language.Server, method string, at place, more ma
 	return places, nil
 }
 
-// outline asks a server for the symbols of a file it was shown, each with the
-// names that lead to it.
+// outline asks a server for the symbols of a file, each with the names that
+// lead to it.
 func (q *query) outline(server *language.Server, file string) ([]symbol, error) {
 	answer, err := server.Request(q.ctx, outlines.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
 	if err != nil {
@@ -333,65 +410,95 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	files = append(files, q.code.files.Open(q.folder)...)
 	slices.Sort(files)
 	files = slices.DeleteFunc(slices.Compact(files), func(file string) bool { return language.Named(file) == "" })
-	for i := range files {
-		files[i] = filepath.Join(q.folder, files[i])
-	}
-	if len(files) > showLimit {
-		q.gap(fmt.Sprintf("%s from %s on, in path order", count(len(files)-showLimit, "file"), q.shown(files[showLimit])), fmt.Sprintf("%d files have the names looked for in their text, and one call reads the first %d", len(files), showLimit))
-		files = files[:showLimit]
-	}
 
+	// Each file is given to a server first, in path order, and the servers
+	// are then asked for the outlines together.
+	type read struct {
+		file   string
+		server *language.Server
+	}
 	var (
-		result  = scanned{by: map[string]*language.Server{}}
-		readers []*language.Server
-		unread  = map[string][]string{}
-		reasons = map[string]Answer{}
+		result   = scanned{by: map[string]*language.Server{}}
+		readers  []*language.Server
+		taken    []int
+		reads    []read
+		unserved = map[string]Answer{}
+		unread   = map[string][]string{}
 	)
-	for _, file := range files {
-		row := language.Named(file)
-		if _, ok := reasons[row]; ok {
-			unread[row] = append(unread[row], file)
+	for _, rel := range files {
+		file, row := filepath.Join(q.folder, rel), language.Named(rel)
+		if info, err := os.Stat(file); err == nil && info.Size() > sizeLimit {
+			unread["over 512 KiB"] = append(unread["over 512 KiB"], file)
+			continue
+		}
+		if because, ok := unserved[row]; ok {
+			unread[because.Reason] = append(unread[because.Reason], file)
 			continue
 		}
 		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
-		var (
-			server *language.Server
-			err    error
-		)
-		if at >= 0 {
-			server = readers[at]
-			err = server.Show(file)
-		} else if server, err = q.serve(file); err == nil {
-			readers = append(readers, server)
+		if at < 0 {
+			server, err := q.serve(file)
+			if because, ok := unavailable(err); ok {
+				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+				continue
+			}
+			if err != nil {
+				return scanned{}, err
+			}
+			if !server.Offers(outlines.method, outlines.capability) {
+				because := lacks(server, outlines)
+				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+				continue
+			}
+			at, readers, taken = len(readers), append(readers, server), append(taken, 0)
 		}
-		if because, ok := unavailable(err); ok {
-			reasons[row], unread[row] = because, append(unread[row], file)
+		server := readers[at]
+		if taken[at]++; taken[at] > limit(server) {
+			why := fmt.Sprintf("over the %d files a call takes up with %s", limit(server), server.Name())
+			unread[why] = append(unread[why], file)
 			continue
 		}
-		if err != nil {
-			return scanned{}, err
+		if !server.LoadsRoot() {
+			if err := server.Show(file); err != nil {
+				return scanned{}, err
+			}
 		}
-		if !server.Offers(outlines.method, outlines.capability) {
-			reasons[row], unread[row] = lacks(server, outlines), append(unread[row], file)
+		reads = append(reads, read{file, server})
+	}
+
+	outlines, refusals := make([][]symbol, len(reads)), make([]string, len(reads))
+	err := each(len(reads), func(i int) error {
+		file, server := reads[i].file, reads[i].server
+		err := q.asked(server, file, func() (err error) {
+			outlines[i], err = q.outline(server, file)
+			return err
+		})
+		if refused(err) {
+			refusals[i], err = brief(err.Error()), nil
+		}
+		return err
+	})
+	if err != nil {
+		return scanned{}, err
+	}
+	for i, each := range reads {
+		if refusals[i] != "" {
+			unread[refusals[i]] = append(unread[refusals[i]], each.file)
 			continue
-		}
-		outline, err := q.outline(server, file)
-		if err != nil {
-			return scanned{}, err
 		}
 		result.files++
-		for _, s := range outline {
+		for _, s := range outlines[i] {
 			if keep(s) {
 				result.symbols = append(result.symbols, s)
-				result.by[file] = server
+				result.by[each.file] = each.server
 			}
 		}
 	}
-	for row, files := range unread {
-		q.gap(fmt.Sprintf("%s that %s serves: %s", count(len(files), "file"), row, q.list(files)), reasons[row].Reason)
+	for why, files := range unread {
+		q.gap(q.some(files), why)
 	}
-	if result.files == 0 && len(reasons) == 1 && len(q.gaps) == 1 {
-		for _, because := range reasons {
+	if result.files == 0 && len(unserved) == 1 && len(unread) == 1 {
+		for _, because := range unserved {
 			result.none = &because
 		}
 	}
@@ -453,7 +560,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 		if name == "" {
 			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: "no name is at " + where}
 		}
-		return &target{file: file, at: at, server: server, name: name, label: name + " at " + where}, nil, nil
+		return &target{file: file, at: at, server: server, name: name}, nil, nil
 	}
 
 	path, name := "", p.Symbol
@@ -484,10 +591,14 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 		}
 		if !server.Offers(outlines.method, outlines.capability) {
 			because := lacks(server, outlines)
-			because.Reason += ", which finds a symbol by its name; address it by path, line and column"
+			because.Reason += "; address the symbol by path, line and column"
 			return nil, &because, nil
 		}
-		if found, err = q.outline(server, file); err != nil {
+		err = q.asked(server, file, func() (err error) {
+			found, err = q.outline(server, file)
+			return err
+		})
+		if err != nil {
 			return nil, nil, err
 		}
 		by[file], within = server, filepath.ToSlash(path)
@@ -504,7 +615,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			return nil, read.none, nil
 		}
 		found, by = read.symbols, read.by
-		within = fmt.Sprintf("the outline of any file under the folder with its names in its text (%s)", count(read.files, "file"))
+		within = "the " + count(read.files, "file") + " that mention it"
 	}
 
 	exact := slices.DeleteFunc(slices.Clone(found), func(s symbol) bool { return !matches(s) })
@@ -536,7 +647,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			return nil, nil, err
 		}
 	}
-	return &target{place: one.place, server: server, name: last, label: name, declared: true}, nil, nil
+	return &target{place: one.place, server: server, name: last, declared: true}, nil, nil
 }
 
 // distinct drops, from symbols with one name path, those their provider says
@@ -550,17 +661,23 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	for i := range symbols {
 		same[i] = i
 	}
-	for i, s := range symbols {
-		server := by[s.file]
+	leads := make([][]place, len(symbols))
+	err := each(len(symbols), func(i int) error {
+		at, server := symbols[i].place, by[symbols[i].file]
 		if !server.Offers(defines.method, defines.capability) {
-			continue
+			return nil
 		}
-		leads, err := q.places(server, defines.method, s.place, nil)
-		if err != nil {
-			return nil, err
-		}
+		return q.asked(server, at.file, func() (err error) {
+			leads[i], err = q.places(server, defines.method, at, nil)
+			return err
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range symbols {
 		for j, other := range symbols {
-			if j == i || !slices.Contains(leads, other.place) {
+			if j == i || !slices.Contains(leads[i], other.place) {
 				continue
 			}
 			led[j] = true
@@ -588,32 +705,30 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	return distinct, nil
 }
 
-// loaded is what a server was shown so that it answers for every project a
-// symbol could be used in: the files, in path order, where the symbol's name
-// is written in each, and how many packages they are in.
-type loaded struct {
-	files    []string
-	mentions map[string][]position
-	packages int
+// mentioned is where a symbol's name is written under its server's root: the
+// files, in path order, and the places in each.
+type mentioned struct {
+	files []string
+	at    map[string][]position
 }
 
-// load shows a symbol's server every file under its root that has the
+// mentions finds every file under a symbol's server's root that has the
 // symbol's name in its text as a whole word, on disk or in an open document,
-// among the files it serves. A server that answers only for the projects it
-// has loaded then answers for each one that could use the symbol. What it
-// could not be shown is left in the query's gaps.
-func (q *query) load(t *target) (loaded, error) {
+// among the files the server serves. A server that answers for the projects
+// of the files it is shown is shown each, so that it has loaded every project
+// that could use the symbol. Files it can't be shown, and files past the
+// limit, are left in the query's gaps.
+func (q *query) mentions(t *target) (mentioned, error) {
 	server := t.server
-	found, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
+	onDisk, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
 	if err != nil {
-		return loaded{}, err
+		return mentioned{}, err
 	}
-	files := slices.Concat(found, q.code.files.Open(q.folder))
+	files := slices.Concat(onDisk, q.code.files.Open(q.folder))
 	slices.Sort(files)
 	var (
-		shown    = loaded{mentions: map[string][]position{}}
-		outside  = map[string][]string{}
-		packages = map[string]bool{}
+		found   = mentioned{at: map[string][]position{}}
+		outside = map[string]int{}
 	)
 	for _, rel := range slices.Compact(files) {
 		file := filepath.Join(q.folder, rel)
@@ -621,32 +736,28 @@ func (q *query) load(t *target) (loaded, error) {
 			continue
 		}
 		if !server.Within(file) {
-			if _, onDisk := slices.BinarySearch(found, rel); onDisk {
-				outside[server.Package(file)] = append(outside[server.Package(file)], file)
+			if _, has := slices.BinarySearch(onDisk, rel); has {
+				outside[server.Package(file)]++
 			}
 			continue
 		}
 		lines, err := q.lines(server, file)
 		if err != nil {
-			return loaded{}, err
+			return mentioned{}, err
 		}
 		if at := occurrences(lines, t.name); len(at) > 0 {
-			shown.mentions[file], shown.files = at, append(shown.files, file)
+			found.at[file], found.files = at, append(found.files, file)
 		}
 	}
 	for dir, files := range outside {
-		q.gap(fmt.Sprintf("%s, with %s in the text of %s: %s", q.shown(dir), t.name, count(len(files), "file"), q.list(files)), fmt.Sprintf("it is outside %s, the root %s runs for, so %s can't be shown it", q.shown(server.Root()), server.Name(), server.Name()))
+		q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(dir)), fmt.Sprintf("outside %s, the root of %s", q.shown(server.Root()), server.Name()))
 	}
-	if len(shown.files) > showLimit {
-		q.gap(fmt.Sprintf("%s from %s on, in path order", count(len(shown.files)-showLimit, "file"), q.shown(shown.files[showLimit])), fmt.Sprintf("%d files have %s in their text, and one call shows %s the first %d", len(shown.files), t.name, server.Name(), showLimit))
-		shown.files = shown.files[:showLimit]
+	if most := limit(server); len(found.files) > most {
+		q.gap(q.some(found.files[most:]), fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
+		found.files = found.files[:most]
 	}
-	if err := server.Show(shown.files...); err != nil {
-		return loaded{}, err
+	if server.LoadsRoot() {
+		return found, nil
 	}
-	for _, file := range shown.files {
-		packages[server.Package(file)] = true
-	}
-	shown.packages = len(packages)
-	return shown, nil
+	return found, server.Show(found.files...)
 }
