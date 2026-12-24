@@ -43,6 +43,10 @@ type failure struct {
 	headline string
 	rows     []row
 	next     []step
+	// refused is the server's error, when the failure is a call it refused.
+	refused *api.Error
+	// data is what --json reports beside the headline, an object.
+	data map[string]any
 }
 
 func (f *failure) Error() string { return f.headline }
@@ -60,6 +64,12 @@ func (f *failure) exit() int {
 type stopped string
 
 func (s stopped) Error() string { return string(s) }
+
+// unfinished ends a command that printed an answer which says it is not a
+// complete one. Nothing more is printed, and the command exits with the code.
+type unfinished int
+
+func (u unfinished) Error() string { return "the answer printed is not complete" }
 
 type env struct {
 	version string
@@ -92,6 +102,9 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 	if note, ok := errors.AsType[stopped](err); ok {
 		e.note(string(note))
 		return exitCanceled
+	}
+	if code, ok := errors.AsType[unfinished](err); ok {
+		return int(code)
 	}
 	failed, ok := errors.AsType[*failure](err)
 	if !ok {
@@ -156,6 +169,7 @@ func newRoot(e *env) *cobra.Command {
 	root.AddCommand(
 		serverCommand(e),
 		apiCommand(e),
+		codeCommand(e),
 		forwardCommand(e),
 		&cobra.Command{
 			Use:   "version",
@@ -264,13 +278,17 @@ func (e *env) report(failed *failure) {
 	if failed.reason == "missing_input" || failed.reason == reasonNotRunning || failed.reason == "auth" {
 		status = "action_required"
 	}
+	data := failed.data
+	if data == nil {
+		data = map[string]any{}
+	}
 	doc, err := json.Marshal(struct {
-		Status  string     `json:"status"`
-		Reason  string     `json:"reason"`
-		Message string     `json:"message"`
-		Next    []nextStep `json:"next"`
-		Data    struct{}   `json:"data"`
-	}{status, failed.reason, failed.headline, steps, struct{}{}})
+		Status  string         `json:"status"`
+		Reason  string         `json:"reason"`
+		Message string         `json:"message"`
+		Next    []nextStep     `json:"next"`
+		Data    map[string]any `json:"data"`
+	}{status, failed.reason, failed.headline, steps, data})
 	if err == nil {
 		_, _ = fmt.Fprintln(e.stderr, string(doc))
 	}
