@@ -47,6 +47,7 @@ function fakeConnection(options: {
       subscribe: () => () => undefined,
     },
     outbox: {},
+    supports: () => true,
     wake: () => undefined,
     close: () => undefined,
     watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) => ({
