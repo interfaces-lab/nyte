@@ -338,6 +338,13 @@ func (b bench) slim() error {
 	})
 }
 
+// publishes has the modules of the projects that publish under another name
+// than their repository's.
+var publishes = map[string][]string{
+	"go-gitea/gitea":        {"code.gitea.io/gitea", "gitea.dev"},
+	"kubernetes/kubernetes": {"k8s.io/kubernetes", "k8s.io/code-generator"},
+}
+
 // ownModules are the releases of the tasks' own projects in the module cache
 // that no go.mod or go.sum of a base names. One a base names was published
 // before the base and can't have its fix. Any other can, and goes.
@@ -346,7 +353,15 @@ func (b bench) ownModules(ctx context.Context, all []instance) ([]string, error)
 	named := map[string]bool{}
 	for _, in := range all {
 		own = append(own, "github.com/"+in.Repo)
-		listed, err := sweGit(ctx, b.mirror(in), "grep", "-hE", `^[^/]*[^ ]+/[^ ]+ v[^ ]+`, "base", "--", "*go.mod", "go.mod", "*go.sum", "go.sum")
+		own = append(own, publishes[in.Repo]...)
+	}
+	// Every base here has a say, and not only those asked for.
+	mirrors, err := filepath.Glob(filepath.Join(b.scratch, "repos", "*.git"))
+	if err != nil {
+		return nil, err
+	}
+	for _, mirror := range mirrors {
+		listed, err := sweGit(ctx, mirror, "grep", "-hE", `^[^/]*[^ ]+/[^ ]+ v[^ ]+`, "base", "--", "*go.mod", "go.mod", "*go.sum", "go.sum")
 		if err != nil {
 			return nil, err
 		}
@@ -357,8 +372,6 @@ func (b bench) ownModules(ctx context.Context, all []instance) ([]string, error)
 			}
 		}
 	}
-	// Two publish under another name than their repository's.
-	own = append(own, "code.gitea.io/gitea", "gitea.dev", "k8s.io/kubernetes", "k8s.io/code-generator")
 
 	var held []string
 	for _, project := range own {
