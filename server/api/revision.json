@@ -1,5 +1,5 @@
 {
-  "revision": 14,
+  "revision": 15,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -37,6 +37,7 @@
     "code.move": 11,
     "code.references": 11,
     "code.rename": 11,
+    "code.show": 15,
     "code.signature": 11,
     "code.status": 11,
     "code.subtypes": 11,

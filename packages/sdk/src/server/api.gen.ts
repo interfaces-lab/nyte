@@ -615,6 +615,22 @@ export interface CodeCounts {
   information: number;
   hints: number;
 }
+export interface CodeDeclaration {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  name: string;
+  kind: string;
+  container?: string;
+  end_line?: number;
+  end_column?: number;
+  detail?: string;
+  begins: number;
+  code: string;
+  uses?: CodeUse[];
+  unchecked?: CodeUnchecked[];
+}
 export interface CodeDeclares {
   name: string;
   files: number;
@@ -696,6 +712,11 @@ export interface CodeUpgrade {
   module: string;
   version: string;
   latest: string;
+}
+export interface CodeUse {
+  line: number;
+  column: number;
+  of: number[];
 }
 export interface CodeVulnerability {
   id: string;
@@ -2404,6 +2425,21 @@ export interface Methods {
       changes: CodeChange[];
       applied: boolean;
       id?: string;
+      answer: CodeAnswer;
+    };
+  };
+  "code.show": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      uses?: boolean;
+    };
+    result: {
+      declarations: CodeDeclaration[];
+      users?: CodeDeclaration[];
       answer: CodeAnswer;
     };
   };
@@ -4551,6 +4587,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "code.rename": {
     "since": 11
   },
+  "code.show": {
+    "since": 15,
+    "repeatable": true
+  },
   "code.signature": {
     "since": 11
   },
@@ -5053,4 +5093,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":14,"oldestServer":0} as const;
+export const api = {"revision":15,"oldestServer":0} as const;
