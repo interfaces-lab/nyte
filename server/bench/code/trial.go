@@ -308,14 +308,14 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 		return failed(err)
 	}
 	defer stop()
-	if r.taught, err = teach(ctx, owner, arm, b.homeDir(), b.copyDir()); err != nil {
+	if r.taught, err = told(ctx, owner, arm, b.homeDir(), b.copyDir()); err != nil {
 		return failed(err)
 	}
 	if err := b.installShim(shimWhole); err != nil {
 		return failed(err)
 	}
 
-	if err := b.ask(ctx, owner, t.prompt, &r); err != nil {
+	if err := b.ask(ctx, owner, r.message(t.prompt), &r); err != nil {
 		return failed(fmt.Errorf("%w; the server's log ends: %s", err, b.logTail()))
 	}
 	if r.Ran, err = readRan(b.ranLog()); err != nil {
@@ -643,6 +643,9 @@ func readRecords(paths string) ([]record, error) {
 			var r record
 			if err := json.Unmarshal([]byte(line), &r); err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			if r.Arm == "engine" {
+				r.Arm = armOptional
 			}
 			// A record from before tasks had tiers takes its task's, and one from
 			// before the engine's commands were put beside the tool calls is

@@ -41,5 +41,20 @@
         ]
       }
     ]
+  },
+  "second": {
+    "why": "The published test inserts two invites with only an ID and a token, so both have team 0 and an empty email. A migration that restores the table's own indexes, among them the unique one on team and email, can't build it on such rows, which no real table has. The rows are given distinct teams and emails. Found and changed after results were seen.",
+    "replace": [
+      {
+        "file": "modelmigration/v29/v391_test.go",
+        "old": "\t\tToken string `xorm:\"UNIQUE(token) INDEX NOT NULL DEFAULT ''\"`\n\t}\n",
+        "new": "\t\tToken string `xorm:\"UNIQUE(token) INDEX NOT NULL DEFAULT ''\"`\n\t\tTeamID int64 `xorm:\"NOT NULL DEFAULT 0\"`\n\t\tEmail string `xorm:\"NOT NULL DEFAULT ''\"`\n\t}\n"
+      },
+      {
+        "file": "modelmigration/v29/v391_test.go",
+        "old": "&TeamInvite{Token: \"abc\"}, &TeamInvite{Token: \"def\"})",
+        "new": "&TeamInvite{Token: \"abc\", TeamID: 1, Email: \"a@example.com\"}, &TeamInvite{Token: \"def\", TeamID: 2, Email: \"b@example.com\"})"
+      }
+    ]
   }
 }

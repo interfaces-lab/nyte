@@ -17,17 +17,17 @@ import (
 // to be the same in both, or no pair is made. That the two builds of nyte differ
 // in that text alone is for git to say, and MERGED.md has the command.
 func pairUp(first, second []record, variant string) ([]record, error) {
-	kept := func(records []record, arm string) []record {
+	kept := func(records []record, engine bool) []record {
 		var of []record
 		for _, r := range records {
-			if r.Arm == arm && r.Error == "" && r.Swe != nil {
+			if (r.Arm != armNone) == engine && r.Error == "" && r.Swe != nil {
 				r.Variant = variant
 				of = append(of, r)
 			}
 		}
 		return of
 	}
-	none, engine := kept(first, armNone), kept(second, armEngine)
+	none, engine := kept(first, false), kept(second, true)
 	var failed error
 	for _, e := range engine {
 		at := slices.IndexFunc(none, func(n record) bool { return n.Task == e.Task && n.Agent == e.Agent && n.Rep == e.Rep })

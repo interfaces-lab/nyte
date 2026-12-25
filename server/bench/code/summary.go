@@ -143,9 +143,10 @@ func pairs(records []record, in scope, m metric) []pair {
 	var found []pair
 	for k, by := range arms {
 		none, ran := by[armNone]
-		engine, both := by[armEngine]
-		if ran && both {
-			found = append(found, pair{k.rep, engine - none})
+		for arm, engine := range by {
+			if arm != armNone && ran {
+				found = append(found, pair{k.rep, engine - none})
+			}
 		}
 	}
 	return found
@@ -236,8 +237,8 @@ func summarize(w io.Writer, records []record) {
 		// The none arm has nyte code on its PATH and is never told. A trial that
 		// ran it anyway is not a trial without the engine.
 		for _, r := range ran {
-			if r.Arm == armNone && (r.engineCalls() > 0 || r.Listed || r.SkillRead) {
-				fmt.Fprintf(w, "CONTAMINATED: the none arm's %s, rep %d, had the skill listed (%t), read it (%t) or ran the engine: %s\n", r.Task, r.Rep, r.Listed, r.SkillRead, exitsOf(r))
+			if r.Arm == armNone && (r.engineCalls() > 0 || r.Setting || r.SkillRead) {
+				fmt.Fprintf(w, "CONTAMINATED: the none arm's %s, rep %d, was told of the engine (%t), read the skill (%t) or ran the engine: %s\n", r.Task, r.Rep, r.Setting, r.SkillRead, exitsOf(r))
 			}
 		}
 		summarizePairs(w, ran)
@@ -252,7 +253,7 @@ func summarizeArms(w io.Writer, ran []record) {
 		fmt.Fprintf(w, " %11s", m.name)
 	}
 	fmt.Fprintf(w, " %5s %5s %12s %5s %6s\n", "prec", "rec", "0/3/4/5/2/1", "skill", "broken")
-	for _, arm := range []string{armNone, armEngine} {
+	for _, arm := range []string{armNone, engineArmOf(ran)} {
 		for _, in := range scopes() {
 			var rows []record
 			for _, r := range ran {
@@ -338,7 +339,7 @@ func summarizePairs(w io.Writer, ran []record) {
 func summarizeUses(w io.Writer, ran []record) {
 	header := false
 	for _, r := range ran {
-		if r.Arm != armEngine && r.engineCalls() == 0 && r.Direct == 0 && !r.SkillRead {
+		if r.Arm == armNone && r.engineCalls() == 0 && r.Direct == 0 && !r.SkillRead {
 			continue
 		}
 		if !header {

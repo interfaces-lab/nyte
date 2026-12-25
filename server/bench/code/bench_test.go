@@ -275,12 +275,12 @@ func TestThePairedDifferenceIsTheMeanOverTasksThenOverRepetitions(t *testing.T) 
 		return record{Arm: arm, Task: task, Expect: named(t, task).expect, Rep: rep, Steps: n}
 	}
 	records := []record{
-		steps(armNone, "go-refs", 0, 10), steps(armEngine, "go-refs", 0, 4),
-		steps(armNone, "ts-key", 0, 6), steps(armEngine, "ts-key", 0, 8),
-		steps(armNone, "go-refs", 1, 12), steps(armEngine, "go-refs", 1, 2),
+		steps(armNone, "go-refs", 0, 10), steps(armCalled, "go-refs", 0, 4),
+		steps(armNone, "ts-key", 0, 6), steps(armCalled, "ts-key", 0, 8),
+		steps(armNone, "go-refs", 1, 12), steps(armCalled, "go-refs", 1, 2),
 		// A repetition one arm never ran pairs with nothing.
 		steps(armNone, "ts-key", 1, 7),
-		steps(armEngine, "ts-key", 2, 9),
+		steps(armCalled, "ts-key", 2, 9),
 	}
 	stepsOf := metrics[slices.IndexFunc(metrics, func(m metric) bool { return m.name == "steps" })]
 	everything := scope{"all", func(record) bool { return true }}
@@ -414,7 +414,7 @@ func TestARunIsWholeRepetitionsWithTheFirstArmTurningAndTakesUpWhereItStopped(t 
 	t.Parallel()
 
 	picked := []task{named(t, "go-refs"), named(t, "ts-key"), named(t, "go-local")}
-	slots := plan(picked, []string{"large", "small"}, []string{armNone, armEngine}, 3)
+	slots := plan(picked, []string{"large", "small"}, []string{armNone, armCalled}, 3)
 	if len(slots) != 36 {
 		t.Fatalf("the plan has %d trials, want 3 tasks, 2 models, 2 arms and 3 repetitions", len(slots))
 	}
@@ -430,7 +430,7 @@ func TestARunIsWholeRepetitionsWithTheFirstArmTurningAndTakesUpWhereItStopped(t 
 			}
 		}
 	}
-	if first[armNone] != 9 || first[armEngine] != 9 {
+	if first[armNone] != 9 || first[armCalled] != 9 {
 		t.Errorf("the arms go first %v times, want each as often as the other", first)
 	}
 
@@ -475,9 +475,9 @@ func TestANoneTrialThatRanNyteCodeIsFlagged(t *testing.T) {
 	summarize(&printed, []record{
 		{Arm: armNone, Task: "go-refs", measures: ranIt},
 		{Arm: armNone, Task: "ts-key"},
-		{Arm: armEngine, Task: "go-refs", measures: ranIt, Setting: true, Listed: true},
+		{Arm: armCalled, Task: "go-refs", measures: ranIt, Setting: true, Listed: true},
 	})
-	if got := strings.Count(printed.String(), "CONTAMINATED"); got != 1 || !strings.Contains(printed.String(), "CONTAMINATED: the none arm's go-refs, rep 0, had the skill listed (false), read it (false) or ran the engine: 1 refs exit 0") {
+	if got := strings.Count(printed.String(), "CONTAMINATED"); got != 1 || !strings.Contains(printed.String(), "CONTAMINATED: the none arm's go-refs, rep 0, was told of the engine (false), read the skill (false) or ran the engine: 1 refs exit 0") {
 		t.Errorf("the summary flags %d trials, want only the none arm's go-refs:\n%s", got, printed.String())
 	}
 }
@@ -524,7 +524,7 @@ func TestARecordIsJudgedAgainFromWhatItHolds(t *testing.T) {
 	// A task of the hard tier is judged at its own pin, and its decoy, which
 	// type-checks on a Mac, is a broken build.
 	twin := named(t, "go-platform")
-	r = record{Arm: armEngine, Task: twin.name, Kind: change, Pin: twin.pin, Ended: "completed", Patch: string(fixture(twin.decoy))}
+	r = record{Arm: armCalled, Task: twin.name, Kind: change, Pin: twin.pin, Ended: "completed", Patch: string(fixture(twin.decoy))}
 	r.Expect = helps
 	if got, err := b.rescore(t.Context(), r); err != nil || got.OK || !got.Broken || !strings.Contains(got.Detail, "on linux") || got.Expect != twin.expect || got.Tier != tierHard {
 		t.Errorf("the decoy rescored as %+v (%v), want a build broken on linux, with the task's tier and what it expects now", got, err)

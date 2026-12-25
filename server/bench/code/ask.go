@@ -18,7 +18,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/client"
 )
 
-// engineArm sets a task up as a trial of the engine arm finds it, with no
+// engineArm sets a task up as a trial of the called arm finds it, with no
 // chat: the copy is trusted and has its declaration, the server is a trial's
 // with a trial's caches, and nyte is the shim. It returns what stops it.
 func (b bench) engineArm(ctx context.Context, t task) (taught, func(), error) {
@@ -37,7 +37,7 @@ func (b bench) engineArm(ctx context.Context, t task) (taught, func(), error) {
 	}
 	var confirmed taught
 	if err == nil {
-		confirmed, err = teach(ctx, owner, armEngine, b.homeDir(), b.copyDir())
+		confirmed, err = told(ctx, owner, armCalled, b.homeDir(), b.copyDir())
 	}
 	if err == nil {
 		err = b.installShim(shimWhole)

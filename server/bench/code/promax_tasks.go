@@ -131,7 +131,9 @@ type instance struct {
 	graded string
 	// merged is the task of a merged pull request, which is graded by its
 	// tests one by one, and rewrote the tests it adds or changes.
-	merged  *mergedTask
+	merged *mergedTask
+	// amended is what a second grade changes in the hidden tests.
+	amended []replace
 	rewrote []string
 }
 

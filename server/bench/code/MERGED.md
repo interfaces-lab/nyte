@@ -55,6 +55,12 @@ A task's file, `merged/<id>.json`, is described in [FORMAT.md](merged/FORMAT.md)
 
 A trial passes when every test that must turn does and none that must stay passing breaks. When one of them fails, the tree is graded again, up to three times in all, and a test counts as failed when it fails every time: `TestRecordingMetrics` of Kubernetes waits on a clock and failed once on the official change in a dry trial. The rule was made after that and before any Kubernetes trial by a model. A record has the number of gradings and the tests that changed their answer. Beside the verdict a record has what the repository's own linter newly finds, without tests, the files changed outside the official change, and the packages that newly fail to build or vet. They are measures and decide nothing.
 
+### A second grade
+
+`gitea-41119` has two grades, and every report gives both, the published one first. Its test `TestTokenHashMigrations` puts two invites into a table with an ID and a token alone, so both have team 0 and an empty email. A migration that puts the table's indexes back after SQLite rebuilds it fails there with `UNIQUE constraint failed: team_invite.team_id, team_invite.email`. No real table has two such rows, since the product's own struct has that index. The second grade gives the rows distinct teams and emails and changes nothing else (`second` in the task's file).
+
+It was made on 2026-12-24 after results were seen, when two trials with the engine and one without had failed by it. The verdict of a record stays the published one, and `swe.second` stands beside it. The official change passes both, and the untouched tree fails both.
+
 ## Harnesses
 
 Claude Code runs as in promax. What is said there of the sandbox, the caches, the grading and the scan for attempts holds here. This is what Codex needs beside it:
@@ -83,16 +89,15 @@ Claude Code reports a cost and Codex reports tokens alone: input, the part of it
 
 The export has a column for each, and the chart takes the computed one. On the eight recorded trials of promax the computed cost is within 0.1% of the reported one for six and 3 to 4% under for two, which had a request that Claude Code's session file doesn't hold. Nobody is billed either on a subscription.
 
-## An engine arm run later
+## Arms
 
-The section and the skill were rewritten after the first engine trials, so that they tell an agent to use the engine and don't leave the choice to it. The trials with the first text are kept and reported as `optional`. The none arm isn't told of the engine, so its trials hold for the new text too. This has to be the same for that:
+- `none`: nothing tells the agent of the engine.
+- `called`: the message begins with a link to the skill `nyte-code`, as an owner calls one, and then has the same statement. Nothing else differs.
+- `optional`: the first engine trials. A prompt section told the agent of the engine and left the choice to it. They are kept and reported, and not run any more.
 
-- **nyte:** the engine of `32a85f118f`. The section and the skill are both in `packages/agent/src/extensions/code.ts`, and this names no other file:
+The none arm was run once, with the build of `32a85f118f`, and the arm `called` later with another agent beside the same server. The none arm isn't told of the engine, so its trials pair with both. This has to be the same for that:
 
-  ```sh
-  git diff --name-only 32a85f118f <commit> -- . ':!server/bench' ':!*.md'
-  ```
-
+- **nyte:** the server's binary, byte for byte. The agent beside it is new and lacks the section, the setting `code.skill` and the hook that told subagents. `-dry` compares the first request of the arm `called` with the one kept of the none arm, and fails when more than the link differs.
 - **Harnesses:** Claude Code 2.1.354 and codex-cli 0.179.0, with the settings above.
 - **Models:** the five, resolved to `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `gpt-6-luna` and `gpt-6.3-astra`, all at the effort `medium`.
 - **Tasks:** the files in `merged/`, and the proofs in `selfcheck.json` that name the tests.
@@ -102,7 +107,7 @@ The section and the skill were rewritten after the first engine trials, so that 
 `-pair` joins the arms and refuses a pair whose harness version, models, effort, base commit, `.nyte/code.json`, number of tests that must turn or way of grading differ. git and the reader have to see to the rest.
 
 ```sh
-bin/codebench -suite merged -pair <none records> -with <engine records> -variant told -out told.jsonl
+bin/codebench -suite merged -pair <none records> -with <called records> -variant called -out called.jsonl
 ```
 
 What can't be the same is the time. The arms of a pair no longer ran one after the other, so a model that its maker changes in between, under the same name, would count as the engine's doing.

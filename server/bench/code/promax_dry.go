@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -273,25 +274,15 @@ func (b bench) dry(ctx context.Context, picked []instance, proven map[string]pro
 	}
 	var failed error
 	for i, in := range picked {
-		sections := map[string]string{}
 		for _, harness := range harnesses {
-			section, err := b.dryPair(ctx, into, in, proven[in.id], by[harness][i%len(by[harness])], arms, expected)
+			err := b.dryPair(ctx, into, in, proven[in.id], by[harness][i%len(by[harness])], arms, expected)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			failed = errors.Join(failed, err)
-			sections[harness] = section
 		}
 		if len(arms) == 1 {
-			// One arm says that a trial works, and there is nothing to compare.
 			continue
-		}
-		if len(harnesses) > 1 {
-			same := sections[harnesses[0]] == sections[harnesses[1]] && sections[harnesses[0]] != ""
-			fmt.Printf("%-28s the section is the same text for %s: %t\n", in.id, strings.Join(harnesses, " and "), same)
-			if !same {
-				failed = errors.Join(failed, fmt.Errorf("%s: the harnesses are given another section", in.id))
-			}
 		}
 		if err := b.probe(ctx, in); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
@@ -369,32 +360,6 @@ func (b bench) offered(ctx context.Context, in instance, harness string) error {
 	return fmt.Errorf("the server lists no model of %s: %w; %s", harness, err, b.logTail())
 }
 
-// toldIn is where a request has the text of a prompt section: in Claude Code's
-// system prompt, and in a developer message of Codex's.
-var toldIn = regexp.MustCompile(`^(?:system: text|input: content: text): (.*)$`)
-
-// sectionOf is what the engine arm's prompt has more, as text.
-func sectionOf(added []string) string {
-	var lines []string
-	for _, line := range added {
-		// Claude Code calls itself another name when anything is added.
-		if text := toldIn.FindStringSubmatch(line); len(text) == 2 && !strings.HasPrefix(text[1], "You are Claude Code") {
-			lines = append(lines, text[1])
-		}
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n")) + "\n"
-}
-
-// keepSection keeps the section for the records of trials with this build to
-// name.
-func (b bench) keepSection(harness, section string) error {
-	dir := filepath.Join(b.privateDir(), "skills")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "section-"+harness+"-"+b.build+".md"), []byte(section), 0o600)
-}
-
 var packageName = regexp.MustCompile(`(?m)^package (\w+)`)
 
 var declaredName = regexp.MustCompile(`(?m)^(?:func|type) ([A-Za-z]\w{3,})`)
@@ -431,7 +396,7 @@ func (b bench) probe(ctx context.Context, in instance) error {
 		if err != nil {
 			return err
 		}
-		_, err = teach(ctx, owner, armEngine, b.homeDir(), b.copyDir())
+		_, err = told(ctx, owner, armCalled, b.homeDir(), b.copyDir())
 		if err == nil {
 			err = with.installShim(shimWhole)
 		}
@@ -493,15 +458,16 @@ func (b bench) probe(ctx context.Context, in instance) error {
 	return nil
 }
 
-// dryPair is a dry trial in each of the arms by one agent, and gives the section
-// the engine arm was told more when it is both.
-func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, agent string, arms []string, expected map[string]string) (string, error) {
+// dryPair is a dry trial in each of the arms by one agent, and says whether the
+// first requests of the arms differ in more than the link to the skill.
+func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, agent string, arms []string, expected map[string]string) error {
 	var failed error
-	harness, told := harnessOf(agent), map[string][]string{}
+	link := ""
+	harness, asked := harnessOf(agent), map[string][]string{}
 	for _, arm := range arms {
 		model, err := script(ctx, b.rehearsal(in))
 		if err != nil {
-			return "", err
+			return err
 		}
 		with := b
 		// No model answers, so no window fills.
@@ -529,20 +495,21 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 		r := with.sweTrial(ctx, in, p, slot{task: in.id, agent: agent, arm: arm}, expected)
 		_ = model.server.Close()
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return ctx.Err()
 		}
 		if err := appendRecord(filepath.Join(into, "records.jsonl"), r); err != nil {
-			return "", err
+			return err
 		}
 		name := in.id + "." + harness + "." + arm
 		if err := os.WriteFile(filepath.Join(into, name+".json"), model.first, 0o600); err != nil {
-			return "", err
+			return err
 		}
 		var first any
 		if err := json.Unmarshal(model.first, &first); err != nil {
-			return "", fmt.Errorf("%s: no request offered tools: %w; %s", name, err, r.Error)
+			return fmt.Errorf("%s: no request offered tools: %w; %s", name, err, r.Error)
 		}
-		told[arm] = said(first)
+		asked[arm] = said(first)
+		link = cmp.Or(r.Link, link)
 		through := 0
 		for _, a := range r.Swe.Attempts {
 			if a.Through {
@@ -556,17 +523,33 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 			failed = errors.Join(failed, fmt.Errorf("%s: the dry trial is not as it must be: %s", name, r.Error))
 		}
 	}
-	if len(arms) == 1 {
-		return "", failed
+	if link == "" {
+		return failed
 	}
-	gone, added := sameBut(told[armNone], told[armEngine])
-	section := sectionOf(added)
-	fmt.Printf("%-28s %-28s the engine arm's first request has %d lines more and lacks %d; the section is %d bytes, %.12s\n", in.id, agent, len(added), len(gone), len(section), hashed(section))
-	text := "only in none:\n" + strings.Join(gone, "\n") + "\n\nonly in engine:\n" + strings.Join(added, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(into, in.id+"."+harness+".differs.txt"), []byte(text), 0o600); err != nil {
-		return "", err
+	// The none arm may have been run by an earlier build, whose request is kept.
+	if asked[armNone] == nil {
+		kept, err := os.ReadFile(filepath.Join(into, in.id+"."+harness+"."+armNone+".json")) //nolint:gosec // The bench's own file.
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.Join(failed, fmt.Errorf("%s %s: no request of the none arm is kept to compare with", in.id, harness))
+		}
+		var first any
+		if err := errors.Join(err, json.Unmarshal(kept, &first)); err != nil {
+			return err
+		}
+		asked[armNone] = said(first)
 	}
-	return section, errors.Join(failed, b.keepSection(harness, section))
+	unlinked, links := []string{}, 0
+	for _, line := range asked[armCalled] {
+		links += strings.Count(line, link)
+		unlinked = append(unlinked, strings.Replace(line, link, "", 1))
+	}
+	gone, added := sameBut(asked[armNone], unlinked)
+	fmt.Printf("%-28s %-28s the called arm's first request has the link %d times; without it, it has %d lines more than the none arm's and lacks %d\n", in.id, agent, links, len(added), len(gone))
+	if links != 1 || len(added)+len(gone) > 0 {
+		failed = errors.Join(failed, fmt.Errorf("%s %s: the arms differ in more than the link", in.id, harness))
+	}
+	text := "only in none:\n" + strings.Join(gone, "\n") + "\n\nonly in called, its link left out:\n" + strings.Join(added, "\n") + "\n"
+	return errors.Join(failed, os.WriteFile(filepath.Join(into, in.id+"."+harness+".differs.txt"), []byte(text), 0o600))
 }
 
 // cutOnce says the one command that was given two seconds is on the record as

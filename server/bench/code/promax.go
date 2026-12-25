@@ -195,10 +195,8 @@ func promaxRun(ctx context.Context) error {
 		return err
 	}
 	order, models := strings.Split(*arms, ","), strings.Split(*agents, ",")
-	for _, arm := range order {
-		if arm != armNone && arm != armEngine {
-			return errors.New("-arms takes none, engine or both")
-		}
+	if err := checkArms(order); err != nil {
+		return err
 	}
 	for _, agent := range models {
 		model, effort, _ := strings.Cut(agent, "@")
@@ -260,12 +258,12 @@ func (b bench) instances(ctx context.Context) ([]instance, error) {
 	return b.loadMerged(tasks)
 }
 
-// unused says that the engine arm's trials so far are enough to see that no
+// unused says that the trials with the engine so far are enough to see that no
 // agent calls the engine, and none did.
 func unused(records []record, variant string, after int) error {
 	ended, called := 0, 0
 	for _, r := range records {
-		if r.Variant != variant || r.Arm != armEngine || r.Error != "" {
+		if r.Variant != variant || r.Arm == armNone || r.Error != "" {
 			continue
 		}
 		ended++
@@ -276,7 +274,7 @@ func unused(records []record, variant string, after int) error {
 	if after == 0 || ended < after || called > 0 {
 		return nil
 	}
-	return fmt.Errorf("stopped: %d trials of the engine arm ended and none ran the engine, so the arms don't differ. -idle 0 goes on from here", ended)
+	return fmt.Errorf("stopped: %d trials with the engine ended and none ran the engine, so the arms don't differ. -idle 0 goes on from here", ended)
 }
 
 // spentWith is overspent of this lane's records and those of the lanes beside it.

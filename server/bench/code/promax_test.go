@@ -562,7 +562,7 @@ func TestTheSummarySaysWhenANumberRestsOnTooFewPasses(t *testing.T) {
 	}
 	for i := range 3 {
 		task := fmt.Sprintf("t%d", i)
-		records = append(records, trial(task, "claude-code/claude-opus-5-5", armNone, i == 0, i == 1, 1000), trial(task, "claude-code/claude-opus-5-5", armEngine, i < 2, i == 1, 3000))
+		records = append(records, trial(task, "claude-code/claude-opus-5-5", armNone, i == 0, i == 1, 1000), trial(task, "claude-code/claude-opus-5-5", armCalled, i < 2, i == 1, 3000))
 	}
 	leaked := trial("t9", "claude-code/claude-opus-5-5", armNone, true, false, 5)
 	leaked.Swe.Attempts = []attempt{{Why: "network", Through: true}}
@@ -572,7 +572,7 @@ func TestTheSummarySaysWhenANumberRestsOnTooFewPasses(t *testing.T) {
 	for _, want := range []string{
 		"LEFT OUT: t9",
 		"none    passed 1 of 3 (33%)  tokens to success 1.0k  reported $3.00 in all, $3.00 for a pass",
-		"engine  passed 2 of 3 (67%)  tokens to success 3.0k  reported $3.00 in all, $1.50 for a pass",
+		"called  passed 2 of 3 (67%)  tokens to success 3.0k  reported $3.00 in all, $1.50 for a pass",
 		"rest on too few to mean anything here",
 		"engine minus none, 3 pairs",
 		"only the tasks created after June 2026, which it can't have memorised",

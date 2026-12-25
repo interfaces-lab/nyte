@@ -58,12 +58,23 @@ func passed(r record) float64 {
 	return 0
 }
 
+// passedSecond is passed by the task's second grade, where it has one.
+func passedSecond(r record) float64 {
+	if r.Swe.Second == nil {
+		return passed(r)
+	}
+	if r.Swe.Second.OK {
+		return 1
+	}
+	return 0
+}
+
 // rowsOf gives each point of the records, none before engine and then the
 // cheapest first. The records a summary leaves out are left out here.
 func rowsOf(records []record) []row {
 	points := map[point]map[string][]record{}
 	for _, r := range records {
-		if r.Swe == nil || r.Error != "" || r.leaked() || r.Arm == armNone && (r.engineCalls() > 0 || r.Listed || r.SkillRead) {
+		if r.Swe == nil || r.Error != "" || r.leaked() || r.Arm == armNone && (r.engineCalls() > 0 || r.Setting || r.SkillRead) {
 			continue
 		}
 		p := point{variant: r.Variant, arm: r.Arm, harness: harnessOf(r.Agent), effort: r.Swe.Effort, build: r.Build, skill: r.Skill[:min(12, len(r.Skill))], section: r.Swe.Section[:min(12, len(r.Swe.Section))]}
@@ -89,7 +100,7 @@ func rowsOf(records []record) []row {
 		all = append(all, one)
 	}
 	slices.SortFunc(all, func(a, b row) int {
-		return cmp.Or(cmp.Compare(a.variant, b.variant), -cmp.Compare(a.arm, b.arm), cmp.Compare(a.cost, b.cost), cmp.Compare(a.model, b.model))
+		return cmp.Or(cmp.Compare(a.variant, b.variant), byArm(a.arm, b.arm), cmp.Compare(a.cost, b.cost), cmp.Compare(a.model, b.model))
 	})
 	return all
 }
@@ -100,7 +111,7 @@ func rowsOf(records []record) []row {
 // none has none.
 func export(w io.Writer, records []record) error {
 	out := csv.NewWriter(w)
-	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "engine_calls", "new_lint", "files_outside", "build", "skill", "section"}); err != nil {
+	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "score_second", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "engine_calls", "new_lint", "files_outside", "build", "skill", "section"}); err != nil {
 		return err
 	}
 	number := func(v float64) string {
@@ -121,7 +132,7 @@ func export(w io.Writer, records []record) error {
 		}
 		line := []string{
 			p.variant, p.arm, p.harness, p.model, p.effort, strconv.Itoa(len(p.trials)), strconv.Itoa(trials),
-			number(p.score), number(p.scoreLow), number(p.scoreHigh), number(p.cost), number(p.costLow), number(p.costHigh),
+			number(p.score), number(p.scoreLow), number(p.scoreHigh), number(p.over(passedSecond)), number(p.cost), number(p.costLow), number(p.costHigh),
 			number(p.over(func(r record) float64 { return given(r.Tokens.Cost) })),
 			number(p.over(func(r record) float64 {
 				if r.Swe.Must == 0 {

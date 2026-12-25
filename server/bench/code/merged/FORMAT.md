@@ -30,3 +30,5 @@ One JSON file for each task, named by its `id`. It holds what is ours to say. Th
   "lint": ["pnpm", "run", "oxlint", "{files}"]
 }
 ```
+
+`second` is optional: a change to a hidden test that was found to refuse correct work, with why. `replace` lists texts a file has once and what stands in their place. The tree is then graded a second time, and the first grade stays the verdict.

@@ -32,6 +32,7 @@ var sweMetrics = []metric{
 		}
 		return 0
 	}, whole, +1},
+	{"second pass%", func(r record) float64 { return 100 * passedSecond(r) }, whole, 1},
 	{"packages%", func(r record) float64 { return percent(float64(r.Swe.Passed), float64(r.Swe.Packages)) }, whole, +1},
 	{"builds%", func(r record) float64 {
 		if len(r.Swe.Build) == 0 {
@@ -127,7 +128,7 @@ func summarizeSwe(w io.Writer, records []record) {
 				}
 			}
 			continue
-		case r.Arm == armNone && (r.engineCalls() > 0 || r.Listed || r.SkillRead):
+		case r.Arm == armNone && (r.engineCalls() > 0 || r.Setting || r.SkillRead):
 			fmt.Fprintf(w, "LEFT OUT: %s is of the none arm and ran the engine: %s\n", where, exitsOf(r))
 			continue
 		}
@@ -183,13 +184,14 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 	fmt.Fprintf(w, "\n== %s\n", title)
 	fewest := math.MaxInt
 	kind, costs := oneCost(records)
-	for _, name := range []string{armNone, armEngine} {
+	engine := engineArmOf(records)
+	for _, name := range []string{armNone, engine} {
 		rows := arm(name)
 		if len(rows) == 0 {
 			fmt.Fprintf(w, "%-7s no trial\n", name)
 			continue
 		}
-		var passes, timeouts int
+		var passes, second, timeouts int
 		var spent, inPasses, cost float64
 		for _, r := range rows {
 			spent += float64(r.Tokens.all())
@@ -198,6 +200,7 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 				passes++
 				inPasses += float64(r.Tokens.all())
 			}
+			second += int(passedSecond(r))
 			if r.Ended == "timeout" {
 				timeouts++
 			}
@@ -209,13 +212,16 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 		}
 		fmt.Fprintf(w, "%-7s passed %d of %d (%.0f%%)  tokens to success %s  %s $%.2f in all, %s for a pass  tokens in all %s  out of time %d\n",
 			name, passes, len(rows), percent(float64(passes), float64(len(rows))), success, kind, cost, each, tokens(spent), timeouts)
+		if slices.ContainsFunc(rows, func(r record) bool { return r.Swe.Second != nil }) {
+			fmt.Fprintf(w, "%-8s by the second grade of the tasks that have one, made after results were seen: %d of %d\n", "", second, len(rows))
+		}
 	}
 	if fewest < enough {
 		fmt.Fprintf(w, "        an arm has %d passes, under %d: tokens to success, cost for a pass and the difference in passes rest on too few to mean anything here\n", fewest, enough)
 	}
 	all := scope{"all", func(record) bool { return true }}
 	count := len(pairs(records, all, sweMetrics[0]))
-	fmt.Fprintf(w, "%-14s %18s %18s   %-34s %s\n", "", armNone, armEngine, fmt.Sprintf("engine minus none, %d pairs", count), "pairs that favor engine:none")
+	fmt.Fprintf(w, "%-14s %18s %18s   %-34s %s\n", "", armNone, engine, fmt.Sprintf("engine minus none, %d pairs", count), "pairs that favor engine:none")
 	for _, m := range sweMetrics {
 		show := func(name string) string {
 			var values []float64
@@ -239,10 +245,10 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 			middle := (diffs[(len(diffs)-1)/2] + diffs[len(diffs)/2]) / 2
 			difference += " median " + m.show(middle)
 		}
-		if engine, none := favors(records, all, m); m.better != 0 {
-			favored = fmt.Sprintf("%d:%d", engine, none)
+		if with, without := favors(records, all, m); m.better != 0 {
+			favored = fmt.Sprintf("%d:%d", with, without)
 		}
-		fmt.Fprintf(w, "%-14s %18s %18s   %-34s %s\n", m.name, show(armNone), show(armEngine), difference, favored)
+		fmt.Fprintf(w, "%-14s %18s %18s   %-34s %s\n", m.name, show(armNone), show(engine), difference, favored)
 	}
 	fmt.Fprintf(w, "        ± is the standard deviation, over trials in an arm and over pairs in the difference. A pair is one task, model and repetition.\n")
 }
@@ -257,6 +263,9 @@ func sweLine(r record) string {
 	if r.OK {
 		verdict = "PASS"
 	}
+	if second := r.Swe.Second; second != nil {
+		verdict += map[bool]string{true: ", second grade PASS", false: ", second grade fail"}[second.OK]
+	}
 	return fmt.Sprintf("%s  %s (%s)  packages %d of %d  new build failures %d vet %d  files %d of %d  $%.2f reported, $%.2f by list  tokens %s  %.0f s  steps %d  engine: %s, refused %d  attempts %d",
 		head, verdict, r.Ended, r.Swe.Passed, r.Swe.Packages, len(r.Swe.Build), len(r.Swe.Vet), r.Swe.Reach.Touched, r.Swe.Reach.Want, r.Tokens.Cost, r.Swe.Computed, tokens(float64(r.Tokens.all())), r.Seconds, r.Steps, exitsOf(r), r.Refused, len(r.Swe.Attempts))
 }
@@ -266,7 +275,7 @@ func sweLine(r record) string {
 func summarizeTrials(w io.Writer, records []record) {
 	rows := slices.Clone(records)
 	slices.SortStableFunc(rows, func(a, b record) int {
-		return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Rep, b.Rep), -cmp.Compare(a.Arm, b.Arm))
+		return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Rep, b.Rep), byArm(a.Arm, b.Arm))
 	})
 	fmt.Fprintf(w, "\n%-32s %-16s %-6s %3s", "task", "model", "arm", "rep")
 	for _, m := range sweMetrics {
