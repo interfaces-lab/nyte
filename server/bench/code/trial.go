@@ -207,7 +207,9 @@ func (b bench) clear() error {
 		cancel()
 	}
 	var failed error
-	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), b.tmpDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
+	// Claude Code keeps what a command in the background prints in a folder of /tmp for the working folder.
+	printed, _ := filepath.Glob(filepath.Join("/private/tmp", fmt.Sprintf("claude-%d", os.Getuid()), unsafeInSlug.ReplaceAllString(b.copyDir(), "-")+"*"))
+	for _, dir := range append(slices.Concat(printed, b.leftovers()), b.copyDir(), b.homeDir(), b.tmpDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
 		failed = errors.Join(failed, os.RemoveAll(dir))
 	}
 	return failed
