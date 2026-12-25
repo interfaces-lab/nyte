@@ -209,7 +209,7 @@ test("Nyte's own loop, Claude Code with its subagents, and Codex are each taught
   expect((await told()).claude).toEqual({ type: "preset", preset: "claude_code", append: section });
 });
 
-test("the prompt says when to use the command and what it answers, and the skill has a line for every command", () => {
+test("the prompt says when to use the command and what it answers, and the skill names every command", () => {
   let taught: Extension | undefined;
   const dir = join(scratch, "lines");
 
@@ -234,50 +234,55 @@ test("the prompt says when to use the command and what it answers, and the skill
   expect(section).toContain("`nyte debug test --run <PATTERN> --break <FILE>:<L> --eval <EXPR>`");
   expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1750);
 
-  expect(
-    [...skill.matchAll(/^- `nyte (?<command>[a-z]+ [a-z|]+)[ `]/gmu)].map(
-      (match) => match.groups?.["command"],
-    ),
-  ).toEqual([
-    ...[
-      "show",
-      "refs",
-      "calls",
-      "impls",
-      "types",
-      "def",
-      "outline",
-      "symbols",
-      "check",
-      "rename",
-      "extract",
-      "inline",
-      "move",
-      "signature",
-      "fix",
-      "implement",
-      "generate",
-      "actions",
-      "act",
-      "format",
-      "imports",
-      "deps",
-      "upgrade",
-      "tidy",
-      "status",
-    ].map((command) => `code ${command}`),
+  const named = new Set(
+    [
+      ...skill.matchAll(
+        /`(?:nyte )?(?:code )?(?<command>[a-z]+(?: test| run| adapters| top)?)\b/gu,
+      ),
+    ].map((match) => match.groups?.["command"]),
+  );
+
+  for (const command of [
+    "show",
+    "refs",
+    "calls",
+    "impls",
+    "types",
+    "def",
+    "outline",
+    "symbols",
+    "check",
+    "rename",
+    "extract",
+    "inline",
+    "move",
+    "signature",
+    "fix",
+    "implement",
+    "generate test",
+    "actions",
+    "act",
+    "format",
+    "imports",
+    "deps",
+    "upgrade",
+    "tidy",
+    "status",
+    "test",
     "profile test",
-    "profile top|peek|lines",
-    "debug test",
+    "profile top",
     "debug test",
     "debug run",
-    "debug test|run",
-  ]);
-  expect(skill).toContain("\n- `nyte test [<PATH>...]`: ");
-  expect(skill).toContain("`nyte debug adapters --install js-debug` fetches it, once.");
+    "debug adapters",
+  ]) {
+    expect(named, `the skill names ${command}`).toContain(command);
+  }
+  for (const state of ["complete", "partial", "unavailable"]) {
+    expect(skill).toContain(`\n- \`${state}\`: `);
+  }
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );
   expect(`${section}${skill}`).not.toMatch(/\u2014|!/u);
-  expect(Buffer.byteLength(skill)).toBeLessThan(14_000);
+  expect(Buffer.byteLength(skill)).toBeLessThan(4700);
 });
