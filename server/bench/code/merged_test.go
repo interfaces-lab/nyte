@@ -97,6 +97,10 @@ func TestAPullRequestIsDividedProvenAndAdmitted(t *testing.T) {
 		t.Errorf("the base lacks %v by the compiler, want %v: %+v", names, want, p.Lacks)
 	}
 
+	if p.Seen != p.SeenOf || p.Seen < 5 {
+		t.Errorf("the tests run %d of %d lines of the change, want all of a function the test calls", p.Seen, p.SeenOf)
+	}
+
 	data := map[string]proof{task.ID: p}
 	if err := b.writeProofs(data); err != nil {
 		t.Fatal(err)
@@ -249,7 +253,7 @@ func TestTheExportHasARowForEachPoint(t *testing.T) {
 	t.Parallel()
 
 	trial := func(task, arm string, ok bool, cost float64) record {
-		return record{Variant: "v", Task: task, Agent: "claude-code/opus@medium", Arm: arm, Skill: "0123456789abcdef", Build: "b1", OK: ok, Tokens: usage{Cost: cost}, Swe: &sweRecord{Effort: "medium", Must: 4, Turned: 2, Models: map[string]usage{"claude-opus-5-6": {}}}}
+		return record{Variant: "v", Task: task, Agent: "claude-code/opus@medium", Arm: arm, Skill: "0123456789abcdef", Build: "b1", OK: ok, Tokens: usage{Cost: 7}, Swe: &sweRecord{Effort: "medium", Computed: cost, Must: 4, Turned: 2, Models: map[string]usage{"claude-opus-5-6": {}}}}
 	}
 	var said strings.Builder
 	leaked := trial("c", armNone, true, 9)
@@ -259,8 +263,8 @@ func TestTheExportHasARowForEachPoint(t *testing.T) {
 	}
 	rows := strings.Split(strings.TrimSpace(said.String()), "\n")
 	want := []string{
-		"v,none,claude-opus-5-6,medium,2,2,0.5000,0.0000,1.0000,2.0000,1.0000,3.0000,0.5000",
-		"v,engine,claude-opus-5-6,medium,2,2,1.0000,1.0000,1.0000,2.0000,2.0000,2.0000,0.5000",
+		"v,none,claude-code,claude-opus-5-6,medium,2,2,0.5000,0.0000,1.0000,2.0000,1.0000,3.0000,7.0000,0.5000",
+		"v,engine,claude-code,claude-opus-5-6,medium,2,2,1.0000,1.0000,1.0000,2.0000,2.0000,2.0000,7.0000,0.5000",
 	}
 	if len(rows) != 3 || !strings.HasPrefix(rows[1], want[0]) || !strings.HasPrefix(rows[2], want[1]) {
 		t.Errorf("the export is\n%s\nwant rows that begin\n%s", said.String(), strings.Join(want, "\n"))

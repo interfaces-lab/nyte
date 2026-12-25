@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// modelHosts are the only hosts a trial reaches: the model's and its sign-in's.
-var modelHosts = []string{"anthropic.com", "claude.ai", "claude.com"}
-
 // A gate is a trial's one way to a network. The sandbox around the trial's
 // server lets nothing leave this machine, and the server and all it starts are
 // told of this proxy, which runs outside the sandbox and connects to the
@@ -23,18 +20,20 @@ var modelHosts = []string{"anthropic.com", "claude.ai", "claude.com"}
 // end to end, and it sees only the names of hosts.
 type gate struct {
 	url string
+	// hosts are the model's and its sign-in's.
+	hosts []string
 
 	mu      sync.Mutex
 	refused map[string]int
 	server  *http.Server
 }
 
-func openGate(ctx context.Context) (*gate, error) {
+func openGate(ctx context.Context, hosts []string) (*gate, error) {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	g := &gate{url: "http://" + listener.Addr().String(), refused: map[string]int{}}
+	g := &gate{url: "http://" + listener.Addr().String(), hosts: hosts, refused: map[string]int{}}
 	g.server = &http.Server{Handler: http.HandlerFunc(g.serve), ReadHeaderTimeout: time.Minute}
 	go func() { _ = g.server.Serve(listener) }()
 	return g, nil
@@ -54,8 +53,8 @@ func (g *gate) env() []string {
 	}
 }
 
-func passes(host string) bool {
-	return slices.ContainsFunc(modelHosts, func(own string) bool { return host == own || strings.HasSuffix(host, "."+own) })
+func (g *gate) passes(host string) bool {
+	return slices.ContainsFunc(g.hosts, func(own string) bool { return host == own || strings.HasSuffix(host, "."+own) })
 }
 
 func (g *gate) serve(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +62,7 @@ func (g *gate) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		host, port = r.Host, "80"
 	}
-	if r.Method != http.MethodConnect || port != "443" || !passes(host) {
+	if r.Method != http.MethodConnect || port != "443" || !g.passes(host) {
 		g.mu.Lock()
 		// git, curl, Go and Claude Code itself each say who they are.
 		who, _, _ := strings.Cut(r.UserAgent(), " ")

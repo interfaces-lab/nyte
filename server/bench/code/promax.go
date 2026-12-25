@@ -24,11 +24,13 @@ var (
 	suite     = flag.String("suite", suiteNyte, "the tasks: nyte, the 27 written for this repository, promax, 18 Go tasks of SWE-Bench ProMax, or merged, tasks from recently merged pull requests. The last two have defaults of their own of -scratch, -agent, -reps, -timeout and -out")
 	prepare   = flag.Bool("prepare", false, "promax, merged: download the tasks' changes, the base commits, the modules they need and the linters. Nothing after it reaches a network but the model's")
 	rehearse  = flag.Bool("dry", false, "promax, merged: run both arms of each task with a scripted model in the model's place, compare what each was told, and ask the engine in each repository")
-	expects   = flag.String("expect", "claude-code/claude-opus-5-5=claude-opus-5-5,claude-code/opus=claude-opus-5-6,claude-code/sonnet=claude-sonnet-5-6,claude-code/haiku=claude-haiku-5-5", "promax, merged: the model that must answer each agent. A run stops at the first answer by another, or at another effort than the agent's")
+	expects   = flag.String("expect", "claude-code/claude-opus-5-5=claude-opus-5-5,claude-code/opus=claude-opus-5-6,claude-code/sonnet=claude-sonnet-5-6,claude-code/haiku=claude-haiku-5-5,codex-cli/gpt-6.3-astra=gpt-6.3-astra,codex-cli/gpt-6-luna=gpt-6-luna", "promax, merged: the model that must answer each agent. A run stops at the first answer by another, or at another effort than the agent's")
 	firstOnly = flag.Int("trials", 0, "promax, merged: stop once this many trials of the plan are recorded, for a look before the rest; 0 runs all")
 	draft     = flag.String("draft", "", "merged: a task's file that is not in the suite, to prepare, admit and prove as if it were")
 	admits    = flag.Bool("admit", false, "merged: print what the hidden tests of each task need that the base lacks and whether the statement says it, and fail on what it doesn't")
+	chart     = flag.String("chart", "", "promax, merged: files of records, comma separated, to draw as an SVG: score against the list price of a trial, a line for each arm through its models")
 	exports   = flag.String("export", "", "promax, merged: files of records, comma separated, to print as a row for each model, effort and arm: score, cost and their intervals over the tasks")
+	week      = flag.Float64("week", 60, "promax, merged: begin no trial once the harness says this much of its plan's weekly window is used, in percent, and stop; 0 doesn't watch it")
 	idle      = flag.Int("idle", 4, "promax, merged: stop when this many trials of the engine arm have ended and none ran a command of the engine, because the rest would compare two arms that are the same; 0 goes on")
 )
 
@@ -46,7 +48,7 @@ var suiteDefaults = map[string]map[string]string{
 	},
 	suiteMerged: {
 		"scratch": "~/nyte-scratch/merged",
-		"agent":   "claude-code/haiku@medium,claude-code/sonnet@medium,claude-code/opus@medium",
+		"agent":   "claude-code/haiku@medium,claude-code/sonnet@medium,claude-code/opus@medium,codex-cli/gpt-6-luna@medium,codex-cli/gpt-6.3-astra@medium",
 		"reps":    "1",
 		"timeout": "60m",
 		"variant": "merged",
@@ -79,11 +81,18 @@ func promaxRun(ctx context.Context) error {
 		}
 		return export(os.Stdout, records)
 	}
+	if *chart != "" {
+		records, err := readRecords(*chart)
+		if err != nil {
+			return err
+		}
+		return draw(os.Stdout, records)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	b := bench{variant: *variant, limit: *deadline, scratch: strings.Replace(*scratch, "~", home, 1)}
+	b := bench{variant: *variant, limit: *deadline, week: *week, scratch: strings.Replace(*scratch, "~", home, 1)}
 	if b.scratch, err = filepath.Abs(b.scratch); err != nil {
 		return err
 	}
@@ -260,9 +269,13 @@ func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[s
 		r.Swe.First = first[s]
 		return r
 	}, func(r record) error {
-		records = append(records, r)
 		fmt.Printf("%s  %s\n", time.Now().Format(time.TimeOnly), sweLine(r))
-		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle))
+		if r.Failure == weekFull {
+			// It never began, so there is nothing to keep.
+			return nil
+		}
+		records = append(records, r)
+		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle), b.weekAfter(r))
 	})
 	summarizeSwe(os.Stdout, records)
 	return errors.Join(ran, removeAll(b.warmDir()), removeAll(b.cacheDir()))

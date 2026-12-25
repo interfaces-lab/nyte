@@ -358,7 +358,7 @@ func (b bench) ownModules(ctx context.Context, all []instance) ([]string, error)
 		}
 	}
 	// Two publish under another name than their repository's.
-	own = append(own, "code.gitea.io/gitea", "k8s.io/kubernetes", "k8s.io/code-generator")
+	own = append(own, "code.gitea.io/gitea", "gitea.dev", "k8s.io/kubernetes", "k8s.io/code-generator")
 
 	var held []string
 	for _, project := range own {

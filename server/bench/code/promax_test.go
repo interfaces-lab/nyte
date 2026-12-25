@@ -522,11 +522,11 @@ func TestTheGateLetsOnlyTheModelsHostsThrough(t *testing.T) {
 	t.Parallel()
 
 	for host, want := range map[string]bool{"api.anthropic.com": true, "claude.ai": true, "github.com": false, "anthropic.com.evil.org": false, "notanthropic.com": false} {
-		if passes(host) != want {
+		if (&gate{hosts: modelHosts[harnessClaude]}).passes(host) != want {
 			t.Errorf("%s passes: %t", host, !want)
 		}
 	}
-	g, err := openGate(t.Context())
+	g, err := openGate(t.Context(), modelHosts[harnessCodex])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,8 +571,8 @@ func TestTheSummarySaysWhenANumberRestsOnTooFewPasses(t *testing.T) {
 	summarizeSwe(&said, records)
 	for _, want := range []string{
 		"LEFT OUT: t9",
-		"none    passed 1 of 3 (33%)  tokens to success 1.0k  cost $3.00 in all, $3.00 for a pass",
-		"engine  passed 2 of 3 (67%)  tokens to success 3.0k  cost $3.00 in all, $1.50 for a pass",
+		"none    passed 1 of 3 (33%)  tokens to success 1.0k  reported $3.00 in all, $3.00 for a pass",
+		"engine  passed 2 of 3 (67%)  tokens to success 3.0k  reported $3.00 in all, $1.50 for a pass",
 		"rest on too few to mean anything here",
 		"engine minus none, 3 pairs",
 		"only the tasks created after June 2026, which it can't have memorised",

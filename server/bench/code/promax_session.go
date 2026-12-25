@@ -14,15 +14,18 @@ import (
 	"time"
 )
 
-// A session is what Claude Code's own files of a trial's chat say, which the
+// A session is what a harness's own files of a trial's chat say, which the
 // server's API doesn't: each request with its model, its effort and its
-// tokens, and when each tool was called. The files are the ones Claude Code
+// tokens, and when each tool was called. The files are the ones it
 // writes for the copy's folder, the main chat's and its subagents'.
 type session struct {
 	Requests []request
 	Tools    []toolUse
 	// Compactions is how often the context was summed up to go on.
 	Compactions int
+	// Limits is the plan's windows in percent as the last response told them,
+	// which only Codex's files have.
+	Limits map[string]float64
 }
 
 // A request is one response of the model.
@@ -40,12 +43,15 @@ func (r request) context() int64 { return r.Usage.Input + r.Usage.CacheRead + r.
 
 // A toolUse is a tool call whole, with what it answered.
 type toolUse struct {
-	ID     string
-	Name   string
-	Input  string
-	At     time.Time
-	Result string
-	Failed bool
+	ID    string
+	Name  string
+	Input string
+	// Commands are the shell commands in the input, where the tool is given
+	// a script that runs several.
+	Commands []string
+	At       time.Time
+	Result   string
+	Failed   bool
 }
 
 type sessionLine struct {
@@ -63,6 +69,9 @@ type sessionLine struct {
 			Output     int64 `json:"output_tokens"`
 			CacheRead  int64 `json:"cache_read_input_tokens"`
 			CacheWrite int64 `json:"cache_creation_input_tokens"`
+			Written    struct {
+				Hour int64 `json:"ephemeral_1h_input_tokens"`
+			} `json:"cache_creation"`
 		} `json:"usage"`
 	} `json:"message"`
 }
@@ -113,7 +122,7 @@ func readSession(folders []string) (session, error) {
 				// A response is a line for each of its blocks, and the last
 				// says how much it wrote in all.
 				u := l.Message.Usage
-				s.Requests[at].Usage = usage{Input: u.Input, Output: max(u.Output, s.Requests[at].Usage.Output), CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+				s.Requests[at].Usage = usage{Input: u.Input, Output: max(u.Output, s.Requests[at].Usage.Output), CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CacheWrite1h: u.Written.Hour}
 			}
 			var blocks []struct {
 				Type   string         `json:"type"`

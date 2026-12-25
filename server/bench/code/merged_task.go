@@ -70,15 +70,37 @@ type runner struct {
 	// built and vetted: the packages graded or changed and those that import them.
 	Module   string   `json:"module,omitzero"`
 	Packages []string `json:"packages,omitzero"`
-	Checks   string   `json:"checks,omitzero"`
-	Env      []string `json:"env,omitzero"`
-	Tags     string   `json:"tags,omitzero"`
+	// Some are packages too large to grade whole, as those of integration
+	// tests, each graded by the tests named.
+	Some   []some   `json:"some,omitzero"`
+	Checks string   `json:"checks,omitzero"`
+	Env    []string `json:"env,omitzero"`
+	Tags   string   `json:"tags,omitzero"`
 	// Install, Test, Types and Lint are commands of a runner command, each as
 	// its words. {files} in Test stands for the hidden test files.
 	Install []string `json:"install,omitzero"`
 	Test    []string `json:"test,omitzero"`
 	Types   []string `json:"types,omitzero"`
 	Lint    []string `json:"lint,omitzero"`
+}
+
+// some is a package graded by some of its tests.
+type some struct {
+	Package string   `json:"package"`
+	Tests   []string `json:"tests"`
+}
+
+// goRuns are the arguments of the go test commands that grade the task.
+func (r runner) goRuns() [][]string {
+	var tags []string
+	if r.Tags != "" {
+		tags = []string{"-tags=" + r.Tags}
+	}
+	runs := [][]string{slices.Concat(tags, r.Packages)}
+	for _, s := range r.Some {
+		runs = append(runs, slices.Concat(tags, []string{"-run", "^(" + strings.Join(s.Tests, "|") + ")$", s.Package}))
+	}
+	return runs
 }
 
 func (t mergedTask) statement() string {
@@ -296,12 +318,8 @@ func (b bench) loadMerged(tasks []mergedTask) ([]instance, error) {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return nil, err
 		}
-		run := slices.Clone(t.Runner.Packages)
-		if t.Runner.Tags != "" {
-			run = append([]string{"-tags=" + t.Runner.Tags}, run...)
-		}
 		all = append(all, instance{
-			id: t.ID, version: t.Kind, module: cmp.Or(t.Runner.Module, "."), env: t.Runner.Env, runs: [][]string{run}, checks: t.Runner.Checks, tags: t.Runner.Tags,
+			id: t.ID, version: t.Kind, module: cmp.Or(t.Runner.Module, "."), env: t.Runner.Env, runs: t.Runner.goRuns(), checks: t.Runner.Checks, tags: t.Runner.Tags,
 			ID: t.ID, Repo: t.Repo, Base: t.Base, Statement: t.statement(), Patch: p.Solution, TestPatch: p.Hidden, Created: t.Merged,
 			graded: p.Hidden, merged: &t, rewrote: p.Rewrote,
 		})
@@ -310,13 +328,15 @@ func (b bench) loadMerged(tasks []mergedTask) ([]instance, error) {
 }
 
 // trainedTo is the last day of each model's training data, as Anthropic's
-// overview of the models has it.
+// overview of the models and OpenAI's page of each model have it.
 var trainedTo = map[string]string{
 	"claude-opus-5-6":   "2026-10-31",
 	"claude-sonnet-5-6": "2026-10-31",
 	"claude-opus-5-5":   "2026-06-30",
 	"claude-haiku-5-5":  "2026-06-30",
 	"claude-fable-5-2":  "2026-06-30",
+	"gpt-6.3-astra":     "2026-05-18",
+	"gpt-6-luna":        "2026-05-18",
 }
 
 // unseen says why a model may know a task's change, and nil when it can't.

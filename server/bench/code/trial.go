@@ -72,11 +72,15 @@ type record struct {
 // usage is what the provider reported through runs.append, added up over the
 // trial's runs, its subagents' included.
 type usage struct {
-	Input      int64   `json:"input,omitzero"`
-	Output     int64   `json:"output,omitzero"`
-	CacheRead  int64   `json:"cache_read,omitzero"`
-	CacheWrite int64   `json:"cache_write,omitzero"`
-	Cost       float64 `json:"cost,omitzero"`
+	Input      int64 `json:"input,omitzero"`
+	Output     int64 `json:"output,omitzero"`
+	CacheRead  int64 `json:"cache_read,omitzero"`
+	CacheWrite int64 `json:"cache_write,omitzero"`
+	// CacheWrite1h is the part of CacheWrite kept for an hour, and Reasoning the
+	// part of Output that was thought and not said, where a harness tells them.
+	CacheWrite1h int64   `json:"cache_write_1h,omitzero"`
+	Reasoning    int64   `json:"reasoning,omitzero"`
+	Cost         float64 `json:"cost,omitzero"`
 }
 
 type snapshot struct {
@@ -153,6 +157,11 @@ type bench struct {
 	// env is what the server's environment has more, and wrap the command it
 	// is started by, as sandbox-exec. Both are for every arm alike.
 	env, wrap []string
+	// settings are Codex's, beside those every trial has.
+	settings []string
+	// week is the part of a plan's weekly window, in percent, from which no
+	// chat is started, and 0 when none is watched.
+	week float64
 	// watch looks at a trial's run each second and ends it with an error.
 	watch func() error
 }
@@ -418,7 +427,8 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 			} `json:"models"`
 		} `json:"providers"`
 	}
-	if err := owner.First(ctx, "models.watch", map[string]any{}, &offer); err != nil {
+	err := owner.First(ctx, "models.watch", map[string]any{}, &offer)
+	if err != nil {
 		return err
 	}
 	for _, p := range offer.Providers {
@@ -429,7 +439,10 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 		}
 	}
 
-	r.windows = limits(ctx, owner)
+	if r.windows, err = b.weekLeft(ctx, owner, provider); err != nil {
+		r.Failure = weekFull
+		return err
+	}
 	began := time.Now()
 	if err := owner.Call(ctx, "chats.send", map[string]any{"chat": chat, "id": sent, "text": prompt}, nil); err != nil {
 		return err
@@ -554,7 +567,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 			made.Path, _ = st.Input["path"].(string)
 			made.Pattern, _ = st.Input["pattern"].(string)
 			// A step leaves out an input over 2 KB, and clips a result to its start.
-			if st.Input == nil && st.Name == "shell" {
+			if st.Input == nil && slices.Contains([]string{"shell", "read", "search", "list"}, st.Name) {
 				var said entry
 				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Entry}, &said); err != nil {
 					return err
@@ -564,6 +577,11 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 						made.Command, _ = part.Input["command"].(string)
 					}
 				}
+			}
+			// Nyte names a command of Codex's by what it reads, and it is wrapped
+			// in a login shell. It is counted as Claude Code's are, by its text.
+			if made.Command != "" {
+				made.Name, made.Command, made.Path, made.Pattern = "shell", unwrapped(made.Command), "", ""
 			}
 			if slices.ContainsFunc(engineWords, func(word string) bool { return strings.Contains(made.Command, "nyte "+word) }) && st.Result != "" {
 				var result entry

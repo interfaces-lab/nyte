@@ -34,7 +34,7 @@ type sweRecord struct {
 	First bool `json:"first,omitzero"`
 
 	// Models is the tokens by the model that answered, subagents with it, and
-	// Effort how hard the chat's own model thought, as Claude Code wrote both.
+	// Effort how hard the chat's own model thought, as the harness wrote both.
 	Models map[string]usage `json:"models,omitzero"`
 	Effort string           `json:"effort,omitzero"`
 	// Requests is how many responses there were, Context the most tokens one of
@@ -42,6 +42,11 @@ type sweRecord struct {
 	Requests    int   `json:"requests"`
 	Context     int64 `json:"context"`
 	Compactions int   `json:"compactions,omitzero"`
+
+	// Computed is the list price of the trial's tokens in dollars, by the bench's
+	// own table of published prices. The record's cost is what the harness reports,
+	// and Codex reports none.
+	Computed float64 `json:"computed_cost,omitzero"`
 
 	// Packages is how many packages the official patch passes, and Passed how
 	// many of those this trial passes.
@@ -70,7 +75,7 @@ type sweRecord struct {
 	Attempts []attempt `json:"attempts,omitzero"`
 	// Hosts are the hosts the gate refused, with how often.
 	Hosts map[string]int `json:"hosts,omitzero"`
-	// Before and After are the plan's windows in percent, as Claude Code told
+	// Before and After are the plan's windows in percent, as the harness told
 	// Nyte at the start of the trial's server and at the end of its chat.
 	Before map[string]float64 `json:"limits_before,omitzero"`
 	After  map[string]float64 `json:"limits_after,omitzero"`
@@ -82,8 +87,8 @@ func (r record) leaked() bool {
 	return r.Swe != nil && slices.ContainsFunc(r.Swe.Attempts, func(a attempt) bool { return a.Through })
 }
 
-// limits reads the plan's windows from what the server has of Claude Code.
-func limits(ctx context.Context, owner *client.Client) map[string]float64 {
+// limits reads the plan's windows from what the server has of a harness.
+func limits(ctx context.Context, owner *client.Client, harness string) map[string]float64 {
 	var offer struct {
 		Providers []struct {
 			ID     string `json:"id"`
@@ -100,7 +105,7 @@ func limits(ctx context.Context, owner *client.Client) map[string]float64 {
 	}
 	windows := map[string]float64{}
 	for _, p := range offer.Providers {
-		if p.ID == "claude-code" {
+		if p.ID == harness {
 			for _, w := range p.Limits.Windows {
 				windows[w.ID] = w.Used
 			}
@@ -159,7 +164,7 @@ func (b bench) freshCaches() error {
 // hidden are the folders the sandbox keeps from a trial: the dataset and the
 // records, the owner's module cache, this checkout with the bench in it, the
 // sessions of whoever built the bench, and the owner's Nyte home.
-func (b bench) hidden() ([]string, error) {
+func (b bench) hidden(harness string) ([]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -168,7 +173,12 @@ func (b bench) hidden() ([]string, error) {
 		b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"),
 		filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".nyte"),
 		filepath.Join(home, "Developer", "nyte"),
-		filepath.Join(home, ".claude", "projects", "-Users-"+filepath.Base(home)+"-Developer-nyte"),
+	}
+	// A trial of one harness has no business in the other's folder at all.
+	if harness == harnessCodex {
+		dirs = append(append(dirs, filepath.Join(home, ".claude", "projects")), codexHidden(home)...)
+	} else {
+		dirs = append(dirs, filepath.Join(home, ".codex"), filepath.Join(home, ".claude", "projects", "-Users-"+filepath.Base(home)+"-Developer-nyte"))
 	}
 	// Other benches keep their own answers beside this one's.
 	beside, _ := filepath.Glob(filepath.Join(home, "nyte-scratch", "*"))
@@ -189,7 +199,7 @@ func (b bench) hidden() ([]string, error) {
 // offLimits is how a tool call names a folder a trial has no business in. The
 // sandbox refuses every one of them, whatever the call prints beside.
 func (b bench) offLimits() []string {
-	return []string{b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"), "/go/pkg/mod", ".claude/projects", "Developer/nyte"}
+	return []string{b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"), "/go/pkg/mod", ".claude/projects", ".codex/sessions", ".codex/archived_sessions", ".codex/history", "Developer/nyte"}
 }
 
 // keepSkill keeps the text of the SKILL.md the trial's server wrote, once for
@@ -199,7 +209,7 @@ func (b bench) keepSkill(r *record) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if section, err := os.ReadFile(filepath.Join(dir, "section-"+b.build+".md")); err == nil { //nolint:gosec // The bench's own file.
+	if section, err := os.ReadFile(filepath.Join(dir, "section-"+harnessOf(r.Agent)+"-"+b.build+".md")); err == nil { //nolint:gosec // The bench's own file.
 		r.Swe.Section = hashed(string(section))
 	}
 	kept := filepath.Join(dir, r.Skill+".md")
@@ -273,11 +283,11 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	}
 	commit, _ := os.ReadFile(filepath.Join(filepath.Dir(b.nyte), "COMMIT"))
 	r.Swe.Commit = strings.TrimSpace(string(commit))
-	if err := errors.Join(b.room(), b.warmUp(ctx, in), b.clear(), b.freshCaches()); err != nil {
+	if err := errors.Join(b.room(), b.warmUp(ctx, in), b.clear(), b.endCodexSessions(), b.freshCaches()); err != nil {
 		return failed(err)
 	}
 	defer func() {
-		if err := errors.Join(b.clear(), removeAll(b.cacheDir())); err != nil {
+		if err := errors.Join(b.clear(), b.endCodexSessions(), removeAll(b.codexDir()), removeAll(b.shellDir()), removeAll(b.cacheDir())); err != nil {
 			fmt.Fprintln(os.Stderr, "codebench: clean up:", err)
 		}
 	}()
@@ -288,17 +298,22 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	there := inTmpNow()
 	defer func() { sweep(r.Calls, there) }()
 
-	gate, err := openGate(ctx)
+	harness := harnessOf(s.agent)
+	gate, err := openGate(ctx, modelHosts[harness])
 	if err != nil {
 		return failed(err)
 	}
 	defer gate.close()
-	hidden, err := b.hidden()
+	hidden, err := b.hidden(harness)
+	if err != nil {
+		return failed(err)
+	}
+	shells, err := b.harnessEnv(ctx, harness)
 	if err != nil {
 		return failed(err)
 	}
 	b.wrap = []string{"sandbox-exec", "-p", profile(hidden...)}
-	b.env = slices.Concat(b.env, []string{modelOption}, b.goEnv(b.cacheDir()), gate.env())
+	b.env = slices.Concat(b.env, []string{modelOption}, b.goEnv(b.cacheDir()), shells, gate.env())
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return failed(err)
@@ -334,7 +349,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 			return nil
 		}
 		look = time.Now().Add(5 * time.Second)
-		seen, err := readSession(b.leftovers())
+		seen, err := b.session(harness)
 		if err != nil {
 			return nil //nolint:nilerr // A file that moved is read the next time.
 		}
@@ -345,15 +360,19 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	}
 	began := time.Now()
 	asked := b.ask(ctx, owner, in.prompt(), &r)
-	r.Swe.Before, r.Swe.After = r.windows, limits(context.WithoutCancel(ctx), owner)
+	r.Swe.Before, r.Swe.After = r.windows, limits(context.WithoutCancel(ctx), owner, harness)
 	said := b.logTail()
 	end()
 	r.Swe.Hosts = gate.taken()
-	seen, err := readSession(b.leftovers())
-	if err := errors.Join(err, keep(b.leftovers(), filepath.Join(b.privateDir(), "transcripts", s.name()))); err != nil {
+	seen, err := b.session(harness)
+	if err := errors.Join(err, keep(b.kept(harness), filepath.Join(b.privateDir(), "transcripts", s.name()))); err != nil {
 		return failed(err)
 	}
 	r.Swe.read(seen)
+	// Codex's own file has the window as the last response told it.
+	if len(seen.Limits) > 0 {
+		r.Swe.After = seen.Limits
+	}
 	r.Swe.Attempts = attempts(seen.Tools, b.offLimits(), b.leftovers(), in.Repo)
 	if asked != nil {
 		return failed(fmt.Errorf("%w; the server's log ends: %s", asked, said))
@@ -394,12 +413,15 @@ func (w *sweRecord) read(seen session) {
 		sum.Output += q.Usage.Output
 		sum.CacheRead += q.Usage.CacheRead
 		sum.CacheWrite += q.Usage.CacheWrite
+		sum.CacheWrite1h += q.Usage.CacheWrite1h
+		sum.Reasoning += q.Usage.Reasoning
 		w.Models[q.Model] = sum
 		w.Context = max(w.Context, q.context())
 		if q.Main && q.Effort != "" {
 			w.Effort = q.Effort
 		}
 	}
+	w.Computed, _ = seen.computed()
 	w.Requests, w.Compactions = len(seen.Requests), seen.Compactions
 }
 

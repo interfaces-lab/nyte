@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -45,21 +46,24 @@ func (s source) text(node any) string {
 	return out.String()
 }
 
-// tests are the top-level tests a file declares, each with its text.
-func (s source) tests() map[string]string {
+// funcs are the functions and methods a file declares, each with its text.
+func (s source) funcs() map[string]string {
 	found := map[string]string{}
 	for _, d := range s.file.Decls {
-		if f, ok := d.(*ast.FuncDecl); ok && f.Recv == nil && regexp.MustCompile(`^(Test|Example|Fuzz)`).MatchString(f.Name.Name) && f.Name.Name != "TestMain" {
-			found[f.Name.Name] = s.text(f)
+		if f, ok := d.(*ast.FuncDecl); ok {
+			found[f.Name.Name] += s.text(f)
 		}
 	}
 	return found
 }
 
+var testName = regexp.MustCompile(`^(Test|Example|Fuzz)`)
+
 // rewrote lists the tests of the hidden patch that the base has not, or has
-// with another text.
+// with another text, or that call a helper of which that is true.
 func (b bench) rewrote(ctx context.Context, t mergedTask, hidden string) ([]string, error) {
-	var names []string
+	type folder struct{ before, after map[string]string }
+	folders := map[string]folder{}
 	for _, f := range filesOf(hidden) {
 		if f.Gone || !strings.HasSuffix(f.To, "_test.go") {
 			continue
@@ -68,13 +72,38 @@ func (b bench) rewrote(ctx context.Context, t mergedTask, hidden string) ([]stri
 		if !ok {
 			return nil, fmt.Errorf("%s: %s can't be read at the merge", t.ID, f.To)
 		}
-		before := map[string]string{}
-		if was, ok := b.parsed(ctx, t, t.Base, f.From); ok {
-			before = was.tests()
+		in := path.Dir(f.To)
+		if folders[in].after == nil {
+			folders[in] = folder{map[string]string{}, map[string]string{}}
 		}
-		for name, text := range after.tests() {
-			if before[name] != text {
-				names = append(names, path.Dir(f.To)+"."+name)
+		maps.Copy(folders[in].after, after.funcs())
+		if was, ok := b.parsed(ctx, t, t.Base, f.From); ok {
+			maps.Copy(folders[in].before, was.funcs())
+		}
+	}
+	var names []string
+	for in, f := range folders {
+		changed := map[string]bool{}
+		for name, text := range f.after {
+			changed[name] = f.before[name] != text
+		}
+		for grew := true; grew; {
+			grew = false
+			for name, text := range f.after {
+				if changed[name] {
+					continue
+				}
+				for _, called := range regexp.MustCompile(`\w+`).FindAllString(text, -1) {
+					if changed[called] {
+						changed[name], grew = true, true
+						break
+					}
+				}
+			}
+		}
+		for name, is := range changed {
+			if is && testName.MatchString(name) && name != "TestMain" {
+				names = append(names, in+"."+name)
 			}
 		}
 	}
@@ -428,6 +457,19 @@ func (b bench) lacks(ctx context.Context, in instance, base string) ([]lack, err
 	return missingIn(said.String()), err
 }
 
+// lacksAlone is lacks on a copy of its own.
+func (b bench) lacksAlone(ctx context.Context, in instance) (found []lack, err error) {
+	defer func() { err = errors.Join(err, b.clear(), removeAll(b.cacheDir())) }()
+	if err := b.clear(); err != nil {
+		return nil, err
+	}
+	base, err := b.sweCopy(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return b.lacks(ctx, in, base)
+}
+
 // admit prints what a reader needs to accept a task, and fails for what no
 // reader may accept: a name the tests need that the statement doesn't say, or a link.
 func (b bench) admit(ctx context.Context, w io.Writer, t mergedTask) error {
@@ -461,7 +503,10 @@ func (b bench) admit(ctx context.Context, w io.Writer, t mergedTask) error {
 	}
 	of, ok := proven[t.ID]
 	if !ok {
-		return fmt.Errorf("%s: run -selfcheck first, which builds the hidden tests on the base", t.ID)
+		// Not proven yet: the build alone says whether a proof is worth its time.
+		if of.Lacks, err = b.lacksAlone(ctx, in[0]); err != nil {
+			return err
+		}
 	}
 	is := map[string]string{}
 	for _, n := range found {

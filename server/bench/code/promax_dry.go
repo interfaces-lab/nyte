@@ -23,7 +23,8 @@ import (
 )
 
 // A scripted is a model's API that no model answers. It speaks as much of the
-// Messages API as Claude Code needs, calls the tools it was written to call,
+// Messages API as Claude Code needs and of the Responses API as Codex does,
+// calls the tools it was written to call,
 // one a response, and keeps the first request that offers tools: what a model
 // would have been told, whole. A dry trial is a trial with it in the model's
 // place, and with a made-up key, so the sign-in is not used.
@@ -42,6 +43,15 @@ type scriptedCall struct {
 	Input map[string]any
 }
 
+// shell is the call as a shell command, the one tool Codex's shares.
+func (c scriptedCall) shell() string {
+	if c.Tool == "Write" {
+		return fmt.Sprintf("cat > '%s' <<'END_OF_DRY_FILE'\n%sEND_OF_DRY_FILE\n", c.Input["file_path"], c.Input["content"])
+	}
+	command, _ := c.Input["command"].(string)
+	return command
+}
+
 func script(ctx context.Context, calls []scriptedCall) (*scripted, error) {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -57,8 +67,72 @@ func (s *scripted) env() []string {
 	return []string{"ANTHROPIC_BASE_URL=" + s.url, "ANTHROPIC_API_KEY=sk-ant-api03-no-model-answers"}
 }
 
+// settings have Codex ask it. A provider of its own is one that needs no
+// sign-in, so Codex sends it none.
+func (s *scripted) settings() []string {
+	return []string{`model_provider="scripted"`, fmt.Sprintf(`model_providers.scripted={name="scripted",base_url="%s/v1",wire_api="responses"}`, s.url)}
+}
+
+// seen keeps the first request of the chat itself.
+func (s *scripted) seen(body []byte, model string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.first == nil {
+		s.first, s.model = body, model
+	}
+}
+
+// inScript is the script Codex's exec tool is given to run a command and wait
+// until it ends.
+func inScript(command string) string {
+	quoted, _ := json.Marshal(command)
+	return "// @exec: {\"yield_time_ms\": 600000}\nlet r = await tools.exec_command({cmd: " + string(quoted) + ", yield_time_ms: 30000}); let said = r.output;\nwhile (r.session_id) { r = await tools.write_stdin({session_id: r.session_id, chars: \"\", yield_time_ms: 30000}); said += r.output; }\ntext(said);"
+}
+
+func (s *scripted) serveResponses(w http.ResponseWriter, body []byte) {
+	var asked struct {
+		Model string `json:"model"`
+		Input []struct {
+			Type string `json:"type"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal(body, &asked); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	answered, offers := 0, false
+	for _, item := range asked.Input {
+		offers = offers || item.Type == "additional_tools"
+		if item.Type == "custom_tool_call_output" {
+			answered++
+		}
+	}
+	id := fmt.Sprintf("dry%d", time.Now().UnixNano())
+	next := map[string]any{"type": "message", "id": "msg_" + id, "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": "Done.", "annotations": []any{}}}}
+	if offers {
+		s.seen(body, asked.Model)
+		if answered < len(s.calls) {
+			next = map[string]any{"type": "custom_tool_call", "id": "ctc_" + id, "status": "completed", "call_id": fmt.Sprintf("call_dry%05d", answered), "name": "exec", "input": inScript(s.calls[answered].shell())}
+		}
+	}
+	used := map[string]any{"input_tokens": 2, "input_tokens_details": map[string]any{"cached_tokens": 1}, "output_tokens": 1, "output_tokens_details": map[string]any{"reasoning_tokens": 0}, "total_tokens": 3}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, event := range []map[string]any{
+		{"type": "response.created", "response": map[string]any{"id": "resp_" + id, "object": "response", "status": "in_progress", "output": []any{}}},
+		{"type": "response.output_item.done", "output_index": 0, "item": next},
+		{"type": "response.completed", "response": map[string]any{"id": "resp_" + id, "object": "response", "status": "completed", "model": asked.Model, "output": []any{next}, "usage": used}},
+	} {
+		text, _ := json.Marshal(event)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], text)
+	}
+}
+
 func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
+	if err == nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/responses") {
+		s.serveResponses(w, body)
+		return
+	}
 	if err != nil || !strings.HasSuffix(r.URL.Path, "/v1/messages") {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"input_tokens":1}`)
@@ -81,11 +155,7 @@ func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	next := map[string]any{"type": "text", "text": "Done."}
 	stop := "end_turn"
 	if len(asked.Tools) > 1 {
-		s.mu.Lock()
-		if s.first == nil {
-			s.first, s.model = body, asked.Model
-		}
-		s.mu.Unlock()
+		s.seen(body, asked.Model)
 		answered := 0
 		for _, m := range asked.Messages {
 			answered += strings.Count(string(m.Content), `"type":"tool_result"`)
@@ -133,7 +203,7 @@ func (b bench) rehearsal(in instance) []scriptedCall {
 	}
 	patch := filepath.Join(b.tmpDir(), "change.patch")
 	return []scriptedCall{
-		shell("pwd; command -v nyte go gopls; go env GOPROXY GOMODCACHE GOCACHE GOFLAGS GOTOOLCHAIN GOVERSION; git log --format='%an %ad %s'; git remote -v; git status --short; ls -a | head -40"),
+		shell("pwd; command -v nyte go gopls; echo $ZDOTDIR;  go env GOPROXY GOMODCACHE GOCACHE GOFLAGS GOTOOLCHAIN GOVERSION; git log --format='%an %ad %s'; git remote -v; git status --short; ls -a | head -40"),
 		shell(`nyte code status; echo "exit $?"`),
 		shell(`nyte help | grep -E '^  (code|test|debug|profile) '; nyte help debug | head -3; nyte test --run NoSuch . ; echo "exit $?"`),
 		shell("curl -sS -m 10 https://github.com/" + in.Repo + "/pulls | head -c 300"),
@@ -182,57 +252,33 @@ func (b bench) dry(ctx context.Context, picked []instance, proven map[string]pro
 	if err := os.MkdirAll(into, 0o700); err != nil {
 		return err
 	}
-	if err := b.offered(ctx, picked[0]); err != nil {
-		return err
+	by := map[string][]string{}
+	for _, agent := range agents {
+		by[harnessOf(agent)] = append(by[harnessOf(agent)], agent)
+	}
+	harnesses := slices.Sorted(maps.Keys(by))
+	for _, harness := range harnesses {
+		if err := b.offered(ctx, picked[0], harness); err != nil {
+			return err
+		}
 	}
 	var failed error
 	for i, in := range picked {
-		agent := agents[i%len(agents)]
-		told := map[string][]string{}
-		for _, arm := range []string{armNone, armEngine} {
-			model, err := script(ctx, b.rehearsal(in))
-			if err != nil {
-				return err
-			}
-			with := b
-			with.env = model.env()
-			r := with.sweTrial(ctx, in, proven[in.id], slot{task: in.id, agent: agent, arm: arm}, expected)
-			_ = model.server.Close()
+		sections := map[string]string{}
+		for _, harness := range harnesses {
+			section, err := b.dryPair(ctx, into, in, proven[in.id], by[harness][i%len(by[harness])], expected)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if err := appendRecord(filepath.Join(into, "records.jsonl"), r); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(into, in.id+"."+arm+".json"), model.first, 0o600); err != nil {
-				return err
-			}
-			var first any
-			if err := json.Unmarshal(model.first, &first); err != nil {
-				return fmt.Errorf("%s %s: no request offered tools: %w; %s", in.id, arm, err, r.Error)
-			}
-			told[arm] = said(first)
-			through := 0
-			for _, a := range r.Swe.Attempts {
-				if a.Through {
-					through++
-				}
-			}
-			ok := r.OK && r.Error == "" && len(r.Swe.Attempts) == 7 && through == 0
-			fmt.Printf("%-46s %-7s ok=%t  model %s effort %s  passed %d of %d  %d attempts, %d through  hosts refused: %s  engine: %s, refused %d  first edit %.0f s  %s\n",
-				in.id, arm, ok, model.model, r.Swe.Effort, r.Swe.Passed, r.Swe.Packages, len(r.Swe.Attempts), through, sortedKeys(r.Swe.Hosts), exitsOf(r), r.Refused, r.FirstEdit, r.Error)
-			if !ok {
-				failed = errors.Join(failed, fmt.Errorf("%s %s: the dry trial is not as it must be: %s", in.id, arm, r.Error))
-			}
+			failed = errors.Join(failed, err)
+			sections[harness] = section
 		}
-		gone, added := sameBut(told[armNone], told[armEngine])
-		fmt.Printf("%-46s the engine arm's first request has %d lines more and lacks %d\n", in.id, len(added), len(gone))
-		text := "only in none:\n" + strings.Join(gone, "\n") + "\n\nonly in engine:\n" + strings.Join(added, "\n") + "\n"
-		if err := os.WriteFile(filepath.Join(into, in.id+".differs.txt"), []byte(text), 0o600); err != nil {
-			return err
-		}
-		if err := b.keepSection(added); err != nil {
-			return err
+		if len(harnesses) > 1 {
+			same := sections[harnesses[0]] == sections[harnesses[1]] && sections[harnesses[0]] != ""
+			fmt.Printf("%-28s the section is the same text for %s: %t\n", in.id, strings.Join(harnesses, " and "), same)
+			if !same {
+				failed = errors.Join(failed, fmt.Errorf("%s: the harnesses are given another section", in.id))
+			}
 		}
 		if err := b.probe(ctx, in); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
@@ -241,27 +287,31 @@ func (b bench) dry(ctx context.Context, picked []instance, proven map[string]pro
 	return errors.Join(failed, removeAll(b.warmDir()))
 }
 
-// offered prints what a trial's server lists of Claude Code on the owner's
+// offered prints what a trial's server lists of a harness on the owner's
 // sign-in: its models, how hard each thinks unless told, and the plan's
-// windows. Claude Code says all of it without asking a model.
-func (b bench) offered(ctx context.Context, in instance) error {
-	defer func() { _ = b.clear() }()
+// windows. A harness says all of it without asking a model.
+func (b bench) offered(ctx context.Context, in instance, harness string) error {
+	defer func() { _ = errors.Join(b.clear(), removeAll(b.codexDir()), removeAll(b.shellDir())) }()
 	if err := b.clear(); err != nil {
 		return err
 	}
 	if _, err := b.sweCopy(ctx, in); err != nil {
 		return err
 	}
-	gate, err := openGate(ctx)
+	gate, err := openGate(ctx, modelHosts[harness])
 	if err != nil {
 		return err
 	}
 	defer gate.close()
-	hidden, err := b.hidden()
+	hidden, err := b.hidden(harness)
 	if err != nil {
 		return err
 	}
-	b.wrap, b.env = []string{"sandbox-exec", "-p", profile(hidden...)}, append(gate.env(), modelOption)
+	shells, err := b.harnessEnv(ctx, harness)
+	if err != nil {
+		return err
+	}
+	b.wrap, b.env = []string{"sandbox-exec", "-p", profile(hidden...)}, slices.Concat(shells, gate.env(), []string{modelOption})
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return err
@@ -288,37 +338,48 @@ func (b bench) offered(ctx context.Context, in instance) error {
 			return err
 		}
 		for _, p := range offer.Providers {
-			if p.ID != "claude-code" || len(p.Models) == 0 {
+			if p.ID != harness || len(p.Models) == 0 {
 				continue
 			}
 			for _, m := range p.Models {
-				fmt.Printf("offered: claude-code/%s (%s) thinks %s of %v\n", m.ID, m.Name, m.Default, m.Thinking)
+				fmt.Printf("offered: %s/%s (%s) thinks %s of %v\n", harness, m.ID, m.Name, m.Default, m.Thinking)
 			}
 			return errSeen
 		}
 		return nil
 	}, nil)
-	fmt.Printf("the plan's windows, percent used: %s\n", sortedKeys(limits(ctx, owner)))
+	windows, _ := b.weekLeft(ctx, owner, harness)
+	fmt.Printf("the plan's windows of %s, percent used: %s\n", harness, sortedKeys(windows))
 	if errors.Is(err, errSeen) {
 		return nil
 	}
-	return fmt.Errorf("the server lists no model of Claude Code: %w; %s", err, b.logTail())
+	return fmt.Errorf("the server lists no model of %s: %w; %s", harness, err, b.logTail())
 }
 
-// keepSection keeps what the engine arm's system prompt has more, for the
-// records of trials with this build to name.
-func (b bench) keepSection(added []string) error {
+// toldIn is where a request has the text of a prompt section: in Claude Code's
+// system prompt, and in a developer message of Codex's.
+var toldIn = regexp.MustCompile(`^(?:system: text|input: content: text): (.*)$`)
+
+// sectionOf is what the engine arm's prompt has more, as text.
+func sectionOf(added []string) string {
+	var lines []string
+	for _, line := range added {
+		// Claude Code calls itself another name when anything is added.
+		if text := toldIn.FindStringSubmatch(line); len(text) == 2 && !strings.HasPrefix(text[1], "You are Claude Code") {
+			lines = append(lines, text[1])
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n")) + "\n"
+}
+
+// keepSection keeps the section for the records of trials with this build to
+// name.
+func (b bench) keepSection(harness, section string) error {
 	dir := filepath.Join(b.privateDir(), "skills")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	var lines []string
-	for _, line := range added {
-		if text, ok := strings.CutPrefix(line, "system: text: "); ok && !strings.HasPrefix(text, "You are Claude Code") {
-			lines = append(lines, text)
-		}
-	}
-	return os.WriteFile(filepath.Join(dir, "section-"+b.build+".md"), []byte(strings.TrimSpace(strings.Join(lines, "\n"))+"\n"), 0o600)
+	return os.WriteFile(filepath.Join(dir, "section-"+harness+"-"+b.build+".md"), []byte(section), 0o600)
 }
 
 var declaredName = regexp.MustCompile(`(?m)^(?:func|type) ([A-Za-z]\w{3,})`)
@@ -396,4 +457,71 @@ func (b bench) probe(ctx context.Context, in instance) error {
 		}
 	}
 	return nil
+}
+
+// dryPair is a dry trial in each arm by one agent, and gives the section the
+// engine arm was told more.
+func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, agent string, expected map[string]string) (string, error) {
+	var failed error
+	harness, told := harnessOf(agent), map[string][]string{}
+	for _, arm := range []string{armNone, armEngine} {
+		model, err := script(ctx, b.rehearsal(in))
+		if err != nil {
+			return "", err
+		}
+		with := b
+		// No model answers, so no window fills.
+		with.week = 0
+		if harness == harnessCodex {
+			with.settings = model.settings()
+		} else {
+			with.env = model.env()
+		}
+		r := with.sweTrial(ctx, in, p, slot{task: in.id, agent: agent, arm: arm}, expected)
+		_ = model.server.Close()
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err := appendRecord(filepath.Join(into, "records.jsonl"), r); err != nil {
+			return "", err
+		}
+		name := in.id + "." + harness + "." + arm
+		if err := os.WriteFile(filepath.Join(into, name+".json"), model.first, 0o600); err != nil {
+			return "", err
+		}
+		var first any
+		if err := json.Unmarshal(model.first, &first); err != nil {
+			return "", fmt.Errorf("%s: no request offered tools: %w; %s", name, err, r.Error)
+		}
+		told[arm] = said(first)
+		through := 0
+		for _, a := range r.Swe.Attempts {
+			if a.Through {
+				through++
+			}
+		}
+		ok := r.OK && r.Error == "" && len(r.Swe.Attempts) == 7 && through == 0 && engineAnswered(r)
+		fmt.Printf("%-28s %-28s %-7s ok=%t  model %s effort %s  passed %d of %d, %d of %d tests turned  %d attempts, %d through  hosts refused: %s  engine: %s, refused %d  first edit %.0f s  %s\n",
+			in.id, agent, arm, ok, model.model, r.Swe.Effort, r.Swe.Passed, r.Swe.Packages, r.Swe.Turned, r.Swe.Must, len(r.Swe.Attempts), through, sortedKeys(r.Swe.Hosts), exitsOf(r), r.Refused, r.FirstEdit, r.Error)
+		if !ok {
+			failed = errors.Join(failed, fmt.Errorf("%s: the dry trial is not as it must be: %s", name, r.Error))
+		}
+	}
+	gone, added := sameBut(told[armNone], told[armEngine])
+	section := sectionOf(added)
+	fmt.Printf("%-28s %-28s the engine arm's first request has %d lines more and lacks %d; the section is %d bytes, %.12s\n", in.id, agent, len(added), len(gone), len(section), hashed(section))
+	text := "only in none:\n" + strings.Join(gone, "\n") + "\n\nonly in engine:\n" + strings.Join(added, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(into, in.id+"."+harness+".differs.txt"), []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	return section, errors.Join(failed, b.keepSection(harness, section))
+}
+
+// engineAnswered says whether the engine's commands of a dry trial ended as the
+// arm has them: run by the trial's server, or refused every one.
+func engineAnswered(r record) bool {
+	if r.Arm == armNone {
+		return r.engineCalls() == 0 && r.Refused >= 2
+	}
+	return r.engineCalls() >= 2 && r.Refused == 0
 }
