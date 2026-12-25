@@ -111,7 +111,7 @@ func rowsOf(records []record) []row {
 // none has none.
 func export(w io.Writer, records []record) error {
 	out := csv.NewWriter(w)
-	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "score_second", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "engine_calls", "new_lint", "files_outside", "build", "skill", "section", "first_asked", "last_asked"}); err != nil {
+	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "score_second", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "skill_opened", "engine_calls", "new_lint", "files_outside", "build", "skill", "section", "first_asked", "last_asked"}); err != nil {
 		return err
 	}
 	number := func(v float64) string {
@@ -121,13 +121,16 @@ func export(w io.Writer, records []record) error {
 		return strconv.FormatFloat(v, 'f', 4, 64)
 	}
 	for _, p := range rowsOf(records) {
-		trials, used := 0, 0
+		trials, used, opened := 0, 0, 0
 		first, last, _ := strings.Cut(daysOf(slices.Concat(p.trials...)), " to ")
 		for _, rows := range p.trials {
 			trials += len(rows)
 			for _, r := range rows {
 				if r.engineCalls() > 0 {
 					used++
+				}
+				if r.SkillRead {
+					opened++
 				}
 			}
 		}
@@ -143,7 +146,7 @@ func export(w io.Writer, records []record) error {
 			})),
 			number(p.over(func(r record) float64 { return float64(r.Tokens.all()) })),
 			number(p.over(func(r record) float64 { return r.Seconds })),
-			strconv.Itoa(used),
+			strconv.Itoa(used), strconv.Itoa(opened),
 			number(p.over(func(r record) float64 { return float64(r.engineCalls()) })),
 			number(p.over(func(r record) float64 {
 				if r.Swe.Lint == nil {
