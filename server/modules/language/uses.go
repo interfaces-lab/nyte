@@ -160,14 +160,15 @@ func (s *Server) keep() {
 
 // check takes the files of an answer from its others, and asks a server
 // that answers only for what it is shown where the name leads in each of the
-// rest that it serves, at the first place it leads anywhere. A file is
-// unchecked when the name leads to the file the asked name is declared in;
+// rest that it serves: at each place it is written at, until one makes the
+// file unchecked or places of them have led anywhere. A file is unchecked
+// when the name leads to the file the asked name is declared in;
 // out of the files that have the name into that file's package, as to a
 // built copy of it; or to the file itself where the server has nothing to
 // say of it, as at an import it can't follow. The server lists no such use.
 // A file is unchecked too when the server fails to answer for it, and every
 // file when it does not say where the asked name is declared.
-func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, in func(file string) bool) Checked {
+func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, places int, in func(file string) bool) Checked {
 	had := slices.Clone(c.Others)
 	if c.Others = slices.DeleteFunc(c.Others, in); s.LoadsRoot() {
 		return c
@@ -191,17 +192,21 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 	home, word := s.Package(declared), regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`)
 	apart := func(file string) (bool, error) {
 		text, _ := s.Text(file)
+		led := 0
 		for _, found := range word.FindAllStringIndex(text, -1) {
 			before := text[:found[0]]
 			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
-			switch to, err := leads(here); {
-			case err != nil:
-				return true, err
-			case to == file:
-				said, err := s.Request(ctx, "textDocument/hover", here)
-				return err != nil || said.Kind() == 'n', err
-			case to != "":
-				return to == declared || !slices.Contains(had, s.rel(to)) && s.Package(to) == home && strings.HasPrefix(to, home), nil
+			to, err := leads(here)
+			is := to == declared || !slices.Contains(had, s.rel(to)) && s.Package(to) == home && strings.HasPrefix(to, home)
+			if err == nil && to == file {
+				said, failed := s.Request(ctx, "textDocument/hover", here)
+				is, err = said.Kind() == 'n', failed
+			}
+			if to != "" {
+				led++
+			}
+			if is || err != nil || led == places {
+				return is || err != nil, err
 			}
 		}
 		return false, nil
@@ -282,7 +287,7 @@ func (l *Language) uses(ctx context.Context, _ api.Owner, p placeParams) (used, 
 			uses[i].Text = strings.ToValidUTF8(text[:min(len(text), 400)], "")
 		}
 	}
-	return used{Uses: uses, Checked: s.check(ctx, c, name, at, func(file string) bool {
+	return used{Uses: uses, Checked: s.check(ctx, c, name, at, 1, func(file string) bool {
 		return slices.ContainsFunc(uses, func(use Use) bool { return use.Path == file })
 	})}, nil
 }
@@ -305,7 +310,8 @@ func (l *Language) rename(ctx context.Context, _ api.Owner, p newNameParams) (re
 	if err != nil {
 		return renamed{}, err
 	}
-	c = s.check(ctx, c, name, at, func(file string) bool {
+	// An edit is written, so each place a file has the name at is asked about.
+	c = s.check(ctx, c, name, at, usesLimit, func(file string) bool {
 		return slices.ContainsFunc(planned, func(change Planned) bool { return s.rel(change.File) == file })
 	})
 	result, sum := renamed{Files: len(planned), Checked: c}, sha256.New()
