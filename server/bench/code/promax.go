@@ -34,6 +34,7 @@ var (
 	week      = flag.Float64("week", 60, "promax, merged: begin no trial once the harness says this much of its plan's weekly window is used, in percent, and stop; 0 doesn't watch it")
 	loaded    = flag.Float64("load", 15, "promax, merged: start a trial, and time the engine with -probe, once the machine's load over a minute is under this; 0 doesn't wait")
 	spend     = flag.Float64("spend", 250, "promax, merged: begin no trial once the trials recorded cost this much in dollars, by the computed list price, and stop; 0 doesn't watch it")
+	beside    = flag.String("beside", "", "promax, merged: the records of lanes that run at the same time in scratch folders of their own, comma separated, whose cost counts to -spend; one that isn't there yet counts nothing")
 	idle      = flag.Int("idle", 4, "promax, merged: stop when this many trials of the engine arm have ended and none ran a command of the engine, because the rest would compare two arms that are the same; 0 goes on")
 )
 
@@ -196,10 +197,11 @@ func promaxRun(ctx context.Context) error {
 				failed = errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
 			}
 		}
-		return errors.Join(failed, removeAll(b.warmDir()), removeAll(b.shellDir()))
+		// The caches stay warm for the trials that come next.
+		return errors.Join(failed, removeAll(b.shellDir()))
 	}
 	if *rehearse {
-		return b.dry(ctx, picked, proven, models, expected)
+		return b.dry(ctx, picked, proven, models, order, expected)
 	}
 	return b.promaxTrials(ctx, all, picked, proven, models, order, expected, find)
 }
@@ -252,6 +254,22 @@ func unused(records []record, variant string, after int) error {
 	return fmt.Errorf("stopped: %d trials of the engine arm ended and none ran the engine, so the arms don't differ. -idle 0 goes on from here", ended)
 }
 
+// spentWith is overspent of this lane's records and those of the lanes beside it.
+func spentWith(records []record, limit float64) error {
+	all := slices.Clone(records)
+	for _, path := range strings.FieldsFunc(*beside, func(r rune) bool { return r == ',' }) {
+		if !exists(path) {
+			continue
+		}
+		others, err := readRecords(path)
+		if err != nil {
+			return err
+		}
+		all = append(all, others...)
+	}
+	return overspent(all, limit)
+}
+
 // overspent says that the trials recorded, thrown out ones too, cost as much as
 // the run may.
 func overspent(records []record, limit float64) error {
@@ -292,7 +310,7 @@ func (b bench) promaxTrials(ctx context.Context, all, picked []instance, proven 
 		return !slices.ContainsFunc(picked, func(in instance) bool { return in.id == s.task })
 	})
 	whole := len(slots)
-	if err := overspent(records, *spend); err != nil {
+	if err := spentWith(records, *spend); err != nil {
 		return err
 	}
 	if *firstOnly > 0 {
@@ -311,7 +329,7 @@ func (b bench) promaxTrials(ctx context.Context, all, picked []instance, proven 
 			return nil
 		}
 		records = append(records, r)
-		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle), b.weekAfter(r), overspent(records, *spend))
+		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle), b.weekAfter(r), spentWith(records, *spend))
 	})
 	summarizeSwe(os.Stdout, records)
 	return errors.Join(ran, removeAll(b.warmDir()), removeAll(b.cacheDir()))

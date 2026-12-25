@@ -85,7 +85,7 @@ The export has a column for each, and the chart takes the computed one. On the e
 
 ## Speed of the machine
 
-Nothing runs beside a trial, and one starts once the machine's load over a minute is under 15 (`-load`). A record has the load at its start and end. Wall time is recorded and not compared.
+The pilot runs in lanes at the same time, so wall time is recorded and not compared, and a record has the machine's load at its start and end. A lane is a scratch folder of its own with its own home, caches and records. Both arms of a pair run in one lane, one after the other. Without `-load 0` a trial waits until the load over a minute is under 15.
 
 The harnesses differ in what they do with a long command. Claude Code stops waiting after 120 s, or up to 600 s when the call asks for it, and leaves the command running in the background. Codex ends none: a wait is at most 30 s, and the agent can wait again. `swe.slow` has every shell command that took 30 s or more or met Claude Code's limit, in both arms, with its seconds and whether it ran the engine.
 
@@ -93,7 +93,7 @@ The harnesses differ in what they do with a long command. Claude Code stops wait
 
 ## Limits of the plans
 
-Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops at a computed cost of $250 (`-spend`), trials thrown out counted, when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.
+Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops at a computed cost of $250 (`-spend`), trials thrown out and the lanes named by `-beside` counted, under 8 GB of free disk, when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.
 
 ## Not built
 
