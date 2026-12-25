@@ -312,6 +312,11 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	if err != nil {
 		return failed(err)
 	}
+	if harness == harnessCodex {
+		if err := b.codexProjectFile(); err != nil {
+			return failed(err)
+		}
+	}
 	b.wrap = []string{"sandbox-exec", "-p", profile(hidden...)}
 	b.env = slices.Concat(b.env, []string{modelOption}, b.goEnv(b.cacheDir()), shells, gate.env())
 	owner, stop, err := b.serve(ctx)
