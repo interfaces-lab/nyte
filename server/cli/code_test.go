@@ -236,6 +236,30 @@ func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *t
 	}
 }
 
+func TestDeclarationsWithUsesInCommonAreOneAnswerThatSaysSo(t *testing.T) {
+	t.Parallel()
+
+	// Without definitions, nothing says the alias is the function's.
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, map[string]string{"host.ts": "def host\n", "index.ts": "import host.ts\nalias host\n", "main.ts": "import index.ts\nuse host\n"})
+	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
+	home := serve(t)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"code", "refs", "host"}, "host.ts:1:5 def host\nindex.ts:2:7 alias host\nmain.ts:2:5 use host\ncomplete: 3 references in 3 files under .; of 2 declarations with uses in common, as an interface's method and what implements it have; a row is a use of one of them or more\n"},
+		{[]string{"code", "show", "host", "--refs"}, "host.ts:1 function host\ndef host\nindex.ts:1-2 variable host\nimport host.ts\nalias host\nmain.ts:2 use host\ncomplete: 2 declarations; 1 use in 1 place under .; the uses are of the 2 declarations together, which have uses in common\n"},
+		// The shape is that of the question, though one answer came of it.
+		{[]string{"code", "refs", "host", "--json"}, `{"answer":{"state":"complete"},"symbols":[{"asked":"host","result":{"answer":{"state":"complete"},"outside":0,"references":[{"path":"host.ts","line":1,"column":5,"text":"def host"},{"path":"index.ts","line":2,"column":7,"text":"alias host"},{"path":"main.ts","line":2,"column":5,"text":"use host"}]}}]}` + "\n"},
+	} {
+		if stdout, stderr, code := runIn(t, repo, home, tc.args...); stdout != tc.want || stderr != "" || code != 0 {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", tc.args, code, stderr, stdout, tc.want)
+		}
+	}
+}
+
 func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 	t.Parallel()
 

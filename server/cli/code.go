@@ -89,7 +89,8 @@ path, or give a place.`
 	usesHelp = addressHelp + `
 A name path several symbols share, up to 12, is answered for each of them,
 under a line with the name and its place. An interface's method and those
-that implement it share their uses, and are one answer.`
+that implement it have uses in common, and are one answer: a use in it is of
+one of them or more.`
 
 	answerHelp = `The last line says how much was checked: complete, partial with what was not
 and why, or unavailable with why. Exit codes: 0 complete, 4 partial,
@@ -196,8 +197,8 @@ type codeResult struct {
 	// Outside counts the rows of a hierarchy in files that are not the
 	// folder's own.
 	Outside int `json:"outside"`
-	// shared is how many symbols the rows are the uses of, when several of the
-	// name that was asked about share their uses.
+	// shared is how many symbols the rows are the uses of, when they are several
+	// of one name that have uses in common.
 	shared int
 	// Actions and Inputs say why an edit is unavailable: the actions there
 	// were to take when it was not one, and what the provider asked for.
@@ -900,6 +901,7 @@ func (a codeAnswer) unused() string {
 	return "; " + printable(a.Declared)
 }
 
+// printed is the answer's rows, up to limit, and its last line, apart.
 func (q codeQuestion) printed(r codeResult, limit int) codeText {
 	if r.Answer.State == "unavailable" {
 		return codeText{last: r.Answer.lastLine("")}
@@ -950,7 +952,7 @@ func (q codeQuestion) printed(r codeResult, limit int) codeText {
 	out.WriteString(r.Answer.left(limit, func(path string) string { return path }))
 	said := q.found(r)
 	if r.shared > 0 {
-		said += fmt.Sprintf("; its %d declarations share their uses, as an interface's method and what implements it do", r.shared)
+		said += fmt.Sprintf("; of %d declarations with uses in common, as an interface's method and what implements it have; a row is a use of one of them or more", r.shared)
 	}
 	if left != "" {
 		said += "; " + left + ", --all prints every row"

@@ -99,7 +99,10 @@ func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q code
 	asking.Wait()
 
 	groups := slices.Concat(answered...)
-	if len(groups) == 1 && (!groups[0].each || !e.json) {
+	// --json prints the wrapper whenever the CLI asked about each symbol of a
+	// name, so the shape doesn't depend on how many groups came of it.
+	asIs := len(groups) == 1 && (!e.json || !groups[0].each)
+	if asIs {
 		if groups[0].err != nil {
 			return groups[0].err
 		}
@@ -129,13 +132,14 @@ func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q code
 // which is meant. Those that share a use are one group, so that no answer adds
 // up the uses of symbols that only have a name in common.
 func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string) []codeGroup {
-	params, err := s.address(symbol)
+	address, err := s.address(symbol)
 	if err != nil {
 		return []codeGroup{{asked: symbol, err: err}}
 	}
 	options := q.params
-	maps.Copy(params, options)
-	q.asked, q.params = symbol, params
+	q.asked, q.params = symbol, maps.Clone(address)
+	// The command's own params (outside, uses) go with every address.
+	maps.Copy(q.params, options)
 	r, err := e.ask(cmd, s, q)
 	if err == nil && q.method == "code.show" {
 		err = json.Unmarshal(r.raw, &r.shown)
@@ -145,21 +149,17 @@ func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol s
 	case err == nil && q.method == "code.show" && !e.json:
 		return s.shownByFamily(symbol, r)
 	case refused && failed.several && q.uses:
-		if groups := e.usesOfEach(cmd, s, q, symbol, options); len(groups) > 0 {
+		if groups := e.usesOfEach(cmd, s, q, symbol, address, options); len(groups) > 0 {
 			return groups
 		}
 	}
 	return []codeGroup{{asked: symbol, result: r, err: err}}
 }
 
-// usesOfEach asks for the uses of each symbol that has a name, and answers with
-// none when they are more than sharedLimit.
-func (e *env) usesOfEach(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string, options map[string]any) []codeGroup {
-	named, err := s.address(symbol)
-	if err != nil {
-		return []codeGroup{{asked: symbol, err: err}}
-	}
-	declared, err := e.ask(cmd, s, codeQuestion{method: "code.show", params: named, rows: "declarations"})
+// usesOfEach asks for the uses of each symbol that has a name. It answers with
+// none when their declarations can't be listed or are more than sharedLimit.
+func (e *env) usesOfEach(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string, address, options map[string]any) []codeGroup {
+	declared, err := e.ask(cmd, s, codeQuestion{method: "code.show", params: address, rows: "declarations"})
 	if err != nil || len(declared.rows) > sharedLimit {
 		return nil
 	}
@@ -207,13 +207,27 @@ func (s codeScope) shownByFamily(symbol string, r codeResult) []codeGroup {
 	if len(r.shown.Users) == 0 {
 		return []codeGroup{{asked: symbol, result: r}}
 	}
+	// A gap no row has is of the whole answer: split it only when the rows hold
+	// all of them.
+	var held []codeUnchecked
+	for _, d := range slices.Concat(r.shown.Declarations, r.shown.Users) {
+		held = append(held, d.Unchecked...)
+	}
+	if slices.ContainsFunc(r.Answer.Unchecked, func(a codeUnchecked) bool {
+		return !slices.ContainsFunc(held, func(b codeUnchecked) bool { return a.What == b.What && a.Why == b.Why })
+	}) {
+		return []codeGroup{{asked: symbol, result: r}}
+	}
 	return byFamily(symbol, at, uses, func(family []int) (codeResult, error) { return r.shownOf(family), nil })
 }
 
 // shownOf is the part of an answer of code.show that is about some of its
 // declarations: them, what uses them, and what was not checked of either.
 func (r codeResult) shownOf(family []int) codeResult {
-	one := codeResult{raw: r.raw, Answer: codeAnswer{Declared: r.Answer.Declared}}
+	one := codeResult{Answer: codeAnswer{Declared: r.Answer.Declared}}
+	if len(family) > 1 {
+		one.shared = len(family)
+	}
 	for _, i := range family {
 		one.shown.Declarations = append(one.shown.Declarations, r.shown.Declarations[i])
 	}
@@ -278,7 +292,8 @@ func byFamily(name string, at []string, uses [][]string, answer func(family []in
 		)
 		for i := range of {
 			if of[i] == head {
-				family, places = append(family, i), append(places, at[i])
+				family = append(family, i)
+				places = append(places, at[i])
 			}
 		}
 		if len(family) == 0 {
@@ -541,6 +556,9 @@ func (s codeScope) code(each []codeResult, refs bool, room int) []codeText {
 				said += " in " + counted(len(r.shown.Users), "place")
 			}
 			said += " under " + s.shown("")
+			if r.shared > 0 {
+				said += fmt.Sprintf("; the uses are of the %d declarations together, which have uses in common", r.shared)
+			}
 			code, printed := s.users(r.shown.Users, room/len(each))
 			texts[i].rows += code
 			if printed < len(r.shown.Users) {

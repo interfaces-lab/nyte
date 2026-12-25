@@ -110,29 +110,61 @@ func TestWhatIsNotCheckedOfOneSymbolIsNotSaidOfAnother(t *testing.T) {
 
 func TestCodeThatCannotBeReadIsNotChecked(t *testing.T) {
 	t.Parallel()
-	dir, pipes := tree(t, map[string]string{"go.mod": "module m\n", "host.go": "def host\n"}), t.TempDir()
-	hung, wait := filepath.Join(pipes, "hung"), filepath.Join(pipes, "wait")
-	for _, pipe := range []string{hung, wait} {
-		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	for name, change := range map[string]func(file string) error{
+		"gone":    os.Remove,
+		"shorter": func(file string) error { return os.Truncate(file, 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, pipes := tree(t, map[string]string{"go.mod": "module m\n", "host.go": "words\ndef host\n"}), t.TempDir()
+			hung, wait := filepath.Join(pipes, "hung"), filepath.Join(pipes, "wait")
+			for _, pipe := range []string{hung, wait} {
+				if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_HOLD=textDocument/documentSymbol", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
+			owner := nytetest.New(t).Owner()
+
+			// The first outline finds host. Its file is changed before the second,
+			// and the pipes are gone, which hold no request after that.
+			asked := owner.Watch("code.show", params{"folder": dir, "symbol": "host"})
+			_, _ = os.ReadFile(hung)
+			_ = os.WriteFile(wait, nil, 0o600)
+			_, _ = os.ReadFile(hung)
+			held, err := os.OpenFile(wait, os.O_WRONLY, 0)
+			if err := errors.Join(err, os.Remove(hung), os.Remove(wait), change(filepath.Join(dir, "host.go")), held.Close()); err != nil {
+				t.Fatal(err)
+			}
+
+			got := asked.End().Decode[shown]("")
+			if len(got.Declarations) != 1 || got.Declarations[0].Code != "" || got.Answer.State != code.Partial || len(got.Answer.Unchecked) != 1 || got.Answer.Unchecked[0].What != "the code of host in host.go" {
+				t.Errorf("a declaration whose file is %s is answered %+v, want it without code, partial, and its code not checked", name, got)
+			}
+		})
 	}
-	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_HOLD=textDocument/documentSymbol", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
+}
+
+func TestAnOutlineTheServerRefusesIsNotChecked(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"package.json": "{}\n",
+		"host.ts":      "def host\n",
+		"closed.ts":    "import host.ts\ndef boot\n  call host\n",
+		"main.ts":      "import closed.ts\nuse boot\n",
+	})
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_CLOSED=closed")
 	owner := nytetest.New(t).Owner()
+	left := []code.Unchecked{{What: "the outline of closed.ts", Why: "typescript: no outline for closed.ts"}}
 
-	// The first outline finds host. Its file is gone before the second, and so
-	// are the pipes, which hold no request after that.
-	asked := owner.Watch("code.show", params{"folder": dir, "symbol": "host"})
-	_, _ = os.ReadFile(hung)
-	_ = os.WriteFile(wait, nil, 0o600)
-	_, _ = os.ReadFile(hung)
-	held, err := os.OpenFile(wait, os.O_WRONLY, 0)
-	if err := errors.Join(err, os.Remove(hung), os.Remove(wait), os.Remove(filepath.Join(dir, "host.go")), held.Close()); err != nil {
-		t.Fatal(err)
+	// Without its outline, a call in boot reads as one outside any declaration.
+	used := owner.Call("code.show", params{"folder": dir, "symbol": "host.ts:host", "uses": true}).Decode[shown]("")
+	if len(used.Users) != 1 || !slices.EqualFunc(used.Users[0].Unchecked, left, code.Unchecked.Same) || used.Declarations[0].Unchecked != nil || !slices.EqualFunc(used.Answer.Unchecked, left, code.Unchecked.Same) {
+		t.Errorf("a use in a file without an outline is answered %+v, want what is left unchecked of it, and of it alone:\n%+v", used, left)
 	}
-
-	got := asked.End().Decode[shown]("")
-	if len(got.Declarations) != 1 || got.Declarations[0].Code != "" || got.Answer.State != code.Partial || len(got.Answer.Unchecked) != 1 || got.Answer.Unchecked[0].What != "the code of host in host.go" {
-		t.Errorf("a declaration whose file is gone is answered %+v, want it without code, partial, and its code not checked", got)
+	// And the line of boot's name as all of boot.
+	declared := owner.Call("code.show", params{"folder": dir, "path": "main.ts", "line": 2, "column": 5}).Decode[shown]("")
+	if len(declared.Declarations) != 1 || !slices.EqualFunc(declared.Declarations[0].Unchecked, left, code.Unchecked.Same) || declared.Answer.State != code.Partial {
+		t.Errorf("a declaration in a file without an outline is answered %+v, want it partial, without\n%+v", declared, left)
 	}
 }

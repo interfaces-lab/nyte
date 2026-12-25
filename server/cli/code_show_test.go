@@ -59,3 +59,20 @@ func TestSymbolsOfOneNameAreOneAnswerOnlyWhenTheyShareAUse(t *testing.T) {
 		t.Errorf("the symbols are answered as %q, want %q", got, want)
 	}
 }
+
+func TestAGapOfNoRowKeepsTheAnswerWhole(t *testing.T) {
+	t.Parallel()
+
+	ofLast := codeUnchecked{What: "1 file in .", Why: "outside two"}
+	r := codeResult{Answer: codeAnswer{State: "partial", Unchecked: []codeUnchecked{ofLast}}, shown: shownCode{
+		Declarations: []codeDeclaration{{Name: "host"}, {Name: "host", Unchecked: []codeUnchecked{ofLast}}},
+		Users:        []codeDeclaration{{Uses: []codeUse{{Line: 1, Of: []int{0}}}}},
+	}}
+	if groups := (codeScope{}).shownByFamily("host", r); len(groups) != 2 || groups[0].result.Answer.State != "complete" || groups[1].result.Answer.State != "partial" {
+		t.Errorf("two symbols, one with a gap, are answered as %+v, want the other complete", groups)
+	}
+	r.Answer.Unchecked = append(r.Answer.Unchecked, codeUnchecked{What: "files past the first 9 paths", Why: "more than one listing reads"})
+	if groups := (codeScope{}).shownByFamily("host", r); len(groups) != 1 || len(groups[0].result.Answer.Unchecked) != 2 {
+		t.Errorf("an answer with a gap that no row has is split into %+v, want it whole, with both gaps", groups)
+	}
+}
