@@ -115,6 +115,7 @@ function stubConnection(requests: string[], commands: unknown[]): Connection {
     close: () => {},
     supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
+      if (method.startsWith("code.")) requests.push(method);
       switch (method) {
         case "documents.read":
           return Promise.resolve({ text: TEXT, version });
@@ -136,18 +137,6 @@ function stubConnection(requests: string[], commands: unknown[]): Connection {
           return Promise.resolve({ types: [], modifiers: [], data: [] });
         case "language.status":
           return Promise.resolve({ servers: [] });
-        case "code.actions":
-          return Promise.resolve({
-            actions: [
-              { kind: "refactor.extract.function", title: "Extract to function" },
-              {
-                kind: "refactor.move.moveDeclaration",
-                title: "Move declaration count",
-                inputs: [{ name: "to", kind: "file", required: true }],
-              },
-            ],
-            answer: { state: "complete", provider: "gopls", checked: "2 actions" },
-          });
         default:
           return Promise.resolve({});
       }

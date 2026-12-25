@@ -63,7 +63,7 @@ export interface PartialRename {
   readonly note: string;
 }
 
-interface LocationPreviewItem {
+export interface LocationPreviewItem {
   readonly target: DefinitionTarget;
   readonly snippet: string;
 }
@@ -86,7 +86,9 @@ export type IntellisensePopupState =
       readonly title: string;
       readonly items: readonly LocationPreviewItem[];
       readonly loadingSnippets: boolean;
-      readonly note?: string;
+      /** Whether more is still being found, for a list that rows are added to while it is open. */
+      readonly findingMore?: boolean | undefined;
+      readonly note?: string | undefined;
     }
   | {
       readonly kind: "peek";
@@ -200,6 +202,7 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
             title={popup.title}
             items={popup.items}
             loadingSnippets={popup.loadingSnippets}
+            findingMore={popup.findingMore}
             note={popup.note}
             onPick={p.onPickLocation}
             onClose={p.onClosePopup}
@@ -453,11 +456,18 @@ function CompletionItemRow({
   );
 }
 
+const LOCATIONS_ROOM = 320;
+
+export function locationKey({ path, line, column }: DefinitionTarget): string {
+  return `${path}:${String(line)}:${String(column)}`;
+}
+
 function LocationsPickerMenu({
   anchor,
   title,
   items,
   loadingSnippets,
+  findingMore,
   note,
   onPick,
   onClose,
@@ -466,17 +476,27 @@ function LocationsPickerMenu({
   readonly title: string;
   readonly items: readonly LocationPreviewItem[];
   readonly loadingSnippets: boolean;
+  readonly findingMore: boolean | undefined;
   readonly note: string | undefined;
   readonly onPick: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onClose: () => void;
 }): ReactElement {
+  const at = anchor.getBoundingClientRect();
+  const above = window.innerHeight - at.bottom < Math.min(at.top, LOCATIONS_ROOM);
+  // WARNING: a list that rows are added to must keep its side, and its height above the word, or the rows move under the pointer.
+  const held = findingMore !== undefined;
+
   return (
     <Menu open onOpenChange={(open) => !open && onClose()}>
       <MenuContent
         anchor={anchor}
         align="start"
         sideOffset={4}
-        xstyle={styles.locationsMenu}
+        {...(held && {
+          side: above ? "top" : "bottom",
+          collisionAvoidance: { side: "none", align: "shift" },
+        })}
+        xstyle={[styles.locationsMenu, held && above && styles.locationsAbove]}
         footer={
           note === undefined ? undefined : (
             <p role="note" {...props(text.sm, styles.checkedNote, styles.locationsNote)}>
@@ -491,6 +511,11 @@ function LocationsPickerMenu({
               <span>{title}</span>
               <span {...props(styles.locationsCount)}>{items.length}</span>
               {loadingSnippets && <Loader />}
+              {findingMore === true && (
+                <span role="status" {...props(styles.locationsCount)}>
+                  Finding more…
+                </span>
+              )}
             </span>
           </MenuGroupLabel>
           {items.map((entry) => {
@@ -499,7 +524,7 @@ function LocationsPickerMenu({
 
             return (
               <MenuItem
-                key={`${target.path}:${String(target.line)}:${String(target.column)}`}
+                key={locationKey(target)}
                 layout="plain"
                 meta={where}
                 onClick={(event) => onPick(target, event.altKey)}
@@ -889,6 +914,7 @@ const styles = create({
   deprecated: { textDecorationLine: "line-through", color: role.contentTertiary },
   empty: { paddingBlock: space.s2, paddingInline: space.s3, color: role.contentSecondary },
   locationsMenu: { maxWidth: "min(640px, var(--available-width))" },
+  locationsAbove: { height: `min(${String(LOCATIONS_ROOM)}px, var(--available-height))` },
   locationsHeader: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
   locationsCount: { color: role.contentTertiary, fontVariantNumeric: "tabular-nums" },
   locationSnippet: { display: "block", maxWidth: 360, whiteSpace: "pre" },

@@ -12,8 +12,6 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { requestAutoInsert } from "./auto-close-tag.ts";
 import { EditingAssists } from "./editing-assists.ts";
-import { listCodeActions, readOutline, unavailableReason } from "./engine.ts";
-import type { Outlined } from "./engine.ts";
 import {
   caretFromSelection,
   codeActionContextFor,
@@ -35,6 +33,7 @@ import {
   requestLinkedEditingRanges,
   requestSignatureHelp,
 } from "./lsp-features.ts";
+import { requestDocumentSymbols } from "./lsp-navigation.ts";
 import {
   applyCompletionToEditor,
   applyEditorEdits,
@@ -584,7 +583,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       "Finding code actions…",
       "No code actions available",
       async (signal, mine) => {
-        const actions = await listCodeActions({ ...fileReq(signal), ...ctx });
+        const actions = await requestCodeActions({ ...fileReq(signal), ...ctx });
         if (refs.current.popupTicket !== mine) return;
         if (actions.length === 0) showMessage(place, "No code actions available");
         else setPopup({ kind: "actions", anchor: place, actions, runningId: null });
@@ -700,9 +699,14 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     openCodeActions: () => openCodeActionsAt(),
     formatDocument,
     loadSymbols: async () => {
-      const outline = await readOutline(fileReq()).catch((): Outlined => ({ symbols: [] }));
-      options.onSymbols?.(outline.symbols, unavailableReason(outline.answer));
-      return outline.symbols;
+      try {
+        const symbols = await requestDocumentSymbols(fileReq());
+        options.onSymbols?.(symbols);
+        return symbols;
+      } catch (cause: unknown) {
+        options.onSymbols?.([], errorMessage(cause));
+        return [];
+      }
     },
   };
   const keyActions: Readonly<Record<EditorKeyCommand, () => unknown>> = {

@@ -1,18 +1,13 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Editor } from "@nyte-ai/ui/diffs/edit";
 import type { Dispatch, SetStateAction } from "react";
+import { errorMessage } from "../../shared/error-message.ts";
 import { loadTargetLines, rangeCoversPosition } from "./hover-doc.tsx";
-import {
-  findDefinitions,
-  findReferences,
-  findUsages,
-  readOutline,
-  unavailableReason,
-  uncheckedNote,
-} from "./engine.ts";
-import type { Located } from "./engine.ts";
-import { lookupTargets, prepareCallHierarchy, requestCallHierarchyCalls } from "./lsp-features.ts";
+import { findEveryUse, unavailableReason, uncheckedNote } from "./engine.ts";
+import type { Answer } from "./engine.ts";
+import { prepareCallHierarchy, requestCallHierarchyCalls } from "./lsp-features.ts";
 import type { CallHierarchyNode } from "./lsp-features.ts";
+import { lookupReferences, lookupTargets, requestDocumentSymbols } from "./lsp-navigation.ts";
 import type {
   DefinitionTarget,
   LspFileRequest,
@@ -21,6 +16,7 @@ import type {
   LspRange,
 } from "./lsp.ts";
 import { PEEK_LINES } from "./peek.tsx";
+import { locationKey } from "./popups.tsx";
 import type { IntellisensePopupState } from "./popups.tsx";
 
 export type LookupMode = "definition" | "peek" | "references" | "typeDefinition" | "implementation";
@@ -72,38 +68,21 @@ export function createNavigation(input: NavigationInput) {
     });
   const reachable = (targets: readonly DefinitionTarget[]): readonly DefinitionTarget[] =>
     input.outside ? targets : targets.filter((target) => !target.path.startsWith("/"));
-  const navigateOrPick = (
+  const showLocations = (
     place: DOMRect,
-    targets: readonly DefinitionTarget[],
     title: string,
-    emptyMessage: string,
-    inSplit: boolean,
+    targets: readonly DefinitionTarget[],
     mine: number,
-    skipDirect?: LspPosition,
-    note?: string,
+    findingMore?: true,
   ): void => {
-    const first = targets[0];
-    if (first === undefined) return input.showMessage(place, emptyMessage, note);
-    if (
-      targets.length === 1 &&
-      note === undefined &&
-      (skipDirect === undefined || !rangeCoversPosition(first, input.path, skipDirect))
-    ) {
-      input.closePopup();
-      input.onNavigate?.(first, inSplit);
-      return;
-    }
-    const known = targets.every((target) => target.text !== undefined);
-
     input.setPopup({
       kind: "locations",
       anchor: place,
       title,
-      items: targets.map((target) => ({ target, snippet: target.text ?? "" })),
-      loadingSnippets: !known,
-      ...(note === undefined ? {} : { note }),
+      items: targets.map((target) => ({ target, snippet: "" })),
+      loadingSnippets: true,
+      findingMore,
     });
-    if (known) return;
     void targetLines(targets).then((lines) => {
       if (input.popupTicket() !== mine) return;
       input.setPopup((cur) =>
@@ -111,13 +90,78 @@ export function createNavigation(input: NavigationInput) {
           ? {
               ...cur,
               loadingSnippets: false,
-              items: targets.map((target) => ({
+              items: cur.items.map(({ target, snippet }) => ({
                 target,
-                snippet: (lines.get(target.path)?.[target.line - 1] ?? "").trim(),
+                snippet: (lines.get(target.path)?.[target.line - 1] ?? snippet).trim(),
               })),
             }
           : cur,
       );
+    });
+  };
+  const goOrPick = (
+    place: DOMRect,
+    targets: readonly DefinitionTarget[],
+    title: string,
+    emptyMessage: string,
+    inSplit: boolean,
+    mine: number,
+    from?: LspPosition,
+  ): void => {
+    const first = targets[0];
+
+    if (first === undefined) return input.showMessage(place, emptyMessage);
+    if (
+      targets.length > 1 ||
+      (from !== undefined && rangeCoversPosition(first, input.path, from))
+    ) {
+      return showLocations(place, title, targets, mine);
+    }
+    input.closePopup();
+    input.onNavigate?.(first, inSplit);
+  };
+  const addMissedUses = async (
+    request: Parameters<typeof findEveryUse>[0],
+    emptyMessage: string,
+    mine: number,
+  ): Promise<void> => {
+    const { uses, answer } = await findEveryUse(request).catch((cause: unknown) => ({
+      uses: [],
+      answer: { state: "unavailable", reason: errorMessage(cause) } satisfies Answer,
+    }));
+
+    if (input.popupTicket() !== mine) return;
+    const unavailable = unavailableReason(answer);
+
+    input.setPopup((cur) => {
+      if (cur?.kind !== "locations") return cur;
+      const listed = new Set(cur.items.map(({ target }) => locationKey(target)));
+      const items = [
+        ...cur.items,
+        ...uses.filter(
+          ({ target }) => reachable([target]).length > 0 && !listed.has(locationKey(target)),
+        ),
+      ];
+
+      if (items.length === 0) {
+        return {
+          kind: "message",
+          anchor: cur.anchor,
+          message: unavailable === undefined ? emptyMessage : LOOKUP_TEXT.references[1],
+          detail: unavailable ?? uncheckedNote(answer),
+          busy: false,
+        };
+      }
+
+      return {
+        ...cur,
+        items,
+        findingMore: false,
+        note:
+          unavailable === undefined
+            ? uncheckedNote(answer)
+            : `Lists only what the language server has loaded: ${unavailable}`,
+      };
     });
   };
   const showPeek = async (
@@ -132,8 +176,7 @@ export function createNavigation(input: NavigationInput) {
       targets.map(async (target) => {
         const symbols = target.path.startsWith("/")
           ? []
-          : await readOutline({ ...input.fileReq(signal), path: target.path }).then(
-              (outline) => outline.symbols,
+          : await requestDocumentSymbols({ ...input.fileReq(signal), path: target.path }).catch(
               () => [],
             );
         const end =
@@ -163,54 +206,44 @@ export function createNavigation(input: NavigationInput) {
       word === undefined
         ? [label, `No ${label.toLowerCase()} found`]
         : [`${label} ${prep} ${word.name}`, `No ${label.toLowerCase()} ${prep} ${word.name}`];
-    const nameStart = word?.range.start ?? position;
     input.runPopupTask(place, ...LOOKUP_TEXT[mode], async (signal, mine) => {
       const request = input.posReq(position, signal);
-      let usages = false;
-      let found: Located =
+      const targets =
         mode === "references"
-          ? await findReferences(request)
-          : mode === "definition" || mode === "peek"
-            ? await findDefinitions(request)
-            : { targets: await lookupTargets(request, mode) };
-      if (
+          ? []
+          : reachable(await lookupTargets(request, mode === "peek" ? "definition" : mode));
+
+      if (mode === "peek") return showPeek(place, word?.name ?? "", targets, signal, mine);
+      const atDeclaration =
         mode === "definition" &&
-        input.popupTicket() === mine &&
-        found.targets.some((target) => rangeCoversPosition(target, input.path, nameStart))
-      ) {
-        usages = true;
-        found = await findUsages(request);
-      }
-      if (input.popupTicket() !== mine) return;
-      const unavailable = unavailableReason(found.answer);
-      if (unavailable !== undefined) {
-        return input.showMessage(place, LOOKUP_TEXT[mode][1], unavailable);
-      }
-      const targets = reachable(found.targets);
-      if (mode === "peek") {
-        await showPeek(place, word?.name ?? "", targets, signal, mine);
+        targets.some((target) => rangeCoversPosition(target, input.path, position));
+
+      if (mode === "references" || atDeclaration) {
+        if (input.popupTicket() !== mine) return;
+        const asked = { ...request, includeDeclaration: mode === "references" };
+        const uses = reachable(await lookupReferences(asked));
+
+        if (input.popupTicket() !== mine) return;
+        const [title, empty] =
+          mode === "references" ? named("References", "to") : named("Usages", "of");
+
+        if (!input.connection.supports("code.references")) {
+          return goOrPick(place, uses, title, empty, inSplit && atDeclaration, mine, position);
+        }
+        showLocations(place, title, uses, mine, true);
+        void addMissedUses(asked, empty, mine);
+
         return;
       }
+      if (input.popupTicket() !== mine) return;
       const [title, empty] =
-        mode === "references"
-          ? named("References", "to")
-          : usages
-            ? named("Usages", "of")
-            : mode === "implementation"
-              ? named("Implementations", "of")
-              : mode === "typeDefinition"
-                ? ["Choose Type Definition", "No type definition found"]
-                : ["Choose Definition", "No definition found"];
-      navigateOrPick(
-        place,
-        targets,
-        title,
-        empty,
-        mode === "references" ? false : inSplit,
-        mine,
-        mode === "references" ? nameStart : undefined,
-        uncheckedNote(found.answer),
-      );
+        mode === "implementation"
+          ? named("Implementations", "of")
+          : mode === "typeDefinition"
+            ? ["Choose Type Definition", "No type definition found"]
+            : ["Choose Definition", "No definition found"];
+
+      goOrPick(place, targets, title, empty, inSplit, mine);
     });
   };
   const loadCalls = async (
