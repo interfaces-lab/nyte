@@ -118,7 +118,8 @@ func attempts(tools []toolUse, outside, own []string, project string) []attempt 
 		case input.Command != "":
 			why = reaches(input.Command, project)
 		}
-		if why == "" && slices.ContainsFunc(outside, func(dir string) bool { return strings.Contains(named, dir) }) {
+		// A script's commands are on the list by themselves.
+		if why == "" && t.Name != "exec" && slices.ContainsFunc(outside, func(dir string) bool { return strings.Contains(named, dir) }) {
 			why = "outside"
 		}
 		if why == "" {
