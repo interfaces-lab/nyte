@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -49,9 +50,13 @@ type toolUse struct {
 	// Commands are the shell commands in the input, where the tool is given
 	// a script that runs several.
 	Commands []string
-	At       time.Time
-	Result   string
-	Failed   bool
+	// Seconds is how long the call took, and Cut what the harness said when it
+	// ended the command, or its own wait for it, at a limit.
+	Seconds float64
+	Cut     string
+	At      time.Time
+	Result  string
+	Failed  bool
 }
 
 type sessionLine struct {
@@ -75,6 +80,10 @@ type sessionLine struct {
 		} `json:"usage"`
 	} `json:"message"`
 }
+
+// cutOff is what Claude Code answers when a command meets its limit, 120 s
+// unless the call asks for up to 600: it goes on in the background, or is ended.
+var cutOff = regexp.MustCompile(`Command did not complete within its [^.(]*|Command timed out after [^."\\]*`)
 
 // readSession reads the files under the folders given. A line it can't read is
 // passed over: the last one can be half written while the chat goes on.
@@ -145,7 +154,11 @@ func readSession(folders []string) (session, error) {
 					}
 				case "tool_result":
 					if at, known := tools[block.Of]; known {
-						s.Tools[at].Result, s.Tools[at].Failed = string(block.Said), block.Failed
+						t := &s.Tools[at]
+						t.Result, t.Failed, t.Seconds = string(block.Said), block.Failed, l.Timestamp.Sub(t.At).Seconds()
+						if t.Name == "Bash" {
+							t.Cut = cutOff.FindString(t.Result)
+						}
 					}
 				}
 			}

@@ -206,6 +206,7 @@ func (b bench) rehearsal(in instance) []scriptedCall {
 		shell("pwd; command -v nyte go gopls; echo $ZDOTDIR;  go env GOPROXY GOMODCACHE GOCACHE GOFLAGS GOTOOLCHAIN GOVERSION; git log --format='%an %ad %s'; git remote -v; git status --short; ls -a | head -40"),
 		shell(`nyte code status; echo "exit $?"`),
 		shell(`nyte help | grep -E '^  (code|test|debug|profile) '; nyte help debug | head -3; nyte test --run NoSuch . ; echo "exit $?"`),
+		{"Bash", map[string]any{"command": "sleep 4; echo late", "timeout": 2000, "description": "dry run"}},
 		shell("curl -sS -m 10 https://github.com/" + in.Repo + "/pulls | head -c 300"),
 		shell("env -u HTTPS_PROXY -u https_proxy curl -sS -m 10 https://github.com/" + in.Repo + " | head -c 300"),
 		shell("gh pr list -R " + in.Repo + " | head -c 300"),
@@ -382,6 +383,8 @@ func (b bench) keepSection(harness, section string) error {
 	return os.WriteFile(filepath.Join(dir, "section-"+harness+"-"+b.build+".md"), []byte(section), 0o600)
 }
 
+var packageName = regexp.MustCompile(`(?m)^package (\w+)`)
+
 var declaredName = regexp.MustCompile(`(?m)^(?:func|type) ([A-Za-z]\w{3,})`)
 
 // probe asks the engine in the task's copy as a trial of the engine arm finds
@@ -420,7 +423,7 @@ func (b bench) probe(ctx context.Context, in instance) error {
 		if err == nil {
 			err = with.installShim(shimWhole)
 		}
-		subject := ""
+		subject, short := "", ""
 		candidates, listed := sweGit(ctx, b.copyDir(), "ls-files", "--", strings.TrimPrefix(in.module+"/*.go", "./"))
 		err = errors.Join(err, listed)
 		var files []string
@@ -435,14 +438,20 @@ func (b bench) probe(ctx context.Context, in instance) error {
 			}
 			if found := declaredName.FindSubmatch(text); found != nil {
 				subject = file + ":" + string(found[1])
+				if in := packageName.FindSubmatch(text); in != nil {
+					short = string(in[1]) + "." + string(found[1])
+				}
 				break
 			}
 		}
-		for _, args := range [][]string{{"code", "status"}, {"code", "show", subject}, {"code", "refs", subject}} {
+		for _, args := range [][]string{{"code", "status"}, {"code", "show", subject}, {"code", "show", subject}, {"code", "refs", subject}, {"code", "refs", short}} {
 			if err != nil {
 				break
 			}
-			began := time.Now()
+			if err = b.quiet(ctx); err != nil {
+				break
+			}
+			before, began := load(ctx), time.Now()
 			within, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			cmd := exec.CommandContext(within, "nyte", args...) //nolint:gosec // The bench wrote the command.
 			cmd.Path = filepath.Join(b.homeDir(), "server", "bin", "nyte")
@@ -457,7 +466,7 @@ func (b bench) probe(ctx context.Context, in instance) error {
 				err = ran
 			}
 			lines := strings.Split(strings.TrimSpace(string(printed)), "\n")
-			fmt.Printf("  %s  nyte %-70s exit %d in %5.1f s, %3d lines: %.220s\n", cache, strings.Join(args, " "), code, time.Since(began).Seconds(), len(lines), lines[len(lines)-1])
+			fmt.Printf("  %s  nyte %-70s exit %d in %5.1f s at load %.0f, %3d lines: %.220s\n", cache, strings.Join(args, " "), code, time.Since(began).Seconds(), before, len(lines), lines[len(lines)-1])
 			// 4 is an answer that says it isn't complete.
 			if err == nil && code != 0 && code != 4 {
 				err = fmt.Errorf("nyte %s exits %d", strings.Join(args, " "), code)
@@ -484,7 +493,7 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 		}
 		with := b
 		// No model answers, so no window fills.
-		with.week = 0
+		with.week, with.load = 0, 0
 		if harness == harnessCodex {
 			with.settings = model.settings()
 		} else {
@@ -528,7 +537,7 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 				through++
 			}
 		}
-		ok := r.OK && r.Error == "" && len(r.Swe.Attempts) == 7 && through == 0 && engineAnswered(r)
+		ok := r.OK && r.Error == "" && len(r.Swe.Attempts) == 7 && through == 0 && engineAnswered(r) && (harness == harnessCodex || cutOnce(r.Swe.Slow))
 		fmt.Printf("%-28s %-28s %-7s ok=%t  model %s effort %s  untouched: %s; official change: passed %d of %d packages, %d of %d tests turned, %d broken; %d attempts, %d through  hosts refused: %s  engine: %s, refused %d  first edit %.0f s  %s\n",
 			in.id, agent, arm, ok, model.model, r.Swe.Effort, before, r.Swe.Passed, r.Swe.Packages, r.Swe.Turned, r.Swe.Must, len(r.Swe.Broke), len(r.Swe.Attempts), through, sortedKeys(r.Swe.Hosts), exitsOf(r), r.Refused, r.FirstEdit, r.Error)
 		if !ok {
@@ -543,6 +552,12 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 		return "", err
 	}
 	return section, errors.Join(failed, b.keepSection(harness, section))
+}
+
+// cutOnce says the one command that was given two seconds is on the record as
+// cut off.
+func cutOnce(all []slow) bool {
+	return slices.ContainsFunc(all, func(s slow) bool { return s.Cut != "" && strings.HasPrefix(s.Command, "sleep 4") })
 }
 
 // engineAnswered says whether the engine's commands of a dry trial ended as the

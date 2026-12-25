@@ -157,6 +157,8 @@ type bench struct {
 	// env is what the server's environment has more, and wrap the command it
 	// is started by, as sandbox-exec. Both are for every arm alike.
 	env, wrap []string
+	// load is the machine's load from which no trial starts, and 0 for any.
+	load float64
 	// settings are Codex's, beside those every trial has.
 	settings []string
 	// week is the part of a plan's weekly window, in percent, from which no

@@ -32,6 +32,7 @@ var (
 	chart     = flag.String("chart", "", "promax, merged: files of records, comma separated, to draw as an SVG: score against the list price of a trial, a line for each arm through its models")
 	exports   = flag.String("export", "", "promax, merged: files of records, comma separated, to print as a row for each model, effort and arm: score, cost and their intervals over the tasks")
 	week      = flag.Float64("week", 60, "promax, merged: begin no trial once the harness says this much of its plan's weekly window is used, in percent, and stop; 0 doesn't watch it")
+	loaded    = flag.Float64("load", 15, "promax, merged: start a trial, and time the engine with -probe, once the machine's load over a minute is under this; 0 doesn't wait")
 	spend     = flag.Float64("spend", 250, "promax, merged: begin no trial once the trials recorded cost this much in dollars, by the computed list price, and stop; 0 doesn't watch it")
 	idle      = flag.Int("idle", 4, "promax, merged: stop when this many trials of the engine arm have ended and none ran a command of the engine, because the rest would compare two arms that are the same; 0 goes on")
 )
@@ -94,7 +95,7 @@ func promaxRun(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b := bench{variant: *variant, limit: *deadline, week: *week, scratch: strings.Replace(*scratch, "~", home, 1)}
+	b := bench{variant: *variant, limit: *deadline, week: *week, load: *loaded, scratch: strings.Replace(*scratch, "~", home, 1)}
 	if b.scratch, err = filepath.Abs(b.scratch); err != nil {
 		return err
 	}

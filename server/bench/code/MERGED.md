@@ -83,6 +83,14 @@ Claude Code reports a cost and Codex reports tokens alone: input, the part of it
 
 The export has a column for each, and the chart takes the computed one. On the eight recorded trials of promax the computed cost is within 0.1% of the reported one for six and 3 to 4% under for two, which had a request that Claude Code's session file doesn't hold. Nobody is billed either on a subscription.
 
+## Speed of the machine
+
+Nothing runs beside a trial, and one starts once the machine's load over a minute is under 15 (`-load`). A record has the load at its start and end. Wall time is recorded and not compared.
+
+The harnesses differ in what they do with a long command. Claude Code stops waiting after 120 s, or up to 600 s when the call asks for it, and leaves the command running in the background. Codex ends none: a wait is at most 30 s, and the agent can wait again. `swe.slow` has every shell command that took 30 s or more or met Claude Code's limit, in both arms, with its seconds and whether it ran the engine.
+
+`-probe` times the first `show` and a second one, and one `refs` by a place and by a package's name.
+
 ## Limits of the plans
 
 Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops at a computed cost of $250 (`-spend`), trials thrown out counted, when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.

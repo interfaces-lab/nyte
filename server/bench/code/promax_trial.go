@@ -72,6 +72,11 @@ type sweRecord struct {
 	// with this build, as -dry kept it. The record's skill is SKILL.md's.
 	Section string `json:"section,omitzero"`
 
+	// Slow are the commands that took long or met the harness's limit, and Load
+	// the machine's load as the agent started and as it ended.
+	Slow []slow     `json:"slow,omitzero"`
+	Load [2]float64 `json:"load,omitzero"`
+
 	Attempts []attempt `json:"attempts,omitzero"`
 	// Hosts are the hosts the gate refused, with how often.
 	Hosts map[string]int `json:"hosts,omitzero"`
@@ -319,6 +324,9 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	}
 	b.wrap = []string{"sandbox-exec", "-p", profile(hidden...)}
 	b.env = slices.Concat(b.env, []string{modelOption}, b.goEnv(b.cacheDir()), shells, gate.env())
+	if err := b.quiet(ctx); err != nil {
+		return failed(err)
+	}
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return failed(err)
@@ -370,7 +378,9 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		return seen.by(expected, effort)
 	}
 	began := time.Now()
+	r.Swe.Load[0] = load(ctx)
 	asked := b.ask(ctx, owner, in.prompt(), &r)
+	r.Swe.Load[1] = load(context.WithoutCancel(ctx))
 	r.Swe.Before, r.Swe.After = r.windows, limits(context.WithoutCancel(ctx), owner, harness)
 	said := b.logTail()
 	end()
@@ -380,6 +390,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		return failed(err)
 	}
 	r.Swe.read(seen)
+	r.Swe.Slow = slows(seen.Tools)
 	// Codex's own file has the window as the last response told it.
 	if len(seen.Limits) > 0 {
 		r.Swe.After = seen.Limits

@@ -324,7 +324,19 @@ func readCodex(files []string) (session, error) {
 				Input        string         `json:"input"`
 				Arguments    string         `json:"arguments"`
 				Output       jsontext.Value `json:"output"`
-				Limits       *struct {
+				Began        int64          `json:"started_at_ms"`
+				Item         struct {
+					Type     string   `json:"type"`
+					ID       string   `json:"id"`
+					Command  []string `json:"command"`
+					Printed  string   `json:"aggregated_output"`
+					Exit     int      `json:"exit_code"`
+					Duration struct {
+						Secs  float64 `json:"secs"`
+						Nanos float64 `json:"nanos"`
+					} `json:"duration"`
+				} `json:"item"`
+				Limits *struct {
 					Primary, Secondary *struct {
 						Used    float64 `json:"used_percent"`
 						Minutes int     `json:"window_minutes"`
@@ -355,10 +367,18 @@ func readCodex(files []string) (session, error) {
 						s.Limits[windowName(w.Minutes)] = w.Used
 					}
 				}
+			case p.Type == "item_completed" && p.Item.Type == "CommandExecution" && len(p.Item.Command) > 0:
+				// The shell command itself, which a script of the exec tool ran.
+				command := p.Item.Command[len(p.Item.Command)-1]
+				printed, _ := json.Marshal(p.Item.Printed)
+				s.Tools = append(s.Tools, toolUse{
+					ID: p.Item.ID, Name: "shell", Input: command, Commands: []string{command}, At: time.UnixMilli(p.Began),
+					Result: string(printed), Failed: p.Item.Exit != 0, Seconds: p.Item.Duration.Secs + p.Item.Duration.Nanos/1e9,
+				})
 			case p.Type == "custom_tool_call" || p.Type == "function_call":
 				input := p.Input + p.Arguments
 				tools[p.Call] = len(s.Tools)
-				s.Tools = append(s.Tools, toolUse{ID: p.Call, Name: p.Name, Input: input, Commands: scripted1(input), At: l.Timestamp})
+				s.Tools = append(s.Tools, toolUse{ID: p.Call, Name: p.Name, Input: input, At: l.Timestamp})
 			case p.Type == "custom_tool_call_output" || p.Type == "function_call_output":
 				if at, known := tools[p.Call]; known {
 					s.Tools[at].Result = string(p.Output)
@@ -382,26 +402,72 @@ func windowName(minutes int) string {
 // weekWindow is the plan's weekly window, as Nyte names it for both harnesses.
 const weekWindow = "seven_day"
 
-// commandIn finds the commands in the script Codex's exec tool is given, which
-// calls its shell as tools.exec_command({cmd: "..."}).
-var commandIn = regexp.MustCompile("(?s)\\bcmd\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|`(?:[^`\\\\]|\\\\.)*`)")
-
-func scripted1(input string) []string {
-	var commands []string
-	for _, found := range commandIn.FindAllStringSubmatch(input, -1) {
-		commands = append(commands, unquoteJS(found[1]))
-	}
-	return commands
+// A slow is a shell command that took half a minute or more, or that the
+// harness cut off at its limit. Claude Code stops waiting for a command after
+// 120 s, or up to 600 when the call asks for it. Codex ends none: it answers
+// after at most 30 s that the command still runs, and the agent asks again.
+type slow struct {
+	Command string  `json:"command"`
+	Seconds float64 `json:"seconds"`
+	// Engine says it ran a command of the engine.
+	Engine bool   `json:"engine,omitzero"`
+	Cut    string `json:"cut,omitzero"`
 }
 
-func unquoteJS(literal string) string {
-	if literal[0] == '"' {
-		var text string
-		if json.Unmarshal([]byte(literal), &text) == nil {
-			return text
+const slowSeconds = 30
+
+func slows(tools []toolUse) []slow {
+	var found []slow
+	for _, t := range tools {
+		if t.Name != "Bash" && t.Name != "shell" || t.Seconds < slowSeconds && t.Cut == "" {
+			continue
+		}
+		command := t.Input
+		if len(t.Commands) > 0 {
+			command = t.Commands[0]
+		} else {
+			var input struct {
+				Command string `json:"command"`
+			}
+			if json.Unmarshal([]byte(t.Input), &input) == nil {
+				command = input.Command
+			}
+		}
+		engine := slices.ContainsFunc(engineWords, func(word string) bool { return strings.Contains(command, "nyte "+word) })
+		found = append(found, slow{Command: strings.ToValidUTF8(command[:min(len(command), 400)], ""), Seconds: t.Seconds, Engine: engine, Cut: t.Cut})
+	}
+	return found
+}
+
+// load is the machine's load over the last minute.
+func load(ctx context.Context) float64 {
+	said, err := output(ctx, "/", "/usr/sbin/sysctl", "-n", "vm.loadavg")
+	fields := strings.Fields(said)
+	if err != nil || len(fields) < 2 {
+		return 0
+	}
+	of, _ := strconv.ParseFloat(fields[1], 64)
+	return of
+}
+
+// quiet waits until the machine's load is under the bench's limit.
+func (b bench) quiet(ctx context.Context) error {
+	for told := time.Now(); b.load > 0; {
+		now := load(ctx)
+		if now < b.load {
+			return nil
+		}
+		if time.Since(told) > 5*time.Minute {
+			told = time.Now()
+			fmt.Printf("%s  waiting: the load is %.1f, and a trial starts under %.0f\n", told.Format(time.TimeOnly), now, b.load)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
 		}
 	}
-	return strings.NewReplacer(`\n`, "\n", `\t`, "\t", `\\`, `\`, `\'`, "'", `\"`, `"`, "\\`", "`", `\$`, "$").Replace(literal[1 : len(literal)-1])
+	return nil
 }
 
 // loginShell is the command a harness wraps another in, as Codex's

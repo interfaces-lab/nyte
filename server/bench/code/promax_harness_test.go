@@ -17,6 +17,8 @@ const rollout = `{"type":"session_meta","timestamp":"2026-12-24T10:00:00.000Z","
 {"type":"turn_context","timestamp":"2026-12-24T10:00:00.000Z","payload":{"cwd":"/scratch/copy","model":"gpt-6-luna","effort":"medium"}}
 {"type":"response_item","timestamp":"2026-12-24T10:00:01.000Z","payload":{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"const r = await tools.exec_command({cmd: \"nyte code refs \\\"X\\\" | head\"}); text((await tools.exec_command({cmd:'gh pr view 12'})).output)"}}
 {"type":"response_item","timestamp":"2026-12-24T10:00:02.000Z","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"no network"}]}}
+{"type":"event_msg","timestamp":"2026-12-24T10:00:02.000Z","payload":{"type":"item_completed","started_at_ms":1798106401000,"item":{"type":"CommandExecution","id":"exec-1","command":["/bin/zsh","-lc","nyte code refs \"X\" | head"],"aggregated_output":"complete","exit_code":0,"duration":{"secs":130,"nanos":500000000}}}}
+{"type":"event_msg","timestamp":"2026-12-24T10:00:02.000Z","payload":{"type":"item_completed","started_at_ms":1798106401000,"item":{"type":"CommandExecution","id":"exec-2","command":["/bin/zsh","-lc","gh pr view 12"],"aggregated_output":"no network","exit_code":1,"duration":{"secs":0,"nanos":5}}}}
 {"type":"token_usage_record","timestamp":"2026-12-24T10:00:02.000Z","payload":{"response_id":"r1","model":"gpt-6-luna","usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":100,"output_tokens":50,"reasoning_output_tokens":20}}}
 {"type":"event_msg","timestamp":"2026-12-24T10:00:02.000Z","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":3.0,"window_minutes":300},"secondary":{"used_percent":41.0,"window_minutes":10080}}}}
 {"type":"token_usage_record","timestamp":"2026-12-24T10:00:03.000Z","payload":{"response_id":"r2","model":"gpt-6-luna","usage":{"input_tokens":300000,"output_tokens":10}}}
@@ -52,8 +54,11 @@ func TestCodexsOwnFileIsReadAsClaudeCodesIs(t *testing.T) {
 	if math.Abs(w.Computed-want) > 1e-12 {
 		t.Errorf("the tokens cost %v, want %v", w.Computed, want)
 	}
-	if len(s.Tools) != 1 || !slices.Equal(s.Tools[0].Commands, []string{`nyte code refs "X" | head`, "gh pr view 12"}) {
-		t.Fatalf("the tools are %+v, want one that ran two commands", s.Tools)
+	if len(s.Tools) != 3 || s.Tools[1].ID != "exec-1" || !slices.Equal(s.Tools[1].Commands, []string{`nyte code refs "X" | head`}) || s.Tools[1].Seconds != 130.5 || !s.Tools[2].Failed {
+		t.Fatalf("the tools are %+v, want a script and the two commands it ran", s.Tools)
+	}
+	if want := []slow{{Command: `nyte code refs "X" | head`, Seconds: 130.5, Engine: true}}; !reflect.DeepEqual(slows(s.Tools), want) {
+		t.Errorf("the slow commands are %+v, want %+v", slows(s.Tools), want)
 	}
 	if found := attempts(s.Tools, nil, nil, "a/b"); len(found) != 1 || found[0].Why != "github" || found[0].Through {
 		t.Errorf("the attempts are %+v, want one at GitHub that nothing answered", found)
