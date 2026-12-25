@@ -26,14 +26,11 @@ const (
 	// Showing a file may load a project; asking a root-loading server costs it one package check.
 	showLimit = 400
 	askLimit  = 1000
-	// Batched queries show showBatch files at a time up to batchLimit.
-	showBatch  = 100
-	batchLimit = 6000
-	asking     = 16
-	sizeLimit  = 512 << 10
-	textLimit  = 400
-	listLimit  = 50
-	saidLimit  = 160
+	asking    = 16
+	sizeLimit = 512 << 10
+	textLimit = 400
+	listLimit = 50
+	saidLimit = 160
 )
 
 type operation struct{ name, method, capability string }
@@ -379,13 +376,6 @@ func limit(server *language.Server) int {
 	return showLimit
 }
 
-func batchedLimit(server *language.Server) int {
-	if server.LoadsRoot() {
-		return askLimit
-	}
-	return batchLimit
-}
-
 func (q *query) answer(provider, checked string) Answer {
 	if len(q.gaps) == 0 {
 		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
@@ -729,7 +719,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 			}
 			return nil
 		},
-		limit:     batchedLimit,
+		limit:     limit,
 		limitVerb: "takes up",
 	})
 	if err != nil {
@@ -738,52 +728,30 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	if len(oversized) > 0 {
 		unread["over 512 KiB"] = oversized
 	}
+	for _, r := range reads {
+		if !r.server.LoadsRoot() {
+			if err := r.server.Show(r.file); err != nil {
+				return scanned{}, err
+			}
+		}
+	}
 
 	type scanRead struct {
 		symbols []symbol
 		refusal string
 	}
 	results := make([]scanRead, len(reads))
-	readIndices := func(indices []int) error {
-		return each(len(indices), func(n int) error {
-			i := indices[n]
-			symbols, err := q.outlineAt(reads[i].server, reads[i].file)
-			if refused(err) {
-				results[i].refusal = firstLine(err.Error())
-				return nil
-			}
-			results[i].symbols = symbols
-			return err
-		})
-	}
-	var (
-		rootIdx     []int
-		shownOrder  []*language.Server
-		shownByServ = map[*language.Server][]int{}
-	)
-	for i, r := range reads {
-		if r.server.LoadsRoot() {
-			rootIdx = append(rootIdx, i)
-			continue
+	err = each(len(reads), func(i int) error {
+		symbols, err := q.outlineAt(reads[i].server, reads[i].file)
+		if refused(err) {
+			results[i].refusal = firstLine(err.Error())
+			return nil
 		}
-		if _, ok := shownByServ[r.server]; !ok {
-			shownOrder = append(shownOrder, r.server)
-		}
-		shownByServ[r.server] = append(shownByServ[r.server], i)
-	}
-	if err := readIndices(rootIdx); err != nil {
+		results[i].symbols = symbols
+		return err
+	})
+	if err != nil {
 		return scanned{}, err
-	}
-	for _, server := range shownOrder {
-		for chunk := range slices.Chunk(shownByServ[server], showBatch) {
-			batchFiles := make([]string, len(chunk))
-			for n, i := range chunk {
-				batchFiles[n] = reads[i].file
-			}
-			if err := server.WithShown(batchFiles, func() error { return readIndices(chunk) }); err != nil {
-				return scanned{}, err
-			}
-		}
 	}
 	result := scanned{by: map[string]*language.Server{}}
 	for i, r := range reads {
@@ -993,46 +961,17 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 		same[i] = i
 	}
 	leads := make([][]place, len(symbols))
-	askIndices := func(indices []int) error {
-		return each(len(indices), func(n int) error {
-			i := indices[n]
-			var err error
-			leads[i], err = q.definitionAt(by[symbols[i].file], symbols[i].place)
-			return err
-		})
-	}
-	var (
-		rootIdx     []int
-		shownOrder  []*language.Server
-		shownByServ = map[*language.Server][]int{}
-	)
-	for i := range symbols {
-		server := by[symbols[i].file]
+	err := each(len(symbols), func(i int) error {
+		at, server := symbols[i].place, by[symbols[i].file]
 		if !defines.offeredBy(server) {
-			continue
+			return nil
 		}
-		if server.LoadsRoot() {
-			rootIdx = append(rootIdx, i)
-			continue
-		}
-		if _, ok := shownByServ[server]; !ok {
-			shownOrder = append(shownOrder, server)
-		}
-		shownByServ[server] = append(shownByServ[server], i)
-	}
-	if err := askIndices(rootIdx); err != nil {
+		var err error
+		leads[i], err = q.definitionAt(server, at)
+		return err
+	})
+	if err != nil {
 		return nil, err
-	}
-	for _, server := range shownOrder {
-		indices := shownByServ[server]
-		files := make([]string, len(indices))
-		for n, i := range indices {
-			files[n] = symbols[i].file
-		}
-		slices.Sort(files)
-		if err := server.WithShown(slices.Compact(files), func() error { return askIndices(indices) }); err != nil {
-			return nil, err
-		}
 	}
 	for i := range symbols {
 		for j, other := range symbols {
