@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"runtime"
 	"unsafe"
@@ -11,6 +12,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
 func (s *Store) WaitQueued(n int) {
@@ -157,6 +159,31 @@ func (s *Store) FailedRebuild(why error) {
 func ReadOutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
 	return readOutlineTail(ctx, from, chat, tip, maxTurns)
 }
+
+// CountChatsByFolder is ChatsByFolder without the counts held in memory.
+func CountChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
+	rows, err := from.queries().ChatsByFolder(ctx)
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.Project] = int(row.Chats)
+	}
+	return counts, err
+}
+
+type afterQuery struct {
+	db.DBTX
+	do func()
+}
+
+func (a afterQuery) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := a.DBTX.QueryContext(ctx, query, args...)
+	a.do()
+	return rows, err
+}
+
+// AfterQuery runs do each time the store itself, outside a snapshot, has begun
+// to read rows and not yet used them.
+func (s *Store) AfterQuery(do func()) { s.read = db.New(afterQuery{s.readStmts, do}) }
 
 func (s *Store) OutlinesHeld(chat id.Chat) (ofChat, total int) {
 	s.outlines.mu.Lock()

@@ -160,7 +160,6 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 	var (
 		records   []workspaceRecord
 		decisions map[string]bool
-		folders   map[string]int
 	)
 
 	err := w.store.Read(ctx, func(from *store.Snapshot) error {
@@ -170,14 +169,15 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 			return err
 		}
 
-		if decisions, err = store.GetTrust(ctx, from); err != nil {
-			return err
-		}
-
-		folders, err = store.ChatsByFolder(ctx, from)
+		decisions, err = store.GetTrust(ctx, from)
 
 		return err
 	})
+	if err != nil {
+		return WorkspaceList{}, err
+	}
+
+	folders, err := w.store.ChatsByFolder(ctx)
 	if err != nil {
 		return WorkspaceList{}, err
 	}

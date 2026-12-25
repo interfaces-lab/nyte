@@ -77,6 +77,7 @@ type Store struct {
 	chatSeq   map[id.Chat]Sequence
 
 	outlines *outlines
+	folders  folderCounts
 	costs    *costs
 
 	chatWatchers  waiters[id.Chat]
@@ -131,6 +132,7 @@ type Tx struct {
 	deleted     []id.Chat
 	queuedRun   bool
 	desks       bool
+	recount     bool
 	forgetting  func(context.Context, *Tx, Gone) error
 	afterCommit []func()
 }
@@ -599,6 +601,9 @@ func (s *Store) commit(first *writeReq) {
 		}
 		s.chatSeqMu.Unlock()
 		s.outlines.forget(tx.deleted)
+		if tx.recount {
+			s.folders.forget()
+		}
 	}
 
 	s.held(began, batch...)

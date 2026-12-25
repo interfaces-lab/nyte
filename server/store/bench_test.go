@@ -199,7 +199,11 @@ func BenchmarkStore(b *testing.B) {
 		}},
 		{"RowsByID/one", func(from store.Reader) (int, error) { return size(store.RowsByID(ctx, from, []id.Chat{s.big})) }},
 		{"BusyFolders", func(from store.Reader) (int, error) { n, err := store.BusyFolders(ctx, from); return len(n) + 1, err }},
-		{"ChatsByFolder", func(from store.Reader) (int, error) { n, err := store.ChatsByFolder(ctx, from); return len(n), err }},
+		{"ChatsByFolder/unheld", func(from store.Reader) (int, error) {
+			n, err := store.CountChatsByFolder(ctx, from)
+			return len(n), err
+		}},
+		{"ChatsByFolder/held", func(store.Reader) (int, error) { n, err := s.ChatsByFolder(ctx); return len(n), err }},
 		{"OutlineTail/unheld", func(from store.Reader) (int, error) {
 			path, _, err := store.ReadOutlineTail(ctx, from, s.big, s.tip, 20)
 			return len(path), err

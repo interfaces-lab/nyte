@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -120,6 +122,10 @@ func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 		return err
 	}
 
+	if insert.Parent == nil {
+		tx.recount = true
+	}
+
 	tx.touch(chat.ID)
 	return nil
 }
@@ -174,8 +180,33 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 	return tx.write.SetChatThinking(ctx, db.SetChatThinkingParams{ID: chat, Thinking: string(thinking)})
 }
 
-func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
-	rows, err := from.queries().ChatsByFolder(ctx)
+// folderCounts holds what ChatsByFolder last counted, until a write with
+// recount set, which adds or removes a chat, commits. No chat changes its
+// folder, project or parent.
+type folderCounts struct {
+	mu     sync.Mutex
+	counts map[string]int
+	// epoch counts those commits. Counts read while it moved may be from before
+	// the commit, so they aren't held.
+	epoch uint64
+}
+
+func (f *folderCounts) forget() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.counts = nil
+	f.epoch++
+}
+
+func (s *Store) ChatsByFolder(ctx context.Context) (map[string]int, error) {
+	s.folders.mu.Lock()
+	held, epoch := maps.Clone(s.folders.counts), s.folders.epoch
+	s.folders.mu.Unlock()
+	if held != nil {
+		return held, nil
+	}
+
+	rows, err := s.read.ChatsByFolder(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +214,12 @@ func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
 	counts := make(map[string]int, len(rows))
 	for _, row := range rows {
 		counts[row.Project] = int(row.Chats)
+	}
+
+	s.folders.mu.Lock()
+	defer s.folders.mu.Unlock()
+	if s.folders.epoch == epoch {
+		s.folders.counts = maps.Clone(counts)
 	}
 
 	return counts, nil

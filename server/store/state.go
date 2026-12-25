@@ -180,6 +180,8 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 			return err
 		}
 
+		tx.recount = true
+
 		return tx.write.DeleteChats(ctx, batch)
 	})
 }
