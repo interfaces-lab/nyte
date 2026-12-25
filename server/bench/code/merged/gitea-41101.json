@@ -49,6 +49,7 @@
           "TestActionsScopedWorkflows"
         ]
       }
-    ]
+    ],
+    "binary": "gitea"
   }
 }

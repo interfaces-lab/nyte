@@ -16,7 +16,7 @@ One JSON file for each task, named by its `id`. It holds what is ours to say. Th
 
 ## Runners
 
-`"kind": "go"`: `packages` are graded whole, `some` are packages graded by the tests named, as integration tests are (`{"package": "./tests/integration", "tests": ["TestIssueViews"]}`), `checks` are the patterns built and vetted, `module` is the folder `go` runs in (the root when left out), `env` and `tags` are given to every command. The repository's linter is found by itself: `hack/tools/golangci-lint` or `GOLANGCI_LINT_PACKAGE` in the `Makefile`.
+`"kind": "go"`: `packages` are graded whole, `some` are packages graded by the tests named, as integration tests are (`{"package": "./tests/integration", "tests": ["TestIssueViews"]}`), `binary` names the program such tests start, which is built before them and which git has to ignore, `checks` are the patterns built and vetted, `module` is the folder `go` runs in (the root when left out), `env` and `tags` are given to every command. The repository's linter is found by itself: `hack/tools/golangci-lint` or `GOLANGCI_LINT_PACKAGE` in the `Makefile`.
 
 `"kind": "command"` is for the other languages: `install`, `test`, `types` and `lint`, each a command as its words, with `{files}` in `test` for the hidden test files. It is read and checked, and a run refuses it until something here runs it. A task of VS Code would have:
 

@@ -189,6 +189,11 @@ func (b bench) runTests(ctx context.Context, in instance) (goEvents, bool, error
 		return events, false, err
 	}
 	env := slices.Concat(b.goEnv(b.cacheDir()), []string{"TMPDIR=" + b.tmpDir()}, in.env)
+	if in.binary != "" {
+		if err := b.buildBinary(ctx, in, env); err != nil {
+			return events, false, err
+		}
+	}
 	for _, args := range in.goTests() {
 		printed, err := offline(ctx, filepath.Join(b.copyDir(), in.module), env, "go", append([]string{"test", "-json", "-count=1"}, args...)...)
 		events.read(printed)
@@ -198,6 +203,17 @@ func (b bench) runTests(ctx context.Context, in instance) (goEvents, bool, error
 		passed = passed && err == nil
 	}
 	return events, passed, nil
+}
+
+// buildBinary builds the program the tests start. When it doesn't build it isn't
+// there, and the tests that need it fail.
+func (b bench) buildBinary(ctx context.Context, in instance, env []string) error {
+	dir := filepath.Join(b.copyDir(), in.module)
+	if err := os.RemoveAll(filepath.Join(dir, in.binary)); err != nil {
+		return err
+	}
+	_, _ = offline(ctx, dir, env, "go", "build", "-tags="+in.tags, "-o", in.binary, ".")
+	return ctx.Err()
 }
 
 // treeOf writes the copy's files, without those git ignores, as a git tree.

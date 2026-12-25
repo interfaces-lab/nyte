@@ -72,8 +72,11 @@ type runner struct {
 	Packages []string `json:"packages,omitzero"`
 	// Some are packages too large to grade whole, as those of integration
 	// tests, each graded by the tests named.
-	Some   []some   `json:"some,omitzero"`
-	Checks string   `json:"checks,omitzero"`
+	Some   []some `json:"some,omitzero"`
+	Checks string `json:"checks,omitzero"`
+	// Binary is the program integration tests start, built before them from the
+	// module's main package into its folder, under a name git ignores.
+	Binary string   `json:"binary,omitzero"`
 	Env    []string `json:"env,omitzero"`
 	Tags   string   `json:"tags,omitzero"`
 	// Install, Test, Types and Lint are commands of a runner command, each as
@@ -92,9 +95,10 @@ type some struct {
 
 // goRuns are the arguments of the go test commands that grade the task.
 func (r runner) goRuns() [][]string {
-	var tags []string
+	// On a busy machine an integration test takes several times as long.
+	tags := []string{"-timeout=30m"}
 	if r.Tags != "" {
-		tags = []string{"-tags=" + r.Tags}
+		tags = append(tags, "-tags="+r.Tags)
 	}
 	runs := [][]string{slices.Concat(tags, r.Packages)}
 	for _, s := range r.Some {
@@ -319,7 +323,7 @@ func (b bench) loadMerged(tasks []mergedTask) ([]instance, error) {
 			return nil, err
 		}
 		all = append(all, instance{
-			id: t.ID, version: t.Kind, module: cmp.Or(t.Runner.Module, "."), env: t.Runner.Env, runs: t.Runner.goRuns(), checks: t.Runner.Checks, tags: t.Runner.Tags,
+			id: t.ID, version: t.Kind, module: cmp.Or(t.Runner.Module, "."), env: t.Runner.Env, runs: t.Runner.goRuns(), checks: t.Runner.Checks, tags: t.Runner.Tags, binary: t.Runner.Binary,
 			ID: t.ID, Repo: t.Repo, Base: t.Base, Statement: t.statement(), Patch: p.Solution, TestPatch: p.Hidden, Created: t.Merged,
 			graded: p.Hidden, merged: &t, rewrote: p.Rewrote,
 		})
