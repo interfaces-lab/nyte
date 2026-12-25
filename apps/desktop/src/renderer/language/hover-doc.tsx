@@ -25,6 +25,7 @@ import { editorHighlighterOptions } from "../editing/syntax-themes.ts";
 import type {
   CodeActionItem,
   DefinitionTarget,
+  LocatedTarget,
   DiagnosticItem,
   DiagnosticSeverity,
   LspPosition,
@@ -98,12 +99,11 @@ export function caretFromSelection(
 }
 
 export function rangeCoversPosition(
-  target: DefinitionTarget,
+  target: LocatedTarget,
   path: string,
   position: LspPosition,
 ): boolean {
   if (target.path !== path) return false;
-  if (target.range === undefined) return target.line === position.line + 1;
   const { start, end } = target.range;
   return (
     start.line <= position.line &&

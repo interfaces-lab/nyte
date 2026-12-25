@@ -8,14 +8,14 @@ import {
   SYMBOL_KINDS,
   toFileUri,
 } from "./lsp.ts";
-import type { DefinitionTarget, LspFileRequest, LspPositionRequest } from "./lsp.ts";
+import type { LocatedTarget, LspFileRequest, LspPositionRequest } from "./lsp.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 
 /** Where a name is defined, as the file's language server answers. */
 export async function lookupTargets(
   input: LspPositionRequest,
   kind: "definition" | "typeDefinition" | "implementation",
-): Promise<readonly DefinitionTarget[]> {
+): Promise<readonly LocatedTarget[]> {
   return parseLocationTargets(
     await languageCall(input, `textDocument/${kind}`, positionParams(input)),
     input.folder,
@@ -25,7 +25,7 @@ export async function lookupTargets(
 /** The uses of a name in what the file's language server has loaded, which may not be all of them. */
 export async function lookupReferences(
   input: LspPositionRequest & { readonly includeDeclaration: boolean },
-): Promise<readonly DefinitionTarget[]> {
+): Promise<readonly LocatedTarget[]> {
   return parseLocationTargets(
     await languageCall(
       input,
