@@ -28,6 +28,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
+          isolate: false,
           exclude: [
             ...configDefaults.exclude,
             "bench/**",
