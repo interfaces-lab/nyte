@@ -3,8 +3,7 @@ import type { Editor } from "@nyte-ai/ui/diffs/edit";
 import type { Dispatch, SetStateAction } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { loadTargetLines, rangeCoversPosition } from "./hover-doc.tsx";
-import { findEveryUse, unavailableReason, uncheckedNote } from "./engine.ts";
-import type { Answer } from "./engine.ts";
+import { findEveryUse } from "./engine.ts";
 import { prepareCallHierarchy, requestCallHierarchyCalls } from "./lsp-features.ts";
 import type { CallHierarchyNode } from "./lsp-features.ts";
 import { lookupReferences, lookupTargets, requestDocumentSymbols } from "./lsp-navigation.ts";
@@ -130,18 +129,21 @@ export function createNavigation(input: NavigationInput) {
     request: Parameters<typeof findEveryUse>[0] & { readonly signal: AbortSignal },
     label: string,
     emptyMessage: string,
+    declared: readonly DefinitionTarget[],
   ): Promise<void> => {
-    const { uses, answer } = await findEveryUse(request).catch((cause: unknown) => ({
+    const { uses, note, unavailable } = await findEveryUse(request).catch((cause: unknown) => ({
       uses: [],
-      answer: { state: "unavailable", reason: errorMessage(cause) } satisfies Answer,
+      note: undefined,
+      unavailable: errorMessage(cause),
     }));
 
     if (request.signal.aborted) return;
-    const unavailable = unavailableReason(answer);
 
     input.setPopup((cur) => {
       if (cur?.kind !== "locations") return cur;
-      const listed = new Set(cur.items.map(({ target }) => locationKey(target)));
+      const listed = new Set(
+        [...cur.items.map(({ target }) => target), ...declared].map(locationKey),
+      );
       const items = [
         ...cur.items,
         ...uses.filter(
@@ -154,7 +156,7 @@ export function createNavigation(input: NavigationInput) {
           kind: "message",
           anchor: cur.anchor,
           message: unavailable === undefined ? emptyMessage : `Cannot find ${label}`,
-          detail: unavailable ?? uncheckedNote(answer),
+          detail: unavailable ?? note,
           busy: false,
         };
       }
@@ -163,7 +165,7 @@ export function createNavigation(input: NavigationInput) {
         ...cur,
         items,
         findingMore: false,
-        note: unavailable === undefined ? uncheckedNote(answer) : `${LOADED_ONLY}${unavailable}`,
+        note: unavailable === undefined ? note : `${LOADED_ONLY}${unavailable}`,
       };
     });
   };
@@ -230,7 +232,10 @@ export function createNavigation(input: NavigationInput) {
         const [title, empty] =
           mode === "references" ? named("References", "to") : named("Usages", "of");
 
-        if (!input.connection.supports("code.references")) {
+        if (
+          !input.connection.supports("language.uses") &&
+          !input.connection.supports("code.references")
+        ) {
           return goOrPick(
             place,
             uses,
@@ -243,7 +248,12 @@ export function createNavigation(input: NavigationInput) {
           );
         }
         showLocations(place, title, uses, signal, { findingMore: true });
-        void addMissedUses(asked, mode === "references" ? "references" : "usages", empty);
+        void addMissedUses(
+          asked,
+          mode === "references" ? "references" : "usages",
+          empty,
+          mode === "references" ? [] : targets,
+        );
 
         return;
       }

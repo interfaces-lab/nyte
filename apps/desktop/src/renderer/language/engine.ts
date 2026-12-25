@@ -26,10 +26,13 @@ export type Renamed =
       readonly id: string;
       readonly places: number;
       readonly files: number;
-      readonly answer: Answer;
+      /** What the rename did not check, in a line. */
+      readonly note: string;
     };
 
 const UNCHECKED_NAMED = 3;
+
+const UNANSWERED = "The language server can't answer this.";
 
 /** What a partial answer left unchecked, in a line. Undefined for any other answer. */
 export function uncheckedNote(answer: Answer | undefined): string | undefined {
@@ -48,9 +51,7 @@ export function uncheckedNote(answer: Answer | undefined): string | undefined {
 
 /** Why an answer has nothing. Undefined for an answer that checked something. */
 export function unavailableReason(answer: Answer | undefined): string | undefined {
-  return answer?.state === "unavailable"
-    ? (answer.reason ?? "The language server can't answer this.")
-    : undefined;
+  return answer?.state === "unavailable" ? (answer.reason ?? UNANSWERED) : undefined;
 }
 
 function callOptions(input: {
@@ -68,14 +69,36 @@ function cursor(input: LspPositionRequest) {
   };
 }
 
+function partialNote(why: string | undefined): string {
+  return why === undefined ? "Partial." : `Partial. Not checked: ${why}.`;
+}
+
 /**
  * Every use of the symbol under the cursor, in every package, which its language server may have
- * to load first.
+ * to be shown first. `language.uses` lists the declaration among them. `note` is what a partial
+ * answer left unchecked, and `unavailable` why an answer has nothing.
  */
 export async function findEveryUse(
   input: LspPositionRequest & { readonly includeDeclaration: boolean },
-): Promise<{ readonly uses: readonly LocationPreviewItem[]; readonly answer: Answer }> {
+): Promise<{
+  readonly uses: readonly LocationPreviewItem[];
+  readonly note: string | undefined;
+  readonly unavailable: string | undefined;
+}> {
   await input.flushed?.();
+  if (input.connection.supports("language.uses")) {
+    const { uses, state, why } = await input.connection.call(
+      "language.uses",
+      cursor(input),
+      callOptions(input),
+    );
+
+    return {
+      uses: uses.map(({ text, ...target }) => ({ target, snippet: text })),
+      note: state === "partial" ? partialNote(why) : undefined,
+      unavailable: state === "unavailable" ? (why ?? UNANSWERED) : undefined,
+    };
+  }
   const { references, answer } = await input.connection.call(
     "code.references",
     cursor(input),
@@ -86,12 +109,13 @@ export async function findEveryUse(
     uses: references
       .filter((row) => input.includeDeclaration || row.declaration !== true)
       .map(({ path, line, column, text }) => ({ target: { path, line, column }, snippet: text })),
-    answer,
+    note: uncheckedNote(answer),
+    unavailable: unavailableReason(answer),
   };
 }
 
 /**
- * Renames the symbol under the cursor everywhere it is used. The engine applies a complete
+ * Renames the symbol under the cursor everywhere it is used. The server applies a complete
  * rename, to the open documents in place and to the other files on disk. It leaves a partial one
  * unapplied and answers what it could not reach: asked again with `expect`, the id of that
  * answer, it applies the edit if it is still the same one.
@@ -99,6 +123,24 @@ export async function findEveryUse(
 export async function renameSymbol(
   input: LspPositionRequest & { readonly newName: string; readonly expect?: string },
 ): Promise<Renamed> {
+  if (input.connection.supports("language.rename")) {
+    await input.flushed?.();
+    const { applied, id, files, places, state, why } = await input.connection.call(
+      "language.rename",
+      {
+        ...cursor(input),
+        new_name: input.newName,
+        ...(input.expect === undefined ? {} : { expect: input.expect }),
+      },
+      callOptions(input),
+    );
+
+    if (state === "unavailable") return { kind: "unavailable", reason: why ?? UNANSWERED };
+    if (applied) return { kind: "applied" };
+    if (files === 0 || id === undefined) return { kind: "nothing" };
+
+    return { kind: "partial", id, places, files, note: partialNote(why) };
+  }
   if (!input.connection.supports("code.rename")) {
     const edit = await languageCall(
       input,
@@ -132,6 +174,6 @@ export async function renameSymbol(
     id: renamed.id,
     places: renamed.changes.reduce((sum, change) => sum + change.edits, 0),
     files: renamed.changes.length,
-    answer: renamed.answer,
+    note: uncheckedNote(renamed.answer) ?? "Partial.",
   };
 }
