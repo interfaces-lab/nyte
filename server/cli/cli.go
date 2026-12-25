@@ -45,6 +45,8 @@ type failure struct {
 	next     []step
 	// refused is the server's error, when the failure is a call it refused.
 	refused *api.Error
+	// several says it refused a name because more than one symbol has it.
+	several bool
 	// data is what --json reports beside the headline, an object.
 	data map[string]any
 }
