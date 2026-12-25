@@ -1,0 +1,50 @@
+{
+  "id": "kubernetes-144083",
+  "repo": "kubernetes/kubernetes",
+  "pull": 144083,
+  "kind": "feature",
+  "language": "go",
+  "merged": "2026-12-22",
+  "base": "394faac8532e438ba0f796258c3600f0997c2a31",
+  "merge": "878f8f6b5927fdfd95bc38eadb5e74d55b84f716",
+  "statement": [
+    {
+      "text": "# Make opportunistic batching aware of node ranks\n\nBatching is disabled in workload-aware preemption, so every pod of a preemptor PodGroup runs `RankNodes`, `Filter` and `Score` over all nodes even when the pods share a signature. Teach opportunistic batching about the node ranks, as a preparation for using it during `PodGroupPostFilter`.\n\nDon't turn batching on there yet. Nothing needs to store ranked nodes in a batch yet either, and with the in-tree plugins this changes no scheduling decision.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "What batching has to learn about node ranks:\n\n- `RankNodes` plugins take part in pod signing, so that pods whose attributes lead to different node orders do not share a signature. `DefaultPreemption` adds nothing to the signature.\n- Cached nodes can be ordered by rank first and by score second, by a new `NewSortedRankedNodes`.\n- The batch ranks its cached nodes again when it re-evaluates the node of the previous pod. When the rank of any other node changes, `DefaultPreemption` reports it through `NodeRankInvalidator` and the cached results are dropped.\n- Cached results that are ordered by rank are only used within the PodGroup scheduling cycle that produced them.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "`NewSortedRankedNodes(nodeScoreList []fwk.NodePluginScores, ranks []int) SortedScoredNodes` belongs beside `NewSortedScoredNodes`. `ranks[i]` is the rank of `nodeScoreList[i]`. A lower rank goes first, and nodes of the same rank are ordered as `NewSortedScoredNodes` orders them. Nil ranks mean that the nodes are not ranked. Ranks of another length than the list are a programming error and panic. `SortedScoredNodes` gets a method `Ranked() bool`, whose answer doesn't change when the nodes are popped.",
+      "added": "The tests call it, and a signature can't be guessed."
+    },
+    {
+      "text": "When the previous pod's node is still feasible and the batch is ranked, that node and the cached ones are ranked together through `RunRankNodesPlugins` of the batch's handle, on a copy of the cycle state, so that nothing a plugin writes there reaches the pod's own. All of them are then ordered by their current ranks and scores. If the previous node now ranks behind every cached node, leave it out and keep the cached order as it is, because nodes that were never cached may rank ahead of it. If no plugin ranks the nodes, ranking fails, or a node comes back without a rank, drop the results and give no hint. A batch that isn't ranked doesn't run the `RankNodes` plugins.",
+      "added": "The tests check each of these outcomes, and the description says none of them."
+    },
+    {
+      "text": "`NodeRankInvalidator` is an interface of the scheduler framework with the one method `InvalidateNodeRanks()`, safe for concurrent use. The framework implements it, and so does `OpportunisticBatch`, which acts on a report at the next request for a hint and then forgets it. Ranks reported as changed before a batch was stored don't count against it, results that are not ranked are not affected, and flushing the batch also forgets a report. `DefaultPreemption` keeps the invalidator its handle implements in a field `rankInvalidator`, when the feature `GenericWorkload` is on.",
+      "added": "The tests implement the interface and replace the field."
+    },
+    {
+      "text": "`Reserve` changes the rank of the reserved node, which the batch ranks again anyway, so it only reports when a victim it condemns also has pods on another node. `Unreserve` reports whenever it takes condemned victims back.",
+      "added": "The tests check when a report is made."
+    },
+    {
+      "text": "`scheduler_batch_cache_flushed_total` gets two reasons. `rank_invalidated` (`BatchFlushRankInvalidated`) is for ranks that no longer hold: they were reported as changed, no plugin ranks the nodes any more, or the PodGroup scheduling cycle that produced them is over. `rank_error` (`BatchFlushRankError`) is for ranking that fails or leaves out a node. The metric's help has to list them, and its last sentence then ends: \"'node_missing' means a node needed to reuse the state is no longer in the snapshot, 'rank_invalidated' means the ranks that order the nodes of the state no longer hold, and 'filter_error', 'rank_error', 'prescore_error', 'rescore_error' and 'normalize_error' mean that phase failed while rescoring.\"",
+      "added": "The tests compare the metric with its help, word for word."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./pkg/scheduler/framework",
+      "./pkg/scheduler/framework/plugins/defaultpreemption",
+      "./pkg/scheduler/framework/runtime",
+      "./pkg/scheduler/metrics"
+    ],
+    "checks": "./pkg/scheduler/framework ./pkg/scheduler/framework/plugins/defaultpreemption ./pkg/scheduler/framework/runtime ./pkg/scheduler/metrics"
+  }
+}

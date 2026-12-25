@@ -1,0 +1,53 @@
+{
+  "id": "kubernetes-144350",
+  "repo": "kubernetes/kubernetes",
+  "pull": 144350,
+  "kind": "fix",
+  "language": "go",
+  "merged": "2026-12-18",
+  "base": "0689f00e8bf3d5fcaae54f7839b8714e48b5571f",
+  "merge": "8dbc06f6559eea4810f22b1dd3625510bc04db8c",
+  "statement": [
+    {
+      "text": "# Flush opportunistic batch between placements\n\nOpportunistic batching caches results for the nodes a pod was evaluated on. A placement narrows those nodes down, but the cached results are carried from one placement into the next one of the same PodGroup scheduling cycle, and into and out of the cycle. A pod can then be hinted a node while a better node of its placement was never evaluated.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "Drop the cached results when entering and leaving a placement that narrows down the nodes, and when leaving any placement in a multi-placement search, for both PodGroups and CompositePodGroups, so that reverted candidate reservations do not leak into subsequent candidates or cycles. A single placement that covers all nodes keeps them, as PodGroups scheduled without placements do.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "A child group's placement narrows the nodes when it leaves out some that its parent's placement has. One that covers all of its parent's nodes keeps the results too.",
+      "added": "The tests nest groups, and the description doesn't say what a child's placement is compared with."
+    },
+    {
+      "text": "The same leak exists without placements. When a PodGroup or CompositePodGroup fails after pods of it, or of its child groups, were tentatively placed, those reservations are reverted and the cached results have to go with them. When it is rejected before any pod was placed, the results a sibling group left are still good and have to be kept.",
+      "added": "The change does this and the tests check it. The description only hints at it with reverted reservations."
+    },
+    {
+      "text": "A hint that was handed out and never used is another case. If a pod gets a hint and then fails to schedule, the hinted node is missing from the cache although nobody took it. The next pod must not use that cache, neither in the same cycle nor in the next one. This counts as the existing flush reason `pod_skipped`.",
+      "added": "The change fixes this second fault and two of the tests check it. The description doesn't mention it."
+    },
+    {
+      "text": "Results dropped for a placement or for reverted reservations were not wrong, so dropping them is not counted in `scheduler_batch_cache_flushed_total`.",
+      "added": "The tests compare the metric."
+    },
+    {
+      "text": "The internal scheduling framework interface gets a `FlushBatch` method that resets the caches of opportunistic batching.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "It calls a new method `flush()` of `OpportunisticBatch`, which does nothing on a nil receiver, leaves the batch without results and ready to store new ones, and doesn't change whether batching is disabled.",
+      "added": "The tests call the unexported method."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./pkg/scheduler",
+      "./pkg/scheduler/framework",
+      "./pkg/scheduler/framework/runtime"
+    ],
+    "checks": "./pkg/scheduler ./pkg/scheduler/framework ./pkg/scheduler/framework/runtime"
+  }
+}

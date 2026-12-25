@@ -22,8 +22,101 @@ Written on 2026-12-24, before any list of pull requests was looked at. A script,
 
 ### One amendment
 
-Made on 2026-12-24 after the first candidate of each place was seen, before any was run by a model, and for one reason that has nothing to do with how hard a task is. Point 2 asks when a pull request was merged, to be past the training data. The first Kubernetes candidate for `wide`, #139277, was merged on 2026-11-20 and has been public since 2026-05-25, five months before the training data of two of the three models ends. So:
+The rule was committed before the first listing, as `342a1db45a`. Two things were added after it: the time in point 2, because pull requests went on being merged while the tasks were made, and this one. It was made on 2026-12-24 after the first candidate of each place was seen, before any was run by a model, and for one reason that has nothing to do with how hard a task is. Point 2 asks when a pull request was merged, to be past the training data. The first Kubernetes candidate for `wide`, #139277, was merged on 2026-11-20 and has been public since 2026-05-25, five months before the training data of two of the three models ends. So:
 
 2a. **Opened** from 2026-11-01 too.
 
 It changes that one place. The first candidates of the other five were all opened in November or December.
+
+## The six tasks
+
+| Task | Place | Pull request | Passed over before it |
+| --- | --- | --- | --- |
+| `kubernetes-144350` | fix | Flush opportunistic batch between placements | none |
+| `kubernetes-144083` | feature | Make opportunistic batching aware of node ranks | none |
+| `kubernetes-144040` | wide | Classify kubelet admission rejection types | #139277 (2a), #143760 (7), #144065 (8, 20 names), #143714 (8, 14 names) |
+| `gitea-40370` | fix | Check unit access in dashboards and global issue search | none |
+| `gitea-41101` | feature | Pin workflows to the top of the workflow list | none |
+| `gitea-41119` | wide | Look up runner tokens, invites, OAuth2 codes and sessions by hash | none |
+
+"Passed over" counts the candidates that met 1 to 6. `select.py` logs those that didn't, each with the point it fails.
+
+A task's file, `merged/<id>.json`, is described in [FORMAT.md](merged/FORMAT.md). Its statement marks every passage we wrote, with why. `-list` prints the statements that way, and an agent gets the text alone, followed by the line every task of [promax](PROMAX.md) ends in.
+
+## Proof
+
+`-selfcheck` proves each task before any model:
+
+- The untouched tree and the tree with the official change are each graded three times by the hidden tests, by single test. A test that fails on every run of the first and passes on every run of the second must turn. One that passes on the base must stay passing. One that doesn't answer the same each time is left out and named.
+- The compiler builds the hidden tests on the base and says every name they lack. `-admit` refuses a task whose statement doesn't say one of them, or that has a link or names a file of the solution.
+- `seen` is how many of the lines the official change writes the tests that must turn run. A trial can get the others wrong and pass.
+
+`-dry` then does it again as a trial, in each arm and with each harness: it grades the copy the agent finds, has a scripted model apply the official change, and grades that.
+
+A trial passes when every test that must turn does and none that must stay passing breaks. Beside the verdict a record has what the repository's own linter newly finds, without tests, the files changed outside the official change, and the packages that newly fail to build or vet. They are measures and decide nothing.
+
+## Harnesses
+
+Claude Code runs as in promax. What is said there of the sandbox, the caches, the grading and the scan for attempts holds here. This is what Codex needs beside it:
+
+- **Shell.** Codex runs commands in a login shell. The owner's zsh files put `~/.nyte/bin` first there, which is another nyte than the trial's. `ZDOTDIR` names a folder of the bench's in both arms and both harnesses. It has two one-line files, which put back the `PATH` the server gave after macOS's own `/etc/zprofile` reorders it: that would find Homebrew's Go before the one the tasks were proven with.
+- **Settings.** The folder first on the server's `PATH` has a `codex` that runs the owner's with settings that come before `~/.codex/config.toml`: no web search, apps, plugins, hooks, browser, computer use or image generation, none of the owner's MCP servers, the standard service tier, and what Codex has by itself for verbosity, personality and context, where the owner's file has other values. The file is read for the names of the servers and not changed.
+- **Prompt.** Nyte gives Codex the section as developer instructions. `-dry` compares the first request of the arms, and the section with Claude Code's.
+- **Network.** The gate lets through `chatgpt.com` and `openai.com` for Codex, and Anthropic's hosts for Claude Code.
+- **Files.** Codex's lists of chats are the trial's own (`sqlite_home`). Its session files of the copy are copied to `private/transcripts` and removed. The sandbox refuses the owner's other sessions.
+
+## Models
+
+One small and one large model of OpenAI's beside the three of Anthropic's, each at its harness's default effort, which is `medium` for all five. Codex lists the default with the model.
+
+- `gpt-6.3-astra`: the newest and most capable model the owner's Codex offers, and the first in its list.
+- `gpt-6-luna`: the cheapest of the current generation it offers.
+
+OpenAI gives 18 May 2026 as the end of what both know. A model that isn't in `trainedTo` doesn't run, and neither does one trained past the day a task was merged.
+
+## Cost
+
+Claude Code reports a cost and Codex reports tokens alone: input, the part of it from the cache, what was written to the cache, output, and the part of it that was reasoning. So a record has two numbers that are never added or put in one column:
+
+- `tokens.cost` is what the harness reports, and nothing for Codex.
+- `swe.computed_cost` is the tokens of each request at the published list price of 2026-12-24 (`prices` in `promax_harness.go`), for both harnesses alike. A longer request has its higher price.
+
+The export has a column for each, and the chart takes the computed one. On the eight recorded trials of promax the computed cost is within 0.1% of the reported one for six and 3 to 4% under for two, which had a request that Claude Code's session file doesn't hold. Nobody is billed either on a subscription.
+
+## Limits of the plans
+
+Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.
+
+## Not built
+
+- **Would a maintainer merge it?** A judge of that would need the diff, the statement and the repository's rules for contributions, without the arm, the model or the official change's authorship; the two diffs of a pair in random order; a second judge of another maker, so that none grades its own family alone; and a set of real review decisions of these repositories to measure the judge against before its word counts. Hidden tests say that a change works and nothing about whether it is wanted in that shape.
+- **Other languages.** `runner.kind` `command` is read and checked, and refused at a run.
+
+## Running
+
+macOS only. From `server/`:
+
+```sh
+S=~/nyte-scratch/merged
+sh bench/code/build-head.sh $S/bin
+$S/bin/codebench -suite merged -prepare
+$S/bin/codebench -suite merged -selfcheck
+$S/bin/codebench -suite merged -admit
+$S/bin/codebench -suite merged -dry -nyte $S/bin/nyte
+```
+
+The pilot is six tasks, two arms and five models, once each: 60 trials, one at a time.
+
+```sh
+cd ~/nyte-scratch/merged
+launchctl submit -l ai.nyte.merged -o $PWD/run.log -e $PWD/run.log -- /usr/bin/env PATH="$PATH" /bin/sh -c "$PWD/bin/codebench -suite merged -nyte $PWD/bin/nyte & pid=\$!; trap \"kill -TERM \$pid\" TERM; wait \$pid; wait \$pid 2>/dev/null; trap - TERM; launchctl remove ai.nyte.merged"
+tail -f run.log
+```
+
+`launchctl remove ai.nyte.merged` stops it, and the same command goes on from there. The records are in `private/results.jsonl`:
+
+```sh
+bin/codebench -suite merged -summary private/results.jsonl
+bin/codebench -suite merged -export private/results.jsonl > points.csv
+bin/codebench -suite merged -chart private/results.jsonl > chart.svg
+```

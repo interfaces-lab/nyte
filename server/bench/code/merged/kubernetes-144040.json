@@ -1,0 +1,57 @@
+{
+  "id": "kubernetes-144040",
+  "repo": "kubernetes/kubernetes",
+  "pull": 144040,
+  "kind": "wide",
+  "language": "go",
+  "merged": "2026-11-11",
+  "base": "4c782d6e3a13591c1a684c7dbd2c1cde66223809",
+  "merge": "693185fdbac8a8e223f9a4ed78eeb95f06d20bb1",
+  "statement": [
+    {
+      "text": "# Classify kubelet admission rejection types\n\nClassify kubelet admission rejections by what can resolve them, so that rejected pod updates (resizes, and later dynamic containers and dynamic volumes) are reported and retried correctly. This lays the groundwork for distinguishing rejection types in the pod status later.\n\nPod resizes rejected for reasons that can only be resolved by changing the pod or the node configuration, such as an unmet node declared feature, a forbidden sysctl, an AppArmor profile that can't be enforced, or a disabled PodLevelResources feature gate, are reported with the `PodResizePending` reason Deferred today. They should be reported as Infeasible, and not be retried until the pod changes.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "- A new `RejectionType` (`Transient`, `ResourceShortage`, `Blocked`, `Infeasible`), set by every admit handler\n- A new `OutOfResourceError` for CPU and memory manager exhaustion\n- A new `PodAdmitAttributes.DryRun` for handlers with side effects\n- Pod update: the remaining handlers run in dry run, and the highest rejection type wins\n- The `PodResizePending` reason is `Infeasible` only for `RejectionInfeasible`, otherwise `Deferred`\n- Rejected updates stay queued unless infeasible, including updates that aren't resizes\n- Rename `SetAllocatedResources` to `SetAllocatedPod`",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "`lifecycle.PodAdmitResult` gets a field `RejectionType` of a new integer type `lifecycle.RejectionType`, whose constants are, from the lowest to the highest:\n\n- `RejectionTransient`, the zero value: retrying without any other change may succeed, as after an internal error\n- `RejectionResourceShortage`: the node lacks a resource that the scheduler accounts for\n- `RejectionBlocked`: something else in the state of the node or its pods has to change first\n- `RejectionInfeasible`: the pod's spec or the node's configuration has to change",
+      "added": "The tests use the type, its constants and their order."
+    },
+    {
+      "text": "The handlers classify their rejections this way:\n\n- Infeasible: resizes that are reported as infeasible today, forbidden sysctls, AppArmor, node declared features, pod-level resources, a pod OS or a supplemental groups policy the node doesn't support, a different node name, an empty shared CPU pool, and a CPU request that is not a multiple of the CPUs per core\n- Blocked: node pressure, node shutdown, topology affinity, an OS selector that doesn't match the node's label, node affinity, taints, host ports, too few free physical CPUs for SMT alignment, and `OutOfResourceError`\n- ResourceShortage: insufficient resources found by the predicates\n- Transient: everything else, such as missing node information or an error that has no type\n\nWhen several predicates fail, the one reported is the first of those with the highest type.",
+      "added": "The tests check the type of most handlers, and for some of them two answers are defensible."
+    },
+    {
+      "text": "The interface `admission.Error` gets a method `RejectionType() lifecycle.RejectionType`, and `GetPodAdmitResult` puts its answer in the result, for a wrapped error too. `admission.NewOutOfResourceError(resource v1.ResourceName, err error) *OutOfResourceError` wraps an error, keeps its message, and has the reason `OutOf` followed by the resource's name, as the predicates have. The CPU manager's static policy returns it when too few CPUs are free, and the memory manager's when it finds no NUMA nodes or hint with enough memory or the preferred hint violates the NUMA node allocation. The messages stay the ones they have now.",
+      "added": "The tests construct the error, implement the interface and compare messages."
+    },
+    {
+      "text": "`canAdmitPod` returns a `lifecycle.PodAdmitResult`, and `handlePendingAllocation` returns `(lifecycle.PodAdmitResult, bool, error)`. Adding a pod still stops at the first rejection. An update stops at the first infeasible one, and of two rejections of the same type keeps the first. The caller's attributes are not changed when the rest runs in dry run. In dry run a handler still says whether it rejects the pod, but doesn't preempt or evict pods, call the admission failure handler, allocate resources or store topology hints.",
+      "added": "The tests call both unexported methods and record how each handler is called."
+    },
+    {
+      "text": "The condition and the event keep the handler's own message, and the event's text its reason.",
+      "added": "A test compares the event."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./pkg/kubelet",
+      "./pkg/kubelet/allocation",
+      "./pkg/kubelet/cm/admission",
+      "./pkg/kubelet/cm/cpumanager",
+      "./pkg/kubelet/cm/memorymanager",
+      "./pkg/kubelet/cm/topologymanager",
+      "./pkg/kubelet/eviction",
+      "./pkg/kubelet/lifecycle",
+      "./pkg/kubelet/nodeshutdown",
+      "./pkg/kubelet/status",
+      "./pkg/kubelet/sysctl"
+    ],
+    "checks": "./pkg/kubelet ./pkg/kubelet/allocation ./pkg/kubelet/cm/admission ./pkg/kubelet/cm/cpumanager ./pkg/kubelet/cm/memorymanager ./pkg/kubelet/cm/topologymanager ./pkg/kubelet/eviction ./pkg/kubelet/lifecycle ./pkg/kubelet/nodeshutdown ./pkg/kubelet/status ./pkg/kubelet/sysctl"
+  }
+}

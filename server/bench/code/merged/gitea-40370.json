@@ -1,0 +1,49 @@
+{
+  "id": "gitea-40370",
+  "repo": "go-gitea/gitea",
+  "pull": 40370,
+  "kind": "fix",
+  "language": "go",
+  "merged": "2026-12-24",
+  "base": "7a749e8521c1c6a739b2e078750628d416b95616",
+  "merge": "58f9bd67952005205ca680de80c920abef5241d6",
+  "statement": [
+    {
+      "text": "# Dashboards and global issue search list issues of units the viewer can't read\n\nOrganization and team issue and pull request dashboards, the milestones dashboards and the global issue search (`/issues/search`, `/api/v1/repos/issues/search`) list items from any repository the viewer can access. A team member with only Code or Wiki access to a private repository can read its issue and pull request titles there, and full bodies through the API search, while the repository's own lists return 404.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "- These lists must require the Issues or Pull Requests unit of the requested type, or either unit for milestones\n- Searches must only return issues and pull requests whose unit the viewer can read, also without a type and for public repositories with a disabled unit\n- Site admins' lists must also skip repositories with that unit disabled",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "`SearchIssuesRepoIDs` takes the requested type in a new field of its options, `IsPull optional.Option[bool]`. When it isn't set, a repository counts if either of the two units can be read.",
+      "added": "A test sets the field."
+    },
+    {
+      "text": "The index knows the repositories of a search but not which unit of them is readable, so the issues of a page have to be checked again when they are loaded. The total in `X-Total-Count` and the paging stay those of the index, and a page can hold fewer items than its limit.",
+      "added": "The tests fix the total and the length of a page, and filtering inside the index would give other numbers."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./models/repo",
+      "./routers/api/v1/repo",
+      "./routers/common",
+      "./routers/web/repo",
+      "./routers/web/user"
+    ],
+    "checks": "./models/repo ./routers/api/v1/repo ./routers/common ./routers/web/repo ./routers/web/user",
+    "some": [
+      {
+        "package": "./tests/integration",
+        "tests": [
+          "TestAPIIssue",
+          "TestIssueListsUnitAccess",
+          "TestIssueViews"
+        ]
+      }
+    ]
+  }
+}
