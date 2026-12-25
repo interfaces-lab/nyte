@@ -61,7 +61,8 @@
 // request NYTE_TEST_HANGS names is never answered, while the file
 // NYTE_TEST_WHILE names is there when it names one, and the server makes the
 // file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
-// and the file the request is about, to the file NYTE_TEST_ASKED names.
+// and the file the request is about, to the file NYTE_TEST_ASKED names. It
+// exits when it gets the request NYTE_TEST_DIES names.
 //
 // With NYTE_TEST_CONFIGURES it is like oxlint --lsp: it finds nothing until
 // it has asked for its configuration and been answered, and then asks to be
@@ -241,6 +242,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				write(map[string]any{"id": "refresh", "method": "workspace/diagnostic/refresh"})
 			}
 			continue
+		}
+		if os.Getenv("NYTE_TEST_DIES") == m.Method {
+			return
 		}
 		if os.Getenv("NYTE_TEST_HANGS") == m.Method {
 			if _, err := os.Stat(os.Getenv("NYTE_TEST_WHILE")); err == nil || os.Getenv("NYTE_TEST_WHILE") == "" {

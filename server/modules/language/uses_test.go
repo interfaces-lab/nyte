@@ -230,3 +230,22 @@ func TestTheFilesShownForAQuestionStayShownAndFollowTheDisk(t *testing.T) {
 		t.Errorf("after app/main.ts changed on disk the uses are %q, want %q", rows(changed.Uses), want)
 	}
 }
+
+func TestARenameWhoseCheckTheServerFailsIsNotApplied(t *testing.T) {
+	t.Parallel()
+	dir := packages(t, ".ts")
+	// The name in app/other.ts leads to the file itself, which the server
+	// is then asked what it says of, and at that it exits.
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/hover")
+	owner := nytetest.New(t).Owner()
+
+	plan := owner.Call("language.rename", params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5, "new_name": "guest"}).Decode[renamed]("")
+	if why := "1 files where host was not told from this name, as app/other.ts: typescript failed: "; plan.Applied || plan.Files != 2 || plan.State != language.Partial || !slices.Equal(plan.Unchecked, []string{"app/other.ts"}) || !strings.HasPrefix(plan.Why, why) {
+		t.Errorf("the rename answered %+v, want 2 files, partial with app/other.ts unchecked and %q", plan, why)
+	}
+	for name, text := range map[string]string{"lib/host.ts": "def host\nuse host\n", "app/main.ts": "import ../lib/host.ts\nuse host\n"} {
+		if got := readFile(t, dir, name); got != text {
+			t.Errorf("after the rename %s is %q, want it as it was, %q", name, got, text)
+		}
+	}
+}

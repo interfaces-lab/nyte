@@ -165,51 +165,66 @@ func (s *Server) keep() {
 // out of the files that have the name into that file's package, as to a
 // built copy of it; or to the file itself where the server has nothing to
 // say of it, as at an import it can't follow. The server lists no such use.
+// A file is unchecked too when the server fails to answer for it, and every
+// file when it does not say where the asked name is declared.
 func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, in func(file string) bool) Checked {
 	had := slices.Clone(c.Others)
 	if c.Others = slices.DeleteFunc(c.Others, in); s.LoadsRoot() {
 		return c
 	}
-	leads := func(at map[string]any) string {
-		raw, _ := s.Request(ctx, "textDocument/definition", at)
+	leads := func(at map[string]any) (string, error) {
+		raw, err := s.Request(ctx, "textDocument/definition", at)
 		var places []struct {
 			URI    string `json:"uri"`
 			Target string `json:"targetUri"`
 		}
-		if json.Unmarshal(raw, &places) != nil || len(places) == 0 {
-			return ""
+		if err != nil || json.Unmarshal(raw, &places) != nil || len(places) == 0 {
+			return "", err
 		}
 		file, _ := uriPath(cmp.Or(places[0].URI, places[0].Target))
-		return file
+		return file, nil
 	}
-	declared, word := leads(at), regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`)
-	home := s.Package(declared)
+	declared, failed := leads(at)
+	if failed == nil && declared == "" {
+		failed = fmt.Errorf("%s does not say where it is declared", s.Name())
+	}
+	home, word := s.Package(declared), regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`)
+	apart := func(file string) (bool, error) {
+		text, _ := s.Text(file)
+		for _, found := range word.FindAllStringIndex(text, -1) {
+			before := text[:found[0]]
+			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
+			switch to, err := leads(here); {
+			case err != nil:
+				return true, err
+			case to == file:
+				said, err := s.Request(ctx, "textDocument/hover", here)
+				return err != nil || said.Kind() == 'n', err
+			case to != "":
+				return to == declared || !slices.Contains(had, s.rel(to)) && s.Package(to) == home && strings.HasPrefix(to, home), nil
+			}
+		}
+		return false, nil
+	}
 	for _, other := range c.Others {
 		file := filepath.Join(s.folder, other)
 		if s.Language(file) == "" {
 			continue
 		}
-		text, _ := s.Text(file)
-		for _, found := range word.FindAllStringIndex(text, -1) {
-			before := text[:found[0]]
-			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
-			to := leads(here)
-			if to == "" {
-				continue
-			}
-			apart := to == declared || !slices.Contains(had, s.rel(to)) && s.Package(to) == home && strings.HasPrefix(to, home)
-			if to == file {
-				said, _ := s.Request(ctx, "textDocument/hover", here)
-				apart = said.Kind() == 'n'
-			}
-			if apart {
-				c.Unchecked = append(c.Unchecked, other)
-			}
-			break
+		is, err := true, failed
+		if declared != "" {
+			is, err = apart(file)
+		}
+		if failed = cmp.Or(failed, err); is {
+			c.Unchecked = append(c.Unchecked, other)
 		}
 	}
 	if len(c.Unchecked) > 0 {
-		c.State, c.Why = Partial, strings.TrimPrefix(fmt.Sprintf("%s; %d files where %s may be this name, read from a copy of its package or unknown to %s, as %s", c.Why, len(c.Unchecked), name, s.Name(), c.Unchecked[0]), "; ")
+		why := fmt.Sprintf("%d files where %s may be this name, read from a copy of its package or unknown to %s, as %s", len(c.Unchecked), name, s.Name(), c.Unchecked[0])
+		if failed != nil {
+			why = fmt.Sprintf("%d files where %s was not told from this name, as %s: %v", len(c.Unchecked), name, c.Unchecked[0], failed)
+		}
+		c.State, c.Why = Partial, strings.TrimPrefix(c.Why+"; "+why, "; ")
 	}
 	return c
 }
