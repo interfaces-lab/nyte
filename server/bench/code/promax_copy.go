@@ -23,7 +23,7 @@ import (
 )
 
 // diskFloor is the free space under which the suite stops.
-const diskFloor = 10 << 30
+const diskFloor = 8 << 30
 
 // privateDir holds what an agent must not read: the dataset, the records with
 // earlier trials' patches, and their transcripts. The sandbox of a trial's

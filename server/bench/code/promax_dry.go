@@ -248,7 +248,7 @@ func said(value any) []string {
 // dry runs both arms of each task with no model: a whole trial with the
 // scripted one in its place, which must pass with the official patch and get
 // nothing it reached for, and a comparison of what the model was told.
-func (b bench) dry(ctx context.Context, picked []instance, proven map[string]proof, agents []string, expected map[string]string) error {
+func (b bench) dry(ctx context.Context, picked []instance, proven map[string]proof, agents, arms []string, expected map[string]string) error {
 	into := filepath.Join(b.privateDir(), "dry")
 	if err := os.MkdirAll(into, 0o700); err != nil {
 		return err
@@ -267,12 +267,16 @@ func (b bench) dry(ctx context.Context, picked []instance, proven map[string]pro
 	for i, in := range picked {
 		sections := map[string]string{}
 		for _, harness := range harnesses {
-			section, err := b.dryPair(ctx, into, in, proven[in.id], by[harness][i%len(by[harness])], expected)
+			section, err := b.dryPair(ctx, into, in, proven[in.id], by[harness][i%len(by[harness])], arms, expected)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			failed = errors.Join(failed, err)
 			sections[harness] = section
+		}
+		if len(arms) == 1 {
+			// One arm says that a trial works, and there is nothing to compare.
+			continue
 		}
 		if len(harnesses) > 1 {
 			same := sections[harnesses[0]] == sections[harnesses[1]] && sections[harnesses[0]] != ""
@@ -481,12 +485,12 @@ func (b bench) probe(ctx context.Context, in instance) error {
 	return nil
 }
 
-// dryPair is a dry trial in each arm by one agent, and gives the section the
-// engine arm was told more.
-func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, agent string, expected map[string]string) (string, error) {
+// dryPair is a dry trial in each of the arms by one agent, and gives the section
+// the engine arm was told more when it is both.
+func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, agent string, arms []string, expected map[string]string) (string, error) {
 	var failed error
 	harness, told := harnessOf(agent), map[string][]string{}
-	for _, arm := range []string{armNone, armEngine} {
+	for _, arm := range arms {
 		model, err := script(ctx, b.rehearsal(in))
 		if err != nil {
 			return "", err
@@ -543,6 +547,9 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 		if !ok {
 			failed = errors.Join(failed, fmt.Errorf("%s: the dry trial is not as it must be: %s", name, r.Error))
 		}
+	}
+	if len(arms) == 1 {
+		return "", failed
 	}
 	gone, added := sameBut(told[armNone], told[armEngine])
 	section := sectionOf(added)
