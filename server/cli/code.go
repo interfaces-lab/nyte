@@ -900,7 +900,8 @@ func (a codeAnswer) others() string {
 	if i := strings.LastIndex(last, "; "); i >= 0 {
 		last = last[i+2:]
 	}
-	if strings.Contains(last, " other symbol ends in ") || strings.Contains(last, " other symbols end in ") {
+	if strings.Contains(last, " other symbol ends in ") || strings.Contains(last, " other symbols end in ") ||
+		strings.HasPrefix(last, "read at ") && strings.HasSuffix(last, " places it is written") {
 		return "; " + printable(last)
 	}
 	return ""

@@ -472,7 +472,7 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 	needsGopls(t)
 	var many strings.Builder
 	many.WriteString("package outside\n\nimport \"io\"\n\n")
-	for i := range 1005 {
+	for i := range 70 {
 		fmt.Fprintf(&many, "var _%d io.Closer\n", i)
 	}
 	dir := repository(t, map[string]string{
@@ -501,10 +501,8 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 	}
 
 	closer := owner.Call("code.definition", params{"folder": dir, "symbol": "io.Closer"}).Decode[defined]("")
-	if closer.Answer.State != code.Partial || !slices.ContainsFunc(closer.Answer.Unchecked, func(g code.Unchecked) bool {
-		return g.What == "many.go" && strings.Contains(g.Why, "which symbol io.Closer is there was not asked") && strings.Contains(g.Why, "1000")
-	}) {
-		t.Errorf("def io.Closer = %+v, want partial with many.go gap past 1000 places", closer.Answer)
+	if closer.Answer.State != code.Complete || !strings.HasSuffix(closer.Answer.Checked, "read at 64 of the 71 places it is written") {
+		t.Errorf("def io.Closer = %+v, want complete with read at 64 of the 71 places it is written", closer.Answer)
 	}
 }
 
@@ -536,6 +534,22 @@ func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes
 	plan := owner.Call("code.rename", params{"folder": singleDir, "symbol": "lib.Open", "new_name": "Start", "plan": true}).Decode[renamed]("")
 	if plan.Answer.State != code.Complete || len(plan.Changes) != 11 {
 		t.Errorf("rename lib.Open = %d files, %+v; want 11 files, complete", len(plan.Changes), plan.Answer)
+	}
+
+	// 80 places of lib.Open with a second unused Open declaration: questions stay
+	// complete with the sample count, while edits treat the unsampled places as a gap.
+	extra := maps.Clone(single)
+	extra["pkg2/other.go"] = "package lib2\n\nfunc Open() {}\n"
+	extraDir := repository(t, extra)
+	extraRefs := owner.Call("code.references", params{"folder": extraDir, "symbol": "lib.Open"}).Decode[referenced]("")
+	if extraRefs.Answer.State != code.Complete || len(extraRefs.References) != 81 || !strings.HasSuffix(extraRefs.Answer.Checked, "read at 64 of the 80 places it is written") {
+		t.Errorf("refs lib.Open (2 decls) = %d rows, %+v; want 81 rows, complete, read at 64 of 80", len(extraRefs.References), extraRefs.Answer)
+	}
+	extraPlan := owner.Call("code.rename", params{"folder": extraDir, "symbol": "lib.Open", "new_name": "Start", "plan": true}).Decode[renamed]("")
+	if extraPlan.Answer.State != code.Partial || extraPlan.Applied || !slices.ContainsFunc(extraPlan.Answer.Unchecked, func(g code.Unchecked) bool {
+		return g.Why == "read at 64 of the 80 places it is written"
+	}) {
+		t.Errorf("rename lib.Open (2 decls) = %+v; want partial, not applied, gap for read at 64 of 80", extraPlan.Answer)
 	}
 
 	// 80 places of one lib.Open and 1 of another: refused for rename and refs.

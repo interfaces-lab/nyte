@@ -683,16 +683,18 @@ func (q *query) route(files []string, policy routePolicy) (asks []routed, unread
 type scanned struct {
 	symbols []symbol
 	by      map[string]*language.Server
+	read    map[string]bool
 	files   int
+	hadGaps bool
 	none    *Answer
 }
 
-func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanned, error) {
+func (q *query) mentionedFiles(looked []workspace.Mention) ([]string, error) {
 	var files []string
 	for i, each := range looked {
 		found, err := workspace.Mentioning(q.ctx, q.folder, each)
 		if err != nil {
-			return scanned{}, err
+			return nil, err
 		}
 		if i > 0 {
 			found = slices.DeleteFunc(found, func(file string) bool { _, has := slices.BinarySearch(files, file); return !has })
@@ -701,8 +703,18 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	}
 	files = append(files, q.code.files.Open(q.folder)...)
 	slices.Sort(files)
-	files = slices.DeleteFunc(slices.Compact(files), func(file string) bool { return language.Named(file) == "" })
+	return slices.DeleteFunc(slices.Compact(files), func(file string) bool { return language.Named(file) == "" }), nil
+}
 
+func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanned, error) {
+	files, err := q.mentionedFiles(looked)
+	if err != nil {
+		return scanned{}, err
+	}
+	return q.scanFiles(files, keep)
+}
+
+func (q *query) scanFiles(files []string, keep func(symbol) bool) (scanned, error) {
 	// Oversized files are filtered before routing so they never start a server.
 	var (
 		toRoute   []string
@@ -757,13 +769,14 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	if err != nil {
 		return scanned{}, err
 	}
-	result := scanned{by: map[string]*language.Server{}}
+	result := scanned{by: map[string]*language.Server{}, read: map[string]bool{}, hadGaps: len(unread) > 0}
 	for i, r := range reads {
 		if results[i].refusal != "" {
 			unread[results[i].refusal] = append(unread[results[i].refusal], r.file)
 			continue
 		}
 		result.files++
+		result.read[r.file] = true
 		for _, s := range results[i].symbols {
 			if keep(s) {
 				result.symbols = append(result.symbols, s)
@@ -809,6 +822,17 @@ type unresolved struct {
 	several    []string
 	passed     bool
 	passedName string
+	refused    []string
+	cut        []string
+	cutNote    string
+}
+
+func (q *query) severalWrittenError(name string, want []string, u unresolved) error {
+	more := ""
+	if u.passed {
+		more = fmt.Sprintf("; not every place %s is written was asked about, so there may be more", cmp.Or(u.passedName, "."+want[len(want)-1]))
+	}
+	return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols%s; address one by the path, line and column of a place it is written:\n%s%s", name, len(u.several), more, strings.Join(u.several, "\n"), q.unread())}
 }
 
 func (q *query) target(p symbolParams) (*target, error) {
@@ -896,6 +920,7 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 		found  []symbol
 		by     = map[string]*language.Server{}
 		within string
+		read   scanned
 	)
 	if path != "" {
 		file := filepath.Join(q.folder, path)
@@ -917,8 +942,8 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 		for i, word := range want {
 			looked[i] = workspace.Mention{Text: word, CaseSensitive: true, WholeWord: true}
 		}
-		read, err := q.scan(looked, near)
-		if err != nil {
+		var err error
+		if read, err = q.scan(looked, near); err != nil {
 			return nil, err
 		}
 		if read.none != nil {
@@ -936,7 +961,7 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 	// Try resolving symbols absent from outlines via uses, search, or embedded members.
 	var missing unresolved
 	if len(kept) == 0 && path == "" {
-		t, u, err := q.targetOutsideOutline(name, want)
+		t, u, err := q.targetOutsideOutline(name, want, forEdit, read)
 		if t != nil || err != nil {
 			return t, err
 		}
@@ -945,11 +970,7 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 	switch len(kept) {
 	case 0:
 		if len(missing.several) > 0 {
-			more := ""
-			if missing.passed {
-				more = fmt.Sprintf("; not every place %s is written was asked about, so there may be more", cmp.Or(missing.passedName, "."+last))
-			}
-			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols%s; address one by the path, line and column of a place it is written:\n%s%s", name, len(missing.several), more, strings.Join(missing.several, "\n"), q.unread())}
+			return nil, q.severalWrittenError(name, want, missing)
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
 		if missing.passed {
@@ -979,18 +1000,36 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 	return &target{place: one.place, server: server, name: last, declared: true}, nil
 }
 
-func (q *query) targetOutsideOutline(name string, want []string) (*target, unresolved, error) {
+func (q *query) targetOutsideOutline(name string, want []string, forEdit bool, prior scanned) (*target, unresolved, error) {
 	var passed unresolved
-	if t, u, err := q.targetByUse(name, want); t != nil || len(u.several) > 0 || err != nil {
+	if t, u, err := q.targetByUse(name, want, forEdit, prior); t != nil || len(u.several) > 0 || err != nil {
 		return t, u, err
-	} else if u.passed {
+	} else if u.passed || len(u.refused) > 0 || len(u.cut) > 0 {
 		passed = u
 	}
+	recordPrior := func() {
+		if len(passed.refused) > 0 {
+			q.skipFiles("", passed.refused, "the server would not say which symbol "+name+" is there")
+		}
+		if len(passed.cut) > 0 {
+			if forEdit {
+				q.skipFiles("", passed.cut, passed.cutNote)
+			} else {
+				q.other = passed.cutNote
+			}
+		}
+	}
 	if t, u, err := q.targetBySearch(name, want); t != nil || len(u.several) > 0 || err != nil {
+		if t != nil {
+			recordPrior()
+		}
 		return t, u, err
 	}
 	if len(want) > 1 {
 		if t, u, err := q.member(want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+			if t != nil {
+				recordPrior()
+			}
 			return t, u, err
 		}
 	}
