@@ -8403,7 +8403,7 @@
         "unchecked": {
           "type": "array",
           "items": { "$ref": "#/$defs/code.Unchecked" },
-          "description": "what was not checked of this declaration: its code when it can't be read, and in declarations the files its name was not looked for in and, with the param uses, its uses. The answer's unchecked has that of all of them"
+          "description": "what was not checked of this declaration: its code when it can't be read, where it begins and ends when the provider gives no outline of its file, and in declarations the files its name was not looked for in and, with the param uses, its uses. The answer's unchecked has that of all of them"
         }
       },
       "required": ["path", "line", "column", "text", "name", "kind", "begins", "code"]
@@ -8669,7 +8669,7 @@
         "of": {
           "type": "array",
           "items": { "type": "integer" },
-          "description": "which of declarations this uses, each by its index there. An interface's method and those that implement it share their uses, as the provider answers for them; two symbols that only have a name in common share none"
+          "description": "which of declarations this uses, each by its index there. An interface's method and one that implements it have uses in common, as the provider answers for them; two symbols that only have a name in common have none"
         }
       },
       "required": ["line", "column", "of"]
@@ -11638,7 +11638,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "ae90440dcc46",
+  "hash": "6d22ee08d8e4",
   "services": {
     "type": "object",
     "properties": {
