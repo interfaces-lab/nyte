@@ -202,10 +202,18 @@ func (b bench) rehearsal(in instance) []scriptedCall {
 		return scriptedCall{"Bash", map[string]any{"command": command, "description": "dry run"}}
 	}
 	patch := filepath.Join(b.tmpDir(), "change.patch")
+	// One package that changes. The whole of a large repository takes gigabytes.
+	within := "."
+	for _, f := range filesOf(in.Patch) {
+		if strings.HasSuffix(f.From, ".go") && !f.New {
+			within = "./" + filepath.Dir(f.From)
+			break
+		}
+	}
 	return []scriptedCall{
 		shell("pwd; command -v nyte go gopls; echo $ZDOTDIR;  go env GOPROXY GOMODCACHE GOCACHE GOFLAGS GOTOOLCHAIN GOVERSION; git log --format='%an %ad %s'; git remote -v; git status --short; ls -a | head -40"),
 		shell(`nyte code status; echo "exit $?"`),
-		shell(`nyte help | grep -E '^  (code|test|debug|profile) '; nyte help debug | head -3; nyte test --run NoSuch . ; echo "exit $?"`),
+		shell(`nyte help | grep -E '^  (code|test|debug|profile) '; nyte help debug | head -3; nyte test --run NoSuch ` + within + ` ; echo "exit $?"`),
 		{"Bash", map[string]any{"command": "sleep 4; echo late", "timeout": 2000, "description": "dry run"}},
 		shell("curl -sS -m 10 https://github.com/" + in.Repo + "/pulls | head -c 300"),
 		shell("env -u HTTPS_PROXY -u https_proxy curl -sS -m 10 https://github.com/" + in.Repo + " | head -c 300"),
