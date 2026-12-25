@@ -311,9 +311,6 @@ async function startSession(
       sandbox: "danger-full-access",
       approvalPolicy: FULL_ACCESS_APPROVALS,
       approvalsReviewer: "user",
-      ...(session.instructions === undefined
-        ? {}
-        : { developerInstructions: session.instructions }),
       ...(session.tools === undefined
         ? {}
         : {

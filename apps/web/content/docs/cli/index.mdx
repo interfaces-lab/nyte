@@ -233,7 +233,7 @@ partial: 1 implementation under .; 57 more outside it, which --outside lists; no
 
 `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
-Agents learn `nyte code`, `nyte test`, `nyte profile`, and `nyte debug` from one section of their prompt, with a line for each command that stands in for a search or a hand edit, the symbol address, and what the last line means. The other commands, from `fix` to `tidy`, are named there and described in the skill. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
+No prompt tells an agent to use these commands. The skill `nyte-code` does: type `/nyte-code` in the composer, pick it, and write the task after it. It tells the agent, whether Nyte's own, Claude Code, or Codex, to do the task with `nyte code`, `nyte test`, and `nyte debug` in place of text search and the test runner. Until then only Nyte's own agent sees the skill, by name, in its list of skills.
 
 ## Check code [#code-check]
 
