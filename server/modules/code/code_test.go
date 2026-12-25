@@ -185,9 +185,14 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 				t.Errorf("a name two files declare is refused with %+v, want\n%s", several, want)
 			}
 
-			none := owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:open"}).AssertCode(api.CodeNotFound).Err()
-			if want := "no symbol is named open in lib/host.ts. Named open inside something else:\nlib/host.ts:3:7 method Box.open"; none == nil || none.Message != want {
-				t.Errorf("a method addressed without its class is refused with %+v, want\n%s", none, want)
+			short := owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:open"}).Decode[defined]("")
+			if want := (code.Location{Path: "lib/host.ts", Line: 3, Column: 7, Text: "def open"}); len(short.Definitions) != 1 || short.Definitions[0] != want || short.Answer.State != code.Complete {
+				t.Errorf("lib/host.ts:open is defined at %+v, %+v, want %+v, complete", short.Definitions, short.Answer, want)
+			}
+
+			none := owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:Other.open"}).AssertCode(api.CodeNotFound).Err()
+			if want := "no symbol is named Other.open in lib/host.ts. Named open inside something else:\nlib/host.ts:3:7 method Box.open"; none == nil || none.Message != want {
+				t.Errorf("a method addressed under another class is refused with %+v, want\n%s", none, want)
 			}
 			owner.Call("code.definition", params{"folder": dir, "symbol": "nowhere"}).AssertCode(api.CodeNotFound)
 			owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:host", "path": "lib/host.ts", "line": 1, "column": 5}).AssertCode(api.CodeBadRequest)

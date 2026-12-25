@@ -17,9 +17,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-const writtenLimit = 24
-
-const receiversAsked = 8
+const (
+	writtenLimit       = 24
+	writtenPlacesLimit = 64
+	receiversAsked     = 8
+)
 
 var (
 	finds  = operation{"find", "workspace/symbol", "workspaceSymbolProvider"}
@@ -43,11 +45,11 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 	if err != nil {
 		return nil, unresolved{}, err
 	}
-	var asked []use
+	var (
+		asked    []use
+		cutFiles []string
+	)
 	for _, rel := range files {
-		if len(asked) >= writtenLimit {
-			break
-		}
 		file := filepath.Join(q.folder, rel)
 		server, err := reader(file)
 		if err != nil {
@@ -56,26 +58,44 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 		if server == nil || !defines.offeredBy(server) {
 			continue
 		}
+		if len(asked) >= writtenPlacesLimit {
+			cutFiles = append(cutFiles, file)
+			continue
+		}
 		lines, err := q.lines(server, file)
 		if err != nil {
 			return nil, unresolved{}, err
 		}
 		at := occurrences(lines, name)
-		if len(at) > 0 && !server.LoadsRoot() {
+		if len(at) == 0 {
+			continue
+		}
+		if !server.LoadsRoot() {
 			if err := server.Show(file); err != nil {
 				return nil, unresolved{}, err
 			}
 		}
-		if len(at) > 0 {
-			at[0].Character += units(name[:len(name)-len(last)])
-			asked = append(asked, use{file: file, at: at[0], server: server})
+		take := min(len(at), writtenPlacesLimit-len(asked))
+		if take < len(at) {
+			cutFiles = append(cutFiles, file)
+		}
+		shift := units(name[:len(name)-len(last)])
+		for _, pos := range at[:take] {
+			pos.Character += shift
+			asked = append(asked, use{file: file, at: pos, server: server})
 		}
 	}
 	found, several, err := q.meant(last, asked)
-	if err != nil || found != nil {
-		return found, unresolved{}, err
+	if err != nil {
+		return nil, unresolved{}, err
 	}
-	return nil, unresolved{several: several}, nil
+	if found != nil {
+		if len(cutFiles) > 0 {
+			q.skipFiles("", cutFiles, fmt.Sprintf("over the %d places %s is written that a call asks about", writtenPlacesLimit, name))
+		}
+		return found, unresolved{}, nil
+	}
+	return nil, unresolved{several: several, passed: len(cutFiles) > 0, passedName: name}, nil
 }
 
 func (q *query) targetBySearch(name string, want []string) (*target, unresolved, error) {
@@ -351,7 +371,7 @@ func (q *query) member(want []string) (*target, unresolved, error) {
 	if err != nil || found != nil {
 		return found, unresolved{}, err
 	}
-	return nil, unresolved{several: several, passed: passed}, nil
+	return nil, unresolved{several: several, passed: passed, passedName: "." + last}, nil
 }
 
 func receiversIn(lines []string, file string, dotted *regexp.Regexp, last string) (found []receiverCall, more bool) {

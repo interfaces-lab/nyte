@@ -226,9 +226,9 @@ func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *t
 		t.Errorf("nyte code def host --json = exit %d, stderr %q (%v); want exit 2 and the matches as data", code, stderr, err)
 	}
 
-	stdout, stderr, code = runIn(t, app, home, "code", "refs", "../lib/host.ts:open")
-	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "Error: Can't find the symbol ../lib/host.ts:open\n") || !strings.Contains(stderr, "\n                  ../lib/host.ts:3:7 method Box.open\n") || !strings.Contains(stderr, "    nyte code symbols open\n") {
-		t.Errorf("nyte code refs ../lib/host.ts:open = exit %d, stdout %q, stderr\n%s\nwant exit 1, the method that has the name, and where to look", code, stdout, stderr)
+	stdout, stderr, code = runIn(t, app, home, "code", "refs", "../lib/host.ts:Other.open")
+	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "Error: Can't find the symbol ../lib/host.ts:Other.open\n") || !strings.Contains(stderr, "\n                  ../lib/host.ts:3:7 method Box.open\n") || !strings.Contains(stderr, "    nyte code symbols open\n") {
+		t.Errorf("nyte code refs ../lib/host.ts:Other.open = exit %d, stdout %q, stderr\n%s\nwant exit 1, the method that has the name, and where to look", code, stdout, stderr)
 	}
 
 	if _, stderr, code = runIn(t, app, home, "code", "def", "main.ts:9:1"); code != 2 || !strings.Contains(stderr, "so nothing is at app/main.ts:9:1") || !strings.Contains(stderr, "nyte code def --help") {
@@ -414,5 +414,32 @@ func TestCallsAndTypesPrintEachRowWithWhatItIsToTheSymbol(t *testing.T) {
 
 	if stdout, stderr, code := runIn(t, flat, home, "code", "types", "Shape"); code != 5 || stderr != "" || stdout != "unavailable: typescript has no typeHierarchyProvider\n" {
 		t.Errorf("nyte code types from a server without a type hierarchy = exit %d, stderr %q, stdout %q; want exit 5 and one line that says so", code, stderr, stdout)
+	}
+}
+
+func TestShortNameNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
+	t.Parallel()
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, map[string]string{
+		"main.ts": "def Close\nclass A\n  def Close\nclass B\n  def Close\nuse Close\n",
+	})
+	lsptest.Install(t, repo, "typescript-language-server")
+	home := serve(t)
+
+	for _, args := range [][]string{
+		{"code", "def", "Close"},
+		{"code", "refs", "Close"},
+		{"code", "show", "Close"},
+	} {
+		stdout, stderr, code := runIn(t, repo, home, args...)
+		if code != 0 || stderr != "" || !strings.Contains(stdout, "; 2 other symbols end in Close\n") {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit 0 with 2 other symbols noted", args, code, stderr, stdout)
+		}
+	}
+	if _, stderr, code := runIn(t, repo, home, "code", "rename", "Close", "Shut", "--plan"); code != 2 || !strings.Contains(stderr, "Close names 3 symbols") {
+		t.Errorf("nyte code rename Close Shut --plan = exit %d, stderr\n%s\nwant exit 2 listing 3 symbols", code, stderr)
+	}
+	if stdout, stderr, code := runIn(t, repo, home, "code", "rename", "main.ts:Close", "Shut", "--plan"); code != 0 || stderr != "" || !strings.Contains(stdout, "complete:") {
+		t.Errorf("nyte code rename main.ts:Close Shut --plan = exit %d, stderr %q, stdout\n%s\nwant exit 0 and complete", code, stderr, stdout)
 	}
 }

@@ -107,6 +107,7 @@ type codeScope struct{ folder, cwd string }
 type codeAnswer struct {
 	State     string          `json:"state"`
 	Provider  string          `json:"provider"`
+	Checked   string          `json:"checked"`
 	Unchecked []codeUnchecked `json:"unchecked"`
 	Reason    string          `json:"reason"`
 	Declared  string          `json:"declared"`
@@ -888,8 +889,20 @@ func (a codeAnswer) lastLine(found string) string {
 		}
 		out.WriteString(lead + printable(gap.What) + " (" + printable(gap.Why) + ")")
 	}
-	out.WriteString(a.unused() + "\n")
+	out.WriteString(a.others() + a.unused() + "\n")
 	return out.String()
+}
+
+// others returns the trailing count of longer symbol paths omitted when an exact match won.
+func (a codeAnswer) others() string {
+	last := a.Checked
+	if i := strings.LastIndex(last, "; "); i >= 0 {
+		last = last[i+2:]
+	}
+	if strings.Contains(last, " other symbol ends in ") || strings.Contains(last, " other symbols end in ") {
+		return "; " + printable(last)
+	}
+	return ""
 }
 
 // unused is what the folder declares and was not used for the answer, which
