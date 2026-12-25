@@ -230,12 +230,18 @@ func (b bench) seen(ctx context.Context, in instance, base string, must []string
 	}
 	profile := filepath.Join(b.tmpDir(), "cover.out")
 	lines := map[string]bool{}
+	env := slices.Concat(b.goEnv(b.cacheDir()), []string{"TMPDIR=" + b.tmpDir()}, in.env)
 	err = b.withHidden(ctx, in, base, false, func(error) error {
+		if in.binary != "" {
+			if err := b.buildBinary(ctx, in, env); err != nil {
+				return err
+			}
+		}
 		for _, args := range in.goTests() {
 			packages := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return !strings.HasPrefix(arg, "./") })
 			run := slices.Concat([]string{"test", "-count=1", "-tags=" + in.tags, "-run", "^(" + strings.Join(names, "|") + ")$", "-coverpkg=" + strings.Join(folders, ","), "-coverprofile=" + profile}, packages)
 			// A test that shares a name and fails says nothing here.
-			_, _ = offline(ctx, filepath.Join(b.copyDir(), in.module), slices.Concat(b.goEnv(b.cacheDir()), []string{"TMPDIR=" + b.tmpDir()}, in.env), "go", run...)
+			_, _ = offline(ctx, filepath.Join(b.copyDir(), in.module), env, "go", run...)
 			told, err := os.ReadFile(profile) //nolint:gosec // The bench names the file.
 			if err != nil {
 				return fmt.Errorf("no coverage: %w", err)

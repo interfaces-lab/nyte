@@ -57,6 +57,8 @@ type sweTask struct {
 	// runs are the arguments of each go test the script runs. None stands for
 	// one run of the packages of the test patch's files, with -p 1.
 	runs [][]string
+	// binary is a program the tests start, built from the tree they test.
+	binary string
 	// oneSided says the script puts back the test patch's files only under
 	// their new names. See grade.
 	oneSided bool
