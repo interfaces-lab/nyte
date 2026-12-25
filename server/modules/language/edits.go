@@ -180,22 +180,29 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 
 	touched := map[string]bool{}
 	defer in.reshow(touched)
+	done := applied{Applied: true}
 	for i, step := range steps {
 		touched[step.path] = true
 		if step.to != "" {
 			touched[step.to] = true
 		}
 		if err := in.step(ctx, step, versions[i]); err != nil {
-			return applied{FailureReason: err.Error(), FailedChange: &i}
+			done = applied{FailureReason: err.Error(), FailedChange: &i}
+			break
 		}
 	}
-	return applied{Applied: true}
+	// The writes under the root did not each wait for the folder's watch to
+	// see them, which takes longer than the write. It is waited for once.
+	if err := in.files.Settle(ctx, in.root); err != nil && done.Applied {
+		return applied{FailureReason: err.Error(), FailedChange: new(len(steps) - 1)}
+	}
+	return done
 }
 
 func (in *instance) step(ctx context.Context, c change, version string) error {
 	folder, path := filepath.Dir(c.path), filepath.Base(c.path)
 	if rel, ok := in.within(c.path); ok {
-		folder, path = in.root, rel
+		folder, path, ctx = in.root, rel, workspace.Unsettled(ctx)
 	}
 	switch c.kind {
 	case editText:

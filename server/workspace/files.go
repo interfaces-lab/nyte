@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -33,6 +34,9 @@ type tree struct {
 	woken, listed chan struct{}
 	full          bool
 	pending       map[string]struct{}
+	// unsettled says a file was written here whose write the watch was not
+	// waited for.
+	unsettled atomic.Bool
 }
 
 type listing struct {
