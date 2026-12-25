@@ -225,7 +225,7 @@ type codeQuestion struct {
 
 var (
 	placeArgument = regexp.MustCompile(`^(.+):(\d+):(\d+)$`)
-	listedPlace   = regexp.MustCompile(`^(.+)(:\d+:\d+ .+)$`)
+	listedPlace   = regexp.MustCompile(`^(.+)(:\d+:\d+[ ,].+)$`)
 	severities    = []string{"error", "warning", "information", "hint"}
 )
 
@@ -853,18 +853,46 @@ func (e *env) print(r codeResult, text string) (err error) {
 // text is an answer as a command prints it: its rows, up to the limit, then
 // the one line that says how much was checked.
 func (q codeQuestion) text(r codeResult, limit int) string {
-	// What the folder declares and was not used for the answer ends the
-	// line, whatever the answer is.
-	declared := ""
-	if r.Answer.Declared != "" {
-		declared = "; " + printable(r.Answer.Declared)
+	if r.Answer.State == "unavailable" && q.edit != nil {
+		return q.edit.declined(r, r.Answer.unused())
 	}
-	switch {
-	case r.Answer.State != "unavailable":
-	case q.edit != nil:
-		return q.edit.declined(r, declared)
-	default:
-		return "unavailable: " + printable(r.Answer.Reason) + declared + "\n"
+	printed := q.printed(r, limit)
+	return printed.rows + printed.last
+}
+
+// codeText is an answer as it is printed: its rows, and its last line.
+type codeText struct{ rows, last string }
+
+// lastLine says how much was checked, after what was found.
+func (a codeAnswer) lastLine(found string) string {
+	if a.State == "unavailable" {
+		return "unavailable: " + printable(a.Reason) + a.unused() + "\n"
+	}
+	var out strings.Builder
+	out.WriteString(a.State + ": " + found)
+	for i, gap := range a.Unchecked {
+		lead := "; "
+		if i == 0 {
+			lead = "; not checked: "
+		}
+		out.WriteString(lead + printable(gap.What) + " (" + printable(gap.Why) + ")")
+	}
+	out.WriteString(a.unused() + "\n")
+	return out.String()
+}
+
+// unused is what the folder declares and was not used for the answer, which
+// ends its last line, whatever the answer is.
+func (a codeAnswer) unused() string {
+	if a.Declared == "" {
+		return ""
+	}
+	return "; " + printable(a.Declared)
+}
+
+func (q codeQuestion) printed(r codeResult, limit int) codeText {
+	if r.Answer.State == "unavailable" {
+		return codeText{last: r.Answer.lastLine("")}
 	}
 
 	rows := r.rows
@@ -910,22 +938,14 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 		out.WriteString(answered(r.Result) + "\n")
 	}
 	out.WriteString(r.Answer.left(limit, func(path string) string { return path }))
-	out.WriteString(r.Answer.State + ": " + q.found(r))
+	said := q.found(r)
 	if r.shared > 0 {
-		fmt.Fprintf(&out, "; its %d declarations share their uses, as an interface's method and what implements it do", r.shared)
+		said += fmt.Sprintf("; its %d declarations share their uses, as an interface's method and what implements it do", r.shared)
 	}
 	if left != "" {
-		out.WriteString("; " + left + ", --all prints every row")
+		said += "; " + left + ", --all prints every row"
 	}
-	for i, gap := range r.Answer.Unchecked {
-		lead := "; "
-		if i == 0 {
-			lead = "; not checked: "
-		}
-		out.WriteString(lead + printable(gap.What) + " (" + printable(gap.Why) + ")")
-	}
-	out.WriteString(declared + "\n")
-	return out.String()
+	return codeText{out.String(), r.Answer.lastLine(said)}
 }
 
 // refused writes what a question failed with as a failure of the command. A
@@ -973,6 +993,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 		return &failure{
 			reason:   failed.reason,
 			refused:  failed.refused,
+			several:  true,
 			headline: "Can't choose a symbol: " + printable(several),
 			rows:     listed,
 			next:     []step{{label: "Address one of them", argv: append(command, address)}},

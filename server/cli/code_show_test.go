@@ -23,7 +23,8 @@ func TestTheMoreUsesASymbolHasTheLessOfEachIsPrinted(t *testing.T) {
 		for i := range r.shown.Users {
 			r.shown.Users[i] = long
 		}
-		return codeScope{}.code([]codeResult{r}, true, room)[0]
+		printed := codeScope{}.code([]codeResult{r}, true, room)[0]
+		return printed.rows + printed.last
 	}
 
 	title := "a.go:101-140 function long, uses on 130\nfunc long(a int,\n\tb int) {\n"
@@ -44,15 +45,17 @@ func TestTheMoreUsesASymbolHasTheLessOfEachIsPrinted(t *testing.T) {
 func TestSymbolsOfOneNameAreOneAnswerOnlyWhenTheyShareAUse(t *testing.T) {
 	t.Parallel()
 
-	// The first and the third share a use through the second.
-	groups := apart("Close", []string{"a.go:1:1", "b.go:1:1", "c.go:1:1", "d.go:1:1", "e.go:1:1"}, [][]string{{"x:1"}, {"x:1", "y:2"}, {"y:2"}, {"z:3"}, nil}, func(family []int) (codeResult, error) {
+	// The first and the third share a use through the second. The fourth is
+	// used on a line the first is used on, further along.
+	uses := [][]string{{"x:1:1"}, {"x:1:1", "y:2:1"}, {"y:2:1"}, {"x:1:9"}, nil}
+	groups := byFamily("Close", []string{"a.go:1:1", "b.go:1:1", "c.go:1:1", "d.go:1:1", "e.go:1:1"}, uses, func(family []int) (codeResult, error) {
 		return codeResult{ID: fmt.Sprint(family)}, nil
 	})
 	got := make([]string, len(groups))
 	for i, group := range groups {
 		got[i] = group.asked + " " + group.result.ID
 	}
-	if want := []string{"Close at a.go:1:1 [0 1 2]", "Close at d.go:1:1 [3]", "Close at e.go:1:1 [4]"}; !slices.Equal(got, want) {
+	if want := []string{"Close at a.go:1:1, b.go:1:1, c.go:1:1 [0 1 2]", "Close at d.go:1:1 [3]", "Close at e.go:1:1 [4]"}; !slices.Equal(got, want) {
 		t.Errorf("the symbols are answered as %q, want %q", got, want)
 	}
 }

@@ -150,6 +150,43 @@ func TestSeveralSymbolsAreGroupsWithTheirOwnStateAndOneLastLine(t *testing.T) {
 	}
 }
 
+func TestAGroupHasItsOwnGapsRowsAndPlaceInTheJSON(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, map[string]string{
+		"lib/package.json":   "{}\n",
+		"lib/host.ts":        "def host\nuse host\nclass Box\n  def open\ndef many\n" + strings.Repeat("use many\n", 150),
+		"two/pyproject.toml": "",
+		"two/host.py":        "def host\n",
+		"three/uses.py":      "use host\n",
+	})
+	lsptest.Install(t, repo, "typescript-language-server")
+	lsptest.Install(t, repo, "basedpyright-langserver")
+	home := serve(t)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		// What is not checked of one symbol is not said of the other.
+		{[]string{"code", "show", "host", "--refs"}, `^== host at lib/host\.ts:1:5: complete: 1 declaration; 1 use in 1 place under \.\n(.+\n){3}== host at two/host\.py:1:5: partial: 1 declaration; no uses under \.; not checked: 1 file in \. \(outside two, the root of pyright\)\n(.+\n){2}partial: 2 symbols; not all of: host at two/host\.py:1:5\n$`, 4},
+		// 200 rows are shared by however many symbols there are.
+		{[]string{"code", "refs", "many", "lib/host.ts:many"}, `^== many: complete: 151 references in 1 file under \.; printed the first 100, --all prints every row\n(.+\n){100}== lib/host\.ts:many: complete: 151 references in 1 file under \.; printed the first 100, --all prints every row\n(.+\n){100}complete: 2 symbols\n$`, 0},
+		{[]string{"code", "refs", "host", "nowhere", "--json"}, `^\{"answer":\{"state":"partial","unchecked":\[\{"what":"host at two/host\.py:1:5","why":"partial"\},\{"what":"nowhere","why":"no symbol is named nowhere [^"]+"\}\]\},"symbols":\[\{"asked":"host at lib/host\.ts:1:5","result":\{.+\},\{"asked":"nowhere","error":"[^"]+"\}\]\}\n$`, 4},
+		{[]string{"code", "refs", "lib/host.ts:host", "--json"}, `^\{"references":\[`, 0},
+	} {
+		if stdout, stderr, code := runIn(t, repo, home, tc.args...); !regexp.MustCompile(tc.want).MatchString(stdout) || stderr != "" || code != tc.code {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%.1500s\nwant exit %d and a match of\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
+		}
+	}
+	// Only a refusal of a name that several symbols share is asked about again.
+	if stdout, stderr, code := runIn(t, repo, home, "code", "refs", "Box..open"); code != 2 || stdout != "" || !strings.Contains(stderr, `"Box..open" is not a name path`) {
+		t.Errorf("nyte code refs Box..open = exit %d, stdout %q, stderr\n%s\nwant exit 2 and that it is not a name path", code, stdout, stderr)
+	}
+}
+
 func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *testing.T) {
 	t.Parallel()
 

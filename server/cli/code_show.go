@@ -14,8 +14,6 @@ import (
 	"sync"
 
 	"github.com/spf13/cobra"
-
-	"github.com/interfaces-lab/nyte/server/api"
 )
 
 const (
@@ -28,6 +26,8 @@ const (
 	// signatureLines is the most lines a declaration's first ones are taken to
 	// go on for.
 	signatureLines = 12
+	// severalRows is how many rows the answers about several symbols share.
+	severalRows = 200
 	// askedAtOnce is how many symbols of one command the server is asked about
 	// at a time.
 	askedAtOnce = 8
@@ -42,6 +42,8 @@ type codeGroup struct {
 	asked  string
 	result codeResult
 	err    error
+	// each says the symbols of the name were asked about one by one.
+	each bool
 }
 
 // some takes one argument or more, none of them empty.
@@ -59,13 +61,14 @@ func (e *env) symbolAction(name, short, long, example string, ask func(codeScope
 	return e.codeCommand(name+" <SYMBOL>...", short, long+"\n\n"+severalHelp+"\n\n"+symbolHelp+"\n\n"+answerHelp, example, some("a symbol, or several"),
 		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
 			q := ask(s)
-			return e.showEach(cmd, s, args, q, func(each []codeResult, _ string) []string {
+			return e.showEach(cmd, s, args, q, func(each []codeResult, _ string) []codeText {
+				share := limit
 				if len(each) > 1 && limit < math.MaxInt {
-					limit = max(5, 2*limit/len(each))
+					share = max(5, severalRows/len(each))
 				}
-				texts := make([]string, len(each))
+				texts := make([]codeText, len(each))
 				for i, r := range each {
-					texts[i] = q.text(r, limit)
+					texts[i] = q.printed(r, share)
 				}
 				return texts
 			})
@@ -78,7 +81,7 @@ them. They share 200 rows, and none gets fewer than 5.`
 
 // showEach asks about each symbol and prints the answers in the order the
 // symbols were given. text writes the answers, knowing how the whole ends.
-func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q codeQuestion, text func(each []codeResult, state string) []string) error {
+func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q codeQuestion, text func(each []codeResult, state string) []codeText) error {
 	answered := make([][]codeGroup, len(symbols))
 	free := make(chan struct{}, askedAtOnce)
 	var asking sync.WaitGroup
@@ -92,12 +95,13 @@ func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q code
 	asking.Wait()
 
 	groups := slices.Concat(answered...)
-	if len(groups) == 1 {
+	if len(groups) == 1 && (!groups[0].each || !e.json) {
 		if groups[0].err != nil {
 			return groups[0].err
 		}
 		r := groups[0].result
-		return e.print(r, text([]codeResult{r}, r.Answer.State)[0])
+		printed := text([]codeResult{r}, r.Answer.State)[0]
+		return e.print(r, printed.rows+printed.last)
 	}
 	for _, group := range groups {
 		// Only the server's refusal is about one symbol.
@@ -116,82 +120,75 @@ func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q code
 	return e.print(whole, groupedText(groups, whole.Answer, text(each, whole.Answer.State)))
 }
 
-// askNamed asks about one symbol. For the uses of a name that several symbols
-// share, each of them is asked about, up to sharedLimit: a reader who has the
-// name from the code can't always say which is meant. Those that share a use
-// are one answer, and any other is one of its own, so that no answer adds up
-// the uses of symbols that only have a name in common.
+// askNamed asks about a symbol as it is named, and answers with a group for each
+// symbol the name can mean: a reader who has it from the code can't always say
+// which is meant. Those that share a use are one group, so that no answer adds
+// up the uses of symbols that only have a name in common.
 func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string) []codeGroup {
-	address, err := s.address(symbol)
+	params, err := s.address(symbol)
 	if err != nil {
 		return []codeGroup{{asked: symbol, err: err}}
 	}
-	own := q.params
-	maps.Copy(address, own)
-	q.asked, q.params = symbol, address
+	options := q.params
+	maps.Copy(params, options)
+	q.asked, q.params = symbol, params
 	r, err := e.ask(cmd, s, q)
 	if err == nil && q.method == "code.show" {
-		if err = json.Unmarshal(r.raw, &r.shown); err == nil && !e.json {
-			return s.shownApart(symbol, r)
+		err = json.Unmarshal(r.raw, &r.shown)
+	}
+	failed, refused := errors.AsType[*failure](err)
+	switch {
+	case err == nil && q.method == "code.show" && !e.json:
+		return s.shownByFamily(symbol, r)
+	case refused && failed.several && q.uses:
+		if groups := e.usesOfEach(cmd, s, q, symbol, options); len(groups) > 0 {
+			return groups
 		}
 	}
-	if !q.uses {
-		return []codeGroup{{symbol, r, err}}
-	}
+	return []codeGroup{{asked: symbol, result: r, err: err}}
+}
 
-	var (
-		each []codeResult
-		uses [][]string
-		at   []string
-	)
-	for _, d := range e.sharing(cmd, s, symbol, err) {
-		q.params = map[string]any{"path": d.Path, "line": d.Line, "column": d.Column}
-		maps.Copy(q.params, own)
-		one, err := e.ask(cmd, s, q)
-		if err != nil {
+// usesOfEach asks for the uses of each symbol that has a name, and answers with
+// none when they are more than sharedLimit.
+func (e *env) usesOfEach(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string, options map[string]any) []codeGroup {
+	named, err := s.address(symbol)
+	if err != nil {
+		return []codeGroup{{asked: symbol, err: err}}
+	}
+	declared, err := e.ask(cmd, s, codeQuestion{method: "code.show", params: named, rows: "declarations"})
+	if err != nil || len(declared.rows) > sharedLimit {
+		return nil
+	}
+	each, uses, at := make([]codeResult, len(declared.rows)), make([][]string, len(declared.rows)), make([]string, len(declared.rows))
+	for i, row := range declared.rows {
+		q.params = map[string]any{"path": row.Path, "line": row.Line, "column": row.Column}
+		maps.Copy(q.params, options)
+		if each[i], err = e.ask(cmd, s, q); err != nil {
 			return []codeGroup{{asked: symbol, err: err}}
 		}
-		var used []string
-		for _, row := range one.rows {
-			if !row.Declaration {
-				used = append(used, s.at(row))
+		at[i] = s.at(row)
+		for _, use := range each[i].rows {
+			if !use.Declaration {
+				uses[i] = append(uses[i], s.at(use))
 			}
 		}
-		each, uses, at = append(each, one), append(uses, used), append(at, s.at(d.codeRow))
 	}
-	if len(each) == 0 {
-		return []codeGroup{{symbol, r, err}}
-	}
-	return apart(symbol, at, uses, func(family []int) (codeResult, error) {
-		var members []codeResult
-		for _, i := range family {
-			members = append(members, each[i])
+	groups := byFamily(symbol, at, uses, func(family []int) (codeResult, error) {
+		members := make([]codeResult, len(family))
+		for n, i := range family {
+			members[n] = each[i]
 		}
 		return together(q, members)
 	})
+	for i := range groups {
+		groups[i].each = true
+	}
+	return groups
 }
 
-// sharing are the declarations of a name that was refused because several
-// symbols have it, when they are not too many to ask about each.
-func (e *env) sharing(cmd *cobra.Command, s codeScope, symbol string, refusal error) []codeDeclaration {
-	failed, ok := errors.AsType[*failure](refusal)
-	if !ok || failed.refused == nil || failed.refused.Code != api.CodeBadRequest {
-		return nil
-	}
-	named, err := s.address(symbol)
-	if err != nil {
-		return nil
-	}
-	r, err := e.ask(cmd, s, codeQuestion{method: "code.show", params: named, rows: "declarations"})
-	if err != nil || json.Unmarshal(r.raw, &r.shown) != nil || len(r.shown.Declarations) > sharedLimit {
-		return nil
-	}
-	return r.shown.Declarations
-}
-
-// shownApart is an answer of code.show for a name, as an answer for each of the
-// symbols that have it but don't share a use.
-func (s codeScope) shownApart(symbol string, r codeResult) []codeGroup {
+// shownByFamily is an answer of code.show for a name, as an answer for each
+// family of the symbols that have it.
+func (s codeScope) shownByFamily(symbol string, r codeResult) []codeGroup {
 	uses, at := make([][]string, len(r.shown.Declarations)), make([]string, len(r.shown.Declarations))
 	for i, d := range r.shown.Declarations {
 		at[i] = s.at(d.codeRow)
@@ -199,38 +196,58 @@ func (s codeScope) shownApart(symbol string, r codeResult) []codeGroup {
 	for _, d := range r.shown.Users {
 		for _, use := range d.Uses {
 			for _, i := range use.Of {
-				uses[i] = append(uses[i], fmt.Sprintf("%s:%d", d.Path, use.Line))
+				uses[i] = append(uses[i], fmt.Sprintf("%s:%d:%d", d.Path, use.Line, use.Column))
 			}
 		}
 	}
 	if len(r.shown.Users) == 0 {
 		return []codeGroup{{asked: symbol, result: r}}
 	}
-	return apart(symbol, at, uses, func(family []int) (codeResult, error) {
-		one := r
-		one.shown = shownCode{}
-		for _, i := range family {
-			one.shown.Declarations = append(one.shown.Declarations, r.shown.Declarations[i])
-		}
-		for _, d := range r.shown.Users {
-			var theirs []codeUse
-			for _, use := range d.Uses {
-				if slices.ContainsFunc(use.Of, func(i int) bool { return slices.Contains(family, i) }) {
-					theirs = append(theirs, use)
-				}
-			}
-			if d.Uses = theirs; len(theirs) > 0 {
-				one.shown.Users = append(one.shown.Users, d)
-			}
-		}
-		return one, nil
-	})
+	return byFamily(symbol, at, uses, func(family []int) (codeResult, error) { return r.shownOf(family), nil })
 }
 
-// apart makes one group of all symbols of a name that share a use, directly or
-// through another. An interface's method and those that implement it are used by
-// the same code, and two functions that only have a name in common by none.
-func apart(name string, at []string, uses [][]string, answer func(family []int) (codeResult, error)) []codeGroup {
+// shownOf is the part of an answer of code.show that is about some of its
+// declarations: them, what uses them, and what was not checked of either.
+func (r codeResult) shownOf(family []int) codeResult {
+	one := codeResult{raw: r.raw, Answer: codeAnswer{Declared: r.Answer.Declared}}
+	for _, i := range family {
+		one.shown.Declarations = append(one.shown.Declarations, r.shown.Declarations[i])
+	}
+	for _, d := range r.shown.Users {
+		d.Uses = slices.DeleteFunc(slices.Clone(d.Uses), func(use codeUse) bool {
+			return !slices.ContainsFunc(use.Of, func(i int) bool { return slices.Contains(family, i) })
+		})
+		if len(d.Uses) > 0 {
+			one.shown.Users = append(one.shown.Users, d)
+		}
+	}
+	for _, d := range slices.Concat(one.shown.Declarations, one.shown.Users) {
+		one.Answer.Unchecked = append(one.Answer.Unchecked, d.Unchecked...)
+	}
+	one.Answer.settle()
+	return one
+}
+
+// settle sorts what an answer joined of others leaves unchecked, each once, and
+// says whether that is anything.
+func (a *codeAnswer) settle() {
+	slices.SortFunc(a.Unchecked, func(a, b codeUnchecked) int {
+		return cmp.Or(cmp.Compare(a.What, b.What), cmp.Compare(a.Why, b.Why))
+	})
+	a.Unchecked = slices.CompactFunc(a.Unchecked, func(a, b codeUnchecked) bool { return a.What == b.What && a.Why == b.Why })
+	a.State = "complete"
+	if len(a.Unchecked) > 0 {
+		a.State = "partial"
+	}
+}
+
+// byFamily makes one group of all symbols of a name that share a use, directly
+// or through another. An interface's method and those that implement it are used
+// by the same code, and two functions that only have a name in common by none.
+// A use is told by its column too, because one line can use both.
+func byFamily(name string, at []string, uses [][]string, answer func(family []int) (codeResult, error)) []codeGroup {
+	// of has the first symbol of each one's family so far. Joining two families
+	// gives the later one's symbols the first of the earlier.
 	of := make([]int, len(uses))
 	first := map[string]int{}
 	for i := range uses {
@@ -251,16 +268,19 @@ func apart(name string, at []string, uses [][]string, answer func(family []int) 
 	}
 	var groups []codeGroup
 	for head := range uses {
-		var family []int
+		var (
+			family []int
+			places []string
+		)
 		for i := range of {
 			if of[i] == head {
-				family = append(family, i)
+				family, places = append(family, i), append(places, at[i])
 			}
 		}
 		if len(family) == 0 {
 			continue
 		}
-		one := codeGroup{asked: name + " at " + at[head]}
+		one := codeGroup{asked: name + " at " + strings.Join(places, ", ")}
 		one.result, one.err = answer(family)
 		groups = append(groups, one)
 	}
@@ -271,7 +291,8 @@ func apart(name string, at []string, uses [][]string, answer func(family []int) 
 }
 
 // together makes one answer of those about several symbols: their rows, each
-// place once and in path order, as complete as the least complete of them.
+// place once and in path order, as complete as the least complete of them. It
+// has no provider and no count of what was checked, which are each answer's own.
 func together(q codeQuestion, each []codeResult) (codeResult, error) {
 	type found struct {
 		codeRow
@@ -322,19 +343,12 @@ func together(q codeQuestion, each []codeResult) (codeResult, error) {
 	for _, row := range rows {
 		one.rows, raws = append(one.rows, row.codeRow), append(raws, row.raw)
 	}
-	slices.SortFunc(one.Answer.Unchecked, func(a, b codeUnchecked) int {
-		return cmp.Or(cmp.Compare(a.What, b.What), cmp.Compare(a.Why, b.Why))
-	})
-	one.Answer.Unchecked = slices.CompactFunc(one.Answer.Unchecked, func(a, b codeUnchecked) bool { return a.What == b.What && a.Why == b.Why })
+	one.Answer.settle()
 	if len(each) > 1 {
 		one.shared = len(each)
 	}
-	one.Answer.State = "complete"
-	if len(one.Answer.Unchecked) > 0 {
-		one.Answer.State = "partial"
-	}
 	var err error
-	one.raw, err = json.Marshal(map[string]any{q.rows: raws, "outside": one.Outside, "answer": one.Answer}, json.Deterministic(true))
+	one.raw, err = json.Marshal(map[string]any{q.rows: raws, "outside": one.Outside, "answer": one.Answer}, json.Deterministic(true), json.OmitZeroStructFields(true))
 	return one, err
 }
 
@@ -379,18 +393,19 @@ func grouped(groups []codeGroup) (codeResult, error) {
 		whole.Answer.State = "partial"
 	}
 	var err error
-	whole.raw, err = json.Marshal(map[string]any{"symbols": parts, "answer": map[string]any{"state": whole.Answer.State}}, json.Deterministic(true))
+	whole.raw, err = json.Marshal(map[string]any{"symbols": parts, "answer": whole.Answer}, json.Deterministic(true), json.OmitZeroStructFields(true))
 	return whole, err
 }
 
-// unanswered is why the server refused a symbol, in one line.
+// unanswered is why the server refused a symbol, in one line. showEach lets
+// only refusals through.
 func unanswered(err error) string {
 	failed, _ := errors.AsType[*failure](err)
 	said, _, _ := strings.Cut(failed.refused.Message, "\n")
 	return printable(said)
 }
 
-func groupedText(groups []codeGroup, whole codeAnswer, texts []string) string {
+func groupedText(groups []codeGroup, whole codeAnswer, texts []codeText) string {
 	var out strings.Builder
 	for i, group := range groups {
 		if group.err != nil {
@@ -403,12 +418,7 @@ func groupedText(groups []codeGroup, whole codeAnswer, texts []string) string {
 			}
 			continue
 		}
-		said := strings.TrimSuffix(texts[i], "\n")
-		rows, last := "", said
-		if at := strings.LastIndexByte(said, '\n'); at >= 0 {
-			rows, last = said[:at+1], said[at+1:]
-		}
-		out.WriteString("== " + printable(group.asked) + ": " + last + "\n" + rows)
+		out.WriteString("== " + printable(group.asked) + ": " + texts[i].last + texts[i].rows)
 	}
 	out.WriteString(whole.State + ": ")
 	if whole.State == "unavailable" {
@@ -443,13 +453,16 @@ type codeDeclaration struct {
 	EndLine int       `json:"end_line"`
 	Code    string    `json:"code"`
 	Uses    []codeUse `json:"uses"`
+	// Unchecked is what the answer leaves unchecked of this declaration.
+	Unchecked []codeUnchecked `json:"unchecked"`
 }
 
-// codeUse is a line that uses a symbol, and which of the declarations in the
-// answer it uses.
+// codeUse is a use of a symbol, and which of the declarations in the answer it
+// is of.
 type codeUse struct {
-	Line int   `json:"line"`
-	Of   []int `json:"of"`
+	Line   int   `json:"line"`
+	Column int   `json:"column"`
+	Of     []int `json:"of"`
 }
 
 // shownCode is an answer of code.show.
@@ -461,7 +474,7 @@ type shownCode struct {
 func (e *env) showCommand() *cobra.Command {
 	var refs bool
 	cmd := e.codeCommand("show <SYMBOL>...", "Print the code of symbols, and the code that uses them",
-		"Each declaration is printed whole, with the comment above it, under a line\nwith <PATH>:<LINE>-<LINE>, its kind and its name path. A name that no\nsymbol has in full stands for every symbol whose name path ends in it, so\nRequest finds Language.Request, and a name several symbols share prints\neach.\n\n--refs prints what uses the symbols too: each function or other declaration\nwith a use in it, once, with the lines the uses are on. One of more than 24\nlines is cut to its first lines and the 3 lines around each use, and\n... <LINE>-<LINE> stands for what is left out. The more there is, the fewer\nlines around each use are printed. A use outside any declaration, as in an\nimport, is that line alone.\n\nAt most 20,000 characters are printed, and 9,000 of an answer that isn't\ncomplete. A declaration that doesn't fit is cut, which the last line\nsays, and --all prints everything whole.\n\n"+symbolHelp+"\n\nThe last line says how much was checked: complete, partial with what was not\nand why, or unavailable with why. Several symbols are answered in the order\ngiven, each under a line that begins with == and has the symbol and how its\nanswer ends. Exit codes: 0 complete, 4 partial, 5 unavailable.",
+		"Each declaration is printed whole, with the comment above it, under a line\nwith <PATH>:<LINE>-<LINE>, its kind and its name path. A name that no\nsymbol has in full stands for every symbol whose name path ends in it, so\nRequest finds Language.Request, and a name several symbols share prints\neach.\n\n--refs prints what uses the symbols too: each function or other declaration\nwith a use in it, once, with the lines the uses are on. One of more than 24\nlines is cut to its first lines and the 3 lines around each use, and\n... <LINE>-<LINE> stands for what is left out. The more there is, the fewer\nlines around each use are printed. A use outside any declaration, as in an\nimport, is that line alone.\n\nAt most 20,000 bytes are printed, and 9,000 of an answer that isn't\ncomplete. A declaration that doesn't fit is cut, which the last line\nsays, and --all prints everything whole.\n\n"+symbolHelp+"\n\nThe last line says how much was checked: complete, partial with what was not\nand why, or unavailable with why. Several symbols are answered in the order\ngiven, each under a line that begins with == and has the symbol and how its\nanswer ends. Exit codes: 0 complete, 4 partial, 5 unavailable.",
 		"  Read three functions:\n    nyte code show env.report newCodeScope Language.Request\n\n  Read a function and all that calls it:\n    nyte code show newCodeScope --refs",
 		some("a symbol, or several"),
 		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
@@ -469,7 +482,7 @@ func (e *env) showCommand() *cobra.Command {
 			if refs {
 				q.params["uses"] = true
 			}
-			return e.showEach(cmd, s, args, q, func(each []codeResult, state string) []string {
+			return e.showEach(cmd, s, args, q, func(each []codeResult, state string) []codeText {
 				room := codeLimit
 				switch {
 				case limit == math.MaxInt:
@@ -485,10 +498,11 @@ func (e *env) showCommand() *cobra.Command {
 }
 
 // code writes answers of code.show, in the room given for all of them. The
-// declarations take what they need of it, up to half when what uses them is to
-// follow, and what uses each symbol an equal share of the rest.
-func (s codeScope) code(each []codeResult, refs bool, room int) []string {
-	texts, cut := make([]string, len(each)), make([]int, len(each))
+// declarations take what they need of it in the order given, up to half when
+// what uses them is to follow, and what uses each symbol an equal share of the
+// rest.
+func (s codeScope) code(each []codeResult, refs bool, room int) []codeText {
+	texts, cut := make([]codeText, len(each)), make([]int, len(each))
 	kept := 0
 	if refs {
 		kept = room / 2
@@ -509,22 +523,22 @@ func (s codeScope) code(each []codeResult, refs bool, room int) []string {
 			out.WriteString(written)
 			room = max(0, room-len(written))
 		}
-		texts[i] = out.String()
+		texts[i].rows = out.String()
 	}
 	for i, r := range each {
-		if r.Answer.State == "unavailable" {
-			texts[i] = codeQuestion{}.text(r, rowLimit)
-			continue
-		}
 		said := counted(len(r.shown.Declarations), "declaration")
 		if refs {
 			uses := 0
 			for _, d := range r.shown.Users {
 				uses += len(d.Uses)
 			}
-			said += fmt.Sprintf("; %s in %s under %s", counted(uses, "use"), counted(len(r.shown.Users), "place"), s.shown(""))
+			said += "; " + counted(uses, "use")
+			if uses > 0 {
+				said += " in " + counted(len(r.shown.Users), "place")
+			}
+			said += " under " + s.shown("")
 			code, printed := s.users(r.shown.Users, room/len(each))
-			texts[i] += code
+			texts[i].rows += code
 			if printed < len(r.shown.Users) {
 				said += fmt.Sprintf("; printed the first %d, --all prints every one", printed)
 			}
@@ -532,8 +546,7 @@ func (s codeScope) code(each []codeResult, refs bool, room int) []string {
 		if cut[i] > 0 {
 			said += fmt.Sprintf("; %d cut, which --all prints whole", cut[i])
 		}
-		last := codeQuestion{found: func(codeResult) string { return said }}
-		texts[i] += last.text(codeResult{Answer: r.Answer}, rowLimit)
+		texts[i].last = r.Answer.lastLine(said)
 	}
 	return texts
 }
@@ -575,12 +588,12 @@ func (s codeScope) title(d codeDeclaration) string {
 		fmt.Fprintf(&out, "-%d", d.EndLine)
 	}
 	out.WriteString(" " + d.Kind + " " + namePath(d.codeRow))
-	for i, use := range d.Uses {
-		lead := ", "
-		if i == 0 {
-			lead = ", uses on "
+	lead, last := ", uses on ", 0
+	for _, use := range d.Uses {
+		if use.Line != last {
+			out.WriteString(lead + strconv.Itoa(use.Line))
+			lead, last = ", ", use.Line
 		}
-		out.WriteString(lead + strconv.Itoa(use.Line))
 	}
 	out.WriteString("\n")
 	return out.String()
