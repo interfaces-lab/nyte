@@ -279,8 +279,38 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			w.review.Saved(ctx, reviewed, prev, next)
 		}
 	}
+	if ctx.Value(unsettled{}) != nil {
+		t.unsettled.Store(true)
+		return wrote{Version: version(sum.Sum(nil))}, nil
+	}
 	cursor, err := t.settle(ctx)
 	return wrote{Cursor: cursor, Version: version(sum.Sum(nil))}, err
+}
+
+type unsettled struct{}
+
+// Unsettled is a context whose writes of files answer before the folder's
+// watch has seen them. A write otherwise waits for that, so that what
+// follows the folder has the write when the call answers, which takes
+// longer than the write. A caller with many writes makes them so and then
+// calls Settle, which waits once for them all.
+func Unsettled(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unsettled{}, true)
+}
+
+// Settle waits for the folder's watch to have seen the writes made in it
+// with Unsettled, when there are any.
+func (w *Workspace) Settle(ctx context.Context, folder string) error {
+	t, _, done, err := w.opened(folder)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if !t.unsettled.Swap(false) {
+		return nil
+	}
+	_, err = t.settle(ctx)
+	return err
 }
 
 func (w *Workspace) mutate(ctx context.Context, folder string, fn func(root *os.Root, dir string) error) (written, error) {
