@@ -57,6 +57,9 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if found.outside != "" {
 		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.rel(found.outside))}, nil
 	}
+	if err := q.showUses(server, found); err != nil {
+		return renameResult{}, err
+	}
 	// A twin is renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
 	edit, because, err := q.renameAt(server, t.place, p.NewName)

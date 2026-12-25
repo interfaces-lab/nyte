@@ -1,12 +1,15 @@
 package code
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
+
+var errBatchStopped = errors.New("batch stopped")
 
 // used is every place a symbol is used, as far as its provider can say: the
 // places in path order, each once, with the declaration among them, and the
@@ -40,14 +43,26 @@ type mentionAnswer struct {
 // answer has a row in, or one the provider had loaded when it answered, or
 // one where it is asked what the name is at each place it is written.
 func (q *query) uses(t *target) (used, error) {
+	return q.usesWith(t, nil)
+}
+
+func (q *query) usesWith(t *target, onBatch func() error) (used, error) {
 	server := t.server
 	found, err := q.mentions(t)
 	if err != nil {
 		return used{}, err
 	}
+	if !server.LoadsRoot() {
+		return q.usesBatched(t, found, onBatch)
+	}
 	listed, err := q.referencesAt(server, t.place)
 	if err != nil {
 		return used{}, err
+	}
+	if onBatch != nil {
+		if err := onBatch(); err != nil {
+			return used{}, err
+		}
 	}
 	var declared []place
 	if server.Offers(defines.method, defines.capability) {
@@ -123,6 +138,120 @@ func (q *query) uses(t *target) (used, error) {
 		checked += fmt.Sprintf("; %s here of what is declared outside the folder's own files, which are not searched", count(len(allUses)-len(declared), "use"))
 	}
 	return used{places: allUses, declared: declared, apart: apart, twins: twins, outside: outside, checked: checked}, nil
+}
+
+func (q *query) usesBatched(t *target, found mentioned, onBatch func() error) (used, error) {
+	server := t.server
+	if server.Within(t.file) {
+		if err := server.Show(t.file); err != nil {
+			return used{}, err
+		}
+	}
+	var (
+		declared []place
+		err      error
+	)
+	if server.Offers(defines.method, defines.capability) {
+		if declared, err = q.definitionAt(server, t.place); err != nil {
+			return used{}, err
+		}
+	}
+	if t.declared && len(declared) == 0 {
+		declared = []place{t.place}
+	}
+	batches := [][]string{nil}
+	if len(found.files) > 0 {
+		batches = slices.Collect(slices.Chunk(found.files, showBatch))
+	}
+	var (
+		listed      []place
+		listedFiles = map[string]bool{}
+		noDefines   []string
+		asked       []mentionAnswer
+		apart       []place
+		fromOther   []place
+		otherDefs   []place
+	)
+	for _, batch := range batches {
+		err := server.WithShown(batch, func() error {
+			batchListed, err := q.referencesAt(server, t.place)
+			if err != nil {
+				return err
+			}
+			listed = append(listed, batchListed...)
+			for _, u := range batchListed {
+				listedFiles[u.file] = true
+			}
+			if onBatch != nil {
+				if err := onBatch(); err != nil {
+					return err
+				}
+			}
+			var unlisted []string
+			for _, file := range batch {
+				if !listedFiles[file] {
+					unlisted = append(unlisted, file)
+				}
+			}
+			if !server.Offers(defines.method, defines.capability) {
+				noDefines = append(noDefines, unlisted...)
+				return nil
+			}
+			if len(unlisted) == 0 {
+				return nil
+			}
+			batchAsked, err := q.askEachMention(server, found, unlisted, declared)
+			if err != nil {
+				return err
+			}
+			asked = append(asked, batchAsked...)
+			bApart, bFrom, bOthers, err := q.usesFromOtherViews(server, batchAsked, declared)
+			if err != nil {
+				return err
+			}
+			apart = append(apart, bApart...)
+			fromOther = append(fromOther, bFrom...)
+			otherDefs = append(otherDefs, bOthers...)
+			return nil
+		})
+		if err != nil {
+			return used{}, err
+		}
+	}
+	if len(noDefines) > 0 {
+		q.skipFiles("mentions in ", noDefines, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
+	}
+	q.leaveRefusedMentions(server, asked)
+	seenUses := slices.Concat(listed, apart, fromOther)
+	twins, twinUses, err := q.findTwins(server, found, otherDefs, declared, seenUses, false)
+	if err != nil {
+		return used{}, err
+	}
+	allUses := sortedUnique(seenUses, twinUses, declared)
+	apart = sortedUnique(apart, twinUses)
+	outside, err := q.declaredOutside(declared, found)
+	if err != nil {
+		return used{}, err
+	}
+	checked := q.describeUses(server.Name(), t.name, len(found.files), 0, len(asked), twins)
+	if outside != "" {
+		checked += fmt.Sprintf("; %s here of what is declared outside the folder's own files, which are not searched", count(len(allUses)-len(declared), "use"))
+	}
+	return used{places: allUses, declared: declared, apart: apart, twins: twins, outside: outside, checked: checked}, nil
+}
+
+func (q *query) showUses(server *language.Server, found used) error {
+	if server.LoadsRoot() {
+		return nil
+	}
+	var files []string
+	for _, use := range found.places {
+		if server.Within(use.file) {
+			files = append(files, use.file)
+		}
+	}
+	slices.Sort(files)
+	return server.Show(slices.Compact(files)...)
 }
 
 func filesWithoutRows(files []string, listed []place) []string {
@@ -273,19 +402,32 @@ func (q *query) findTwins(server *language.Server, found mentioned, others, decl
 		return nil, nil, err
 	}
 	for _, other := range others {
-		path, err := q.symbolPath(server, other, outlined)
-		if err != nil {
-			return nil, nil, err
+		var (
+			path   []string
+			theirs []place
+			err    error
+		)
+		check := func() error {
+			path, err = q.symbolPath(server, other, outlined)
+			if err != nil || !slices.Equal(path, want) {
+				return err
+			}
+			theirs, err = q.referencesAt(server, other)
+			return err
 		}
-		if !slices.Equal(path, want) {
-			continue
+		if !server.LoadsRoot() && server.Within(other.file) {
+			err = server.WithShown([]string{other.file}, check)
+		} else {
+			err = check()
 		}
-		theirs, err := q.referencesAt(server, other)
 		if refused(err) {
 			continue
 		}
 		if err != nil {
 			return nil, nil, err
+		}
+		if !slices.Equal(path, want) {
+			continue
 		}
 		if !slices.ContainsFunc(theirs, func(use place) bool {
 			return use != other && !slices.Contains(declared, use) && slices.Contains(known, use)
