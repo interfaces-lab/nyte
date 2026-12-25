@@ -4483,6 +4483,62 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "language.rename": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "path": { "type": "string" },
+            "line": { "type": "integer", "description": "counted from 1" },
+            "column": {
+              "type": "integer",
+              "description": "counted from 1, in UTF-16 units; anywhere in the name, or just after it"
+            },
+            "new_name": { "type": "string" },
+            "expect": {
+              "type": "string",
+              "description": "the id of a partial answer: apply the edit if it is still that one"
+            }
+          },
+          "required": ["folder", "path", "line", "column", "new_name"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "applied": { "type": "boolean", "description": "the changes were made" },
+            "id": {
+              "type": "string",
+              "description": "names the edit by what it changes: the same files and texts give the same id"
+            },
+            "files": { "type": "integer", "description": "how many files the edit changes" },
+            "places": { "type": "integer", "description": "how many places in them" },
+            "others": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the files that have the name in their text and are not in the answer, relative to folder, in path order"
+            },
+            "unchecked": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "those of others where the name may be the one asked about: the server reads it from a copy of its package that the search does not, or does not know it"
+            },
+            "state": { "$ref": "#/$defs/language.Coverage" },
+            "why": {
+              "type": "string",
+              "description": "what a partial answer did not check, or why an unavailable one has nothing"
+            }
+          },
+          "required": ["applied", "files", "places", "others", "state"]
+        }
+      },
+      "description": "Rename what is named at a place wherever it is used, as the server for the file answers textDocument/rename once it has been shown the files language.uses shows it. A complete rename is applied as language.apply applies an edit, if every file is still as the server read it, and applied says so. A partial one, and one that changes nothing, is not applied: id names the edit, which changes that many places in that many files, and a call with expect set to the id applies it if it is still that edit. others lists the files that have the old name and are left as they are, and unchecked, state and why are as language.uses has them. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "language.request": {
       "type": "object",
       "properties": {
@@ -4550,6 +4606,56 @@
         }
       },
       "description": "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "language.uses": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "line": { "type": "integer", "description": "counted from 1" },
+            "column": {
+              "type": "integer",
+              "description": "counted from 1, in UTF-16 units; anywhere in the name, or just after it"
+            }
+          },
+          "required": ["folder", "path", "line", "column"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "uses": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/language.Use" },
+              "description": "sorted by path, line and column"
+            },
+            "others": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the files that have the name in their text and are not in the answer, relative to folder, in path order"
+            },
+            "unchecked": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "those of others where the name may be the one asked about: the server reads it from a copy of its package that the search does not, or does not know it"
+            },
+            "state": { "$ref": "#/$defs/language.Coverage" },
+            "why": {
+              "type": "string",
+              "description": "what a partial answer did not check, or why an unavailable one has nothing"
+            }
+          },
+          "required": ["uses", "others", "state"]
+        }
+      },
+      "description": "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at the first place it leads anywhere, and the file is unchecked when that is the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A server that loads its root is not asked, and a file of another build of the code is among its others. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -9689,6 +9795,7 @@
       "description": "workspace_ followed by a lowercase UUID, as in workspace_01890a5d-ac96-774b-bcce-b302099a8057",
       "format": "workspace-id"
     },
+    "language.Coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
     "language.Progress": {
       "type": "object",
       "properties": {
@@ -9713,6 +9820,22 @@
         "progress": { "$ref": "#/$defs/language.Progress" }
       },
       "required": ["name", "root", "state"]
+    },
+    "language.Use": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "relative to folder, with slashes; absolute when the file is outside it"
+        },
+        "line": { "type": "integer", "description": "counted from 1" },
+        "column": { "type": "integer", "description": "counted from 1, in UTF-16 units" },
+        "text": {
+          "type": "string",
+          "description": "that line, without the space around it, cut at 400 bytes"
+        }
+      },
+      "required": ["path", "line", "column", "text"]
     },
     "models.Account": {
       "type": "object",
@@ -11470,9 +11593,11 @@
     "language.apply",
     "language.diagnostics",
     "language.move",
+    "language.rename",
     "language.request",
     "language.status",
     "language.tokens",
+    "language.uses",
     "mcp.add",
     "mcp.answer",
     "mcp.cancel",
@@ -11638,7 +11763,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "6d22ee08d8e4",
+  "hash": "fe9b7b989583",
   "services": {
     "type": "object",
     "properties": {

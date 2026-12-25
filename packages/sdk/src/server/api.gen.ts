@@ -1064,6 +1064,7 @@ export type IdPush = string;
 export type IdRun = string;
 export type IdTerminal = string;
 export type IdWorkspace = string;
+export type LanguageCoverage = "complete" | "partial" | "unavailable";
 export interface LanguageProgress {
   title: string;
   message?: string;
@@ -1077,6 +1078,12 @@ export interface LanguageStatus {
   state: LanguageState;
   message?: string;
   progress?: LanguageProgress;
+}
+export interface LanguageUse {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
 }
 export interface ModelsAccount {
   id: string;
@@ -3345,6 +3352,26 @@ export interface Methods {
     };
     result: {};
   };
+  "language.rename": {
+    params: {
+      folder: string;
+      path: string;
+      line: number;
+      column: number;
+      new_name: string;
+      expect?: string;
+    };
+    result: {
+      applied: boolean;
+      id?: string;
+      files: number;
+      places: number;
+      others: string[];
+      unchecked?: string[];
+      state: LanguageCoverage;
+      why?: string;
+    };
+  };
   "language.request": {
     params: {
       folder: AbsPath;
@@ -3374,6 +3401,21 @@ export interface Methods {
       types: string[];
       modifiers: string[];
       data: number[];
+    };
+  };
+  "language.uses": {
+    params: {
+      folder: AbsPath;
+      path: string;
+      line: number;
+      column: number;
+    };
+    result: {
+      uses: LanguageUse[];
+      others: string[];
+      unchecked?: string[];
+      state: LanguageCoverage;
+      why?: string;
     };
   };
   "mcp.add": {
@@ -4858,11 +4900,18 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "language.move": {},
+  "language.rename": {
+    "since": 16
+  },
   "language.request": {},
   "language.status": {
     "repeatable": true
   },
   "language.tokens": {
+    "repeatable": true
+  },
+  "language.uses": {
+    "since": 16,
     "repeatable": true
   },
   "mcp.add": {},
@@ -5093,4 +5142,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":15,"oldestServer":0} as const;
+export const api = {"revision":16,"oldestServer":0} as const;

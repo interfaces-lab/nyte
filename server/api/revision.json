@@ -1,5 +1,5 @@
 {
-  "revision": 15,
+  "revision": 16,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -105,6 +105,8 @@
     "desks.watch": 3,
     "files.list": 7,
     "git.refs.result.default": 6,
+    "language.rename": 16,
+    "language.uses": 16,
     "profile.capture": 11,
     "profile.lines": 11,
     "profile.peek": 11,

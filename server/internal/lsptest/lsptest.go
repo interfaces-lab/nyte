@@ -16,7 +16,9 @@
 //	unparsed <text>   is an error of the source syntax there, as gopls has one
 //	                  in a file it can't parse
 //
-// and anything else is prose. A use of what nothing declares is an error. A
+// and anything else is prose. A use of what nothing declares is an error. An
+// alias of what no imported file declares is an import the server can't
+// follow: it leads to itself, and hovered, the server says nothing of it. A
 // call of a name that ends in ! is a call through a value: the server names
 // no function for it, and says a call is being written after the !.
 // Asked to rename to refused, it refuses, and to taken, it says why on a line
@@ -360,6 +362,14 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			if at, ok := f.at(file, m.Params.Position); ok {
 				if to, declared, ok := f.resolve(file, at); ok {
 					result = []spot{located(to, declared)}
+				} else if at.verb == "alias" {
+					result = []spot{located(file, at)}
+				}
+			}
+		case "textDocument/hover":
+			if at, ok := f.at(file, m.Params.Position); ok {
+				if _, declared, ok := f.resolve(file, at); ok {
+					result = map[string]any{"contents": declared.verb + " " + declared.name}
 				}
 			}
 		case "textDocument/references":
