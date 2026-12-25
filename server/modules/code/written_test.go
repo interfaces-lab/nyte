@@ -2,6 +2,7 @@ package code_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -471,7 +472,7 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 	needsGopls(t)
 	var many strings.Builder
 	many.WriteString("package outside\n\nimport \"io\"\n\n")
-	for i := range 70 {
+	for i := range 1005 {
 		fmt.Fprintf(&many, "var _%d io.Closer\n", i)
 	}
 	dir := repository(t, map[string]string{
@@ -501,8 +502,90 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 
 	closer := owner.Call("code.definition", params{"folder": dir, "symbol": "io.Closer"}).Decode[defined]("")
 	if closer.Answer.State != code.Partial || !slices.ContainsFunc(closer.Answer.Unchecked, func(g code.Unchecked) bool {
-		return g.What == "many.go" && strings.Contains(g.Why, "64")
+		return g.What == "many.go" && strings.Contains(g.Why, "which symbol io.Closer is there was not asked") && strings.Contains(g.Why, "1000")
 	}) {
-		t.Errorf("def io.Closer = %+v, want partial with many.go gap past 64 places", closer.Answer)
+		t.Errorf("def io.Closer = %+v, want partial with many.go gap past 1000 places", closer.Answer)
+	}
+}
+
+func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	owner := nytetest.New(t).Owner()
+
+	// 80 places of one lib.Open across 10 files: both refs and rename are complete.
+	single := map[string]string{
+		"go.mod":      "module example.com/big\n\ngo 1.24\n",
+		"pkg1/lib.go": "package lib\n\nfunc Open() {}\n",
+	}
+	for i := range 10 {
+		var b strings.Builder
+		b.WriteString("package app\n\nimport \"example.com/big/pkg1\"\n\n")
+		fmt.Fprintf(&b, "func call%d() {\n", i)
+		for range 8 {
+			b.WriteString("\tlib.Open()\n")
+		}
+		b.WriteString("}\n")
+		single[fmt.Sprintf("app/use%d.go", i)] = b.String()
+	}
+	singleDir := repository(t, single)
+	refs := owner.Call("code.references", params{"folder": singleDir, "symbol": "lib.Open"}).Decode[referenced]("")
+	if refs.Answer.State != code.Complete || len(refs.References) != 81 {
+		t.Errorf("refs lib.Open = %d rows, %+v; want 81 rows, complete", len(refs.References), refs.Answer)
+	}
+	plan := owner.Call("code.rename", params{"folder": singleDir, "symbol": "lib.Open", "new_name": "Start", "plan": true}).Decode[renamed]("")
+	if plan.Answer.State != code.Complete || len(plan.Changes) != 11 {
+		t.Errorf("rename lib.Open = %d files, %+v; want 11 files, complete", len(plan.Changes), plan.Answer)
+	}
+
+	// 80 places of one lib.Open and 1 of another: refused for rename and refs.
+	both := maps.Clone(single)
+	both["pkg2/lib.go"] = "package lib\n\nfunc Open() {}\n"
+	both["other/other.go"] = "package other\n\nimport \"example.com/big/pkg2\"\n\nfunc callOther() { lib.Open() }\n"
+	bothDir := repository(t, both)
+	for _, tc := range []struct {
+		method string
+		with   params
+	}{
+		{"code.rename", params{"folder": bothDir, "symbol": "lib.Open", "new_name": "Start", "plan": true}},
+		{"code.references", params{"folder": bothDir, "symbol": "lib.Open"}},
+	} {
+		err := owner.Call(tc.method, tc.with).AssertCode(api.CodeBadRequest).Err()
+		if err == nil || !strings.Contains(err.Message, "pkg1/lib.go") || !strings.Contains(err.Message, "pkg2/lib.go") {
+			t.Errorf("%s lib.Open (2 symbols) = %+v, want bad_request listing pkg1/lib.go and pkg2/lib.go", tc.method, err)
+		}
+	}
+
+	// Interface and two implementing types called through the same variable name x.Close.
+	ifaceDir := repository(t, map[string]string{
+		"go.mod": "module example.com/iface\n\ngo 1.24\n",
+		"iface.go": strings.Join([]string{
+			"package iface",
+			"",
+			"type Closer interface { Close() error }",
+			"",
+			"type A struct{}",
+			"func (A) Close() error { return nil }",
+			"",
+			"type B struct{}",
+			"func (B) Close() error { return nil }",
+			"",
+			"func throughInterface(x Closer) { _ = x.Close() }",
+			"func throughA(x A)              { _ = x.Close() }",
+			"func throughB(x B)              { _ = x.Close() }",
+			"",
+		}, "\n"),
+	})
+	for _, tc := range []struct {
+		method string
+		with   params
+	}{
+		{"code.rename", params{"folder": ifaceDir, "symbol": "x.Close", "new_name": "Shut", "plan": true}},
+		{"code.references", params{"folder": ifaceDir, "symbol": "x.Close"}},
+	} {
+		err := owner.Call(tc.method, tc.with).AssertCode(api.CodeBadRequest).Err()
+		if err == nil || !strings.Contains(err.Message, "iface.go:3:") || !strings.Contains(err.Message, "iface.go:6:") || !strings.Contains(err.Message, "iface.go:9:") {
+			t.Errorf("%s x.Close = %+v, want bad_request listing Closer.Close, A.Close and B.Close", tc.method, err)
+		}
 	}
 }

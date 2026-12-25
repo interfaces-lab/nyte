@@ -470,6 +470,7 @@ func (e *env) typesCommand() *cobra.Command {
 					}
 				}
 				declared = cmp.Or(declared, r.Answer.Declared)
+				both.Answer.Checked = cmp.Or(both.Answer.Checked, strings.TrimPrefix(r.Answer.others(), "; "))
 			}
 			// The answer is as complete as the less complete of the two, and
 			// unavailable only when neither has anything.
