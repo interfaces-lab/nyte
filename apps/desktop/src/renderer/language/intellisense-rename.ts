@@ -2,7 +2,7 @@ import type { Editor } from "@nyte-ai/ui/diffs/edit";
 import type { Dispatch, SetStateAction } from "react";
 import { lineText } from "../editing/line-text.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { renameSymbol, uncheckedNote } from "./engine.ts";
+import { renameSymbol } from "./engine.ts";
 import { requestPrepareRename } from "./lsp.ts";
 import type { LspPosition, LspPositionRequest, LspRange } from "./lsp.ts";
 import type { IntellisensePopupState } from "./popups.tsx";
@@ -95,7 +95,7 @@ export function createRename(input: RenameInput) {
                 id: renamed.id,
                 places: renamed.places,
                 files: renamed.files,
-                note: uncheckedNote(renamed.answer) ?? "Partial.",
+                note: renamed.note,
               },
             });
           default: {

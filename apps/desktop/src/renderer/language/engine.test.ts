@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { CodeAnswer } from "@nyte-ai/sdk/server";
 import { describe, expect, test } from "vitest";
-import { renameSymbol, unavailableReason, uncheckedNote } from "./engine.ts";
+import { findEveryUse, renameSymbol, unavailableReason, uncheckedNote } from "./engine.ts";
 
 const FOLDER = "/Users/dev/nyte";
 interface Call {
@@ -11,12 +11,16 @@ interface Call {
 
 function server(input: {
   readonly engine: boolean;
+  readonly language?: boolean;
   readonly answer: (method: string, params: Record<string, unknown>) => unknown;
 }) {
   const calls: Call[] = [];
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls the editor's code questions make, answered by the test
   const connection = {
-    supports: (method: string) => input.engine || !method.startsWith("code."),
+    supports: (method: string) =>
+      method === "language.uses" || method === "language.rename"
+        ? input.language === true
+        : input.engine || !method.startsWith("code."),
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
 
@@ -57,8 +61,94 @@ test("a partial answer and an unavailable one say so in a line", () => {
   );
 });
 
+test("every use is asked of language.uses, and the answer says what it left unchecked", async () => {
+  const { connection, calls } = server({
+    engine: true,
+    language: true,
+    answer: () => ({
+      uses: [{ path: "app/main.go", line: 10, column: 3, text: "lib.Serve()" }],
+      others: ["web/built.go"],
+      unchecked: ["web/built.go"],
+      state: "partial",
+      why: "1 files where Serve is read from a copy of its package",
+    }),
+  });
+  const request = { folder: FOLDER, path: "lib/lib.go", line: 6, character: 15, connection };
+
+  expect(await findEveryUse({ ...request, includeDeclaration: true })).toEqual({
+    uses: [{ target: { path: "app/main.go", line: 10, column: 3 }, snippet: "lib.Serve()" }],
+    note: "Partial. Not checked: 1 files where Serve is read from a copy of its package.",
+    unavailable: undefined,
+  });
+  expect(calls).toEqual([
+    {
+      method: "language.uses",
+      params: { folder: FOLDER, path: "lib/lib.go", line: 7, column: 16 },
+    },
+  ]);
+});
+
 describe("rename", () => {
   const request = { folder: FOLDER, path: "lib/lib.go", line: 6, character: 15, newName: "View" };
+
+  test("language.rename applies a complete rename, and a partial one once the owner says so", async () => {
+    const answers = [
+      { applied: true, id: "3f2a", files: 2, places: 3, others: [], state: "complete" },
+      {
+        applied: false,
+        id: "3f2a",
+        files: 2,
+        places: 3,
+        others: [],
+        state: "partial",
+        why: "a_plan9.go",
+      },
+      {
+        applied: true,
+        id: "3f2a",
+        files: 2,
+        places: 3,
+        others: [],
+        state: "partial",
+        why: "a_plan9.go",
+      },
+      { applied: false, files: 0, places: 0, others: [], state: "unavailable", why: "gopls: no" },
+      { applied: false, id: "e3b0", files: 0, places: 0, others: [], state: "complete" },
+    ];
+    const { connection, calls } = server({
+      engine: true,
+      language: true,
+      answer: () => answers.shift(),
+    });
+
+    expect(await renameSymbol({ ...request, connection })).toEqual({ kind: "applied" });
+    expect(await renameSymbol({ ...request, connection })).toEqual({
+      kind: "partial",
+      id: "3f2a",
+      places: 3,
+      files: 2,
+      note: "Partial. Not checked: a_plan9.go.",
+    });
+    expect(await renameSymbol({ ...request, connection, expect: "3f2a" })).toEqual({
+      kind: "applied",
+    });
+    expect(calls[2]).toEqual({
+      method: "language.rename",
+      params: {
+        folder: FOLDER,
+        path: "lib/lib.go",
+        line: 7,
+        column: 16,
+        new_name: "View",
+        expect: "3f2a",
+      },
+    });
+    expect(await renameSymbol({ ...request, connection })).toEqual({
+      kind: "unavailable",
+      reason: "gopls: no",
+    });
+    expect(await renameSymbol({ ...request, connection })).toEqual({ kind: "nothing" });
+  });
   const partial: CodeAnswer = {
     state: "partial",
     provider: "gopls",
@@ -109,7 +199,7 @@ describe("rename", () => {
       id: "3f2a9c0d1b7e4a55",
       places: 3,
       files: 2,
-      answer: partial,
+      note: "Partial. Not checked: lib/lib_plan9.go (not loaded by gopls).",
     });
     expect(calls[0]?.params).not.toHaveProperty("partial");
     expect(await renameSymbol({ ...request, connection, expect: "3f2a9c0d1b7e4a55" })).toEqual({

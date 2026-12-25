@@ -2,7 +2,7 @@
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { CodeAnswer } from "@nyte-ai/sdk/server";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createNavigation } from "./intellisense-navigation.ts";
 import type { LookupMode } from "./intellisense-navigation.ts";
 import type { DefinitionTarget, LspPosition } from "./lsp.ts";
@@ -31,7 +31,12 @@ const row = (path: string, { line, character }: LspPosition, declaration = false
   ...(declaration ? { declaration } : {}),
 });
 
-function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: boolean } = {}) {
+type Engine = "language.uses" | "code.references" | false;
+
+function serving(
+  input: { readonly uses?: readonly unknown[]; readonly engine?: Engine } = {},
+  engine: Engine = input.engine ?? "language.uses",
+) {
   const calls: string[] = [];
   const went: DefinitionTarget[] = [];
   const searches: {
@@ -50,7 +55,10 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
     "textDocument/references": input.uses ?? [declared, at(PATH, USED)],
   };
   const stub = {
-    supports: () => input.engine !== false,
+    supports: (method: string) =>
+      method === "language.uses"
+        ? engine === method
+        : method !== "code.references" || engine !== false,
     call: (
       method: string,
       params: { readonly method?: string },
@@ -60,7 +68,7 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
       if (method === "language.request") {
         return Promise.resolve({ result: results[params.method ?? ""] });
       }
-      if (method !== "code.references") return Promise.resolve({ text: "" });
+      if (method !== engine) return Promise.resolve({ text: "" });
       const { promise, resolve } = Promise.withResolvers<unknown>();
 
       searches.push({ signal: options?.signal, resolve });
@@ -122,7 +130,17 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
       answer: CodeAnswer = COMPLETE,
       search = searches.at(-1),
     ) => {
-      search?.resolve({ references, answer });
+      const [gap] = answer.unchecked ?? [];
+      const why = answer.reason ?? (gap === undefined ? undefined : `${gap.what} (${gap.why})`);
+
+      search?.resolve({
+        references,
+        answer,
+        uses: references,
+        others: [],
+        state: answer.state,
+        why,
+      });
       await new Promise((resolve) => {
         setTimeout(resolve);
       });
@@ -144,110 +162,114 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
   };
 }
 
-test.each<[LookupMode, LspPosition, readonly string[]]>([
-  ["definition", USED, ["textDocument/definition"]],
-  ["typeDefinition", USED, ["textDocument/typeDefinition"]],
-  ["implementation", USED, ["textDocument/implementation"]],
-  ["peek", USED, ["textDocument/definition", "files.read", "textDocument/documentSymbol"]],
-  ["references", USED, ["textDocument/references", "files.read", "code.references"]],
-  [
-    "definition",
-    DECLARED,
-    ["textDocument/definition", "textDocument/references", "files.read", "code.references"],
-  ],
-])(
-  "%s at %o asks the language server, and the code engine only for every use",
-  async (mode, from, calls) => {
+describe.each(["language.uses", "code.references"] as const)("with %s", (engine) => {
+  const editor = (input?: Parameters<typeof serving>[0]) => serving(input, engine);
+
+  test.each<[LookupMode, LspPosition, readonly string[]]>([
+    ["definition", USED, ["textDocument/definition"]],
+    ["typeDefinition", USED, ["textDocument/typeDefinition"]],
+    ["implementation", USED, ["textDocument/implementation"]],
+    ["peek", USED, ["textDocument/definition", "files.read", "textDocument/documentSymbol"]],
+    ["references", USED, ["textDocument/references", "files.read", engine]],
+    [
+      "definition",
+      DECLARED,
+      ["textDocument/definition", "textDocument/references", "files.read", engine],
+    ],
+  ])(
+    "%s at %o asks the language server, and the server only for every use",
+    async (mode, from, calls) => {
+      const view = editor();
+
+      await view.look(mode, from);
+      expect(view.calls).toEqual(calls);
+    },
+  );
+
+  test("the uses the language server knows are listed at once, and the ones it missed come after them", async () => {
     const view = editor();
 
-    await view.look(mode, from);
-    expect(view.calls).toEqual(calls);
-  },
-);
-
-test("the uses the language server knows are listed at once, and the ones it missed come after them", async () => {
-  const view = editor();
-
-  await view.look("references", USED);
-  expect(view.shows()).toEqual({
-    rows: ["lib/lib.go:7", "lib/lib.go:10"],
-    findingMore: true,
-    note: undefined,
-  });
-  await view.answer([row("app/main.go", USED), row(PATH, USED), row(PATH, DECLARED, true)], {
-    state: "partial",
-    unchecked: [{ what: "a_plan9.go", why: "not loaded by gopls" }],
-  });
-  expect(view.shows()).toEqual({
-    rows: ["lib/lib.go:7", "lib/lib.go:10", "app/main.go:10"],
-    findingMore: false,
-    note: "Partial. Not checked: a_plan9.go (not loaded by gopls).",
-  });
-});
-
-test("one use is listed while the rest are looked for, and gone to at once on a server that can't look", async () => {
-  const uses = [at("app/main.go", USED)];
-  const view = editor({ uses });
-
-  await view.look("definition", DECLARED);
-  await view.answer([row("app/main.go", USED), row(PATH, DECLARED, true)]);
-  expect([view.shows(), view.went]).toEqual([
-    { rows: ["app/main.go:10"], findingMore: false, note: undefined },
-    [],
-  ]);
-
-  const older = editor({ uses, engine: false });
-
-  await older.look("definition", DECLARED);
-  expect(older.went.map((target) => target.path)).toEqual(["app/main.go"]);
-  expect(older.calls).not.toContain("code.references");
-  const listed = editor({ engine: false });
-
-  await listed.look("references", USED);
-  expect(listed.shows()).toMatchObject({
-    note: "Lists only what the language server has loaded: this server can't search every package",
-  });
-});
-
-test("a full search that could not be made is said, with or without uses to list", async () => {
-  const refused: CodeAnswer = { state: "unavailable", reason: "gopls has no view of it" };
-  const some = editor();
-
-  await some.look("references", USED);
-  await some.answer([], refused);
-  expect(some.shows()).toMatchObject({
-    rows: ["lib/lib.go:7", "lib/lib.go:10"],
-    note: "Lists only what the language server has loaded: gopls has no view of it",
+    await view.look("references", USED);
+    expect(view.shows()).toEqual({
+      rows: ["lib/lib.go:7", "lib/lib.go:10"],
+      findingMore: true,
+      note: undefined,
+    });
+    await view.answer([row("app/main.go", USED), row(PATH, USED), row(PATH, DECLARED, true)], {
+      state: "partial",
+      unchecked: [{ what: "a_plan9.go", why: "not loaded by gopls" }],
+    });
+    expect(view.shows()).toEqual({
+      rows: ["lib/lib.go:7", "lib/lib.go:10", "app/main.go:10"],
+      findingMore: false,
+      note: "Partial. Not checked: a_plan9.go (not loaded by gopls).",
+    });
   });
 
-  const none = editor({ uses: [] });
+  test("one use is listed while the rest are looked for, and gone to at once on a server that can't look", async () => {
+    const uses = [at("app/main.go", USED)];
+    const view = editor({ uses });
 
-  await none.look("references", USED);
-  expect(none.shows()).toEqual({ rows: [], findingMore: true, note: undefined });
-  await none.answer([], refused);
-  expect(none.shows()).toEqual(["Cannot find references", "gopls has no view of it"]);
-});
+    await view.look("definition", DECLARED);
+    await view.answer([row("app/main.go", USED), row(PATH, DECLARED, true)]);
+    expect([view.shows(), view.went]).toEqual([
+      { rows: ["app/main.go:10"], findingMore: false, note: undefined },
+      [],
+    ]);
 
-test("closing the list cancels the full search", async () => {
-  const view = editor();
+    const older = serving({ uses, engine: false });
 
-  await view.look("references", USED);
-  expect(view.searches[0]?.signal?.aborted).toBe(false);
-  view.close();
-  expect(view.searches[0]?.signal?.aborted).toBe(true);
-  await view.answer([row("app/main.go", USED)]);
-  expect(view.shows()).toMatchObject({ rows: ["lib/lib.go:7", "lib/lib.go:10"] });
-});
+    await older.look("definition", DECLARED);
+    expect(older.went.map((target) => target.path)).toEqual(["app/main.go"]);
+    expect(older.calls).not.toContain(engine);
+    const listed = serving({ engine: false });
 
-test("an answer that comes after another lookup has begun is not added to its list", async () => {
-  const view = editor();
+    await listed.look("references", USED);
+    expect(listed.shows()).toMatchObject({
+      note: "Lists only what the language server has loaded: this server can't search every package",
+    });
+  });
 
-  await view.look("references", USED);
-  await view.look("references", DECLARED);
-  await view.answer([row("app/main.go", USED)], COMPLETE, view.searches[0]);
-  expect(view.shows()).toEqual({
-    rows: ["lib/lib.go:7", "lib/lib.go:10"],
-    findingMore: true,
-    note: undefined,
+  test("a full search that could not be made is said, with or without uses to list", async () => {
+    const refused: CodeAnswer = { state: "unavailable", reason: "gopls has no view of it" };
+    const some = editor();
+
+    await some.look("references", USED);
+    await some.answer([], refused);
+    expect(some.shows()).toMatchObject({
+      rows: ["lib/lib.go:7", "lib/lib.go:10"],
+      note: "Lists only what the language server has loaded: gopls has no view of it",
+    });
+
+    const none = editor({ uses: [] });
+
+    await none.look("references", USED);
+    expect(none.shows()).toEqual({ rows: [], findingMore: true, note: undefined });
+    await none.answer([], refused);
+    expect(none.shows()).toEqual(["Cannot find references", "gopls has no view of it"]);
+  });
+
+  test("closing the list cancels the full search", async () => {
+    const view = editor();
+
+    await view.look("references", USED);
+    expect(view.searches[0]?.signal?.aborted).toBe(false);
+    view.close();
+    expect(view.searches[0]?.signal?.aborted).toBe(true);
+    await view.answer([row("app/main.go", USED)]);
+    expect(view.shows()).toMatchObject({ rows: ["lib/lib.go:7", "lib/lib.go:10"] });
+  });
+
+  test("an answer that comes after another lookup has begun is not added to its list", async () => {
+    const view = editor();
+
+    await view.look("references", USED);
+    await view.look("references", DECLARED);
+    await view.answer([row("app/main.go", USED)], COMPLETE, view.searches[0]);
+    expect(view.shows()).toEqual({
+      rows: ["lib/lib.go:7", "lib/lib.go:10"],
+      findingMore: true,
+      note: undefined,
+    });
   });
 });
