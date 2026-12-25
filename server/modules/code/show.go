@@ -108,6 +108,10 @@ func (q *query) declaring(p symbolParams) ([]target, error) {
 	if err != nil {
 		return nil, err
 	}
+	return q.declaredOf(t)
+}
+
+func (q *query) declaredOf(t *target) ([]target, error) {
 	if t.declared || !defines.offeredBy(t.server) {
 		return []target{*t}, nil
 	}
@@ -136,10 +140,12 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 		return nil, nil
 	}
 	ends := func(s symbol) bool { return hasSuffix(s.path, want) }
+	near := func(s symbol) bool { return len(s.path) > 0 && s.path[len(s.path)-1] == want[len(want)-1] }
 
 	var (
 		found []symbol
 		by    = map[string]*language.Server{}
+		read  scanned
 	)
 	if inFile {
 		file := filepath.Join(q.folder, path)
@@ -160,8 +166,8 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 		for i, word := range want {
 			looked[i] = workspace.Mention{Text: word, CaseSensitive: true, WholeWord: true}
 		}
-		read, err := q.scan(looked, ends)
-		if err != nil {
+		var err error
+		if read, err = q.scan(looked, near); err != nil {
 			return nil, err
 		}
 		if read.none != nil {
@@ -172,6 +178,18 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 	found, others, err := q.matchOutline(found, by, want, false)
 	if err != nil {
 		return nil, err
+	}
+	if len(found) == 0 && !inFile && slices.Equal(want, strings.Split(name, ".")) {
+		t, u, err := q.targetOutsideOutline(name, want, false, read)
+		if err != nil {
+			return nil, err
+		}
+		if t != nil {
+			return q.declaredOf(t)
+		}
+		if len(u.several) > 0 {
+			return nil, q.severalWrittenError(name, want, u)
+		}
 	}
 	if others > 0 {
 		q.other = otherSymbols(others, strings.Join(want, "."))

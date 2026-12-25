@@ -446,3 +446,26 @@ func TestShortNameNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
 		t.Errorf("nyte code types Shape = exit %d, stderr %q, stdout\n%s\nwant exit 0 with 1 other symbol noted", code, stderr, stdout)
 	}
 }
+
+func TestReadAtPlacesNoteIsPrintedOnLastLine(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	outside := filepath.Join(root, "deps", "dep.ts")
+	var main strings.Builder
+	main.WriteString("import ../deps/dep.ts\n")
+	for range 70 {
+		main.WriteString("use dep.Open\n")
+	}
+	writeTree(t, root, map[string]string{
+		"repo/main.ts": main.String(),
+		"deps/dep.ts":  "class dep\n  def Open\n",
+	})
+	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
+	home := serve(t)
+
+	stdout, stderr, code := runIn(t, repo, home, "code", "def", "dep.Open")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "; read at 64 of the 70 places it is written\n") {
+		t.Errorf("nyte code def dep.Open = exit %d, stderr %q, stdout\n%s\nwant exit 0 with read at 64 of 70", code, stderr, stdout)
+	}
+}

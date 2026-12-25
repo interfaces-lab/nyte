@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +20,7 @@ import (
 
 const (
 	writtenLimit       = 24
-	writtenPlacesLimit = 1000
+	writtenPlacesLimit = 64
 	receiversAsked     = 8
 )
 
@@ -39,19 +40,115 @@ func (q *query) ours(file string) (bool, error) {
 	return !ignored, err
 }
 
-func (q *query) targetByUse(name string, want []string) (*target, unresolved, error) {
+type writtenFile struct {
+	file   string
+	server *language.Server
+	at     []position
+	taken  int
+}
+
+func (q *query) singleDeclared(last string, prior scanned) (place, bool, error) {
+	if prior.hadGaps {
+		return place{}, false, nil
+	}
+	files, err := q.mentionedFiles([]workspace.Mention{{Text: last, CaseSensitive: true, WholeWord: true}})
+	if err != nil || len(files) > askLimit {
+		return place{}, false, err
+	}
+	var remaining []string
+	for _, rel := range files {
+		if !prior.read[filepath.Join(q.folder, rel)] {
+			remaining = append(remaining, rel)
+		}
+	}
+	all := slices.Clone(prior.symbols)
+	by := maps.Clone(prior.by)
+	if by == nil {
+		by = map[string]*language.Server{}
+	}
+	if len(remaining) > 0 {
+		near := func(s symbol) bool { return len(s.path) > 0 && s.path[len(s.path)-1] == last }
+		sub := q.fork()
+		more, err := sub.scanFiles(remaining, near)
+		if err != nil || more.none != nil || more.hadGaps {
+			return place{}, false, err
+		}
+		all = append(all, more.symbols...)
+		maps.Copy(by, more.by)
+	}
+	if len(all) == 0 {
+		return place{}, false, nil
+	}
+	if len(all) > 1 {
+		sub := q.fork()
+		all, err = sub.distinct(all, by)
+		if err != nil {
+			return place{}, false, err
+		}
+	}
+	if len(all) != 1 {
+		return place{}, false, nil
+	}
+	return all[0].place, true, nil
+}
+
+func (q *query) trySingleDeclared(only place, last string, shift int, inFiles []writtenFile) (*target, error) {
+	asked := 0
+	for round := 0; asked < writtenPlacesLimit; round++ {
+		added := false
+		for i := range inFiles {
+			if asked >= writtenPlacesLimit {
+				break
+			}
+			if round >= len(inFiles[i].at) {
+				continue
+			}
+			f := &inFiles[i]
+			if !f.server.LoadsRoot() {
+				if err := f.server.Show(f.file); err != nil {
+					return nil, err
+				}
+			}
+			pos := f.at[round]
+			pos.Character += shift
+			check := []use{{file: f.file, at: pos, server: f.server}}
+			if err := q.leading(defines.method, check); err != nil {
+				return nil, err
+			}
+			asked++
+			added = true
+			if check[0].refused {
+				return nil, nil
+			}
+			if len(check[0].leads) == 0 {
+				continue
+			}
+			if len(check[0].leads) == 1 && check[0].leads[0] == only {
+				server, err := q.serve(only.file)
+				if err != nil {
+					return nil, err
+				}
+				return &target{place: only, server: server, name: last, declared: true}, nil
+			}
+			return nil, nil
+		}
+		if !added {
+			break
+		}
+	}
+	return nil, nil
+}
+
+func (q *query) targetByUse(name string, want []string, forEdit bool, prior scanned) (*target, unresolved, error) {
 	last, reader := want[len(want)-1], q.reader()
 	files, err := q.mentioning(name)
 	if err != nil {
 		return nil, unresolved{}, err
 	}
-	type inFile struct {
-		file   string
-		server *language.Server
-		at     []position
-		taken  int
-	}
-	var inFiles []inFile
+	var (
+		inFiles []writtenFile
+		total   int
+	)
 	for _, rel := range files {
 		file := filepath.Join(q.folder, rel)
 		server, err := reader(file)
@@ -66,12 +163,27 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 			return nil, unresolved{}, err
 		}
 		if at := occurrences(lines, name); len(at) > 0 {
-			inFiles = append(inFiles, inFile{file: file, server: server, at: at})
+			inFiles = append(inFiles, writtenFile{file: file, server: server, at: at})
+			total += len(at)
+		}
+	}
+	shift := units(name[:len(name)-len(last)])
+	// If only one declaration in the folder has the last name, the first
+	// written place leading there proves the symbol without sampling the rest.
+	if len(want) > 1 && len(inFiles) > 0 {
+		only, hasOnly, err := q.singleDeclared(last, prior)
+		if err != nil {
+			return nil, unresolved{}, err
+		}
+		if hasOnly {
+			t, err := q.trySingleDeclared(only, last, shift, inFiles)
+			if err != nil || t != nil {
+				return t, unresolved{}, err
+			}
 		}
 	}
 	// Take the first place of every file before the second of any so one busy
 	// file cannot crowd out other files before the limit is hit.
-	shift := units(name[:len(name)-len(last)])
 	var asked []use
 	for round := 0; len(asked) < writtenPlacesLimit; round++ {
 		added := false
@@ -107,16 +219,24 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 	if err != nil {
 		return nil, unresolved{}, err
 	}
+	cutNote := ""
+	if len(cutFiles) > 0 {
+		cutNote = fmt.Sprintf("read at %d of the %d places it is written", len(asked), total)
+	}
 	if found != nil {
 		if len(refusedFiles) > 0 {
 			q.skipFiles("", refusedFiles, "the server would not say which symbol "+name+" is there")
 		}
 		if len(cutFiles) > 0 {
-			q.skipFiles("", cutFiles, fmt.Sprintf("which symbol %s is there was not asked: over the %d places a call asks about", name, writtenPlacesLimit))
+			if forEdit {
+				q.skipFiles("", cutFiles, cutNote)
+			} else {
+				q.other = cutNote
+			}
 		}
 		return found, unresolved{}, nil
 	}
-	return nil, unresolved{several: several, passed: len(cutFiles) > 0, passedName: name}, nil
+	return nil, unresolved{several: several, passed: len(cutFiles) > 0, passedName: name, refused: refusedFiles, cut: cutFiles, cutNote: cutNote}, nil
 }
 
 func (q *query) targetBySearch(name string, want []string) (*target, unresolved, error) {
