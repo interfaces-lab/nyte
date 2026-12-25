@@ -233,6 +233,18 @@ var volatile = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 // said is every line of text in a request, tools and settings with it, each
 // value under its key.
+// perMessage are the two fields that differ between requests that say the same:
+// the three hex digits after the version in Claude Code's billing header, which
+// follow the message, and the time a turn of Codex's began. The version before
+// the digits is kept, so another Claude Code still shows.
+var perMessage = []struct {
+	field *regexp.Regexp
+	kept  string
+}{
+	{regexp.MustCompile(`(x-anthropic-billing-header: cc_version=\d+\.\d+\.\d+)\.[0-9a-f]{3};`), "$1.~;"},
+	{regexp.MustCompile(`("turn_started_at_unix_ms":)\d+`), "$1~"},
+}
+
 func said(value any) []string {
 	var lines []string
 	switch v := value.(type) {
@@ -247,7 +259,11 @@ func said(value any) []string {
 			lines = append(lines, said(one)...)
 		}
 	default:
-		for line := range strings.Lines(volatile.ReplaceAllString(fmt.Sprint(v), "~")) {
+		text := volatile.ReplaceAllString(fmt.Sprint(v), "~")
+		for _, own := range perMessage {
+			text = own.field.ReplaceAllString(text, own.kept)
+		}
+		for line := range strings.Lines(text) {
 			lines = append(lines, strings.TrimSpace(line))
 		}
 	}
