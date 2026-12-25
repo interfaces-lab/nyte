@@ -36,14 +36,14 @@ type Declaration struct {
 	Code   string `json:"code" jsonschema:"the whole lines from begins to end_line, as they are written"`
 	Uses   []Use  `json:"uses,omitzero" jsonschema:"in users, each use of what declarations lists"`
 	// Unchecked is among the answer's too, which doesn't say what it is of.
-	Unchecked []Unchecked `json:"unchecked,omitzero" jsonschema:"what was not checked of this declaration: its code when it can't be read, and in declarations the files its name was not looked for in and, with the param uses, its uses. The answer's unchecked has that of all of them"`
+	Unchecked []Unchecked `json:"unchecked,omitzero" jsonschema:"what was not checked of this declaration: its code when it can't be read, where it begins and ends when the provider gives no outline of its file, and in declarations the files its name was not looked for in and, with the param uses, its uses. The answer's unchecked has that of all of them"`
 }
 
 // Use is a place that uses what was asked about.
 type Use struct {
 	Line   int   `json:"line" jsonschema:"counted from 1"`
 	Column int   `json:"column" jsonschema:"counted from 1, in UTF-16 units"`
-	Of     []int `json:"of" jsonschema:"which of declarations this uses, each by its index there. An interface's method and those that implement it share their uses, as the provider answers for them; two symbols that only have a name in common share none"`
+	Of     []int `json:"of" jsonschema:"which of declarations this uses, each by its index there. An interface's method and one that implements it have uses in common, as the provider answers for them; two symbols that only have a name in common have none"`
 }
 
 func (c *Code) show(ctx context.Context, _ api.Owner, p showParams) (showResult, error) {
@@ -66,20 +66,25 @@ func (c *Code) show(ctx context.Context, _ api.Owner, p showParams) (showResult,
 
 	result := showResult{Declarations: make([]Declaration, len(declared))}
 	provider := declared[0].server.Name()
-	unread := slices.Clone(q.gaps)
+	// What finding the declarations left unchecked is of each of them.
+	notLookedIn := slices.Clone(q.gaps)
 	for i, t := range declared {
 		if result.Declarations[i], err = q.declaration(t); err != nil {
 			return showResult{}, err
 		}
-		result.Declarations[i].Unchecked = append(slices.Clone(unread), result.Declarations[i].Unchecked...)
+		result.Declarations[i].Unchecked = append(slices.Clone(notLookedIn), result.Declarations[i].Unchecked...)
 		if t.server.Name() != provider {
 			provider = ""
 		}
 	}
 	checked := ""
 	if p.Uses {
-		if result.Users, checked, err = q.users(declared, result.Declarations); err != nil {
+		var unchecked [][]Unchecked
+		if result.Users, unchecked, checked, err = q.users(declared); err != nil {
 			return showResult{}, err
+		}
+		for i, left := range unchecked {
+			result.Declarations[i].Unchecked = append(result.Declarations[i].Unchecked, left...)
 		}
 	}
 	result.Answer = q.answer(provider, checked)
@@ -192,18 +197,44 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 // declaration reads the code of the symbol declared at a place. A place no
 // outline has a symbol at, as a parameter's, is shown with what it is inside.
 func (q *query) declaration(t target) (Declaration, error) {
-	outlines, err := q.outlined(t.server, []string{t.file})
+	outline, left, err := q.outlineOf(t.server, t.file)
 	if err != nil {
 		return Declaration{}, err
 	}
-	outline := outlines[t.file]
 	s := symbol{place: t.place, raw: t.name, start: t.at, end: t.at}
 	if at := slices.IndexFunc(outline, func(s symbol) bool { return s.place == t.place }); at >= 0 {
 		s = outline[at]
 	} else if around := innermost(outline, t.at); around != nil {
 		s = *around
 	}
-	return q.coded(t.server, s, q.opening(t.server, outline, s)), nil
+	row := q.coded(t.server, s, q.opening(t.server, outline, s))
+	row.Unchecked = append(row.Unchecked, left...)
+	return row, nil
+}
+
+// outlineOf is the outline of a file. Without one it is not known which lines a
+// declaration goes on for or what a use is in, so that is left unchecked.
+func (q *query) outlineOf(server *language.Server, file string) ([]symbol, []Unchecked, error) {
+	read, err := q.outlined(server, []string{file})
+	outline, asked := read[file]
+	if err != nil || len(outline) > 0 {
+		return outline, nil, err
+	}
+	why := ""
+	switch {
+	case !outlines.offeredBy(server):
+		why = server.Name() + " has no " + outlines.capability
+	case !asked:
+		why = "outside " + q.rel(server.Root()) + ", the root of " + server.Name()
+	default:
+		// outlined answers alike for a file with no symbols and a refused one.
+		_, err := q.outlineAt(server, file)
+		if !refused(err) {
+			return nil, nil, err
+		}
+		why = firstLine(err.Error())
+	}
+	return nil, []Unchecked{q.gapOf("the outline of "+q.rel(file), why)}, nil
 }
 
 // opening is the first line of a symbol with what is written right above it,
@@ -241,15 +272,19 @@ func (q *query) coded(server *language.Server, s symbol, first int) Declaration 
 		row.Code = strings.Join(lines[first:s.end.Line+1], "\n")
 		return row
 	}
-	own := q.fork()
-	own.gap("the code of "+cmp.Or(row.Name, "a use")+" in "+row.Path, why)
-	row.Unchecked = q.take(own)
+	row.Unchecked = []Unchecked{q.gapOf("the code of "+cmp.Or(row.Name, "a use")+" in "+row.Path, why)}
 	return row
 }
 
-// take makes the gaps of a part of the call the call's too, and answers with
+// gapOf records a gap and answers with it, for the row it is of.
+func (q *query) gapOf(what, why string) Unchecked {
+	q.gap(what, why)
+	return q.gaps[len(q.gaps)-1]
+}
+
+// absorb makes the gaps of a part of the call the call's too, and answers with
 // them for the row that part was about.
-func (q *query) take(part *query) []Unchecked {
+func (q *query) absorb(part *query) []Unchecked {
 	q.gaps = append(q.gaps, part.gaps...)
 	return part.gaps
 }
@@ -259,27 +294,27 @@ func (q *query) take(part *query) []Unchecked {
 var containers = []string{"file", "module", "namespace", "package", "class", "interface", "struct", "enum"}
 
 // users finds the uses of what is declared, and what each use is in: the
-// outermost declaration around it that isn't only a container of others. The
-// row of a declaration gets what was left unchecked of its own uses.
-func (q *query) users(declared []target, rows []Declaration) ([]Declaration, string, error) {
+// outermost declaration around it that isn't only a container of others. It
+// answers too with what was left unchecked of each declaration's own uses.
+func (q *query) users(declared []target) ([]Declaration, [][]Unchecked, string, error) {
 	var (
-		uses    []place
-		of      = map[place][]int{}
-		checked []string
-		serving = map[string]*language.Server{}
+		uses      []place
+		of        = map[place][]int{}
+		unchecked = make([][]Unchecked, len(declared))
+		checked   []string
+		serving   = map[string]*language.Server{}
 	)
 	for i, t := range declared {
-		own := q.fork()
 		if !refers.offeredBy(t.server) {
-			own.gap("uses of "+t.name, t.server.Name()+" has no "+refers.capability)
-			rows[i].Unchecked = append(rows[i].Unchecked, q.take(own)...)
+			unchecked[i] = []Unchecked{q.gapOf("uses of "+t.name, t.server.Name()+" has no "+refers.capability)}
 			continue
 		}
+		own := q.fork()
 		found, err := own.uses(&t)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, "", err
 		}
-		rows[i].Unchecked = append(rows[i].Unchecked, q.take(own)...)
+		unchecked[i] = q.absorb(own)
 		for _, use := range found.places {
 			if !slices.Contains(found.declared, use) {
 				uses = append(uses, use)
@@ -293,13 +328,12 @@ func (q *query) users(declared []target, rows []Declaration) ([]Declaration, str
 	}
 
 	// A use's file is outlined by the server that found the use.
-	around := map[string][]symbol{}
+	around, unoutlined := map[string][]symbol{}, map[string][]Unchecked{}
 	for file, server := range serving {
-		outlines, err := q.outlined(server, []string{file})
-		if err != nil {
-			return nil, "", err
+		var err error
+		if around[file], unoutlined[file], err = q.outlineOf(server, file); err != nil {
+			return nil, nil, "", err
 		}
-		around[file] = outlines[file]
 	}
 	users := []Declaration{}
 	for _, use := range sortedUnique(uses) {
@@ -317,10 +351,12 @@ func (q *query) users(declared []target, rows []Declaration) ([]Declaration, str
 		}
 		last := len(users) - 1
 		if last < 0 || users[last].Path != q.rel(use.file) || users[last].Begins != by.start.Line+1 {
-			users = append(users, q.coded(serving[use.file], by, by.start.Line))
+			row := q.coded(serving[use.file], by, by.start.Line)
+			row.Unchecked = append(row.Unchecked, unoutlined[use.file]...)
+			users = append(users, row)
 			last++
 		}
 		users[last].Uses = append(users[last].Uses, Use{Line: use.at.Line + 1, Column: use.at.Character + 1, Of: of[use]})
 	}
-	return users, strings.Join(checked, "; "), nil
+	return users, unchecked, strings.Join(checked, "; "), nil
 }

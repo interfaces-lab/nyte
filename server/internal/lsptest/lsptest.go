@@ -25,7 +25,8 @@
 // with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
 // about. With NYTE_TEST_FLAT it lists a method beside its class, named
 // (*Class).name as gopls names one. NYTE_TEST_LACKS names capabilities it
-// leaves out, and NYTE_TEST_REGISTERS a request it registers once started.
+// leaves out, and NYTE_TEST_REGISTERS a request it registers once started. It
+// refuses the outline of a file with NYTE_TEST_CLOSED's value in its name.
 //
 // With NYTE_TEST_LOADS it loads its root when it starts, as gopls does: it
 // answers references from every file under the folder it runs in, read from
@@ -349,6 +350,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				write(map[string]any{"method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": m.Params.TextDocument.URI, "diagnostics": []any{}}})
 			}
 		case "textDocument/documentSymbol":
+			if closed := os.Getenv("NYTE_TEST_CLOSED"); closed != "" && strings.Contains(filepath.Base(file), closed) {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no outline for " + file}})
+				continue
+			}
 			result = f.outline(file)
 		case "textDocument/definition":
 			result = []spot{}
