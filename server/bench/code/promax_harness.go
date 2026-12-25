@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -315,6 +316,7 @@ func readCodex(files []string) (session, error) {
 			var p struct {
 				Type         string         `json:"type"`
 				ThreadSource string         `json:"thread_source"`
+				Version      string         `json:"cli_version"`
 				Effort       string         `json:"effort"`
 				Response     string         `json:"response_id"`
 				Model        string         `json:"model"`
@@ -349,6 +351,7 @@ func readCodex(files []string) (session, error) {
 			switch {
 			case l.Type == "session_meta":
 				main = p.ThreadSource == "" || p.ThreadSource == "user"
+				s.Version = cmp.Or(p.Version, s.Version)
 			case l.Type == "turn_context":
 				effort = p.Effort
 			case l.Type == "compacted", p.Type == "context_compacted":

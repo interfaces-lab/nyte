@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-const rollout = `{"type":"session_meta","timestamp":"2026-12-24T10:00:00.000Z","payload":{"cwd":"/scratch/copy","thread_source":"user"}}
+const rollout = `{"type":"session_meta","timestamp":"2026-12-24T10:00:00.000Z","payload":{"cwd":"/scratch/copy","thread_source":"user","cli_version":"0.179.0"}}
 {"type":"turn_context","timestamp":"2026-12-24T10:00:00.000Z","payload":{"cwd":"/scratch/copy","model":"gpt-6-luna","effort":"medium"}}
 {"type":"response_item","timestamp":"2026-12-24T10:00:01.000Z","payload":{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"const r = await tools.exec_command({cmd: \"nyte code refs \\\"X\\\" | head\"}); text((await tools.exec_command({cmd:'gh pr view 12'})).output)"}}
 {"type":"response_item","timestamp":"2026-12-24T10:00:02.000Z","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"no network"}]}}
@@ -53,6 +53,9 @@ func TestCodexsOwnFileIsReadAsClaudeCodesIs(t *testing.T) {
 	want := (300*0.10 + 600*0.01 + 100*0.125 + 50*0.50 + 300_000*0.20 + 10*0.75) / 1e6
 	if math.Abs(w.Computed-want) > 1e-12 {
 		t.Errorf("the tokens cost %v, want %v", w.Computed, want)
+	}
+	if w.Version != "0.179.0" {
+		t.Errorf("the harness is of version %q", w.Version)
 	}
 	if len(s.Tools) != 3 || s.Tools[1].ID != "exec-1" || !slices.Equal(s.Tools[1].Commands, []string{`nyte code refs "X" | head`}) || s.Tools[1].Seconds != 130.5 || !s.Tools[2].Failed {
 		t.Fatalf("the tools are %+v, want a script and the two commands it ran", s.Tools)
@@ -160,5 +163,40 @@ func TestTheChartHasALineForEachArmAndALabelForEachModel(t *testing.T) {
 	}
 	if err := draw(&said, nil); err == nil {
 		t.Error("nothing is drawn as a chart")
+	}
+}
+
+func TestAnotherRunsArmIsPairedOnlyUnderTheSameConditions(t *testing.T) {
+	t.Parallel()
+
+	made := func(arm string, change func(*record)) record {
+		r := record{Variant: "merged", Task: "a", Agent: "claude-code/haiku@medium", Arm: arm, Pin: "p", Build: arm, Swe: &sweRecord{Commit: arm, Version: "1", Effort: "medium", Must: 2, Gradings: 1, Models: map[string]usage{"m": {}}}}
+		if change != nil {
+			change(&r)
+		}
+		return r
+	}
+	none := made(armNone, nil)
+	for name, tc := range map[string]struct {
+		engine record
+		want   string
+	}{
+		"the same":               {made(armEngine, nil), ""},
+		"another harness":        {made(armEngine, func(r *record) { r.Swe.Version = "2" }), "harness version"},
+		"no version":             {made(armEngine, func(r *record) { r.Swe.Version = "" }), "harness version"},
+		"another model":          {made(armEngine, func(r *record) { r.Swe.Models = map[string]usage{"n": {}} }), "models"},
+		"another effort":         {made(armEngine, func(r *record) { r.Swe.Effort = "high" }), "effort"},
+		"another base":           {made(armEngine, func(r *record) { r.Pin = "q" }), "base"},
+		"other tests":            {made(armEngine, func(r *record) { r.Swe.Must = 3 }), "tests that must turn"},
+		"graded by another rule": {made(armEngine, func(r *record) { r.Swe.Gradings = 0 }), "grading"},
+		"another task":           {made(armEngine, func(r *record) { r.Task = "b" }), "no trial"},
+	} {
+		joined, err := pairUp([]record{none, made(armEngine, func(r *record) { r.Swe.Version = "9" })}, []record{tc.engine}, "told")
+		switch {
+		case tc.want == "" && (err != nil || len(joined) != 2 || joined[0].Variant != "told" || joined[1].Variant != "told"):
+			t.Errorf("%s: joined %d records (%v), want the none arm's and the engine arm's under one name", name, len(joined), err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: the arms are paired (%v), want an error about %q", name, err, tc.want)
+		}
 	}
 }

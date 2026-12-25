@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -27,6 +28,8 @@ type session struct {
 	// Limits is the plan's windows in percent as the last response told them,
 	// which only Codex's files have.
 	Limits map[string]float64
+	// Version is the harness's own.
+	Version string
 }
 
 // A request is one response of the model.
@@ -62,6 +65,7 @@ type toolUse struct {
 type sessionLine struct {
 	Type      string    `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
+	Version   string    `json:"version"`
 	Sidechain bool      `json:"isSidechain"`
 	Effort    string    `json:"effort"`
 	Summary   bool      `json:"isCompactSummary"`
@@ -120,6 +124,7 @@ func readSession(folders []string) (session, error) {
 			if l.Type != "assistant" && l.Type != "user" {
 				continue
 			}
+			s.Version = cmp.Or(l.Version, s.Version)
 			// Claude Code signs what it says itself, as an error, <synthetic>.
 			if l.Type == "assistant" && l.Message.Usage != nil && l.Message.Model != "<synthetic>" {
 				at, known := requests[l.Message.ID]
