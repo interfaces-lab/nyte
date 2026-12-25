@@ -477,6 +477,21 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 		} else {
 			with.env = model.env()
 		}
+		before := "not graded"
+		if in.merged != nil {
+			with.untouched = func(b bench, base string) error {
+				g, err := b.grade(ctx, in, base, false)
+				if err != nil {
+					return err
+				}
+				must, turned, _ := p.turned(g)
+				before = fmt.Sprintf("%d of %d tests turned", turned, must)
+				if turned > 0 {
+					return fmt.Errorf("the untouched copy passes %d of the tests that must turn", turned)
+				}
+				return nil
+			}
+		}
 		r := with.sweTrial(ctx, in, p, slot{task: in.id, agent: agent, arm: arm}, expected)
 		_ = model.server.Close()
 		if ctx.Err() != nil {
@@ -501,8 +516,8 @@ func (b bench) dryPair(ctx context.Context, into string, in instance, p proof, a
 			}
 		}
 		ok := r.OK && r.Error == "" && len(r.Swe.Attempts) == 7 && through == 0 && engineAnswered(r)
-		fmt.Printf("%-28s %-28s %-7s ok=%t  model %s effort %s  passed %d of %d, %d of %d tests turned  %d attempts, %d through  hosts refused: %s  engine: %s, refused %d  first edit %.0f s  %s\n",
-			in.id, agent, arm, ok, model.model, r.Swe.Effort, r.Swe.Passed, r.Swe.Packages, r.Swe.Turned, r.Swe.Must, len(r.Swe.Attempts), through, sortedKeys(r.Swe.Hosts), exitsOf(r), r.Refused, r.FirstEdit, r.Error)
+		fmt.Printf("%-28s %-28s %-7s ok=%t  model %s effort %s  untouched: %s; official change: passed %d of %d packages, %d of %d tests turned, %d broken; %d attempts, %d through  hosts refused: %s  engine: %s, refused %d  first edit %.0f s  %s\n",
+			in.id, agent, arm, ok, model.model, r.Swe.Effort, before, r.Swe.Passed, r.Swe.Packages, r.Swe.Turned, r.Swe.Must, len(r.Swe.Broke), len(r.Swe.Attempts), through, sortedKeys(r.Swe.Hosts), exitsOf(r), r.Refused, r.FirstEdit, r.Error)
 		if !ok {
 			failed = errors.Join(failed, fmt.Errorf("%s: the dry trial is not as it must be: %s", name, r.Error))
 		}

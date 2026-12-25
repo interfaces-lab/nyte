@@ -162,6 +162,8 @@ type bench struct {
 	// week is the part of a plan's weekly window, in percent, from which no
 	// chat is started, and 0 when none is watched.
 	week float64
+	// untouched is given the commit of a trial's copy before the agent starts.
+	untouched func(b bench, base string) error
 	// watch looks at a trial's run each second and ends it with an error.
 	watch func() error
 }
