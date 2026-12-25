@@ -55,11 +55,30 @@ A task's file, `merged/<id>.json`, is described in [FORMAT.md](merged/FORMAT.md)
 
 A trial passes when every test that must turn does and none that must stay passing breaks. When one of them fails, the tree is graded again, up to three times in all, and a test counts as failed when it fails every time: `TestRecordingMetrics` of Kubernetes waits on a clock and failed once on the official change in a dry trial. The rule was made after that and before any Kubernetes trial by a model. A record has the number of gradings and the tests that changed their answer. Beside the verdict a record has what the repository's own linter newly finds, without tests, the files changed outside the official change, and the packages that newly fail to build or vet. They are measures and decide nothing.
 
-### A second grade
+### Second grades
 
-`gitea-41119` has two grades, and every report gives both, the published one first. Its test `TestTokenHashMigrations` puts two invites into a table with an ID and a token alone, so both have team 0 and an empty email. A migration that puts the table's indexes back after SQLite rebuilds it fails there with `UNIQUE constraint failed: team_invite.team_id, team_invite.email`. No real table has two such rows, since the product's own struct has that index. The second grade gives the rows distinct teams and emails and changes nothing else (`second` in the task's file).
+Two tasks have a second grade beside the published one. Every report gives both, the published first, and the verdict of a record stays the published one; `swe.second` stands beside it. Each changes one hidden case, named with its reason in the task's file (`second`), and nothing else. The official change has to pass both and the untouched tree to fail both. Both were made on 2026-12-24, **after results were seen**, and apply to every record of the task in all arms.
 
-It was made on 2026-12-24 after results were seen, when two trials with the engine and one without had failed by it. The verdict of a record stays the published one, and `swe.second` stands beside it. The official change passes both, and the untouched tree fails both.
+There will be no third, unless a test contradicts the statement or the product's code and that can be shown without looking at a trial.
+
+**`gitea-41119`.** `TestTokenHashMigrations` puts two invites into a table with an ID and a token alone, so both have team 0 and an empty email. A migration that puts the table's indexes back after SQLite rebuilds it fails there with `UNIQUE constraint failed: team_invite.team_id, team_invite.email`. No real table has two such rows, since the product's own struct has that index. The second grade gives the rows distinct teams and emails. When it was made, two trials with the engine and one without had failed by it. The official change leaves the indexes to `SyncAllTables`, which Gitea runs right after its migrations, so it loses none.
+
+**`kubernetes-144083`.** A case of `TestBatchRankInvalidation` asks for a hint in an ordinary cycle that has the same number as the PodGroup cycle before it. The scheduler doesn't do that. `pkg/scheduler/backend/queue/active_queue.go` at the base commit:
+
+```go
+	// schedCycle represents sequence number of scheduling cycle and is incremented
+	// when a pod is popped.
+	schedCycle int64
+```
+
+`unlockedPop` returns an entity only after `unlockedMoveEntityToInFlight`, which ends in `aq.schedCycle++`. `ScheduleOne` pops one entity and schedules it either as a pod or as a PodGroup, and `scheduleOnePod` begins with a new `CycleState`, so an ordinary cycle never has the number of a PodGroup cycle. The statement asks that ranked results are "only used within the PodGroup scheduling cycle that produced them". A batch that compares the numbers does that, and fails the case. The second grade gives the ordinary cycle the next number.
+
+This fault was not found by reading the tests first. The case was read as fair then, and looked at again after all four trials that had written a solution failed it, two in each arm. Whether those four then pass is being measured.
+
+### Limits of the tests
+
+- `kubernetes-144083` wants `scheduler_batch_rescore_attempts_total` at 1 also when ranking leaves the previous node out or fails. The statement doesn't say so, and a solution that ranks before it counts would fail. It is left as it is.
+- `gitea-41101` is graded by one test, which runs 15 of the 50 lines of the official change that can be run. A trial can pass it with most of the feature wrong.
 
 ## Harnesses
 
@@ -110,7 +129,7 @@ The none arm was run once, with the build of `32a85f118f`, and the arm `called` 
 bin/codebench -suite merged -pair <none records> -with <called records> -variant called -out called.jsonl
 ```
 
-What can't be the same is the time. The arms of a pair no longer ran one after the other, so a model that its maker changes in between, under the same name, would count as the engine's doing.
+What can't be the same is the time, and that is a limit of every number that compares the arm `called` with `none`: the arms of a pair no longer ran one after the other, and a model that its maker changes in between would count as the engine's doing. A record has when the agent was asked (`swe.began`) and the exact IDs of the models that answered (`swe.models`). For Claude Code that is the ID in each response of the API. Codex writes the ID beside each response's usage and doesn't say whether it is the API's or the one asked for. A model changed under the same ID shows in neither.
 
 ## Speed of the machine
 
