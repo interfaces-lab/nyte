@@ -147,8 +147,10 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	// A file the server is shown and no editor holds is shown again as it
 	// is on disk now: the server answers for it from the text it was shown.
 	in.syncing.Lock()
-	for path := range in.shown {
-		touched[filepath.Join(in.root, path)] = touched[filepath.Join(in.root, path)] || all
+	if all {
+		for path := range in.shown {
+			touched[filepath.Join(in.root, path)] = true
+		}
 	}
 	in.reshow(touched)
 	in.syncing.Unlock()
