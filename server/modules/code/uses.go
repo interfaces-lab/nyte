@@ -94,6 +94,14 @@ func (q *query) uses(t *target) (used, error) {
 				return !slices.Contains(unproven, file) // keep only the unproven
 			})
 			loaded = len(relisted) - len(unlisted)
+			for _, file := range unlisted {
+				q.markUnloaded(server, file)
+			}
+			// Show unproven files together so the server builds their views once
+			// instead of refusing and opening each file per mention.
+			if err := server.Show(unlisted...); err != nil {
+				return used{}, err
+			}
 		}
 	}
 
