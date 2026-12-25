@@ -22,8 +22,8 @@ const (
 
 // armInk is the colour of an arm's line, and armSaid its name in the legend.
 var (
-	armInk  = map[string]string{armNone: "#8a8f98", armEngine: "#0b6bcb"}
-	armSaid = map[string]string{armNone: "without the engine", armEngine: "with the engine"}
+	armInk  = map[string]string{armNone: "#8a8f98", armCalled: "#0b6bcb", armOptional: "#b35900"}
+	armSaid = map[string]string{armNone: "without the engine", armCalled: "skill called", armOptional: "engine optional"}
 )
 
 // draw writes the score against the list price of a trial as an SVG: a line for
@@ -69,14 +69,14 @@ func draw(w io.Writer, records []record) error {
 	}
 	line(`<line x1="%.0f" x2="%.0f" y1="%.0f" y2="%.0f" stroke="#1f2328"/>`, boxLeft, boxRight, boxBottom, boxBottom)
 	line(`<text x="%.0f" y="%.0f" text-anchor="middle">List price of a trial, computed from its tokens, logarithmic</text>`, (boxLeft+boxRight)/2, boxBottom+42)
-	line(`<text x="%.0f" y="%.0f" fill="#59636e">Bars are the middle 95%% of the score when the tasks are drawn again.</text>`, boxLeft, boxBottom+64)
+	line(`<text x="%.0f" y="%.0f" fill="#59636e">Bars are the middle 95%% of the score when the tasks are drawn again. A ring is the score with the second grade, made after results were seen.</text>`, boxLeft, boxBottom+64)
 
 	// Two arms of a model often solve as many tasks at nearly one price, so the
 	// bars and labels of one are drawn to the left and above, of the other to the
 	// right and below.
-	side := map[string]float64{armNone: -1, armEngine: 1}
+	side := map[string]float64{armNone: -1, armCalled: 1, armOptional: 1}
 	at := boxRight
-	for _, arm := range []string{armEngine, armNone} {
+	for _, arm := range []string{armOptional, armCalled, armNone} {
 		of := slices.DeleteFunc(slices.Clone(rows), func(r row) bool { return r.arm != arm })
 		if len(of) == 0 {
 			continue
@@ -94,6 +94,10 @@ func draw(w io.Writer, records []record) error {
 			px, py := x(r.cost), y(r.score)
 			line(`<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f" stroke="%s" stroke-opacity="0.35" stroke-width="3"/>`, px+2*side[arm], px+2*side[arm], y(r.scoreLow), y(r.scoreHigh), ink)
 			line(`<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s"/>`, px, py, ink)
+			// The second grade, where it differs, is a ring at the same price.
+			if second := r.over(passedSecond); second != r.score {
+				line(`<circle cx="%.1f" cy="%.1f" r="4.5" fill="#fff" stroke="%s" stroke-width="1.5"/>`, px, y(second), ink)
+			}
 			anchor := "start"
 			if side[arm] < 0 {
 				anchor = "end"

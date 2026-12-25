@@ -24,7 +24,7 @@ var (
 	repo     = flag.String("repo", ".", "the repository the trials' copies borrow from, which holds the pinned commit; it is read, never written")
 	scratch  = flag.String("scratch", "~/nyte-scratch/codebench", "the folder for a trial's copy and its server's home, each removed when the trial ends, and for the build caches, removed when the bench is done")
 	agents   = flag.String("agent", "claude-code/sonnet,claude-code/haiku", "the models that each do every task in every arm, comma separated, each as provider/id or provider/id@thinking")
-	arms     = flag.String("arms", armNone+","+armEngine, "the arms to run, comma separated: none, which sets code.skill off, and engine, which leaves it on")
+	arms     = flag.String("arms", armNone+","+armCalled, "the arms to run, comma separated: none, and called, whose message begins with a link to the skill nyte-code")
 	only     = flag.String("tasks", "", "the tasks to run, comma separated; every task of the tier when empty")
 	tier     = flag.String("tier", "", "the tier to run: base, the first ten tasks, or hard; both when empty")
 	reps     = flag.Int("reps", 3, "how many times each model runs each task in each arm; under 3 a summary has no spread worth reading")
@@ -174,10 +174,8 @@ func run(ctx context.Context) error {
 			return errors.New("name your build of nyte with -nyte")
 		}
 		order := strings.Split(*arms, ",")
-		for _, arm := range order {
-			if arm != armNone && arm != armEngine {
-				return errors.New("-arms takes none, engine or both")
-			}
+		if err := checkArms(order); err != nil {
+			return err
 		}
 		have := map[slot]bool{}
 		if *out != "" {

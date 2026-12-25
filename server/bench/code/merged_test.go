@@ -236,15 +236,15 @@ func TestARunStopsWhenNoAgentCallsTheEngine(t *testing.T) {
 	trial := func(arm string, calls int, problem string) record {
 		return record{Variant: "v", Arm: arm, Error: problem, Engine: map[string]int{"refs": calls}}
 	}
-	silent := []record{trial(armEngine, 0, ""), trial(armNone, 0, ""), trial(armEngine, 0, "no server"), trial(armEngine, 0, "")}
+	silent := []record{trial(armCalled, 0, ""), trial(armNone, 0, ""), trial(armCalled, 0, "no server"), trial(armCalled, 0, "")}
 	if err := unused(silent, "v", 3); err != nil {
 		t.Errorf("two trials that ended are enough to stop at three: %v", err)
 	}
-	silent = append(silent, trial(armEngine, 0, ""))
+	silent = append(silent, trial(armCalled, 0, ""))
 	if err := unused(silent, "v", 3); err == nil {
 		t.Error("three trials without a call don't stop the run")
 	}
-	if unused(silent, "v", 0) != nil || unused(append(silent, trial(armEngine, 1, "")), "v", 3) != nil {
+	if unused(silent, "v", 0) != nil || unused(append(silent, trial(armCalled, 1, "")), "v", 3) != nil {
 		t.Error("a run stops with -idle 0, or though an agent called the engine")
 	}
 }
@@ -258,13 +258,13 @@ func TestTheExportHasARowForEachPoint(t *testing.T) {
 	var said strings.Builder
 	leaked := trial("c", armNone, true, 9)
 	leaked.Swe.Attempts = []attempt{{Through: true}}
-	if err := export(&said, []record{trial("a", armNone, true, 1), trial("b", armNone, false, 3), trial("a", armEngine, true, 2), trial("b", armEngine, true, 2), leaked}); err != nil {
+	if err := export(&said, []record{trial("a", armNone, true, 1), trial("b", armNone, false, 3), trial("a", armCalled, true, 2), trial("b", armCalled, true, 2), leaked}); err != nil {
 		t.Fatal(err)
 	}
 	rows := strings.Split(strings.TrimSpace(said.String()), "\n")
 	want := []string{
-		"v,none,claude-code,claude-opus-5-6,medium,2,2,0.5000,0.0000,1.0000,2.0000,1.0000,3.0000,7.0000,0.5000",
-		"v,engine,claude-code,claude-opus-5-6,medium,2,2,1.0000,1.0000,1.0000,2.0000,2.0000,2.0000,7.0000,0.5000",
+		"v,none,claude-code,claude-opus-5-6,medium,2,2,0.5000,0.0000,1.0000,0.5000,2.0000,1.0000,3.0000,7.0000,0.5000",
+		"v,called,claude-code,claude-opus-5-6,medium,2,2,1.0000,1.0000,1.0000,1.0000,2.0000,2.0000,2.0000,7.0000,0.5000",
 	}
 	if len(rows) != 3 || !strings.HasPrefix(rows[1], want[0]) || !strings.HasPrefix(rows[2], want[1]) {
 		t.Errorf("the export is\n%s\nwant rows that begin\n%s", said.String(), strings.Join(want, "\n"))
@@ -278,3 +278,67 @@ func TestTheExportHasARowForEachPoint(t *testing.T) {
 }
 
 func first2(a, b float64) []float64 { return []float64{a, b} }
+
+func TestTheSecondGradeStandsBesideTheFirstAndNeverInItsPlace(t *testing.T) {
+	t.Parallel()
+
+	trial := func(arm string, ok bool, second *verdicts) record {
+		return record{Variant: "v", Task: "a", Agent: "claude-code/haiku@medium", Arm: arm, OK: ok, Ended: "completed", Swe: &sweRecord{Effort: "medium", Computed: 1, Second: second, Models: map[string]usage{"m": {}}}}
+	}
+	records := []record{trial(armNone, false, &verdicts{}), trial(armCalled, false, &verdicts{OK: true})}
+	if line := sweLine(records[1]); !strings.Contains(line, "fail, second grade PASS") {
+		t.Errorf("the line doesn't say both, the first first: %s", line)
+	}
+	var said strings.Builder
+	summarizeSwe(&said, records)
+	for _, want := range []string{"called  passed 0 of 1", "made after results were seen: 1 of 1", "made after results were seen: 0 of 1"} {
+		if !strings.Contains(said.String(), want) {
+			t.Errorf("the summary lacks %q:\n%s", want, said.String())
+		}
+	}
+	for _, r := range rowsOf(records) {
+		if r.score != 0 || r.arm == armCalled && r.over(passedSecond) != 1 {
+			t.Errorf("%s scores %v and %v by the second grade", r.arm, r.score, r.over(passedSecond))
+		}
+	}
+}
+
+func TestAnAmendmentChangesWhatTheFileHasOnce(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a_test.go")
+	if err := os.WriteFile(file, []byte("one two two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if (replace{File: "a_test.go", Old: "two", New: "x"}).in(dir) == nil || (replace{File: "a_test.go", Old: "three", New: "x"}).in(dir) == nil {
+		t.Error("a text that is there twice or not at all is changed")
+	}
+	if err := (replace{File: "a_test.go", Old: "one", New: "1"}).in(dir); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(file); string(text) != "1 two two" {
+		t.Errorf("the file is %q", text)
+	}
+}
+
+func TestTheArmsDifferInTheMessageAlone(t *testing.T) {
+	t.Parallel()
+
+	if said := (taught{}).message("Do it."); said != "Do it." {
+		t.Errorf("the none arm is asked %q", said)
+	}
+	if said := (taught{Link: "[$nyte-code](/h/SKILL.md) "}).message("Do it."); said != "[$nyte-code](/h/SKILL.md) Do it." {
+		t.Errorf("the called arm is asked %q", said)
+	}
+	if checkArms([]string{armNone, armCalled}) != nil || checkArms([]string{"engine"}) == nil || checkArms([]string{armOptional}) == nil {
+		t.Error("an arm of earlier builds can run, or one of this build can't")
+	}
+	old := filepath.Join(t.TempDir(), "old.jsonl")
+	if err := os.WriteFile(old, []byte(`{"arm":"engine","task":"a"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if records, err := readRecords(old); err != nil || records[0].Arm != armOptional {
+		t.Errorf("an engine record of an earlier build is read as %+v (%v), want the arm %s", records, err, armOptional)
+	}
+}

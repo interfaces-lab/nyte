@@ -80,6 +80,10 @@ type sweRecord struct {
 	Gradings int      `json:"gradings,omitzero"`
 	Shaky    []string `json:"shaky,omitzero"`
 
+	// Second is the grade with the task's amendment to its hidden tests. The
+	// verdict of the record stays that of the tests as they were published.
+	Second *verdicts `json:"second,omitzero"`
+
 	// Slow are the commands that took long or met the harness's limit, and Load
 	// the machine's load as the agent started and as it ended.
 	Slow []slow     `json:"slow,omitzero"`
@@ -349,7 +353,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		}
 	}
 	defer end()
-	if r.taught, err = teach(ctx, owner, s.arm, b.homeDir(), b.copyDir()); err != nil {
+	if r.taught, err = told(ctx, owner, s.arm, b.homeDir(), b.copyDir()); err != nil {
 		return failed(err)
 	}
 	if err := b.keepSkill(&r); err != nil {
@@ -388,7 +392,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	}
 	began := time.Now()
 	r.Swe.Load[0] = load(ctx)
-	asked := b.ask(ctx, owner, in.prompt(), &r)
+	asked := b.ask(ctx, owner, r.message(in.prompt()), &r)
 	r.Swe.Load[1] = load(context.WithoutCancel(ctx))
 	r.Swe.Before, r.Swe.After = r.windows, limits(context.WithoutCancel(ctx), owner, harness)
 	said := b.logTail()
@@ -457,6 +461,56 @@ func (w *sweRecord) read(seen session) {
 	w.Requests, w.Compactions = len(seen.Requests), seen.Compactions
 }
 
+// A verdicts is how a tree did by single tests in as many gradings as it took.
+type verdicts struct {
+	OK       bool     `json:"ok"`
+	Gradings int      `json:"gradings"`
+	Must     int      `json:"must"`
+	Turned   int      `json:"turned,omitzero"`
+	Broke    []string `json:"broke,omitzero"`
+	Shaky    []string `json:"shaky,omitzero"`
+	graded   graded
+}
+
+// tries grades the tree again while it lacks a needed test. Some tests wait on
+// a clock and fail now and then on a busy machine, so one counts as failed when
+// it fails in every one of three runs.
+func (b bench) tries(ctx context.Context, in instance, p proof, base string, g graded) (verdicts, error) {
+	v := verdicts{Gradings: 1, graded: g}
+	v.Must, v.Turned, v.Broke = p.turned(v.graded)
+	for v.graded.Applied && v.Gradings < mostGradings && (v.Turned < v.Must || len(v.Broke) > 0) {
+		again, err := b.grade(ctx, in, base, false)
+		if err != nil {
+			return v, err
+		}
+		v.Gradings++
+		v.Shaky = shaky(v.Shaky, slices.Concat(p.Must, p.Keep), v.graded.passing, again.passing)
+		for test, ok := range v.graded.passing {
+			if ok {
+				again.passing[test] = true
+			}
+		}
+		v.graded = again
+		v.Must, v.Turned, v.Broke = p.turned(v.graded)
+	}
+	v.graded.OK = v.graded.Applied && v.Turned == v.Must && len(v.Broke) == 0
+	v.OK = v.graded.OK
+	return v, nil
+}
+
+// in changes the file in a copy that has the hidden tests.
+func (r replace) in(dir string) error {
+	file := filepath.Join(dir, r.File)
+	text, err := os.ReadFile(file) //nolint:gosec // The task names the file.
+	if err != nil {
+		return err
+	}
+	if n := strings.Count(string(text), r.Old); n != 1 {
+		return fmt.Errorf("the second grade changes a text that %s has %d times, not once", r.File, n)
+	}
+	return os.WriteFile(file, []byte(strings.Replace(string(text), r.Old, r.New, 1)), 0o600) //nolint:gosec // The same file.
+}
+
 // mostGradings is how often a tree that lacks a needed test is graded.
 const mostGradings = 3
 
@@ -491,26 +545,26 @@ func (b bench) judgeSwe(ctx context.Context, in instance, p proof, base string, 
 		r.Swe.Script = &strict
 	}
 	if in.merged != nil {
-		r.Swe.Gradings, r.Swe.Shaky = 1, nil
-		r.Swe.Must, r.Swe.Turned, r.Swe.Broke = p.turned(r.Swe.Grade)
-		// Some tests wait on a clock and fail now and then on a busy machine. One
-		// that is needed counts as failed when it fails in every one of three runs.
-		for r.Swe.Grade.Applied && r.Swe.Gradings < mostGradings && (r.Swe.Turned < r.Swe.Must || len(r.Swe.Broke) > 0) {
-			again, err := b.grade(ctx, in, base, false)
+		tried, err := b.tries(ctx, in, p, base, r.Swe.Grade)
+		if err != nil {
+			return err
+		}
+		r.Swe.Grade, r.Swe.Gradings, r.Swe.Shaky = tried.graded, tried.Gradings, tried.Shaky
+		r.Swe.Must, r.Swe.Turned, r.Swe.Broke = tried.Must, tried.Turned, tried.Broke
+		r.Swe.Second = nil
+		if second := in.merged.Second; second != nil {
+			again := in
+			again.amended = second.Replace
+			first, err := b.grade(ctx, again, base, false)
 			if err != nil {
 				return err
 			}
-			r.Swe.Gradings++
-			r.Swe.Shaky = shaky(r.Swe.Shaky, slices.Concat(p.Must, p.Keep), r.Swe.Grade.passing, again.passing)
-			for test, ok := range r.Swe.Grade.passing {
-				if ok {
-					again.passing[test] = true
-				}
+			if tried, err = b.tries(ctx, again, p, base, first); err != nil {
+				return err
 			}
-			r.Swe.Grade = again
-			r.Swe.Must, r.Swe.Turned, r.Swe.Broke = p.turned(r.Swe.Grade)
+			tried.OK = tried.graded.OK && r.Ended == "completed"
+			r.Swe.Second = &tried
 		}
-		r.Swe.Grade.OK = r.Swe.Grade.Applied && r.Swe.Turned == r.Swe.Must && len(r.Swe.Broke) == 0
 		if r.Swe.Lint, err = b.lint(ctx, in, base); err != nil {
 			return err
 		}

@@ -6,19 +6,19 @@ Compares a coding agent that has Nyte's code engine (`nyte code ...` and the ski
 
 ## Arms
 
-- `none`: the agent with the setting `code.skill` off, so nothing tells it of the engine.
-- `engine`: the same agent, model, prompt, server and `PATH`, with `code.skill` as a new home has it, on.
+- `none`: the agent as it is. Nothing tells it of the engine.
+- `called`: the same agent, model, prompt, server and `PATH`, asked by a message that begins with a link to the skill, `[$nyte-code](<path of SKILL.md>) `, as an owner calls a skill.
 
-The arms differ in that one setting, and `teach` in `skill.go` is the only code that makes them differ. On, the `code` extension (`packages/agent/src/extensions/code.ts`) lists the skill `nyte-code` and adds one prompt section that points at its `SKILL.md`, to Nyte's own loop, to Claude Code and to Codex. Off, it adds neither. `nyte code` is on the `PATH` in both arms, because every server puts its own `nyte` there (`server/internal/agentenv`); the `none` arm is never told.
+The arms differ in that link, and `told` in `skill.go` is the only code that makes them differ. Before a trial's chat is made, both arms wait for `catalog.watch` to list the skill, read its file, and refuse a build that still has the setting `code.skill`, because such a build adds a section on the engine to every prompt. The record holds the SHA-256 of the skill and the link.
 
-Before a trial's chat is made, both arms wait for `catalog.watch` to list the skill, the `none` arm then sets `code.skill` to false and waits for the catalog to drop it, and `settings.watch` must give the value the arm wants. A Claude Code or Codex chat keeps the prompt it started with, so the order matters. Each record holds what was confirmed: `code_skill`, `skill_listed`, and `skill`, the SHA-256 of the `SKILL.md` the server wrote in its home.
+Records of earlier builds have an arm `engine`, whose agent was told by that section and left to choose. They are read as `optional` and can't be run any more.
 
 Everything else is the same in both arms, and two things are set up for the engine in both:
 
 - The copy has the repository's `.nyte/code.json` at its root (`-declared`, by default `HEAD`'s). The pins are older than the file, which starts gopls under `server/scripts/vt.sh` with the build tags that place every Go file, and declares the Go test runner, golangci-lint and oxlint. What it refers to is in the copy at both pins, unchanged since: `server/scripts/vt.sh`, `ghostty-vt.json` and the root's `node_modules/.bin/oxlint`. The file is out of git's sight (`.git/info/exclude`), so it is in no commit an agent reads and in no trial's patch.
 - The copy is a folder the owner trusts (`workspace.trust`), without which the server reads no declaration. A trial waits for `catalog.watch` to say so and records it as `trusted`.
 
-In the `none` arm the declaration does nothing unless the agent runs `nyte code` unasked. The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code`, `nyte test`, `nyte debug` or `nyte profile`.
+In the `none` arm the declaration does nothing unless the agent runs `nyte code` unasked. The summary prints `CONTAMINATED` for a `none` trial that was told of the engine, read the skill, or ran `nyte code`, `nyte test`, `nyte debug` or `nyte profile`.
 
 A record also holds `build`, the start of the SHA-256 of the `nyte` binary and the agent beside it, and `declared`, the declaration's blob. A variant holds one of each: a run refuses to add to a variant recorded with another.
 
@@ -152,7 +152,7 @@ That is 27 tasks, 2 arms, 2 models and 3 repetitions: 324 trials, one at a time,
 `-out` takes a run up where another stopped: the trials the file already holds for the variant are not run again, and a trial that failed as a trial is. Start the same command again after an interrupt, a `-halt` or a provider's limit. A run ends at a limit or a lost sign-in by itself, because the next trial would meet it too.
 
 - `-tier base` or `-tier hard` runs one tier, and `-tasks go-refs,ts-key` picks tasks.
-- `-arms none` or `-arms engine` runs one arm. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,engine.jsonl`.
+- `-arms none` or `-arms called` runs one arm. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,called.jsonl`.
 - `-agent claude-code/haiku` runs one model.
 - `-reps` is how often each model runs each task in each arm (3).
 - `-timeout` is the agent's time for one trial (20 minutes).

@@ -107,6 +107,11 @@ func (b bench) grade(ctx context.Context, in instance, base string, namedOnly bo
 				return nil
 			}
 		}
+		for _, change := range in.amended {
+			if err := change.in(b.copyDir()); err != nil {
+				return err
+			}
+		}
 		events, passed, err := b.runTests(ctx, in)
 		if err != nil {
 			return err

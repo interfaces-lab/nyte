@@ -51,6 +51,22 @@ type mergedTask struct {
 	// deliberately leaves out, with why an agent doesn't need to be told.
 	Known  map[string]string `json:"known,omitzero"`
 	Runner runner            `json:"runner"`
+	// Second changes a hidden test that was found to refuse correct work, for a
+	// second grade beside the first, which stays the verdict.
+	Second *amendment `json:"second,omitzero"`
+}
+
+// An amendment is what the second grade changes in the hidden tests, and why.
+type amendment struct {
+	Why     string    `json:"why"`
+	Replace []replace `json:"replace"`
+}
+
+// A replace puts New in the place of Old, which the file has once.
+type replace struct {
+	File string `json:"file"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
 }
 
 // A passage is a part of a statement: From says it is the issue's or the

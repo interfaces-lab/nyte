@@ -150,8 +150,8 @@ func TestTheChartHasALineForEachArmAndALabelForEachModel(t *testing.T) {
 
 	var records []record
 	for model, cost := range map[string]float64{"claude-haiku-5-5": 0.1, "gpt-6.3-astra": 6} {
-		for _, arm := range []string{armNone, armEngine} {
-			records = append(records, record{Variant: "v", Task: "a", Agent: "x/" + model, Arm: arm, OK: arm == armEngine, Swe: &sweRecord{Computed: cost, Models: map[string]usage{model: {}}}})
+		for _, arm := range []string{armNone, armCalled} {
+			records = append(records, record{Variant: "v", Task: "a", Agent: "x/" + model, Arm: arm, OK: arm == armCalled, Swe: &sweRecord{Computed: cost, Models: map[string]usage{model: {}}}})
 		}
 	}
 	var said strings.Builder
@@ -181,17 +181,17 @@ func TestAnotherRunsArmIsPairedOnlyUnderTheSameConditions(t *testing.T) {
 		engine record
 		want   string
 	}{
-		"the same":               {made(armEngine, nil), ""},
-		"another harness":        {made(armEngine, func(r *record) { r.Swe.Version = "2" }), "harness version"},
-		"no version":             {made(armEngine, func(r *record) { r.Swe.Version = "" }), "harness version"},
-		"another model":          {made(armEngine, func(r *record) { r.Swe.Models = map[string]usage{"n": {}} }), "models"},
-		"another effort":         {made(armEngine, func(r *record) { r.Swe.Effort = "high" }), "effort"},
-		"another base":           {made(armEngine, func(r *record) { r.Pin = "q" }), "base"},
-		"other tests":            {made(armEngine, func(r *record) { r.Swe.Must = 3 }), "tests that must turn"},
-		"graded by another rule": {made(armEngine, func(r *record) { r.Swe.Gradings = 0 }), "grading"},
-		"another task":           {made(armEngine, func(r *record) { r.Task = "b" }), "no trial"},
+		"the same":               {made(armCalled, nil), ""},
+		"another harness":        {made(armCalled, func(r *record) { r.Swe.Version = "2" }), "harness version"},
+		"no version":             {made(armCalled, func(r *record) { r.Swe.Version = "" }), "harness version"},
+		"another model":          {made(armCalled, func(r *record) { r.Swe.Models = map[string]usage{"n": {}} }), "models"},
+		"another effort":         {made(armCalled, func(r *record) { r.Swe.Effort = "high" }), "effort"},
+		"another base":           {made(armCalled, func(r *record) { r.Pin = "q" }), "base"},
+		"other tests":            {made(armCalled, func(r *record) { r.Swe.Must = 3 }), "tests that must turn"},
+		"graded by another rule": {made(armCalled, func(r *record) { r.Swe.Gradings = 0 }), "grading"},
+		"another task":           {made(armCalled, func(r *record) { r.Task = "b" }), "no trial"},
 	} {
-		joined, err := pairUp([]record{none, made(armEngine, func(r *record) { r.Swe.Version = "9" })}, []record{tc.engine}, "told")
+		joined, err := pairUp([]record{none, made(armCalled, func(r *record) { r.Swe.Version = "9" })}, []record{tc.engine}, "told")
 		switch {
 		case tc.want == "" && (err != nil || len(joined) != 2 || joined[0].Variant != "told" || joined[1].Variant != "told"):
 			t.Errorf("%s: joined %d records (%v), want the none arm's and the engine arm's under one name", name, len(joined), err)
