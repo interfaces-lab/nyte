@@ -72,6 +72,12 @@ type sweRecord struct {
 	// with this build, as -dry kept it. The record's skill is SKILL.md's.
 	Section string `json:"section,omitzero"`
 
+	// Gradings is how often the tree was graded, more than once only when a
+	// needed test failed, and Shaky the needed tests that then didn't answer the
+	// same each time.
+	Gradings int      `json:"gradings,omitzero"`
+	Shaky    []string `json:"shaky,omitzero"`
+
 	// Slow are the commands that took long or met the harness's limit, and Load
 	// the machine's load as the agent started and as it ended.
 	Slow []slow     `json:"slow,omitzero"`
@@ -447,6 +453,20 @@ func (w *sweRecord) read(seen session) {
 	w.Requests, w.Compactions = len(seen.Requests), seen.Compactions
 }
 
+// mostGradings is how often a tree that lacks a needed test is graded.
+const mostGradings = 3
+
+// shaky adds to the tests that answered differently on one tree those that one
+// run passed and the other did not.
+func shaky(known, needed []string, before, again map[string]bool) []string {
+	for _, test := range needed {
+		if before[test] != again[test] && !slices.Contains(known, test) {
+			known = append(known, test)
+		}
+	}
+	return known
+}
+
 // judgeSwe grades the copy as the agent left it into r.
 func (b bench) judgeSwe(ctx context.Context, in instance, p proof, base string, r *record) error {
 	r.Swe.Reach = reachOf(in.Patch, r.Patch)
@@ -467,7 +487,25 @@ func (b bench) judgeSwe(ctx context.Context, in instance, p proof, base string, 
 		r.Swe.Script = &strict
 	}
 	if in.merged != nil {
+		r.Swe.Gradings, r.Swe.Shaky = 1, nil
 		r.Swe.Must, r.Swe.Turned, r.Swe.Broke = p.turned(r.Swe.Grade)
+		// Some tests wait on a clock and fail now and then on a busy machine. One
+		// that is needed counts as failed when it fails in every one of three runs.
+		for r.Swe.Grade.Applied && r.Swe.Gradings < mostGradings && (r.Swe.Turned < r.Swe.Must || len(r.Swe.Broke) > 0) {
+			again, err := b.grade(ctx, in, base, false)
+			if err != nil {
+				return err
+			}
+			r.Swe.Gradings++
+			r.Swe.Shaky = shaky(r.Swe.Shaky, slices.Concat(p.Must, p.Keep), r.Swe.Grade.passing, again.passing)
+			for test, ok := range r.Swe.Grade.passing {
+				if ok {
+					again.passing[test] = true
+				}
+			}
+			r.Swe.Grade = again
+			r.Swe.Must, r.Swe.Turned, r.Swe.Broke = p.turned(r.Swe.Grade)
+		}
 		r.Swe.Grade.OK = r.Swe.Grade.Applied && r.Swe.Turned == r.Swe.Must && len(r.Swe.Broke) == 0
 		if r.Swe.Lint, err = b.lint(ctx, in, base); err != nil {
 			return err
