@@ -199,6 +199,14 @@ main() {
     export CC CXX
   fi
 
+  case " $* " in
+    *' -race '*)
+      # SQLite's memory is outside the Go heap, where the race detector never looks.
+      GOFLAGS="${GOFLAGS:+${GOFLAGS} }-gcflags=modernc.org/sqlite/lib=-race=false"
+      export GOFLAGS
+      ;;
+  esac
+
   exec "$@"
 }
 
