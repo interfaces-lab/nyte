@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf16"
 
@@ -22,8 +23,12 @@ import (
 )
 
 // usesLimit is how many files that have a name a call looks at, and how many
-// uses it lists. An answer cut at either is partial.
-const usesLimit = 1000
+// uses it lists. An answer cut at either is partial. shownFor is how long the
+// files a call had a server shown stay shown, at most.
+const (
+	usesLimit = 1000
+	shownFor  = 2 * time.Minute
+)
 
 type Coverage string
 
@@ -133,6 +138,26 @@ func (l *Language) place(ctx context.Context, p placeParams) (s *Server, c Check
 	return s, c, name, spot(filepath.Join(s.folder, p.Path), p.Line-1, p.Column-1), nil
 }
 
+// keep releases the server later, so that the files it was shown for a
+// question stay shown and the question asked again is answered from what the
+// server has loaded: until the next question's server is kept, or for
+// shownFor. Such a file that changes on disk is shown again as it is then,
+// by changedOnDisk, so a server whose folder isn't watched is released now.
+func (s *Server) keep() {
+	s.in.mu.Lock()
+	last, watched := s.in.kept, s.in.watch != nil
+	s.in.kept = s
+	s.in.mu.Unlock()
+	if watched {
+		time.AfterFunc(shownFor, s.Release)
+	} else {
+		s.Release()
+	}
+	if last != nil {
+		last.Release()
+	}
+}
+
 // check takes the files of an answer from its others, and asks a server
 // that answers only for what it is shown where the name leads in each of the
 // rest that it serves, at the first place it leads anywhere. A file is
@@ -202,7 +227,7 @@ func (l *Language) uses(ctx context.Context, _ api.Owner, p placeParams) (used, 
 	if err != nil {
 		return used{State: Unavailable, Why: err.Error()}, ctx.Err()
 	}
-	defer s.Release()
+	defer s.keep()
 	raw, err := s.Request(ctx, "textDocument/references", map[string]any{"textDocument": at["textDocument"], "position": at["position"], "context": map[string]any{"includeDeclaration": true}})
 	if err != nil {
 		return used{State: Unavailable, Why: err.Error()}, ctx.Err()
@@ -252,7 +277,7 @@ func (l *Language) rename(ctx context.Context, _ api.Owner, p newNameParams) (re
 	if err != nil {
 		return renamed{State: Unavailable, Why: err.Error()}, ctx.Err()
 	}
-	defer s.Release()
+	defer s.keep()
 	raw, err := s.Request(ctx, "textDocument/rename", map[string]any{"textDocument": at["textDocument"], "position": at["position"], "newName": p.NewName})
 	if err != nil {
 		return renamed{State: Unavailable, Why: err.Error()}, ctx.Err()

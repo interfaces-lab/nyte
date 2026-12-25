@@ -207,3 +207,26 @@ func TestAUseTheServerDoesNotConnectIsPartialAndNotRenamedUntilAskedAgain(t *tes
 		t.Errorf("the rename answered %+v, want 2 files, partial with %q and nothing changed", plan, unchecked)
 	}
 }
+
+func TestTheFilesShownForAQuestionStayShownAndFollowTheDisk(t *testing.T) {
+	t.Parallel()
+	dir := packages(t, ".ts")
+	log := filepath.Join(t.TempDir(), "opened")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles", "NYTE_TEST_OPENED="+log)
+	owner := nytetest.New(t).Owner()
+	at := params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5}
+
+	first := owner.Call("language.uses", at).Decode[used]("")
+	shown := readFile(t, filepath.Dir(log), "opened")
+	if again := owner.Call("language.uses", at).Decode[used](""); !slices.Equal(rows(again.Uses), rows(first.Uses)) || readFile(t, filepath.Dir(log), "opened") != shown {
+		t.Errorf("asked again, the server was shown\n%swant only what it was shown at first,\n%s", readFile(t, filepath.Dir(log), "opened"), shown)
+	}
+
+	// A file that stays shown is the server's to answer from, so a change
+	// to it on disk is shown too, though the file no longer has the name.
+	writeFile(t, dir, "app/main.ts", "nothing is used here\n")
+	changed := owner.Call("language.uses", at).Decode[used]("")
+	if want := []string{"lib/host.ts:1:5 def host", "lib/host.ts:2:5 use host"}; !slices.Equal(rows(changed.Uses), want) {
+		t.Errorf("after app/main.ts changed on disk the uses are %q, want %q", rows(changed.Uses), want)
+	}
+}

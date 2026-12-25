@@ -129,18 +129,29 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	if resolved, err := filepath.EvalSymlinks(in.root); err == nil {
 		roots = append(roots, resolved)
 	}
+	touched, all := map[string]bool{}, false
 	in.mu.Lock()
 	for _, event := range events {
 		if event.Rescan || slices.Contains(in.server.markers, filepath.Base(event.Path)) {
 			in.loaded = nil
 		}
+		all = all || event.Rescan
 		for _, root := range roots {
 			if rel, err := filepath.Rel(root, event.Path); err == nil {
 				delete(in.loaded, rel)
+				touched[filepath.Join(in.root, rel)] = true
 			}
 		}
 	}
 	in.mu.Unlock()
+	// A file the server is shown and no editor holds is shown again as it
+	// is on disk now: the server answers for it from the text it was shown.
+	in.syncing.Lock()
+	for path := range in.shown {
+		touched[filepath.Join(in.root, path)] = touched[filepath.Join(in.root, path)] || all
+	}
+	in.reshow(touched)
+	in.syncing.Unlock()
 
 	var changes []fileEvent
 	seen := map[string]bool{}
