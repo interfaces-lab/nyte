@@ -1,0 +1,45 @@
+{
+  "id": "gitea-41119",
+  "repo": "go-gitea/gitea",
+  "pull": 41119,
+  "kind": "wide",
+  "language": "go",
+  "merged": "2026-12-24",
+  "base": "5c6b7fa41339ecdb44c6fa2a4a1f43800ff296d8",
+  "merge": "ce994c7406a270d8cfb4ccbe54a06d4174d214f8",
+  "statement": [
+    {
+      "text": "# Look up runner tokens, team invites, OAuth2 codes and sessions by hash\n\nRunner registration tokens, team invite tokens, OAuth2 authorization codes and database session IDs are looked up by their plaintext value. They should be looked up by their SHA-256 hash, like OAuth2 device codes and deploy key tokens already are.\n\n- Invite tokens, authorization codes and session IDs are only stored as hashes. Already mailed invite links stay valid.\n- Runner registration tokens also keep the readable value, because the UI, API and CLI show it again. Existing tokens stay valid.\n- Upgrading signs out users of the `db` session provider. The cookie rename in v29 already does that unless `COOKIE_NAME` is set.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "The hash is what `base.EncodeSha256` returns. Runner tokens and team invites have it in a column `token_hash`, authorization codes in `code_hash`, which is the field `CodeHash` of `OAuth2AuthorizationCode`, and for sessions it is the key itself. Functions that take a token, code or session ID still take the plaintext, and what creates a token or a code still returns it with the plaintext, for the link or redirect that carries it.",
+      "added": "The tests and their fixtures name the columns, and one test sets the field."
+    },
+    {
+      "text": "Existing rows are migrated in v29, by `AddTokenHashToActionRunnerToken(ctx context.Context, x base.EngineMigration) error`, which fills the new column of `action_runner_token`, and `HashTeamInviteToken(ctx context.Context, x base.EngineMigration) error`, which does the same for `team_invite` and drops its column `token`. Authorization codes expire after 10 minutes and the old sessions end anyway, so their tables can start empty.",
+      "added": "A test calls the two migrations."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./modelmigration",
+      "./modelmigration/v29",
+      "./models/actions",
+      "./models/auth",
+      "./models/organization",
+      "./modules/session"
+    ],
+    "checks": "./modelmigration ./modelmigration/v29 ./models/actions ./models/auth ./models/organization ./modules/session",
+    "some": [
+      {
+        "package": "./tests/integration",
+        "tests": [
+          "TestOAuth2",
+          "TestOrgTeamEmailInvite"
+        ]
+      }
+    ]
+  }
+}

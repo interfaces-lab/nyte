@@ -1,0 +1,54 @@
+{
+  "id": "gitea-41101",
+  "repo": "go-gitea/gitea",
+  "pull": 41101,
+  "kind": "feature",
+  "language": "go",
+  "merged": "2026-12-23",
+  "base": "37dbf2346ebd8babbb65a3a357fa7d9c0b461976",
+  "merge": "6dc95c384f006de5fa63e325af10d544b06d605a",
+  "statement": [
+    {
+      "text": "# Pin workflows in the Actions workflow list\n\nRepositories with many Actions workflows (builds, nightly checks, security scans, release automation, etc.) end up with a long workflow list in the Actions sidebar. The few workflows people run or check every day get lost among the rarely used ones, and the order cannot be controlled except by renaming workflow files, which breaks run history filters and existing `?workflow=<file>.yml` links.",
+      "from": "The issue"
+    },
+    {
+      "text": "People with write access to Actions should be able to pin workflows to the top of the sidebar for everyone who can see the page. As on GitHub, this works from the workflow's sidebar row and from its \"...\" menu.\n\n- Scoped workflows can be pinned too, and are listed first.\n- Disabled workflows are not listed as pinned until they are enabled again.\n- Pinned workflows keep the order of the list, as on GitHub. Unlike GitHub, which allows 5, there is no limit.",
+      "from": "The description of the pull request"
+    },
+    {
+      "text": "The pins are part of the repository's `ActionsConfig`, in a field `PinnedWorkflows map[int64][]string` that has the file names by the ID of the repository they come from, and by 0 for the repository's own workflows. It has the methods `IsWorkflowPinned(sourceRepoID int64, workflowID string) bool`, `PinWorkflow(sourceRepoID int64, workflowID string)` and `UnpinWorkflow(sourceRepoID int64, workflowID string)`. Pinning twice pins once, and unpinning the last workflow of a source removes its key.",
+      "added": "A test calls these methods and compares the field."
+    },
+    {
+      "text": "`POST {repo}/actions/pin` and `POST {repo}/actions/unpin` take the query parameters `workflow` and, for a scoped workflow, `scoped_workflow_source_repo_id`, as `/actions/disable` does. They answer 200, and 404 to those who can't write to Actions.",
+      "added": "The tests post to these addresses."
+    },
+    {
+      "text": "Pinned workflows are rows of the sidebar's first menu, with the markup the rows there have now, above the repository's other workflows. A pinned scoped workflow moves there from the collapsible group of its source. It keeps its label (Required, Global or Owner), and the tooltip of its name is the full name of the source and the file, as `owner/repo: ci.yaml`. The group doesn't open when that workflow is selected, and isn't shown when nothing is left in it.",
+      "added": "The tests read the page's markup, where an issue would have a mockup."
+    },
+    {
+      "text": "For those who can write to Actions, and nobody else, each of these rows and those in the groups has a button with the class `workflow-pin-button` and the icon `octicon-pin`. On a pinned row it also has the class `pinned` and the icon is `octicon-pin-slash`. The \"...\" menu of the selected workflow has the item \"Pin Workflow\" or \"Unpin Workflow\". The button and the item are each a `link-action` whose `data-url` is `{repo}/actions/pin` or `{repo}/actions/unpin` with `?workflow=<file>&scoped_workflow_source_repo_id=<ID, or 0>`. Workflows that are disabled or can only be called by others have neither, and are never listed as pinned, though pinning one is no error.",
+      "added": "The tests find the button and the menu item by class, icon, text and address."
+    }
+  ],
+  "runner": {
+    "kind": "go",
+    "packages": [
+      "./models/repo",
+      "./routers/web",
+      "./routers/web/repo/actions"
+    ],
+    "checks": "./models/repo ./routers/web ./routers/web/repo/actions",
+    "some": [
+      {
+        "package": "./tests/integration",
+        "tests": [
+          "TestActionsReusableWorkflow",
+          "TestActionsScopedWorkflows"
+        ]
+      }
+    ]
+  }
+}
