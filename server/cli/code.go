@@ -61,8 +61,9 @@ operation, as the TypeScript ones lack most refactorings, the answer is
 unavailable and nothing changes: the edit is then made by hand.
 
 A folder's .nyte/code.json may declare checkers of its own and how its
-language servers start. It is used once the folder is trusted, and until
-then the last line of an answer says what was left out.
+language servers start. It is used once the folder's owner trusts it, which
+nobody else can. Until then the last line of an answer says what was left
+out, and check is partial for the checkers not run.
 
 At most 100 rows are printed. The last line says when rows were left out, and
 --all prints every row. A last line that says a file and 3 more were not
@@ -75,11 +76,20 @@ Exit codes: 0 complete, 3 check found errors, 4 partial, 5 unavailable, 2 a
 command that can't run as given (mistyped, a name several symbols share, no
 server running), 1 any other failure, such as a symbol nothing declares.`
 
-	symbolHelp = `<SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
+	addressHelp = `<SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
 or server/cli/cli.go:env.report: a symbol's name after the names of what it is
 inside. Or it is a place its name is written, <PATH>:<LINE>:<COLUMN>, counted
-from 1. An argument that ends in two numbers is a place. A name path several
-symbols share is refused with the list of them: add the path, or give a place.`
+from 1, a tab as one column. An argument that ends in two numbers is a place.`
+
+	symbolHelp = addressHelp + `
+A name path several symbols share is refused with the list of them: add the
+path, or give a place.`
+
+	// usesHelp is for the commands that answer for each symbol a name can mean.
+	usesHelp = addressHelp + `
+A name path several symbols share, up to 12, is answered for each of them,
+under a line with the name and its place. An interface's method and those
+that implement it share their uses, and are one answer.`
 
 	answerHelp = `The last line says how much was checked: complete, partial with what was not
 and why, or unavailable with why. Exit codes: 0 complete, 4 partial,
@@ -277,7 +287,7 @@ func codeCommand(e *env) *cobra.Command {
 			}),
 		e.showCommand(),
 		e.symbolAction("refs", "List every place a symbol is used, and its declaration",
-			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, as after an import that renames\nit, can be missing.",
+			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, as after an import that renames\nit, or built from a string, can be missing.",
 			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure",
 			func(s codeScope) codeQuestion {
 				return codeQuestion{method: "code.references", rows: "references", uses: true, line: s.place, found: s.found("reference", "under "+s.shown(""))}
@@ -287,7 +297,7 @@ func codeCommand(e *env) *cobra.Command {
 		e.typesCommand(),
 		e.checkCommand(),
 		e.editAction("rename <SYMBOL> <NEW_NAME>", "Rename a symbol everywhere it is used",
-			"The rename is made in every file, and each row is <PATH>: the number of\nedits made there. Nothing is checked afterwards. <NEW_NAME> is taken as\ngiven: a name the language doesn't allow, or one already taken, can break\nthe code.\n\nA partial answer changes nothing unless --partial is given, and the last\nline says so. --plan changes nothing and prints the edit as a diff, with an\nID in the last line: --expect <ID> then makes the edit only if it is still\nthat one. The diff's paths are relative to the folder, so git apply takes\nit there. Below the top of a repository git apply skips the files outside\nthe working directory and says nothing, so the last line names the command\nthat applies all of it.\n\n"+symbolHelp+"\n\nThe last line says how much was checked for uses: complete, partial with\nwhat was not and why, or unavailable with why, as when the language server\nrefuses the name. Exit codes: 0 complete, 4 partial, 5 unavailable.",
+			"The rename is made in every file, and each row is <PATH>: the number of\nedits made there. Nothing is checked afterwards. <NEW_NAME> is taken as\ngiven: a name the language doesn't allow, or one already taken, can break\nthe code. complete means every file with the symbol's name in its text was\nchecked for uses, as for nyte code refs.\n\nA partial answer changes nothing unless --partial is given, and the last\nline says so. --plan changes nothing and prints the edit as a diff, with an\nID in the last line: --expect <ID> then makes the edit only if it is still\nthat one. The diff's paths are relative to the folder, so git apply takes\nit there. Below the top of a repository git apply skips the files outside\nthe working directory and says nothing, so the last line names the command\nthat applies all of it.\n\n"+symbolHelp+"\n\nThe last line says how much was checked for uses: complete, partial with\nwhat was not and why, or unavailable with why, as when the language server\nrefuses the name. Exit codes: 0 complete, 4 partial, 5 unavailable.",
 			"  Rename a method:\n    nyte code rename Language.Request Ask\n\n  See the edit first, then make exactly that one:\n    nyte code rename Language.Request Ask --plan\n    nyte code rename Language.Request Ask --expect 1d8785a544ea4dcb",
 			func(cmd *cobra.Command, args []string) error {
 				if len(args) == 2 && args[0] != "" && args[1] != "" {
@@ -485,7 +495,7 @@ func (e *env) typesCommand() *cobra.Command {
 func (e *env) checkCommand() *cobra.Command {
 	var severity string
 	cmd := e.codeAction("check [<PATH>...]", "Say what is wrong in files, as their language servers find it",
-		"Each <PATH> is a file or a folder, and the whole folder is checked when\nthere are none. An error that an edit to one file causes in another is found\nwhen both are checked. Nothing is checked unless this is run. Language\nservers check, and so does each checker the folder's .nyte/code.json\ndeclares for the files, such as a linter, once the folder is trusted.\n\nEach row is an error: <PATH>:<LINE>:<COLUMN>, error, the checker's name for\nit as <SOURCE>(<CODE>), and the first line of its message. A declared\nchecker that names no source is named itself, and what one says of a whole\nfolder is a row with the path alone. The one last line says how much was\nchecked, counts the findings that are not listed, and names each checker\nthat ran with its files. So a clean check prints one line. --severity lists\nfindings down to a lower severity. nyte code fix takes a row's place.\n\nExit codes: 0 complete with no errors, 3 errors were found, however much\nwas checked, 4 partial with none found, 5 unavailable.",
+		"Each <PATH> is a file or a folder, and the whole folder is checked when\nthere are none, which is slow in a large one. An error that an edit to one\nfile causes in another is found when both are checked, so name what you\nchanged and what uses it. Nothing is checked unless this is run. Language\nservers check, and so does each checker the folder's .nyte/code.json\ndeclares for the files, such as a linter, once the folder is trusted.\n\nEach row is an error: <PATH>:<LINE>:<COLUMN>, error, the checker's name for\nit as <SOURCE>(<CODE>), and the first line of its message. A declared\nchecker that names no source is named itself, and what one says of a whole\nfolder is a row with the path alone. The one last line says how much was\nchecked, counts the findings that are not listed, and names each checker\nthat ran with its files. So a clean check prints one line. --severity lists\nfindings down to a lower severity. nyte code fix takes a row's place.\n\nExit codes: 0 complete with no errors, 3 errors were found, however much\nwas checked, 4 partial with none found, 5 unavailable.",
 		"  Check the files you changed:\n    nyte code check server/cli/code.go server/cli/cli.go\n\n  Check the whole folder, and list warnings too:\n    nyte code check --severity warning",
 		func(cmd *cobra.Command, _ []string) error {
 			if !slices.Contains(severities, severity) {
