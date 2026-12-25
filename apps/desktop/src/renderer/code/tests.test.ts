@@ -16,6 +16,7 @@ test("a test file has a control at each test, a run shows how each went at its l
     listed: {
       controls: ["8 Run TestTotal", "14 Run TestTotalIsNeverNegative", "24 Run TestLater"],
       menu: ["Run Test", "Run Test with Coverage"],
+      drawn: [true],
       asked: [
         {
           folder: FOLDER,

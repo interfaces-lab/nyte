@@ -266,7 +266,7 @@ function DocumentSession(
   const announce = (): void => {
     latestCallbacks.get().onOpened(opened);
     latestCallbacks.get().onCursor?.({ line: Math.max(1, line ?? 1), column: 1 });
-    loadSymbolsNow();
+    void latestIntellisense.get().actions.loadSymbols();
   };
 
   useMountEffect(() => {
