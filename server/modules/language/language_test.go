@@ -19,6 +19,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
@@ -131,6 +132,9 @@ func TestMain(m *testing.M) {
 		return
 	case "scripted":
 		serveScripted(os.Stdin, os.Stdout)
+		return
+	}
+	if lsptest.Served() {
 		return
 	}
 	os.Exit(m.Run())
