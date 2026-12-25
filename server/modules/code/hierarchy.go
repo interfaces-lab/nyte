@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -216,39 +215,22 @@ func (q *query) outlined(server *language.Server, files []string) (map[string][]
 	files = slices.DeleteFunc(slices.Compact(files), func(file string) bool {
 		return !outlines.offeredBy(server) || !server.Within(file) && !server.LoadsRoot()
 	})
+	if !server.LoadsRoot() {
+		if err := server.Show(files...); err != nil {
+			return nil, err
+		}
+	}
 	read := make([][]symbol, len(files))
-	readIndices := func(indices []int) error {
-		return each(len(indices), func(n int) error {
-			i := indices[n]
-			err := q.askShowingOnRefusal(server, files[i], func() (err error) {
-				read[i], err = q.outline(server, files[i])
-				return err
-			})
-			if refused(err) {
-				return nil
-			}
+	err := each(len(files), func(i int) error {
+		err := q.askShowingOnRefusal(server, files[i], func() (err error) {
+			read[i], err = q.outline(server, files[i])
 			return err
 		})
-	}
-	var err error
-	if server.LoadsRoot() {
-		indices := make([]int, len(files))
-		for i := range indices {
-			indices[i] = i
+		if refused(err) {
+			return nil
 		}
-		err = readIndices(indices)
-	} else {
-		for offset := 0; offset < len(files); offset += showBatch {
-			end := min(offset+showBatch, len(files))
-			indices := make([]int, end-offset)
-			for n := range indices {
-				indices[n] = offset + n
-			}
-			if err = server.WithShown(files[offset:end], func() error { return readIndices(indices) }); err != nil {
-				break
-			}
-		}
-	}
+		return err
+	})
 	found := map[string][]symbol{}
 	for i, file := range files {
 		found[file] = read[i]
@@ -287,13 +269,22 @@ const (
 	loadShown
 )
 
-// loadForHierarchy asks a root-loading server about every file in the
-// symbol's language under the folder, up to askLimit.
-func (q *query) loadForHierarchy(t *target) (string, error) {
+func (q *query) loadForHierarchy(t *target) ([]place, string, error) {
 	server := t.server
+	if !server.LoadsRoot() {
+		found, err := q.uses(t)
+		from := []place{t.place}
+		for _, use := range found.apart {
+			if use.file != from[len(from)-1].file {
+				from = append(from, use)
+			}
+		}
+		return from, found.checked, err
+	}
+
 	listed, truncated, err := q.code.files.Listed(q.ctx, q.folder)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
@@ -321,7 +312,7 @@ func (q *query) loadForHierarchy(t *target) (string, error) {
 	}
 	if !defines.offeredBy(server) {
 		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability), files...)
-		return count(len(files), "file"), nil
+		return []place{t.place}, count(len(files), "file"), nil
 	}
 	// A file shown by an editor may load under another build view, so its answer does not prove the startup load has it.
 	status := make([]loadStatus, len(files))
@@ -358,7 +349,7 @@ func (q *query) loadForHierarchy(t *target) (string, error) {
 	if len(unsure) > 0 {
 		q.skipFiles("", unsure, fmt.Sprintf("shown to %s, which may then load code another way", server.Name()))
 	}
-	return fmt.Sprintf("%s has loaded %d of %s", server.Name(), len(files)-len(unloaded)-len(unsure), count(len(files), "file")), err
+	return []place{t.place}, fmt.Sprintf("%s has loaded %d of %s", server.Name(), len(files)-len(unloaded)-len(unsure), count(len(files), "file")), err
 }
 
 func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams) (implementationsResult, error) {
@@ -377,69 +368,28 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 		return implementationsResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	var (
-		found   []item
-		stopped *Answer
-		checked string
-		batchN  int
-	)
-	askAt := func(at place, first bool) error {
+	from, checked, err := q.loadForHierarchy(t)
+	if err != nil {
+		return implementationsResult{}, err
+	}
+	var found []item
+	for i, at := range from {
 		var places []place
 		err := q.askShowingOnRefusal(server, at.file, func() (err error) {
 			places, err = q.places(server, implements.method, at, nil)
 			return err
 		})
 		switch {
-		case refused(err) && first:
-			stopped = new(q.unavailable(server.Name(), firstLine(err.Error())))
-			return errBatchStopped
+		case refused(err) && i == 0:
+			return implementationsResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
 		case refused(err):
 			q.gap("what "+q.rel(at.file)+" is loaded with", firstLine(err.Error()))
 		case err != nil:
-			return err
-		}
-		for _, p := range places {
-			found = append(found, item{place: p})
-		}
-		return nil
-	}
-	if server.LoadsRoot() {
-		if checked, err = q.loadForHierarchy(t); err != nil {
 			return implementationsResult{}, err
 		}
-		err = askAt(t.place, true)
-	} else {
-		var foundUses used
-		foundUses, err = q.usesWith(t, func() error {
-			first := batchN == 0
-			batchN++
-			return askAt(t.place, first)
-		})
-		checked = foundUses.checked
-		if err == nil {
-			seen := map[string]bool{t.file: true}
-			for _, use := range foundUses.apart {
-				if seen[use.file] {
-					continue
-				}
-				seen[use.file] = true
-				show := func() error { return askAt(use, false) }
-				if server.Within(use.file) {
-					err = server.WithShown([]string{use.file}, show)
-				} else {
-					err = show()
-				}
-				if err != nil {
-					break
-				}
-			}
+		for _, at := range places {
+			found = append(found, item{place: at})
 		}
-	}
-	if errors.Is(err, errBatchStopped) {
-		return implementationsResult{Answer: *stopped}, nil
-	}
-	if err != nil {
-		return implementationsResult{}, err
 	}
 	if left := server.Misses(implements.method); left != "" {
 		q.gap(left, server.Name()+" does not list it")
@@ -504,69 +454,28 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 		return nil, 0, q.lacks(t.server, refers), nil
 	}
 	server := t.server
-	var (
-		found   []item
-		stopped *Answer
-		checked string
-		batchN  int
-	)
-	askAt := func(at place, first bool) error {
+	from, checked, err := q.loadForHierarchy(t)
+	if err != nil {
+		return nil, 0, Answer{}, err
+	}
+	var found []item
+	for i, at := range from {
 		types, because, err := q.prepared(server, op, at)
 		switch {
 		case err != nil:
-			return err
-		case because != nil && first:
-			stopped = because
-			return errBatchStopped
+			return nil, 0, Answer{}, err
+		case because != nil && i == 0:
+			return nil, 0, *because, nil
 		case because != nil:
 			q.gap("what "+q.rel(at.file)+" is loaded with", because.Reason)
 		}
 		for _, each := range types {
 			related, err := q.items(server, "typeHierarchy/"+op.name, map[string]any{"item": each.raw})
 			if err != nil {
-				return err
+				return nil, 0, Answer{}, err
 			}
 			found = append(found, related...)
 		}
-		return nil
-	}
-	if server.LoadsRoot() {
-		if checked, err = q.loadForHierarchy(t); err != nil {
-			return nil, 0, Answer{}, err
-		}
-		err = askAt(t.place, true)
-	} else {
-		var foundUses used
-		foundUses, err = q.usesWith(t, func() error {
-			first := batchN == 0
-			batchN++
-			return askAt(t.place, first)
-		})
-		checked = foundUses.checked
-		if err == nil {
-			seen := map[string]bool{t.file: true}
-			for _, use := range foundUses.apart {
-				if seen[use.file] {
-					continue
-				}
-				seen[use.file] = true
-				show := func() error { return askAt(use, false) }
-				if server.Within(use.file) {
-					err = server.WithShown([]string{use.file}, show)
-				} else {
-					err = show()
-				}
-				if err != nil {
-					break
-				}
-			}
-		}
-	}
-	if errors.Is(err, errBatchStopped) {
-		return nil, 0, *stopped, nil
-	}
-	if err != nil {
-		return nil, 0, Answer{}, err
 	}
 	rows, outside, err := q.itemRows(server, found, p)
 	return rows, outside, q.answer(server.Name(), checked), err
@@ -593,53 +502,32 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 		return callersResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	var (
-		made    []callSite
-		stopped *Answer
-	)
-	askAt := func(from place) error {
+	found, err := q.uses(t)
+	if err != nil {
+		return callersResult{}, err
+	}
+	var made []callSite
+	// Twins are the same function in another build; query their callers too.
+	for _, from := range append([]place{t.place}, found.twins...) {
 		functions, because, err := q.prepared(server, opCallers, from)
 		switch {
 		case err != nil:
-			return err
+			return callersResult{}, err
 		case because != nil && from == t.place:
-			stopped = because
-			return errBatchStopped
+			return callersResult{Answer: *because}, nil
 		case because != nil:
 			q.gap(fmt.Sprintf("callers of the twin at %s:%d", q.rel(from.file), from.at.Line+1), because.Reason)
 		}
 		for _, function := range functions {
 			callers, err := q.items(server, incoming, map[string]any{"item": function.raw})
 			if err != nil {
-				return err
+				return callersResult{}, err
 			}
 			for _, by := range callers {
 				for _, at := range by.sites {
 					made = append(made, callSite{file: by.file, at: at, by: by})
 				}
 			}
-		}
-		return nil
-	}
-	found, err := q.usesWith(t, func() error {
-		return askAt(t.place)
-	})
-	if errors.Is(err, errBatchStopped) {
-		return callersResult{Answer: *stopped}, nil
-	}
-	if err != nil {
-		return callersResult{}, err
-	}
-	// Twins are the same function in another build; query their callers too.
-	for _, from := range found.twins {
-		show := func() error { return askAt(from) }
-		if !server.LoadsRoot() && server.Within(from.file) {
-			err = server.WithShown([]string{from.file}, show)
-		} else {
-			err = show()
-		}
-		if err != nil {
-			return callersResult{}, err
 		}
 	}
 

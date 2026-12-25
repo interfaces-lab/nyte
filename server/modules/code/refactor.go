@@ -172,9 +172,6 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	if err != nil {
 		return changed{}, err
 	}
-	if err := q.showUses(t.server, found); err != nil {
-		return changed{}, err
-	}
 	inputs := map[string]string{}
 	if p.To != "" {
 		inputs["to"] = p.To
@@ -230,9 +227,6 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 			return q.none(server, refusalText(err)), nil
 		}
 		if err != nil {
-			return changed{}, err
-		}
-		if err := q.showUses(server, found); err != nil {
 			return changed{}, err
 		}
 		d.uses = &found
