@@ -45,7 +45,11 @@ export interface DefinitionTarget {
   readonly path: string;
   readonly line: number;
   readonly column: number;
-  readonly range?: LspRange;
+}
+
+/** A target as a language server answers it. */
+export interface LocatedTarget extends DefinitionTarget {
+  readonly range: LspRange;
 }
 
 export interface LspCommand {
@@ -333,7 +337,7 @@ export function parseLspDiagnostics(
   return { markers, summary: { errors, warnings }, items };
 }
 
-function parseLocationTarget(value: unknown, folder: string): DefinitionTarget | undefined {
+function parseLocationTarget(value: unknown, folder: string): LocatedTarget | undefined {
   if (!objectRecord(value)) return undefined;
   const uri = typeof value["uri"] === "string" ? value["uri"] : value["targetUri"];
   const range =
@@ -351,9 +355,9 @@ function parseLocationTarget(value: unknown, folder: string): DefinitionTarget |
     : { path, line: range.start.line + 1, column: range.start.character + 1, range };
 }
 
-export function parseLocationTargets(raw: unknown, folder: string): readonly DefinitionTarget[] {
+export function parseLocationTargets(raw: unknown, folder: string): readonly LocatedTarget[] {
   const seen = new Set<string>();
-  const unique: DefinitionTarget[] = [];
+  const unique: LocatedTarget[] = [];
 
   for (const entry of Array.isArray(raw) ? raw : [raw]) {
     const target = parseLocationTarget(entry, folder);
@@ -619,7 +623,12 @@ export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
 
 const GOPLS_COMMANDS_THAT_ASK = new Set(["gopls.implement_interface", "gopls.move_declaration"]);
 
-/** The actions the editor can run. It has no form for one that asks a question first. */
+/**
+ * The actions the editor can run. gopls answers `command/resolve` for the commands above with
+ * `formFields`, questions the editor has no form for, so they are left out. Asking it about each
+ * action would cost a request for each. Another command that asks is listed, and running it shows
+ * gopls's error.
+ */
 export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
   if (!Array.isArray(raw)) return [];
   const actions: CodeActionItem[] = [];

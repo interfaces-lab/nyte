@@ -34,9 +34,11 @@ const row = (path: string, { line, character }: LspPosition, declaration = false
 function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: boolean } = {}) {
   const calls: string[] = [];
   const went: DefinitionTarget[] = [];
-  const full = Promise.withResolvers<unknown>();
-  const asked = Promise.withResolvers<AbortSignal | undefined>();
-  const opening = new AbortController();
+  const searches: {
+    readonly signal: AbortSignal | undefined;
+    readonly resolve: (value: unknown) => void;
+  }[] = [];
+  let opening = new AbortController();
   const declared = at(PATH, DECLARED);
   let popup: IntellisensePopupState | undefined;
   let ticket = 1;
@@ -59,14 +61,16 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
         return Promise.resolve({ result: results[params.method ?? ""] });
       }
       if (method !== "code.references") return Promise.resolve({ text: "" });
-      asked.resolve(options?.signal);
+      const { promise, resolve } = Promise.withResolvers<unknown>();
 
-      return full.promise;
+      searches.push({ signal: options?.signal, resolve });
+
+      return promise;
     },
   };
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls navigation makes, answered by the test
   const connection = stub as unknown as Connection;
-  const settled = Promise.withResolvers<void>();
+  let settled = Promise.withResolvers<void>();
   const fileReq = () => ({
     connection,
     folder: FOLDER,
@@ -84,6 +88,10 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
     fileReq,
     anchorForPosition: () => ({ word: undefined, place: new DOMRect() }),
     runPopupTask: (_place, _busy, _error, task) => {
+      opening.abort();
+      opening = new AbortController();
+      settled = Promise.withResolvers<void>();
+      ticket += 1;
       void task(opening.signal, ticket).then(settled.resolve, settled.reject);
     },
     showMessage: (anchor, message, detail) => {
@@ -103,14 +111,18 @@ function editor(input: { readonly uses?: readonly unknown[]; readonly engine?: b
   return {
     calls,
     went,
-    asked: asked.promise,
+    searches,
     look: (mode: LookupMode, from: LspPosition) => {
       navigation.lookupLocations(mode, from, false);
 
       return settled.promise;
     },
-    answer: async (references: readonly unknown[], answer: CodeAnswer = COMPLETE) => {
-      full.resolve({ references, answer });
+    answer: async (
+      references: readonly unknown[],
+      answer: CodeAnswer = COMPLETE,
+      search = searches.at(-1),
+    ) => {
+      search?.resolve({ references, answer });
       await new Promise((resolve) => {
         setTimeout(resolve);
       });
@@ -189,6 +201,12 @@ test("one use is listed while the rest are looked for, and gone to at once on a 
   await older.look("definition", DECLARED);
   expect(older.went.map((target) => target.path)).toEqual(["app/main.go"]);
   expect(older.calls).not.toContain("code.references");
+  const listed = editor({ engine: false });
+
+  await listed.look("references", USED);
+  expect(listed.shows()).toMatchObject({
+    note: "Lists only what the language server has loaded: this server can't search every package",
+  });
 });
 
 test("a full search that could not be made is said, with or without uses to list", async () => {
@@ -214,11 +232,22 @@ test("closing the list cancels the full search", async () => {
   const view = editor();
 
   await view.look("references", USED);
-  const signal = await view.asked;
-
-  expect(signal?.aborted).toBe(false);
+  expect(view.searches[0]?.signal?.aborted).toBe(false);
   view.close();
-  expect(signal?.aborted).toBe(true);
+  expect(view.searches[0]?.signal?.aborted).toBe(true);
   await view.answer([row("app/main.go", USED)]);
   expect(view.shows()).toMatchObject({ rows: ["lib/lib.go:7", "lib/lib.go:10"] });
+});
+
+test("an answer that comes after another lookup has begun is not added to its list", async () => {
+  const view = editor();
+
+  await view.look("references", USED);
+  await view.look("references", DECLARED);
+  await view.answer([row("app/main.go", USED)], COMPLETE, view.searches[0]);
+  expect(view.shows()).toEqual({
+    rows: ["lib/lib.go:7", "lib/lib.go:10"],
+    findingMore: true,
+    note: undefined,
+  });
 });

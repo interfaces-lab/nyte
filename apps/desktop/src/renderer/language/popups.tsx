@@ -25,7 +25,7 @@ import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import {
   DocumentationMarkdown,
@@ -68,6 +68,20 @@ export interface LocationPreviewItem {
   readonly snippet: string;
 }
 
+export interface LocationsPopup {
+  readonly kind: "locations";
+  readonly anchor: DOMRect;
+  readonly title: string;
+  readonly items: readonly LocationPreviewItem[];
+  readonly loadingSnippets: boolean;
+  /**
+   * For a list that rows are added to while it is open: true while more are looked for, and false
+   * once they were. A list without it never grows, and need not keep its side.
+   */
+  readonly findingMore?: boolean;
+  readonly note?: string | undefined;
+}
+
 export type IntellisensePopupState =
   | {
       readonly kind: "hover";
@@ -80,16 +94,7 @@ export type IntellisensePopupState =
       readonly loadingQuickFixes: boolean;
       readonly runningActionId: string | null;
     }
-  | {
-      readonly kind: "locations";
-      readonly anchor: DOMRect;
-      readonly title: string;
-      readonly items: readonly LocationPreviewItem[];
-      readonly loadingSnippets: boolean;
-      /** Whether more is still being found, for a list that rows are added to while it is open. */
-      readonly findingMore?: boolean | undefined;
-      readonly note?: string | undefined;
-    }
+  | LocationsPopup
   | {
       readonly kind: "peek";
       readonly anchor: DOMRect;
@@ -481,8 +486,11 @@ function LocationsPickerMenu({
   readonly onPick: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onClose: () => void;
 }): ReactElement {
-  const at = anchor.getBoundingClientRect();
-  const above = window.innerHeight - at.bottom < Math.min(at.top, LOCATIONS_ROOM);
+  const [above] = useState(() => {
+    const at = anchor.getBoundingClientRect();
+
+    return window.innerHeight - at.bottom < Math.min(at.top, LOCATIONS_ROOM);
+  });
   // WARNING: a list that rows are added to must keep its side, and its height above the word, or the rows move under the pointer.
   const held = findingMore !== undefined;
 
@@ -751,7 +759,6 @@ function CallHierarchyMenu({
               path: call.item.path,
               line: at.start.line + 1,
               column: at.start.character + 1,
-              range: at,
             };
 
             return (
