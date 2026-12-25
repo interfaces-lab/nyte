@@ -118,6 +118,7 @@ export class DocumentTests {
 
   attached(): void {
     this.annotations.set(this, this.state.failures.keys());
+    requestAnimationFrame(() => setTimeout(() => this.runs.relist(this.path)));
   }
 
   edited(changes: readonly LineChange[]): void {

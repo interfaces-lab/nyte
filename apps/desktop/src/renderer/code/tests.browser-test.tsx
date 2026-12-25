@@ -36,6 +36,7 @@ const TEXTS: Readonly<Record<string, string>> = recorded.texts;
 interface Engine {
   answers: Answer;
   readonly calls: { readonly method: string; readonly params: unknown }[];
+  readonly drawnWhenListed: boolean[];
   readonly go: (steps?: number) => void;
   readonly stopped: () => number;
 }
@@ -85,6 +86,7 @@ function engineConnection(older: boolean): {
   const engine: Engine = {
     answers: "file",
     calls,
+    drawnWhenListed: [],
     go: steps.go,
     stopped: () => stopped,
   };
@@ -97,6 +99,7 @@ function engineConnection(older: boolean): {
     supports: (method: string) => !(older && method.startsWith("tests.")),
     call: (method: string, params: unknown): Promise<unknown> => {
       if (/^(?:tests|chats\.send|documents\.save)/u.test(method)) calls.push({ method, params });
+      if (method === "tests.list") engine.drawnWhenListed.push(editorRoot() !== null);
       const path = text(params, "path");
       const version = versions.get(path) ?? 1;
 
@@ -480,6 +483,7 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     const listed = {
       controls: controls(),
       asked: asked("tests.list"),
+      drawn: engine.drawnWhenListed.slice(),
       menu: texts('[role="menuitem"]'),
     };
 
@@ -573,14 +577,17 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     engine.go();
     await until(() => rows().some((held) => held.startsWith(SOURCE)), "the coverage");
     const measured = rows();
+    const listedSource = (): number =>
+      asked("tests.list").filter((params) => text(params, "path") === SOURCE).length;
 
     [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Coverage"] button')][0]?.click();
     await until(() => missedLines().length > 0, "the lines no test ran");
+    await until(() => listedSource() > 0, "the tests of the file to be asked for");
     const covered = {
       asked: asked("tests.follow")[3],
       rows: measured,
       missed: missedLines(),
-      list: asked("tests.list").filter((params) => text(params, "path") === SOURCE).length,
+      list: listedSource(),
     };
 
     await shot("coverage");
