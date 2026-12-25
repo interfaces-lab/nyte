@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 )
 
 // pairUp joins the none arm of one run with the engine arm of a later one under
@@ -44,8 +45,8 @@ func pairUp(first, second []record, variant string) ([]record, error) {
 			{"effort", n.Swe.Effort, e.Swe.Effort},
 			{"base", n.Pin, e.Pin},
 			{"declaration", n.Declared, e.Declared},
-			{"tests that must turn", fmt.Sprint(n.Swe.Must), fmt.Sprint(e.Swe.Must)},
-			{"grading", fmt.Sprint(n.Swe.Gradings > 0), fmt.Sprint(e.Swe.Gradings > 0)},
+			{"tests that must turn", strconv.Itoa(n.Swe.Must), strconv.Itoa(e.Swe.Must)},
+			{"grading", strconv.FormatBool(n.Swe.Gradings > 0), strconv.FormatBool(e.Swe.Gradings > 0)},
 		} {
 			if same.none != same.engine || same.none == "" && same.what != "declaration" {
 				failed = errors.Join(failed, fmt.Errorf("%s %s rep %d: the %s is %q without the engine and %q with it", e.Task, e.Agent, e.Rep+1, same.what, same.none, same.engine))
