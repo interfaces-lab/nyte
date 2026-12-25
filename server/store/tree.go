@@ -104,12 +104,14 @@ func Lookup[T any](ctx context.Context, from Reader, entry id.Entry) (Node[T], b
 	if err != nil {
 		return Node[T]{}, false, err
 	}
+	from.readBodies(len(row.Body))
 	node, err := nodeFrom[T](row)
 	return node, err == nil, err
 }
 
 func Path[T any](ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Node[T], error) {
-	return nodesFrom[T](from.queries().Path(ctx, db.PathParams{Chat: chat, Tip: tip}))
+	rows, err := from.queries().Path(ctx, db.PathParams{Chat: chat, Tip: tip})
+	return nodesFrom[T](from, rows, err)
 }
 
 func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Outlined, error) {
@@ -303,7 +305,8 @@ func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	nodes, err := nodesFrom[T](from.queries().EntriesByID(ctx, db.EntriesByIDParams{Chat: chat, Ids: marshalIDArray(ids)}))
+	rows, err := from.queries().EntriesByID(ctx, db.EntriesByIDParams{Chat: chat, Ids: marshalIDArray(ids)})
+	nodes, err := nodesFrom[T](from, rows, err)
 	if err != nil {
 		return nil, err
 	}
@@ -312,19 +315,22 @@ func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id
 }
 
 func EntriesAfter[T any](ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Node[T], error) {
-	return nodesFrom[T](from.queries().EntriesAfter(ctx, db.EntriesAfterParams{Chat: chat, After: int64(after)}))
+	rows, err := from.queries().EntriesAfter(ctx, db.EntriesAfterParams{Chat: chat, After: int64(after)})
+	return nodesFrom[T](from, rows, err)
 }
 
 func RunEntries[T any](ctx context.Context, from Reader, run id.Run) ([]Node[T], error) {
-	return nodesFrom[T](from.queries().RunEntries(ctx, run))
+	rows, err := from.queries().RunEntries(ctx, run)
+	return nodesFrom[T](from, rows, err)
 }
 
-func nodesFrom[T any](rows []db.Entry, err error) ([]Node[T], error) {
+func nodesFrom[T any](from Reader, rows []db.Entry, err error) ([]Node[T], error) {
 	if err != nil {
 		return nil, err
 	}
 	nodes := make([]Node[T], len(rows))
 	for i, row := range rows {
+		from.readBodies(len(row.Body))
 		if nodes[i], err = nodeFrom[T](row); err != nil {
 			return nil, err
 		}

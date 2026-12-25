@@ -22,6 +22,7 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 	var parent *id.Entry
 
 	for i, row := range rows {
+		tx.readBodies(len(row.Body))
 		copied := id.NewEntry()
 		entries[row.ID] = copied
 
