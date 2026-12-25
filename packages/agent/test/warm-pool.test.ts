@@ -11,7 +11,6 @@ test("an idle session closes after its wait, and one with a subagent at work onl
   const entry = (name: string, isBusy: () => boolean): WarmEntry => ({
     cwd: "/repo",
     lastEntry: "entry_1",
-    instructions: undefined,
     hasExited: () => false,
     isBusy,
     close: async () => void closed.push(name),

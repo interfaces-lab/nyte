@@ -98,8 +98,6 @@ export interface SessionOptions {
   readonly ephemeral?: boolean;
   readonly model: SessionModel;
   readonly tools?: Pick<AgentTools, "url" | "token">;
-  /** What Nyte adds to the agent's own system prompt, when it adds anything. */
-  readonly instructions?: string;
   readonly signal?: AbortSignal;
   readonly events?: SessionEvents;
   readonly log: (line: string) => void;
