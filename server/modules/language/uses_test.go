@@ -249,3 +249,33 @@ func TestARenameWhoseCheckTheServerFailsIsNotApplied(t *testing.T) {
 		}
 	}
 }
+
+func TestARenameAsksAboutEveryPlaceAFileHasTheNameAt(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	r.Write(".gitignore", "node_modules\nout\n")
+	// web/mixed.ts declares a host of its own, and further down exports the
+	// one of the copy of lib that is not searched.
+	for name, text := range map[string]string{
+		"package.json":     "{}\n",
+		"lib/package.json": "{}\n",
+		"lib/host.ts":      "def host\n",
+		"lib/out/host.ts":  "def host\n",
+		"web/package.json": "{}\n",
+		"web/mixed.ts":     "def host\nimport ../lib/out/host.ts\nalias host\n",
+	} {
+		r.Write(name, text)
+	}
+	lsptest.Install(t, r.Dir, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+	at := params{"folder": r.Dir, "path": "lib/host.ts", "line": 1, "column": 5}
+
+	if every := owner.Call("language.uses", at).Decode[used](""); every.State != language.Complete || !slices.Equal(every.Others, []string{"web/mixed.ts"}) {
+		t.Errorf("the uses end %+v, want them complete beside web/mixed.ts: one place of a file is asked about", every.Checked)
+	}
+	at["new_name"] = "guest"
+	plan := owner.Call("language.rename", at).Decode[renamed]("")
+	if plan.Applied || plan.State != language.Partial || !slices.Equal(plan.Unchecked, []string{"web/mixed.ts"}) || readFile(t, r.Dir, "lib/host.ts") != "def host\n" {
+		t.Errorf("the rename answered %+v, want it partial with web/mixed.ts unchecked and nothing changed", plan)
+	}
+}
