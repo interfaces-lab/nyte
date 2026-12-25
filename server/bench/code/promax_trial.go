@@ -341,6 +341,12 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		return failed(err)
 	}
 
+	if b.untouched != nil {
+		if err := b.untouched(b, base); err != nil {
+			return failed(err)
+		}
+	}
+
 	agent, effort, _ := strings.Cut(s.agent, "@")
 	expected := models[agent]
 	look := time.Now()
