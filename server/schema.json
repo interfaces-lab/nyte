@@ -1894,6 +1894,51 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "code.show": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "symbol": { "type": "string", "description": "a name path, [path:]Name.Name" },
+            "path": {
+              "type": "string",
+              "description": "with line and column, the file a name is written in"
+            },
+            "line": { "type": "integer", "description": "counted from 1" },
+            "column": {
+              "type": "integer",
+              "description": "counted from 1, in UTF-16 units; anywhere in the name, or just after it"
+            },
+            "uses": {
+              "type": "boolean",
+              "description": "answer with users too, the code around each use"
+            }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "declarations": { "type": "array", "items": { "$ref": "#/$defs/code.Declaration" } },
+            "users": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/code.Declaration" },
+              "description": "the declarations that use what declarations lists, with the param uses, sorted by where they begin"
+            },
+            "answer": { "$ref": "#/$defs/code.Answer" }
+          },
+          "required": ["declarations", "answer"]
+        }
+      },
+      "description": "Read the code of a symbol, and with uses the code that uses it. declarations has each declaration the address stands for: the whole of it, body included, with what is written right above it, as a doc comment. The symbol is addressed as for code.definition, with one difference: a name path that no symbol has in full stands for every symbol whose name path ends in it, so Request finds Language.Request, and one that several have stands for all of them, the outermost first and then in path order. With uses that is at most 12: more are a bad_request that lists them. users has the uses of all of them, each with which it is of, found as code.references finds them, with checked and unchecked as there, each with the code it is in: the outermost declaration around it that is not only a container of others, so a use in a method comes with the method and not with its class. Several uses in one declaration are one row, with the place of each. What was not checked of one declaration is in its unchecked, so that it is not taken for another's. A use outside any declaration, as in an import, is a row with that line alone. A use in one of the declarations is not among them. A path is relative to folder, with slashes, or absolute for a file outside it. line and column count from 1, column in UTF-16 units as LSP counts characters. text is the line, without the space around it. Text an editor has not saved counts: a provider is shown each open document as it is, and the line is read from there. Rows are sorted by path, line and column, each once. answer ends the result and says how much of the question was checked. Its state is complete when all that the method says it checks was checked; partial when unchecked lists what was not, each with why; and unavailable, with no rows, when reason says the file's provider lacks the operation, is not installed, with what to install, or failed to start. Partial and unavailable are results, not errors. provider is the language server that answered. declared, where it is there, says that the folder's .nyte/code.json declares how the provider is started and that it was started without that, with why: the owner has not trusted the folder, as workspace.trust says, or the file can't be read. The provider then answers as it does in a folder without the file. checked, where a method gives it, counts what was checked, in a few words. The same call on the same files, open documents included, gives the same answer. folder is an absolute path. The provider for a file is the language server language.request finds for it, running for the same root. A provider answers for the projects of the files it is shown, so it is shown each file it is asked about, up to 400 in one call. gopls loads every project under its root when it starts and reads the disk, so it is asked without being shown a file, about up to 1000 files in one call, and is shown a file only when an editor has it open or when it refuses to answer about it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "code.signature": {
       "type": "object",
       "properties": {
@@ -8302,6 +8347,67 @@
       },
       "required": ["errors", "warnings", "information", "hints"]
     },
+    "code.Declaration": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "relative to folder, with slashes; absolute when the file is outside it"
+        },
+        "line": { "type": "integer", "description": "counted from 1" },
+        "column": {
+          "type": "integer",
+          "description": "counted from 1, in UTF-16 units as LSP counts characters"
+        },
+        "text": {
+          "type": "string",
+          "description": "that line, without the space around it, cut at 400 bytes; empty when the file can't be read"
+        },
+        "name": {
+          "type": "string",
+          "description": "the symbol's own name; with container before it and a dot, its name path"
+        },
+        "kind": {
+          "type": "string",
+          "description": "what LSP calls its kind, in lower case, such as function, method, class, struct, interface, field, variable or constant"
+        },
+        "container": {
+          "type": "string",
+          "description": "the names of what it is inside, outermost first, joined by dots; absent at the top of a file"
+        },
+        "end_line": {
+          "type": "integer",
+          "description": "from code.symbols: the line all of the symbol ends on, its body included, counted from 1"
+        },
+        "end_column": {
+          "type": "integer",
+          "description": "from code.symbols: the column just after the symbol's last character, counted from 1, in UTF-16 units"
+        },
+        "detail": {
+          "type": "string",
+          "description": "from code.symbols: what the provider says of the symbol beside its name, such as a signature; absent when it says nothing"
+        },
+        "begins": {
+          "type": "integer",
+          "description": "the line code begins on, counted from 1: the first of what is written right above the declaration, as a doc comment or a decorator, or its own first line"
+        },
+        "code": {
+          "type": "string",
+          "description": "the whole lines from begins to end_line, as they are written"
+        },
+        "uses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/code.Use" },
+          "description": "in users, each use of what declarations lists"
+        },
+        "unchecked": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/code.Unchecked" },
+          "description": "what was not checked of this declaration: its code when it can't be read, and in declarations the files its name was not looked for in and, with the param uses, its uses. The answer's unchecked has that of all of them"
+        }
+      },
+      "required": ["path", "line", "column", "text", "name", "kind", "begins", "code"]
+    },
     "code.Declares": {
       "type": "object",
       "properties": {
@@ -8554,6 +8660,19 @@
         "latest": { "type": "string", "description": "the newest version the provider found" }
       },
       "required": ["path", "line", "column", "text", "module", "version", "latest"]
+    },
+    "code.Use": {
+      "type": "object",
+      "properties": {
+        "line": { "type": "integer", "description": "counted from 1" },
+        "column": { "type": "integer", "description": "counted from 1, in UTF-16 units" },
+        "of": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "description": "which of declarations this uses, each by its index there. An interface's method and those that implement it share their uses, as the provider answers for them; two symbols that only have a name in common share none"
+        }
+      },
+      "required": ["line", "column", "of"]
     },
     "code.Vulnerability": {
       "type": "object",
@@ -11272,6 +11391,7 @@
     "code.move",
     "code.references",
     "code.rename",
+    "code.show",
     "code.signature",
     "code.status",
     "code.subtypes",
@@ -11518,7 +11638,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "7e88899a3169",
+  "hash": "ae90440dcc46",
   "services": {
     "type": "object",
     "properties": {
