@@ -126,6 +126,58 @@ func TestForking(t *testing.T) {
 	})
 }
 
+func TestForkingARunThatSeveralMessagesStarted(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("first", "steer")
+	s.claims()
+	s.call("c1")
+	s.say("one", "steer")
+	s.say("two", "steer")
+	s.say("three", "steer")
+	s.held.Respond("c1", "found")
+	s.held.Finish()
+	s.claims()
+	s.held.Equals("run.input", s.entry("three").ID)
+	s.held.Reply("answer")
+	s.held.Finish()
+
+	before := []string{"user: first", "assistant: call c1 read", "tool c1 read ok: found"}
+
+	for _, c := range []struct {
+		at         string
+		transcript []string
+		turn       string
+	}{
+		{"one", []string{"user: one"}, "completed: one"},
+		{"two", []string{"user: one", "user: two"}, "completed: one, two"},
+		{"three", []string{"user: one", "user: two", "user: three"}, "completed: one, two, three"},
+		{"answer", []string{"user: one", "user: two", "user: three", "assistant: answer"}, "completed: one, two, three"},
+	} {
+		forked, again := newID("chat"), newID("chat")
+		s.Owner().Call("chats.fork", params{"chat": s.chat, "id": forked, "entry": s.entry(c.at).ID}).AssertOK()
+		s.Owner().Call("chats.fork", params{"chat": forked, "id": again}).AssertOK()
+
+		want := slices.Concat(before, c.transcript)
+		for _, made := range []string{forked, again} {
+			if got := s.transcript(made); !slices.Equal(got, want) {
+				t.Errorf("forked at %q, the chat reads %q, want %q", c.at, got, want)
+			}
+			if got, want := turns(s.read(made)), []string{"completed: first", c.turn}; !slices.Equal(got, want) {
+				t.Errorf("forked at %q, the chat has the runs %q, want %q", c.at, got, want)
+			}
+		}
+
+		s.send(forked, "and then?", "")
+		s.claims()
+		if got, want := history(s.held), slices.Concat(want, []string{"user: and then?"}); s.held.Chat != forked || !slices.Equal(got, want) {
+			t.Errorf("forked at %q, the engine was given chat %s with %q, want the fork with %q", c.at, s.held.Chat, got, want)
+		}
+		s.held.Finish()
+	}
+}
+
 func TestForkRefusesDeletedChatID(t *testing.T) {
 	t.Parallel()
 

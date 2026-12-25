@@ -19,6 +19,7 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 
 	entries := make(map[id.Entry]id.Entry, len(rows))
 	runs := map[id.Run]id.Run{}
+	var originals []id.Run
 	var parent *id.Entry
 
 	for i, row := range rows {
@@ -30,21 +31,27 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 		if !seen {
 			run = id.NewRun()
 			runs[row.Run] = run
+			originals = append(originals, row.Run)
 		}
 
 		if err := tx.write.InsertEntry(ctx, db.InsertEntryParams{ID: copied, Chat: to, Number: int64(i) + 1, Parent: parent, At: row.At, Body: row.Body, Sequence: sequence, Run: run}); err != nil {
 			return err
 		}
 		parent = &copied
+	}
 
-		if seen {
-			continue
-		}
-		original, err := tx.write.GetRun(ctx, row.Run)
+	for _, run := range originals {
+		original, err := tx.write.GetRun(ctx, run)
 		if err != nil {
-			return fmt.Errorf("run %s: %w", row.Run, err)
+			return fmt.Errorf("run %s: %w", run, err)
 		}
-		if err := tx.write.CopyRun(ctx, db.CopyRunParams{ID: run, Chat: to, Input: entries[original.Input], Sequence: sequence, Original: row.Run}); err != nil {
+		// A run started by several messages has the last of them as its input,
+		// so a path that ends at an earlier one leaves the input out.
+		input, found := entries[original.Input]
+		if !found {
+			input = *parent
+		}
+		if err := tx.write.CopyRun(ctx, db.CopyRunParams{ID: runs[run], Chat: to, Input: input, Sequence: sequence, Original: run}); err != nil {
 			return err
 		}
 	}
