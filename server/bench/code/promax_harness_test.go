@@ -200,3 +200,25 @@ func TestAnotherRunsArmIsPairedOnlyUnderTheSameConditions(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTwoFieldsAreExemptWhenTheArmsRequestsAreCompared(t *testing.T) {
+	t.Parallel()
+
+	const claude, codex = "x-anthropic-billing-header: cc_version=2.1.354.677; cc_entrypoint=sdk-ts;", `{"turn_started_at_unix_ms":1798165802257,"model":"gpt-6-luna"}`
+	for name, tc := range map[string]struct {
+		one, other string
+		same       bool
+	}{
+		"the digits after the version": {claude, strings.Replace(claude, ".677;", ".a63;", 1), true},
+		"the version":                  {claude, strings.Replace(claude, "2.1.354", "2.1.355", 1), false},
+		"another field of the header":  {claude, strings.Replace(claude, "sdk-ts", "cli", 1), false},
+		"the digits elsewhere":         {"cc_version=2.1.354.677;", "cc_version=2.1.354.363;", false},
+		"when the turn began":          {codex, strings.Replace(codex, "802257", "999999", 1), true},
+		"the model beside it":          {codex, strings.Replace(codex, "luna", "astra", 1), false},
+	} {
+		gone, added := sameBut(said(map[string]any{"text": tc.one}), said(map[string]any{"text": tc.other}))
+		if same := len(gone)+len(added) == 0; same != tc.same {
+			t.Errorf("%s: the requests are the same: %t, want %t", name, same, tc.same)
+		}
+	}
+}

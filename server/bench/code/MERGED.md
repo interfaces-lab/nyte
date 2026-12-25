@@ -117,6 +117,11 @@ The export has a column for each, and the chart takes the computed one. On the e
 The none arm was run once, with the build of `32a85f118f`, and the arm `called` later with another agent beside the same server. The none arm isn't told of the engine, so its trials pair with both. This has to be the same for that:
 
 - **nyte:** the server's binary, byte for byte. The agent beside it is new and lacks the section, the setting `code.skill` and the hook that told subagents. `-dry` compares the first request of the arm `called` with the one kept of the none arm, and fails when more than the link differs.
+
+  Two fields are exempt, and no other:
+
+  - **The three hex digits after the version in Claude Code's billing header** (`cc_version=2.1.354.677`). The version before them must match. They seem to be a checksum of the message. For three statements a request of the none arm and one with the old section in its prompt are kept, and the digits are the same in both: `677` for `kubernetes-144350`, `dd1` for `gitea-40370` and `c7c` for `gitea-41119`. Two other statements have other digits, and so does `kubernetes-144350` with the link (`363`). The code that computes them wasn't found.
+  - **`turn_started_at_unix_ms` in Codex's turn metadata**, the time the turn began, which no two requests share.
 - **Harnesses:** Claude Code 2.1.354 and codex-cli 0.179.0, with the settings above.
 - **Models:** the five, resolved to `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `gpt-6-luna` and `gpt-6.3-astra`, all at the effort `medium`.
 - **Tasks:** the files in `merged/`, and the proofs in `selfcheck.json` that name the tests.
