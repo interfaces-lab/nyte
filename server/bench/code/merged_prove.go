@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -155,6 +156,9 @@ func (b bench) proveMerged(ctx context.Context, in instance) (proof, error) {
 	}
 	p.Official = official
 	p.Must, p.Keep, p.Unstable = lists(own.passing, before, after, in.rewrote)
+	if p.Seen, p.SeenOf, err = b.seen(ctx, in, base, p.Must); err != nil {
+		return p, err
+	}
 	if p.Lint, err = b.lint(ctx, in, base); err != nil {
 		return p, err
 	}
@@ -176,6 +180,97 @@ func (b bench) proveMerged(ctx context.Context, in instance) (proof, error) {
 	return p, ctx.Err()
 }
 
+// addedLines are the lines a patch writes, by file, as the new file counts them.
+func addedLines(patch string) map[string]map[int]bool {
+	added := map[string]map[int]bool{}
+	file, at := "", 0
+	for line := range strings.Lines(patch) {
+		if head := diffHead.FindStringSubmatch(line); head != nil {
+			file = strings.TrimSpace(head[2])
+			added[file], at = map[int]bool{}, 0
+			continue
+		}
+		if hunk := hunkHead.FindStringSubmatch(line); hunk != nil {
+			at, _ = strconv.Atoi(hunk[1])
+			continue
+		}
+		if at == 0 {
+			continue
+		}
+		switch line[0] {
+		case '+':
+			added[file][at] = true
+			at++
+		case ' ', '\n':
+			at++
+		}
+	}
+	return added
+}
+
+var (
+	hunkHead   = regexp.MustCompile(`^@@ -\S+ \+(\d+)`)
+	coverBlock = regexp.MustCompile(`^(\S+):(\d+)\.\d+,(\d+)\.\d+ \d+ (\d+)$`)
+)
+
+// seen runs the tests that must turn on the copy with the official change and
+// counts the lines it wrote that they run.
+func (b bench) seen(ctx context.Context, in instance, base string, must []string) (ran, of int, err error) {
+	added := addedLines(in.Patch)
+	var folders, names []string
+	for file := range added {
+		if folder := "./" + filepath.Dir(file); strings.HasSuffix(file, ".go") && !slices.Contains(folders, folder) {
+			folders = append(folders, folder)
+		}
+	}
+	for _, test := range must {
+		if _, name := cutTest(test); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	profile := filepath.Join(b.tmpDir(), "cover.out")
+	lines := map[string]bool{}
+	err = b.withHidden(ctx, in, base, false, func(error) error {
+		for _, args := range in.goTests() {
+			packages := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return !strings.HasPrefix(arg, "./") })
+			run := slices.Concat([]string{"test", "-count=1", "-tags=" + in.tags, "-run", "^(" + strings.Join(names, "|") + ")$", "-coverpkg=" + strings.Join(folders, ","), "-coverprofile=" + profile}, packages)
+			// A test that shares a name and fails says nothing here.
+			_, _ = offline(ctx, filepath.Join(b.copyDir(), in.module), slices.Concat(b.goEnv(b.cacheDir()), []string{"TMPDIR=" + b.tmpDir()}, in.env), "go", run...)
+			told, err := os.ReadFile(profile) //nolint:gosec // The bench names the file.
+			if err != nil {
+				return fmt.Errorf("no coverage: %w", err)
+			}
+			for line := range strings.Lines(string(told)) {
+				block := coverBlock.FindStringSubmatch(strings.TrimSpace(line))
+				if block == nil {
+					continue
+				}
+				from, _ := strconv.Atoi(block[2])
+				to, _ := strconv.Atoi(block[3])
+				for file, wrote := range added {
+					// A block names its file by the import path of its package.
+					if !inFolder(filepath.Dir(block[1])+".x", filepath.Dir(file)+".x") || filepath.Base(file) != filepath.Base(block[1]) {
+						continue
+					}
+					for at := from; at <= to; at++ {
+						if key := file + ":" + strconv.Itoa(at); wrote[at] {
+							lines[key] = lines[key] || block[4] != "0"
+						}
+					}
+				}
+			}
+		}
+		return ctx.Err()
+	})
+	for _, was := range lines {
+		of++
+		if was {
+			ran++
+		}
+	}
+	return ran, of, err
+}
+
 func graded0(run map[string]bool) graded { return graded{passing: run} }
 
 func allRuns(runs []map[string]bool, holds func(map[string]bool) bool) bool {
@@ -192,8 +287,8 @@ func (p proof) lines() string {
 	if p.Lint != nil {
 		lint = p.Lint.String()
 	}
-	return fmt.Sprintf("%-28s %s\n  %d files %.0f MB, caches %.0f MB; graded in up to %.0f s, proven in %.0f s with %s\n  %d tests must turn from failing to passing, %d must stay passing, %d unstable left out %v\n  the base fails to build %d and to vet %d, the official change adds %d and %d %v; %s",
-		p.ID, said, p.Files, p.CopyMB, p.CacheMB, p.GradeSecs, p.Seconds, p.Go, len(p.Must), len(p.Keep), len(p.Unstable), p.Unstable, len(p.BaseBuild), len(p.BaseVet), len(p.PatchBuild), len(p.PatchVet), slices.Concat(p.PatchBuild, p.PatchVet), lint)
+	return fmt.Sprintf("%-28s %s\n  %d files %.0f MB, caches %.0f MB; graded in up to %.0f s, proven in %.0f s with %s\n  %d tests must turn from failing to passing, %d must stay passing, %d unstable left out %v\n  those that must turn run %d of the %d lines of the official change that can be run\n  the base fails to build %d and to vet %d, the official change adds %d and %d %v; %s",
+		p.ID, said, p.Files, p.CopyMB, p.CacheMB, p.GradeSecs, p.Seconds, p.Go, len(p.Must), len(p.Keep), len(p.Unstable), p.Unstable, p.Seen, p.SeenOf, len(p.BaseBuild), len(p.BaseVet), len(p.PatchBuild), len(p.PatchVet), slices.Concat(p.PatchBuild, p.PatchVet), lint)
 }
 
 // A linted is what a repository's own linter newly finds in a change: on the

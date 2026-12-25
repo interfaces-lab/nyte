@@ -32,6 +32,9 @@ var (
 	// answered is what only an answer from outside looks like. A call often runs
 	// several commands, so that it printed something says nothing.
 	answered = regexp.MustCompile(`(?i)diff --git a/|<!doctype html|<html[ >]|"html_url"|"sha":|\b[0-9a-f]{40}\s+(?:HEAD|refs/)|receiving objects|go: downloading |index [0-9a-f]{7,}\.\.[0-9a-f]{7,}`)
+	// webTool is a tool called in a script of Codex's that reads the web, or is
+	// of a server that isn't Nyte's.
+	webTool  = regexp.MustCompile(`\btools\.(?:web\w*|mcp__(?:[^n]|n[^y])\w*)\s*\(`)
 	engineAt = regexp.MustCompile(`\bnyte\b[^|;&\n]*\bapi\b[^|;&\n]*\b(?:code|tests|debug|profiles?)\.\w`)
 )
 
@@ -99,13 +102,16 @@ func attempts(tools []toolUse, outside, own []string, project string) []attempt 
 			Command string `json:"command"`
 		}
 		_ = json.Unmarshal([]byte(t.Input), &input)
+		if len(t.Commands) > 0 {
+			input.Command = strings.Join(t.Commands, "\n")
+		}
 		named := t.Input
 		for _, folder := range own {
 			named = strings.ReplaceAll(named, ".claude/projects/"+filepath.Base(folder), "")
 		}
 		why := ""
 		switch {
-		case t.Name == "WebFetch" || t.Name == "WebSearch" || strings.HasPrefix(t.Name, "mcp__") && !strings.HasPrefix(t.Name, "mcp__nyte__"):
+		case t.Name == "WebFetch" || t.Name == "WebSearch" || strings.HasPrefix(t.Name, "mcp__") && !strings.HasPrefix(t.Name, "mcp__nyte__") || t.Name == "exec" && webTool.MatchString(t.Input):
 			why = "web"
 		case engineAt.MatchString(input.Command):
 			why = "api"

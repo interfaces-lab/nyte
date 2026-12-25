@@ -386,6 +386,11 @@ type proof struct {
 	// Lacks is what the hidden tests need and the base has not, as the compiler
 	// says when it builds them on the base.
 	Lacks []lack `json:"lacks,omitzero"`
+	// Seen is how many of the lines the official change writes the tests that
+	// must turn run, of SeenOf that can be run at all. What they don't run, a
+	// trial can get wrong and pass.
+	Seen   int `json:"seen,omitzero"`
+	SeenOf int `json:"seen_of,omitzero"`
 	// Lint is what the repository's linter newly finds in the official change.
 	Lint      *linted `json:"lint,omitzero"`
 	CopyMB    float64 `json:"copy_mb"`

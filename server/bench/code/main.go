@@ -216,8 +216,9 @@ func run(ctx context.Context) error {
 
 // ends are the failures that end a run and not only a trial: a limit of the
 // provider's or a sign-in that is gone, which the next trial would meet too,
-// and an answer by another model than the one asked for.
-var ends = []string{"quota", "rate_limit", "auth", otherModel}
+// an answer by another model than the one asked for, and a weekly window as
+// full as the bench may fill it.
+var ends = []string{"quota", "rate_limit", "auth", otherModel, weekFull}
 
 // each runs the slots in order and hands each record to done. It stops at an
 // interrupt, whose trial is not recorded, at a failure that ends a run, and

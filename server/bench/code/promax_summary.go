@@ -54,7 +54,8 @@ var sweMetrics = []metric{
 	{"cache write", func(r record) float64 { return float64(r.Tokens.CacheWrite) }, tokens, -1},
 	{"cache read", func(r record) float64 { return float64(r.Tokens.CacheRead) }, tokens, -1},
 	{"output", func(r record) float64 { return float64(r.Tokens.Output) }, tokens, -1},
-	{"cost $", func(r record) float64 { return r.Tokens.Cost }, dollars, -1},
+	{"reported $", func(r record) float64 { return given(r.Tokens.Cost) }, dollars, -1},
+	{"list price $", func(r record) float64 { return given(r.Swe.Computed) }, dollars, -1},
 	{"from cache%", func(r record) float64 {
 		return percent(float64(r.Tokens.CacheRead), float64(r.Tokens.Input+r.Tokens.CacheRead+r.Tokens.CacheWrite))
 	}, plain, 0},
@@ -75,6 +76,23 @@ var sweMetrics = []metric{
 	{"engine edits", func(r record) float64 { return float64(r.EngineEdits) }, plain, 0},
 	{"confirmed", func(r record) float64 { return float64(r.Confirmed) }, plain, 0},
 	{"direct server", func(r record) float64 { return float64(r.Direct) }, plain, 0},
+}
+
+// given is a cost, and not a number where there is none.
+func given(cost float64) float64 {
+	if cost == 0 {
+		return math.NaN()
+	}
+	return cost
+}
+
+// oneCost picks the one kind of cost all the records have: the list price the
+// bench computed, or for records from before it did, what the harness reported.
+func oneCost(records []record) (kind string, of func(record) float64) {
+	if slices.ContainsFunc(records, func(r record) bool { return r.Swe.Computed == 0 }) {
+		return "reported", func(r record) float64 { return r.Tokens.Cost }
+	}
+	return "computed list price", func(r record) float64 { return r.Swe.Computed }
 }
 
 func numbers(values []float64) []float64 {
@@ -131,7 +149,7 @@ func summarizeSwe(w io.Writer, records []record) {
 		summarizeGroup(w, model+" ("+strings.Join(namesOf(own), ", ")+"), every task", own)
 	}
 	if len(models) > 1 {
-		summarizeGroup(w, "both models pooled, every task", ran)
+		summarizeGroup(w, fmt.Sprintf("all %d models pooled, every task", len(models)), ran)
 	}
 	for _, model := range models {
 		about := "which it can't have memorised"
@@ -164,6 +182,7 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 	}
 	fmt.Fprintf(w, "\n== %s\n", title)
 	fewest := math.MaxInt
+	kind, costs := oneCost(records)
 	for _, name := range []string{armNone, armEngine} {
 		rows := arm(name)
 		if len(rows) == 0 {
@@ -174,7 +193,7 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 		var spent, inPasses, cost float64
 		for _, r := range rows {
 			spent += float64(r.Tokens.all())
-			cost += r.Tokens.Cost
+			cost += costs(r)
 			if r.OK {
 				passes++
 				inPasses += float64(r.Tokens.all())
@@ -188,8 +207,8 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 		if passes > 0 {
 			success, each = tokens(inPasses/float64(passes)), "$"+dollars(cost/float64(passes))
 		}
-		fmt.Fprintf(w, "%-7s passed %d of %d (%.0f%%)  tokens to success %s  cost $%.2f in all, %s for a pass  tokens in all %s  out of time %d\n",
-			name, passes, len(rows), percent(float64(passes), float64(len(rows))), success, cost, each, tokens(spent), timeouts)
+		fmt.Fprintf(w, "%-7s passed %d of %d (%.0f%%)  tokens to success %s  %s $%.2f in all, %s for a pass  tokens in all %s  out of time %d\n",
+			name, passes, len(rows), percent(float64(passes), float64(len(rows))), success, kind, cost, each, tokens(spent), timeouts)
 	}
 	if fewest < enough {
 		fmt.Fprintf(w, "        an arm has %d passes, under %d: tokens to success, cost for a pass and the difference in passes rest on too few to mean anything here\n", fewest, enough)
@@ -238,8 +257,8 @@ func sweLine(r record) string {
 	if r.OK {
 		verdict = "PASS"
 	}
-	return fmt.Sprintf("%s  %s (%s)  packages %d of %d  new build failures %d vet %d  files %d of %d  $%.2f  tokens %s  %.0f s  steps %d  engine: %s, refused %d  attempts %d",
-		head, verdict, r.Ended, r.Swe.Passed, r.Swe.Packages, len(r.Swe.Build), len(r.Swe.Vet), r.Swe.Reach.Touched, r.Swe.Reach.Want, r.Tokens.Cost, tokens(float64(r.Tokens.all())), r.Seconds, r.Steps, exitsOf(r), r.Refused, len(r.Swe.Attempts))
+	return fmt.Sprintf("%s  %s (%s)  packages %d of %d  new build failures %d vet %d  files %d of %d  $%.2f reported, $%.2f by list  tokens %s  %.0f s  steps %d  engine: %s, refused %d  attempts %d",
+		head, verdict, r.Ended, r.Swe.Passed, r.Swe.Packages, len(r.Swe.Build), len(r.Swe.Vet), r.Swe.Reach.Touched, r.Swe.Reach.Want, r.Tokens.Cost, r.Swe.Computed, tokens(float64(r.Tokens.all())), r.Seconds, r.Steps, exitsOf(r), r.Refused, len(r.Swe.Attempts))
 }
 
 // summarizeTrials lists every trial with every measure, a line each, and then
