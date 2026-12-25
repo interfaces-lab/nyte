@@ -24,6 +24,7 @@ var (
 	suite     = flag.String("suite", suiteNyte, "the tasks: nyte, the 27 written for this repository, promax, 18 Go tasks of SWE-Bench ProMax, or merged, tasks from recently merged pull requests. The last two have defaults of their own of -scratch, -agent, -reps, -timeout and -out")
 	prepare   = flag.Bool("prepare", false, "promax, merged: download the tasks' changes, the base commits, the modules they need and the linters. Nothing after it reaches a network but the model's")
 	rehearse  = flag.Bool("dry", false, "promax, merged: run both arms of each task with a scripted model in the model's place, compare what each was told, and ask the engine in each repository")
+	probes    = flag.Bool("probe", false, "promax, merged: start the engine in each task's repository as a trial of the engine arm does, and ask it for its status, one show and one refs, with no agent")
 	expects   = flag.String("expect", "claude-code/claude-opus-5-5=claude-opus-5-5,claude-code/opus=claude-opus-5-6,claude-code/sonnet=claude-sonnet-5-6,claude-code/haiku=claude-haiku-5-5,codex-cli/gpt-6.3-astra=gpt-6.3-astra,codex-cli/gpt-6-luna=gpt-6-luna", "promax, merged: the model that must answer each agent. A run stops at the first answer by another, or at another effort than the agent's")
 	firstOnly = flag.Int("trials", 0, "promax, merged: stop once this many trials of the plan are recorded, for a look before the rest; 0 runs all")
 	draft     = flag.String("draft", "", "merged: a task's file that is not in the suite, to prepare, admit and prove as if it were")
@@ -184,6 +185,16 @@ func promaxRun(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if *probes {
+		var failed error
+		for _, in := range picked {
+			fmt.Println(in.id)
+			if err := b.probe(ctx, in); err != nil {
+				failed = errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
+			}
+		}
+		return errors.Join(failed, removeAll(b.warmDir()), removeAll(b.shellDir()))
 	}
 	if *rehearse {
 		return b.dry(ctx, picked, proven, models, expected)
