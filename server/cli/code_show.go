@@ -58,7 +58,11 @@ func some(what string) cobra.PositionalArgs {
 
 // symbolAction is a command that asks one method about each symbol it is given.
 func (e *env) symbolAction(name, short, long, example string, ask func(codeScope) codeQuestion) *cobra.Command {
-	return e.codeCommand(name+" <SYMBOL>...", short, long+"\n\n"+severalHelp+"\n\n"+symbolHelp+"\n\n"+answerHelp, example, some("a symbol, or several"),
+	address := symbolHelp
+	if ask(codeScope{}).uses {
+		address = usesHelp
+	}
+	return e.codeCommand(name+" <SYMBOL>...", short, long+"\n\n"+severalHelp+"\n\n"+address+"\n\n"+answerHelp, example, some("a symbol, or several"),
 		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
 			q := ask(s)
 			return e.showEach(cmd, s, args, q, func(each []codeResult, _ string) []codeText {
@@ -474,7 +478,7 @@ type shownCode struct {
 func (e *env) showCommand() *cobra.Command {
 	var refs bool
 	cmd := e.codeCommand("show <SYMBOL>...", "Print the code of symbols, and the code that uses them",
-		"Each declaration is printed whole, with the comment above it, under a line\nwith <PATH>:<LINE>-<LINE>, its kind and its name path. A name that no\nsymbol has in full stands for every symbol whose name path ends in it, so\nRequest finds Language.Request, and a name several symbols share prints\neach.\n\n--refs prints what uses the symbols too: each function or other declaration\nwith a use in it, once, with the lines the uses are on. One of more than 24\nlines is cut to its first lines and the 3 lines around each use, and\n... <LINE>-<LINE> stands for what is left out. The more there is, the fewer\nlines around each use are printed. A use outside any declaration, as in an\nimport, is that line alone.\n\nAt most 20,000 bytes are printed, and 9,000 of an answer that isn't\ncomplete. A declaration that doesn't fit is cut, which the last line\nsays, and --all prints everything whole.\n\n"+symbolHelp+"\n\nThe last line says how much was checked: complete, partial with what was not\nand why, or unavailable with why. Several symbols are answered in the order\ngiven, each under a line that begins with == and has the symbol and how its\nanswer ends. Exit codes: 0 complete, 4 partial, 5 unavailable.",
+		"Each declaration is printed whole, with the comment above it, under a line\nwith <PATH>:<LINE>-<LINE>, its kind and its name path. A name that no\nsymbol has in full stands for every symbol whose name path ends in it, so\nRequest finds Language.Request. Without --refs, a name that several symbols\nshare prints each, however many they are.\n\n--refs prints what uses the symbols too: each function or other declaration\nwith a use in it, once, with the lines the uses are on. One of more than 24\nlines is cut to its first lines and the 3 lines around each use, and\n... <LINE>-<LINE> stands for what is left out. The more there is, the fewer\nlines around each use are printed. A use outside any declaration, as in an\nimport, is that line alone.\n\nAt most 20,000 bytes are printed, and 9,000 of an answer that isn't\ncomplete. A declaration that doesn't fit is cut, which the last line\nsays, and --all prints everything whole.\n\n"+usesHelp+"\n\nThe last line says how much was checked: complete, partial with what was not\nand why, or unavailable with why. Several symbols are answered in the order\ngiven, each under a line that begins with == and has the symbol and how its\nanswer ends. Exit codes: 0 complete, 4 partial, 5 unavailable.",
 		"  Read three functions:\n    nyte code show env.report newCodeScope Language.Request\n\n  Read a function and all that calls it:\n    nyte code show newCodeScope --refs",
 		some("a symbol, or several"),
 		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
