@@ -30,6 +30,8 @@ var (
 	draft     = flag.String("draft", "", "merged: a task's file that is not in the suite, to prepare, admit and prove as if it were")
 	admits    = flag.Bool("admit", false, "merged: print what the hidden tests of each task need that the base lacks and whether the statement says it, and fail on what it doesn't")
 	chart     = flag.String("chart", "", "promax, merged: files of records, comma separated, to draw as an SVG: score against the list price of a trial, a line for each arm through its models")
+	joins     = flag.String("pair", "", "promax, merged: files of records, comma separated, whose none arm is joined with the engine arm of -with, under the name -variant, into the new file -out; refused where the conditions differ")
+	with      = flag.String("with", "", "promax, merged: the files of records whose engine arm -pair joins")
 	exports   = flag.String("export", "", "promax, merged: files of records, comma separated, to print as a row for each model, effort and arm: score, cost and their intervals over the tasks")
 	week      = flag.Float64("week", 60, "promax, merged: begin no trial once the harness says this much of its plan's weekly window is used, in percent, and stop; 0 doesn't watch it")
 	loaded    = flag.Float64("load", 15, "promax, merged: start a trial, and time the engine with -probe, once the machine's load over a minute is under this; 0 doesn't wait")
@@ -76,6 +78,29 @@ func promaxRun(ctx context.Context) error {
 			return err
 		}
 		summarizeSwe(os.Stdout, records)
+		return nil
+	}
+	if *joins != "" {
+		first, err := readRecords(*joins)
+		if err != nil {
+			return err
+		}
+		second, err := readRecords(*with)
+		if err != nil {
+			return err
+		}
+		if exists(*out) {
+			return fmt.Errorf("%s is there already: name another file with -out", *out)
+		}
+		joined, err := pairUp(first, second, *variant)
+		if err != nil {
+			return err
+		}
+		for _, r := range joined {
+			if err := appendRecord(*out, r); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	if *exports != "" {

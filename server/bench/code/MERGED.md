@@ -83,6 +83,30 @@ Claude Code reports a cost and Codex reports tokens alone: input, the part of it
 
 The export has a column for each, and the chart takes the computed one. On the eight recorded trials of promax the computed cost is within 0.1% of the reported one for six and 3 to 4% under for two, which had a request that Claude Code's session file doesn't hold. Nobody is billed either on a subscription.
 
+## An engine arm run later
+
+The section and the skill were rewritten after the first engine trials, so that they tell an agent to use the engine and don't leave the choice to it. The trials with the first text are kept and reported as `optional`. The none arm isn't told of the engine, so its trials hold for the new text too. This has to be the same for that:
+
+- **nyte:** the engine of `32a85f118f`. The section and the skill are both in `packages/agent/src/extensions/code.ts`, and this names no other file:
+
+  ```sh
+  git diff --name-only 32a85f118f <commit> -- . ':!server/bench' ':!*.md'
+  ```
+
+- **Harnesses:** Claude Code 2.1.354 and codex-cli 0.179.0, with the settings above.
+- **Models:** the five, resolved to `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `gpt-6-luna` and `gpt-6.3-astra`, all at the effort `medium`.
+- **Tasks:** the files in `merged/`, and the proofs in `selfcheck.json` that name the tests.
+- **Grading:** up to three times when a needed test fails.
+- **Machine:** go1.27.5, the same modules, the caches warmed the same way, lanes beside each other.
+
+`-pair` joins the arms and refuses a pair whose harness version, models, effort, base commit, `.nyte/code.json`, number of tests that must turn or way of grading differ. git and the reader have to see to the rest.
+
+```sh
+bin/codebench -suite merged -pair <none records> -with <engine records> -variant told -out told.jsonl
+```
+
+What can't be the same is the time. The arms of a pair no longer ran one after the other, so a model that its maker changes in between, under the same name, would count as the engine's doing.
+
 ## Speed of the machine
 
 The pilot runs in lanes at the same time, so wall time is recorded and not compared, and a record has the machine's load at its start and end. A lane is a scratch folder of its own with its own home, caches and records. Both arms of a pair run in one lane, one after the other. Without `-load 0` a trial waits until the load over a minute is under 15.

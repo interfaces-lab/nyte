@@ -26,6 +26,8 @@ import (
 type sweRecord struct {
 	Created string `json:"created"`
 	Fresh   bool   `json:"fresh,omitzero"`
+	// Version is the harness's own, as its session file has it.
+	Version string `json:"harness_version,omitzero"`
 	// Commit is the commit nyte was built from.
 	Commit string `json:"commit,omitzero"`
 	// Prompt is the SHA-256 of what the agent was sent.
@@ -221,7 +223,8 @@ func (b bench) keepSkill(r *record) error {
 		return err
 	}
 	if section, err := os.ReadFile(filepath.Join(dir, "section-"+harnessOf(r.Agent)+"-"+b.build+".md")); err == nil { //nolint:gosec // The bench's own file.
-		r.Swe.Section = hashed(string(section))
+		// It names the skill's file, which is in the lane's own folder.
+		r.Swe.Section = hashed(strings.ReplaceAll(string(section), b.scratch, ""))
 	}
 	kept := filepath.Join(dir, r.Skill+".md")
 	if exists(kept) {
@@ -449,6 +452,7 @@ func (w *sweRecord) read(seen session) {
 			w.Effort = q.Effort
 		}
 	}
+	w.Version = seen.Version
 	w.Computed, _ = seen.computed()
 	w.Requests, w.Compactions = len(seen.Requests), seen.Compactions
 }
