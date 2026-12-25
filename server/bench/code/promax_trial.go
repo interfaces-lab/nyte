@@ -26,6 +26,10 @@ import (
 type sweRecord struct {
 	Created string `json:"created"`
 	Fresh   bool   `json:"fresh,omitzero"`
+	// Began is when the agent was asked. Models beside it has the exact IDs that
+	// answered, so a model changed between two runs under one name shows where
+	// its maker gives it another ID.
+	Began string `json:"began,omitzero"`
 	// Version is the harness's own, as its session file has it.
 	Version string `json:"harness_version,omitzero"`
 	// Commit is the commit nyte was built from.
@@ -391,6 +395,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		return seen.by(expected, effort)
 	}
 	began := time.Now()
+	r.Swe.Began = began.UTC().Format(time.RFC3339)
 	r.Swe.Load[0] = load(ctx)
 	asked := b.ask(ctx, owner, r.message(in.prompt()), &r)
 	r.Swe.Load[1] = load(context.WithoutCancel(ctx))

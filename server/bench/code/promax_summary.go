@@ -161,6 +161,20 @@ func summarizeSwe(w io.Writer, records []record) {
 	}
 }
 
+// daysOf is the first and the last time an agent of the records was asked.
+func daysOf(records []record) string {
+	var at []string
+	for _, r := range records {
+		if r.Swe.Began != "" {
+			at = append(at, r.Swe.Began)
+		}
+	}
+	if len(at) == 0 {
+		return ""
+	}
+	return slices.Min(at) + " to " + slices.Max(at)
+}
+
 func namesOf(records []record) []string {
 	var names []string
 	for _, r := range records {
@@ -212,6 +226,9 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 		}
 		fmt.Fprintf(w, "%-7s passed %d of %d (%.0f%%)  tokens to success %s  %s $%.2f in all, %s for a pass  tokens in all %s  out of time %d\n",
 			name, passes, len(rows), percent(float64(passes), float64(len(rows))), success, kind, cost, each, tokens(spent), timeouts)
+		if days := daysOf(rows); days != "" {
+			fmt.Fprintf(w, "%-8s asked %s, answered by %s\n", "", days, strings.Join(namesOf(rows), ", "))
+		}
 		if slices.ContainsFunc(rows, func(r record) bool { return r.Swe.Second != nil }) {
 			fmt.Fprintf(w, "%-8s by the second grade of the tasks that have one, made after results were seen: %d of %d\n", "", second, len(rows))
 		}

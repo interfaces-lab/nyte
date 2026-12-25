@@ -111,7 +111,7 @@ func rowsOf(records []record) []row {
 // none has none.
 func export(w io.Writer, records []record) error {
 	out := csv.NewWriter(w)
-	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "score_second", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "engine_calls", "new_lint", "files_outside", "build", "skill", "section"}); err != nil {
+	if err := out.Write([]string{"variant", "arm", "harness", "model", "effort", "tasks", "trials", "score", "score_low", "score_high", "score_second", "list_price_usd", "list_price_low", "list_price_high", "reported_usd", "tests_turned", "tokens", "seconds", "engine_trials", "engine_calls", "new_lint", "files_outside", "build", "skill", "section", "first_asked", "last_asked"}); err != nil {
 		return err
 	}
 	number := func(v float64) string {
@@ -122,6 +122,7 @@ func export(w io.Writer, records []record) error {
 	}
 	for _, p := range rowsOf(records) {
 		trials, used := 0, 0
+		first, last, _ := strings.Cut(daysOf(slices.Concat(p.trials...)), " to ")
 		for _, rows := range p.trials {
 			trials += len(rows)
 			for _, r := range rows {
@@ -151,7 +152,7 @@ func export(w io.Writer, records []record) error {
 				return float64(r.Swe.Lint.New)
 			})),
 			number(p.over(func(r record) float64 { return float64(len(r.Swe.Reach.Outside)) })),
-			p.build, p.skill, p.section,
+			p.build, p.skill, p.section, first, last,
 		}
 		if err := out.Write(line); err != nil {
 			return err
