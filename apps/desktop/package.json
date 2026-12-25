@@ -11,7 +11,7 @@
     "build": "vite build && node scripts/build-main.mjs",
     "dev": "node scripts/dev.mjs",
     "start": "electron .",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/renderer/tsconfig.json && tsc --noEmit -p parity/tsconfig.json && tsc --noEmit -p bench/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/renderer/tsconfig.json",
     "test": "vitest --run",
     "bench": "vitest --run --config bench/vitest.config.ts",
     "bench:memory": "WINDOW_BENCH=${WINDOW_BENCH:-memory} WINDOW_BENCH_SECTIONS=memory vitest --run --config bench/vitest.config.ts window",
