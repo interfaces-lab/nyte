@@ -315,7 +315,9 @@ func (b bench) linter(in instance) string {
 }
 
 // lint runs the linter of the repository in the packages the copy's change is
-// in. The linter itself leaves out what is not on a changed line.
+// in. The linter itself leaves out what is not on a changed line. It reads no
+// tests: those of the base may not build with a change that renames, and the
+// hidden ones that would replace them are not the agent's.
 func (b bench) lint(ctx context.Context, in instance, base string) (*linted, error) {
 	program := filepath.Join(b.linter(in), "golangci-lint")
 	if !exists(program) {
@@ -338,7 +340,7 @@ func (b bench) lint(ctx context.Context, in instance, base string) (*linted, err
 		return &linted{}, nil
 	}
 	config := lintConfig(b.copyDir())
-	args := []string{"run", "--config", config, "--new-from-rev", base, "--output.json.path", "stdout", "--output.text.path", "stderr", "--show-stats=false", "--max-issues-per-linter=0", "--max-same-issues=0", "--allow-parallel-runners", "--build-tags", in.tags}
+	args := []string{"run", "--config", config, "--new-from-rev", base, "--output.json.path", "stdout", "--output.text.path", "stderr", "--show-stats=false", "--max-issues-per-linter=0", "--max-same-issues=0", "--allow-parallel-runners", "--tests=false", "--build-tags", in.tags}
 	cmd := exec.CommandContext(ctx, "sandbox-exec", slices.Concat([]string{"-p", profile(), program}, args, folders)...) //nolint:gosec // The bench wrote the command.
 	cmd.Dir = b.copyDir()
 	cmd.Env = append(os.Environ(), b.goEnv(b.cacheDir())...)
