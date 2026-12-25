@@ -208,7 +208,7 @@ func (b bench) clear() error {
 	}
 	var failed error
 	// Claude Code keeps what a command in the background prints in a folder of /tmp for the working folder.
-	printed, _ := filepath.Glob(filepath.Join("/private/tmp", fmt.Sprintf("claude-%d", os.Getuid()), unsafeInSlug.ReplaceAllString(b.copyDir(), "-")+"*"))
+	printed, _ := filepath.Glob(fmt.Sprintf("/private/tmp/claude-%d/%s*", os.Getuid(), unsafeInSlug.ReplaceAllString(b.copyDir(), "-")))
 	for _, dir := range append(slices.Concat(printed, b.leftovers()), b.copyDir(), b.homeDir(), b.tmpDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
 		failed = errors.Join(failed, os.RemoveAll(dir))
 	}
