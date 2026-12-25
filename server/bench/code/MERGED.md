@@ -102,6 +102,7 @@ sh bench/code/build-head.sh $S/bin
 $S/bin/codebench -suite merged -prepare
 $S/bin/codebench -suite merged -selfcheck
 $S/bin/codebench -suite merged -admit
+$S/bin/codebench -suite merged -probe -nyte $S/bin/nyte
 $S/bin/codebench -suite merged -dry -nyte $S/bin/nyte
 ```
 

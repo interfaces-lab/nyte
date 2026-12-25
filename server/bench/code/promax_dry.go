@@ -384,9 +384,10 @@ func (b bench) keepSection(harness, section string) error {
 
 var declaredName = regexp.MustCompile(`(?m)^(?:func|type) ([A-Za-z]\w{3,})`)
 
-// probe asks the engine in the task's copy, with gopls's cache empty and then
-// as a trial finds it: its status, and the uses of the first thing declared in
-// the first Go file the official patch changes.
+// probe asks the engine in the task's copy as a trial of the engine arm finds
+// it, once with gopls's cache empty: its status, and the code and the uses of the
+// first thing declared in the first Go file the official patch changes. It fails
+// when the engine doesn't start or gives no answer.
 func (b bench) probe(ctx context.Context, in instance) error {
 	for _, cache := range []string{"cold", "warm"} {
 		if err := errors.Join(b.warmUp(ctx, in), b.clear(), b.freshCaches()); err != nil {
@@ -400,9 +401,17 @@ func (b bench) probe(ctx context.Context, in instance) error {
 		if _, err := b.sweCopy(ctx, in); err != nil {
 			return err
 		}
+		hidden, err := b.hidden(harnessClaude)
+		if err != nil {
+			return err
+		}
+		shells, err := b.harnessEnv(ctx, harnessClaude)
+		if err != nil {
+			return err
+		}
 		with := b
-		with.env = b.goEnv(b.cacheDir())
-		with.wrap = []string{"sandbox-exec", "-p", profile()}
+		with.env = slices.Concat(b.goEnv(b.cacheDir()), shells)
+		with.wrap = []string{"sandbox-exec", "-p", profile(hidden...)}
 		owner, stop, err := with.serve(ctx)
 		if err != nil {
 			return err
@@ -429,7 +438,7 @@ func (b bench) probe(ctx context.Context, in instance) error {
 				break
 			}
 		}
-		for _, args := range [][]string{{"code", "status"}, {"code", "refs", subject}, {"code", "refs", subject}} {
+		for _, args := range [][]string{{"code", "status"}, {"code", "show", subject}, {"code", "refs", subject}} {
 			if err != nil {
 				break
 			}
@@ -449,6 +458,10 @@ func (b bench) probe(ctx context.Context, in instance) error {
 			}
 			lines := strings.Split(strings.TrimSpace(string(printed)), "\n")
 			fmt.Printf("  %s  nyte %-70s exit %d in %5.1f s, %3d lines: %.220s\n", cache, strings.Join(args, " "), code, time.Since(began).Seconds(), len(lines), lines[len(lines)-1])
+			// 4 is an answer that says it isn't complete.
+			if err == nil && code != 0 && code != 4 {
+				err = fmt.Errorf("nyte %s exits %d", strings.Join(args, " "), code)
+			}
 		}
 		stop()
 		b.endStrays(ctx)
