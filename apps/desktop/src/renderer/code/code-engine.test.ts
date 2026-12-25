@@ -18,12 +18,12 @@ const REFERENCES = {
   selected: { row: KNOWN[1], highlighted: true, moved: false },
 };
 
-test("the editor asks the language server for the outline and the references it knows, the code engine for the references it missed, a rename and the problems of the open files, keeps the selected reference in its place while others are added, shows what an answer left unchecked, and says it is checking once a check has run for a second", async () => {
+test("the editor asks the language server for the outline and the references it knows, the server for the references it missed and a rename, the code engine for the problems of the open files, keeps the selected reference in its place while others are added, shows what an answer left unchecked, and says it is checking once a check has run for a second", async () => {
   const output = await testRenderer(new URL("./code-engine.browser-test.tsx", import.meta.url));
 
   expect(output).toEqual({
     outline: ["extensionHost, function, line 1", "made, constant, line 4"],
-    engine: ["code.references", "code.rename", "code.check"],
+    engine: ["language.uses", "language.rename", "code.check"],
     references: { below: REFERENCES, above: REFERENCES },
     referencesAsked: [1, 4, 34].map((line) => ({ folder: FOLDER, path: PATH, line, column: 19 })),
     unavailable: "Cannot find referencestypescript has no referencesProvider",
@@ -44,7 +44,6 @@ test("the editor asks the language server for the outline and the references it 
           column: 19,
           new_name: "host",
           expect: "3f2a9c0d1b7e4a55",
-          partial: true,
         },
       ],
     },
