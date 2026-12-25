@@ -90,12 +90,13 @@ func TestACommandIsReadOutOfItsLoginShell(t *testing.T) {
 	t.Parallel()
 
 	for command, want := range map[string]string{
-		`/bin/zsh -lc 'nyte code refs X'`:        `nyte code refs X`,
-		`/bin/zsh -lc "grep -rn \"a b\" ."`:      `grep -rn "a b" .`,
-		`/bin/zsh -lc 'echo '"'"'x'"'"' > a.go'`: `echo 'x' > a.go`,
-		`/bin/zsh -lc ls`:                        `ls`,
-		`go test ./...`:                          `go test ./...`,
-		`bash -c 'x' && y`:                       `'x' && y`,
+		`/bin/zsh -lc 'nyte code refs X'`:                  `nyte code refs X`,
+		`/bin/zsh -lc "grep -rn \"a b\" ."`:                `grep -rn "a b" .`,
+		`/bin/zsh -lc 'echo '"'"'x'"'"' > a.go'`:           `echo 'x' > a.go`,
+		`/bin/zsh -lc ls`:                                  `ls`,
+		`go test ./...`:                                    `go test ./...`,
+		`bash -c 'x' && y`:                                 `bash -c 'x' && y`,
+		`/bin/zsh -lc 'echo '"'%an' \"\$x\"; "'ls | head'`: `echo '%an' "$x"; ls | head`,
 	} {
 		if got := unwrapped(command); got != want {
 			t.Errorf("%s holds %q, want %q", command, got, want)

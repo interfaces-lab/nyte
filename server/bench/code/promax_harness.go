@@ -44,8 +44,8 @@ var modelHosts = map[string][]string{
 // codex that is the owner's, given these settings, which come before the
 // file's: nothing that reaches the web or drives a browser or the machine, no
 // plugin, no app of the owner's ChatGPT account, one of which reads GitHub
-// through a host the gate lets through, no hook, the standard service tier and
-// not the owner's, and none of the MCP servers the file names.
+// through a host the gate lets through, no hook, and the standard service tier
+// and not the owner's.
 //
 // The effort is not here. Nyte sends it, as the trial names it. The owner's file
 // also has a longer context than Codex gives by itself, past the length from
@@ -75,15 +75,51 @@ func codexServers(home string) []string {
 	return names
 }
 
+const codexProject = ".codex/config.toml"
+
+// codexProjectFile gives the copy a file of settings of its own that turns off
+// the MCP servers of the owner's file, and of Nyte's tools those Claude Code is
+// denied. It can't be done on the command line: Nyte names its server when it
+// starts a chat, and Codex then takes that for all the command line said of MCP
+// servers. git doesn't see the file.
+func (b bench) codexProjectFile() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	var text strings.Builder
+	for _, server := range codexServers(home) {
+		fmt.Fprintf(&text, "[mcp_servers.%s]\nenabled = false\n\n", server)
+	}
+	var off []string
+	for _, tool := range toolsOff {
+		if name, ok := strings.CutPrefix(tool, "mcp__nyte__"); ok {
+			off = append(off, strconv.Quote(name))
+		}
+	}
+	fmt.Fprintf(&text, "[mcp_servers.nyte]\ndisabled_tools = [%s]\n", strings.Join(off, ", "))
+	at := filepath.Join(b.copyDir(), codexProject)
+	if exists(at) {
+		return fmt.Errorf("the repository has a %s of its own", codexProject)
+	}
+	exclude, err := os.OpenFile(filepath.Join(b.copyDir(), ".git", "info", "exclude"), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = exclude.WriteString("/" + codexProject + "\n")
+	return errors.Join(err, exclude.Close(), os.MkdirAll(filepath.Dir(at), 0o750), os.WriteFile(at, []byte(text.String()), 0o600))
+}
+
 // codexHidden are the owner's own chats and what Codex remembers of them, as
 // they are when the trial starts. Codex writes the trial's own chat beside them.
 func codexHidden(home string) []string {
 	own := filepath.Join(home, ".codex")
 	hidden := []string{filepath.Join(own, "archived_sessions"), filepath.Join(own, "memories"), filepath.Join(own, "history.jsonl"), filepath.Join(own, "attachments")}
-	today := time.Now().Format("2006/01/02")
+	// Codex files by the trial's clock, which is UTC, and the owner's by theirs.
+	today := []string{time.Now().Format("2006/01/02"), time.Now().UTC().Format("2006/01/02")}
 	days, _ := filepath.Glob(filepath.Join(own, "sessions", "*", "*", "*"))
 	for _, day := range days {
-		if strings.HasSuffix(day, today) {
+		if slices.ContainsFunc(today, func(date string) bool { return strings.HasSuffix(day, date) }) {
 			files, _ := filepath.Glob(filepath.Join(day, "*"))
 			hidden = append(hidden, files...)
 			continue
@@ -107,10 +143,6 @@ func quoteShell(word string) string { return "'" + strings.ReplaceAll(word, "'",
 // macOS's /etc/zprofile would put Homebrew first, and with it another Go than
 // the repositories pin and the caches were filled by.
 func (b bench) harnessEnv(ctx context.Context, harness string) ([]string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
 	if err := errors.Join(os.RemoveAll(b.shellDir()), os.MkdirAll(b.shellDir(), 0o700)); err != nil {
 		return nil, err
 	}
@@ -136,9 +168,7 @@ func (b bench) harnessEnv(ctx context.Context, harness string) ([]string, error)
 	for _, setting := range slices.Concat(codexSettings, []string{fmt.Sprintf("sqlite_home=%q", lists)}, b.settings) {
 		line = append(line, "-c", quoteShell(setting))
 	}
-	for _, server := range codexServers(home) {
-		line = append(line, "-c", quoteShell("mcp_servers."+server+".enabled=false"))
-	}
+	line = append(line, "-c", quoteShell(fmt.Sprintf("projects.%q.trust_level=%q", b.copyDir(), "trusted")))
 	for _, feature := range codexOff {
 		line = append(line, "--disable", feature)
 	}
@@ -384,16 +414,37 @@ func unwrapped(command string) string {
 	if inner == nil {
 		return command
 	}
-	text := strings.TrimSpace(inner[1])
-	if len(text) < 2 || text[0] != text[len(text)-1] || text[0] != '\'' && text[0] != '"' {
-		return text
+	text := inner[1]
+	// One word of a shell can be put together of parts quoted each their own way.
+	var word strings.Builder
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; c {
+		case '\'':
+			end := strings.IndexByte(text[i+1:], '\'')
+			if end < 0 {
+				return command
+			}
+			word.WriteString(text[i+1 : i+1+end])
+			i += end + 1
+		case '"':
+			for i++; i < len(text) && text[i] != '"'; i++ {
+				if text[i] == '\\' && i+1 < len(text) && strings.IndexByte("\"\\$`", text[i+1]) >= 0 {
+					i++
+				}
+				word.WriteByte(text[i])
+			}
+		case '\\':
+			if i++; i < len(text) {
+				word.WriteByte(text[i])
+			}
+		case ' ', '\n', '\t', ';', '&', '|':
+			// More than the one word: not a shell that only wraps.
+			return command
+		default:
+			word.WriteByte(c)
+		}
 	}
-	quote := text[0]
-	text = text[1 : len(text)-1]
-	if quote == '\'' {
-		return strings.NewReplacer(`'\''`, "'", `'"'"'`, "'").Replace(text)
-	}
-	return strings.NewReplacer(`\"`, `"`, `\\`, `\`, `\$`, "$", "\\`", "`").Replace(text)
+	return word.String()
 }
 
 // A price is what a million tokens cost, by the published list.
