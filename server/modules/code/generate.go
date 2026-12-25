@@ -28,7 +28,7 @@ type (
 func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
@@ -69,7 +69,7 @@ func (c *Code) generate(ctx context.Context, _ api.Owner, p generateParams) (cha
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}

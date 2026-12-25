@@ -163,12 +163,19 @@ func (e *env) usesOfEach(cmd *cobra.Command, s codeScope, q codeQuestion, symbol
 	if err != nil || len(declared.rows) > sharedLimit {
 		return nil
 	}
+	other := strings.TrimPrefix(declared.Answer.others(), "; ")
 	each, uses, at := make([]codeResult, len(declared.rows)), make([][]string, len(declared.rows)), make([]string, len(declared.rows))
 	for i, row := range declared.rows {
 		q.params = map[string]any{"path": row.Path, "line": row.Line, "column": row.Column}
 		maps.Copy(q.params, options)
 		if each[i], err = e.ask(cmd, s, q); err != nil {
 			return []codeGroup{{asked: symbol, err: err}}
+		}
+		if other != "" {
+			if each[i].Answer.Checked != "" {
+				each[i].Answer.Checked += "; "
+			}
+			each[i].Answer.Checked += other
 		}
 		at[i] = s.at(row)
 		for _, use := range each[i].rows {
@@ -224,7 +231,7 @@ func (s codeScope) shownByFamily(symbol string, r codeResult) []codeGroup {
 // shownOf is the part of an answer of code.show that is about some of its
 // declarations: them, what uses them, and what was not checked of either.
 func (r codeResult) shownOf(family []int) codeResult {
-	one := codeResult{Answer: codeAnswer{Declared: r.Answer.Declared}}
+	one := codeResult{Answer: codeAnswer{Declared: r.Answer.Declared, Checked: strings.TrimPrefix(r.Answer.others(), "; ")}}
 	if len(family) > 1 {
 		one.shared = len(family)
 	}
@@ -339,6 +346,7 @@ func together(q codeQuestion, each []codeResult) (codeResult, error) {
 		one.Outside = max(one.Outside, r.Outside)
 		one.Answer.Unchecked = append(one.Answer.Unchecked, r.Answer.Unchecked...)
 		one.Answer.Declared = cmp.Or(one.Answer.Declared, r.Answer.Declared)
+		one.Answer.Checked = cmp.Or(one.Answer.Checked, strings.TrimPrefix(r.Answer.others(), "; "))
 	}
 	if none == len(each) {
 		return each[0], nil

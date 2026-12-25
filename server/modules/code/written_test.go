@@ -383,3 +383,126 @@ func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 		t.Errorf("renaming dep.glue answers %+v, want %+v", refused, want)
 	}
 }
+
+func TestShortNameSharedByMethodsRefusesRenameAndReferences(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/short\n\ngo 1.24\n",
+		"main.go": strings.Join([]string{
+			"package short",
+			"",
+			"type A struct{}",
+			"func (A) Close() {}",
+			"",
+			"type B struct{}",
+			"func (B) Close() {}",
+			"",
+			"func use() { A{}.Close(); B{}.Close() }",
+			"",
+		}, "\n"),
+	})
+	owner := nytetest.New(t).Owner()
+
+	for _, tc := range []struct {
+		method string
+		with   params
+	}{
+		{"code.rename", params{"folder": dir, "symbol": "Close", "new_name": "Shut", "plan": true}},
+		{"code.references", params{"folder": dir, "symbol": "Close"}},
+	} {
+		err := owner.Call(tc.method, tc.with).AssertCode(api.CodeBadRequest).Err()
+		if err == nil || !strings.Contains(err.Message, "A.Close") || !strings.Contains(err.Message, "B.Close") {
+			t.Errorf("%s Close = %+v, want bad_request listing A.Close and B.Close", tc.method, err)
+		}
+	}
+}
+
+func TestFullMatchBesideMethodsNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/full\n\ngo 1.24\n",
+		"main.go": strings.Join([]string{
+			"package full",
+			"",
+			"func Close() {}",
+			"",
+			"type A struct{}",
+			"func (A) Close() {}",
+			"",
+			"type B struct{}",
+			"func (B) Close() {}",
+			"",
+			"func use() { Close(); A{}.Close(); B{}.Close() }",
+			"",
+		}, "\n"),
+	})
+	owner := nytetest.New(t).Owner()
+
+	refs := owner.Call("code.references", params{"folder": dir, "symbol": "Close"}).Decode[referenced]("")
+	if !strings.HasSuffix(refs.Answer.Checked, "2 other symbols end in Close") || len(refs.References) != 2 {
+		t.Errorf("refs Close = %+v, %+v, want 2 rows for func Close and 2 other symbols noted", refs.References, refs.Answer)
+	}
+	def := owner.Call("code.definition", params{"folder": dir, "symbol": "Close"}).Decode[defined]("")
+	if !strings.HasSuffix(def.Answer.Checked, "2 other symbols end in Close") || len(def.Definitions) != 1 || def.Definitions[0].Line != 3 {
+		t.Errorf("def Close = %+v, %+v, want line 3 and 2 other symbols noted", def.Definitions, def.Answer)
+	}
+	shown := owner.Call("code.show", params{"folder": dir, "symbol": "Close"}).Decode[struct {
+		Declarations []code.Declaration `json:"declarations"`
+		Answer       code.Answer        `json:"answer"`
+	}]("")
+	if !strings.HasSuffix(shown.Answer.Checked, "2 other symbols end in Close") || len(shown.Declarations) != 1 || shown.Declarations[0].Line != 3 {
+		t.Errorf("show Close = %+v, %+v, want line 3 and 2 other symbols noted", shown.Declarations, shown.Answer)
+	}
+
+	unscoped := owner.Call("code.rename", params{"folder": dir, "symbol": "Close", "new_name": "Shut", "plan": true}).AssertCode(api.CodeBadRequest).Err()
+	if unscoped == nil || !strings.Contains(unscoped.Message, "main.go:3:") || !strings.Contains(unscoped.Message, "A.Close") || !strings.Contains(unscoped.Message, "B.Close") {
+		t.Errorf("rename Close = %+v, want bad_request listing Close, A.Close and B.Close", unscoped)
+	}
+	scoped := owner.Call("code.rename", params{"folder": dir, "symbol": "main.go:Close", "new_name": "Shut", "plan": true}).Decode[renamed]("")
+	if scoped.Answer.State != code.Complete || len(scoped.Changes) != 1 || scoped.Changes[0].Edits != 2 {
+		t.Errorf("rename main.go:Close = %+v, want complete with 2 edits in main.go", scoped)
+	}
+}
+
+func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	var many strings.Builder
+	many.WriteString("package outside\n\nimport \"io\"\n\n")
+	for i := range 70 {
+		fmt.Fprintf(&many, "var _%d io.Closer\n", i)
+	}
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/outside\n\ngo 1.24\n",
+		"main.go": strings.Join([]string{
+			"package outside",
+			"",
+			"import (",
+			"\t\"io\"",
+			"\t\"os\"",
+			")",
+			"",
+			"func one(r io.Closer) { _ = r.Close() }",
+			"func two(r *os.File)  { _ = r.Close() }",
+			"",
+		}, "\n"),
+		"many.go": many.String(),
+	})
+	owner := nytetest.New(t).Owner()
+
+	for _, method := range []string{"code.definition", "code.references"} {
+		err := owner.Call(method, params{"folder": dir, "symbol": "r.Close"}).AssertCode(api.CodeBadRequest).Err()
+		if err == nil || !strings.Contains(err.Message, "written at main.go:8:") || !strings.Contains(err.Message, "written at main.go:9:") {
+			t.Errorf("%s r.Close = %+v, want bad_request listing both places in main.go", method, err)
+		}
+	}
+
+	closer := owner.Call("code.definition", params{"folder": dir, "symbol": "io.Closer"}).Decode[defined]("")
+	if closer.Answer.State != code.Partial || !slices.ContainsFunc(closer.Answer.Unchecked, func(g code.Unchecked) bool {
+		return g.What == "many.go" && strings.Contains(g.Why, "64")
+	}) {
+		t.Errorf("def io.Closer = %+v, want partial with many.go gap past 64 places", closer.Answer)
+	}
+}

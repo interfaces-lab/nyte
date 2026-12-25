@@ -33,7 +33,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return renameResult{Answer: because}, nil
 	}

@@ -132,7 +132,7 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
@@ -148,7 +148,7 @@ func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed
 func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
@@ -186,7 +186,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, err := q.target(p.symbolParams)
+	t, err := q.targetForEdit(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}

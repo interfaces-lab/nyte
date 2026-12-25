@@ -135,9 +135,7 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 	if len(want) == 0 || !filepath.IsLocal(cmp.Or(path, ".")) {
 		return nil, nil
 	}
-	ends := func(s symbol) bool {
-		return len(s.path) >= len(want) && slices.Equal(s.path[len(s.path)-len(want):], want)
-	}
+	ends := func(s symbol) bool { return hasSuffix(s.path, want) }
 
 	var (
 		found []symbol
@@ -171,14 +169,12 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 		}
 		found, by = read.symbols, read.by
 	}
-	if slices.ContainsFunc(found, func(s symbol) bool { return len(s.path) == len(want) }) {
-		found = slices.DeleteFunc(found, func(s symbol) bool { return len(s.path) > len(want) })
+	found, others, err := q.matchOutline(found, by, want, false)
+	if err != nil {
+		return nil, err
 	}
-	if len(found) > 1 {
-		var err error
-		if found, err = q.distinct(found, by); err != nil {
-			return nil, err
-		}
+	if others > 0 {
+		q.other = otherSymbols(others, strings.Join(want, "."))
 	}
 	// What is outermost is what a reader most likely means.
 	slices.SortStableFunc(found, func(a, b symbol) int { return cmp.Compare(len(a.path), len(b.path)) })

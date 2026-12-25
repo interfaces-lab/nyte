@@ -73,8 +73,9 @@ type query struct {
 	folder string
 	roots  []string
 	*queryResources
-	gaps []Unchecked
-	own  *checking
+	gaps  []Unchecked
+	other string
+	own   *checking
 }
 
 type queryResources struct {
@@ -366,7 +367,20 @@ func limit(server *language.Server) int {
 	return showLimit
 }
 
+func otherSymbols(n int, name string) string {
+	if n == 1 {
+		return "1 other symbol ends in " + name
+	}
+	return fmt.Sprintf("%d other symbols end in %s", n, name)
+}
+
 func (q *query) answer(provider, checked string) Answer {
+	if q.other != "" {
+		if checked != "" {
+			checked += "; "
+		}
+		checked += q.other
+	}
 	if len(q.gaps) == 0 {
 		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
 	}
@@ -792,11 +806,20 @@ func (q *query) unread() string {
 }
 
 type unresolved struct {
-	several []string
-	passed  bool
+	several    []string
+	passed     bool
+	passedName string
 }
 
 func (q *query) target(p symbolParams) (*target, error) {
+	return q.resolveTarget(p, false)
+}
+
+func (q *query) targetForEdit(p symbolParams) (*target, error) {
+	return q.resolveTarget(p, true)
+}
+
+func (q *query) resolveTarget(p symbolParams, forEdit bool) (*target, error) {
 	cursor := p.Path != "" || p.Line != 0 || p.Column != 0
 	if p.Symbol == "" && !cursor || p.Symbol != "" && cursor {
 		return nil, &api.Error{Code: api.CodeBadRequest, Message: "address the symbol by symbol, a name path, or by path, line and column, and not by both"}
@@ -812,7 +835,7 @@ func (q *query) target(p symbolParams) (*target, error) {
 	if slices.Contains(want, "") || path != "" && !filepath.IsLocal(path) || path == "" && strings.Contains(p.Symbol, ":") {
 		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not a name path: write [path:]Name.Name, with a path inside the folder", p.Symbol)}
 	}
-	return q.targetNamed(path, name, want)
+	return q.targetNamed(path, name, want, forEdit)
 }
 
 func (q *query) targetAt(path string, line, column int) (*target, error) {
@@ -842,9 +865,31 @@ func (q *query) targetAt(path string, line, column int) (*target, error) {
 	return &target{file: file, at: at, server: server, name: name}, nil
 }
 
-func (q *query) targetNamed(path, name string, want []string) (*target, error) {
+// matchOutline picks symbols whose path ends in want. When any path is want
+// in full, only those are kept unless keepAll is set; others counts the longer
+// paths left out.
+func (q *query) matchOutline(found []symbol, by map[string]*language.Server, want []string, keepAll bool) (kept []symbol, others int, err error) {
+	matched := slices.DeleteFunc(slices.Clone(found), func(s symbol) bool { return !hasSuffix(s.path, want) })
+	if len(matched) > 1 {
+		if matched, err = q.distinct(matched, by); err != nil {
+			return nil, 0, err
+		}
+	}
+	if keepAll || !slices.ContainsFunc(matched, func(s symbol) bool { return len(s.path) == len(want) }) {
+		return matched, 0, nil
+	}
+	for _, s := range matched {
+		if len(s.path) == len(want) {
+			kept = append(kept, s)
+		} else {
+			others++
+		}
+	}
+	return kept, others, nil
+}
+
+func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*target, error) {
 	last := want[len(want)-1]
-	matches := func(s symbol) bool { return slices.Equal(s.path, want) }
 	near := func(s symbol) bool { return len(s.path) > 0 && s.path[len(s.path)-1] == last }
 
 	var (
@@ -883,30 +928,28 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 		within = "the " + count(read.files, "file") + " that mention it"
 	}
 
-	exact := slices.DeleteFunc(slices.Clone(found), func(s symbol) bool { return !matches(s) })
-	if len(exact) > 1 {
-		var err error
-		if exact, err = q.distinct(exact, by); err != nil {
-			return nil, err
-		}
+	// Unscoped edits keep every suffix match so a bare name never picks one symbol over others ending in it.
+	kept, others, err := q.matchOutline(found, by, want, forEdit && path == "")
+	if err != nil {
+		return nil, err
 	}
 	// Try resolving symbols absent from outlines via uses, search, or embedded members.
 	var missing unresolved
-	if len(exact) == 0 && path == "" {
+	if len(kept) == 0 && path == "" {
 		t, u, err := q.targetOutsideOutline(name, want)
 		if t != nil || err != nil {
 			return t, err
 		}
 		missing = u
 	}
-	switch len(exact) {
+	switch len(kept) {
 	case 0:
 		if len(missing.several) > 0 {
 			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(missing.several), strings.Join(missing.several, "\n"), q.unread())}
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
 		if missing.passed {
-			message += fmt.Sprintf(", and not every place .%s is written was asked about: address it by the path, line and column of one", last)
+			message += fmt.Sprintf(", and not every place %s is written was asked about: address it by the path, line and column of one", cmp.Or(missing.passedName, "."+last))
 		}
 		if inside := slices.DeleteFunc(found, func(s symbol) bool { return !near(s) }); len(inside) > 0 {
 			message += fmt.Sprintf(". Named %s inside something else:\n%s", last, q.describe(inside))
@@ -914,10 +957,10 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 		return nil, &api.Error{Code: api.CodeNotFound, Message: message + q.unread()}
 	case 1:
 	default:
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one with its file before the name, as path:%s, or by path, line and column:\n%s%s", name, len(exact), name, q.describe(exact), q.unread())}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one with its file before the name, as path:%s, or by path, line and column:\n%s%s", name, len(kept), name, q.describe(kept), q.unread())}
 	}
 
-	one := exact[0]
+	one := kept[0]
 	server := by[one.file]
 	// The scan read the file with whichever server of its kind was at hand; ask it as if the file had been addressed.
 	if path == "" {
@@ -925,6 +968,9 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 		if server, err = q.serve(one.file); err != nil {
 			return nil, err
 		}
+	}
+	if !forEdit && others > 0 {
+		q.other = otherSymbols(others, name)
 	}
 	return &target{place: one.place, server: server, name: last, declared: true}, nil
 }
@@ -958,6 +1004,9 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 		}
 		var err error
 		leads[i], err = q.definitionAt(server, at)
+		if refused(err) {
+			return nil
+		}
 		return err
 	})
 	if err != nil {
@@ -981,7 +1030,10 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	for group := range symbols {
 		first := -1
 		for k := range symbols {
-			if same[k] == group && (first < 0 || led[k] && !led[first]) {
+			if same[k] != group {
+				continue
+			}
+			if first < 0 || led[k] && !led[first] || led[k] == led[first] && len(symbols[k].path) < len(symbols[first].path) {
 				first = k
 			}
 		}
