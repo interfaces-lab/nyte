@@ -181,7 +181,7 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 			owner := nytetest.New(t).Owner()
 
 			several := owner.Call("code.definition", params{"folder": dir, "symbol": "host"}).AssertCode(api.CodeBadRequest).Err()
-			if want := "host names 2 symbols; address one with its file before the name, as path:host, or by path, line and column:\napp/other.ts:1:5 function host\nlib/host.ts:1:5 function host"; several == nil || several.Message != want {
+			if want := "host names 2 symbols; address one by its name path as listed (with its file before it, path:Name, where two files declare one), or by path, line and column:\napp/other.ts:1:5 function host\nlib/host.ts:1:5 function host"; several == nil || several.Message != want {
 				t.Errorf("a name two files declare is refused with %+v, want\n%s", several, want)
 			}
 
@@ -334,7 +334,7 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 	}
 
 	several := owner.Call("code.definition", params{"folder": dir, "symbol": "host"}).AssertCode(api.CodeBadRequest).Err()
-	if want := "host names 2 symbols; address one with its file before the name, as path:host, or by path, line and column:\napp/other.go:1:5 function host\nlib/host.go:1:5 function host"; several == nil || several.Message != want {
+	if want := "host names 2 symbols; address one by its name path as listed (with its file before it, path:Name, where two files declare one), or by path, line and column:\napp/other.go:1:5 function host\nlib/host.go:1:5 function host"; several == nil || several.Message != want {
 		t.Errorf("a name two files declare is refused with %+v, want\n%s", several, want)
 	}
 	if shown := opened(); shown != "" {

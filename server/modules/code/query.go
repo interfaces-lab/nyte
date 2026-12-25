@@ -945,7 +945,11 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 	switch len(kept) {
 	case 0:
 		if len(missing.several) > 0 {
-			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(missing.several), strings.Join(missing.several, "\n"), q.unread())}
+			more := ""
+			if missing.passed {
+				more = fmt.Sprintf("; not every place %s is written was asked about, so there may be more", cmp.Or(missing.passedName, "."+last))
+			}
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols%s; address one by the path, line and column of a place it is written:\n%s%s", name, len(missing.several), more, strings.Join(missing.several, "\n"), q.unread())}
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
 		if missing.passed {
@@ -957,7 +961,7 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 		return nil, &api.Error{Code: api.CodeNotFound, Message: message + q.unread()}
 	case 1:
 	default:
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one with its file before the name, as path:%s, or by path, line and column:\n%s%s", name, len(kept), name, q.describe(kept), q.unread())}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one by its name path as listed (with its file before it, path:Name, where two files declare one), or by path, line and column:\n%s%s", name, len(kept), q.describe(kept), q.unread())}
 	}
 
 	one := kept[0]
@@ -976,16 +980,21 @@ func (q *query) targetNamed(path, name string, want []string, forEdit bool) (*ta
 }
 
 func (q *query) targetOutsideOutline(name string, want []string) (*target, unresolved, error) {
-	if t, u, err := q.targetByUse(name, want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+	var passed unresolved
+	if t, u, err := q.targetByUse(name, want); t != nil || len(u.several) > 0 || err != nil {
 		return t, u, err
+	} else if u.passed {
+		passed = u
 	}
-	if t, u, err := q.targetBySearch(name, want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+	if t, u, err := q.targetBySearch(name, want); t != nil || len(u.several) > 0 || err != nil {
 		return t, u, err
 	}
 	if len(want) > 1 {
-		return q.member(want)
+		if t, u, err := q.member(want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+			return t, u, err
+		}
 	}
-	return nil, unresolved{}, nil
+	return nil, passed, nil
 }
 
 // distinct collapses duplicate symbols (such as re-exports or overloads)

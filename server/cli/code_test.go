@@ -421,7 +421,7 @@ func TestShortNameNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
 	t.Parallel()
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, map[string]string{
-		"main.ts": "def Close\nclass A\n  def Close\nclass B\n  def Close\nuse Close\n",
+		"main.ts": "def Close\nclass A\n  def Close\nclass B\n  def Close\nuse Close\nclass Shape\nclass Box\n  def Shape\n",
 	})
 	lsptest.Install(t, repo, "typescript-language-server")
 	home := serve(t)
@@ -441,5 +441,8 @@ func TestShortNameNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
 	}
 	if stdout, stderr, code := runIn(t, repo, home, "code", "rename", "main.ts:Close", "Shut", "--plan"); code != 0 || stderr != "" || !strings.Contains(stdout, "complete:") {
 		t.Errorf("nyte code rename main.ts:Close Shut --plan = exit %d, stderr %q, stdout\n%s\nwant exit 0 and complete", code, stderr, stdout)
+	}
+	if stdout, stderr, code := runIn(t, repo, home, "code", "types", "Shape"); code != 0 || stderr != "" || !strings.Contains(stdout, "; 1 other symbol ends in Shape\n") {
+		t.Errorf("nyte code types Shape = exit %d, stderr %q, stdout\n%s\nwant exit 0 with 1 other symbol noted", code, stderr, stdout)
 	}
 }

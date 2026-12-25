@@ -19,7 +19,7 @@ import (
 
 const (
 	writtenLimit       = 24
-	writtenPlacesLimit = 64
+	writtenPlacesLimit = 1000
 	receiversAsked     = 8
 )
 
@@ -45,10 +45,13 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 	if err != nil {
 		return nil, unresolved{}, err
 	}
-	var (
-		asked    []use
-		cutFiles []string
-	)
+	type inFile struct {
+		file   string
+		server *language.Server
+		at     []position
+		taken  int
+	}
+	var inFiles []inFile
 	for _, rel := range files {
 		file := filepath.Join(q.folder, rel)
 		server, err := reader(file)
@@ -58,40 +61,58 @@ func (q *query) targetByUse(name string, want []string) (*target, unresolved, er
 		if server == nil || !defines.offeredBy(server) {
 			continue
 		}
-		if len(asked) >= writtenPlacesLimit {
-			cutFiles = append(cutFiles, file)
-			continue
-		}
 		lines, err := q.lines(server, file)
 		if err != nil {
 			return nil, unresolved{}, err
 		}
-		at := occurrences(lines, name)
-		if len(at) == 0 {
-			continue
+		if at := occurrences(lines, name); len(at) > 0 {
+			inFiles = append(inFiles, inFile{file: file, server: server, at: at})
 		}
-		if !server.LoadsRoot() {
-			if err := server.Show(file); err != nil {
+	}
+	// Take the first place of every file before the second of any so one busy
+	// file cannot crowd out other files before the limit is hit.
+	shift := units(name[:len(name)-len(last)])
+	var asked []use
+	for round := 0; len(asked) < writtenPlacesLimit; round++ {
+		added := false
+		for i := range inFiles {
+			if len(asked) >= writtenPlacesLimit {
+				break
+			}
+			if round >= len(inFiles[i].at) {
+				continue
+			}
+			pos := inFiles[i].at[round]
+			pos.Character += shift
+			asked = append(asked, use{file: inFiles[i].file, at: pos, server: inFiles[i].server})
+			inFiles[i].taken++
+			added = true
+		}
+		if !added {
+			break
+		}
+	}
+	var cutFiles []string
+	for _, f := range inFiles {
+		if f.taken > 0 && !f.server.LoadsRoot() {
+			if err := f.server.Show(f.file); err != nil {
 				return nil, unresolved{}, err
 			}
 		}
-		take := min(len(at), writtenPlacesLimit-len(asked))
-		if take < len(at) {
-			cutFiles = append(cutFiles, file)
-		}
-		shift := units(name[:len(name)-len(last)])
-		for _, pos := range at[:take] {
-			pos.Character += shift
-			asked = append(asked, use{file: file, at: pos, server: server})
+		if f.taken < len(f.at) {
+			cutFiles = append(cutFiles, f.file)
 		}
 	}
-	found, several, err := q.meant(last, asked)
+	found, several, refusedFiles, err := q.meant(last, asked)
 	if err != nil {
 		return nil, unresolved{}, err
 	}
 	if found != nil {
+		if len(refusedFiles) > 0 {
+			q.skipFiles("", refusedFiles, "the server would not say which symbol "+name+" is there")
+		}
 		if len(cutFiles) > 0 {
-			q.skipFiles("", cutFiles, fmt.Sprintf("over the %d places %s is written that a call asks about", writtenPlacesLimit, name))
+			q.skipFiles("", cutFiles, fmt.Sprintf("which symbol %s is there was not asked: over the %d places a call asks about", name, writtenPlacesLimit))
 		}
 		return found, unresolved{}, nil
 	}
@@ -177,8 +198,9 @@ func hasSuffix(a, b []string) bool {
 
 type use struct {
 	place
-	server *language.Server
-	leads  []place
+	server  *language.Server
+	leads   []place
+	refused bool
 }
 
 func (q *query) mentioning(text string) ([]string, error) {
@@ -223,6 +245,7 @@ func (q *query) leading(method string, asked []use) error {
 			return err
 		})
 		if refused(err) {
+			asked[i].refused = true
 			return nil
 		}
 		slices.SortFunc(asked[i].leads, comparePlaces)
@@ -231,38 +254,44 @@ func (q *query) leading(method string, asked []use) error {
 	})
 }
 
-func (q *query) meant(name string, asked []use) (found *target, several []string, err error) {
+func (q *query) meant(name string, asked []use) (found *target, several, refusedFiles []string, err error) {
 	if err := q.leading(defines.method, asked); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var named []use
 	for _, each := range asked {
+		if each.refused {
+			refusedFiles = append(refusedFiles, each.file)
+			continue
+		}
 		if len(each.leads) > 0 && !slices.ContainsFunc(named, func(n use) bool { return slices.Equal(n.leads, each.leads) }) {
 			named = append(named, each)
 		}
 	}
+	slices.Sort(refusedFiles)
+	refusedFiles = slices.Compact(refusedFiles)
 	switch len(named) {
 	case 0:
-		return nil, nil, nil
+		return nil, nil, refusedFiles, nil
 	case 1:
 		one := named[0]
 		// Declarations inside the folder resolve to the declaration; external ones stay at the use site.
 		if to := one.leads[0]; len(one.leads) == 1 {
 			own, err := q.ours(to.file)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			if own {
 				server, err := q.serve(to.file)
-				return &target{place: to, server: server, name: name, declared: true}, nil, err
+				return &target{place: to, server: server, name: name, declared: true}, nil, refusedFiles, err
 			}
 		}
-		return &target{place: one.place, server: one.server, name: name}, nil, nil
+		return &target{place: one.place, server: one.server, name: name}, nil, refusedFiles, nil
 	}
 	for _, each := range named {
 		several = append(several, fmt.Sprintf("%s:%d:%d, written at %s:%d:%d", q.rel(each.leads[0].file), each.leads[0].at.Line+1, each.leads[0].at.Character+1, q.rel(each.file), each.at.Line+1, each.at.Character+1))
 	}
-	return nil, several, nil
+	return nil, several, refusedFiles, nil
 }
 
 type receiverCall struct {
@@ -367,9 +396,15 @@ func (q *query) member(want []string) (*target, unresolved, error) {
 			uses = append(uses, use{place: c.member, server: c.server})
 		}
 	}
-	found, several, err := q.meant(last, uses)
-	if err != nil || found != nil {
-		return found, unresolved{}, err
+	found, several, refusedFiles, err := q.meant(last, uses)
+	if err != nil {
+		return nil, unresolved{}, err
+	}
+	if found != nil {
+		if len(refusedFiles) > 0 {
+			q.skipFiles("", refusedFiles, "the server would not say which symbol "+strings.Join(want, ".")+" is there")
+		}
+		return found, unresolved{}, nil
 	}
 	return nil, unresolved{several: several, passed: passed, passedName: "." + last}, nil
 }
