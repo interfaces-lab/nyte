@@ -1101,13 +1101,16 @@ func (q *query) mentions(t *target) (mentioned, error) {
 		}
 	}
 	q.skipOutsideRoot(server, outside)
-	if most := batchedLimit(server); len(found.files) > most {
+	if most := limit(server); len(found.files) > most {
 		q.skipFiles("", found.files[most:], fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
 		found.files = found.files[:most]
 	}
-	// uses shows mentioning files in batches for servers that load what they
-	// are shown, so each project that could use the symbol is loaded while asked.
-	return found, nil
+	// A server that loads the projects of the files it is shown is shown each,
+	// so it has loaded every project that could use the symbol.
+	if server.LoadsRoot() {
+		return found, nil
+	}
+	return found, server.Show(found.files...)
 }
 
 func (q *query) skipOutsideRoot(server *language.Server, outside map[string][]string) {
