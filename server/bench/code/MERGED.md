@@ -53,7 +53,7 @@ A task's file, `merged/<id>.json`, is described in [FORMAT.md](merged/FORMAT.md)
 
 `-dry` then does it again as a trial, in each arm and with each harness: it grades the copy the agent finds, has a scripted model apply the official change, and grades that.
 
-A trial passes when every test that must turn does and none that must stay passing breaks. Beside the verdict a record has what the repository's own linter newly finds, without tests, the files changed outside the official change, and the packages that newly fail to build or vet. They are measures and decide nothing.
+A trial passes when every test that must turn does and none that must stay passing breaks. When one of them fails, the tree is graded again, up to three times in all, and a test counts as failed when it fails every time: `TestRecordingMetrics` of Kubernetes waits on a clock and failed once on the official change in a dry trial. The rule was made after that and before any Kubernetes trial by a model. A record has the number of gradings and the tests that changed their answer. Beside the verdict a record has what the repository's own linter newly finds, without tests, the files changed outside the official change, and the packages that newly fail to build or vet. They are measures and decide nothing.
 
 ## Harnesses
 
