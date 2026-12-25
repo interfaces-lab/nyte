@@ -226,6 +226,18 @@ func summarizeGroup(w io.Writer, title string, records []record) {
 		}
 		fmt.Fprintf(w, "%-7s passed %d of %d (%.0f%%)  tokens to success %s  %s $%.2f in all, %s for a pass  tokens in all %s  out of time %d\n",
 			name, passes, len(rows), percent(float64(passes), float64(len(rows))), success, kind, cost, each, tokens(spent), timeouts)
+		if name != armNone {
+			opened, ran := 0, 0
+			for _, r := range rows {
+				if r.SkillRead {
+					opened++
+				}
+				if r.engineCalls() > 0 {
+					ran++
+				}
+			}
+			fmt.Fprintf(w, "%-8s opened SKILL.md in %d of %d, ran the engine in %d; a trial that did neither counts like the others\n", "", opened, len(rows), ran)
+		}
 		if days := daysOf(rows); days != "" {
 			fmt.Fprintf(w, "%-8s asked %s, answered by %s\n", "", days, strings.Join(namesOf(rows), ", "))
 		}
