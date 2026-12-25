@@ -32,6 +32,7 @@ var (
 	chart     = flag.String("chart", "", "promax, merged: files of records, comma separated, to draw as an SVG: score against the list price of a trial, a line for each arm through its models")
 	exports   = flag.String("export", "", "promax, merged: files of records, comma separated, to print as a row for each model, effort and arm: score, cost and their intervals over the tasks")
 	week      = flag.Float64("week", 60, "promax, merged: begin no trial once the harness says this much of its plan's weekly window is used, in percent, and stop; 0 doesn't watch it")
+	spend     = flag.Float64("spend", 250, "promax, merged: begin no trial once the trials recorded cost this much in dollars, by the computed list price, and stop; 0 doesn't watch it")
 	idle      = flag.Int("idle", 4, "promax, merged: stop when this many trials of the engine arm have ended and none ran a command of the engine, because the rest would compare two arms that are the same; 0 goes on")
 )
 
@@ -199,7 +200,7 @@ func promaxRun(ctx context.Context) error {
 	if *rehearse {
 		return b.dry(ctx, picked, proven, models, expected)
 	}
-	return b.promaxTrials(ctx, picked, proven, models, order, expected, find)
+	return b.promaxTrials(ctx, all, picked, proven, models, order, expected, find)
 }
 
 // instances loads the suite's tasks, and with -prepare fetches what they are
@@ -250,8 +251,25 @@ func unused(records []record, variant string, after int) error {
 	return fmt.Errorf("stopped: %d trials of the engine arm ended and none ran the engine, so the arms don't differ. -idle 0 goes on from here", ended)
 }
 
-// promaxTrials runs what the records lack of the plan.
-func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[string]proof, models, order []string, expected map[string]string, find func(string) instance) error {
+// overspent says that the trials recorded, thrown out ones too, cost as much as
+// the run may.
+func overspent(records []record, limit float64) error {
+	spent := 0.0
+	for _, r := range records {
+		if r.Swe != nil {
+			spent += r.Swe.Computed
+		}
+	}
+	if limit == 0 || spent < limit {
+		return nil
+	}
+	return fmt.Errorf("stopped: the trials cost $%.2f by the computed list price, and the run ends at $%.0f", spent, limit)
+}
+
+// promaxTrials runs what the records lack of the plan. The plan is of the whole
+// suite, and the tasks picked are taken from it, so which arm goes first is the
+// same whether the tasks run together or one after the other.
+func (b bench) promaxTrials(ctx context.Context, all, picked []instance, proven map[string]proof, models, order []string, expected map[string]string, find func(string) instance) error {
 	records, err := readRecords(*out)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -261,7 +279,7 @@ func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[s
 		return err
 	}
 	var named []task
-	for _, in := range picked {
+	for _, in := range all {
 		named = append(named, in.task())
 	}
 	slots := plan(named, models, order, *reps)
@@ -269,7 +287,13 @@ func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[s
 	for i, s := range slots {
 		first[s] = i%len(order) == 0
 	}
+	slots = slices.DeleteFunc(slots, func(s slot) bool {
+		return !slices.ContainsFunc(picked, func(in instance) bool { return in.id == s.task })
+	})
 	whole := len(slots)
+	if err := overspent(records, *spend); err != nil {
+		return err
+	}
 	if *firstOnly > 0 {
 		slots = slots[:min(*firstOnly, len(slots))]
 	}
@@ -286,7 +310,7 @@ func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[s
 			return nil
 		}
 		records = append(records, r)
-		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle), b.weekAfter(r))
+		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle), b.weekAfter(r), overspent(records, *spend))
 	})
 	summarizeSwe(os.Stdout, records)
 	return errors.Join(ran, removeAll(b.warmDir()), removeAll(b.cacheDir()))

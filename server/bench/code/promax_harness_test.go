@@ -130,6 +130,11 @@ func TestARunStopsAtTheWeeklyWindow(t *testing.T) {
 	if (bench{week: 61}).weekAfter(r) != nil || (bench{}).weekAfter(r) != nil {
 		t.Error("the run stops before the window is as full as it may be, or though none is watched")
 	}
+
+	spent := []record{{Swe: &sweRecord{Computed: 150}}, {Error: "thrown out", Swe: &sweRecord{Computed: 100}}, {}}
+	if overspent(spent, 250) == nil || overspent(spent, 251) != nil || overspent(spent, 0) != nil {
+		t.Error("the run doesn't end at the cost it may have, a trial thrown out counted")
+	}
 }
 
 func TestTheChartHasALineForEachArmAndALabelForEachModel(t *testing.T) {

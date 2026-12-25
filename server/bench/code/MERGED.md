@@ -85,7 +85,7 @@ The export has a column for each, and the chart takes the computed one. On the e
 
 ## Limits of the plans
 
-Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.
+Both plans are also the owner's for work. A record has every window before and after the trial. No trial begins once its harness's weekly window is at 60% (`-week`), a run stops after the trial that got it there, and one stops too when the window isn't told. The same command goes on from there. It also stops at a computed cost of $250 (`-spend`), trials thrown out counted, when four trials of the engine arm ended and none called the engine (`-idle`), at an answer by another model or effort than expected, and at a limit of the plan.
 
 ## Not built
 
