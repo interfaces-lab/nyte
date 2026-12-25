@@ -131,6 +131,8 @@ type instance struct {
 	// views is the server's views of the code when it was last shown no
 	// file, as viewed reads them.
 	views string
+	// kept is the question whose files stay shown after it was answered.
+	kept *Server
 
 	said tail
 
