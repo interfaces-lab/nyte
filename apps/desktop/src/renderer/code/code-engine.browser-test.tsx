@@ -38,7 +38,6 @@ const REFERENCES = [
     line: 1,
     column: 17,
     text: "export function extensionHost(): number {",
-    declaration: true,
   },
   { path: PATH, line: 4, column: 21, text: "export const made = extensionHost();" },
 ];
@@ -48,12 +47,7 @@ const DIRECT = [
   { path: PATH, range: { start: { line: 3, character: 20 }, end: { line: 3, character: 33 } } },
 ].map(({ path, range }) => ({ uri: `file://${FOLDER}/${path}`, range }));
 
-const PARTIAL = {
-  state: "partial",
-  provider: "typescript",
-  checked: "3 files mention extensionHost",
-  unchecked: [{ what: "apps/web/public/twin.js", why: "over 512 KiB" }],
-};
+const PARTIAL = { others: [], state: "partial", why: "apps/web/public/twin.js (over 512 KiB)" };
 
 const RENAME_ID = "3f2a9c0d1b7e4a55";
 
@@ -109,31 +103,21 @@ function answer(
   apply: () => void,
 ): Record<string, unknown> {
   switch (method) {
-    case "code.references":
+    case "language.uses":
       return params["line"] === 4
         ? {
-            references: [],
-            answer: {
-              state: "unavailable",
-              provider: "typescript",
-              reason: "typescript has no referencesProvider",
-            },
+            uses: [],
+            others: [],
+            state: "unavailable",
+            why: "typescript has no referencesProvider",
           }
-        : { references: REFERENCES, answer: PARTIAL };
-    case "code.rename": {
-      const confirmed = params["expect"] === RENAME_ID && params["partial"] === true;
+        : { uses: REFERENCES, ...PARTIAL };
+    case "language.rename": {
+      const confirmed = params["expect"] === RENAME_ID;
 
       if (confirmed) apply();
 
-      return {
-        changes: [
-          { path: "packages/agent/src/main.ts", edits: 1 },
-          { path: PATH, edits: 2 },
-        ],
-        applied: confirmed,
-        id: RENAME_ID,
-        answer: PARTIAL,
-      };
+      return { applied: confirmed, id: RENAME_ID, files: 2, places: 3, ...PARTIAL };
     }
     case "code.check":
       return {
@@ -182,13 +166,17 @@ function stubConnection(recorded: Recorded): Connection {
     close: () => {},
     supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
-      if (method.startsWith("code.")) {
+      if (
+        method.startsWith("code.") ||
+        method === "language.uses" ||
+        method === "language.rename"
+      ) {
         recorded.code.push({ method, params });
         const answered = answer(method, params, applyRename);
 
         return new Promise((resolve) => {
           if (method === "code.check") setTimeout(() => resolve(answered), CHECK_MS);
-          else if (method === "code.references") {
+          else if (method === "language.uses") {
             document.addEventListener(ANSWER_REFERENCES, () => resolve(answered), { once: true });
           } else resolve(answered);
         });
@@ -440,7 +428,7 @@ export async function run(): Promise<string> {
 
     for (let step = 0; step < 3; step += 1) await press("ArrowDown");
     await press("F12", 8);
-    await until(() => asked("code.references").length === 2, "the full search");
+    await until(() => asked("language.uses").length === 2, "the full search");
     document.dispatchEvent(new Event(ANSWER_REFERENCES));
     const refused = await until(
       () =>
@@ -480,7 +468,7 @@ export async function run(): Promise<string> {
       note: note.textContent,
       actions: texts('[aria-label="Rename symbol"] button'),
       text: lineText(shadow, 1),
-      asked: asked("code.rename"),
+      asked: asked("language.rename"),
     };
 
     await press("Enter");
@@ -490,7 +478,7 @@ export async function run(): Promise<string> {
     );
     const renamed = {
       lines: [lineText(shadow, 1), lineText(shadow, 4)],
-      asked: asked("code.rename"),
+      asked: asked("language.rename"),
     };
 
     await press("z", primary);
@@ -536,7 +524,7 @@ export async function run(): Promise<string> {
       outline,
       engine: [...new Set(recorded.code.map((call) => call.method))],
       references: { below, above },
-      referencesAsked: asked("code.references"),
+      referencesAsked: asked("language.uses"),
       unavailable,
       partial,
       renamed,
