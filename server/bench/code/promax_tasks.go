@@ -62,6 +62,8 @@ type sweTask struct {
 	oneSided bool
 	// checks is what builds and vets the tree, in module. Empty is ./...
 	checks string
+	// tags are the build tags of go build, vet and the linter. runs name their own.
+	tags string
 	// differs is where the grading here is not what the script does, beyond
 	// what is true of every task. The README has those.
 	differs string
@@ -125,6 +127,10 @@ type instance struct {
 	// graded is the test patch the eval script carries, which is what the
 	// official runner applies. Three tasks have another test_patch.
 	graded string
+	// merged is the task of a merged pull request, which is graded by its
+	// tests one by one, and rewrote the tests it adds or changes.
+	merged  *mergedTask
+	rewrote []string
 }
 
 func (in instance) prompt() string { return strings.TrimSpace(in.Statement) + "\n\n" + promaxLine }

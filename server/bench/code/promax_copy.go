@@ -121,7 +121,11 @@ func (b bench) fetchBase(ctx context.Context, in instance) error {
 	if _, err := sweGit(ctx, dir, "init", "--quiet", "--bare"); err != nil {
 		return err
 	}
-	if _, err := sweGit(ctx, dir, "fetch", "--quiet", "--depth", "1", "https://github.com/"+in.Repo, in.Base); err != nil {
+	from := "https://github.com/" + in.Repo
+	if in.merged != nil {
+		from = b.upstream(in.Repo)
+	}
+	if _, err := sweGit(ctx, dir, "fetch", "--quiet", "--depth", "1", from, in.Base); err != nil {
 		return err
 	}
 	commit, err := sweGit(ctx, dir, "commit-tree", in.Base+"^{tree}", "-m", "Import")
@@ -228,6 +232,42 @@ func tidied(dir string, in instance) []string {
 	})
 }
 
+// fetchLinter builds the linter a merged task's repository pins, once for the
+// repository, with its own caches, which go when it is built.
+func (b bench) fetchLinter(ctx context.Context, in instance) error {
+	into := b.linter(in)
+	if in.merged == nil || exists(filepath.Join(into, "golangci-lint")) {
+		return nil
+	}
+	if _, err := b.sweCopy(ctx, in); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(into, 0o700); err != nil {
+		return err
+	}
+	caches := filepath.Join(b.scratch, "prepare")
+	defer func() { _ = removeAll(caches) }()
+	env := append(b.goEnv(caches), "GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org", "GOMODCACHE="+filepath.Join(caches, "mod"), "GOBIN="+into)
+	dir, args := b.copyDir(), []string(nil)
+	makefile, _ := os.ReadFile(filepath.Join(dir, "Makefile")) //nolint:gosec // The file is inside the bench's copy.
+	own := filepath.Join(dir, "hack", "tools", "golangci-lint")
+	switch pinned := lintVersion.FindSubmatch(makefile); {
+	case exists(filepath.Join(own, "go.mod")):
+		dir, args = own, []string{"build", "-o", filepath.Join(into, "golangci-lint"), "."}
+	case pinned != nil:
+		dir, args = caches, []string{"install", string(pinned[1])}
+	default:
+		return fmt.Errorf("%s: nothing says which linter %s uses", in.id, in.Repo)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if said, err := outputWith(ctx, env, dir, "go", args...); err != nil {
+		return fmt.Errorf("the linter of %s: %w: %s", in.Repo, err, said)
+	}
+	return b.clear()
+}
+
 // fetchModules downloads, into the shared module cache, every module the base
 // and the official patch need, and those go mod tidy reads for either, so a
 // trial that adds an import or tidies finds them with the proxy off. This is
@@ -236,6 +276,9 @@ func (b bench) fetchModules(ctx context.Context, in instance) error {
 	done := filepath.Join(b.privateDir(), "fetched", in.id)
 	if _, err := os.Stat(done); err == nil {
 		return nil
+	}
+	if err := errors.Join(b.clear(), b.fetchLinter(ctx, in)); err != nil {
+		return err
 	}
 	env := append(b.goEnv(filepath.Join(b.scratch, "prepare")), "GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org")
 	defer func() { _ = os.RemoveAll(filepath.Join(b.scratch, "prepare")) }()
@@ -247,6 +290,10 @@ func (b bench) fetchModules(ctx context.Context, in instance) error {
 			return err
 		}
 		dir := b.copyDir()
+		if exists(filepath.Join(dir, "vendor", "modules.txt")) {
+			// Its dependencies are in its tree, and nothing is fetched.
+			break
+		}
 		if patch != "" {
 			if err := applyPatch(ctx, dir, []byte(patch)); err != nil {
 				return err
@@ -275,6 +322,9 @@ func (b bench) fetchModules(ctx context.Context, in instance) error {
 // tests nobody runs. The Go files there stay: grpc has a package among them
 // that go mod tidy looks for.
 func (b bench) slim() error {
+	if err := os.MkdirAll(b.modDir(), 0o700); err != nil {
+		return err
+	}
 	return filepath.WalkDir(b.modDir(), func(path string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil:

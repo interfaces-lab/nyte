@@ -60,7 +60,10 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	if *suite == suitePromax {
+	if *suite != suiteNyte {
+		if suiteDefaults[*suite] == nil {
+			return fmt.Errorf("there is no suite %q", *suite)
+		}
 		return promaxRun(ctx)
 	}
 	var picked []task

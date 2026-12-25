@@ -34,6 +34,8 @@ type graded struct {
 	// builds or go itself said.
 	Tests  []string `json:"tests,omitzero"`
 	Detail string   `json:"detail,omitzero"`
+	// passing are the top-level tests that passed.
+	passing map[string]bool
 }
 
 func (g graded) same(other graded) bool {
@@ -44,7 +46,12 @@ func (g graded) same(other graded) bool {
 type goEvents struct {
 	packages map[string]bool
 	failed   map[string]bool
+	passing  map[string]bool
 	said     strings.Builder
+}
+
+func newEvents() goEvents {
+	return goEvents{packages: map[string]bool{}, failed: map[string]bool{}, passing: map[string]bool{}}
 }
 
 func (e *goEvents) read(printed []byte) {
@@ -64,6 +71,8 @@ func (e *goEvents) read(printed []byte) {
 			e.said.WriteString(event.Output)
 		case event.Action == "fail" && event.Test != "":
 			e.failed[event.Package+"."+event.Test] = true
+		case event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/"):
+			e.passing[event.Package+"."+event.Test] = true
 		case event.Test != "" || event.Package == "":
 		case event.Action == "fail":
 			e.packages[event.Package] = false
@@ -89,22 +98,56 @@ func (e *goEvents) read(printed []byte) {
 func (b bench) grade(ctx context.Context, in instance, base string, namedOnly bool) (graded, error) {
 	ctx, cancel := context.WithTimeout(ctx, gradeLimit)
 	defer cancel()
+	var g graded
+	err := b.withHidden(ctx, in, base, namedOnly, func(applied error) error {
+		g.Applied = applied == nil
+		if !g.Applied {
+			g.Detail = "the test patch does not apply: " + applied.Error()
+			if !namedOnly {
+				return nil
+			}
+		}
+		events, passed, err := b.runTests(ctx, in)
+		if err != nil {
+			return err
+		}
+		g.OK, g.passing = passed, events.passing
+		if ctx.Err() != nil {
+			g.OK, g.Detail = false, "the tests ran out of the 40 minutes"
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(events.packages)) {
+			if events.packages[pkg] {
+				g.Passed = append(g.Passed, pkg)
+			} else {
+				g.Failed = append(g.Failed, pkg)
+			}
+		}
+		g.Tests = slices.Sorted(maps.Keys(events.failed))
+		g.Detail = cmp.Or(g.Detail, ending(events.said.String()))
+		return nil
+	})
+	return g, err
+}
+
+// withHidden puts the hidden tests in the copy as grade says, does what it is
+// given with them there, and leaves the copy as it was. do is told why the
+// test patch didn't apply, when it did not.
+func (b bench) withHidden(ctx context.Context, in instance, base string, namedOnly bool, do func(applied error) error) (failed error) {
 	dir := b.copyDir()
 	left, err := treeOf(ctx, dir)
 	if err != nil {
-		return graded{}, err
-	}
-	back := func() error {
-		// Cleaning up outlives the time the tests had.
-		ctx := context.WithoutCancel(ctx)
-		if _, err := treeOf(ctx, dir); err != nil {
-			return err
-		}
-		_, err := sweGit(ctx, dir, "read-tree", "--reset", "-u", left)
 		return err
 	}
+	defer func() {
+		// Cleaning up outlives the time the tests had.
+		ctx := context.WithoutCancel(ctx)
+		_, err := treeOf(ctx, dir)
+		if err == nil {
+			_, err = sweGit(ctx, dir, "read-tree", "--reset", "-u", left)
+		}
+		failed = errors.Join(failed, err)
+	}()
 
-	var g graded
 	put := map[string]bool{}
 	for _, f := range filesOf(in.graded) {
 		put[f.To] = true
@@ -121,56 +164,40 @@ func (b bench) grade(ctx context.Context, in instance, base string, namedOnly bo
 	}
 	for _, file := range slices.Sorted(maps.Keys(put)) {
 		if _, err := sweGit(ctx, dir, "cat-file", "-e", base+":"+file); err == nil {
-			_, err = sweGit(ctx, dir, "checkout", "--quiet", base, "--", file)
-			if err != nil {
-				return g, errors.Join(err, back())
+			if _, err := sweGit(ctx, dir, "checkout", "--quiet", base, "--", file); err != nil {
+				return err
 			}
 		} else if err := os.RemoveAll(filepath.Join(dir, file)); err != nil {
-			return g, errors.Join(err, back())
+			return err
 		}
 	}
 	applied := applyPatch(ctx, dir, []byte(in.graded))
-	g.Applied = applied == nil
 	_ = os.Remove(filepath.Join(dir, ".git", "codebench.patch"))
-	if !g.Applied {
-		g.Detail = "the test patch does not apply: " + applied.Error()
-		if !namedOnly {
-			return g, back()
-		}
-	}
 	for _, file := range gone {
 		if err := os.RemoveAll(filepath.Join(dir, file)); err != nil {
-			return g, errors.Join(err, back())
+			return err
 		}
 	}
+	return do(applied)
+}
 
+// runTests runs the task's go tests on the copy as it is, with no network, and
+// says whether every one of the commands exited 0.
+func (b bench) runTests(ctx context.Context, in instance) (goEvents, bool, error) {
+	events, passed := newEvents(), true
 	if err := os.MkdirAll(b.tmpDir(), 0o700); err != nil {
-		return g, errors.Join(err, back())
+		return events, false, err
 	}
 	env := slices.Concat(b.goEnv(b.cacheDir()), []string{"TMPDIR=" + b.tmpDir()}, in.env)
-	events := goEvents{packages: map[string]bool{}, failed: map[string]bool{}}
-	g.OK = true
 	for _, args := range in.goTests() {
-		printed, err := offline(ctx, filepath.Join(dir, in.module), env, "go", append([]string{"test", "-json", "-count=1"}, args...)...)
+		printed, err := offline(ctx, filepath.Join(b.copyDir(), in.module), env, "go", append([]string{"test", "-json", "-count=1"}, args...)...)
 		events.read(printed)
 		if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
-			return g, errors.Join(err, back())
+			return events, false, err
 		}
-		g.OK = g.OK && err == nil
+		passed = passed && err == nil
 	}
-	if ctx.Err() != nil {
-		g.OK, g.Detail = false, "the tests ran out of the official 40 minutes"
-	}
-	for _, pkg := range slices.Sorted(maps.Keys(events.packages)) {
-		if events.packages[pkg] {
-			g.Passed = append(g.Passed, pkg)
-		} else {
-			g.Failed = append(g.Failed, pkg)
-		}
-	}
-	g.Tests = slices.Sorted(maps.Keys(events.failed))
-	g.Detail = cmp.Or(g.Detail, ending(events.said.String()))
-	return g, back()
+	return events, passed, nil
 }
 
 // treeOf writes the copy's files, without those git ignores, as a git tree.
@@ -208,12 +235,13 @@ func (b bench) failing(ctx context.Context, in instance) (build, vet []string, e
 			over = append(over, pattern)
 		}
 	}
+	tags := "-tags=" + in.tags
 	for _, does := range []struct {
 		into       *[]string
 		list, runs []string
 	}{
-		{&build, []string{"list", "-e"}, []string{"build", "-o", os.DevNull}},
-		{&vet, []string{"list", "-e", "-test"}, []string{"vet"}},
+		{&build, []string{"list", "-e", tags}, []string{"build", tags, "-o", os.DevNull}},
+		{&vet, []string{"list", "-e", "-test", tags}, []string{"vet", tags}},
 	} {
 		listed, err := offline(ctx, dir, env, "go", slices.Concat(does.list, []string{"-f", "{{.ImportPath}}\t{{.Incomplete}}\t{{.Dir}}\t{{len .GoFiles}}{{len .CgoFiles}}"}, over)...)
 		if err != nil {
@@ -287,8 +315,11 @@ type reach struct {
 	Known        int      `json:"known"`
 	KnownTouched int      `json:"known_touched"`
 	Missed       []string `json:"missed,omitzero"`
-	// Beyond is the files, tests aside, the agent changed and the official patch did not.
-	Beyond int `json:"beyond"`
+	// Beyond is the files, tests aside, the agent changed and the official
+	// patch did not, and Outside names them, less what a tool writes: lock
+	// files and generated code. It is a measure and judges nothing.
+	Beyond  int      `json:"beyond"`
+	Outside []string `json:"outside,omitzero"`
 }
 
 func reachOf(official, made string) reach {
@@ -317,6 +348,9 @@ func reachOf(official, made string) reach {
 	for _, f := range filesOf(made) {
 		if !theirs[f.From] && !theirs[f.To] && !strings.HasSuffix(f.To, "_test.go") {
 			r.Beyond++
+			if !generatedPath.MatchString(f.To) {
+				r.Outside = append(r.Outside, f.To)
+			}
 		}
 	}
 	return r
@@ -342,14 +376,25 @@ type proof struct {
 	PatchVet   []string `json:"patch_vet,omitzero"`
 	// Untidy is the modules whose go mod tidy fails with the proxy off, on the
 	// base or with the official patch: what an agent there can't do either.
-	Untidy    []string `json:"untidy,omitzero"`
-	CopyMB    float64  `json:"copy_mb"`
-	Files     int      `json:"files"`
-	CacheMB   float64  `json:"cache_mb"`
-	Seconds   float64  `json:"seconds"`
-	GradeSecs float64  `json:"grade_seconds"`
-	When      string   `json:"when"`
-	Go        string   `json:"go"`
+	Untidy []string `json:"untidy,omitzero"`
+	// Must are the tests a trial of a merged pull request has to turn from
+	// failing to passing, Keep those it has to leave passing, and Unstable
+	// those of either that three runs didn't agree on, which grade nothing.
+	Must     []string `json:"must,omitzero"`
+	Keep     []string `json:"keep,omitzero"`
+	Unstable []string `json:"unstable,omitzero"`
+	// Lacks is what the hidden tests need and the base has not, as the compiler
+	// says when it builds them on the base.
+	Lacks []lack `json:"lacks,omitzero"`
+	// Lint is what the repository's linter newly finds in the official change.
+	Lint      *linted `json:"lint,omitzero"`
+	CopyMB    float64 `json:"copy_mb"`
+	Files     int     `json:"files"`
+	CacheMB   float64 `json:"cache_mb"`
+	Seconds   float64 `json:"seconds"`
+	GradeSecs float64 `json:"grade_seconds"`
+	When      string  `json:"when"`
+	Go        string  `json:"go"`
 }
 
 // share is the part of the packages the official patch passes that g passes.
@@ -375,6 +420,17 @@ func (b bench) readProofs() (map[string]proof, error) {
 	}
 	err = json.Unmarshal(data, &proven)
 	return proven, err
+}
+
+func (b bench) writeProofs(proven map[string]proof) error {
+	data, err := json.Marshal(proven)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(b.privateDir(), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(b.proofs(), data, 0o600)
 }
 
 // prove grades the official patch and the untouched base, twice each.
@@ -487,17 +543,24 @@ func (b bench) proveAll(ctx context.Context, picked []instance) error {
 		if err := b.room(); err != nil {
 			return errors.Join(failed, err)
 		}
-		p, err := b.prove(ctx, in)
+		prove := b.prove
+		if in.merged != nil {
+			prove = b.proveMerged
+		}
+		p, err := prove(ctx, in)
 		if err != nil {
 			return errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
 		}
 		proven[in.id] = p
-		data, err := json.Marshal(proven)
-		if err != nil {
+		if err := b.writeProofs(proven); err != nil {
 			return err
 		}
-		if err := os.WriteFile(b.proofs(), data, 0o600); err != nil {
-			return err
+		if in.merged != nil {
+			fmt.Println(p.lines())
+			if !p.OK {
+				failed = errors.Join(failed, fmt.Errorf("%s: %s", in.id, p.Problem))
+			}
+			continue
 		}
 		had, of := p.share(p.Untouched)
 		said := "ok"
