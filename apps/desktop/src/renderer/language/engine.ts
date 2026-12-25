@@ -1,44 +1,20 @@
-import type { CodeAnswer, CodeSymbol } from "@nyte-ai/sdk/server";
-import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
-import {
-  actionsWithoutQuestions,
-  lookupDefinitions,
-  lookupReferences,
-  requestDocumentSymbols,
-  requestRename,
-} from "./lsp-fallback.ts";
+import type { CodeAnswer } from "@nyte-ai/sdk/server";
 import {
   applyWorkspaceEdit,
-  requestCodeActions,
-  SYMBOL_KINDS,
+  languageCall,
+  objectRecord,
+  positionParams,
   workspaceEditChanges,
 } from "./lsp.ts";
-import type {
-  CodeActionItem,
-  DefinitionTarget,
-  DiagnosticItem,
-  LspFileRequest,
-  LspPositionRequest,
-  LspRange,
-} from "./lsp.ts";
-import type { DocumentSymbol } from "./symbols.ts";
+import type { LspPositionRequest } from "./lsp.ts";
+import type { LocationPreviewItem } from "./popups.tsx";
 
 /**
- * How much of a question the server's code engine (`code.*`) checked. The editor asks it the
- * whole-program questions agents and `nyte code` ask. Against a server without the engine the
- * question goes to `lsp-fallback.ts`, and the result has no answer.
+ * How much of a question the server's code engine (`code.*`) checked. The editor asks a file's
+ * language server itself, which is quicker, and the engine only what that server can't answer
+ * alone: every use of a symbol, a rename of them all, and the problems of many files.
  */
 export type Answer = CodeAnswer;
-
-export interface Located {
-  readonly targets: readonly DefinitionTarget[];
-  readonly answer?: Answer;
-}
-
-export interface Outlined {
-  readonly symbols: readonly DocumentSymbol[];
-  readonly answer?: Answer;
-}
 
 export type Renamed =
   | { readonly kind: "applied" }
@@ -92,128 +68,26 @@ function cursor(input: LspPositionRequest) {
   };
 }
 
-export async function findDefinitions(input: LspPositionRequest): Promise<Located> {
-  if (!input.connection.supports("code.definition")) {
-    return { targets: await lookupDefinitions(input) };
-  }
-  await input.flushed?.();
-  const found = await input.connection.call("code.definition", cursor(input), callOptions(input));
-
-  return {
-    targets: found.definitions.map((row) => ({
-      path: row.path,
-      line: row.line,
-      column: row.column,
-      text: row.text,
-    })),
-    answer: found.answer,
-  };
-}
-
-/** Every use of the symbol under the cursor, its declaration included and marked. */
-export async function findReferences(input: LspPositionRequest): Promise<Located> {
-  if (!input.connection.supports("code.references")) {
-    return { targets: await lookupReferences({ ...input, includeDeclaration: true }) };
-  }
-  await input.flushed?.();
-  const found = await input.connection.call("code.references", cursor(input), callOptions(input));
-
-  return {
-    targets: found.references.map((row) => ({
-      path: row.path,
-      line: row.line,
-      column: row.column,
-      text: row.text,
-      ...(row.declaration === true ? { declaration: true } : {}),
-    })),
-    answer: found.answer,
-  };
-}
-
-/** The uses of the symbol under the cursor, without its declaration. */
-export async function findUsages(input: LspPositionRequest): Promise<Located> {
-  if (!input.connection.supports("code.references")) {
-    return { targets: await lookupReferences({ ...input, includeDeclaration: false }) };
-  }
-  const found = await findReferences(input);
-
-  return { ...found, targets: found.targets.filter((target) => target.declaration !== true) };
-}
-
-function symbolKind(kind: string): SymbolKindName {
-  const camel = kind.replaceAll(/_(\w)/gu, (_, letter: string) => letter.toUpperCase());
-
-  return SYMBOL_KINDS.find((known) => known === camel) ?? "variable";
-}
-
 /**
- * Nests an outline's rows. The engine lists a file's symbols flat, in the order their names are
- * written, each with where all of it ends: a symbol is inside the ones that have not ended where
- * its name is. A symbol whose container is not around it, as a Go method beside its type, keeps
- * the container in its name.
+ * Every use of the symbol under the cursor, in every package, which its language server may have
+ * to load first.
  */
-export function outlineRows(rows: readonly CodeSymbol[]): readonly DocumentSymbol[] {
-  const open: {
-    readonly endLine: number;
-    readonly endColumn: number;
-    readonly path: string;
-    readonly shown: string;
-  }[] = [];
-
-  return rows.map((row) => {
-    for (;;) {
-      const last = open.at(-1);
-
-      if (
-        last === undefined ||
-        last.endLine > row.line ||
-        (last.endLine === row.line && last.endColumn > row.column)
-      ) {
-        break;
-      }
-      open.pop();
-    }
-    const container = row.container ?? "";
-    const around = open.findLast(
-      (outer) => container === outer.path || container.startsWith(`${outer.path}.`),
-    );
-    const beside = around === undefined ? container : container.slice(around.path.length + 1);
-    const shown = beside === "" ? row.name : `${beside}.${row.name}`;
-    const detail = row.detail ?? open.at(-1)?.shown;
-    const endLine = row.end_line ?? row.line;
-    const symbol: DocumentSymbol = {
-      name: shown,
-      ...(detail === undefined ? {} : { detail }),
-      kind: symbolKind(row.kind),
-      line: row.line,
-      endLine,
-      column: row.column,
-      depth: open.length,
-    };
-
-    open.push({
-      endLine,
-      endColumn: row.end_column ?? row.column,
-      path: container === "" ? row.name : `${container}.${row.name}`,
-      shown,
-    });
-
-    return symbol;
-  });
-}
-
-export async function readOutline(input: LspFileRequest): Promise<Outlined> {
-  if (!input.connection.supports("code.symbols")) {
-    return { symbols: await requestDocumentSymbols(input) };
-  }
+export async function findEveryUse(
+  input: LspPositionRequest & { readonly includeDeclaration: boolean },
+): Promise<{ readonly uses: readonly LocationPreviewItem[]; readonly answer: Answer }> {
   await input.flushed?.();
-  const found = await input.connection.call(
-    "code.symbols",
-    { folder: input.folder, path: input.path },
+  const { references, answer } = await input.connection.call(
+    "code.references",
+    cursor(input),
     callOptions(input),
   );
 
-  return { symbols: outlineRows(found.symbols), answer: found.answer };
+  return {
+    uses: references
+      .filter((row) => input.includeDeclaration || row.declaration !== true)
+      .map(({ path, line, column, text }) => ({ target: { path, line, column }, snippet: text })),
+    answer,
+  };
 }
 
 /**
@@ -226,9 +100,13 @@ export async function renameSymbol(
   input: LspPositionRequest & { readonly newName: string; readonly expect?: string },
 ): Promise<Renamed> {
   if (!input.connection.supports("code.rename")) {
-    const edit = await requestRename(input);
+    const edit = await languageCall(
+      input,
+      "textDocument/rename",
+      positionParams(input, { newName: input.newName }),
+    );
 
-    if (edit === null || !workspaceEditChanges(edit)) return { kind: "nothing" };
+    if (!objectRecord(edit) || !workspaceEditChanges(edit)) return { kind: "nothing" };
     await applyWorkspaceEdit({ ...input, edit });
 
     return { kind: "applied" };
@@ -256,55 +134,4 @@ export async function renameSymbol(
     files: renamed.changes.length,
     answer: renamed.answer,
   };
-}
-
-/**
- * The code actions the editor can run at a range. A provider may offer one that asks a question
- * first, as gopls offers to move a declaration to a file it asks for. The editor has no form for
- * the answer, so those are left out: the ones `code.actions` lists with `inputs`. The actions
- * themselves are asked for as before, with the findings at the range, since `code.actions` tells
- * the provider of no finding and its rows are not what runs an action.
- */
-export async function listCodeActions(
-  input: LspFileRequest & {
-    readonly range: LspRange;
-    readonly diagnostics?: readonly DiagnosticItem[];
-    readonly only?: readonly string[];
-  },
-): Promise<readonly CodeActionItem[]> {
-  if (!input.connection.supports("code.actions")) {
-    return actionsWithoutQuestions(input, await requestCodeActions(input));
-  }
-  await input.flushed?.();
-  const { start, end } = input.range;
-  const [actions, listed] = await Promise.all([
-    requestCodeActions(input),
-    input.connection
-      .call(
-        "code.actions",
-        {
-          folder: input.folder,
-          path: input.path,
-          line: start.line + 1,
-          column: start.character + 1,
-          ...(start.line === end.line && start.character === end.character
-            ? {}
-            : { end_line: end.line + 1, end_column: end.character + 1 }),
-          ...(input.only === undefined || input.only.length === 0
-            ? {}
-            : { kinds: [...input.only] }),
-        },
-        callOptions(input),
-      )
-      .catch(() => undefined),
-  ]);
-
-  if (listed === undefined) return actionsWithoutQuestions(input, actions);
-  const asking = new Set(
-    listed.actions
-      .filter((action) => (action.inputs?.length ?? 0) > 0)
-      .map((action) => `${action.kind ?? ""}\0${action.title}`),
-  );
-
-  return actions.filter((action) => !asking.has(`${action.kind}\0${action.title}`));
 }

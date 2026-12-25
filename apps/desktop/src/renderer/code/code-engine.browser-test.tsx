@@ -18,8 +18,13 @@ declare global {
 
 const FOLDER = "/nyte-code-engine-test";
 const PATH = "packages/sdk/src/server/extensions.ts";
-const TEXT =
-  "export function extensionHost(): number {\n  return 1;\n}\nexport const made = extensionHost();\n";
+const LAST = 34;
+const TEXT = `export function extensionHost(): number {
+  return 1;
+}
+export const made = extensionHost();
+${"\n".repeat(LAST - 5)}const again = extensionHost();
+`;
 
 const REFERENCES = [
   {
@@ -38,6 +43,11 @@ const REFERENCES = [
   { path: PATH, line: 4, column: 21, text: "export const made = extensionHost();" },
 ];
 
+const DIRECT = [
+  { path: PATH, range: { start: { line: 0, character: 16 }, end: { line: 0, character: 29 } } },
+  { path: PATH, range: { start: { line: 3, character: 20 }, end: { line: 3, character: 33 } } },
+].map(({ path, range }) => ({ uri: `file://${FOLDER}/${path}`, range }));
+
 const PARTIAL = {
   state: "partial",
   provider: "typescript",
@@ -49,7 +59,7 @@ const RENAME_ID = "3f2a9c0d1b7e4a55";
 
 const CHECK_MS = 1200;
 
-const SLOW_REFERENCES_MS = 600;
+const ANSWER_REFERENCES = "answer-references";
 
 const FINDING = {
   path: PATH,
@@ -72,38 +82,33 @@ interface Recorded {
   readonly language: string[];
 }
 
+function languageResult(method: string, params: unknown): unknown {
+  switch (method) {
+    case "textDocument/prepareRename":
+      return { range: span(0, 16, 29), placeholder: "extensionHost" };
+    case "textDocument/documentSymbol":
+      return [
+        {
+          name: "extensionHost",
+          kind: 12,
+          range: { start: span(0, 0, 0).start, end: span(2, 1, 1).end },
+          selectionRange: span(0, 16, 29),
+        },
+        { name: "made", kind: 14, range: span(3, 13, 35), selectionRange: span(3, 13, 17) },
+      ];
+    case "textDocument/references":
+      return JSON.stringify(params).includes('"line":3,') ? [] : DIRECT;
+    default:
+      return null;
+  }
+}
+
 function answer(
   method: string,
   params: Record<string, unknown>,
   apply: () => void,
 ): Record<string, unknown> {
   switch (method) {
-    case "code.symbols":
-      return {
-        symbols: [
-          {
-            path: PATH,
-            line: 1,
-            column: 17,
-            text: "",
-            name: "extensionHost",
-            kind: "function",
-            end_line: 3,
-            end_column: 2,
-          },
-          {
-            path: PATH,
-            line: 4,
-            column: 14,
-            text: "",
-            name: "made",
-            kind: "constant",
-            end_line: 4,
-            end_column: 36,
-          },
-        ],
-        answer: { state: "complete", provider: "typescript" },
-      };
     case "code.references":
       return params["line"] === 4
         ? {
@@ -181,16 +186,12 @@ function stubConnection(recorded: Recorded): Connection {
         recorded.code.push({ method, params });
         const answered = answer(method, params, applyRename);
 
-        const wait =
-          method === "code.check"
-            ? CHECK_MS
-            : method === "code.references" && params["line"] === 4
-              ? SLOW_REFERENCES_MS
-              : 0;
-
-        return wait === 0
-          ? Promise.resolve(answered)
-          : new Promise((resolve) => setTimeout(() => resolve(answered), wait));
+        return new Promise((resolve) => {
+          if (method === "code.check") setTimeout(() => resolve(answered), CHECK_MS);
+          else if (method === "code.references") {
+            document.addEventListener(ANSWER_REFERENCES, () => resolve(answered), { once: true });
+          } else resolve(answered);
+        });
       }
       switch (method) {
         case "documents.read":
@@ -205,10 +206,7 @@ function stubConnection(recorded: Recorded): Connection {
           recorded.language.push(lsp);
 
           return Promise.resolve({
-            result:
-              lsp === "textDocument/prepareRename"
-                ? { range: span(0, 16, 29), placeholder: "extensionHost" }
-                : null,
+            result: languageResult(lsp, params["params"]),
           });
         }
         case "language.tokens":
@@ -355,6 +353,48 @@ function labels(selector: string): string[] {
   );
 }
 
+async function references() {
+  const items = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ];
+  const rows = (): string[] => items().map((item) => item.textContent);
+  const place = () => ({
+    row: document.activeElement?.textContent,
+    highlighted: document.activeElement?.hasAttribute("data-highlighted"),
+    top: document.activeElement?.getBoundingClientRect().top,
+  });
+
+  await press("F12", 8);
+  await until(() => rows()[1]?.startsWith("export"), "the references the language server knows");
+  await until(
+    () => document.querySelector('[role="menu"]')?.contains(document.activeElement),
+    "the list to take focus",
+  );
+  await press("ArrowDown");
+  await until(() => document.activeElement === items()[0], "the first row");
+  await press("ArrowDown");
+  await until(() => document.activeElement === items()[1], "the second row");
+  const before = place();
+  const first = { rows: rows(), says: texts('[role="menu"] [role="status"]') };
+
+  document.dispatchEvent(new Event(ANSWER_REFERENCES));
+  await until(() => rows().length === 3, "the reference in another package");
+  await pause(100);
+  const after = place();
+  const found = {
+    first,
+    title: texts('[data-slot="menu-group-label"]'),
+    rows: rows(),
+    note: texts('[role="menu"] [role="note"]'),
+    selected: { row: after.row, highlighted: after.highlighted, moved: before.top !== after.top },
+  };
+
+  await press("Escape");
+  await until(() => document.querySelector('[role="menu"]') === null, "the references to close");
+
+  return found;
+}
+
 export async function run(): Promise<string> {
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
@@ -396,27 +436,12 @@ export async function run(): Promise<string> {
 
     await pause(200);
     for (let step = 0; step < 18; step += 1) await press("ArrowRight");
-    await press("F12", 8);
-    await until(
-      () => texts('[role="menuitem"]').some((item) => item.includes("main.ts")),
-      "the references",
-    );
-    const references = {
-      title: texts('[data-slot="menu-group-label"]'),
-      rows: texts('[role="menuitem"]'),
-      note: texts('[role="menu"] [role="note"]'),
-    };
-
-    await press("Escape");
-    await until(() => document.querySelector('[role="menu"]') === null, "the references to close");
+    const below = await references();
 
     for (let step = 0; step < 3; step += 1) await press("ArrowDown");
     await press("F12", 8);
-    const busy = await until(
-      () => document.querySelector('[role="status"][aria-label="Finding references…"]'),
-      "the message that references are being found",
-    );
-    const finding = busy.textContent;
+    await until(() => asked("code.references").length === 2, "the full search");
+    document.dispatchEvent(new Event(ANSWER_REFERENCES));
     const refused = await until(
       () =>
         [...document.querySelectorAll('[role="status"], [role="alert"], [role="dialog"]')].find(
@@ -427,6 +452,16 @@ export async function run(): Promise<string> {
     const unavailable = refused.textContent;
 
     await press("Escape");
+    for (let step = 4; step < LAST; step += 1) await press("ArrowDown");
+    await until(() => {
+      const last = shadow.querySelector(`[data-line="${String(LAST)}"]`)?.getBoundingClientRect();
+
+      return last !== undefined && last.height > 0 && last.bottom < window.innerHeight;
+    }, "the last line to scroll into view");
+    await pause(100);
+    const above = await references();
+
+    for (let step = 4; step < LAST; step += 1) await press("ArrowUp");
     for (let step = 0; step < 3; step += 1) await press("ArrowUp");
     await press("F2");
     const field = await until(
@@ -499,10 +534,9 @@ export async function run(): Promise<string> {
 
     return JSON.stringify({
       outline,
-      symbols: asked("code.symbols")[0],
-      references,
+      engine: [...new Set(recorded.code.map((call) => call.method))],
+      references: { below, above },
       referencesAsked: asked("code.references"),
-      finding,
       unavailable,
       partial,
       renamed,
@@ -512,8 +546,7 @@ export async function run(): Promise<string> {
         (method) =>
           method === "textDocument/references" ||
           method === "textDocument/rename" ||
-          method === "textDocument/documentSymbol" ||
-          method === "textDocument/definition",
+          method === "textDocument/documentSymbol",
       ),
     });
   } finally {

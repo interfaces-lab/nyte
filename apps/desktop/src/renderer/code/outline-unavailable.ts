@@ -5,7 +5,7 @@ const reasons = new Map<string, string>();
 
 const listeners = listenerSet();
 
-/** Why a file has no outline, as the code engine said when the file's symbols were last read. */
+/** Why a file has no outline, as its language server said when the file's symbols were last read. */
 export const outlineUnavailable = {
   set(path: string, reason: string | undefined): void {
     if (reasons.get(path) === reason) return;

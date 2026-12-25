@@ -3,19 +3,12 @@ import {
   fileUriToRelative,
   languageCall,
   objectRecord,
-  parseLocationTargets,
   parseMarkupText,
   parseRange,
   positionParams,
   SYMBOL_KINDS,
 } from "./lsp.ts";
-import type {
-  DefinitionTarget,
-  LspCommand,
-  LspFileRequest,
-  LspPositionRequest,
-  LspRange,
-} from "./lsp.ts";
+import type { LspCommand, LspFileRequest, LspPositionRequest, LspRange } from "./lsp.ts";
 
 interface SignatureParameterView {
   readonly label: string;
@@ -273,16 +266,6 @@ export async function requestDocumentHighlights(
 ): Promise<readonly DocumentHighlightItem[]> {
   return parseDocumentHighlights(
     await languageCall(input, "textDocument/documentHighlight", positionParams(input)),
-  );
-}
-
-export async function lookupTargets(
-  input: LspPositionRequest,
-  kind: "typeDefinition" | "implementation",
-): Promise<readonly DefinitionTarget[]> {
-  return parseLocationTargets(
-    await languageCall(input, `textDocument/${kind}`, positionParams(input)),
-    input.folder,
   );
 }
 

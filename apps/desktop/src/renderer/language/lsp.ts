@@ -46,10 +46,6 @@ export interface DefinitionTarget {
   readonly line: number;
   readonly column: number;
   readonly range?: LspRange;
-  /** The line it is on, without the space around it, when the code engine answered. */
-  readonly text?: string;
-  /** This is where the symbol is declared, as the code engine marks a reference. */
-  readonly declaration?: boolean;
 }
 
 export interface LspCommand {
@@ -621,6 +617,9 @@ export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
   );
 }
 
+const GOPLS_COMMANDS_THAT_ASK = new Set(["gopls.implement_interface", "gopls.move_declaration"]);
+
+/** The actions the editor can run. It has no form for one that asks a question first. */
 export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
   if (!Array.isArray(raw)) return [];
   const actions: CodeActionItem[] = [];
@@ -629,6 +628,9 @@ export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
     if (!objectRecord(item)) continue;
     const title = item["title"];
     if (typeof title !== "string" || title === "") continue;
+    const command =
+      typeof item["command"] === "string" ? parseCommand(item) : parseCommand(item["command"]);
+    if (command !== null && GOPLS_COMMANDS_THAT_ASK.has(command.command)) continue;
     const kind = typeof item["kind"] === "string" ? item["kind"] : "";
     const disabled = item["disabled"];
     actions.push({
@@ -641,8 +643,7 @@ export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
           ? disabled["reason"]
           : null,
       edit: objectRecord(item["edit"]) ? item["edit"] : null,
-      command:
-        typeof item["command"] === "string" ? parseCommand(item) : parseCommand(item["command"]),
+      command,
       raw: item,
     });
   }

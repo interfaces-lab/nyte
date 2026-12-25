@@ -22,7 +22,7 @@ import {
   toFileUri,
   workspaceEditChanges,
 } from "./lsp.ts";
-import { parseDocumentSymbols, requestRename } from "./lsp-fallback.ts";
+import { parseDocumentSymbols } from "./lsp-navigation.ts";
 import { enclosingSymbolIndex } from "./symbols.ts";
 
 describe("lsp URI helpers", () => {
@@ -427,6 +427,16 @@ describe("parseCodeActions, parsePrepareRename and workspaceEditChanges", () => 
         kind: "refactor.extract",
         disabled: { reason: "Selection is empty" },
       },
+      {
+        title: "Move declaration File",
+        kind: "refactor.move.moveDeclaration",
+        command: { title: "Move", command: "gopls.move_declaration", arguments: [{}] },
+      },
+      {
+        title: "Add methods to File to implement an interface...",
+        kind: "refactor.rewrite.implementInterface",
+        command: { title: "Implement", command: "gopls.implement_interface", arguments: [{}] },
+      },
     ]);
 
     expect(actions).toHaveLength(2);
@@ -468,7 +478,7 @@ describe("parseCodeActions, parsePrepareRename and workspaceEditChanges", () => 
   });
 });
 
-describe("rename and language.apply", () => {
+describe("language.apply", () => {
   const RENAME = {
     documentChanges: [
       {
@@ -496,16 +506,6 @@ describe("rename and language.apply", () => {
 
     return { connection, calls };
   }
-
-  test("keeps the WorkspaceEdit a rename answers with whole, resource operations and versions included", async () => {
-    const { connection } = recording(RENAME);
-    const request = { connection, folder: "/repo", path: "a.ts", line: 0, character: 4 };
-
-    expect(await requestRename({ ...request, newName: "total" })).toEqual(RENAME);
-    const empty = { ...request, connection: recording(null).connection, newName: "total" };
-
-    expect(await requestRename(empty)).toBeNull();
-  });
 
   test("hands the edit to language.apply once the editor's changes have reached the server", async () => {
     const { connection, calls } = recording(null);
