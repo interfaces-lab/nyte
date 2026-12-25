@@ -390,6 +390,9 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
+// Costs returns what the store was asked to do since it was last called.
+func (a *App) Costs() store.Costs { return a.store.TakeCosts() }
+
 func (a *App) Close() error {
 	a.data.Close()
 	a.secrets.Close()

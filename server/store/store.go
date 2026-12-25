@@ -77,6 +77,7 @@ type Store struct {
 	chatSeq   map[id.Chat]Sequence
 
 	outlines *outlines
+	costs    *costs
 
 	chatWatchers  waiters[id.Chat]
 	queueWatchers waiters[struct{}]
@@ -117,6 +118,7 @@ type writeReq struct {
 
 type Tx struct {
 	write    *db.Queries
+	costs    *costs
 	outlines outlineReader
 	at       time.Time
 	now      string
@@ -144,6 +146,7 @@ type touched struct {
 
 type Snapshot struct {
 	read     *db.Queries
+	costs    *costs
 	outlines outlineReader
 }
 
@@ -163,6 +166,8 @@ type Reader interface {
 	queries() *db.Queries
 	// outlined says whether the reader sees writes not committed yet.
 	outlined() (from outlineReader, uncommitted bool)
+	// readBodies counts the bytes of entries' bodies the reader read.
+	readBodies(bytes int)
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -226,7 +231,8 @@ func open(ctx context.Context, path string) (*Store, error) {
 	}
 	reader.SetMaxIdleConns(readersKept / 2)
 
-	wdb, readStmts := newStmtConn(wconn), prepares(reader)
+	spent := &costs{}
+	wdb, readStmts := newStmtConn(wconn, spent), prepares(reader, spent)
 	s := &Store{
 		lock:         held,
 		lockPath:     filepath.Clean(path) + ".lock",
@@ -240,6 +246,7 @@ func open(ctx context.Context, path string) (*Store, error) {
 		maxReadConns: readersKept - readersKept/2,
 		chatSeq:      map[id.Chat]Sequence{},
 		outlines:     newOutlines(),
+		costs:        spent,
 		written:      make(chan struct{}),
 		rebuilt:      rebuilt,
 	}
@@ -499,6 +506,7 @@ func (s *Store) writeLoop() {
 
 func (s *Store) held(began time.Time, reqs ...*writeReq) {
 	took := time.Since(began)
+	s.costs.hold(took)
 	if took < slowHold || s.Log == nil {
 		return
 	}
@@ -566,6 +574,7 @@ func (s *Store) commit(first *writeReq) {
 		}
 		if failed == nil {
 			_, failed = s.wdb.ExecContext(context.Background(), "COMMIT")
+			s.costs.commits.Add(1)
 		}
 		if failed != nil {
 			_, _ = s.wdb.ExecContext(context.Background(), "ROLLBACK")
@@ -602,7 +611,7 @@ func (s *Store) commit(first *writeReq) {
 }
 
 func (s *Store) execReq(req *writeReq, now time.Time, latest Sequence) {
-	req.tx = Tx{write: s.writeQueries, outlines: s.outlines.reader(), at: now, now: timestamp(now), latest: latest, forgetting: s.Forget}
+	req.tx = Tx{write: s.writeQueries, costs: s.costs, outlines: s.outlines.reader(), at: now, now: timestamp(now), latest: latest, forgetting: s.Forget}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			req.panicked, req.panicVal = true, recovered
@@ -654,7 +663,8 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 		s.putReadConn(rc)
 	}()
 
-	return read(&Snapshot{read: db.New(rc), outlines: outlines})
+	s.costs.snapshots.Add(1)
+	return read(&Snapshot{read: db.New(rc), costs: s.costs, outlines: outlines})
 }
 
 func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
@@ -672,7 +682,7 @@ func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newStmtConn(conn), nil
+	return newStmtConn(conn, s.costs), nil
 }
 
 func (s *Store) putReadConn(rc *stmtConn) {
@@ -922,6 +932,7 @@ const maxCachedStmts = 128
 // the pool, which prepares it again on each connection it uses.
 type statements struct {
 	over     db.DBTX
+	costs    *costs
 	mu       sync.Mutex
 	prepared map[string]*sql.Stmt
 }
@@ -931,15 +942,18 @@ type stmtConn struct {
 	conn *sql.Conn
 }
 
-func prepares(over db.DBTX) *statements {
-	return &statements{over: over, prepared: map[string]*sql.Stmt{}}
+func prepares(over db.DBTX, spent *costs) *statements {
+	return &statements{over: over, costs: spent, prepared: map[string]*sql.Stmt{}}
 }
 
-func newStmtConn(conn *sql.Conn) *stmtConn { return &stmtConn{statements: prepares(conn), conn: conn} }
+func newStmtConn(conn *sql.Conn, spent *costs) *stmtConn {
+	return &stmtConn{statements: prepares(conn, spent), conn: conn}
+}
 
 func (c *stmtConn) close() error { return errors.Join(c.statements.close(), c.conn.Close()) }
 
 func (c *statements) stmt(ctx context.Context, query string) (*sql.Stmt, error) {
+	c.costs.statements.Add(1)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if s, ok := c.prepared[query]; ok {
