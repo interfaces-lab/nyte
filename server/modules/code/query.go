@@ -342,22 +342,12 @@ func (q *query) referencesAt(server *language.Server, at place) ([]place, error)
 }
 
 func (q *query) definitionAt(server *language.Server, at place) ([]place, error) {
-	params := textDocPos(at)
-	answer, hit, err := server.RememberedDefinition(at.file, at.at.Line, at.at.Character, func() (jsontext.Value, bool, error) {
-		var raw jsontext.Value
-		err := q.askShowingOnRefusal(server, at.file, func() (err error) {
-			raw, err = server.Request(q.ctx, defines.method, params)
-			return err
-		})
-		return raw, q.wasUnloaded(server, at.file) && (err == nil || refused(err)), err
+	var found []place
+	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
+		found, err = q.places(server, defines.method, at, nil)
+		return err
 	})
-	if hit {
-		q.markUnloaded(server, at.file)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return q.decodePlaces(server, defines.method, answer)
+	return found, err
 }
 
 func (q *query) outlineAt(server *language.Server, file string) ([]symbol, error) {
