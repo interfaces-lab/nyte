@@ -13,7 +13,7 @@ import (
 type stopParams struct {
 	api.Object
 
-	IfSafe  bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
+	IfSafe  bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
 	IfSaved bool `json:"if_saved,omitzero" jsonschema:"stop only when no open document has unsaved text; otherwise the call fails with conflict and the server carries on"`
 }
 
@@ -23,12 +23,15 @@ func (s *services) stop(ctx context.Context, p stopParams, opts Options) error {
 		if !p.IfSaved {
 			return nil
 		}
-		return refuse(nil, nil, unsaved)
+		return refuse(nil, nil, nil, unsaved)
 	}); err != nil {
 		return err
 	}
 	if err := s.chats.Drain(context.WithoutCancel(ctx), pauseWithin); err != nil && opts.Log != nil {
 		opts.Log.Error("couldn't pause every run before stopping; those still holding are cut off and resume", "error", err)
+	}
+	if err := s.broker.ReportLostSubagents(context.WithoutCancel(ctx)); err != nil && opts.Log != nil {
+		opts.Log.Error("couldn't tell every chat which of its subagents the stop cuts off", "error", err)
 	}
 	opts.Stop()
 
@@ -46,7 +49,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	if err := refuse(going, s.workTerminals(), s.files.Unsaved()); err != nil {
+	if err := refuse(going, s.workTerminals(), s.workSubagents(), s.files.Unsaved()); err != nil {
 		return err
 	}
 
@@ -69,7 +72,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	terminals := s.workTerminals()
+	terminals, subagents := s.workTerminals(), s.workSubagents()
 
 	return s.files.Stopping(func(unsaved []string) error {
 		err := s.chats.DrainIf(lasting, func(going []chats.Going) error {
@@ -77,7 +80,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 				return err
 			}
 
-			return refuse(going, terminals, unsaved)
+			return refuse(going, terminals, subagents, unsaved)
 		})
 		if err != nil {
 			return err
@@ -91,7 +94,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 	})
 }
 
-func refuse(going []chats.Going, terminals []WorkTerminal, unsaved []string) error {
+func refuse(going []chats.Going, terminals []WorkTerminal, subagents []WorkSubagent, unsaved []string) error {
 	var lost []string
 
 	for _, run := range workRuns(going) {
@@ -112,6 +115,10 @@ func refuse(going []chats.Going, terminals []WorkTerminal, unsaved []string) err
 		if !terminal.Resumes {
 			lost = append(lost, fmt.Sprintf("the terminal %q would end", cmp.Or(terminal.Name, terminal.ID.String())))
 		}
+	}
+
+	for _, subagent := range subagents {
+		lost = append(lost, fmt.Sprintf("the subagent %q would be cut off", subagent.Name))
 	}
 
 	for _, path := range unsaved {

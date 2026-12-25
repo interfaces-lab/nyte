@@ -48,6 +48,8 @@ func NewEntry() Entry { return Entry{value: uuid.NewV7()} }
 
 func NewTerminal() Terminal { return Terminal{value: uuid.NewV7()} }
 
+func NewWorkspace() Workspace { return Workspace{value: uuid.NewV7()} }
+
 func specOf[K Kind]() (prefix, schema string) {
 	var kind K
 	return kind.spec()

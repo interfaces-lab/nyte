@@ -8,7 +8,6 @@ import "icons/sf/tile-general.png" as generalGlyph
 import "icons/sf/form-star.png" as starGlyph
 import "icons/sf/form-star-off.png" as starOffGlyph
 
-// A settings icon: a white symbol on a rounded color tile (`TileLabel`).
 export settingsTile = frame {
   meta: {code: "apps/ios/src/ui/tile-label.tsx#TileLabel"},
   left: 0px,
@@ -28,7 +27,6 @@ export settingsTile = frame {
   }
 }
 
-// The system switch on iOS 26: a wide track with a capsule knob.
 @variants(switchOff)
 export switchOn = frame {
   left: 100px,
@@ -60,13 +58,9 @@ switchOff = frame : switchOn {
   left: 200px,
   top: 0px,
   fill[0].color: color.control.switch-off,
-  layout.stack.align-items: .center,
-  layout.stack.direction: .row,
   layout.stack.justify-content: .start
 }
 
-// A row in a settings card: tile, label, value, and the trailing control.
-// The divider runs under the label, not the tile.
 @variants(
   formRowPicker,
   formRowSwitch,
@@ -132,7 +126,6 @@ export formRow = frame {
       }
 
       star = asset {
-        doc: "Models: starred models show first in the model menu.",
         width: 21px,
         height: 20px,
         display: .none,
@@ -166,7 +159,6 @@ export formRow = frame {
   }
 }
 
-// A choice that opens a menu in place.
 formRowPicker = frame : formRow {
   left: 0px,
   top: 140px,
@@ -205,7 +197,6 @@ formRowSwitch = frame : formRow {
   }
 }
 
-// One choice among several; the chosen one carries the check.
 formRowCheck = frame : formRow {
   left: 0px,
   top: 300px,
@@ -223,7 +214,6 @@ formRowCheck = frame : formRow {
   }
 }
 
-// An action, in the link color.
 formRowAction = frame : formRow {
   left: 0px,
   top: 380px,
@@ -243,23 +233,18 @@ formRowAction = frame : formRow {
   }
 }
 
-// A row without a tile, for lists of values.
 @variants(formRowModel)
 export formRowPlain = frame : formRow {
   left: 0px,
   top: 460px,
-  layout.grid.align-items: .center,
   layout.grid.column-gap: 0,
   layout.grid.columns: 1fr,
-  layout.grid.flow: .row,
-  layout.grid.justify-items: .stretch,
 
   tile {
     display: .none
   }
 }
 
-// A model: star it to list it first, switch it off to hide it.
 formRowModel = frame : formRowPlain {
   left: 0px,
   top: 540px,
@@ -290,7 +275,6 @@ formRowModel = frame : formRowPlain {
   }
 }
 
-// The white card that holds a section's rows.
 export formCard = frame {
   left: 0px,
   top: 620px,
@@ -309,7 +293,6 @@ export formCard = frame {
   }
 }
 
-// A section's title above its card.
 export formTitle = frame {
   left: 0px,
   top: 720px,
@@ -324,7 +307,6 @@ export formTitle = frame {
   }
 }
 
-// A section's explanation below its card.
 export formFooter = frame {
   left: 0px,
   top: 780px,
@@ -340,7 +322,6 @@ export formFooter = frame {
   }
 }
 
-// A usage limit: label, percent used, a meter, and when it resets.
 export formMeter = frame {
   left: 0px,
   top: 860px,

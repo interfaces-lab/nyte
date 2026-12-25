@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 import { Link, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { ToolPart } from "@nyte-ai/sdk/view";
+import { Card } from "../ui/card.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Disclosure } from "../ui/row.tsx";
@@ -19,6 +20,7 @@ import {
   spokenStatus,
 } from "./agent-status.ts";
 import type { Agent } from "./agent-status.ts";
+import { BlockRow } from "./block-row.tsx";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
@@ -29,27 +31,50 @@ export function AgentGroup({ calls }: { calls: readonly ToolPart[] }) {
   const done = agents.filter((agent) => settled(agent.state));
   const folds = agents.length > 1 && done.length > 1;
   const going = folds ? agents.filter((agent) => !settled(agent.state)) : agents;
+  const unfolded = folds && open ? done : [];
 
   return (
-    <Inset start="composer" end="composer">
-      <html.div style={styles.group}>
-        {going.map((agent) => (
-          <AgentRow key={agent.id} agent={agent} />
-        ))}
-        {folds ? (
-          <FinishedLine
-            label={finishedWords(done.length, done.length === agents.length)}
-            open={open}
-            onToggle={() => setOpen(!open)}
-          />
-        ) : null}
-        {folds && open ? done.map((agent) => <AgentRow key={agent.id} agent={agent} />) : null}
-      </html.div>
+    <Inset>
+      <Card tone="block" inset="none">
+        <html.div style={styles.group}>
+          {going.map((agent, index) => (
+            <AgentRow
+              key={agent.id}
+              agent={agent}
+              lane="card"
+              ruled={folds || index < going.length - 1}
+            />
+          ))}
+          {folds ? (
+            <FinishedLine
+              label={finishedWords(done.length, done.length === agents.length)}
+              open={open}
+              onToggle={() => setOpen(!open)}
+            />
+          ) : null}
+          {unfolded.map((agent, index) => (
+            <AgentRow
+              key={agent.id}
+              agent={agent}
+              lane="card"
+              ruled={index < unfolded.length - 1}
+            />
+          ))}
+        </html.div>
+      </Card>
     </Inset>
   );
 }
 
-export function AgentRow({ agent }: { agent: Agent }) {
+export function AgentRow({
+  agent,
+  lane,
+  ruled = false,
+}: {
+  agent: Agent;
+  lane: "card" | "steps";
+  ruled?: boolean;
+}) {
   const shown = useIsFocused();
   const startedAt = running(agent.state) ? agent.startedAt : undefined;
   const elapsed = useActivityElapsed(shown ? startedAt : undefined);
@@ -61,21 +86,29 @@ export function AgentRow({ agent }: { agent: Agent }) {
     minutes: true,
   });
   const label = `${agent.title}, ${spokenStatus(status)}`;
-  const body = (pressed: boolean) => (
-    <html.div style={[styles.row, pressed && styles.pressed]}>
-      <html.div style={styles.mark}>
-        <StatusGlyph status={agent.state} size="activity" />
-      </html.div>
-      <html.div style={styles.text}>
-        <html.span style={[textStyles.cardButton, styles.title]}>{agent.title}</html.span>
-        <Text size="base" tone="secondary" tabular style={styles.status}>
-          <html.span style={textTones[runStateTones[agent.state]]}>{status.word}</html.span>
-          {status.rest}
-        </Text>
-      </html.div>
-      {agent.child === undefined ? null : <Disclosure />}
-    </html.div>
+  const mark = <StatusGlyph status={agent.state} size="activity" />;
+  const trailing = agent.child === undefined ? null : <Disclosure />;
+  const text = (
+    <>
+      <html.span style={[textStyles.cardButton, styles.title]}>{agent.title}</html.span>
+      <Text size="base" tone="secondary" tabular style={styles.status}>
+        <html.span style={textTones[runStateTones[agent.state]]}>{status.word}</html.span>
+        {status.rest}
+      </Text>
+    </>
   );
+  const body = (pressed: boolean) =>
+    lane === "card" ? (
+      <BlockRow mark={mark} trailing={trailing} ruled={ruled} pressed={pressed}>
+        {text}
+      </BlockRow>
+    ) : (
+      <html.div style={[styles.step, pressed && styles.pressed]}>
+        {mark}
+        <html.div style={styles.text}>{text}</html.div>
+        {trailing}
+      </html.div>
+    );
 
   if (agent.child === undefined) {
     return (
@@ -115,40 +148,40 @@ function FinishedLine({
       onPress={onToggle}
     >
       {({ pressed }) => (
-        <html.div style={[styles.row, pressed && styles.pressed]}>
-          <html.div style={styles.mark}>
-            <StatusGlyph status="finished" size="activity" />
-          </html.div>
+        <BlockRow
+          mark={<StatusGlyph status="finished" size="activity" />}
+          trailing={
+            <Glyph
+              name={open ? "chevron.up" : "chevron.down"}
+              size="chevron"
+              tone="tertiaryLabel"
+            />
+          }
+          ruled={open}
+          pressed={pressed}
+        >
           <html.span style={[textStyles.content, textTones.secondaryLabel, styles.fold]}>
             {label}
           </html.span>
-          <Glyph name={open ? "chevron.up" : "chevron.down"} size="chevron" tone="tertiaryLabel" />
-        </html.div>
+        </BlockRow>
       )}
     </Pressable>
   );
 }
 
 const styles = css.create({
-  group: { display: "flex", flexDirection: "column" },
-  row: {
+  group: { display: "flex", flexDirection: "column", paddingBlock: space.tight },
+  step: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.slot,
+    gap: space.control,
     minHeight: sizes.target,
     paddingBlock: space.tight,
   },
   pressed: { opacity: opacities.pressed },
-  mark: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: sizes.glyphSlot,
-  },
   text: { display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, minWidth: 0 },
   title: { lineClamp: 2, textAlign: "start" },
   status: { lineClamp: 1, textAlign: "start" },
-  fold: { flexGrow: 1, flexShrink: 1, minWidth: 0, textAlign: "start" },
+  fold: { textAlign: "start" },
 });

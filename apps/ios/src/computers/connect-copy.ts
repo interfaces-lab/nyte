@@ -25,7 +25,7 @@ export const SHARE_LOCATION = "Settings › Remote Access";
 
 export const PAIR_COPY: ConnectCopy = {
   title: "Pair with Your Mac",
-  body: `On your Mac, open Nyte › ${SHARE_LOCATION} › Pair Device.`,
+  body: "Open Nyte on your Mac, then choose\nPair Device in Remote Access settings.",
 };
 
 export const CONFIRM_ON_MAC = "Confirm this code on your Mac";

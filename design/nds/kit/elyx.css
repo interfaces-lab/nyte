@@ -29,3 +29,8 @@
 [role="group"] > [aria-pressed="true"] {
   background-color: var(--nyte-fill-secondary);
 }
+
+/* A spinner's first frame is a new moon, with nothing lit. This is the frame it stands on under reduced motion. */
+[data-slot="spinner"] > span {
+  transform: translateX(-37.5%) !important;
+}

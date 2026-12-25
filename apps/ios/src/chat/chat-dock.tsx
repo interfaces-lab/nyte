@@ -8,13 +8,12 @@ import type { Answering } from "../composer/composer-target.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
 import { Bar, DockColumn, OverlayDockSurface, useScreenInsets } from "../ui/layout.tsx";
-import { space, useTheme } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
 import { useChatStructure } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
 import { tasksGoing, useChatTasks, useStopRun } from "./chat-tasks.tsx";
 import { useScrollerContext } from "./message-scroller.tsx";
-import { SubagentBar } from "./subagent-bar.tsx";
 import { TerminalsPill } from "./terminals-pill.tsx";
 
 const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
@@ -25,9 +24,7 @@ export function ChatDock() {
   const focused = useIsFocused();
   const insets = useScreenInsets();
   const { dockRef, onDockLayout, away } = useScrollerContext();
-  const active = useChatStructure();
   const pills = tasksGoing(useChatTasks());
-  const parent = active.parent;
 
   const controls = pills ? (
     <Bar>
@@ -48,11 +45,7 @@ export function ChatDock() {
       <OverlayDockSurface ref={dockRef} onLayout={onDockLayout}>
         <DockColumn>
           {controls}
-          {parent === undefined ? (
-            <ChatComposer />
-          ) : (
-            <SubagentBar chat={active.id} parent={parent.id} run={active.latestRun} />
-          )}
+          <ChatComposer />
         </DockColumn>
       </OverlayDockSurface>
     </KeyboardDock>
@@ -60,7 +53,6 @@ export function ChatDock() {
 }
 
 function JumpToLatest() {
-  const theme = useTheme();
   const scroller = useScrollerContext();
   const asking = useAsking();
 
@@ -72,7 +64,6 @@ function JumpToLatest() {
       systemImage="arrow.down"
       iconOnly={!asking}
       prominent={asking}
-      tint={theme.needsYou}
       onPress={scroller.scrollToEnd}
     />
   );

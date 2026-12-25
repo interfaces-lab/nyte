@@ -18,7 +18,7 @@ import {
   turnParts,
   waitingLabel,
 } from "@nyte-ai/sdk/view";
-import type { TurnPart } from "@nyte-ai/sdk/view";
+import type { StopControl, TurnPart } from "@nyte-ai/sdk/view";
 import { useConnection, useHostUnavailable } from "../computers/host-context.tsx";
 import { DEVICE } from "../ui/device.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -27,19 +27,33 @@ import { Loader } from "../ui/loader.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
-import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import {
+  iconSizes,
+  radii,
+  sizes,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  useTheme,
+} from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { agentStatus, runAgentState, running, spokenStatus } from "./agent-status.ts";
 import { useChildTasks, useStopRun } from "./chat-tasks.tsx";
 import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
 import type { RunSheetScope } from "./run-sheet-row.tsx";
-import { stopLabel } from "./subagent-bar.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 const STEP_ESTIMATE = 48;
 
 const NOTHING_WAITS: ReadonlySet<string> = new Set();
+
+const STOP_LABELS: Record<StopControl, string> = {
+  stop: "Stop Agent",
+  stopping: "Stopping…",
+  force: "Force Stop",
+};
 
 const UNRESPONSIVE_NOTE = "Not responding. Stop again to force it.";
 
@@ -75,13 +89,15 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
       <Screen
         top={load.kind === "content" ? "under-header" : "inset"}
         centered={load.kind !== "content"}
+        // WARNING: a form sheet sizes its list by the views before it, so a painted page here leaves the list no height. The route paints the page.
         background="transparent"
+        page="grouped"
         bottom={load.kind === "content" ? "none" : "inset"}
         dock={
           <View pointerEvents="box-none" style={frame.dock}>
             {load.kind === "content" && live ? (
               <GlassButton
-                label={stopLabel(control, "Stop Agent")}
+                label={STOP_LABELS[control]}
                 systemImage="stop.fill"
                 size="target"
                 tone="danger"
@@ -93,7 +109,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
         }
       >
         <Stack.Screen options={{ title: "Activity" }} />
-        <Stack.Toolbar placement="left">
+        <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon="xmark"
             accessibilityLabel="Close"
@@ -121,20 +137,20 @@ function RunSteps({
   live: boolean;
   scope: RunSheetScope;
 }) {
-  const scroll = useScrollLayout({ header: "automatic", extraBottom: space.turn, fill: false });
+  const scroll = useScrollLayout({ header: "automatic", extraBottom: space.turn });
 
   return (
     <LegendList
       data={parts}
       ListHeaderComponent={
         run === undefined ? undefined : (
-          <Inset start="sheet" end="sheet">
+          <Inset>
             <RunStatus run={run} frozen={scope.frozen} />
           </Inset>
         )
       }
       ListEmptyComponent={
-        <Inset start="sheet" end="sheet">
+        <Inset>
           <html.div style={styles.empty}>
             <Text size="base" tone="secondary" tabular>
               {live ? "No steps yet" : "No steps recorded"}
@@ -153,9 +169,17 @@ function RunSteps({
       keyboardShouldPersistTaps="handled"
       style={{ flex: 1 }}
       contentContainerStyle={scroll.contentContainerStyle}
-      renderItem={({ item }) => (
-        <Inset start="sheet" end="sheet">
-          <RunSheetRow part={item} scope={scope} />
+      renderItem={({ item, index }) => (
+        <Inset>
+          <html.div
+            style={[
+              styles.step,
+              index === 0 && styles.firstStep,
+              index === parts.length - 1 && styles.lastStep,
+            ]}
+          >
+            <RunSheetRow part={item} scope={scope} />
+          </html.div>
         </Inset>
       )}
     />
@@ -178,7 +202,7 @@ function runSheetLoad(
         live: live !== undefined && (run === undefined || live.run === run.id) ? live.items : [],
         answer,
         run: runState(run),
-      }).filter((part) => part.kind !== "canvas"),
+      }).filter((part) => part.kind !== "canvas" && (part.kind !== "text" || part.markdown !== "")),
     };
   }
 
@@ -255,13 +279,35 @@ function RunSheetPlaceholder({ load }: { load: Exclude<RunSheetLoad, { kind: "co
 const frame = StyleSheet.create({ dock: { alignItems: "center" } });
 
 const styles = css.create({
-  empty: { display: "flex", justifyContent: "center", paddingBlock: space.turn },
+  empty: {
+    display: "flex",
+    justifyContent: "center",
+    paddingBlock: space.turn,
+    paddingInline: space.slot,
+  },
   status: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: space.glyphLabel,
+    minHeight: sizes.target,
     paddingBlock: space.control,
+    paddingInline: space.slot,
+  },
+  step: {
+    paddingInline: space.slot,
+    borderCurve: "continuous",
+    backgroundColor: tokens.groupedCard,
+  },
+  firstStep: {
+    paddingTop: space.tight,
+    borderTopLeftRadius: radii.groupedCard,
+    borderTopRightRadius: radii.groupedCard,
+  },
+  lastStep: {
+    paddingBottom: space.tight,
+    borderBottomLeftRadius: radii.groupedCard,
+    borderBottomRightRadius: radii.groupedCard,
   },
   statusText: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
   centered: {

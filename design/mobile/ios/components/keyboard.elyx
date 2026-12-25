@@ -2,7 +2,6 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
 
-// One key: a white rounded cap with a 1pt shadow under it.
 @variants(keyDark)
 export key = frame {
   left: 0px,
@@ -28,7 +27,6 @@ export key = frame {
   }
 }
 
-// A function key: shift, delete, 123, return.
 keyDark = frame : key {
   left: 50px,
   top: 0px,
@@ -40,7 +38,6 @@ keyDark = frame : key {
   }
 }
 
-// The system keyboard, light appearance, with an empty suggestion bar.
 export keyboard = frame {
   left: 0px,
   top: 80px,

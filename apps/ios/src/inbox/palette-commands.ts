@@ -22,7 +22,7 @@ export interface PaletteCommand {
 
 const VIEWS = {
   all: { label: "All chats", icon: "message.fill" },
-  active: { label: "Active chats", icon: "eye.fill" },
+  active: { label: "Chats by need", icon: "eye.fill" },
   archived: { label: "Archived chats", icon: "archivebox.fill" },
 } as const satisfies Record<InboxShow, { label: string; icon: SFSymbol }>;
 
@@ -106,12 +106,7 @@ export function paletteCommands({
 }
 
 export type PaletteItem =
-  | {
-      readonly kind: "header";
-      readonly key: string;
-      readonly title: string;
-      readonly first: boolean;
-    }
+  | { readonly kind: "header"; readonly key: string; readonly title: string }
   | {
       readonly kind: "chat";
       readonly key: string;
@@ -150,7 +145,7 @@ export function paletteItems({
       : sessions.filter((row) => chatDisplayTitle(row).toLowerCase().includes(needle));
   const items: PaletteItem[] = [];
   const header = (title: string) => {
-    items.push({ kind: "header", key: `header/${title}`, title, first: items.length === 0 });
+    items.push({ kind: "header", key: `header/${title}`, title });
   };
 
   const groups = new Map<CommandGroup, PaletteCommand[]>();

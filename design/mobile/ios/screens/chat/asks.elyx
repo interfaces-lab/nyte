@@ -1,20 +1,16 @@
 import "tokens/transcript.elyx" as chat
-import "components/transcript-button.elyx" as buttons
+import "tokens/space.elyx" as geo
 import "tokens/color.elyx" as color
-import "icons/sf/transcript-button-stop.png" as buttonStopIcon
 import "components/transcript-chat.elyx" as chatkit
 import "components/transcript-rows.elyx" as rows
-import "icons/sf/transcript-status-needs-you.png" as statusNeedsYouIcon
+import "icons/sf/chatB-status-needs-you.png" as statusNeedsYouIcon
 import "components/transcript-ask.elyx" as asks
-import "icons/sf/transcript-button-parent.png" as buttonParentIcon
 import "icons/sf/transcript-eye-slash.png" as eyeSlashIcon
 import "components/menu.elyx" as menu
 import "components/transcript-panels.elyx" as panels
 import "screens/chat/chat.elyx" as chatBoards
 
-// The agent asks a question. One card holds every question it asked.
 export questionSingle = frame : chatkit.chatScreen {
-  doc: "One answer. Send waits for a choice or typed words in the composer.",
   meta: {
     code: "apps/ios/src/answers/question-card.tsx#QuestionCard",
     surface: "ios-chat/Question card"
@@ -46,9 +42,13 @@ export questionSingle = frame : chatkit.chatScreen {
   work = frame : rows.needsYouLine {}
 
   footer = frame : rows.entryGroup {
+    padding-left: geo.space.gutter,
+    padding-right: geo.space.gutter,
     overrides: [insert(card, after = .nil)],
 
     card = frame : asks.questionCard {
+      width: 100%,
+
       actions {
         dismiss {
           meta: {actions: "question.dismiss", surface: "ios-chat/Question card"}
@@ -74,7 +74,6 @@ export questionSingle = frame : chatkit.chatScreen {
 }
 
 questionChosen = frame : questionSingle {
-  doc: "A choice turns Send Answer on.",
   left: 702px,
   top: 0px,
 
@@ -102,7 +101,6 @@ questionChosen = frame : questionSingle {
 }
 
 questionMultiple = frame : questionSingle {
-  doc: "Any number of answers. Several questions show their place, and Next moves on.",
   left: 1404px,
   top: 0px,
 
@@ -189,7 +187,6 @@ questionMultiple = frame : questionSingle {
 }
 
 questionLastOfTwo = frame : questionSingle {
-  doc: "Back returns to the question before.",
   left: 2106px,
   top: 0px,
 
@@ -230,7 +227,6 @@ questionLastOfTwo = frame : questionSingle {
 }
 
 questionInSubagentChat = frame : questionSingle {
-  doc: "A subagent’s chat has no composer, so the card holds the field.",
   left: 2808px,
   top: 0px,
 
@@ -287,17 +283,11 @@ questionInSubagentChat = frame : questionSingle {
     }
   }
 
-  agentBar = frame : rows.dockBar {
-    overrides: [
-      insert(status, after = .nil),
-      insert(stop, after = status),
-      insert(parent, after = stop)
-    ],
-
-    status = frame : rows.barStatus {
+  agentBar = frame : rows.subagentBar {
+    status {
       body {
         subrange[0].range: [0, 9],
-        subrange[0].fill[0].color: chat.ink.link,
+        subrange[0].fill[0].color: color.role.link,
         contents: "Needs you"
       }
 
@@ -306,42 +296,14 @@ questionInSubagentChat = frame : questionSingle {
       }
     }
 
-    stop = frame : buttons.glassPill {
-      glass {
-        glyph {
-          width: 18px,
-          height: 17px,
-          contents: buttonStopIcon
-        }
-
-        label {
-          contents: "Stop"
-        }
-      }
-    }
-
-    parent = frame : buttons.glassPill {
-      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
+    parent {
       connections[0].target: chatBoards.chatLoaded,
-
-      glass {
-        glyph {
-          width: 17px,
-          height: 16px,
-          contents: buttonParentIcon
-        }
-
-        label {
-          contents: "Open Parent"
-        }
-      }
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"}
     }
   }
 }
 
-// The agent asks for a key, a token or a password.
 export secretEmpty = frame : chatkit.chatScreen {
-  doc: "Nothing typed yet. The lifetime, Decline and Save are a few points wider than the card, so Save drops to a line of its own.",
   meta: {
     code: "apps/ios/src/answers/secret-card.tsx#SecretCard",
     surface: "ios-chat/Secret card"
@@ -374,21 +336,23 @@ export secretEmpty = frame : chatkit.chatScreen {
   work = frame : rows.needsYouLine {}
 
   footer = frame : rows.entryGroup {
+    padding-left: geo.space.gutter,
+    padding-right: geo.space.gutter,
     overrides: [insert(card, after = .nil)],
 
     card = frame : asks.secretCard {
-      actions {
+      width: 100%,
+
+      keeping {
         lifetime {
           connections[0].target: ::secretLifetimeMenu,
           meta: {actions: "secret.lifetime", surface: "ios-chat/Secret card"}
         }
+      }
 
+      actions {
         decline {
-          meta: {actions: "secret.decline", surface: "ios-chat/Secret card"},
-
-          label {
-            contents: "Decline"
-          }
+          meta: {actions: "secret.decline", surface: "ios-chat/Secret card"}
         }
 
         save {
@@ -413,7 +377,6 @@ export secretEmpty = frame : chatkit.chatScreen {
 }
 
 secretRevealed = frame : secretEmpty {
-  doc: "Show was pressed.",
   left: 702px,
   top: 1134px,
 
@@ -453,7 +416,6 @@ secretRevealed = frame : secretEmpty {
 }
 
 secretWithLink = frame : secretEmpty {
-  doc: "A page where you can find the value.",
   left: 1404px,
   top: 1134px,
 
@@ -482,9 +444,7 @@ secretWithLink = frame : secretEmpty {
   }
 }
 
-// How long the host keeps the secret.
 export secretLifetimeMenu = frame : secretEmpty {
-  doc: "A day, unless you choose.",
   meta: {
     code: "apps/ios/src/answers/secret-card.tsx#LifetimeMenu",
     surface: "ios-chat/Secret lifetime menu"
@@ -494,8 +454,8 @@ export secretLifetimeMenu = frame : secretEmpty {
   overrides: [insert(lifetimeMenu, after = chatkit.chatScreen.homeIndicator)],
 
   lifetimeMenu = frame : panels.chatMenu {
-    left: 34px,
-    top: 196px,
+    left: 28px,
+    top: 500px,
     width: 250px,
     overrides: [
       insert(day, after = .nil),
@@ -511,7 +471,6 @@ export secretLifetimeMenu = frame : secretEmpty {
         surface: "ios-chat/Secret lifetime menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -534,7 +493,6 @@ export secretLifetimeMenu = frame : secretEmpty {
         surface: "ios-chat/Secret lifetime menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -555,7 +513,6 @@ export secretLifetimeMenu = frame : secretEmpty {
         surface: "ios-chat/Secret lifetime menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -576,7 +533,6 @@ export secretLifetimeMenu = frame : secretEmpty {
         surface: "ios-chat/Secret lifetime menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -597,7 +553,6 @@ export secretLifetimeMenu = frame : secretEmpty {
         surface: "ios-chat/Secret lifetime menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {

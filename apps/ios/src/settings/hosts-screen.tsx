@@ -1,13 +1,14 @@
 import { router } from "expo-router";
 import {
   Button,
-  HStack,
   Image,
+  Label,
+  LabeledContent,
   Menu,
   Section,
-  LabeledContent,
   SwipeActions,
   Text,
+  VStack,
 } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
@@ -25,9 +26,8 @@ import type { StatusCopy } from "../computers/host-status.ts";
 import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { confirmForget, openHost } from "../computers/host-actions.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { tileTints, useTheme } from "../ui/theme.ts";
-import { HostStatusBadge } from "../ui/host-status-badge.tsx";
-import { TileLabel } from "./setting-rows.tsx";
+import { cards, tileTints, useTheme } from "../ui/theme.ts";
+import { TileIcon, TileLabel } from "./setting-rows.tsx";
 
 export function HostsSection() {
   const { host: active, hosts } = useHost();
@@ -58,7 +58,7 @@ export function HostsSection() {
         </SwipeActions>
       ))}
       <Menu
-        label={<TileLabel title="Add Host" symbol="plus" tile="green" />}
+        label={<TileLabel title="Add Host" symbol="plus" tile="green" tone="link" />}
         modifiers={[menuIndicator("visible")]}
       >
         <Button
@@ -78,6 +78,25 @@ export function HostsSection() {
 
 function HostRow({ host, active }: { host: SavedHost; active?: StatusCopy }) {
   const theme = useTheme();
+  const warns = active?.glyph === "warning" || active?.glyph === "blocked";
+
+  const label = (
+    <Label icon={<TileIcon symbol="desktopcomputer" tile={active ? "blue" : "gray"} />}>
+      <VStack alignment="leading" spacing={cards.headerGap}>
+        <Text modifiers={[foregroundStyle(theme.label), lineLimit(1)]}>{host.name}</Text>
+        <Text
+          modifiers={[
+            font({ textStyle: "subheadline" }),
+            foregroundStyle(warns ? theme.errorInk : theme.secondaryLabel),
+            lineLimit(1),
+            truncationMode("middle"),
+          ]}
+        >
+          {active?.label ?? displayAddress(host)}
+        </Text>
+      </VStack>
+    </Label>
+  );
 
   return (
     <Button
@@ -88,33 +107,13 @@ function HostRow({ host, active }: { host: SavedHost; active?: StatusCopy }) {
           : [accessibilityHint("Switches to this host")]
       }
     >
-      <LabeledContent
-        label={
-          <TileLabel title={host.name} symbol="desktopcomputer" tile={active ? "blue" : "gray"} />
-        }
-      >
-        {active ? (
-          <HStack>
-            <HostStatusBadge copy={active} />
-            <Image
-              systemName="info.circle"
-              color={theme.link}
-              modifiers={[accessibilityHidden()]}
-            />
-          </HStack>
-        ) : (
-          <Text
-            modifiers={[
-              font({ textStyle: "subheadline" }),
-              foregroundStyle(theme.secondaryLabel),
-              lineLimit(1),
-              truncationMode("middle"),
-            ]}
-          >
-            {displayAddress(host)}
-          </Text>
-        )}
-      </LabeledContent>
+      {active ? (
+        <LabeledContent label={label}>
+          <Image systemName="info.circle" color={theme.link} modifiers={[accessibilityHidden()]} />
+        </LabeledContent>
+      ) : (
+        label
+      )}
     </Button>
   );
 }

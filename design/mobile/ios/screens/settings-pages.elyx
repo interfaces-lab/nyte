@@ -1,14 +1,23 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
+import "tokens/settings.elyx" as own
 import "components/device.elyx" as device
 import "components/form.elyx" as form
 import "components/sheet.elyx" as sheet
+import "components/keyboard.elyx" as keys
+import "components/settings-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
 import "icons/sf/folder-link.png" as folderGlyph
 import "icons/sf/folder-add.png" as folderAddGlyph
+import "icons/sf/settings-swipe-pin.png" as swipePin
+import "icons/sf/settings-swipe-unpin.png" as swipeUnpin
+import "icons/sf/settings-swipe-trust.png" as swipeTrust
+import "icons/sf/settings-swipe-untrust.png" as swipeUntrust
+import "icons/sf/settings-empty-folder.png" as emptyFolder
+import "screens/settings.elyx" as settingsBoards
+import "screens/settings-alerts.elyx" as alertBoards
 
-// A page pushed inside the Settings sheet.
 export settingsPage = frame {
-  doc: "Template for pages pushed inside the Settings sheet.",
   left: 0px,
   top: 0px,
   width: geo.device.width,
@@ -39,11 +48,11 @@ export settingsPage = frame {
   }
 }
 
-// Settings › Models: each signed-in provider's models. Star one to list it
-// first; switch one off to leave it out of the model menu.
 export modelsPage = frame : settingsPage {
-  doc: "Settings › Models.",
-  meta: {code: "apps/ios/src/settings/models-page.tsx#ModelsPage"},
+  meta: {
+    code: "apps/ios/src/settings/models-page.tsx#ModelsPage",
+    surface: "ios-home/Models"
+  },
   left: 702px,
   top: 0px,
 
@@ -51,15 +60,22 @@ export modelsPage = frame : settingsPage {
     overrides: [insert(content, after = sheet.sheetPanel.bar)],
 
     bar {
-      title {
-        contents: "Models"
+      back {
+        connections[0].target: settingsBoards.settings,
+        meta: {actions: "models.back", surface: "ios-home/Models"}
       }
     }
   }
 
   content = frame {
     width: 100%,
-    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
     padding: [geo.space.control, geo.space.gutter, 0px],
     children: [anthropic, openai],
 
@@ -103,7 +119,19 @@ export modelsPage = frame : settingsPage {
           }
         }
 
-        opus = frame : form.formRowModel {}
+        opus = frame : form.formRowModel {
+          body {
+            trail {
+              star {
+                meta: {actions: "models.star", surface: "ios-home/Models"}
+              }
+
+              toggle {
+                meta: {actions: "models.show", surface: "ios-home/Models"}
+              }
+            }
+          }
+        }
 
         sonnet = frame : form.formRowModel {
           body {
@@ -149,7 +177,7 @@ export modelsPage = frame : settingsPage {
 
       anthropicFooter = frame : form.formFooter {
         footer {
-          contents: "3 models, 2 shown."
+          contents: "2 of 3 models shown · 1 starred"
         }
       }
     }
@@ -224,18 +252,17 @@ export modelsPage = frame : settingsPage {
 
       openaiFooter = frame : form.formFooter {
         footer {
-          contents: "2 models, 2 shown. Starred models show first in the model menu. Turn a model off to leave it out of the menu."
+          contents: "2 models · 1 starred. Starred models show first in the model menu. Turn a model off to leave it out of the menu."
         }
       }
     }
   }
 }
 
-// Settings › Notifications: a host page, built from the host's settings.
 export notificationsPage = frame : settingsPage {
-  doc: "Settings › Notifications. The rows come from the host's notifications settings.",
   meta: {
-    code: "apps/ios/src/settings/server-settings-page.tsx#ServerSettingsPage"
+    code: "apps/ios/src/settings/server-settings-page.tsx#ServerSettingsPage",
+    surface: "ios-home/Host settings page"
   },
   left: 1404px,
   top: 0px,
@@ -244,6 +271,14 @@ export notificationsPage = frame : settingsPage {
     overrides: [insert(content, after = sheet.sheetPanel.bar)],
 
     bar {
+      back {
+        connections[0].target: settingsBoards.settings,
+        meta: {
+          actions: "host-settings.back",
+          surface: "ios-home/Host settings page"
+        }
+      }
+
       title {
         contents: "Notifications"
       }
@@ -252,7 +287,13 @@ export notificationsPage = frame : settingsPage {
 
   content = frame {
     width: 100%,
-    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
     padding: [geo.space.control, geo.space.gutter, 0px],
     children: [triggers, extras],
 
@@ -358,6 +399,10 @@ export notificationsPage = frame : settingsPage {
             trail {
               toggle {
                 fill[0].color: color.control.switch-off,
+                meta: {
+                  actions: "host-settings.switch",
+                  surface: "ios-home/Host settings page"
+                },
                 display: .visible,
                 layout.stack.justify-content: .start
               }
@@ -388,12 +433,16 @@ export notificationsPage = frame : settingsPage {
             border[0].visible: .false,
 
             trail {
-              chevron {
-                display: .none
+              toggle {
+                meta: {
+                  actions: "host-settings.switch",
+                  surface: "ios-home/Host settings page"
+                },
+                display: .visible
               }
 
-              toggle {
-                display: .visible
+              chevron {
+                display: .none
               }
             }
 
@@ -415,10 +464,11 @@ export notificationsPage = frame : settingsPage {
   }
 }
 
-// Settings › Folders: the host's folders. Tap one to start an agent in it.
-export foldersPage = frame : settingsPage {
-  doc: "Settings › Folders.",
-  meta: {code: "apps/ios/src/settings/projects-screen.tsx#ProjectsPage"},
+export storagePage = frame : settingsPage {
+  meta: {
+    code: "apps/ios/src/settings/server-settings-page.tsx#ServerSettingsPage",
+    surface: "ios-home/Host settings page"
+  },
   left: 2106px,
   top: 0px,
 
@@ -427,6 +477,221 @@ export foldersPage = frame : settingsPage {
 
     bar {
       title {
+        contents: "Storage"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: snapshots,
+
+    snapshots = frame {
+      layout: {stack: {direction: .column}},
+      children: [snapshotsCard, snapshotsFooter],
+
+      snapshotsCard = frame : form.formCard {
+        overrides: [insert(days, after = .nil), remove(form.formCard.first)],
+
+        days = frame : kit.inputRow {
+          meta: {
+            actions: "host-settings.number",
+            surface: "ios-home/Host settings page"
+          },
+          connections[0].target: alertBoards.invalidNumberAlert,
+
+          body {
+            border[0].visible: .false,
+
+            field {
+              caret {
+                display: .none
+              }
+            }
+          }
+        }
+      }
+
+      snapshotsFooter = frame : form.formFooter {
+        footer {
+          contents: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed."
+        }
+      }
+    }
+  }
+}
+
+export generalPage = frame : settingsPage {
+  meta: {
+    code: "apps/ios/src/settings/server-settings-page.tsx#ServerSettingsPage",
+    surface: "ios-home/Host settings page"
+  },
+  left: 2808px,
+  top: 0px,
+  overrides: [insert(keyboard, after = settingsPage.statusBar)],
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "General"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: deploy,
+
+    deploy = frame {
+      layout: {stack: {direction: .column}},
+      children: [deployTitle, deployCard],
+
+      deployTitle = frame : form.formTitle {
+        title {
+          contents: "deploy"
+        }
+      }
+
+      deployCard = frame : form.formCard {
+        overrides: [
+          insert(region, after = .nil),
+          insert(project, after = region),
+          insert(token, after = project),
+          insert(saveToken, after = token),
+          insert(removeToken, after = saveToken),
+          remove(form.formCard.first)
+        ],
+
+        region = frame : kit.formRowChoice {
+          meta: {
+            actions: "host-settings.choice",
+            surface: "ios-home/Host settings page"
+          }
+        }
+
+        project = frame : kit.inputRow {
+          meta: {
+            actions: "host-settings.text",
+            surface: "ios-home/Host settings page"
+          },
+
+          body {
+            field {
+              caret {
+                display: .none
+              }
+
+              value {
+                contents: "nyte-store"
+              }
+            }
+
+            label {
+              contents: "Project"
+            }
+          }
+        }
+
+        token = frame : kit.inputRow {
+          meta: {
+            actions: "host-settings.secret",
+            surface: "ios-home/Host settings page"
+          },
+
+          body {
+            label {
+              contents: "Token"
+            }
+
+            field {
+              value {
+                contents: "••••••••••••"
+              }
+            }
+          }
+        }
+
+        saveToken = frame : kit.formRowLink {
+          meta: {
+            actions: "host-settings.save-secret",
+            surface: "ios-home/Host settings page"
+          },
+
+          body {
+            texts {
+              label {
+                contents: "Save Token"
+              }
+            }
+          }
+        }
+
+        removeToken = frame : kit.formRowDanger {
+          meta: {
+            actions: "host-settings.remove-secret",
+            surface: "ios-home/Host settings page"
+          },
+
+          body {
+            border[0].visible: .false
+          }
+        }
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        cap {
+          contents: "done"
+        }
+      }
+    }
+  }
+}
+
+@variants(foldersSwipeUnpin, foldersSwipeTrust, foldersSwipeEdit)
+export foldersPage = frame : settingsPage {
+  meta: {
+    code: "apps/ios/src/settings/projects-screen.tsx#ProjectsPage",
+    surface: "ios-home/Folders"
+  },
+  left: 0px,
+  top: 1134px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      back {
+        connections[0].target: settingsBoards.settings,
+        meta: {actions: "folders.back", surface: "ios-home/Folders"}
+      }
+
+      title {
         contents: "Folders"
       }
     }
@@ -434,7 +699,13 @@ export foldersPage = frame : settingsPage {
 
   content = frame {
     width: 100%,
-    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
     padding: [geo.space.control, geo.space.gutter, 0px],
     children: [folderList, addFolder],
 
@@ -486,9 +757,13 @@ export foldersPage = frame : settingsPage {
               }
             }
           }
+
+          meta: {actions: "folders.start-agent", surface: "ios-home/Folders"}
         }
 
         store = frame : form.formRow {
+          meta: {actions: "folders.start-agent", surface: "ios-home/Folders"},
+
           tile {
             fill[0].color: .transparent,
 
@@ -520,6 +795,8 @@ export foldersPage = frame : settingsPage {
         }
 
         site = frame : form.formRow {
+          meta: {actions: "folders.start-agent", surface: "ios-home/Folders"},
+
           tile {
             fill[0].color: .transparent,
 
@@ -551,6 +828,8 @@ export foldersPage = frame : settingsPage {
         }
 
         dotfiles = frame : form.formRow {
+          meta: {actions: "folders.start-agent", surface: "ios-home/Folders"},
+
           tile {
             fill[0].color: .transparent,
 
@@ -594,6 +873,8 @@ export foldersPage = frame : settingsPage {
     addFolder = frame : form.formCard {
       @with-variant(form.formRowAction)
       first {
+        connections[0].target: alertBoards.addFolderPrompt,
+
         tile {
           fill[0].color: .transparent,
 
@@ -604,6 +885,8 @@ export foldersPage = frame : settingsPage {
           }
         }
 
+        meta: {actions: "folders.add", surface: "ios-home/Folders"},
+
         body {
           texts {
             label {
@@ -611,6 +894,289 @@ export foldersPage = frame : settingsPage {
             }
           }
         }
+      }
+    }
+  }
+}
+
+foldersSwipeUnpin = frame : foldersPage {
+  left: 702px,
+  top: 1134px,
+
+  panel {
+    content {
+      folderList {
+        listCard {
+          overrides: [insert(swiped, after = .nil)],
+
+          first {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  swiped = frame : kit.swipeRowLeading {
+    row {
+      tile {
+        fill[0].color: .transparent,
+
+        glyph {
+          width: 25px,
+          height: 20px,
+          contents: folderGlyph
+        }
+      }
+
+      body {
+        trail {
+          chevron {
+            display: .none
+          }
+        }
+
+        texts {
+          label {
+            contents: "nyte"
+          }
+
+          detail {
+            display: .visible,
+            contents: "~/Developer · Trusted · Pinned"
+          }
+        }
+      }
+    }
+
+    actions {
+      first {
+        fill[0].color: color.tile.orange,
+        meta: {actions: "folders.pin", surface: "ios-home/Folders"},
+
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: swipeUnpin
+        }
+      }
+
+      second {
+        fill[0].color: color.tile.blue,
+        meta: {actions: "folders.untrust", surface: "ios-home/Folders"},
+
+        glyph {
+          height: 23px,
+          contents: swipeUntrust
+        }
+      }
+    }
+  }
+}
+
+foldersSwipeTrust = frame : foldersPage {
+  left: 1404px,
+  top: 1134px,
+
+  panel {
+    content {
+      folderList {
+        listCard {
+          overrides: [
+            insert(
+              swiped,
+              after = foldersPage.content.folderList.listCard.store
+            )
+          ],
+
+          site {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  swiped = frame : kit.swipeRowLeading {
+    row {
+      tile {
+        fill[0].color: .transparent,
+
+        glyph {
+          width: 25px,
+          height: 20px,
+          contents: folderGlyph
+        }
+      }
+
+      body {
+        trail {
+          chevron {
+            display: .none
+          }
+        }
+
+        texts {
+          detail {
+            contents: "~/Developer",
+            display: .visible
+          }
+
+          label {
+            contents: "website"
+          }
+        }
+      }
+    }
+
+    actions {
+      second {
+        fill[0].color: color.tile.blue,
+        connections[0].target: alertBoards.trustFolderAlert,
+        meta: {actions: "folders.trust", surface: "ios-home/Folders"},
+
+        glyph {
+          width: 19px,
+          height: 20px,
+          contents: swipeTrust
+        }
+      }
+
+      first {
+        fill[0].color: color.tile.orange,
+        meta: {actions: "folders.pin", surface: "ios-home/Folders"},
+
+        glyph {
+          width: 21px,
+          height: 23px,
+          contents: swipePin
+        }
+      }
+    }
+  }
+}
+
+foldersSwipeEdit = frame : foldersPage {
+  left: 2106px,
+  top: 1134px,
+
+  panel {
+    content {
+      folderList {
+        listCard {
+          overrides: [insert(swiped, after = form.formCard.first)],
+
+          store {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  swiped = frame : kit.swipeRow {
+    actions {
+      second {
+        connections[0].target: alertBoards.removeFolderAlert,
+        meta: {actions: "folders.remove", surface: "ios-home/Folders"}
+      }
+
+      first {
+        connections[0].target: alertBoards.renameFolderPrompt,
+        meta: {actions: "folders.rename", surface: "ios-home/Folders"}
+      }
+    }
+
+    row {
+      tile {
+        fill[0].color: .transparent,
+
+        glyph {
+          width: 25px,
+          height: 20px,
+          contents: folderGlyph
+        }
+      }
+
+      body {
+        trail {
+          chevron {
+            display: .none
+          }
+        }
+
+        texts {
+          detail {
+            contents: "~/Developer · Trusted",
+            display: .visible
+          }
+
+          label {
+            contents: "nyte-store"
+          }
+        }
+      }
+    }
+  }
+}
+
+export foldersEmpty = frame : settingsPage {
+  meta: {
+    code: "apps/ios/src/settings/projects-screen.tsx#ProjectsPage",
+    surface: "ios-home/Folders"
+  },
+  left: 2808px,
+  top: 1134px,
+
+  panel {
+    overrides: [insert(empty, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "Folders"
+      }
+    }
+  }
+
+  empty = frame {
+    width: 100%,
+    height: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .center
+      }
+    },
+    padding: [0px, geo.space.gutter, geo.space.empty],
+    children: state,
+
+    state = frame : panels.unavailable {
+      action {
+        button {
+          connections[0].target: alertBoards.addFolderPrompt,
+          meta: {actions: "folders.empty-add", surface: "ios-home/Folders"},
+
+          label {
+            contents: "Add Folder…"
+          }
+        }
+      }
+
+      glyphSlot {
+        glyph {
+          width: 66px,
+          height: 51px,
+          contents: emptyFolder
+        }
+      }
+
+      description {
+        display: .none
+      }
+
+      title {
+        contents: "No folders on MacBook Pro"
       }
     }
   }

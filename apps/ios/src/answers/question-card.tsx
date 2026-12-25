@@ -5,18 +5,16 @@ import { Button } from "../ui/button.tsx";
 import { space, textStyles } from "../ui/theme.ts";
 import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
 import { answerFelt } from "./chat-asks.tsx";
-import { OwnAnswerField, QuestionChoices } from "./question-choices.tsx";
+import { QuestionChoices } from "./question-choices.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 export function QuestionCard({
   dock,
   origin,
-  typedInCard,
   away,
 }: {
   dock: QuestionDock;
   origin: string | undefined;
-  typedInCard: boolean;
   away: string | undefined;
 }) {
   const titleId = useId();
@@ -52,23 +50,22 @@ export function QuestionCard({
         ) : null}
       </html.div>
       <QuestionChoices dock={dock} labelledBy={titleId} blocked={blocked} />
-      {typedInCard && dock.ownWords ? (
-        <OwnAnswerField dock={dock} blocked={blocked} onSubmit={() => answerFelt(dock.advance())} />
-      ) : null}
       <html.div style={askStyles.actions}>
-        <Button
-          variant="ghost"
-          size="md"
-          disabled={blocked}
-          onClick={() => answerFelt(dock.dismiss())}
-        >
-          Dismiss
-        </Button>
+        <html.div style={askStyles.plain}>
+          <Button
+            variant="ghost"
+            size="md"
+            disabled={blocked}
+            onClick={() => answerFelt(dock.dismiss())}
+          >
+            Dismiss
+          </Button>
+        </html.div>
         <html.div style={askStyles.spacer} />
         {dock.current === 0 ? null : (
           <Button
             variant="outline"
-            size="md"
+            well="card"
             disabled={blocked}
             onClick={() => dock.jump(dock.current - 1)}
           >

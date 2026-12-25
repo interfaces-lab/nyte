@@ -311,7 +311,7 @@ func land(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run
 
 func appendItem(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, message store.Item) (id.Entry, error) {
 	landing := userMessage(message.Text, message.Files)
-	landing.From, landing.End, landing.Job, landing.Answers = message.From, message.End, message.Job, message.Answers
+	landing.From, landing.End, landing.Job, landing.Answers, landing.SentBy = message.From, message.End, message.Job, message.Answers, message.SentBy
 	node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing)
 	return node.ID, err
 }

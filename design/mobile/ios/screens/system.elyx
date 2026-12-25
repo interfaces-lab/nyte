@@ -1,0 +1,825 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/pairing.elyx" as pair
+import "components/text.elyx" as txt
+import "components/device.elyx" as device
+import "components/form.elyx" as form
+import "components/grouped-list.elyx" as grouped
+import "components/menu.elyx" as menu
+import "components/sheet.elyx" as sheet
+import "components/app-mark.elyx" as mark
+import "components/pairing-kit.elyx" as kit
+import "icons/sf/pairing-hand-accent.png" as handGlyph
+import "screens/home.elyx" as homeScreen
+import "icons/sf/tile-compose.png" as composeGlyph
+import "screens/settings.elyx" as settingsBoards
+import "icons/sf/folder-link.png" as folderGlyph
+import "screens/launch.elyx" as launchBoards
+import "icons/sf/pairing-tile-open-chat.png" as openChatGlyph
+import "icons/sf/pairing-tile-active-agents.png" as activeAgentsGlyph
+
+liveActivityNeedsYou = frame : kit.lockScreen {
+  meta: {
+    code: "apps/ios/src/activity/live-activity.tsx#WorkActivity",
+    surface: "ios-home/Live Activity"
+  },
+  left: 0px,
+  top: 0px,
+
+  activities {
+    overrides: [insert(card, after = .nil)]
+  }
+
+  card = frame : kit.activityCard {
+    meta: {
+      actions: "live-activity.open-background",
+      surface: "ios-home/Live Activity"
+    },
+    connections[0].target: launchBoards.hostLinkOpening,
+    overrides: [insert(only, after = kit.activityCard.headline)],
+
+    headline {
+      connections[0].target: launchBoards.hostLinkOpening,
+      meta: {
+        actions: "live-activity.open-host",
+        surface: "ios-home/Live Activity"
+      }
+    }
+
+    only = frame : kit.activityOnly {
+      meta: {
+        actions: "live-activity.open-only-chat",
+        surface: "ios-home/Live Activity"
+      },
+      width: 100%,
+      connections[0].target: launchBoards.hostLinkOpening
+    }
+  }
+}
+
+liveActivityWorking = frame : kit.lockScreen {
+  meta: {
+    code: "apps/ios/src/activity/live-activity.tsx#WorkActivity",
+    surface: "ios-home/Live Activity"
+  },
+  left: 702px,
+  top: 0px,
+
+  activities {
+    overrides: [insert(card, after = .nil)]
+  }
+
+  card = frame : kit.activityCard {
+    overrides: [insert(rows, after = kit.activityCard.headline)],
+
+    @with-variant(kit.activityHeadlineWorking)
+    headline {}
+
+    rows = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.control
+        }
+      },
+      children: [migration, sidebar],
+
+      migration = frame : kit.activityRow {
+        meta: {
+          actions: "live-activity.open-chat",
+          surface: "ios-home/Live Activity"
+        },
+        width: 100%,
+        connections[0].target: launchBoards.hostLinkOpening,
+
+        clock {
+          contents: "0:42"
+        }
+
+        title {
+          contents: "Add a fulfilled_at column"
+        }
+      }
+
+      sidebar = frame : kit.activityRow {
+        width: 100%
+      }
+    }
+  }
+}
+
+islandCompact = frame : kit.homeScreen {
+  meta: {
+    code: "apps/ios/src/activity/live-activity.tsx#WorkActivity",
+    surface: "ios-home/Dynamic Island"
+  },
+  left: 1404px,
+  top: 0px,
+
+  statusBar {
+    levelsSlot {
+      width: pair.sizes.island-slot,
+      padding-top: 0px,
+      padding-right: 0px
+    }
+
+    island {
+      overrides: [insert(glyph, after = .nil), insert(count, after = glyph)],
+      connections[0].target: launchBoards.hostLinkOpening,
+      meta: {
+        actions: "island.open island.expand",
+        surface: "ios-home/Dynamic Island"
+      },
+      width: pair.sizes.island-compact,
+      layout.stack.justify-content: .space-between,
+      layout.stack.align-items: .center,
+      padding-left: geo.sizes.chip-padding,
+      padding-right: geo.sizes.chip-padding
+    }
+
+    timeSlot {
+      width: pair.sizes.island-slot
+    }
+  }
+
+  glyph = asset {
+    width: 15px,
+    height: pair.sizes.activity-glyph,
+    contents: handGlyph
+  }
+
+  count = text : txt.meta {
+    contents: "1",
+    font-style: "Semibold",
+    fill[0].color: color.role.accent
+  }
+}
+
+islandExpanded = frame : kit.homeScreen {
+  meta: {
+    code: "apps/ios/src/activity/live-activity.tsx#WorkActivity",
+    surface: "ios-home/Dynamic Island"
+  },
+  left: 2106px,
+  top: 0px,
+  overrides: [insert(expanded, after = kit.homeScreen.statusBar)],
+
+  expanded = frame {
+    left: 12px,
+    top: 11px,
+    width: pair.sizes.island-expanded,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.slot
+      }
+    },
+    fill: color.system.island,
+    corner-radius: pair.radii.island-expanded,
+    corner-smoothing: 0.6,
+    padding: [0px, geo.space.sheet, geo.space.sheet],
+    children: [headline, only],
+
+    headline = frame : kit.activityHeadline {
+      meta: {actions: "island.open-host", surface: "ios-home/Dynamic Island"},
+      width: 100%,
+      min-height: pair.sizes.island-height,
+      connections[0].target: launchBoards.hostLinkOpening,
+
+      trailing {
+        fill[0].color: pair.system.island-secondary
+      }
+
+      lead {
+        label {
+          fill[0].color: color.role.accent
+        }
+      }
+    }
+
+    only = frame : kit.activityOnly {
+      meta: {actions: "island.open-chat", surface: "ios-home/Dynamic Island"},
+      width: 100%,
+      connections[0].target: launchBoards.hostLinkOpening,
+
+      texts {
+        detail {
+          fill[0].color: pair.system.island-secondary
+        }
+
+        title {
+          fill[0].color: pair.system.island-ink
+        }
+      }
+
+      moons {
+        display: .none
+      }
+    }
+  }
+}
+
+appShortcuts = frame {
+  meta: {
+    code: "apps/ios/plugins/app-intents/NyteAppIntents.swift#NyteShortcuts",
+    surface: "ios-home/App Shortcuts"
+  },
+  left: 0px,
+  top: 1134px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {
+    stack: {direction: .column, align-items: .center, item-gap: geo.space.turn}
+  },
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, geo.space.gutter, 0px],
+  children: [app, shortcuts, chats, projects, statusBar, homeIndicator],
+
+  app = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
+    padding: [geo.space.slot, geo.space.control, 0px],
+    children: [plate, name],
+
+    plate = frame : mark.appMark {
+      width: geo.sizes.target,
+      height: geo.sizes.target,
+      corner-radius: geo.radii.code,
+      shadow[0].drop-shadow.visible: .false,
+
+      glyph {
+        width: geo.sizes.agent-tile,
+        height: geo.sizes.agent-tile
+      }
+    }
+
+    name = text : txt.screenTitle {
+      contents: "Nyte"
+    }
+  }
+
+  shortcuts = frame : form.formCard {
+    overrides: [
+      insert(openChat, after = form.formCard.first),
+      insert(activeAgents, after = openChat)
+    ],
+
+    first {
+      tile {
+        fill[0].color: color.tile.blue,
+
+        glyph {
+          width: 20px,
+          height: 19px,
+          contents: composeGlyph
+        }
+      }
+
+      body {
+        border[0].visible: .true,
+        meta: {actions: "deep-link.new", surface: "ios-home/Deep links"},
+
+        trail {
+          display: .none
+        }
+
+        texts {
+          label {
+            contents: "Start an Agent"
+          }
+
+          detail {
+            display: .visible,
+            contents: "“Start an agent in Nyte”"
+          }
+        }
+      }
+
+      meta: {actions: "shortcut.start-agent", surface: "ios-home/App Shortcuts"}
+    }
+
+    openChat = frame : form.formRow {
+      meta: {actions: "shortcut.open-chat", surface: "ios-home/App Shortcuts"},
+
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          width: 22px,
+          height: 17px,
+          contents: openChatGlyph
+        }
+      }
+
+      body {
+        trail {
+          display: .none
+        }
+
+        texts {
+          label {
+            contents: "Open Chat"
+          }
+
+          detail {
+            display: .visible,
+            contents: "“Open a chat in Nyte”"
+          }
+        }
+      }
+    }
+
+    activeAgents = frame : form.formRow {
+      meta: {
+        actions: "shortcut.active-agents",
+        surface: "ios-home/App Shortcuts"
+      },
+      connections[0].target: homeScreen.homeActive,
+
+      body {
+        connections[0].target: homeScreen.homeActive,
+        border[0].visible: .false,
+        meta: {actions: "deep-link.active", surface: "ios-home/Deep links"},
+
+        trail {
+          display: .none
+        }
+
+        texts {
+          detail {
+            contents: "“Show active agents in Nyte”",
+            display: .visible
+          }
+
+          label {
+            contents: "Active Agents"
+          }
+        }
+      }
+
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          width: 22px,
+          height: 12px,
+          contents: activeAgentsGlyph
+        }
+      }
+    }
+  }
+
+  chats = frame {
+    meta: {
+      actions: "shortcut.open-chat-choice",
+      surface: "ios-home/App Shortcuts"
+    },
+    layout: {stack: {direction: .column}},
+    children: [chatsTitle, chatsCard],
+
+    chatsTitle = frame : form.formTitle {
+      title {
+        contents: "Chat"
+      }
+    }
+
+    chatsCard = frame : grouped.folderCard {
+      overrides: [insert(third, after = grouped.folderCard.second)],
+
+      @with-variant(grouped.groupedRow)
+      second {
+        body {
+          border[0].visible: .true,
+
+          chevron {
+            display: .none
+          }
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            detail {
+              contents: "MacBook Pro"
+            }
+          }
+        }
+      }
+
+      first {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            fill[0].color: color.agent.codex-ink,
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          chevron {
+            display: .none
+          }
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            detail {
+              contents: "MacBook Pro"
+            }
+
+            title {
+              contents: "Add a fulfilled_at column"
+            }
+          }
+        }
+      }
+
+      third = frame : grouped.groupedRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            fill[0].color: color.agent.codex-ink,
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          border[0].visible: .false,
+
+          trail {
+            display: .none
+          }
+
+          chevron {
+            display: .none
+          }
+
+          texts {
+            title {
+              contents: "Add webhook retries"
+            }
+
+            detail {
+              contents: "MacBook Pro"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  projects = frame {
+    meta: {
+      actions: "shortcut.start-agent-project",
+      surface: "ios-home/App Shortcuts"
+    },
+    layout: {stack: {direction: .column}},
+    children: [projectsTitle, projectsCard],
+
+    projectsTitle = frame : form.formTitle {
+      title {
+        contents: "Project"
+      }
+    }
+
+    projectsCard = frame : form.formCard {
+      overrides: [
+        insert(store, after = form.formCard.first),
+        insert(site, after = store)
+      ],
+
+      first {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+
+        body {
+          border[0].visible: .true,
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "nyte"
+            }
+
+            detail {
+              display: .visible,
+              contents: "MacBook Pro"
+            }
+          }
+        }
+      }
+
+      store = frame : form.formRow {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "nyte-store"
+            }
+
+            detail {
+              display: .visible,
+              contents: "MacBook Pro"
+            }
+          }
+        }
+      }
+
+      site = frame : form.formRow {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+
+        body {
+          border[0].visible: .false,
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "website"
+            }
+
+            detail {
+              display: .visible,
+              contents: "MacBook Pro"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+keyboardCommands = frame : homeScreen.home {
+  meta: {
+    code: "apps/ios/modules/nyte-native/ios/NyteNativeModule.swift#keyCommands",
+    surface: "ios-home/Keyboard command list"
+  },
+  left: 702px,
+  top: 1134px,
+  overrides: [insert(commands, after = homeScreen.home.homeIndicator)],
+
+  commands = frame : menu.menuPanel {
+    meta: {
+      actions: "keyboard.show-commands",
+      surface: "ios-home/Keyboard command list"
+    },
+    left: 71px,
+    bottom: 104px,
+    ignore-stack: .true,
+    overrides: [
+      insert(newAgent, after = .nil),
+      insert(palette, after = newAgent),
+      remove(menu.menuPanel.second),
+      remove(menu.menuPanel.first)
+    ],
+
+    newAgent = frame : kit.keyCommandRow {}
+
+    palette = frame : kit.keyCommandRow {
+      title {
+        contents: "Command Palette"
+      }
+
+      keys {
+        contents: "⌘ K"
+      }
+    }
+  }
+}
+
+developmentMenu = frame : kit.sheetScreen {
+  meta: {
+    code: "apps/ios/src/development/development-menu.ts#DevelopmentMenu",
+    surface: "ios-home/Development menu"
+  },
+  left: 1404px,
+  top: 1134px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "Nyte"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: items,
+
+    items = frame : form.formCard {
+      width: 100%,
+      overrides: [
+        insert(openSettings, after = form.formCard.first),
+        insert(openConversation, after = openSettings),
+        insert(openChanges, after = openConversation),
+        insert(previewWorking, after = openChanges),
+        insert(previewNeedsYou, after = previewWorking),
+        insert(stopPreview, after = previewNeedsYou)
+      ],
+
+      @with-variant(form.formRowPlain)
+      first {
+        connections[0].target: homeScreen.home,
+
+        body {
+          border[0].visible: .true,
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Open Inbox"
+            }
+          }
+        }
+
+        meta: {
+          actions: "dev-menu.open-inbox",
+          surface: "ios-home/Development menu"
+        }
+      }
+
+      openSettings = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.open-settings",
+          surface: "ios-home/Development menu"
+        },
+        connections[0].target: settingsBoards.settings,
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Open Settings"
+            }
+          }
+        }
+      }
+
+      openConversation = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.open-conversation",
+          surface: "ios-home/Development menu"
+        },
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Open conversation"
+            }
+          }
+        }
+      }
+
+      openChanges = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.open-changes",
+          surface: "ios-home/Development menu"
+        },
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Open changed files"
+            }
+          }
+        }
+      }
+
+      previewWorking = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.preview-working",
+          surface: "ios-home/Development menu"
+        },
+        connections[0].target: liveActivityWorking,
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Live Activity: working preview"
+            }
+          }
+        }
+      }
+
+      previewNeedsYou = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.preview-needs-you",
+          surface: "ios-home/Development menu"
+        },
+        connections[0].target: liveActivityNeedsYou,
+
+        body {
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Live Activity: needs you preview"
+            }
+          }
+        }
+      }
+
+      stopPreview = frame : form.formRowPlain {
+        meta: {
+          actions: "dev-menu.stop-preview",
+          surface: "ios-home/Development menu"
+        },
+
+        body {
+          border[0].visible: .false,
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            label {
+              contents: "Stop Live Activity preview"
+            }
+          }
+        }
+      }
+    }
+  }
+}

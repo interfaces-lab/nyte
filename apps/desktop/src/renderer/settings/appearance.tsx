@@ -204,7 +204,7 @@ export function presetPalette(preset: (typeof THEME_PRESETS)[number]): Palette {
   };
 }
 
-function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
+export function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
   const palette = usePersisted(preferences.palette);
   const system = usePersisted(systemAccent);
   const tint = usePersisted(preferences.tint);
@@ -251,7 +251,7 @@ function changeBoth(next: Partial<Pick<ModeTheme, "accent" | "contrast">>): void
   preferences.palette.set({ light: { ...kept.light, ...next }, dark: { ...kept.dark, ...next } });
 }
 
-function SharedAccentRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
+export function SharedAccentRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
   const palette = usePersisted(preferences.palette);
 
   return (
@@ -529,7 +529,7 @@ function ContrastRow({
   );
 }
 
-function ModeRow(): ReactElement {
+export function ModeRow(): ReactElement {
   const theme = usePersisted(preferences.theme);
 
   return (
@@ -706,15 +706,19 @@ function FontSize({
   );
 }
 
-function FontRows(): ReactElement {
-  const uiFont = usePersisted(preferences.uiFont);
-  const codeFont = usePersisted(preferences.codeFont);
+function useFontCatalog(): ShellFontCatalog | undefined {
   const [fonts, setFonts] = useState<ShellFontCatalog>();
 
   useMountEffect(() => {
     void getShellBridge().listFonts().then(setFonts);
   });
 
+  return fonts;
+}
+
+export function UiFontRow(): ReactElement {
+  const uiFont = usePersisted(preferences.uiFont);
+  const fonts = useFontCatalog();
   const uiFontGroups = fontSelectGroups(
     UI_FONT_OPTIONS,
     fonts?.sans ?? [],
@@ -724,6 +728,25 @@ function FontRows(): ReactElement {
     "All Fonts",
   );
 
+  return (
+    <SettingsRow title="Interface font" controlWidth="wide">
+      <span {...props(styles.controls)}>
+        <FontFamilySelect<UiFont>
+          label="Interface font"
+          value={uiFont}
+          groups={uiFontGroups}
+          loading={fonts === undefined}
+          onValueChange={(next) => preferences.uiFont.set(next)}
+        />
+        <FontSize label="Interface font size" setting={preferences.uiFontSize} min={12} max={16} />
+      </span>
+    </SettingsRow>
+  );
+}
+
+function CodeFontRow(): ReactElement {
+  const codeFont = usePersisted(preferences.codeFont);
+  const fonts = useFontCatalog();
   const codeFontGroups = fontSelectGroups(
     CODE_FONT_OPTIONS,
     fonts?.monospace ?? [],
@@ -734,40 +757,30 @@ function FontRows(): ReactElement {
   );
 
   return (
+    <SettingsRow
+      title="Code font"
+      description="Chat, editor, diffs and the terminal"
+      controlWidth="wide"
+    >
+      <span {...props(styles.controls)}>
+        <FontFamilySelect<CodeFont>
+          label="Code font"
+          value={codeFont}
+          groups={codeFontGroups}
+          loading={fonts === undefined}
+          onValueChange={(next) => preferences.codeFont.set(next)}
+        />
+        <FontSize label="Code font size" setting={preferences.codeFontSize} min={11} max={15} />
+      </span>
+    </SettingsRow>
+  );
+}
+
+function FontRows(): ReactElement {
+  return (
     <>
-      <SettingsRow title="Interface font" controlWidth="wide">
-        <span {...props(styles.controls)}>
-          <FontFamilySelect<UiFont>
-            label="Interface font"
-            value={uiFont}
-            groups={uiFontGroups}
-            loading={fonts === undefined}
-            onValueChange={(next) => preferences.uiFont.set(next)}
-          />
-          <FontSize
-            label="Interface font size"
-            setting={preferences.uiFontSize}
-            min={12}
-            max={16}
-          />
-        </span>
-      </SettingsRow>
-      <SettingsRow
-        title="Code font"
-        description="Chat, editor, diffs and the terminal"
-        controlWidth="wide"
-      >
-        <span {...props(styles.controls)}>
-          <FontFamilySelect<CodeFont>
-            label="Code font"
-            value={codeFont}
-            groups={codeFontGroups}
-            loading={fonts === undefined}
-            onValueChange={(next) => preferences.codeFont.set(next)}
-          />
-          <FontSize label="Code font size" setting={preferences.codeFontSize} min={11} max={15} />
-        </span>
-      </SettingsRow>
+      <UiFontRow />
+      <CodeFontRow />
     </>
   );
 }

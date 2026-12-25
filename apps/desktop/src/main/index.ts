@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
@@ -390,7 +390,12 @@ function openNyte(): void {
   else if (window.isVisible() || window.isMinimized()) revealWindow(window);
 }
 
-const general = generalSettingsStore(join(app.getPath("userData"), "general.json"));
+const general = generalSettingsStore(
+  join(app.getPath("userData"), "general.json"),
+  undefined,
+  undefined,
+  !existsSync(join(app.getPath("userData"), "Local Storage")),
+);
 
 let launched = false;
 
@@ -790,6 +795,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
     updates: settingsUpdates,
     server: settingsServer,
+    openNyte,
   });
 
   stagedBuild = readStagedBuild(stagedJson);

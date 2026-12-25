@@ -1,0 +1,4 @@
+// The Go file the screens are about, as the Tests and Debug screenshots have it, with a parameter nothing uses.
+export go = tokens {
+  price: "package shop\n\nimport \"fmt\"\n\ntype Item struct {\n\tName  string\n\tCents int\n}\n\n// Total is the price of items, with a discount on all but the first.\nfunc Total(items []Item, discount int, label string) int {\n\tsum := 0\n\tfor i, item := range items {\n\t\tline := item.Cents\n\t\tif i > 0 {\n\t\t\tline -= line * discount / 100\n\t\t}\n\t\tsum += line\n\t}\n\tfmt.Println(\"total\", sum)\n\treturn sum\n}\n\nfunc Must(n int) int {\n\tif n < 0 {\n\t\tpanic(fmt.Sprintf(\"negative total %d\", n))\n\t}\n\treturn n\n}\n"
+}

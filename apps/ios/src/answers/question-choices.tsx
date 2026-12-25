@@ -1,7 +1,7 @@
-import { TextInput } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
+import { ChosenTint } from "../ui/chosen-tint.tsx";
 import {
   cards,
   iconSizes,
@@ -10,7 +10,6 @@ import {
   space,
   textStyles,
   tokens,
-  typeScale,
   useTheme,
 } from "../ui/theme.ts";
 import { Text } from "@nyte-ai/ui/text";
@@ -50,6 +49,7 @@ export function QuestionChoices({
             onClick={() => dock.select(option.label)}
             style={[styles.choice, chosen && styles.chosen, blocked && styles.disabled]}
           >
+            {chosen ? <ChosenTint /> : null}
             <html.div style={styles.choiceText}>
               <html.span style={textStyles.listTitle}>{option.label}</html.span>
               {description === "" ? null : (
@@ -62,54 +62,13 @@ export function QuestionChoices({
               <SymbolView
                 name="checkmark.circle.fill"
                 size={iconSizes.row}
-                tintColor={theme.selectedAccent}
+                tintColor={theme.accent}
               />
             ) : null}
           </html.button>
         );
       })}
     </html.div>
-  );
-}
-
-export function OwnAnswerField({
-  dock,
-  blocked,
-  onSubmit,
-}: {
-  dock: QuestionDock;
-  blocked: boolean;
-  onSubmit: () => void;
-}) {
-  const theme = useTheme();
-
-  return (
-    <TextInput
-      accessibilityLabel={`Your own answer to ${dock.field.header}`}
-      placeholder="Answer in your own words"
-      placeholderTextColor={theme.secondaryLabel}
-      selectionColor={theme.link}
-      value={dock.document.text}
-      editable={!blocked}
-      onChangeText={(text) =>
-        dock.changeDocument({ text, selectionStart: text.length, selectionEnd: text.length })
-      }
-      returnKeyType={dock.last ? "send" : "next"}
-      onSubmitEditing={onSubmit}
-      style={{
-        ...typeScale.content,
-        fontWeight: "400",
-        color: theme.label,
-        backgroundColor: theme.groupedCard,
-        minHeight: sizes.target,
-        paddingVertical: cards.insetBlock - sizes.hairline,
-        paddingHorizontal: cards.optionInline - sizes.hairline,
-        borderWidth: sizes.hairline,
-        borderColor: theme.divider,
-        borderRadius: cards.optionRadius,
-        borderCurve: "continuous",
-      }}
-    />
   );
 }
 
@@ -120,22 +79,23 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space.slot,
+    position: "relative",
     minHeight: sizes.target,
-    paddingBlock: cards.insetBlock - sizes.hairline,
-    paddingInline: cards.optionInline - sizes.hairline,
-    borderWidth: sizes.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.divider,
+    paddingBlock: cards.insetBlock,
+    paddingInline: cards.optionInline,
+    borderWidth: 0,
     borderRadius: cards.optionRadius,
     borderCurve: "continuous",
     backgroundColor: tokens.groupedCard,
+    overflow: "hidden",
     opacity: { default: 1, ":active": opacities.pressed },
   },
   chosen: {
     paddingBlock: cards.insetBlock - cards.selectedRing,
     paddingInline: cards.optionInline - cards.selectedRing,
     borderWidth: cards.selectedRing,
-    borderColor: tokens.selectedAccent,
+    borderStyle: "solid",
+    borderColor: tokens.accent,
   },
   choiceText: {
     display: "flex",

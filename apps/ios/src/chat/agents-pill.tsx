@@ -100,7 +100,6 @@ export function AgentsPill() {
       accessibilityLabel={`Subagents: ${words.join(", ")}`}
       systemImage={counts.waiting > 0 ? runStateSymbols.needsYou : AGENT_SYMBOL}
       prominent={counts.waiting > 0}
-      tint={theme.needsYou}
       menu={
         <>
           {needsYou.length === 0 ? null : <Section title="Needs You">{needsYou}</Section>}

@@ -12,18 +12,19 @@ import type { Projects } from "../composer/projects.ts";
 import { useConnection, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
 import { awaitingHost } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
-import { BottomFade } from "../ui/bottom-fade.tsx";
-import { Glyph } from "../ui/glyph.tsx";
+import { Card } from "../ui/card.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Inset, ReadingColumn, Screen, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { FolderIcon } from "./folder-icon.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
-import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { iconSizes, sizes, space, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { FolderTerminalsRow } from "../terminal/folder-terminals-row.tsx";
+import { CardSlice } from "./card-slice.tsx";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
+import { GroupedEdge } from "./grouped-edge.tsx";
 import { openProject, useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
@@ -34,6 +35,8 @@ import type { Measure } from "./usage.ts";
 import { UsageHeader } from "./usage-header.tsx";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 import { Text } from "@nyte-ai/ui/text";
+
+const SECTION_GAP = 28;
 
 function useProjectPage(workspace?: IdWorkspace) {
   const shown = useIsFocused();
@@ -51,12 +54,9 @@ function useProjectPage(workspace?: IdWorkspace) {
 }
 
 export function SpendingScreen() {
+  const theme = useTheme();
   const page = useProjectPage();
-  const scroll = useScrollLayout({
-    header: "automatic",
-    extraTop: space.gutter,
-    extraBottom: space.turn + space.section,
-  });
+  const scroll = useScrollLayout({ extraBottom: space.turn + space.section });
   const projects = page.inbox.folders;
   const connection = useConnection();
   const live = useHostLive();
@@ -109,43 +109,52 @@ export function SpendingScreen() {
 
   return (
     <>
-      <InboxToolbar primary={false} inbox={page.inbox} actions={page.actions} />
+      <Stack.Screen
+        options={{ title: "Spending", contentStyle: { backgroundColor: theme.groupedPage } }}
+      />
+      <InboxToolbar actions={page.actions} />
       <ReadingColumn>
         <AnimatedLegendList
           alwaysBounceVertical={false}
           data={rows}
           keyExtractor={(row) => ("project" in row ? row.project.id : row.id || "unassigned")}
           estimatedItemSize={rowHeights.single + space.control * 2}
-          renderItem={({ item, index }) =>
-            "project" in item ? (
-              <ProjectRow
-                row={item}
-                now={page.inbox.now}
-                last={index === rows.length - 1}
-                amount={
-                  amounts === undefined
-                    ? undefined
-                    : usageValue(amounts.get(item.project.id) ?? 0, measure)
-                }
-              />
-            ) : (
-              <Row
-                inset="composer"
-                label={
-                  <html.span style={textStyles.rowTitle}>{item.title || "Untitled chat"}</html.span>
-                }
-                meta={
-                  <html.span style={textStyles.content}>
-                    {usageValue(item.value, measure)}
-                  </html.span>
-                }
-                separator={index !== rows.length - 1}
-                {...(item.id
-                  ? { href: `/chat/${item.id}` as const, trailing: <Disclosure /> }
-                  : {})}
-              />
-            )
-          }
+          renderItem={({ item, index }) => {
+            const last = index === rows.length - 1;
+
+            return (
+              <CardSlice first={index === 0} last={last}>
+                {"project" in item ? (
+                  <ProjectRow
+                    row={item}
+                    now={page.inbox.now}
+                    last={last}
+                    amount={
+                      amounts === undefined
+                        ? undefined
+                        : usageValue(amounts.get(item.project.id) ?? 0, measure)
+                    }
+                  />
+                ) : (
+                  <>
+                    <Row
+                      lane={item.id ? "text" : "list"}
+                      label={item.title || "Untitled chat"}
+                      trailing={
+                        <>
+                          <Amount>{usageValue(item.value, measure)}</Amount>
+                          {item.id ? <Disclosure /> : null}
+                        </>
+                      }
+                      separator={false}
+                      {...(item.id ? { href: `/chat/${item.id}` as const } : {})}
+                    />
+                    {last ? null : <html.div style={styles.rule} />}
+                  </>
+                )}
+              </CardSlice>
+            );
+          }}
           ListHeaderComponent={
             <UsageHeader
               range={range}
@@ -176,6 +185,7 @@ export function SpendingScreen() {
           ListEmptyComponent={split === "Folders" ? <ProjectListState projects={projects} /> : null}
           style={frame.fill}
           contentContainerStyle={scroll.contentContainerStyle}
+          maintainVisibleContentPosition={false}
           contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
           automaticallyAdjustsScrollIndicatorInsets={
             scroll.automaticallyAdjustsScrollIndicatorInsets
@@ -184,11 +194,15 @@ export function SpendingScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         />
+        <GroupedEdge />
       </ReadingColumn>
-      <BottomFade />
       <CommandPalette palette={page.palette} inbox={page.inbox} actions={page.actions} />
     </>
   );
+}
+
+function Amount({ children }: { children: string }) {
+  return <html.span style={[textStyles.content, styles.amount]}>{children}</html.span>;
 }
 
 function ProjectRow({
@@ -211,13 +225,12 @@ function ProjectRow({
 
   return (
     <Row
-      inset="composer"
       onClick={() => openProject(project.id)}
       accessibilityLabel={[name, detail, location === undefined ? undefined : path, meta]
         .filter(Boolean)
         .join(", ")}
       leading={<FolderIcon unavailable={unavailable} waiting={status === "needsYou"} />}
-      label={<html.span style={[textStyles.rowTitle, styles.name]}>{name}</html.span>}
+      label={<html.span style={[textStyles.rowLabel, styles.name]}>{name}</html.span>}
       description={
         location === undefined && detail === undefined ? undefined : (
           <Text size="base" tone="secondary" tabular style={styles.path}>
@@ -233,14 +246,12 @@ function ProjectRow({
           </Text>
         )
       }
-      meta={
-        meta === undefined ? undefined : (
-          <Text size="sm" tone="tertiary" tabular style={styles.stamp}>
-            {meta}
-          </Text>
-        )
+      trailing={
+        <>
+          {meta === undefined ? null : <Amount>{meta}</Amount>}
+          <Disclosure />
+        </>
       }
-      trailing={<Disclosure />}
       separator={!last}
     />
   );
@@ -286,6 +297,7 @@ function ProjectListState({ projects }: { projects: Projects }) {
 }
 
 export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
+  const theme = useTheme();
   const page = useProjectPage(workspace);
   const projects = page.inbox.folders;
   const project =
@@ -299,14 +311,10 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
           scrollEdgeEffects: project
             ? { top: "soft", bottom: "hidden" }
             : { top: "hidden", bottom: "hidden" },
+          contentStyle: { backgroundColor: theme.groupedPage },
         }}
       />
-      <InboxToolbar
-        inbox={page.inbox}
-        actions={page.actions}
-        primary={false}
-        workspace={workspace}
-      />
+      <InboxToolbar actions={page.actions} workspace={workspace} />
       {project === undefined ? (
         <Screen centered readingColumn background="transparent">
           {projects.kind !== "ready" ? (
@@ -323,28 +331,34 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
         <InboxList
           inbox={page.inbox}
           actions={page.actions}
+          grouping="chats"
           header={
-            <>
-              <Inset start="composer" end="composer">
-                <html.div style={styles.summary}>
-                  <html.div style={styles.location}>
-                    <Glyph name="folder.fill" size="activity" tone="link" />
-                    <Text size="base" tone="secondary" tabular style={styles.fullPath}>
-                      {project.path}
-                    </Text>
-                  </html.div>
-                  {project.exists ? null : (
-                    <Text size="base" tone="secondary" tabular style={styles.fullPath}>
-                      This folder cannot start a chat right now.
-                    </Text>
-                  )}
-                </html.div>
-              </Inset>
-              <FolderTerminalsRow
-                workspace={project}
-                workspaces={projects.kind === "ready" ? projects.all : []}
-              />
-            </>
+            <Inset>
+              <html.div style={styles.place}>
+                <Card inset="none">
+                  <Row
+                    inset="composer"
+                    accessibilityLabel={`${projectName(project)}, ${project.path}`}
+                    leading={<FolderIcon unavailable={!project.exists} waiting={false} />}
+                    label={projectName(project)}
+                    description={
+                      <Text size="base" tone="secondary" style={styles.fullPath}>
+                        {project.path}
+                      </Text>
+                    }
+                  />
+                  <FolderTerminalsRow
+                    workspace={project}
+                    workspaces={projects.kind === "ready" ? projects.all : []}
+                  />
+                </Card>
+                {project.exists ? null : (
+                  <Text size="base" tone="secondary" style={styles.unavailable}>
+                    This folder cannot start a chat right now.
+                  </Text>
+                )}
+              </html.div>
+            </Inset>
           }
         />
       )}
@@ -360,15 +374,20 @@ const frame = StyleSheet.create({
 
 const styles = css.create({
   name: { margin: 0, lineClamp: 1, textAlign: "start" },
-  stamp: { flexShrink: 0, textAlign: "end" },
+  amount: { flexShrink: 0, fontVariant: "tabular-nums", textAlign: "end" },
+  rule: {
+    height: sizes.hairline,
+    marginInlineStart: space.gutter,
+    backgroundColor: tokens.divider,
+  },
   path: { lineClamp: 1, textAlign: "start", paddingTop: space.tight / 2 },
-  summary: {
+  place: {
     display: "flex",
     flexDirection: "column",
-    gap: space.slot,
-    paddingTop: space.control,
-    paddingBottom: space.gutter,
+    gap: space.glyphLabel,
+    paddingTop: space.slot,
+    paddingBottom: SECTION_GAP,
   },
-  location: { display: "flex", flexDirection: "row", gap: space.control, alignItems: "center" },
-  fullPath: { margin: 0, minWidth: 0, flexShrink: 1 },
+  fullPath: { textAlign: "start" },
+  unavailable: { paddingInline: space.gutter, textAlign: "start" },
 });

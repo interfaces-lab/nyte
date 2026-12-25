@@ -408,6 +408,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     ["new-terminal", "New Terminal", "Layout", "console", ["⌃", "⇧", "`"]],
     ["toggle-problems", "Toggle Problems", "Layout", "triangle-alert", ["⇧", "⌘", "M"]],
     ["settings", "Settings…", "Application", "settings", ["⌘", ","]],
+    ["restart-onboarding", "Restart Onboarding", "Application", "sparkle"],
   );
 
   return rows.map(spec);

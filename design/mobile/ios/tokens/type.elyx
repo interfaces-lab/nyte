@@ -1,13 +1,10 @@
-// SF Pro, loaded from fonts/SFNS.ttf, whose family name is "System Font".
 export family = tokens {
   sans: "System Font"
 }
 
-// `typeScale` from apps/ios/src/ui/theme.ts: font sizes in points.
+// apps/ios/src/ui/theme.ts typeScale
 export size = tokens {
-  greeting: 34,
   screen-title: 28,
-  sheet-title: 22,
   title: 17,
   body: 17,
   content: 15,
@@ -20,7 +17,6 @@ export size = tokens {
   stamp: 12
 }
 
-// Line heights as multipliers of the font size.
 export leading = tokens {
   screen-title: 1.214,
   title: 1.294,
@@ -34,9 +30,7 @@ export leading = tokens {
   stamp: 1.333
 }
 
-// SF Pro's optical tracking at each size, as a percent of the font size.
 export tracking = tokens {
-  greeting: -0.029,
   screen-title: 0.013,
   title: -0.025,
   body: -0.025,

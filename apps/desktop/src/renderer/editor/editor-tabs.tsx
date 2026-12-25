@@ -29,7 +29,7 @@ export function EditorTabs(input: {
   const [room, attachStrip, watchSize] = useTabRoom(measureFiles);
   const inactive = input.tabs.filter((file) => file.id !== selected).map((file) => file.id);
   const overflow = new Set(inactive.slice(fittingTabs(room, inactive.length)));
-  const cap = room === undefined ? undefined : styles.cap(room.width);
+  const cap = room === undefined ? undefined : styles.cap(`${String(room.width)}px`);
 
   const focusTab = (id: WorkbenchTabId): void => {
     workbench.dispatch(input.viewKey, { kind: "activate", id });

@@ -330,6 +330,22 @@ func (a *Activity) wake(record Record) {
 	}
 }
 
+// Subagents lists the subagents that agents run inside themselves and that are
+// working now. No run of their own holds them.
+func (a *Activity) Subagents() []Record {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	var working []Record
+	for _, record := range a.order {
+		if held := a.held[record]; !held.gone && held.record.App == "subagent" && held.record.State == StateWorking && held.record.Chat != nil {
+			working = append(working, held.record)
+		}
+	}
+
+	return working
+}
+
 func (a *Activity) Asking(run id.Run) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -1,0 +1,9 @@
+{
+  "files": {
+    "include": [".", "kit/out"],
+    "exclude": ["kit/node_modules", "kit/out/app"]
+  },
+  "code": { "include": ["components"] },
+  "dependencies": { "nds": "../nds" },
+  "canvasColor": { "file": "tokens/look.elyx", "token": "look.bg-chrome" }
+}

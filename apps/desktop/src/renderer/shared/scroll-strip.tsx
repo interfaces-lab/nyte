@@ -33,7 +33,7 @@ const styles = create({
   content: { display: "flex", alignItems: "center", gap: space.s0_5, flexShrink: 0 },
 });
 
-function keepChosenShown(strip: HTMLElement | null): (() => void) | undefined {
+export function keepChosenShown(strip: HTMLElement | null): (() => void) | undefined {
   if (strip === null) return undefined;
 
   const observer = new ResizeObserver(() =>

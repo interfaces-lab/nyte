@@ -93,7 +93,7 @@ export function ReportLine({
   source,
   waiting,
 }: {
-  readonly source: Exclude<MessageSource, { readonly kind: "owner" }>;
+  readonly source: Exclude<MessageSource, { readonly kind: "owner" | "agent" }>;
   readonly waiting?: Waiting;
 }): ReactElement {
   const parent = useTranscriptScope()?.chatId;

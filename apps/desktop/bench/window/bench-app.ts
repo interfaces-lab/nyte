@@ -88,7 +88,7 @@ export interface LaunchOptions {
 
 export type BenchElectron = Pick<
   typeof Electron.CrossProcessExports,
-  "app" | "BrowserWindow" | "Menu" | "nativeTheme" | "webContents"
+  "app" | "BrowserWindow" | "Menu" | "nativeImage" | "nativeTheme" | "webContents"
 >;
 
 export interface BenchMain {

@@ -1,12 +1,32 @@
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Host } from "@expo/ui";
+import { Button, HStack, Menu, Spacer } from "@expo/ui/swift-ui";
+import {
+  accessibilityLabel,
+  buttonStyle,
+  contentShape,
+  frame as swiftFrame,
+  menuOrder,
+  shapes,
+} from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
-import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { css, html } from "react-strict-dom";
+import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { GlassDisc, GlassSurface } from "../ui/glass.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
-import { BAR_BUTTON, BAR_GAP, useComposerFold } from "./composer-fold.tsx";
+import { sizes, space, useTheme } from "../ui/theme.ts";
+import { BAR_BUTTON, BAR_INSET, useComposerFold } from "./composer-fold.tsx";
+import type { NamedFolder } from "./folder-groups.ts";
+
+const GLYPH = {
+  gearshape: 28,
+  magnifyingglass: 26,
+  "line.3.horizontal.decrease": 27,
+  eye: 34,
+  "eye.fill": 34,
+  "square.and.pencil": 27,
+} as const;
 
 export function homeBarReserve(safeBottom: number): number {
   return BAR_BUTTON + homeBarMargin(safeBottom);
@@ -18,10 +38,22 @@ function homeBarMargin(safeBottom: number): number {
 
 export function HomeBar({
   width,
+  folders,
+  folder,
+  active,
+  plain,
+  onFolder,
+  onActive,
   onSettings,
   onSearch,
 }: {
   width: number;
+  folders: readonly NamedFolder[];
+  folder: IdWorkspace | undefined;
+  active: boolean;
+  plain: boolean;
+  onFolder: (folder: IdWorkspace | undefined) => void;
+  onActive: (active: boolean) => void;
   onSettings: () => void;
   onSearch: () => void;
 }) {
@@ -36,96 +68,140 @@ export function HomeBar({
       pointerEvents="box-none"
       style={[frame.dock, { paddingBottom: homeBarMargin(insets.bottom) }]}
     >
-      {fold.folded ? (
-        <View
-          pointerEvents="none"
-          style={[
-            frame.fade,
-            {
-              backgroundImage: `linear-gradient(180deg, ${theme.paper}00 0%, ${theme.paper}D9 55%, ${theme.paper} 100%)`,
-            },
-          ]}
-        />
-      ) : null}
-      <View pointerEvents="box-none" style={[frame.row, { width }]}>
-        <BarButton label="Settings" symbol="gearshape" onPress={onSettings} />
-        <BarButton label="Search" symbol="magnifyingglass" onPress={onSearch} />
+      <View pointerEvents="box-none" style={[frame.row, { width: width - BAR_INSET * 2 }]}>
+        <BarButton label="Settings" onPress={onSettings}>
+          <GlassDisc diameter={BAR_BUTTON}>
+            <BarSymbol name="gearshape" tint={theme.label} />
+          </GlassDisc>
+        </BarButton>
         <View pointerEvents="none" style={frame.spacer} />
-        {!fold.folded ? null : fold.width === BAR_BUTTON ? (
-          <BarButton label="New chat" symbol="square.and.pencil" onPress={fold.compose} />
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New chat"
-            onPress={() => {
-              haptic("light");
-              fold.compose();
-            }}
-            style={{ width: fold.width }}
-          >
-            <GlassSurface variant="compact">
-              <View style={frame.field}>
-                <html.span style={[textStyles.content, textTones.secondaryLabel, styles.prompt]}>
-                  Ask an agent…
-                </html.span>
-                <SymbolView
-                  name="square.and.pencil"
-                  size={iconSizes.row}
-                  weight="medium"
-                  tintColor={theme.label}
+        <GlassSurface variant="compact">
+          <View style={frame.group}>
+            <BarButton label="Search" onPress={onSearch}>
+              <View style={frame.slot}>
+                <BarSymbol name="magnifyingglass" tint={theme.label} />
+              </View>
+            </BarButton>
+            <FolderFilter folders={folders} folder={folder} onFolder={onFolder} />
+            <BarButton label="Chats by need" selected={active} onPress={() => onActive(!active)}>
+              <View style={frame.slot}>
+                <BarSymbol
+                  name={active ? "eye.fill" : "eye"}
+                  tint={active ? theme.link : theme.label}
                 />
               </View>
-            </GlassSurface>
-          </Pressable>
+            </BarButton>
+          </View>
+        </GlassSurface>
+        {fold.folded ? (
+          <BarButton label="New chat" onPress={fold.compose}>
+            <GlassDisc diameter={BAR_BUTTON} prominent={!plain}>
+              <BarSymbol name="square.and.pencil" tint={plain ? theme.label : theme.inkOnAccent} />
+            </GlassDisc>
+          </BarButton>
+        ) : (
+          <View pointerEvents="none" style={frame.placeholder} />
         )}
       </View>
     </View>
   );
 }
 
-function BarButton({
-  label,
-  symbol,
-  onPress,
+function FolderFilter({
+  folders,
+  folder,
+  onFolder,
 }: {
-  label: string;
-  symbol: SFSymbol;
-  onPress: () => void;
+  folders: readonly NamedFolder[];
+  folder: IdWorkspace | undefined;
+  onFolder: (folder: IdWorkspace | undefined) => void;
 }) {
   const theme = useTheme();
+  const chosen = folders.find((candidate) => candidate.id === folder);
 
+  return (
+    <View style={frame.slot}>
+      <BarSymbol
+        name="line.3.horizontal.decrease"
+        tint={chosen === undefined ? theme.label : theme.link}
+      />
+      <Host style={StyleSheet.absoluteFill} ignoreSafeArea="all">
+        <Menu
+          label={
+            <HStack
+              modifiers={[
+                swiftFrame({ maxWidth: Infinity, maxHeight: Infinity }),
+                contentShape(shapes.rectangle()),
+              ]}
+            >
+              <Spacer />
+            </HStack>
+          }
+          modifiers={[
+            buttonStyle("plain"),
+            menuOrder("fixed"),
+            accessibilityLabel(`Filter chats, ${chosen?.name ?? "All Folders"}`),
+          ]}
+        >
+          <Button
+            label="All Folders"
+            systemImage={chosen === undefined ? "checkmark" : undefined}
+            onPress={() => onFolder(undefined)}
+          />
+          {folders.map((candidate) => (
+            <Button
+              key={candidate.id}
+              label={candidate.name}
+              systemImage={candidate.id === chosen?.id ? "checkmark" : undefined}
+              onPress={() => onFolder(candidate.id)}
+            />
+          ))}
+        </Menu>
+      </Host>
+    </View>
+  );
+}
+
+function BarButton({
+  label,
+  selected,
+  onPress,
+  children,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ selected }}
       onPress={() => {
         haptic("light");
         onPress();
       }}
     >
-      <GlassDisc diameter={BAR_BUTTON}>
-        <SymbolView
-          name={symbol}
-          size={iconSizes.navigation}
-          weight="medium"
-          tintColor={theme.label}
-        />
-      </GlassDisc>
+      {children}
     </Pressable>
   );
 }
 
+function BarSymbol({ name, tint }: { name: keyof typeof GLYPH; tint: string }) {
+  return <SymbolView name={name} size={GLYPH[name]} weight="medium" tintColor={tint} />;
+}
+
 const frame = StyleSheet.create({
   dock: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", zIndex: 2 },
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0, top: -space.section },
-  row: { flexDirection: "row", alignItems: "center", gap: BAR_GAP },
+  row: { flexDirection: "row", alignItems: "center", gap: space.slot },
   spacer: { flexGrow: 1 },
-  field: {
-    flexDirection: "row",
-    alignItems: "center",
+  group: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.control },
+  slot: {
+    width: sizes.target,
     height: BAR_BUTTON,
-    paddingHorizontal: space.gutter,
+    alignItems: "center",
+    justifyContent: "center",
   },
+  placeholder: { width: BAR_BUTTON, height: BAR_BUTTON },
 });
-
-const styles = css.create({ prompt: { flexGrow: 1, textAlign: "start" } });

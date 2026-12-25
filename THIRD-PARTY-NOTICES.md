@@ -335,9 +335,6 @@ Copyright 2025 OpenAI
   error vocabulary, `web_fetch`'s Accept headers, Cloudflare-challenge retry
   and size limits, and the streaming HTML-to-Markdown and HTML-to-text
   converters (`packages/agent/src/extensions/web/html-markdown.ts`).
-- Core's ripgrep resolver and search adapter (`packages/core/src/ripgrep.ts`,
-  `packages/core/src/ripgrep/binary.ts`) and filename search
-  (`packages/core/src/file-search.ts`) adapt OpenCode v2's core implementation.
 - The TUI selection handlers, clipboard adapter, pasted-text expansion, Mermaid
   renderer integration, queued-message editing, and local plugin reloads also
   adapt merged V2 PRs #45758, #41603, #39920, #41113, #44683, #39776, and #47388.

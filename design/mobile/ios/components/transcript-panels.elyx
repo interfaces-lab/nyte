@@ -5,25 +5,25 @@ import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 import "components/menu.elyx" as menu
 import "components/glass.elyx" as glass
-import "components/glass-button.elyx" as wide
 import "components/transcript-text.elyx" as words
 import "components/transcript-button.elyx" as buttons
-import "icons/transcript-drawer.svg" as drawer
-import "icons/sf/nav-close.png" as closeGlyph
+import "components/sheet.elyx" as sheets
+import "icons/chatB-drawer.svg" as drawer
+import "icons/sf/chatB-status-working.png" as workingGlyph
 import "icons/sf/transcript-alert.png" as alertGlyph
 import "icons/sf/transcript-xmark.png" as dismissGlyph
 import "icons/sf/transcript-unavailable-question.png" as questionGlyph
 import "icons/sf/transcript-menu-remove.png" as removeGlyph
 import "icons/sf/transcript-menu-stop.png" as stopGlyph
+import "icons/sf/transcript-menu-copy.png" as copyGlyph
+import "icons/sf/transcript-menu-edit.png" as editGlyph
 
-// The menu panel, empty. Insert rows into it.
 export chatMenu = frame : menu.menuPanel {
   left: 0px,
   top: 0px,
   overrides: [remove(menu.menuPanel.second), remove(menu.menuPanel.first)]
 }
 
-// A destructive action.
 @variants(stopRow)
 export dangerRow = frame : menu.menuRow {
   left: 340px,
@@ -45,7 +45,6 @@ export dangerRow = frame : menu.menuRow {
   }
 }
 
-// A destructive action with a second line, such as stopping a job.
 export stopRow = frame : dangerRow {
   left: 340px,
   top: 110px,
@@ -72,7 +71,44 @@ export stopRow = frame : dangerRow {
   }
 }
 
-// `Alert.alert`: the system alert on iOS 26.
+export copyRow = frame : menu.menuRow {
+  left: 340px,
+  top: 230px,
+
+  slot {
+    glyph {
+      width: 20px,
+      height: 23px,
+      contents: copyGlyph
+    }
+  }
+
+  texts {
+    label {
+      contents: "Copy Message"
+    }
+  }
+}
+
+export editRow = frame : menu.menuRow {
+  left: 340px,
+  top: 320px,
+
+  slot {
+    glyph {
+      width: 16px,
+      height: 16px,
+      contents: editGlyph
+    }
+  }
+
+  texts {
+    label {
+      contents: "Edit Message"
+    }
+  }
+}
+
 @variants(noticePanel, promptPanel)
 export alertPanel = frame {
   left: 680px,
@@ -174,7 +210,6 @@ export alertPanel = frame {
   }
 }
 
-// An alert with one button, which iOS labels OK.
 export noticePanel = frame : alertPanel {
   left: 680px,
   top: 212px,
@@ -205,7 +240,6 @@ export noticePanel = frame : alertPanel {
   }
 }
 
-// `Alert.prompt`: a title, one field, and the system's buttons.
 export promptPanel = frame : alertPanel {
   left: 680px,
   top: 424px,
@@ -252,7 +286,6 @@ export promptPanel = frame : alertPanel {
   }
 }
 
-// `NoticeCard`: a failure over the composer. It goes after 4 seconds.
 export toastCard = frame : glass.glassDisc {
   meta: {code: "apps/ios/src/ui/notice-card.tsx#NoticeCard"},
   left: 1060px,
@@ -312,7 +345,6 @@ export toastCard = frame : glass.glassDisc {
   }
 }
 
-// `Unavailable`: SwiftUI's `ContentUnavailableView`.
 export unavailable = frame {
   meta: {code: "apps/ios/src/ui/unavailable.tsx#Unavailable"},
   left: 1060px,
@@ -352,20 +384,15 @@ export unavailable = frame {
     padding: [geo.space.gutter, 0px, 0px],
     children: button,
 
-    button = frame : wide.glassButton {
-      width: .auto,
-      padding-left: geo.space.sheet,
-      padding-right: geo.space.sheet,
-
+    button = frame : buttons.solidButton {
       label {
         contents: "Back to Inbox",
-        font-style: "Medium"
+        font-size: typo.size.body
       }
     }
   }
 }
 
-// `OfflineEmptyState`: nothing is saved here and the host can't be reached.
 export offlineState = frame {
   meta: {code: "apps/ios/src/ui/offline-empty-state.tsx#OfflineEmptyState"},
   left: 1060px,
@@ -415,7 +442,6 @@ export offlineState = frame {
   }
 }
 
-// The Activity form sheet at half height: iOS 26 insets it from the screen's edges.
 @variants(fullSheet)
 export activitySheet = frame {
   meta: {code: "apps/ios/src/chat/run-sheet.tsx#RunSheetScreen"},
@@ -423,41 +449,84 @@ export activitySheet = frame {
   top: 0px,
   width: 386px,
   height: 440px,
-  fill: chat.surface.elevated,
+  fill: color.role.grouped-page,
   corner-radius: [
-    chat.corner.sheet,
-    chat.corner.sheet,
+    geo.radii.sheet,
+    geo.radii.sheet,
     chat.corner.sheet-bottom,
     chat.corner.sheet-bottom
   ],
   corner-smoothing: 0.6,
   overflow: .clip,
-  children: [steps, bar, dock],
+  children: [body, bar, dock],
 
-  steps = frame {
+  body = frame {
     left: 0px,
-    top: 72px,
+    top: 64px,
     width: 100%,
     layout: {stack: {direction: .column, align-items: .stretch}},
-    padding: [0px, geo.space.sheet]
+    padding: [0px, geo.space.gutter],
+    children: [state, steps],
+
+    state = frame {
+      width: 100%,
+      min-height: geo.sizes.target,
+      layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+      padding: [geo.space.control, geo.space.slot],
+      children: [glyph, texts],
+
+      glyph = asset {
+        width: 16px,
+        height: 16px,
+        contents: workingGlyph,
+        sizing: .fit
+      }
+
+      texts = frame {
+        layout: {stack: {direction: .column}},
+        children: [line, note],
+
+        line = text : txt.content {
+          contents: "Working · 3m 12s",
+          fill[0].color: color.role.secondary-label,
+          subrange[0].fill[0].color: color.role.link,
+          subrange[0].range: [0, 7]
+        }
+
+        note = text : words.note {
+          display: .none,
+          contents: "Not responding. Stop again to force it."
+        }
+      }
+    }
+
+    steps = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      fill: color.role.grouped-card,
+      corner-radius: geo.radii.grouped-card,
+      corner-smoothing: 0.6,
+      overflow: .clip,
+      padding: [geo.space.tight, geo.space.slot]
+    }
   }
 
   bar = frame {
     left: 0px,
     top: 0px,
     width: 100%,
-    height: 72px,
+    height: 64px,
     fill: {
       linear-gradient: {
         angle: 180deg,
         stops: [
-          stop(0%, chat.surface.elevated),
-          stop(70%, chat.surface.elevated),
+          stop(0%, color.role.grouped-page),
+          stop(80%, color.role.grouped-page),
           stop(100%, chat.edge.top-end)
         ]
       }
     },
-    children: [grabber, close, title],
+    children: [grabber, nav],
 
     grabber = frame {
       left: 175px,
@@ -468,23 +537,14 @@ export activitySheet = frame {
       corner-radius: geo.radii.capsule
     }
 
-    close = frame : glass.toolbarCircle {
-      left: 16px,
-      top: 16px,
+    nav = frame : sheets.sheetBar {
+      left: 0px,
+      top: 0px,
+      width: 100%,
 
-      glyph {
-        width: 18px,
-        height: 17px,
-        contents: closeGlyph
+      title {
+        contents: "Activity"
       }
-    }
-
-    title = text : txt.title {
-      left: 93px,
-      top: 27px,
-      width: 200px,
-      contents: "Activity",
-      align: .center
     }
   }
 
@@ -502,15 +562,11 @@ export fullSheet = frame : activitySheet {
   top: 0px,
   width: geo.device.width,
   height: 812px,
-  corner-radius: [chat.corner.sheet, chat.corner.sheet, 0px, 0px],
+  corner-radius: [geo.radii.sheet, geo.radii.sheet, 0px, 0px],
 
   bar {
     grabber {
       left: 183px
-    }
-
-    title {
-      left: 101px
     }
   }
 

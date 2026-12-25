@@ -9,12 +9,41 @@ import "icons/sf/menu-plus.png" as plusGlyph
 import "icons/sf/menu-usage.png" as usageGlyph
 import "icons/sf/menu-archive.png" as archiveGlyph
 import "icons/sf/menu-collapse.png" as collapseGlyph
+import "components/home-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/home-chevron-folded.png" as foldedGlyph
+import "screens/command-panel.elyx" as panelBoards
+import "screens/settings.elyx" as settingsBoards
+import "screens/pairing.elyx" as pairingBoards
+import "icons/sf/home-empty-folder.png" as folderGlyph
+import "screens/hosts.elyx" as hostBoards
+import "screens/archived.elyx" as archivedBoards
+import "screens/home-notices.elyx" as noticeBoards
+import "icons/sf/pin-small.png" as pinMarkGlyph
+import "icons/sf/bar-filter-on.png" as filterOnGlyph
+import "icons/sf/home-menu-pin.png" as pinGlyph
+import "icons/sf/home-menu-rename.png" as renameGlyph
+import "icons/sf/home-menu-read.png" as readGlyph
+import "icons/sf/home-host-studio.png" as studioGlyph
+import "icons/sf/home-host-desktop.png" as desktopGlyph
+import "icons/sf/home-empty-tray.png" as trayGlyph
+import "icons/sf/home-empty-eye.png" as eyeGlyph
 
-// The chat list: chats grouped by folder in inset cards on a grey page.
-@variants(homeActive, homeHostMenu, homeMoreMenu)
+@variants(
+  homeActive,
+  homeHostMenu,
+  homeMoreMenu,
+  homeFilterMenu,
+  homeChatMenu,
+  homeCollapsed,
+  homeEmpty
+)
 export home = frame {
-  doc: "Chats grouped by folder, one card per folder.",
-  meta: {code: "apps/ios/src/inbox/inbox-screen.tsx#InboxScreen"},
+  meta: {
+    actions: "home.open-sidebar home.shortcut-new-agent home.shortcut-palette",
+    code: "apps/ios/src/inbox/inbox-screen.tsx#InboxScreen",
+    surface: "ios-home/Home"
+  },
   left: 0px,
   top: 0px,
   width: geo.device.width,
@@ -47,10 +76,7 @@ export home = frame {
 
   nyteHeader = frame : grouped.folderHeader {
     height: 48px,
-    padding-top: geo.space.control,
-    padding-left: geo.space.turn,
-    padding-bottom: 0px,
-    padding-right: geo.space.sheet,
+    padding-top: geo.space.tight,
 
     name {
       contents: "nyte"
@@ -68,7 +94,9 @@ export home = frame {
     }
 
     @with-variant(grouped.needsYouGroupedRow)
-    first {}
+    first {
+      meta: {actions: "home.open-chat", surface: "ios-home/Home"}
+    }
 
     third = frame : grouped.groupedRow {
       tile {
@@ -85,7 +113,7 @@ export home = frame {
 
         texts {
           title {
-            contents: "Add retries to webhook delivery"
+            contents: "Add webhook retries"
           }
 
           detail {
@@ -103,18 +131,23 @@ export home = frame {
   }
 
   storeHeader = frame : grouped.folderHeader {
-    height: 52px,
-    padding-top: geo.space.slot,
-    padding-left: geo.space.turn,
-    padding-bottom: 0px,
-    padding-right: geo.space.sheet,
-
     name {
       contents: "nyte-store"
     }
   }
 
   storeCard = frame : grouped.folderCard {
+    second {
+      body {
+        trail {
+          overrides: [insert(pin, after = .nil)],
+          layout.stack.direction: .row,
+          layout.stack.align-items: .center,
+          layout.stack.item-gap: geo.space.tight
+        }
+      }
+    }
+
     @with-variant(grouped.failedGroupedRow)
     first {
       body {
@@ -131,15 +164,15 @@ export home = frame {
         }
       }
     }
+
+    pin = asset {
+      width: 13px,
+      height: 15px,
+      contents: pinMarkGlyph
+    }
   }
 
   siteHeader = frame : grouped.folderHeader {
-    height: 52px,
-    padding-top: geo.space.slot,
-    padding-left: geo.space.turn,
-    padding-bottom: 0px,
-    padding-right: geo.space.sheet,
-
     name {
       contents: "website"
     }
@@ -178,8 +211,6 @@ export home = frame {
     @with-variant(grouped.finishedGroupedRow)
     first {
       body {
-        border[0].visible: .true,
-
         trail {
           time {
             contents: "1d"
@@ -220,7 +251,6 @@ export home = frame {
   }
 
   topBar = frame {
-    doc: "Floats over the list. The host selector switches and pairs hosts. The … button opens the host menu.",
     left: 0px,
     top: geo.device.safe-top,
     width: geo.device.width,
@@ -230,13 +260,15 @@ export home = frame {
     padding: [0px, geo.space.gutter],
     children: [hostSelector, more],
 
-    hostSelector = frame : glass.hostChip {}
+    hostSelector = frame : glass.hostChip {
+      meta: {actions: "home.host-menu", surface: "ios-home/Home"},
+      connections[0].target: homeHostMenu
+    }
 
     more = frame : glass.moreDisc {}
   }
 
   scrollEdge = frame {
-    doc: "The system's soft scroll edge: content blurs as it passes under the controls. No fade to the page color.",
     left: 0px,
     bottom: 0px,
     width: geo.device.width,
@@ -250,24 +282,41 @@ export home = frame {
   }
 
   controls = frame {
-    doc: "Settings at the leading end. Search, Filter and the Active toggle share one capsule. New chat is the one tinted control.",
     left: 0px,
-    bottom: 30px,
+    bottom: 26px,
     width: geo.device.width,
     ignore-stack: .true,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
-    padding: [0px, geo.space.turn],
+    padding: [0px, 28px],
     children: [settings, trailing],
 
-    settings = frame : glass.glassDisc {}
+    settings = frame : glass.glassDisc {
+      meta: {actions: "home.settings", surface: "ios-home/Home"},
+      connections[0].target: settingsBoards.settings
+    }
 
     trailing = frame {
       layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
       children: [actions, newChat],
 
-      actions = frame : glass.glassGroup {}
+      actions = frame : glass.glassGroup {
+        filter {
+          connections[0].target: homeFilterMenu,
+          meta: {actions: "home.filter", surface: "ios-home/Home"}
+        }
 
-      newChat = frame : glass.prominentDisc {}
+        search {
+          connections[0].target: panelBoards.commandPanel,
+          meta: {actions: "home.search", surface: "ios-home/Home"}
+        }
+      }
+
+      newChat = frame : glass.prominentDisc {
+        meta: {
+          actions: "home.new-chat home.ask-field",
+          surface: "ios-home/Home"
+        }
+      }
     }
   }
 
@@ -278,8 +327,7 @@ export home = frame {
   }
 }
 
-// The Active toggle on: only chats that need you or are working.
-homeActive = frame : home {
+export homeActive = frame : home {
   left: 702px,
   top: 0px,
 
@@ -311,8 +359,11 @@ homeActive = frame : home {
   }
 }
 
-// The host selector, open: switch to another host or pair a new one.
 homeHostMenu = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/host-menu.tsx#HostMenu",
+    surface: "ios-home/Host menu"
+  },
   left: 1404px,
   top: 0px,
   overrides: [insert(hostMenu, after = home.homeIndicator)],
@@ -331,6 +382,9 @@ homeHostMenu = frame : home {
 
     @with-variant(menu.menuRow)
     second {
+      connections[0].target: home,
+      meta: {actions: "host-menu.switch-host", surface: "ios-home/Host menu"},
+
       slot {
         glyph {
           display: .none
@@ -380,6 +434,9 @@ homeHostMenu = frame : home {
     divider = frame : menu.menuDivider {}
 
     scan = frame : menu.menuRow {
+      meta: {actions: "host-menu.scan", surface: "ios-home/Host menu"},
+      connections[0].target: pairingBoards.scanner,
+
       slot {
         glyph {
           width: 20px,
@@ -396,10 +453,12 @@ homeHostMenu = frame : home {
     }
 
     addHost = frame : menu.menuRow {
+      meta: {actions: "host-menu.add-host", surface: "ios-home/Host menu"},
+      connections[0].target: pairingBoards.pasteLink,
+
       slot {
         glyph {
           width: 17px,
-          height: 16px,
           contents: plusGlyph
         }
       }
@@ -413,14 +472,16 @@ homeHostMenu = frame : home {
   }
 }
 
-// The … button, open: what belongs to this host and this list.
 homeMoreMenu = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/host-menu.tsx#HostMenu",
+    surface: "ios-home/Host menu"
+  },
   left: 2106px,
   top: 0px,
   overrides: [insert(moreMenu, after = home.homeIndicator)],
 
   moreMenu = frame : menu.menuPanel {
-    doc: "Connection opens the connection screen. Usage opens spending for this host. Collapse All Folders folds every card to its header.",
     left: 126px,
     top: 114px,
     ignore-stack: .true,
@@ -449,6 +510,9 @@ homeMoreMenu = frame : home {
 
     @with-variant(menu.menuDetailRow)
     first {
+      connections[0].target: hostBoards.connection,
+      meta: {actions: "host-menu.connection", surface: "ios-home/Host menu"},
+
       texts {
         detail {
           contents: "Connected over Tailscale"
@@ -457,6 +521,12 @@ homeMoreMenu = frame : home {
     }
 
     archived = frame : menu.menuRow {
+      meta: {
+        actions: "filter-menu.archived",
+        surface: "ios-home/Filter chats menu"
+      },
+      connections[0].target: archivedBoards.archivedPage,
+
       slot {
         glyph {
           width: 20px,
@@ -487,6 +557,526 @@ homeMoreMenu = frame : home {
         label {
           contents: "Collapse All Folders"
         }
+      }
+    }
+  }
+}
+
+homeFilterMenu = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-toolbar.tsx#InboxToolbar",
+    surface: "ios-home/Filter chats menu"
+  },
+  left: 2808px,
+  top: 0px,
+  overrides: [insert(filterMenu, after = home.homeIndicator)],
+
+  siteCard {
+    display: .none
+  }
+
+  siteHeader {
+    display: .none
+  }
+
+  storeCard {
+    display: .none
+  }
+
+  storeHeader {
+    display: .none
+  }
+
+  controls {
+    trailing {
+      actions {
+        filter {
+          glyph {
+            contents: filterOnGlyph
+          }
+        }
+      }
+    }
+  }
+
+  filterMenu = frame : menu.menuPanel {
+    left: 118px,
+    bottom: 86px,
+    ignore-stack: .true,
+    overrides: [
+      insert(store, after = menu.menuPanel.second),
+      insert(site, after = store)
+    ],
+
+    @with-variant(menu.menuRow)
+    second {
+      meta: {
+        actions: "filter-menu.folder",
+        surface: "ios-home/Filter chats menu"
+      },
+
+      texts {
+        label {
+          contents: "nyte"
+        }
+      }
+    }
+
+    first {
+      meta: {
+        actions: "filter-menu.all-folders",
+        surface: "ios-home/Filter chats menu"
+      },
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "All Folders"
+        }
+      }
+    }
+
+    store = frame : menu.menuRow {
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "nyte-store"
+        }
+      }
+    }
+
+    site = frame : menu.menuRow {
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "website"
+        }
+      }
+    }
+  }
+}
+
+homeChatMenu = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/session-row.tsx#sessionMenu",
+    surface: "ios-home/Chat row menu"
+  },
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(cover, after = home.homeIndicator),
+    insert(lifted, after = cover),
+    insert(rowMenu, after = lifted)
+  ],
+
+  cover = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  lifted = frame : kit.liftedCard {
+    meta: {actions: "home.chat-menu", surface: "ios-home/Home"},
+    left: geo.space.gutter,
+    top: 395px,
+    ignore-stack: .true,
+
+    @with-variant(grouped.failedGroupedRow)
+    first {
+      body {
+        texts {
+          title {
+            font-style: "Semibold"
+          }
+        }
+      }
+
+      tile {
+        unread {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  rowMenu = frame : panels.chatMenu {
+    left: geo.space.gutter,
+    top: 465px,
+    ignore-stack: .true,
+    overrides: [
+      insert(pin, after = .nil),
+      insert(rename, after = pin),
+      insert(markRead, after = rename),
+      insert(archive, after = markRead),
+      insert(delete, after = archive)
+    ],
+
+    pin = frame : menu.menuRow {
+      meta: {actions: "chat-menu.pin", surface: "ios-home/Chat row menu"},
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 22px,
+          contents: pinGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Pin"
+        }
+      }
+    }
+
+    rename = frame : menu.menuRow {
+      meta: {actions: "chat-menu.rename", surface: "ios-home/Chat row menu"},
+      connections[0].target: noticeBoards.renameChat,
+
+      slot {
+        glyph {
+          width: 16px,
+          contents: renameGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Rename…"
+        }
+      }
+    }
+
+    markRead = frame : menu.menuRow {
+      meta: {actions: "chat-menu.mark-read", surface: "ios-home/Chat row menu"},
+
+      slot {
+        glyph {
+          width: 23px,
+          height: 22px,
+          contents: readGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Mark as Read"
+        }
+      }
+    }
+
+    archive = frame : menu.menuRow {
+      meta: {actions: "chat-menu.archive", surface: "ios-home/Chat row menu"},
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 18px,
+          contents: archiveGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Archive"
+        }
+      }
+    }
+
+    delete = frame : panels.dangerRow {
+      meta: {actions: "chat-menu.delete", surface: "ios-home/Chat row menu"},
+      connections[0].target: noticeBoards.deleteChat,
+
+      texts {
+        label {
+          contents: "Delete…"
+        }
+      }
+    }
+  }
+}
+
+homeCollapsed = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-list.tsx#InboxList",
+    surface: "ios-home/Home"
+  },
+  left: 0px,
+  top: 1134px,
+  overrides: [
+    insert(otherHeader, after = home.siteCard),
+    insert(more, after = otherHeader)
+  ],
+
+  nyteHeader {
+    collapse {
+      chevron {
+        width: 10px,
+        height: 13px,
+        contents: foldedGlyph
+      }
+    }
+  }
+
+  storeHeader {
+    collapse {
+      chevron {
+        width: 10px,
+        height: 13px,
+        contents: foldedGlyph
+      }
+    }
+  }
+
+  siteHeader {
+    collapse {
+      chevron {
+        width: 10px,
+        height: 13px,
+        contents: foldedGlyph
+      }
+    }
+  }
+
+  nyteCard {
+    display: .none
+  }
+
+  storeCard {
+    display: .none
+  }
+
+  siteCard {
+    display: .none
+  }
+
+  otherHeader = frame : grouped.folderHeader {
+    collapse {
+      chevron {
+        width: 10px,
+        height: 13px,
+        contents: foldedGlyph
+      }
+    }
+
+    name {
+      contents: "No folder"
+    }
+  }
+
+  more = frame {
+    layout: {stack: {}},
+    padding: [geo.space.gutter, 0px, 0px],
+    children: card,
+
+    card = frame : kit.moreCard {
+      meta: {actions: "home.show-more", surface: "ios-home/Home"}
+    }
+  }
+}
+
+@variants(homeNothingActive, homeEmptyFolder)
+homeEmpty = frame : home {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-empty.tsx#InboxEmpty",
+    surface: "ios-home/Home"
+  },
+  left: 702px,
+  top: 1134px,
+  overrides: [insert(empty, after = home.siteCard)],
+
+  topBar {
+    hostSelector {
+      glyph {
+        width: 19px,
+        contents: desktopGlyph
+      }
+
+      name {
+        contents: "staging-1"
+      }
+    }
+  }
+
+  nyteHeader {
+    display: .none
+  }
+
+  nyteCard {
+    display: .none
+  }
+
+  storeHeader {
+    display: .none
+  }
+
+  storeCard {
+    display: .none
+  }
+
+  siteHeader {
+    display: .none
+  }
+
+  siteCard {
+    display: .none
+  }
+
+  empty = frame : panels.unavailable {
+    left: geo.space.gutter,
+    top: 330px,
+    ignore-stack: .true,
+
+    action {
+      button {
+        fill[0].color: color.role.grouped-card,
+
+        label {
+          fill[0].color: color.role.label,
+          contents: "New chat"
+        }
+
+        meta: {actions: "home.empty-new-chat", surface: "ios-home/Home"}
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        height: 41px,
+        contents: trayGlyph
+      }
+    }
+
+    description {
+      display: .none
+    }
+
+    title {
+      contents: "No chats on staging-1"
+    }
+  }
+}
+
+homeNothingActive = frame : homeEmpty {
+  left: 1404px,
+  top: 1134px,
+
+  controls {
+    trailing {
+      @with-variant(glass.glassGroupActive)
+      actions {}
+    }
+  }
+
+  empty {
+    action {
+      button {
+        meta: {actions: "home.empty-show-all-chats", surface: "ios-home/Home"},
+
+        label {
+          contents: "Show all chats"
+        }
+      }
+    }
+
+    top: 300px,
+
+    glyphSlot {
+      glyph {
+        height: 37px,
+        contents: eyeGlyph
+      }
+    }
+
+    description {
+      contents: "Chats appear here while an agent is working, waiting for you or stopped by an error.",
+      display: .visible
+    }
+
+    title {
+      contents: "No active chats"
+    }
+  }
+
+  topBar {
+    hostSelector {
+      glyph {
+        width: 24px,
+        height: 14px,
+        contents: studioGlyph
+      }
+
+      name {
+        contents: "Mac Studio"
+      }
+    }
+  }
+}
+
+homeEmptyFolder = frame : homeEmpty {
+  left: 2106px,
+  top: 1134px,
+
+  controls {
+    trailing {
+      @with-variant(glass.glassGroupActive)
+      actions {
+        filter {
+          glyph {
+            contents: filterOnGlyph
+          }
+        }
+      }
+    }
+  }
+
+  empty {
+    action {
+      button {
+        meta: {actions: "home.empty-show-all-folders", surface: "ios-home/Home"},
+
+        label {
+          contents: "Show all folders"
+        }
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        height: 45px,
+        contents: folderGlyph
+      }
+    }
+
+    title {
+      contents: "No active chats in website"
+    }
+  }
+
+  topBar {
+    hostSelector {
+      glyph {
+        width: 27px,
+        contents: glass.laptop
+      }
+
+      name {
+        contents: "MacBook Pro"
       }
     }
   }

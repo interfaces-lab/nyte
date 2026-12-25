@@ -18,6 +18,7 @@ type working struct {
 	run        id.Run
 	connection uint64
 	chat       id.Chat
+	model      *store.Model
 	isChild    bool
 	compacts   bool
 	folder     string

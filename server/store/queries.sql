@@ -62,6 +62,9 @@ ON CONFLICT (name) DO UPDATE SET value = excluded.value, version = excluded.vers
 -- name: DeleteBlob :exec
 DELETE FROM blobs WHERE name = sqlc.arg(name);
 
+-- name: BlobsBetween :many
+SELECT name, value FROM blobs WHERE name >= sqlc.arg(first) AND name < sqlc.arg(last) ORDER BY name;
+
 -- name: PinChat :exec
 UPDATE chats SET pinned = sqlc.arg(pinned) WHERE id = sqlc.arg(id);
 
@@ -232,6 +235,10 @@ SELECT
 FROM runs
 WHERE runs.id = sqlc.arg(original);
 
+-- name: InsertEndedRun :exec
+INSERT INTO runs (id, chat, input, status, created_at, ended_at, sequence, compact, external, provider, model)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'completed', sqlc.arg(created_at), sqlc.arg(ended_at), sqlc.arg(sequence), '', 1, sqlc.arg(provider), sqlc.arg(model));
+
 -- name: InsertRunningRun :exec
 INSERT INTO runs (id, chat, input, status, created_at, sequence, compact, external, inner_run)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(created_at), sqlc.arg(sequence), '', 1, sqlc.arg(inner_run));
@@ -306,9 +313,9 @@ ORDER BY created_at;
 SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs INDEXED BY runs_spent WHERE usage != '' AND copied = 0;
 
 -- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, files, place)
+INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, sent_by, files, place)
 VALUES (
-	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(ended), sqlc.narg(question), sqlc.arg(job), sqlc.arg(files),
+	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(ended), sqlc.narg(question), sqlc.arg(job), sqlc.arg(sent_by), sqlc.arg(files),
 	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = sqlc.arg(chat))
 );
 

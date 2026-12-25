@@ -268,7 +268,7 @@ func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegatePa
 			return store.Run{}, store.Chat{}, err
 		}
 		run := id.NewRun()
-		input, err := appendItem(ctx, tx, chat.ID, nil, run, store.Item{ID: id.NewEntry(), Text: p.Task})
+		input, err := appendItem(ctx, tx, chat.ID, nil, run, store.Item{ID: id.NewEntry(), Text: p.Task, SentBy: &Sender{Chat: parent.ID, Model: latest.Model}})
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
 		}
@@ -329,9 +329,10 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		tools := recast[ToolKind](chat.Tools)
 
 		running = run.ID
+		model := cmp.Or(run.Model, chat.Model, chosen.Model)
 		asked, end := context.WithCancel(context.Background())
 		work = &working{
-			run: run.ID, connection: engine.Connection, chat: run.Chat, isChild: chat.Parent != nil, compacts: run.Compact != nil, folder: chat.Folder,
+			run: run.ID, connection: engine.Connection, chat: run.Chat, model: model, isChild: chat.Parent != nil, compacts: run.Compact != nil, folder: chat.Folder,
 			reach: Reach{Kinds: tools, Agents: startsAgents(chat)}, ended: asked, end: end, external: run.External, head: *chat.Head, usage: run.Usage,
 			answered: map[string]id.Entry{}, calls: map[string]*ToolCall{}, unsaved: map[string]*unsavedCalls{},
 		}
@@ -350,7 +351,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			Run:      run,
 			Chat:     chat,
 			History:  entriesFrom(path),
-			Model:    cmp.Or(run.Model, chat.Model, chosen.Model),
+			Model:    model,
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
 			Untitled: replaceable,

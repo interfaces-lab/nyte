@@ -2,8 +2,6 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
 
-// SwiftUI `.glassEffect(.regular.interactive().tint(...))` in a capsule. Glass
-// bends and lights what sits behind it, so it reads as glass only over content.
 @variants(prominentGlassButton)
 export glassButton = frame {
   meta: {code: "apps/ios/src/ui/glass-button.tsx#GlassButton"},
@@ -12,7 +10,7 @@ export glassButton = frame {
   width: 362px,
   height: geo.sizes.screen-button,
   layout: {stack: {justify-content: .center, align-items: .center}},
-  fill: color.role.glass-button-tint,
+  fill: color.role.glass-tint,
   border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
   shadow: [
     {
@@ -38,14 +36,7 @@ export glassButton = frame {
       }
     }
   ],
-  filter: {
-    type: .glass,
-    depth: 0.25,
-    refraction: 0.7,
-    dispersion: 0,
-    light-angle: -45deg,
-    light-intensity: 0.9
-  },
+  filter: {type: .background-blur, radius: 20px, saturation: 1.6},
   corner-radius: geo.radii.capsule,
   padding: [0px, geo.space.gutter],
   children: label,
@@ -55,7 +46,6 @@ export glassButton = frame {
   }
 }
 
-// `prominent`: `.glassProminent`, glass filled with the link color.
 export prominentGlassButton = frame : glassButton {
   left: 0px,
   top: 120px,

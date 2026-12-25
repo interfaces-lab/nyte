@@ -47,7 +47,7 @@ func (a *App) awakeWanted(ctx context.Context, lastBusy *time.Time) (wanted bool
 	connected, connectedChanged := a.Tailscale.Connected()
 	working, workingChanged := a.chats.Working()
 
-	if connected > 0 || working > 0 {
+	if connected > 0 || working > 0 || len(a.activity.Subagents()) > 0 {
 		*lastBusy = time.Now()
 	}
 	if err == nil {

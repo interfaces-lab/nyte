@@ -1,17 +1,23 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import { Host } from "@expo/ui";
-import { Picker, Text } from "@expo/ui/swift-ui";
-import { controlSize, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { tidyPath } from "@nyte-ai/sdk/view";
 import { useOpenWebLink } from "../chat/reply-links.tsx";
-import { Inset } from "../ui/layout.tsx";
+import { Inset, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
-import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import {
+  iconSizes,
+  opacities,
+  radii,
+  space,
+  textStyles,
+  textTones,
+  tokens,
+  useTheme,
+} from "../ui/theme.ts";
 import type { ChangesScope } from "./changes-scope.ts";
 import { FileActionsContext, useFileActions } from "./file-actions.ts";
 import { FileDiffList } from "./file-diff-list.tsx";
@@ -45,6 +51,12 @@ const SOURCES: readonly {
   },
 ];
 
+const TAB_HEIGHT = 36;
+
+const TAB_RING = 2;
+
+const TAB_TINT = 0.15;
+
 const AGENT_CAPTIONS: Record<ChangesScope["kind"], string> = {
   chat: "Files the agent and its subagents changed, by edit tools and commands alike.",
   turn: "Files this turn changed, by edit tools and commands alike.",
@@ -60,6 +72,8 @@ export function ChangedFilesScreen({
   scope: ChangesScope;
   path: string | undefined;
 }) {
+  const theme = useTheme();
+  const scroll = useScrollLayout();
   const [source, setSource] = useState<ChangesSource>("agent");
   const changes = useChangedFiles(chat, scope, source);
   const repository = changes.git?.repository;
@@ -107,8 +121,10 @@ export function ChangedFilesScreen({
         />
       ) : (
         <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ flexGrow: 1 }}
+          style={{ backgroundColor: theme.groupedPage }}
+          contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+          contentContainerStyle={scroll.contentContainerStyle}
+          scrollIndicatorInsets={scroll.scrollIndicatorInsets}
         >
           {header}
           <View style={frame.state}>
@@ -148,7 +164,7 @@ function ChangesToolbar({
       </Stack.Toolbar.Menu>
       <Stack.Toolbar.Button
         variant="prominent"
-        tintColor={theme.mergeAction}
+        tintColor={theme.accent}
         accessibilityLabel="Ask to Merge"
         hidden={merge.kind === "hidden"}
         disabled={merge.kind !== "ready"}
@@ -219,27 +235,49 @@ function ChangesHeader({
   return (
     <Inset>
       <html.div style={styles.header}>
-        <Host matchContents={{ vertical: true }}>
-          <Picker
-            selection={source}
-            onSelectionChange={onSource}
-            modifiers={[pickerStyle("segmented"), controlSize("large")]}
-          >
-            {SOURCES.map((entry) => (
-              <Text key={entry.source} modifiers={[tag(entry.source)]}>
-                {entry.label}
-              </Text>
-            ))}
-          </Picker>
-        </Host>
-        <NdsText size="base" tone="secondary" tabular style={styles.caption}>
-          {caption}
-        </NdsText>
-        {updated === undefined ? null : (
+        <html.div role="tablist" style={styles.tabs}>
+          {SOURCES.map((entry) => {
+            const selected = entry.source === source;
+
+            return (
+              <Pressable
+                key={entry.source}
+                accessibilityRole="tab"
+                accessibilityLabel={entry.label}
+                accessibilityState={{ selected }}
+                hitSlop={space.tight}
+                onPress={() => onSource(entry.source)}
+                style={frame.tab}
+              >
+                {({ pressed }) => (
+                  <html.div
+                    style={[styles.tab, selected && styles.chosen, pressed && styles.pressed]}
+                  >
+                    {selected ? <html.div style={styles.tint} /> : null}
+                    <html.span
+                      style={[
+                        selected ? textStyles.cardButtonStrong : textStyles.cardButton,
+                        styles.label,
+                      ]}
+                    >
+                      {entry.label}
+                    </html.span>
+                  </html.div>
+                )}
+              </Pressable>
+            );
+          })}
+        </html.div>
+        <html.div style={styles.note}>
           <NdsText size="base" tone="secondary" tabular style={styles.caption}>
-            {updated}
+            {caption}
           </NdsText>
-        )}
+          {updated === undefined ? null : (
+            <NdsText size="base" tone="secondary" tabular style={styles.caption}>
+              {updated}
+            </NdsText>
+          )}
+        </html.div>
       </html.div>
     </Inset>
   );
@@ -288,6 +326,7 @@ function Reading({ host }: { host: string }) {
 
 const frame = StyleSheet.create({
   state: { flexGrow: 1, justifyContent: "center" },
+  tab: { flex: 1 },
 });
 
 const styles = css.create({
@@ -298,7 +337,42 @@ const styles = css.create({
     paddingTop: space.tight,
     paddingBottom: space.slot,
   },
+  note: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.slot,
+    paddingInline: space.gutter,
+  },
   caption: { margin: 0, textAlign: "start" },
+  tabs: {
+    display: "flex",
+    flexDirection: "row",
+    padding: space.tight,
+    borderRadius: radii.capsule,
+    backgroundColor: tokens.groupedCard,
+  },
+  tab: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TAB_HEIGHT,
+    paddingInline: space.control,
+    borderRadius: radii.capsule,
+    borderWidth: TAB_RING,
+    borderStyle: "solid",
+    borderColor: "transparent",
+    overflow: "hidden",
+  },
+  chosen: { borderColor: tokens.accent },
+  pressed: { opacity: opacities.pressed },
+  tint: {
+    position: "absolute",
+    inset: 0,
+    backgroundColor: tokens.accent,
+    opacity: TAB_TINT,
+  },
+  label: { lineClamp: 1, textAlign: "center" },
   state: { display: "flex", flexDirection: "column" },
   reading: {
     display: "flex",

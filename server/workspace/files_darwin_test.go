@@ -440,6 +440,50 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	})
 }
 
+func TestAPatternFindsTheSameWithEitherTool(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	r := gittest.New(t)
+	r.Write("a.txt", "nothing\nabc café 12\n")
+
+	server := nytetest.New(t).Owner()
+	server.Call("git.status", params{"folder": r.Dir}).AssertOK()
+
+	columns := map[string]int{
+		`\d+`:       10,
+		`\w+ \d`:    5,
+		`\bcaf`:     5,
+		`(?:caf)`:   5,
+		`c.*?f`:     3,
+		`[0-9]{2}$`: 10,
+		`\sÉ|É\s`:   8,
+	}
+
+	search := func(t *testing.T) {
+		t.Helper()
+
+		for pattern, column := range columns {
+			t.Log(pattern)
+			search := server.Watch("files.search", params{"folder": r.Dir, "query": pattern, "regex": true})
+			got := search.Next().Decode[workspace.Found]("")
+			search.End().AssertOK()
+			if got.Path != "a.txt" || len(got.Matches) != 1 || got.Matches[0].Line != 2 || got.Matches[0].Column != column {
+				t.Errorf("a search for %s found %+v, want line 2 of a.txt at column %d", pattern, got, column)
+			}
+		}
+		server.Watch("files.search", params{"folder": r.Dir, "query": "(", "regex": true}).End().AssertCode(api.CodeBadRequest)
+	}
+	t.Run("ripgrep", func(t *testing.T) { //nolint:paralleltest // Its parent sets LC_ALL with t.Setenv.
+		if _, err := exec.LookPath("rg"); err != nil {
+			t.Skip("this machine has no ripgrep")
+		}
+		search(t)
+	})
+	t.Run("git grep", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		search(t)
+	})
+}
+
 func TestAFollowedFileIsSentWhenItHoldsSomethingElse(t *testing.T) {
 	t.Parallel()
 

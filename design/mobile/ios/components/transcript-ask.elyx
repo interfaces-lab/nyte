@@ -4,19 +4,17 @@ import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 import "components/transcript-text.elyx" as words
 import "components/transcript-button.elyx" as buttons
-import "icons/sf/transcript-chosen.png" as chosenGlyph
+import "icons/sf/chatB-chosen.png" as chosenGlyph
 import "icons/sf/transcript-key.png" as keyGlyph
-import "icons/sf/transcript-globe.png" as globeGlyph
+import "icons/sf/chatB-globe.png" as globeGlyph
 import "icons/sf/transcript-eye.png" as eyeGlyph
 import "icons/sf/transcript-lifetime-updown.png" as updownGlyph
-import "icons/sf/transcript-lifetime-warning.png" as warningGlyph
 
-// `AskCard`: what the agent waits for, in the transcript's footer.
 export askCard = frame {
   meta: {code: "apps/ios/src/answers/ask-card.tsx#AskCard"},
   left: 0px,
   top: 0px,
-  width: chat.box.entry,
+  width: geo.sizes.form-width,
   layout: {
     stack: {
       direction: .column,
@@ -24,23 +22,16 @@ export askCard = frame {
       item-gap: geo.space.control
     }
   },
-  fill: chat.surface.button,
-  border: {color: color.role.divider, width: 0.5px},
-  corner-radius: geo.radii.card,
+  fill: chat.surface.block,
+  corner-radius: geo.radii.grouped-card,
   corner-smoothing: 0.6,
-  padding: chat.box.card-inset,
+  padding: geo.space.slot,
   children: [heading, actions, note],
 
   heading = frame {
     width: 100%,
     layout: {stack: {direction: .column, align-items: .stretch, item-gap: 2px}},
-    children: [asker, title],
-
-    asker = text : words.note {
-      display: .none,
-      contents: "Write the retry tests asks",
-      font-style: "Medium"
-    }
+    children: title,
 
     title = text : txt.title {
       width: 100%,
@@ -69,7 +60,6 @@ export askCard = frame {
   }
 }
 
-// The text field of an ask: 15pt on white, 44pt tall.
 @variants(missingField)
 export answerField = frame {
   left: 0px,
@@ -77,8 +67,8 @@ export answerField = frame {
   width: 100%,
   min-height: geo.sizes.target,
   layout: {stack: {align-items: .center}},
-  fill: color.role.grouped-card,
-  border: {color: color.role.divider, width: 0.5px},
+  fill: chat.surface.well,
+  border: {color: color.role.divider, visible: .false, width: 0.5px},
   corner-radius: chat.corner.option,
   corner-smoothing: 0.6,
   padding: [chat.box.card-inset, chat.box.option-inline],
@@ -94,10 +84,10 @@ export missingField = frame : answerField {
   left: 0px,
   top: 224px,
   border[0].color: color.role.error-ink,
+  border[0].visible: .true,
   border[0].width: 2px
 }
 
-// One answer in a question.
 @variants(chosenOption)
 export option = frame {
   meta: {code: "apps/ios/src/answers/question-choices.tsx#QuestionChoices"},
@@ -114,8 +104,8 @@ export option = frame {
       align-content: .center
     }
   },
-  fill: color.role.grouped-card,
-  border: {color: color.role.divider, width: 0.5px},
+  fill: chat.surface.well,
+  border: {color: color.role.divider, visible: .false, width: 0.5px},
   corner-radius: chat.corner.option,
   corner-smoothing: 0.6,
   padding: [chat.box.card-inset, chat.box.option-inline],
@@ -147,15 +137,16 @@ export option = frame {
 export chosenOption = frame : option {
   left: 1000px,
   top: 126px,
-  border[0].color: chat.surface.selected,
+  border[0].color: color.role.accent,
+  border[0].visible: .true,
   border[0].width: 2px,
+  fill[1].color: color.role.glass-prominent-tint,
 
   check {
     display: .visible
   }
 }
 
-// `QuestionCard`: one question at a time.
 export questionCard = frame : askCard {
   meta: {code: "apps/ios/src/answers/question-card.tsx#QuestionCard"},
   left: 1000px,
@@ -175,8 +166,7 @@ export questionCard = frame : askCard {
   heading {
     overrides: [
       insert(topic, after = .nil),
-      insert(hint, after = askCard.heading.title),
-      remove(askCard.heading.asker)
+      insert(hint, after = askCard.heading.title)
     ],
 
     title {
@@ -243,14 +233,17 @@ export questionCard = frame : askCard {
     }
   }
 
-  dismiss = frame : buttons.ghostButton {}
+  dismiss = frame : buttons.ghostButton {
+    padding-left: 0px,
+    padding-right: geo.space.sheet
+  }
 
   gap = frame {
     width: 100%,
     height: 1px
   }
 
-  back = frame : buttons.outlineButton {
+  back = frame : buttons.pageButton {
     display: .none,
 
     label {
@@ -261,30 +254,25 @@ export questionCard = frame : askCard {
   send = frame : buttons.solidButton {}
 }
 
-// `SecretCard`: a key, token or password.
 export secretCard = frame : askCard {
   meta: {code: "apps/ios/src/answers/secret-card.tsx#SecretCard"},
   left: 1500px,
   top: 0px,
   overrides: [
     insert(entry, after = askCard.heading),
-    insert(missing, after = entry),
-    insert(caption, after = missing)
+    insert(keeping, after = entry)
   ],
 
   actions {
-    overrides: [
-      insert(lifetime, after = .nil),
-      insert(gap, after = lifetime),
-      insert(decline, after = gap),
-      insert(save, after = decline)
-    ],
-    layout.stack.justify-content: .start
+    overrides: [insert(decline, after = .nil), insert(save, after = decline)],
+    layout.stack.justify-content: .space-between,
+    layout.stack.wrap: .false,
+    padding-top: 0px
   }
 
   heading {
     overrides: [
-      insert(name, after = askCard.heading.asker),
+      insert(name, after = .nil),
       insert(reason, after = name),
       insert(link, after = reason),
       remove(askCard.heading.title)
@@ -325,7 +313,7 @@ export secretCard = frame : askCard {
 
     label = text : words.note {
       contents: "Open dashboard.stripe.com",
-      fill[0].color: chat.ink.link
+      fill[0].color: chat.ink.info
     }
   }
 
@@ -334,14 +322,20 @@ export secretCard = frame : askCard {
     layout: {
       grid: {
         columns: [1fr, 44px],
-        column-gap: geo.space.control,
         justify-items: .stretch,
-        align-items: .center
+        align-items: .center,
+        align-content: .center
       }
     },
+    fill: chat.surface.well,
+    corner-radius: chat.corner.option,
+    corner-smoothing: 0.6,
     children: [field, reveal],
 
     field = frame : answerField {
+      padding-right: 0px,
+      fill[0].visible: .false,
+
       value {
         contents: "Paste it here"
       }
@@ -360,47 +354,42 @@ export secretCard = frame : askCard {
     }
   }
 
-  missing = text : words.note {
+  keeping = frame {
     width: 100%,
-    display: .none,
-    contents: "Paste the Stripe webhook secret first.",
-    fill[0].color: color.role.error-ink
-  }
+    layout: {stack: {direction: .column}},
+    children: [caption, lifetime],
 
-  caption = text : words.note {
-    width: 100%,
-    contents: "Saved to a private file only the agent's commands can read."
-  }
-
-  lifetime = frame {
-    min-height: geo.sizes.target,
-    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
-    children: [warning, label, updown],
-
-    warning = asset {
-      width: 18px,
-      height: 15px,
-      display: .none,
-      contents: warningGlyph
+    caption = text : words.note {
+      width: 100%,
+      contents: "Saved to a private file only the agent's commands can read."
     }
 
-    label = text : words.note {
-      contents: "Delete after 24 hours",
-      font-style: "Medium"
-    }
+    lifetime = frame {
+      min-height: geo.sizes.target,
+      layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+      children: [label, updown],
 
-    updown = asset {
-      width: 11px,
-      height: 14px,
-      contents: updownGlyph
+      label = text : words.note {
+        contents: "Delete after 24 hours",
+        font-style: "Medium"
+      }
+
+      updown = asset {
+        width: 11px,
+        height: 14px,
+        contents: updownGlyph
+      }
     }
   }
 
-  gap = frame {
-    height: 1px
-  }
+  decline = frame : buttons.ghostButton {
+    padding-left: 0px,
+    padding-right: geo.space.sheet,
 
-  decline = frame : buttons.outlineButton {}
+    label {
+      contents: "Decline"
+    }
+  }
 
   save = frame : buttons.solidButton {
     label {

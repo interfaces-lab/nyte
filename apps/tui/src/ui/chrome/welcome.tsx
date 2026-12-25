@@ -2,17 +2,16 @@ import { useTerminalDimensions } from "@opentui/solid";
 import type { JSX } from "@opentui/solid";
 import { createMemo, For, Show } from "solid-js";
 import { useApp, useTicker } from "../../app/context.tsx";
-import { MOON_FRAMES, MOON_RAMP } from "../../lib/moon.ts";
+import { MARK, MARK_MOONS } from "../../lib/mark.ts";
 import { displayWidth } from "../../lib/width.ts";
 import { Spans } from "./spans.tsx";
 import { Spinner } from "./spinner.tsx";
-import type { Chunk } from "./spans.tsx";
 
-const MOON_FRAME_MS = 250;
+const MARK_STEP_MS = 400;
 
-const MOON_MIN_WIDTH = 80;
+const MARK_MIN_WIDTH = 80;
 
-const MOON_MIN_HEIGHT = 30;
+const MARK_MIN_HEIGHT = 30;
 
 const HINTS = [
   { text: "@", key: true },
@@ -36,35 +35,17 @@ function mix(from: string, to: string, amount: number): string {
   return `#${channels.join("")}`;
 }
 
-function Moon(): JSX.Element {
+function Mark(): JSX.Element {
   const app = useApp();
-  const tick = useTicker(MOON_FRAME_MS);
+  const tick = useTicker(MARK_STEP_MS);
 
-  const shades = createMemo(
-    () =>
-      new Map(
-        Array.from(MOON_RAMP, (character, level) => [
-          character,
-          mix(app.theme().muted, app.theme().moon, (level / (MOON_RAMP.length - 1)) ** 0.7),
-        ]),
-      ),
-  );
+  const rows = createMemo(() => {
+    const { muted, moon } = app.theme();
+    const fg = (index: number): string =>
+      mix(muted, moon, 1 - ((tick() - index + MARK_MOONS) % MARK_MOONS) * 0.22);
 
-  const rows = createMemo(() =>
-    (MOON_FRAMES[tick() % MOON_FRAMES.length] ?? "").split("\n").map((line) => {
-      const chunks: Chunk[] = [];
-
-      for (const character of line) {
-        const fg = shades().get(character) ?? app.theme().muted;
-        const last = chunks.at(-1);
-
-        if (last?.fg === fg) chunks[chunks.length - 1] = { fg, text: last.text + character };
-        else chunks.push({ fg, text: character });
-      }
-
-      return chunks;
-    }),
-  );
+    return MARK.map((runs) => runs.map((run) => ({ fg: fg(run.moon), text: run.text })));
+  });
 
   return (
     <box flexDirection="column" flexShrink={0}>
@@ -97,8 +78,8 @@ export function Welcome(props: { readonly opening: boolean }): JSX.Element {
       justifyContent="center"
       gap={5}
     >
-      <Show when={dimensions().width >= MOON_MIN_WIDTH && dimensions().height >= MOON_MIN_HEIGHT}>
-        <Moon />
+      <Show when={dimensions().width >= MARK_MIN_WIDTH && dimensions().height >= MARK_MIN_HEIGHT}>
+        <Mark />
       </Show>
       <box flexDirection="column" flexShrink={0} minWidth={HINTS_WIDTH}>
         <text fg={theme().moon}>Welcome to Nyte</text>

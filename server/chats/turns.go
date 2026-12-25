@@ -69,6 +69,7 @@ type Turn struct {
 	End       store.End      `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended; with job, how the job did"`
 	Job       *Job           `json:"job,omitzero" jsonschema:"on the server's report that a background job ended, the job; absent on any other message"`
 	Answers   *Answers       `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
+	SentBy    *Sender        `json:"sent_by,omitzero" jsonschema:"on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"`
 	Text      string         `json:"text,omitzero"`
 	Clipped   int            `json:"clipped,omitzero"`
 	Branch    *Branch        `json:"branch,omitzero"`
@@ -276,6 +277,12 @@ func turnJSONSize(t *Turn) int {
 	if t.Answers != nil {
 		size += 28 + jsonSize(t.Answers.Question)
 	}
+	if t.SentBy != nil {
+		size += 80
+		if t.SentBy.Model != nil {
+			size += 32 + jsonSize(t.SentBy.Model.Provider) + jsonSize(t.SentBy.Model.ID)
+		}
+	}
 	if t.Branch != nil {
 		size += 130
 	}
@@ -418,6 +425,8 @@ func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			field = &m.Job
 		case "answers":
 			field = &m.Answers
+		case "sent_by":
+			field = &m.SentBy
 		case "usage":
 			field = &m.Usage
 		case "calls":
@@ -623,7 +632,7 @@ func turnFrom(entries []store.Outlined, held map[id.Entry]*store.Node[Message], 
 	first, last := held[entries[0].ID], held[entries[len(entries)-1].ID]
 	turn := Turn{ID: first.ID, Run: last.Run, CreatedAt: first.At, Sequence: first.Sequence}
 	if said := &first.Body; said.Role == RoleUser {
-		turn.From, turn.End, turn.Job, turn.Answers = said.From, said.End, said.Job, said.Answers
+		turn.From, turn.End, turn.Job, turn.Answers, turn.SentBy = said.From, said.End, said.Job, said.Answers, said.SentBy
 		for _, part := range said.Parts {
 			if part.Type == PartFile {
 				turn.Files = append(turn.Files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})

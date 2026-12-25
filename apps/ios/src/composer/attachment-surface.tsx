@@ -342,6 +342,7 @@ function PanelControls({
           <GlassButton
             label={staged === 0 ? "Done" : `Done \u00B7 ${String(staged)}`}
             size="target"
+            prominent={staged > 0}
             disabled={model.busy}
             onPress={() => attachments.surface.close()}
           />

@@ -1,0 +1,453 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/settings.elyx" as own
+import "components/form.elyx" as form
+import "components/sheet.elyx" as sheet
+import "components/settings-kit.elyx" as kit
+import "screens/settings-pages.elyx" as pages
+import "screens/settings.elyx" as settingsBoards
+import "screens/pairing.elyx" as pairingBoards
+import "icons/sf/settings-status-warning.png" as warningGlyph
+import "screens/settings-alerts.elyx" as alertBoards
+
+@variants(tailscaleSignedOut, tailscaleStopped)
+export tailscalePage = frame : pages.settingsPage {
+  meta: {
+    code: "apps/ios/src/settings/tailscale-screen.tsx#TailscalePage",
+    surface: "ios-home/Tailscale"
+  },
+  left: 0px,
+  top: 0px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      back {
+        connections[0].target: settingsBoards.settings,
+        meta: {actions: "tailscale.back", surface: "ios-home/Tailscale"}
+      }
+
+      title {
+        contents: "Tailscale"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [route, device, host, signOut],
+
+    route = frame {
+      layout: {stack: {direction: .column}},
+      children: [routeTitle, routePicker, routeFooter],
+
+      routeTitle = frame : form.formTitle {
+        title {
+          contents: "Connect Through"
+        }
+      }
+
+      routePicker = frame : kit.segmentedPair {
+        meta: {actions: "tailscale.route", surface: "ios-home/Tailscale"},
+
+        first {
+          label {
+            contents: "Nyte"
+          }
+        }
+
+        second {
+          label {
+            contents: "Tailscale App"
+          }
+        }
+      }
+
+      routeFooter = frame : form.formFooter {
+        footer {
+          contents: "Nyte connects this iPhone directly to your tailnet. No separate VPN app is needed."
+        }
+      }
+    }
+
+    device = frame {
+      layout: {stack: {direction: .column}},
+      children: [deviceTitle, deviceCard],
+
+      deviceTitle = frame : form.formTitle {
+        title {
+          contents: "This Device"
+        }
+      }
+
+      deviceCard = frame : form.formCard {
+        overrides: [
+          insert(status, after = .nil),
+          insert(account, after = status),
+          insert(name, after = account),
+          insert(tailnet, after = name),
+          remove(form.formCard.first)
+        ],
+
+        status = frame : kit.formRowValue {
+          body {
+            texts {
+              label {
+                contents: "Tailscale"
+              }
+            }
+
+            trail {
+              value {
+                contents: "Connected"
+              }
+            }
+          }
+        }
+
+        account = frame : kit.formRowValue {
+          meta: {actions: "tailscale.copy-value", surface: "ios-home/Tailscale"},
+
+          body {
+            texts {
+              label {
+                contents: "Account"
+              }
+            }
+
+            trail {
+              value {
+                contents: "sam@github"
+              }
+            }
+          }
+        }
+
+        name = frame : kit.formRowValue {
+          meta: {actions: "tailscale.copy-value", surface: "ios-home/Tailscale"},
+
+          body {
+            texts {
+              label {
+                contents: "Device Name"
+              }
+            }
+
+            trail {
+              value {
+                contents: "sams-iphone"
+              }
+            }
+          }
+        }
+
+        tailnet = frame : kit.formRowValue {
+          meta: {actions: "tailscale.copy-value", surface: "ios-home/Tailscale"},
+
+          body {
+            border[0].visible: .false,
+
+            texts {
+              label {
+                contents: "Tailnet"
+              }
+            }
+
+            trail {
+              value {
+                contents: "tail4c2e.ts.net"
+              }
+            }
+          }
+        }
+      }
+    }
+
+    host = frame {
+      layout: {stack: {direction: .column}},
+      children: [hostTitle, hostCard, hostFooter],
+
+      hostTitle = frame : form.formTitle {
+        title {
+          contents: "Active Host"
+        }
+      }
+
+      hostCard = frame : form.formCard {
+        overrides: [
+          insert(active, after = .nil),
+          insert(macAccount, after = active),
+          insert(secure, after = macAccount),
+          remove(form.formCard.first)
+        ],
+
+        active = frame : kit.formRowValue {
+          meta: {actions: "tailscale.copy-value", surface: "ios-home/Tailscale"},
+
+          body {
+            trail {
+              value {
+                fill[0].color: color.role.success-ink,
+                contents: "Connected",
+                font-style: "Medium"
+              }
+            }
+
+            texts {
+              label {
+                contents: "MacBook Pro"
+              }
+
+              detail {
+                contents: "macbook-pro.tail4c2e.ts.net",
+                display: .visible
+              }
+            }
+          }
+        }
+
+        macAccount = frame : kit.formRowValue {
+          meta: {actions: "tailscale.copy-value", surface: "ios-home/Tailscale"},
+
+          body {
+            texts {
+              label {
+                contents: "Mac Account"
+              }
+            }
+
+            trail {
+              value {
+                contents: "sam@github"
+              }
+            }
+          }
+        }
+
+        secure = frame : kit.formRowValue {
+          body {
+            border[0].visible: .false,
+
+            texts {
+              label {
+                contents: "Secure Address"
+              }
+            }
+
+            trail {
+              value {
+                contents: "Ready"
+              }
+            }
+          }
+        }
+      }
+
+      hostFooter = frame : form.formFooter {
+        footer {
+          contents: "Manage Remote Access on MacBook Pro in Nyte › Settings › Remote Access."
+        }
+      }
+    }
+
+    signOut = frame : form.formCard {
+      overrides: [insert(button, after = .nil), remove(form.formCard.first)],
+
+      button = frame : kit.formRowCentered {
+        meta: {actions: "tailscale.sign-out", surface: "ios-home/Tailscale"},
+        connections[0].target: alertBoards.tailscaleSignOutAlert
+      }
+    }
+  }
+}
+
+tailscaleSignedOut = frame : tailscalePage {
+  left: 702px,
+  top: 0px,
+
+  panel {
+    content {
+      device {
+        deviceCard {
+          overrides: [
+            insert(
+              signIn,
+              after = tailscalePage.content.device.deviceCard.tailnet
+            )
+          ],
+
+          account {
+            display: .none
+          }
+
+          name {
+            display: .none
+          }
+
+          tailnet {
+            display: .none
+          }
+
+          status {
+            body {
+              trail {
+                value {
+                  contents: "Not signed in"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      host {
+        hostCard {
+          active {
+            body {
+              border[0].visible: .false,
+
+              trail {
+                overrides: [insert(warning, after = .nil)],
+
+                value {
+                  fill[0].color: color.role.error-ink,
+                  contents: "Sign in"
+                }
+              }
+            }
+          }
+
+          macAccount {
+            display: .none
+          }
+
+          secure {
+            display: .none
+          }
+        }
+      }
+
+      signOut {
+        display: .none
+      }
+    }
+  }
+
+  signIn = frame : kit.formRowLink {
+    meta: {actions: "tailscale.sign-in", surface: "ios-home/Tailscale"},
+    connections[0].target: pairingBoards.tailscaleSignIn,
+
+    body {
+      border[0].visible: .false
+    }
+  }
+
+  warning = asset {
+    width: 15px,
+    height: 15px,
+    contents: warningGlyph
+  }
+}
+
+tailscaleStopped = frame : tailscalePage {
+  left: 1404px,
+  top: 0px,
+
+  panel {
+    content {
+      device {
+        deviceCard {
+          overrides: [
+            insert(
+              start,
+              after = tailscalePage.content.device.deviceCard.tailnet
+            )
+          ],
+
+          account {
+            display: .none
+          }
+
+          name {
+            display: .none
+          }
+
+          tailnet {
+            display: .none
+          }
+
+          status {
+            body {
+              trail {
+                value {
+                  contents: "Off"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      host {
+        hostCard {
+          active {
+            body {
+              border[0].visible: .false,
+
+              trail {
+                overrides: [insert(warning, after = .nil)],
+
+                value {
+                  fill[0].color: color.role.error-ink,
+                  contents: "Tailscale stopped"
+                }
+              }
+            }
+          }
+
+          macAccount {
+            display: .none
+          }
+
+          secure {
+            display: .none
+          }
+        }
+      }
+
+      signOut {
+        display: .none
+      }
+    }
+  }
+
+  start = frame : kit.formRowLink {
+    meta: {actions: "tailscale.start", surface: "ios-home/Tailscale"},
+    connections[0].target: pairingBoards.tailscaleSignIn,
+
+    body {
+      border[0].visible: .false,
+
+      texts {
+        label {
+          contents: "Start Tailscale"
+        }
+      }
+    }
+  }
+
+  warning = asset {
+    width: 15px,
+    height: 15px,
+    contents: warningGlyph
+  }
+}

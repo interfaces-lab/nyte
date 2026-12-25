@@ -79,6 +79,7 @@ type Message struct {
 	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended; with job, how the job did"`
 	Job       *Job         `json:"job,omitzero" jsonschema:"on the server's report that a background job ended, the job; absent on any other message"`
 	Answers   *Answers     `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
+	SentBy    *Sender      `json:"sent_by,omitzero" jsonschema:"on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"`
 	Usage     *Usage       `json:"usage,omitzero"`
 	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
 	MoreCalls int          `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
@@ -94,6 +95,8 @@ type Span struct {
 type Usage = store.Usage
 
 type Answers = store.Answers
+
+type Sender = store.Sender
 
 type Job = store.Job
 

@@ -1,23 +1,22 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { formatTimeAgo, groupByWorkspace } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
 import { useHostPresentation } from "../computers/host-context.tsx";
+import { Card } from "../ui/card.tsx";
 import { useDrawer, useDrawerAwake } from "../ui/drawer.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import { StatusGlyph } from "../ui/status-glyph.tsx";
 import {
   opacities,
-  radii,
   sidebarMetrics,
+  sizes,
   space,
   textStyles,
   textTones,
@@ -34,6 +33,8 @@ import { Text } from "@nyte-ai/ui/text";
 const PAGE = 5;
 
 const HOME = "home";
+
+const SECTION_HEADER = 40;
 
 export function HomeSidebar() {
   const awake = useDrawerAwake();
@@ -54,6 +55,7 @@ export function HomeSidebar() {
 
 function SidebarPanel({ feeds, awake }: { feeds: ServerFeeds; awake: boolean }) {
   const insets = useSafeAreaInsets();
+  const drawer = useDrawer();
   const { roots, marks, projects } = feeds;
   const now = useInboxClock(awake);
   const staleSince = useHostPresentation((host) => host.since);
@@ -84,57 +86,71 @@ function SidebarPanel({ feeds, awake }: { feeds: ServerFeeds; awake: boolean }) 
         <ScrollView
           style={frame.fill}
           contentInsetAdjustmentBehavior="never"
-          contentContainerStyle={{ paddingBottom: space.gutter }}
+          contentContainerStyle={{
+            paddingBottom: insets.bottom + sizes.screenButton + space.section,
+          }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
         >
           <Inset>
-            <SidebarNavigation />
+            <html.div style={styles.navigation}>
+              <GlassButton
+                label="Close sidebar"
+                iconOnly
+                systemImage="xmark"
+                size="target"
+                onPress={() => drawer?.hide()}
+              />
+            </html.div>
             <html.div style={styles.lists}>
               {pinned.length === 0 ? null : (
                 <html.section>
-                  <SectionHeader symbol="pin.fill" name="Pinned" pinned />
-                  {pinned.map((row) => (
-                    <SidebarRow
-                      key={row.id}
-                      row={row}
-                      mark={marks(row)}
-                      now={now}
-                      staleSince={staleSince}
-                    />
-                  ))}
+                  <SectionHeader name="Pinned" pinned />
+                  <Card inset="none">
+                    {pinned.map((row, index) => (
+                      <SidebarRow
+                        key={row.id}
+                        row={row}
+                        mark={marks(row)}
+                        now={now}
+                        staleSince={staleSince}
+                        last={index === pinned.length - 1}
+                      />
+                    ))}
+                  </Card>
                 </html.section>
               )}
               {workspaces.map((group) => {
                 const open = !folded.has(group.key);
                 const limit = shown.get(group.key) ?? PAGE;
                 const hidden = group.rows.length - limit;
+                const rows = group.rows.slice(0, limit);
 
                 return (
                   <html.section key={group.key}>
                     <SectionHeader
-                      symbol="folder"
                       name={group.name}
                       fold={{ open, toggle: () => fold(group.key) }}
                     />
-                    {open
-                      ? group.rows
-                          .slice(0, limit)
-                          .map((row) => (
-                            <SidebarRow
-                              key={row.id}
-                              row={row}
-                              mark={marks(row)}
-                              now={now}
-                              staleSince={staleSince}
-                            />
-                          ))
-                      : null}
-                    {open && hidden > 0 ? (
-                      <ShowMore
-                        count={hidden}
-                        onPress={() => setShown(new Map(shown).set(group.key, limit + PAGE))}
-                      />
+                    {open ? (
+                      <Card inset="none">
+                        {rows.map((row, index) => (
+                          <SidebarRow
+                            key={row.id}
+                            row={row}
+                            mark={marks(row)}
+                            now={now}
+                            staleSince={staleSince}
+                            last={hidden <= 0 && index === rows.length - 1}
+                          />
+                        ))}
+                        {hidden > 0 ? (
+                          <ShowMore
+                            count={hidden}
+                            onPress={() => setShown(new Map(shown).set(group.key, limit + PAGE))}
+                          />
+                        ) : null}
+                      </Card>
                     ) : null}
                   </html.section>
                 );
@@ -142,78 +158,43 @@ function SidebarPanel({ feeds, awake }: { feeds: ServerFeeds; awake: boolean }) 
             </html.div>
           </Inset>
         </ScrollView>
-        <html.div style={[styles.footer, styles.bottom(insets.bottom)]}>
-          <Inset>
-            <SidebarActions />
-          </Inset>
-        </html.div>
+        <View
+          pointerEvents="box-none"
+          style={[frame.actions, { bottom: Math.max(insets.bottom, space.turn) }]}
+        >
+          <GlassButton
+            label="New"
+            systemImage="square.and.pencil"
+            size="target"
+            prominent
+            onPress={() => drawer?.navigate(() => router.push(INBOX_TAB.newHref))}
+          />
+        </View>
       </html.div>
     </LayoutModalBoundary>
   );
 }
 
-function SidebarNavigation() {
-  const drawer = useDrawer();
-
-  return (
-    <html.div style={styles.navigation}>
-      <html.div style={styles.close}>
-        <GlassButton
-          label="Close sidebar"
-          iconOnly
-          systemImage="xmark"
-          size="target"
-          onPress={() => drawer?.hide()}
-        />
-      </html.div>
-    </html.div>
-  );
-}
-
-function SidebarActions() {
-  const drawer = useDrawer();
-
-  return (
-    <html.div style={styles.actions}>
-      <GlassButton
-        label="New"
-        systemImage="square.and.pencil"
-        size="target"
-        prominent
-        onPress={() => drawer?.navigate(() => router.push(INBOX_TAB.newHref))}
-      />
-    </html.div>
-  );
-}
-
 function SectionHeader({
-  symbol,
   name,
   fold,
   pinned,
 }: {
-  symbol: SFSymbol;
   name: string;
   pinned?: boolean;
   fold?: { readonly open: boolean; readonly toggle: () => void };
 }) {
   const header = (pressed: boolean) => (
-    <html.div
-      style={[styles.header, pinned && styles.pinnedHeader, pressed && styles.pressedButton]}
-    >
-      <html.div style={styles.sectionGlyph}>
-        <Glyph name={symbol} size="sidebarSection" />
-      </html.div>
-      <html.h2
-        style={[pinned ? textStyles.sidebarPinned : textStyles.sidebarSection, styles.headerName]}
-      >
+    <html.div style={[styles.header, pressed && styles.pressedButton]}>
+      {pinned ? <Glyph name="pin.fill" size="chip" /> : null}
+      <html.h2 style={[textStyles.content, textTones.secondaryLabel, styles.headerName]}>
         {name}
       </html.h2>
       {fold === undefined ? null : (
         <Glyph
           name={fold.open ? "chevron.down" : "chevron.right"}
           size="chevron"
-          tone="tertiaryLabel"
+          tone="secondaryLabel"
         />
       )}
     </html.div>
@@ -238,54 +219,51 @@ function SidebarRow({
   mark,
   now,
   staleSince,
+  last,
 }: {
   row: ChatsRow;
   mark: TaskState;
   now: number;
   staleSince: number | undefined;
+  last: boolean;
 }) {
   const drawer = useDrawer();
   const { title, state, label } = sessionSummary(row, mark, staleSince !== undefined);
   const time = formatTimeAgo(activityAt(row), now);
   const status = state === "finished" ? undefined : label;
+  const loud = state === "needsYou" || state === "failed" || state === "retrying";
 
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={[title, status, time].filter((part) => part !== undefined).join(", ")}
+      accessibilityLabel={[title, status, row.unread === true ? "Unread" : undefined, time]
+        .filter((part) => part !== undefined)
+        .join(", ")}
       onPress={() => drawer?.navigate(() => router.push(`/chat/${row.id}`))}
     >
       {({ pressed }) => (
-        <html.div
-          style={[
-            styles.row,
-            status !== undefined && styles.activityRow,
-            pressed && styles.pressedRow,
-          ]}
-        >
-          <html.div style={styles.copy}>
-            <html.span style={[textStyles.sidebarRow, styles.title]}>{title}</html.span>
-            {status === undefined ? null : (
-              <html.div style={styles.activity}>
-                {state === "needsYou" ? null : <StatusGlyph status={state} size="chip" />}
+        <html.div style={[styles.row, pressed && styles.pressedRow]}>
+          <html.div style={[styles.body, !last && styles.hairline]}>
+            <html.div style={styles.copy}>
+              <html.span
+                style={[textStyles.listTitle, row.unread === true && styles.unread, styles.title]}
+              >
+                {title}
+              </html.span>
+              {status === undefined ? null : (
                 <Text
                   size="base"
                   tone="secondary"
-                  style={[textTones[runStateTones[state]], styles.status]}
+                  style={[loud && textTones[runStateTones[state]], styles.status]}
                 >
                   {status}
                 </Text>
-              </html.div>
-            )}
+              )}
+            </html.div>
+            <Text size="sm" tone="tertiary" tabular style={styles.time}>
+              {time}
+            </Text>
           </html.div>
-          <Text
-            size="base"
-            tone="secondary"
-            tabular
-            style={[styles.time, status !== undefined && styles.activityTime]}
-          >
-            {time}
-          </Text>
         </html.div>
       )}
     </Pressable>
@@ -298,8 +276,12 @@ function ShowMore({ count, onPress }: { count: number; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
       {({ pressed }) => (
-        <html.div style={[styles.row, styles.more, pressed && styles.pressedRow]}>
-          <html.span style={textStyles.sidebarMore}>{label}</html.span>
+        <html.div style={[styles.row, pressed && styles.pressedRow]}>
+          <html.div style={styles.body}>
+            <html.span style={[textStyles.listTitle, textTones.link, styles.title]}>
+              {label}
+            </html.span>
+          </html.div>
         </html.div>
       )}
     </Pressable>
@@ -308,6 +290,7 @@ function ShowMore({ count, onPress }: { count: number; onPress: () => void }) {
 
 const frame = StyleSheet.create({
   fill: { flex: 1 },
+  actions: { position: "absolute", end: space.turn },
 });
 
 const styles = css.create({
@@ -318,96 +301,75 @@ const styles = css.create({
     height: "100%",
     minHeight: 0,
     position: "relative",
+    backgroundColor: tokens.groupedPage,
   },
   top: (inset: number) => ({ paddingTop: inset }),
-  bottom: (inset: number) => ({ paddingBottom: inset }),
   navigation: {
     display: "flex",
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "flex-end",
-    paddingTop: sidebarMetrics.navTop,
-    paddingBottom: sidebarMetrics.navBelow,
-    gap: space.slot,
-  },
-  close: {
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    minHeight: sidebarMetrics.navRow,
+    paddingBottom: space.control,
   },
   lists: {
     display: "flex",
     flexDirection: "column",
-    gap: sidebarMetrics.sectionGap,
+    gap: space.tight,
   },
   header: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    gap: space.control,
-    minHeight: sidebarMetrics.header,
-    paddingInlineStart: sidebarMetrics.headerStart,
-    paddingInlineEnd: space.tight,
-  },
-  pinnedHeader: { minHeight: sidebarMetrics.pinnedHeader },
-  sectionGlyph: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sidebarMetrics.sectionGlyph,
-    flexShrink: 0,
+    gap: space.glyphLabel,
+    minHeight: SECTION_HEADER,
+    paddingInlineStart: space.control,
+    paddingInlineEnd: space.slot,
   },
   headerName: {
     margin: 0,
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
+    fontWeight: 600,
     lineClamp: 1,
     textAlign: "start",
   },
   row: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "stretch",
+    paddingInlineStart: space.gutter,
+  },
+  body: {
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
     gap: space.control,
     minHeight: sidebarMetrics.row,
-    paddingBlock: space.glyphLabel,
-    paddingInlineStart: sidebarMetrics.rowStart,
-    paddingInlineEnd: sidebarMetrics.rowEnd,
-    borderRadius: radii.code,
+    paddingBlock: space.control,
+    paddingInlineEnd: space.gutter,
   },
-  activityRow: { minHeight: sidebarMetrics.activityRow },
-  more: { minHeight: sidebarMetrics.header },
+  hairline: {
+    borderBottomWidth: sizes.hairline,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.divider,
+  },
   copy: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
-    gap: sidebarMetrics.detailGap,
+    gap: sidebarMetrics.detailGap / 2,
   },
   title: { minWidth: 0, lineClamp: 1, textAlign: "start" },
-  activity: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.tight,
-  },
-  status: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  time: {
-    flexShrink: 0,
-    minWidth: sidebarMetrics.timestampWidth,
-    lineClamp: 1,
-    textAlign: "end",
-  },
-  activityTime: { alignSelf: "flex-start", paddingTop: sidebarMetrics.activityStampTop },
-  footer: {
-    flexShrink: 0,
-    paddingTop: space.control,
-  },
-  actions: { display: "flex", flexDirection: "row", justifyContent: "flex-end" },
+  unread: { fontWeight: 600 },
+  status: { minWidth: 0, lineClamp: 1, textAlign: "start" },
+  time: { flexShrink: 0, lineClamp: 1, textAlign: "end" },
   pressedRow: { backgroundColor: tokens.translucentCard },
   pressedButton: { opacity: opacities.pressed },
 });

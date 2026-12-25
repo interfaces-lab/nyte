@@ -2,20 +2,17 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
-import "components/transcript-text.elyx" as wording
 import "components/transcript-button.elyx" as buttons
 import "components/transcript-chat.elyx" as chatkit
 import "components/transcript-rows.elyx" as rows
-import "icons/sf/transcript-status-working.png" as statusWorkingIcon
 import "icons/sf/transcript-status-finished.png" as statusFinishedIcon
+import "icons/sf/chatB-status-working.png" as statusWorkingIcon
 import "components/transcript-panels.elyx" as panels
 import "icons/sf/transcript-button-stop-danger.png" as buttonStopDangerIcon
 import "screens/chat/chat.elyx" as chatBoards
 import "screens/chat/changes.elyx" as changesBoards
 
-// Every step of a turn, in a sheet over the chat.
 export activityLive = frame : chatkit.chatScreen {
-  doc: "Half height, while the agent works.",
   meta: {
     actions: "activity.resize",
     code: "apps/ios/src/chat/run-sheet.tsx#RunSheetScreen",
@@ -42,11 +39,7 @@ export activityLive = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
@@ -67,14 +60,15 @@ export activityLive = frame : chatkit.chatScreen {
     left: 8px,
     top: 426px,
 
-    steps {
-      overrides: [
-        insert(state, after = .nil),
-        insert(plan, after = state),
-        insert(read, after = plan),
-        insert(edit, after = read),
-        insert(run, after = edit)
-      ]
+    body {
+      steps {
+        overrides: [
+          insert(plan, after = .nil),
+          insert(read, after = plan),
+          insert(edit, after = read),
+          insert(run, after = edit)
+        ]
+      }
     }
 
     dock {
@@ -82,34 +76,10 @@ export activityLive = frame : chatkit.chatScreen {
     }
 
     bar {
-      close {
-        connections[0].target: chatBoards.chatLoaded,
-        meta: {actions: "activity.close", surface: "ios-chat/Activity sheet"}
-      }
-    }
-
-    state = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
-      padding: [geo.space.control, 0px],
-      children: [glyph, texts],
-
-      glyph = asset {
-        width: 16px,
-        height: 16px,
-        contents: statusWorkingIcon,
-        sizing: .fit
-      }
-
-      texts = frame {
-        layout: {stack: {direction: .column}},
-        children: line,
-
-        line = text : txt.content {
-          contents: "Working · 3m 12s",
-          fill[0].color: color.role.secondary-label,
-          subrange[0].fill[0].color: chat.ink.link,
-          subrange[0].range: [0, 7]
+      nav {
+        close {
+          connections[0].target: chatBoards.chatLoaded,
+          meta: {actions: "activity.close", surface: "ios-chat/Activity sheet"}
         }
       }
     }
@@ -211,7 +181,6 @@ export activityLive = frame : chatkit.chatScreen {
 }
 
 activityDone = frame : chatkit.chatScreen {
-  doc: "Full height, after the run ended.",
   left: 702px,
   top: 0px,
   overrides: [
@@ -229,19 +198,11 @@ activityDone = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
-  answer = frame : rows.replyText {
-    words {
-      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
-    }
-  }
+  answer = frame : rows.replyText {}
 
   dim = frame : chatkit.scrim {
     left: 0px,
@@ -252,44 +213,33 @@ activityDone = frame : chatkit.chatScreen {
     left: 0px,
     top: 62px,
 
-    steps {
-      overrides: [
-        insert(state, after = .nil),
-        insert(plan, after = state),
-        insert(read, after = plan),
-        insert(find, after = read),
-        insert(edit, after = find),
-        insert(tests, after = edit),
-        insert(waited, after = tests),
-        insert(run, after = waited),
-        insert(out, after = run),
-        insert(said, after = out)
-      ]
-    }
+    body {
+      state {
+        texts {
+          line {
+            subrange[0].range: [0, 8],
+            subrange[0].fill[0].color: color.role.success-ink,
+            contents: "Finished in 6m 40s"
+          }
+        }
 
-    state = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
-      padding: [geo.space.control, 0px],
-      children: [glyph, texts],
-
-      glyph = asset {
-        width: 16px,
-        height: 16px,
-        contents: statusFinishedIcon,
-        sizing: .fit
+        glyph {
+          contents: statusFinishedIcon
+        }
       }
 
-      texts = frame {
-        layout: {stack: {direction: .column}},
-        children: line,
-
-        line = text : txt.content {
-          contents: "Finished in 6m 40s",
-          fill[0].color: color.role.secondary-label,
-          subrange[0].fill[0].color: color.role.success-ink,
-          subrange[0].range: [0, 8]
-        }
+      steps {
+        overrides: [
+          insert(plan, after = .nil),
+          insert(read, after = plan),
+          insert(find, after = read),
+          insert(edit, after = find),
+          insert(tests, after = edit),
+          insert(waited, after = tests),
+          insert(run, after = waited),
+          insert(out, after = run),
+          insert(said, after = out)
+        ]
       }
     }
 
@@ -359,6 +309,8 @@ activityDone = frame : chatkit.chatScreen {
       meta: {actions: "activity.agent-row", surface: "ios-chat/Activity sheet"},
       width: 100%,
       connections[0].target: chatBoards.subagentChat,
+      layout.grid.column-gap: geo.space.control,
+      layout.grid.columns: [18px, 1fr, 12px],
 
       texts {
         title {
@@ -403,21 +355,28 @@ activityDone = frame : chatkit.chatScreen {
         surface: "ios-chat/Activity sheet"
       },
       width: 100%,
+      fill[0].color: color.role.grouped-page,
 
       line {
         contents: "✓ retry.test.ts (12 tests)"
       }
     }
 
-    said = text : txt.body {
+    said = frame {
       width: 100%,
-      contents: "The tests pass, so I’ll write the summary."
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      padding: [geo.space.control, 0px],
+      children: words,
+
+      words = text : txt.body {
+        width: 100%,
+        contents: "The tests pass, so I’ll write the summary."
+      }
     }
   }
 }
 
 activityForceStop = frame : chatkit.chatScreen {
-  doc: "The run didn’t answer the first stop.",
   left: 1404px,
   top: 0px,
   overrides: [
@@ -439,11 +398,7 @@ activityForceStop = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
@@ -471,42 +426,26 @@ activityForceStop = frame : chatkit.chatScreen {
     left: 8px,
     top: 426px,
 
-    steps {
-      overrides: [insert(state, after = .nil), insert(read, after = state)]
+    body {
+      state {
+        texts {
+          line {
+            contents: "Working · 14m 2s"
+          }
+
+          note {
+            display: .visible
+          }
+        }
+      }
+
+      steps {
+        overrides: [insert(read, after = .nil)]
+      }
     }
 
     dock {
       overrides: [insert(stop, after = .nil)]
-    }
-
-    state = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
-      padding: [geo.space.control, 0px],
-      children: [glyph, texts],
-
-      glyph = asset {
-        width: 16px,
-        height: 16px,
-        contents: statusWorkingIcon,
-        sizing: .fit
-      }
-
-      texts = frame {
-        layout: {stack: {direction: .column}},
-        children: [line, note],
-
-        line = text : txt.content {
-          contents: "Working · 14m 2s",
-          fill[0].color: color.role.secondary-label,
-          subrange[0].fill[0].color: chat.ink.link,
-          subrange[0].range: [0, 7]
-        }
-
-        note = text : wording.note {
-          contents: "Not responding. Stop again to force it."
-        }
-      }
     }
 
     read = frame : rows.toolLine {

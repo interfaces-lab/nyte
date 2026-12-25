@@ -56,7 +56,7 @@
     },
     "@nyte-ai/tui#build": {
       "dependsOn": ["^build"],
-      "env": ["NYTE_RELEASE_VERSION"],
+      "env": ["NYTE_RELEASE_VERSION", "NYTE_TUI_JIT"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/web/content/docs/**",

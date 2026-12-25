@@ -1,0 +1,450 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/controls.tsx" as controls
+import "components/month.tsx" as page
+
+file {
+  draw-connections: .true
+}
+
+@with-context(look="vesper")
+export month = frame : parts.nyteWindow {
+  doc: "The last thirty days, a line a day, each chat by its own title. Ink comes in.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Drag the line",
+  connections[0].target: monthNarrowed,
+  overrides: [
+    insert(title, after = parts.nyteWindow.lights),
+    insert(hint, after = title),
+    insert(agents, after = hint),
+    insert(month, after = agents),
+    insert(footer, after = month)
+  ],
+
+  title = text : parts.heading {
+    left: 120px,
+    top: 44px,
+    contents: "Your last 30 days"
+  }
+
+  hint = text : parts.body {
+    left: 120px,
+    top: 78px,
+    contents: "Drag the line up to bring in less. Click a chat to leave it out.",
+    fill[0].color: theme.look.content-tertiary
+  }
+
+  agents = frame {
+    top: 48px,
+    right: 120px,
+    height: 24px,
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [
+      claudeIcon,
+      claudeName,
+      claudeOn,
+      gap,
+      codexIcon,
+      codexName,
+      codexOn
+    ],
+
+    claudeIcon = frame : controls.Icon {
+      props: {look: "vesper", name: "provider-claude-code", size: "md"}
+    }
+
+    claudeName = text : parts.body {
+      contents: "Claude Code"
+    }
+
+    claudeOn = frame : controls.Switch {
+      props: {checked: .true, look: "vesper"}
+    }
+
+    gap = frame {
+      width: 14px,
+      height: 10px
+    }
+
+    codexIcon = frame : controls.Icon {
+      props: {look: "vesper", name: "provider-openai-codex", size: "md"}
+    }
+
+    codexName = text : parts.body {
+      contents: "Codex"
+    }
+
+    codexOn = frame : controls.Switch {
+      props: {checked: .true, look: "vesper"}
+    }
+  }
+
+  month = frame : page.Month {
+    props: {days: 30, look: "vesper", without: ""},
+    left: 120px,
+    top: 110px
+  }
+
+  footer = frame {
+    left: 0px,
+    top: 744px,
+    width: 1280px,
+    height: 56px,
+    fill: theme.look.bg-base,
+    border: {color: theme.look.stroke-quaternary, sides: .top},
+    children: [dots, on, mode, open],
+
+    dots = frame : parts.themeDots {
+      left: 120px,
+      top: 14px
+    }
+
+    on = frame : parts.ring {
+      left: 268px,
+      top: 10px
+    }
+
+    mode = frame : parts.modes {
+      left: 328px,
+      top: 14px
+    }
+
+    open = frame : controls.Button {
+      props: {
+        label: "Bring In 54 Chats",
+        look: "vesper",
+        size: "lg",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 12px,
+      right: 120px
+    }
+  }
+}
+
+@with-context(look="vesper")
+export monthNarrowed = frame : parts.nyteWindow {
+  doc: "The line dragged to two weeks. A chat’s menu leaves out its whole folder.",
+  left: 1640px,
+  top: 0px,
+  connections[0].label: "Pick Claude, Dark",
+  connections[0].target: monthDark,
+  overrides: [
+    insert(title, after = parts.nyteWindow.lights),
+    insert(hint, after = title),
+    insert(agents, after = hint),
+    insert(month, after = agents),
+    insert(footer, after = month),
+    insert(line, after = footer),
+    insert(leave, after = line)
+  ],
+
+  title = text : parts.heading {
+    left: 120px,
+    top: 44px,
+    contents: "Your last 30 days"
+  }
+
+  hint = text : parts.body {
+    left: 120px,
+    top: 78px,
+    contents: "Drag the line up to bring in less. Click a chat to leave it out.",
+    fill[0].color: theme.look.content-tertiary
+  }
+
+  agents = frame {
+    top: 48px,
+    right: 120px,
+    height: 24px,
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [
+      claudeIcon,
+      claudeName,
+      claudeOn,
+      gap,
+      codexIcon,
+      codexName,
+      codexOn
+    ],
+
+    claudeIcon = frame : controls.Icon {
+      props: {look: "vesper", name: "provider-claude-code", size: "md"}
+    }
+
+    claudeName = text : parts.body {
+      contents: "Claude Code"
+    }
+
+    claudeOn = frame : controls.Switch {
+      props: {checked: .true, look: "vesper"}
+    }
+
+    gap = frame {
+      width: 14px,
+      height: 10px
+    }
+
+    codexIcon = frame : controls.Icon {
+      props: {look: "vesper", name: "provider-openai-codex", size: "md"}
+    }
+
+    codexName = text : parts.body {
+      contents: "Codex"
+    }
+
+    codexOn = frame : controls.Switch {
+      props: {checked: .true, look: "vesper"}
+    }
+  }
+
+  month = frame : page.Month {
+    props: {days: 14, look: "vesper", without: "recipes"},
+    left: 120px,
+    top: 110px
+  }
+
+  footer = frame {
+    left: 0px,
+    top: 744px,
+    width: 1280px,
+    height: 56px,
+    fill: theme.look.bg-base,
+    border: {color: theme.look.stroke-quaternary, sides: .top},
+    children: [dots, on, mode, open],
+
+    dots = frame : parts.themeDots {
+      left: 120px,
+      top: 14px
+    }
+
+    on = frame : parts.ring {
+      left: 268px,
+      top: 10px
+    }
+
+    mode = frame : parts.modes {
+      left: 328px,
+      top: 14px
+    }
+
+    open = frame : controls.Button {
+      props: {
+        label: "Bring In 28 Chats",
+        look: "vesper",
+        size: "lg",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 12px,
+      right: 120px
+    }
+  }
+
+  line = frame {
+    top: 391px,
+    right: 120px,
+    height: 26px,
+    layout: {stack: {align-items: .center}},
+    fill: theme.look.content-primary,
+    corner-radius: 13px,
+    padding: [0px, 12px],
+    children: count,
+
+    count = text : parts.body {
+      contents: "28 chats since Dec 19",
+      font-style: "Medium",
+      fill[0].color: theme.look.bg-base
+    }
+  }
+
+  leave = frame {
+    left: 392px,
+    top: 332px,
+    width: 250px,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    fill: theme.look.bg-elevated,
+    border: theme.look.stroke-tertiary,
+    shadow: {
+      drop-shadow: {
+        color: #00000033,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    corner-radius: 14px,
+    padding: 6px,
+    children: [item1, item2, item3],
+
+    item1 = frame {
+      width: 100%,
+      height: 32px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [0px, 10px],
+      children: [name, detail],
+
+      name = text : parts.body {
+        contents: "Leave Out This Chat"
+      }
+
+      detail = text : parts.body {
+        contents: "",
+        fill[0].color: theme.look.content-tertiary
+      }
+    }
+
+    item2 = frame {
+      width: 100%,
+      height: 32px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      fill: theme.look.fill-secondary,
+      corner-radius: 8px,
+      padding: [0px, 10px],
+      children: [name, detail],
+
+      name = text : parts.body {
+        contents: "Leave Out recipes"
+      }
+
+      detail = text : parts.body {
+        contents: "3 chats",
+        fill[0].color: theme.look.content-tertiary
+      }
+    }
+
+    item3 = frame {
+      width: 100%,
+      height: 32px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      corner-radius: 8px,
+      padding: [0px, 10px],
+      children: [name, detail],
+
+      name = text : parts.body {
+        contents: "Read It First"
+      }
+
+      detail = text : parts.body {
+        contents: "",
+        fill[0].color: theme.look.content-tertiary
+      }
+    }
+  }
+}
+
+@with-context(look="claude", appearance="dark")
+export monthDark = frame : parts.nyteWindow {
+  doc: "The page wears each look as it is picked: here Claude, always dark.",
+  left: 3280px,
+  top: 0px,
+  overrides: [
+    insert(title, after = parts.nyteWindow.lights),
+    insert(hint, after = title),
+    insert(agents, after = hint),
+    insert(month, after = agents),
+    insert(footer, after = month)
+  ],
+
+  title = text : parts.heading {
+    left: 120px,
+    top: 44px,
+    contents: "Your last 30 days"
+  }
+
+  hint = text : parts.body {
+    left: 120px,
+    top: 78px,
+    contents: "Drag the line up to bring in less. Click a chat to leave it out.",
+    fill[0].color: theme.look.content-tertiary
+  }
+
+  agents = frame {
+    top: 48px,
+    right: 120px,
+    height: 24px,
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [
+      claudeIcon,
+      claudeName,
+      claudeOn,
+      gap,
+      codexIcon,
+      codexName,
+      codexOn
+    ],
+
+    claudeIcon = frame : controls.Icon {
+      props: {look: "claude", name: "provider-claude-code", size: "md"}
+    }
+
+    claudeName = text : parts.body {
+      contents: "Claude Code"
+    }
+
+    claudeOn = frame : controls.Switch {
+      props: {checked: .true, look: "claude"}
+    }
+
+    gap = frame {
+      width: 14px,
+      height: 10px
+    }
+
+    codexIcon = frame : controls.Icon {
+      props: {look: "claude", name: "provider-openai-codex", size: "md"}
+    }
+
+    codexName = text : parts.body {
+      contents: "Codex"
+    }
+
+    codexOn = frame : controls.Switch {
+      props: {checked: .true, look: "claude"}
+    }
+  }
+
+  month = frame : page.Month {
+    props: {days: 30, look: "claude", without: "dotfiles"},
+    left: 120px,
+    top: 110px
+  }
+
+  footer = frame {
+    left: 0px,
+    top: 744px,
+    width: 1280px,
+    height: 56px,
+    fill: theme.look.bg-base,
+    border: {color: theme.look.stroke-quaternary, sides: .top},
+    children: [dots, on, mode, open],
+
+    dots = frame : parts.themeDots {
+      left: 120px,
+      top: 14px
+    }
+
+    on = frame : parts.ring {
+      left: 230px,
+      top: 10px
+    }
+
+    mode = frame : parts.modesDark {
+      left: 328px,
+      top: 14px
+    }
+
+    open = frame : controls.Button {
+      props: {
+        label: "Bring In 49 Chats",
+        look: "claude",
+        size: "lg",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 12px,
+      right: 120px
+    }
+  }
+}

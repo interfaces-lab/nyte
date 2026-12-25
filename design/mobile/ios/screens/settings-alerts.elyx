@@ -1,0 +1,469 @@
+import "tokens/color.elyx" as color
+import "components/keyboard.elyx" as keys
+import "components/settings-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
+import "screens/settings-pages.elyx" as pages
+import "screens/tailscale.elyx" as tailscaleBoards
+
+addFolderPrompt = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#promptAddFolder",
+    surface: "ios-home/Add Folder"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(prompt, after = dim),
+    insert(keyboard, after = prompt),
+    move(pages.settingsPage.homeIndicator, after = keyboard)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  prompt = frame : panels.promptPanel {
+    left: 51px,
+    top: 186px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        connections[0].target: addFolderFailed,
+        meta: {actions: "add-folder.confirm", surface: "ios-home/Add Folder"},
+
+        label {
+          contents: "Add"
+        }
+      }
+
+      cancel {
+        meta: {actions: "add-folder.cancel", surface: "ios-home/Add Folder"}
+      }
+    }
+
+    field {
+      meta: {actions: "add-folder.path", surface: "ios-home/Add Folder"},
+
+      value {
+        contents: "Developer/docs"
+      }
+    }
+
+    texts {
+      message {
+        contents: "Its path on MacBook Pro, such as ~/Developer/app.",
+        display: .visible
+      }
+
+      title {
+        contents: "Add Folder"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        fill[0].color: color.control.key-dark,
+
+        cap {
+          fill[0].color: color.role.label,
+          contents: "return"
+        }
+      }
+    }
+  }
+}
+
+addFolderFailed = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#promptAddFolder",
+    surface: "ios-home/Couldn't add the folder"
+  },
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 353px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        connections[0].target: addFolderPrompt,
+
+        label {
+          fill[0].color: color.role.label,
+          contents: "Edit"
+        }
+
+        meta: {
+          actions: "add-folder-failed.edit",
+          surface: "ios-home/Couldn't add the folder"
+        }
+      }
+
+      cancel {
+        meta: {
+          actions: "add-folder-failed.cancel",
+          surface: "ios-home/Couldn't add the folder"
+        }
+      }
+    }
+
+    texts {
+      message {
+        contents: "Type the folder’s full path, starting with / or ~/."
+      }
+
+      title {
+        contents: "Couldn’t add the folder"
+      }
+    }
+  }
+}
+
+renameFolderPrompt = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#promptRenameFolder",
+    surface: "ios-home/Rename Folder"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(prompt, after = dim),
+    insert(keyboard, after = prompt),
+    move(pages.settingsPage.homeIndicator, after = keyboard)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  prompt = frame : panels.promptPanel {
+    left: 51px,
+    top: 209px,
+    ignore-stack: .true,
+
+    field {
+      meta: {actions: "rename-folder.name", surface: "ios-home/Rename Folder"},
+
+      value {
+        contents: "nyte-store"
+      }
+    }
+
+    buttons {
+      cancel {
+        meta: {
+          actions: "rename-folder.cancel",
+          surface: "ios-home/Rename Folder"
+        }
+      }
+
+      confirm {
+        meta: {
+          actions: "rename-folder.confirm",
+          surface: "ios-home/Rename Folder"
+        },
+
+        label {
+          contents: "Rename"
+        }
+      }
+    }
+
+    texts {
+      title {
+        contents: "Rename Folder"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        fill[0].color: color.control.key-dark,
+
+        cap {
+          fill[0].color: color.role.label,
+          contents: "return"
+        }
+      }
+    }
+  }
+}
+
+trustFolderAlert = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#changeFolderTrust",
+    surface: "ios-home/Trust folder"
+  },
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 333px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        label {
+          fill[0].color: color.role.label,
+          contents: "Trust"
+        }
+
+        meta: {
+          actions: "trust-folder.confirm",
+          surface: "ios-home/Trust folder"
+        }
+      }
+
+      cancel {
+        meta: {actions: "trust-folder.cancel", surface: "ios-home/Trust folder"}
+      }
+    }
+
+    texts {
+      title {
+        contents: "Trust website?"
+      }
+
+      message {
+        contents: "Its context files, system prompt and skills go into every agent’s prompt in this folder. Trust only folders you know."
+      }
+    }
+  }
+}
+
+removeFolderAlert = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#confirmRemoveFolder",
+    surface: "ios-home/Remove folder"
+  },
+  left: 2808px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 343px,
+    ignore-stack: .true,
+
+    buttons {
+      cancel {
+        meta: {
+          actions: "remove-folder.cancel",
+          surface: "ios-home/Remove folder"
+        }
+      }
+
+      confirm {
+        meta: {
+          actions: "remove-folder.confirm",
+          surface: "ios-home/Remove folder"
+        },
+
+        label {
+          contents: "Remove"
+        }
+      }
+    }
+
+    texts {
+      title {
+        contents: "Remove nyte-store?"
+      }
+
+      message {
+        contents: "It leaves your folders. Its chats stay and move to Home, and its files stay on disk."
+      }
+    }
+  }
+}
+
+removeFolderBusy = frame : pages.foldersPage {
+  meta: {
+    code: "apps/ios/src/settings/folder-actions.ts#confirmRemoveFolder",
+    surface: "ios-home/Remove folder"
+  },
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.noticePanel {
+    left: 51px,
+    top: 343px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        meta: {
+          actions: "remove-folder.busy-ok",
+          surface: "ios-home/Remove folder"
+        }
+      }
+    }
+
+    texts {
+      title {
+        contents: "Couldn’t remove nyte-store"
+      }
+
+      message {
+        contents: "A chat in this folder, or a subagent it started, is still working. Stop each one in its chat, then try again."
+      }
+    }
+  }
+}
+
+tailscaleSignOutAlert = frame : tailscaleBoards.tailscalePage {
+  meta: {
+    code: "apps/ios/src/settings/tailscale-screen.tsx#confirmSignOut",
+    surface: "ios-home/Sign out of Tailscale"
+  },
+  left: 0px,
+  top: 1134px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 343px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        connections[0].target: tailscaleBoards.tailscaleSignedOut,
+        meta: {
+          actions: "tailscale-sign-out.confirm",
+          surface: "ios-home/Sign out of Tailscale"
+        },
+
+        label {
+          contents: "Sign Out"
+        }
+      }
+
+      cancel {
+        meta: {
+          actions: "tailscale-sign-out.cancel",
+          surface: "ios-home/Sign out of Tailscale"
+        }
+      }
+    }
+
+    texts {
+      message {
+        contents: "Nyte can’t reach your Mac until you sign in again, and this iPhone has to pair again. Your Mac keeps running."
+      }
+
+      title {
+        contents: "Sign out of Tailscale?"
+      }
+    }
+  }
+}
+
+invalidNumberAlert = frame : pages.storagePage {
+  meta: {
+    code: "apps/ios/src/settings/server-settings-page.tsx#FieldRow",
+    surface: "ios-home/Invalid number"
+  },
+  left: 702px,
+  top: 1134px,
+  overrides: [
+    insert(dim, after = pages.settingsPage.homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.noticePanel {
+    left: 51px,
+    top: 342px,
+    ignore-stack: .true,
+
+    buttons {
+      confirm {
+        meta: {actions: "invalid-number.ok", surface: "ios-home/Invalid number"}
+      }
+    }
+
+    texts {
+      title {
+        contents: "Couldn’t change Keep run snapshots for (days)"
+      }
+
+      message {
+        contents: "Enter a whole number from 1 to 3650."
+      }
+    }
+  }
+}

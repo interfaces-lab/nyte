@@ -80,6 +80,23 @@ func TestSendGivesASubagentMoreWorkAndAwaitTakesItsReport(t *testing.T) {
 	}
 }
 
+func TestWhatAnAgentSendsItsSubagentSaysWhoSentIt(t *testing.T) {
+	t.Parallel()
+
+	r := connect(t)
+	parent := r.start("go", params{"model": params{"provider": "acme", "id": "first"}})
+	child, _ := parent.delegates("look around")
+	parent.used("send", params{"chat": child, "text": "and the tests"})
+	r.owner.Call("chats.send", params{"chat": child, "id": nytetest.NewID("entry"), "text": "and the docs"}).AssertOK()
+
+	r.owner.Call("chats.read", params{"chat": child}).JSON().
+		Equals("turns.0.sent_by.chat", parent.Chat).
+		Equals("turns.0.sent_by.model.id", "first").
+		Equals("inbox.0.sent_by.chat", parent.Chat).
+		Equals("inbox.0.sent_by.model.id", "first").
+		Missing("inbox.1.sent_by")
+}
+
 func TestAnAwaitThatTimesOutLeavesTheReportToArriveAsAMessage(t *testing.T) {
 	t.Parallel()
 

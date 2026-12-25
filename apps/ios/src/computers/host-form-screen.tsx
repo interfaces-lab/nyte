@@ -2,7 +2,6 @@ import { useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { router } from "expo-router";
 import {
-  Button,
   HStack,
   Image,
   LabeledContent,
@@ -17,13 +16,7 @@ import type { ViewModifier } from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityLabel,
   autocorrectionDisabled,
-  buttonBorderShape,
-  buttonStyle,
-  controlSize,
-  disabled,
-  font,
   foregroundStyle,
-  frame,
   keyboardType,
   listRowBackground,
   listRowInsets,
@@ -32,18 +25,23 @@ import {
   submitLabel,
   tag,
   textInputAutocapitalization,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { closeSheet, firstSectionMargin, FormSheet } from "../ui/form-sheet.tsx";
+import { closeSheet, firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { ROUTE_CHOICES } from "./connect-copy.ts";
 import { parsePairingLink } from "@nyte-ai/sdk/connect";
 import { describeError, displayAddress, pairingParams } from "./connection.ts";
 import type { SavedHost } from "@nyte-ai/sdk/connect";
+import { GroupedSheet, ProminentButton } from "./grouped-sheet.tsx";
 import { useConnection, useHostUnavailable } from "./host-context.tsx";
 import { tailnet, useTailnet } from "./tailnet.ts";
 import type { TailnetRoute } from "./tailnet-gate.ts";
+
+const BARE_ROW = [
+  listRowBackground("clear"),
+  listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }),
+];
 
 export type HostFormMode =
   | { readonly kind: "paste" }
@@ -71,7 +69,7 @@ function PasteLinkForm() {
   }
 
   return (
-    <FormSheet title="Paste Pairing Link">
+    <GroupedSheet title="Paste Pairing Link">
       <Section
         modifiers={[firstSectionMargin]}
         footer={
@@ -113,9 +111,14 @@ function PasteLinkForm() {
         </Picker>
       </Section>
       <Section>
-        <WideButton label="Pair" enabled={text.trim() !== ""} onPress={pair} />
+        <ProminentButton
+          label="Pair"
+          enabled={text.trim() !== ""}
+          modifiers={BARE_ROW}
+          onPress={pair}
+        />
       </Section>
-    </FormSheet>
+    </GroupedSheet>
   );
 }
 
@@ -137,7 +140,7 @@ function RenameForm({ host }: { host: SavedHost }) {
   }
 
   return (
-    <FormSheet title="Rename Host">
+    <GroupedSheet title="Rename Host">
       <Section
         modifiers={[firstSectionMargin]}
         footer={
@@ -157,9 +160,9 @@ function RenameForm({ host }: { host: SavedHost }) {
         </LabeledContent>
       </Section>
       <Section>
-        <WideButton label="Save" enabled={ready} onPress={save} />
+        <ProminentButton label="Save" enabled={ready} modifiers={BARE_ROW} onPress={save} />
       </Section>
-    </FormSheet>
+    </GroupedSheet>
   );
 }
 
@@ -179,42 +182,5 @@ function Field({
       {...input}
       modifiers={[accessibilityLabel(label), ...modifiers, onSubmit(onReturn)]}
     />
-  );
-}
-
-function WideButton({
-  label,
-  enabled,
-  onPress,
-}: {
-  label: string;
-  enabled: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-
-  return (
-    <Button
-      onPress={onPress}
-      modifiers={[
-        buttonStyle("borderedProminent"),
-        buttonBorderShape("capsule"),
-        controlSize("large"),
-        tint(theme.strongAction),
-        disabled(!enabled),
-        listRowBackground("clear"),
-        listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }),
-      ]}
-    >
-      <Text
-        modifiers={[
-          font({ textStyle: "body", weight: "semibold" }),
-          foregroundStyle(theme.inkOnStrong),
-          frame({ maxWidth: Infinity }),
-        ]}
-      >
-        {label}
-      </Text>
-    </Button>
   );
 }

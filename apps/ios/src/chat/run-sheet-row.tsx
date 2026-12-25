@@ -104,7 +104,10 @@ function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
   if (toolClass.kind === "delegate" && toolClass.child !== null) {
     const agent = callAgent(call, scope.agents, scope.frozen);
 
-    if (toolClass.role === "task" || toolClass.role === "create") return <AgentRow agent={agent} />;
+    if (toolClass.role === "task" || toolClass.role === "create") {
+      return <AgentRow agent={agent} lane="steps" />;
+    }
+
     const name = agent.title === SUBAGENT_TITLE ? (toolClass.title ?? SUBAGENT_TITLE) : agent.title;
     const verb = toolVerbs(toolClass)[status.tense === "running" ? "running" : "past"];
 
@@ -143,6 +146,7 @@ function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
           command={toolClass.kind === "shell" ? toolClass.command : undefined}
           text={tool.output}
           tail={tool.phase === "running"}
+          surface="card"
         />
       ) : null}
       {edits}

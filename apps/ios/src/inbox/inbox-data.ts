@@ -1,18 +1,24 @@
 import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { ChatsRow, IdWorkspace, Params, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
-import { chatDisplayTitle, findWorkspace, folderBasename } from "@nyte-ai/sdk/view";
-import type { TaskState } from "@nyte-ai/sdk/view";
+import type {
+  ActivityRecord,
+  ChatsRow,
+  IdWorkspace,
+  Params,
+  WorkspacesWorkspace,
+} from "@nyte-ai/sdk/server";
+import { chatAsks, chatDisplayTitle, findWorkspace } from "@nyte-ai/sdk/view";
 import { useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
 import { awaitingHost } from "../computers/host-status.ts";
 import { projectName } from "../composer/projects.ts";
 import { useClockValue } from "../ui/second-clock.ts";
+import { NO_FOLDER } from "./folder-groups.ts";
+import type { NamedFolder } from "./folder-groups.ts";
 import type { InboxShow } from "./inbox-show.ts";
+import { chatNeed } from "./needs.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 import { activityAt, updatedLabel } from "./sessions.ts";
-
-const NO_FOLDER = "No folder";
 
 const TICK_MS = 10_000;
 
@@ -84,13 +90,12 @@ export function useInbox(filter: InboxFilter) {
   const now = useInboxClock(useIsFocused());
   const findChatWorkspace = (row: ChatsRow) =>
     findWorkspace(row.project ?? row.folder, workspaces)?.id;
-  const rowFolder = (row: ChatsRow) => {
-    const found = findWorkspace(row.project ?? row.folder, workspaces);
-
-    return found === undefined
-      ? (folderBasename(row.project ?? row.folder) ?? NO_FOLDER)
-      : projectName(found);
-  };
+  const records = feeds.activity.status === "ready" ? feeds.activity.data.records : [];
+  const named = workspaces.map((workspace): NamedFolder => ({
+    id: workspace.id,
+    path: workspace.path,
+    name: projectName(workspace),
+  }));
 
   const needle = search.toLowerCase();
   const source =
@@ -110,15 +115,15 @@ export function useInbox(filter: InboxFilter) {
   const visible = (source ?? []).filter(
     (row) =>
       (project === undefined || findChatWorkspace(row) === project) &&
-      (show !== "active" || marks(row) !== "done"),
+      (show !== "active" || chatNeed(row, marks(row)) !== undefined),
   );
   const view = JSON.stringify([show, project]);
   const [pressed, setPressed] = useState<{ view: string; shown: number }>();
   const pageAddedNoVisibleRow = pressed?.view === view && visible.length <= pressed.shown;
   const seekingMatch =
     filter.seekMatches === true &&
-    visible.length === 0 &&
-    (show !== "all" || project !== undefined);
+    ((visible.length === 0 && (show !== "all" || project !== undefined)) ||
+      (show === "active" && asksUnlisted(records, feeds.listed)));
   const seek = !request && paging === "more" && (pageAddedNoVisibleRow || seekingMatch);
   const seekMore = useEffectEvent(feeds.loadMore);
 
@@ -150,15 +155,19 @@ export function useInbox(filter: InboxFilter) {
     content,
     paging,
     chats,
+    listed: feeds.listed,
     marks,
-    rowFolder,
-    projects: workspaces.map((workspace) => ({
-      workspace: workspace.id,
-      name: projectName(workspace),
-    })),
+    ask: (row: ChatsRow) =>
+      records.find((record) => record.state === "blocked" && record.chat === row.id),
+    named,
     folders,
     status,
     copy,
+    current:
+      staleSince === undefined &&
+      feeds.chats.status === "ready" &&
+      feeds.activity.status === "ready",
+    depth: watched?.limit,
     staleSince,
     updated:
       status.kind === "offline" && staleSince !== undefined
@@ -177,6 +186,12 @@ export function useInbox(filter: InboxFilter) {
   };
 }
 
+function asksUnlisted(records: readonly ActivityRecord[], listed: readonly ChatsRow[]): boolean {
+  const ids = new Set(listed.map((row) => row.id));
+
+  return [...chatAsks(records).keys()].some((chat) => !ids.has(chat));
+}
+
 export function folderName(
   folders: readonly WorkspacesWorkspace[],
   id: IdWorkspace | null,
@@ -188,61 +203,4 @@ export function folderName(
 
 export function useInboxClock(ticking: boolean): number {
   return useClockValue(ticking, (time) => time - (time % TICK_MS));
-}
-
-type InboxItem =
-  | { kind: "section"; key: string; title: string; count: number }
-  | { kind: "session"; key: string; row: ChatsRow; last: boolean };
-
-export function inboxItems({ content, filter, now, marks }: Inbox) {
-  if (content.kind !== "rows") return [];
-  const byDay = filter.show === "archived";
-  const sections = new Map<string, ChatsRow[]>(
-    (byDay ? DAY_SECTIONS : STATE_SECTIONS).map((title) => [title, []]),
-  );
-
-  for (const row of content.rows) {
-    sections.get(byDay ? daySection(row, now) : stateSection(row, marks(row)))?.push(row);
-  }
-
-  const items: InboxItem[] = [];
-  for (const [title, rows] of sections) {
-    if (rows.length === 0) continue;
-    items.push({ kind: "section", key: `section/${title}`, title, count: rows.length });
-    rows.forEach((row, index) => {
-      items.push({ kind: "session", key: row.id, row, last: index === rows.length - 1 });
-    });
-  }
-
-  return items;
-}
-
-const STATE_SECTIONS = ["Needs You", "Working", "Pinned", "Finished"];
-
-function stateSection(row: ChatsRow, mark: TaskState): string {
-  if (mark === "waiting" || mark === "failed") return "Needs You";
-  if (mark !== "done") return "Working";
-
-  return row.pinned === true ? "Pinned" : "Finished";
-}
-
-const DAY_SECTIONS = ["Pinned", "Today", "Yesterday", "This week", "Earlier"];
-
-function daySection(row: ChatsRow, now: number): string {
-  if (row.pinned === true) return "Pinned";
-  const at = activityAt(row);
-  if (at >= startOfDay(now, 0)) return "Today";
-  if (at >= startOfDay(now, 1)) return "Yesterday";
-
-  return at >= startOfDay(now, WEEK_DAYS - 1) ? "This week" : "Earlier";
-}
-
-const WEEK_DAYS = 7;
-
-function startOfDay(now: number, daysBack: number): number {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  day.setDate(day.getDate() - daysBack);
-
-  return day.getTime();
 }

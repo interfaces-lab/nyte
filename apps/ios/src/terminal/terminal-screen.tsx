@@ -4,6 +4,7 @@ import { toast } from "../ui/toast.tsx";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { StyleSheet, View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Terminal } from "../../modules/nyte-terminal/src/terminal.tsx";
 import { TerminalConnection } from "../../modules/nyte-terminal/src/terminal-connection.ts";
@@ -14,7 +15,7 @@ import { replyAge } from "@nyte-ai/sdk/view";
 import { DEVICE } from "../ui/device.ts";
 import { Button } from "../ui/button.tsx";
 import { Inset, Screen } from "../ui/layout.tsx";
-import { radii, space, tokens } from "../ui/theme.ts";
+import { radii, space, tileTints } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useTerminalActions, useTerminals } from "./terminal-actions.ts";
 import type { TerminalActions } from "./terminal-actions.ts";
@@ -58,7 +59,7 @@ export function TerminalScreen({
     return (
       <>
         <Stack.Screen options={{ title: "Terminal" }} />
-        <Screen centered readingColumn>
+        <Screen centered readingColumn background="grouped">
           <Unavailable
             title="Terminal closed"
             description="This terminal is no longer on the server."
@@ -72,7 +73,7 @@ export function TerminalScreen({
   const job = record !== undefined && startedByAgent(record);
 
   return (
-    <Screen>
+    <Screen background="grouped">
       <Stack.Screen
         options={{ title: record === undefined ? "Terminal" : terminalTitle(record) }}
       />
@@ -88,13 +89,13 @@ export function TerminalScreen({
       </Inset>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <Inset grow>
-          <html.div style={styles.card}>
+          <View style={frame.card}>
             <Terminal
               terminal={terminal}
               readOnly={record === undefined || job}
               style={{ flex: 1 }}
             />
-          </html.div>
+          </View>
         </Inset>
       </KeyboardAvoidingView>
     </Screen>
@@ -279,12 +280,16 @@ const styles = css.create({
     flexWrap: "wrap",
     gap: space.control,
   },
+});
+
+const frame = StyleSheet.create({
   card: {
-    display: "flex",
     flexGrow: 1,
     marginBottom: space.gutter,
-    borderRadius: radii.code,
+    padding: space.slot,
+    borderRadius: radii.groupedCard,
+    borderCurve: "continuous",
     overflow: "hidden",
-    backgroundColor: tokens.elevated,
+    backgroundColor: tileTints.black,
   },
 });

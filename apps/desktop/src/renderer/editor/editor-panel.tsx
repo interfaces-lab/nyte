@@ -5,9 +5,7 @@ import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { preloadHighlighter } from "@nyte-ai/ui/diffs";
-import { Toggle } from "@nyte-ai/ui/toggle";
-import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
@@ -175,42 +173,10 @@ export function EditorPanel({
     />
   );
 
-  const fileView = (
-    <>
-      {activeFile?.dirty === true && (
-        <span aria-label="Unsaved changes" {...props(styles.dirty)}>
-          ●
-        </span>
-      )}
-      {activeFile !== undefined && opensAsMarkdown(activeFile.path) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroup
-                aria-label="Markdown View"
-                aria-keyshortcuts={mac ? "Meta+Shift+V" : "Control+Shift+V"}
-                value={[activeFile.showSource ? "source" : "document"]}
-                onValueChange={(value) => {
-                  if (value.length > 0) {
-                    fileActions.setShowSource(viewKey, activeFile.path, value[0] === "source");
-                  }
-                }}
-              >
-                <Toggle value="document" size="2xs">
-                  Document
-                </Toggle>
-                <Toggle value="source" size="2xs">
-                  Source
-                </Toggle>
-              </ToggleGroup>
-            }
-          />
-          <TooltipContent shortcut={mac ? ["⇧", "⌘", "V"] : ["Shift", "Ctrl", "V"]}>
-            {activeFile.showSource ? "View Document" : "View Source"}
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </>
+  const fileView = activeFile?.dirty === true && (
+    <span aria-label="Unsaved changes" {...props(styles.dirty)}>
+      ●
+    </span>
   );
 
   const preview = async (file: FileTab): Promise<void> => {
@@ -243,6 +209,7 @@ export function EditorPanel({
         menuRef={menuRef}
         onCopyPath={copyPath}
         onDiscard={setDiscardPath}
+        onToggleSource={(path) => fileActions.toggleSource(viewKey, path)}
       />
       <SidebarToggles explorerShown={explorerShown} sidebar={sidebar} onToggle={toggleSidebar} />
     </>
@@ -324,6 +291,7 @@ export function EditorPanel({
         }
       }}
     >
+      <FileTypeIconSprite />
       <div ref={bodyRef} {...props(styles.body)}>
         <div {...props(styles.editorArea)}>
           <div {...props(styles.tabs)}>

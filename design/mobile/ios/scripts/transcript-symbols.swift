@@ -19,7 +19,7 @@ struct Symbol {
 let label = "2C2C2B"
 let secondary = "494846"
 let tertiary = "66635E"
-let link = "3C5F85"
+let link = "1A6AB6"
 let error = "A63536"
 let success = "116D3E"
 let warning = "955A14"

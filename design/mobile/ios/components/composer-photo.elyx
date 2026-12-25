@@ -1,8 +1,11 @@
+import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
 import "tokens/composer-size.elyx" as dim
+import "tokens/chat-D.elyx" as own
 import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
+import "components/composer-row.elyx" as row
 import "icons/sf/composer-checkmark-11-white-bold.png" as iCheckmark11WhiteBold
 import "icons/sf/composer-chevron-left-17-dlabel-semibold-n.png" as iChevronLeft17DlabelSemiboldN
 import "icons/sf/composer-doc-richtext-fill-20-secondary-semibold.png" as iDocRichtextFill20SecondarySemibold
@@ -10,15 +13,13 @@ import "icons/sf/composer-plus-circle-17-label-medium-n.png" as iPlusCircle17Lab
 import "icons/sf/composer-video-fill-14-white-semibold.png" as iVideoFill14WhiteSemibold
 import "icons/sf/composer-xmark-9-white-bold.png" as iXmark9WhiteBold
 
-// Stand-ins for the owner's photos: drawn, so no image is in the repository.
-// Every part is a percentage, so one works as a thumbnail and full size.
-// A screenshot of a web page, the usual thing to mark up.
+// Drawn stand-ins for photos, so no image is in the repository.
 export screenshot = frame {
   left: 0px,
   top: 0px,
   width: 200px,
   height: 260px,
-  fill: #fdfcf9,
+  fill: own.photo.page,
   overflow: .clip,
   children: [
     bar,
@@ -37,7 +38,7 @@ export screenshot = frame {
     top: 0%,
     width: 100%,
     height: 9%,
-    fill: #20304a
+    fill: own.photo.page-ink
   }
 
   logo = frame {
@@ -45,7 +46,7 @@ export screenshot = frame {
     top: 3%,
     width: 16%,
     height: 3%,
-    fill: #ffffffcc,
+    fill: own.photo.page-logo,
     corner-radius: 2px
   }
 
@@ -54,7 +55,11 @@ export screenshot = frame {
     top: 9%,
     width: 100%,
     height: 34%,
-    fill: {linear-gradient: {stops: [stop(0%, #f3c892), stop(100%, #e58f6b)]}}
+    fill: {
+      linear-gradient: {
+        stops: [stop(0%, own.photo.hero-top), stop(100%, own.photo.hero-low)]
+      }
+    }
   }
 
   heading = frame {
@@ -62,7 +67,7 @@ export screenshot = frame {
     top: 49%,
     width: 62%,
     height: 5%,
-    fill: #20304a,
+    fill: own.photo.page-ink,
     corner-radius: 2px
   }
 
@@ -71,7 +76,7 @@ export screenshot = frame {
     top: 58%,
     width: 84%,
     height: 2.4%,
-    fill: #a9adb5,
+    fill: own.photo.page-line,
     corner-radius: 2px
   }
 
@@ -80,7 +85,7 @@ export screenshot = frame {
     top: 62.5%,
     width: 70%,
     height: 2.4%,
-    fill: #a9adb5,
+    fill: own.photo.page-line,
     corner-radius: 2px
   }
 
@@ -89,7 +94,7 @@ export screenshot = frame {
     top: 69%,
     width: 34%,
     height: 7.5%,
-    fill: #d9643a,
+    fill: own.photo.page-action,
     corner-radius: 4px
   }
 
@@ -98,7 +103,7 @@ export screenshot = frame {
     top: 82%,
     width: 41%,
     height: 24%,
-    fill: #e8e6df,
+    fill: own.photo.page-card,
     corner-radius: 4px
   }
 
@@ -107,12 +112,11 @@ export screenshot = frame {
     top: 82%,
     width: 41%,
     height: 24%,
-    fill: #e8e6df,
+    fill: own.photo.page-card,
     corner-radius: 4px
   }
 }
 
-// Hills at dusk.
 export hills = frame {
   left: 260px,
   top: 0px,
@@ -120,7 +124,11 @@ export hills = frame {
   height: 260px,
   fill: {
     linear-gradient: {
-      stops: [stop(0%, #7fa3cf), stop(55%, #f0c9a4), stop(100%, #e6a57a)]
+      stops: [
+        stop(0%, own.photo.dusk-top),
+        stop(55%, own.photo.dusk-middle),
+        stop(100%, own.photo.dusk-low)
+      ]
     }
   },
   overflow: .clip,
@@ -131,7 +139,7 @@ export hills = frame {
     top: 30%,
     width: 18%,
     height: 14%,
-    fill: #fff2d6,
+    fill: own.photo.dusk-sun,
     type: .ellipse
   }
 
@@ -140,7 +148,7 @@ export hills = frame {
     top: 54%,
     width: 110%,
     height: 70%,
-    fill: #6d86a0,
+    fill: own.photo.hill-far,
     type: .ellipse
   }
 
@@ -149,18 +157,17 @@ export hills = frame {
     top: 66%,
     width: 130%,
     height: 70%,
-    fill: #3f5a5c,
+    fill: own.photo.hill-near,
     type: .ellipse
   }
 }
 
-// A plant on a sill.
 export plant = frame {
   left: 520px,
   top: 0px,
   width: 200px,
   height: 260px,
-  fill: #dfe5dc,
+  fill: own.photo.wall,
   overflow: .clip,
   children: [sill, leafOne, leafTwo, leafThree, pot],
 
@@ -169,7 +176,7 @@ export plant = frame {
     top: 78%,
     width: 100%,
     height: 22%,
-    fill: #b9a58c
+    fill: own.photo.sill
   }
 
   leafOne = shape {
@@ -177,7 +184,7 @@ export plant = frame {
     top: 20%,
     width: 34%,
     height: 42%,
-    fill: #4c7a55,
+    fill: own.photo.leaf,
     type: .ellipse
   }
 
@@ -186,7 +193,7 @@ export plant = frame {
     top: 14%,
     width: 34%,
     height: 46%,
-    fill: #6a9a6c,
+    fill: own.photo.leaf-light,
     type: .ellipse
   }
 
@@ -195,7 +202,7 @@ export plant = frame {
     top: 32%,
     width: 32%,
     height: 36%,
-    fill: #3a6446,
+    fill: own.photo.leaf-dark,
     type: .ellipse
   }
 
@@ -204,18 +211,21 @@ export plant = frame {
     top: 62%,
     width: 32%,
     height: 26%,
-    fill: #c56f4a,
+    fill: own.photo.pot,
     corner-radius: 6px
   }
 }
 
-// A desk lamp in the dark.
 export lamp = frame {
   left: 780px,
   top: 0px,
   width: 200px,
   height: 260px,
-  fill: {linear-gradient: {stops: [stop(0%, #232838), stop(100%, #453b46)]}},
+  fill: {
+    linear-gradient: {
+      stops: [stop(0%, own.photo.night-top), stop(100%, own.photo.night-low)]
+    }
+  },
   overflow: .clip,
   children: [glow, shade, stem, desk],
 
@@ -224,7 +234,7 @@ export lamp = frame {
     top: 34%,
     width: 68%,
     height: 56%,
-    fill: #f7c87833,
+    fill: own.photo.lamp-glow,
     type: .ellipse
   }
 
@@ -233,7 +243,7 @@ export lamp = frame {
     top: 26%,
     width: 32%,
     height: 18%,
-    fill: #f2b65a,
+    fill: own.photo.lamp-shade,
     corner-radius: 8px
   }
 
@@ -242,7 +252,7 @@ export lamp = frame {
     top: 44%,
     width: 3%,
     height: 38%,
-    fill: #c9c4bd
+    fill: own.photo.lamp-stem
   }
 
   desk = frame {
@@ -250,11 +260,10 @@ export lamp = frame {
     top: 82%,
     width: 100%,
     height: 18%,
-    fill: #6d4b3a
+    fill: own.photo.desk
   }
 }
 
-// A sea horizon.
 export sea = frame {
   left: 1040px,
   top: 0px,
@@ -263,10 +272,10 @@ export sea = frame {
   fill: {
     linear-gradient: {
       stops: [
-        stop(0%, #bfe0ee),
-        stop(50%, #eaf3ef),
-        stop(50%, #4f93a8),
-        stop(100%, #24576d)
+        stop(0%, own.photo.sky),
+        stop(50%, own.photo.haze),
+        stop(50%, own.photo.water),
+        stop(100%, own.photo.water-deep)
       ]
     }
   },
@@ -278,7 +287,7 @@ export sea = frame {
     top: 38%,
     width: 7%,
     height: 12%,
-    fill: .white
+    fill: own.photo.sail
   }
 
   hull = frame {
@@ -286,12 +295,11 @@ export sea = frame {
     top: 50%,
     width: 16%,
     height: 3%,
-    fill: #8b3f36,
+    fill: own.photo.hull,
     corner-radius: 3px
   }
 }
 
-// `VideoBadge`: length of a video, on its poster.
 export videoBadge = frame {
   meta: {code: "apps/ios/src/composer/video-badge.tsx#VideoBadge"},
   left: 0px,
@@ -314,7 +322,6 @@ export videoBadge = frame {
   }
 }
 
-// Removes a staged item: 22pt with a 2pt ring, hung off the corner.
 export remove = frame {
   left: 100px,
   top: 320px,
@@ -333,7 +340,6 @@ export remove = frame {
   }
 }
 
-// `StagedThumb`: a photo in the strip.
 @variants(thumbPreparing)
 export thumb = frame {
   meta: {code: "apps/ios/src/composer/staged-thumb.tsx#StagedThumb"},
@@ -367,7 +373,6 @@ export thumb = frame {
   }
 }
 
-// A photo still being prepared: dimmed under a spinner.
 export thumbPreparing = frame : thumb {
   left: 100px,
   top: 380px,
@@ -391,7 +396,6 @@ export thumbPreparing = frame : thumb {
   }
 }
 
-// `StagedFileChip`: a file beside the photos.
 @variants(videoChip)
 export fileChip = frame {
   meta: {code: "apps/ios/src/composer/staged-file.tsx#StagedFileChip"},
@@ -400,7 +404,7 @@ export fileChip = frame {
   height: dim.sizes.thumb,
   max-width: dim.sizes.file-chip,
   layout: {stack: {align-items: .center, item-gap: geo.space.control}},
-  fill: ship.role.translucent-card,
+  fill: ship.role.opaque-card,
   corner-radius: dim.radii.thumb,
   corner-smoothing: 0.6,
   padding: [0px, geo.space.gutter, 0px, geo.space.slot],
@@ -432,7 +436,6 @@ export fileChip = frame {
   }
 }
 
-// A video: its poster in place of the glyph.
 export videoChip = frame : fileChip {
   left: 480px,
   top: 380px,
@@ -485,7 +488,6 @@ export videoChip = frame : fileChip {
   }
 }
 
-// The attachment surface at full size: 12pt from the screen's edges.
 export attachPanel = frame {
   meta: {code: "apps/ios/src/composer/attachment-surface.tsx#AttachmentSurface"},
   left: 0px,
@@ -497,9 +499,9 @@ export attachPanel = frame {
   shadow: [
     {
       drop-shadow: {
-        color: ship.role.shadow,
-        offset: point(0px, 8px),
-        blur-radius: 28px
+        color: color.role.glass-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 10px
       }
     },
     {
@@ -508,9 +510,17 @@ export attachPanel = frame {
         offset: point(0px, 1px),
         blur-radius: 1.5px
       }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-lens,
+        offset: point(0px, 0px),
+        blur-radius: 8px,
+        spread: 1px
+      }
     }
   ],
-  filter: {type: .background-blur, radius: 24px, saturation: 1.8},
+  filter: {type: .background-blur, radius: 20px, saturation: 1.6},
   corner-radius: [
     dim.radii.panel,
     dim.radii.panel,
@@ -539,7 +549,6 @@ export attachPanel = frame {
   }
 }
 
-// The camera forces dark on the panel's body and its back button.
 export cameraLive = frame : attachPanel {
   meta: {code: "apps/ios/src/composer/camera-panel.tsx#CameraPanel"},
   left: 480px,
@@ -549,7 +558,7 @@ export cameraLive = frame : attachPanel {
 
   controls {
     back {
-      fill[0].color: ship.dark.glass-button-tint,
+      fill[0].color: ship.dark.glass-tint,
       border[0].color: ship.dark.glass-rim,
       shadow[1].inner-shadow.color: ship.dark.glass-rim,
 
@@ -591,7 +600,6 @@ export cameraLive = frame : attachPanel {
   }
 }
 
-// A cell in the photo grid. Chosen, it shrinks and carries its number.
 @variants(cellChosen)
 export cell = frame {
   meta: {code: "apps/ios/src/composer/attachment-photo-grid.tsx#PhotoCell"},
@@ -650,12 +658,11 @@ export cellChosen = frame : cell {
   }
 }
 
-// Three by four cells, half a point apart.
 export grid = frame {
   left: 960px,
   top: 660px,
   width: dim.sizes.panel,
-  layout: {stack: {item-gap: 0.4px, wrap: .true, line-gap: 0.5px}},
+  layout: {stack: {item-gap: 0.5px, wrap: .true, line-gap: 0.5px}},
   children: [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o],
 
   a = frame : cell {
@@ -830,7 +837,6 @@ export grid = frame {
   o = frame : cell {}
 }
 
-// A tile in the hold tray.
 @variants(trayTileChosen)
 export trayTile = frame {
   meta: {code: "apps/ios/src/composer/hold-tray-tile.tsx#HoldTrayTile"},
@@ -839,23 +845,14 @@ export trayTile = frame {
   width: dim.sizes.tray-tile,
   height: dim.sizes.tray-tile,
   fill: ship.role.opaque-card,
-  shadow: [
-    {
-      drop-shadow: {
-        color: ship.role.shadow-ring,
-        offset: point(0px, 0px),
-        blur-radius: 0px,
-        spread: 0.5px
-      }
-    },
-    {
-      drop-shadow: {
-        color: ship.role.shadow,
-        offset: point(0px, 8px),
-        blur-radius: 28px
-      }
+  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: {
+    drop-shadow: {
+      color: color.role.glass-shadow,
+      offset: point(0px, 2px),
+      blur-radius: 10px
     }
-  ],
+  },
   corner-radius: dim.radii.tray-tile,
   corner-smoothing: 0.6,
   children: clip,
@@ -906,7 +903,6 @@ export trayTileChosen = frame : trayTile {
   }
 }
 
-// `PhotoPeekOverlay`: the photo over a dark blur, its action 16pt below.
 export peek = frame {
   meta: {
     code: "apps/ios/modules/nyte-photo-access/ios/PhotoPeekView.swift#PhotoPeekOverlay"
@@ -957,4 +953,9 @@ export peek = frame {
       display: .visible
     }
   }
+}
+
+export accessBlock = frame : row.accessCard {
+  left: 0px,
+  top: 1020px
 }

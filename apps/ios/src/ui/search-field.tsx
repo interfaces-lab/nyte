@@ -31,7 +31,7 @@ export function SearchField({
         onChangeText={onValueChange}
         placeholder={placeholder}
         placeholderTextColor={theme.secondaryLabel}
-        selectionColor={theme.selectedAccent}
+        selectionColor={theme.accent}
         returnKeyType="search"
         autoCorrect={false}
         accessibilityLabel={placeholder}

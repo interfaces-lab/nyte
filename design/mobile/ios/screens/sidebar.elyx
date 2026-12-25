@@ -1,0 +1,288 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/device.elyx" as device
+import "components/glass.elyx" as glass
+import "components/home-kit.elyx" as kit
+import "icons/sf/nav-close.png" as closeGlyph
+
+sidebarOpen = frame {
+  meta: {
+    actions: "sidebar.swipe-close sidebar.shortcut-back sidebar.shortcut-escape",
+    code: "apps/ios/src/inbox/home-sidebar.tsx#HomeSidebar",
+    surface: "ios-home/Sidebar"
+  },
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {
+    stack: {direction: .column, align-items: .center, item-gap: geo.space.tight}
+  },
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [114px, 0px, 0px],
+  children: [
+    pinned,
+    nyte,
+    storeHeader,
+    siteHeader,
+    other,
+    statusBar,
+    close,
+    newChat,
+    homeIndicator
+  ],
+
+  pinned = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [pinnedHeader, pinnedCard],
+
+    pinnedHeader = frame : kit.sectionHeaderPinned {}
+
+    pinnedCard = frame : kit.compactCard {
+      overrides: [insert(notes, after = .nil)],
+
+      notes = frame : kit.compactRow {
+        body {
+          border[0].visible: .false,
+
+          texts {
+            title {
+              contents: "Draft App Store notes"
+            }
+          }
+
+          time {
+            contents: "5h"
+          }
+        }
+      }
+    }
+  }
+
+  nyte = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [nyteHeader, nyteCard],
+
+    nyteHeader = frame : kit.sectionHeader {
+      meta: {actions: "sidebar.toggle-folder", surface: "ios-home/Sidebar"}
+    }
+
+    nyteCard = frame : kit.compactCard {
+      overrides: [
+        insert(column, after = .nil),
+        insert(status, after = column),
+        insert(retries, after = status)
+      ],
+
+      column = frame : kit.compactRow {
+        meta: {actions: "sidebar.chat", surface: "ios-home/Sidebar"},
+
+        body {
+          texts {
+            status {
+              fill[0].color: color.role.needs-you,
+              contents: "Needs you",
+              display: .visible
+            }
+
+            title {
+              contents: "Add a fulfilled_at column",
+              font-style: "Semibold"
+            }
+          }
+
+          time {
+            contents: "3m"
+          }
+        }
+      }
+
+      status = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+
+            status {
+              display: .visible
+            }
+          }
+
+          time {
+            contents: "1m"
+          }
+        }
+      }
+
+      retries = frame : kit.compactRow {
+        body {
+          border[0].visible: .false,
+
+          texts {
+            title {
+              contents: "Add webhook retries"
+            }
+
+            status {
+              display: .visible
+            }
+          }
+
+          time {
+            contents: "6m"
+          }
+        }
+      }
+    }
+  }
+
+  storeHeader = frame : kit.sectionHeaderFolded {
+    lead {
+      name {
+        contents: "nyte-store"
+      }
+    }
+  }
+
+  siteHeader = frame : kit.sectionHeaderFolded {
+    lead {
+      name {
+        contents: "website"
+      }
+    }
+  }
+
+  other = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [otherHeader, otherCard],
+
+    otherHeader = frame : kit.sectionHeader {
+      lead {
+        name {
+          contents: "No folder"
+        }
+      }
+    }
+
+    otherCard = frame : kit.compactCard {
+      overrides: [
+        insert(docker, after = .nil),
+        insert(keys, after = docker),
+        insert(crashes, after = keys),
+        insert(backups, after = crashes),
+        insert(screenshots, after = backups),
+        insert(more, after = screenshots)
+      ],
+
+      docker = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Clean up old Docker images"
+            }
+          }
+
+          time {
+            contents: "4d"
+          }
+        }
+      }
+
+      keys = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Rotate the staging API keys"
+            }
+          }
+
+          time {
+            contents: "5d"
+          }
+        }
+      }
+
+      crashes = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Summarize this week’s crashes"
+            }
+          }
+
+          time {
+            contents: "5d"
+          }
+        }
+      }
+
+      backups = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Compare Postgres backup tools"
+            }
+          }
+
+          time {
+            contents: "6d"
+          }
+        }
+      }
+
+      screenshots = frame : kit.compactRow {
+        body {
+          texts {
+            title {
+              contents: "Rename screenshots by date"
+            }
+          }
+
+          time {
+            contents: "Dec 16"
+          }
+        }
+      }
+
+      more = frame : kit.compactRowMore {
+        meta: {actions: "sidebar.show-more", surface: "ios-home/Sidebar"}
+      }
+    }
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  close = frame : glass.toolbarCircle {
+    meta: {actions: "sidebar.close", surface: "ios-home/Sidebar"},
+    top: geo.device.safe-top,
+    right: geo.space.gutter,
+    ignore-stack: .true,
+
+    glyph {
+      width: 18px,
+      height: 17px,
+      contents: closeGlyph
+    }
+  }
+
+  newChat = frame : kit.newButton {
+    meta: {actions: "sidebar.new", surface: "ios-home/Sidebar"},
+    right: geo.space.turn,
+    bottom: geo.device.safe-bottom,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}

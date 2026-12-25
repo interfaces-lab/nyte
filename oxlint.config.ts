@@ -389,6 +389,22 @@ export default defineConfig({
       },
     },
     {
+      files: ["apps/ios/src/composer/**/*.{ts,tsx}"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [
+            compilerMemoImport,
+            {
+              name: "../ui/glass.tsx",
+              importNames: ["GlassDisc"],
+              message:
+                "iOS can fail to draw a glass disc on the composer's glass, which leaves its ink on the capsule. Fill the disc with a solid colour, as ActionDisc does.",
+            },
+          ],
+        }),
+      },
+    },
+    {
       files: [...uiSource, "apps/web/src/**"],
       excludeFiles: [
         "packages/ui/src/styles/**",

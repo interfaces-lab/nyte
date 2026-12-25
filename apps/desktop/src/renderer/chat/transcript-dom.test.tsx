@@ -107,6 +107,22 @@ test("a report's agent name opens the agent beside this chat", () => {
   expect(open).toHaveBeenCalledWith("chat_child", "chat_parent", agent);
 });
 
+test("a message an agent sent names the model that sent it", () => {
+  const steer: StoreItem = {
+    id: "entry_steer",
+    delivery: "steer",
+    text: "Skip pinned chats.",
+    sent_by: { chat: "chat_parent", model: { provider: "openai", id: "gpt-6" } },
+  };
+  const { host } = mount(
+    <ChatTranscript turns={[]} runs={[]} work={new Map()} steered={[steer]} scope={scope} />,
+  );
+
+  expect(host.querySelector('[data-row-key="prompt:entry_steer"]')?.textContent).toContain(
+    "Sent by gpt-6",
+  );
+});
+
 test("a steer that lands stays the same row: it joins the running turn and only then sticks", () => {
   const runs: readonly ChatsRunView[] = [{ id: "run_1", status: "running", created_at: AT }];
   const first: ChatsTurn = {

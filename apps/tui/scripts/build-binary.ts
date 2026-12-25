@@ -13,6 +13,10 @@ const name = process.platform === "win32" ? "nyte-tui.exe" : "nyte-tui";
 
 const version = process.env["NYTE_RELEASE_VERSION"] ?? VERSION;
 
+const aot = process.env["NYTE_TUI_JIT"] !== "1";
+
+const EXPECTED_WARNINGS_FROM = "/node_modules/@opentui/core/";
+
 const started = performance.now();
 
 let directory: string | undefined;
@@ -33,13 +37,29 @@ try {
     },
     format: "esm",
     minify: true,
-    compile: { outfile: executable, autoloadBunfig: false, autoloadDotenv: false, trim: true },
+    compile: {
+      outfile: executable,
+      aot,
+      autoloadBunfig: false,
+      autoloadDotenv: false,
+      trim: true,
+    },
   });
 
   if (!result.success) {
     throw new Error(
       result.logs.map((log) => log.message).join("\n") || "Bundle failed with empty logs",
     );
+  }
+
+  for (const log of result.logs) {
+    const file = log.position?.file.replaceAll("\\", "/") ?? "";
+
+    if (!file.includes(EXPECTED_WARNINGS_FROM)) {
+      process.stderr.write(
+        `${log.level}: ${log.message} (${file}:${String(log.position?.line ?? 0)})\n`,
+      );
+    }
   }
 
   if (process.platform === "darwin") {
@@ -55,7 +75,7 @@ try {
   await rename(executable, join(destination, name));
   await writeFile(join(destination, "nyte-tui.version"), `${version}\n`);
   process.stdout.write(
-    `Built apps/tui/dist/${name} in ${((performance.now() - started) / 1000).toFixed(1)}s\n`,
+    `Built apps/tui/dist/${name} (${aot ? "AOT" : "JIT"}) in ${((performance.now() - started) / 1000).toFixed(1)}s\n`,
   );
 } catch (cause) {
   process.stderr.write(`Build failed: ${cause instanceof Error ? cause.message : String(cause)}\n`);

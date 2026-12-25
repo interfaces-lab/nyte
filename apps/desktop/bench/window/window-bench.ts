@@ -16,6 +16,8 @@ import type { HiddenRun } from "./hidden-bench.ts";
 import { coldLaunches, newWindows, saveLayout } from "./reveal-bench.ts";
 import type { RevealSummary } from "./reveal-bench.ts";
 import { memorySession } from "./memory-bench.ts";
+import { onboardingRuns } from "./onboarding-bench.ts";
+import type { OnboardingReport } from "./onboarding-bench.ts";
 import type { MemoryReport } from "./memory-bench.ts";
 import { settingsOpens, warmSettingsWindow } from "./settings-bench.ts";
 import type { SettingsReport } from "./settings-bench.ts";
@@ -41,6 +43,7 @@ export interface Report {
   readonly idle?: readonly MemoryRow[];
   readonly hidden?: readonly HiddenRun[];
   readonly browser?: BrowserReport;
+  readonly onboarding?: OnboardingReport;
   readonly code?: CodeReport;
   readonly quit: boolean;
 }
@@ -80,6 +83,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
     await saveLayout(context);
     const cold = wants("reveal") ? await coldLaunches(context) : undefined;
     const splash = wants("splash") ? await splashRuns(context) : undefined;
+    const onboarding = wants("onboarding") ? await onboardingRuns(context) : undefined;
     const app = await launch(context, "session");
     let done: Omit<Report, "quit">;
     let quit = false;
@@ -119,6 +123,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
         idle,
         ...(hidden === undefined ? {} : { hidden }),
         ...(browser === undefined ? {} : { browser }),
+        ...(onboarding === undefined ? {} : { onboarding }),
         ...(code === undefined ? {} : { code }),
       };
     } finally {

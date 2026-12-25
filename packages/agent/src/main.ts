@@ -15,6 +15,7 @@ import { questionExtension } from "./extensions/question.ts";
 import { secretsExtension } from "./extensions/secrets.ts";
 import { webExtension } from "./extensions/web/index.ts";
 import { harnessEngine } from "./harness/engine.ts";
+import { importsService } from "./harness/imports.ts";
 import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
 import type { ProviderEngine } from "./providers/provider.ts";
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
         models: providers.service,
         extension: extensions.service,
         mcp: mcp.service,
+        imports: importsService(),
       },
       async serve(server, signal) {
         await Promise.all([

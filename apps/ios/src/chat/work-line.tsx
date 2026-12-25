@@ -108,7 +108,7 @@ function CompactAction() {
         <Button
           icon="arrow.down.right.and.arrow.up.left"
           variant="outline"
-          size="md"
+          well="block"
           loading={compacting}
           onClick={compact}
         >

@@ -1,4 +1,3 @@
-import { useChatStructure } from "../chat/active-chat.tsx";
 import { ApprovalCard } from "./approval-card.tsx";
 import { useChatAsks } from "./chat-asks.tsx";
 import { QuestionCard } from "./question-card.tsx";
@@ -6,7 +5,6 @@ import { SecretCard } from "./secret-card.tsx";
 
 export function AskCards() {
   const asks = useChatAsks();
-  const composed = useChatStructure().parent === undefined;
   const { approval, secret, dock } = asks;
 
   if (approval === undefined && secret === undefined && dock === undefined) return null;
@@ -36,7 +34,6 @@ export function AskCards() {
           key={dock.record.id}
           dock={dock}
           origin={asks.origin(dock.record)}
-          typedInCard={!composed}
           away={asks.away}
         />
       )}

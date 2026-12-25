@@ -1,0 +1,538 @@
+import "components/changes-review/read-queue.tsx" as readQueueCode
+import "components/changes-review/read-generated.tsx" as readGeneratedCode
+import "components/changes-review/comment-pinned.tsx" as commentPinnedCode
+import "components/changes-review/comment-sent.tsx" as commentSentCode
+import "components/changes-review/round-banner.tsx" as roundBannerCode
+import "components/changes-review/round-scope.tsx" as roundScopeCode
+import "components/changes-review/round-answered.tsx" as roundAnsweredCode
+import "components/changes-review/ready-local.tsx" as readyLocalCode
+import "components/changes-review/ready-failing.tsx" as readyFailingCode
+import "components/changes-review/ready-to-merge.tsx" as readyToMergeCode
+import "components/changes-review/reviewer-start.tsx" as reviewerStartCode
+import "components/changes-review/reviewer-chat.tsx" as reviewerChatCode
+import "components/changes-review/reviewer-findings.tsx" as reviewerFindingsCode
+import "components/changes-review/not-taken-panel-send.tsx" as notTakenPanelSendCode
+import "components/changes-review/not-taken-local-list.tsx" as notTakenLocalListCode
+import "components/changes-review/not-taken-side-list.tsx" as notTakenSideListCode
+import "components/changes-review/not-taken-hunks.tsx" as notTakenHunksCode
+import "components/changes-review/not-taken-chapters.tsx" as notTakenChaptersCode
+
+readQueue = frame {
+  doc: "Decided. A viewed file folds, the toolbar counts how many are done, and five keys move through the rest.",
+  left: 0px,
+  top: 0px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : readQueueCode.ReadQueue {
+    doc: "Viewed state exists (workbench/changes-viewed.ts) and folding is by hand. New: fold on viewed, the count, and the keys. Open: whether the key strip shows, or the keys are listed in the menu only.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+readGenerated = frame {
+  doc: "Decided. Lock files and generated code fold into one row at the end, and count as one.",
+  left: 1188px,
+  top: 0px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : readGeneratedCode.ReadGenerated {
+    doc: "Graphite, Claude Code and tuicr fold these by rule. New: the rule for what is generated (linguist-generated in .gitattributes, and lock file names), and the order: source, tests, config, then generated. Today files are in path order. Tests stay open.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+commentPinned = frame {
+  doc: "Decided. A comment stays under its lines until it is sent, and can be edited or removed.",
+  left: 0px,
+  top: 1010px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : commentPinnedCode.CommentPinned {
+    doc: "Today the diff holds one comment box and drops it on Add to Chat (workbench/changes-stack.tsx). New: a store of comments per chat, each placed again by its code as the diff changes (placeComment in workbench/diff-comment.ts), or shown as outdated when its lines are gone.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+commentSent = frame {
+  doc: "Decided. A review is sent from the composer, which holds a chip per comment. The chat keeps what was said.",
+  left: 1188px,
+  top: 1010px,
+  width: 1294px,
+  height: 800px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : commentSentCode.CommentSent {
+    doc: "The chips exist today. New: the comment stays pinned once its chip is made, and sending marks every comment sent and sets the review mark to the latest run's snapshot.",
+    left: 0px,
+    top: 0px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+roundBanner = frame {
+  doc: "Decided. When the agent changes files after a review is sent, the panel offers the difference and stays put.",
+  left: 0px,
+  top: 2070px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : roundBannerCode.RoundBanner {
+    doc: "Graphite's hide reviewed changes works this way. New: the review mark, kept per chat. The banner shows when a run later than the mark changed files, and goes when it is taken or dismissed.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+roundScope = frame {
+  doc: "Decided. Since your review shows only what changed after the mark. It is read only, so the commit box is gone.",
+  left: 1188px,
+  top: 2070px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : roundScopeCode.RoundScope {
+    doc: "The same join This Chat uses (threadComparison in packages/sdk/src/view/git-changes.ts), from the mark's snapshot to the latest run's. New: the scope and its row in the scope menu. The mark needs no ref in the repository: the server keeps a run's snapshot through its retention window, so an old mark can expire.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+roundAnswered = frame {
+  doc: "Open. The agent's answer sits under the comment it answers. You resolve a comment, the agent does not.",
+  left: 2376px,
+  top: 2070px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : roundAnsweredCode.RoundAnswered {
+    doc: "Check first: can a reply be tied to one comment? Each excerpt would carry an ID the agent names back, as T3 Code's review comments do. Without that, answers stay in the chat and a sent comment shows only Sent and Resolve.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+readyLocal = frame {
+  doc: "Decided. While the work is local, one row under the branch: files viewed, comments to send, a reviewer at work.",
+  left: 0px,
+  top: 3080px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : readyLocalCode.ReadyLocal {
+    doc: "The viewed count is client state today. The comment count comes with pinned comments, and the reviewer with its side chat's run. A part with nothing to say is absent, and so is the row.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+readyFailing = frame {
+  doc: "Decided. Once a pull request is open, the head lists what stands before a merge. A group opens only where something is wrong.",
+  left: 1188px,
+  top: 3080px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : readyFailingCode.ReadyFailing {
+    doc: "Status and Checks come from github.status today, and Ask Agent to Fix is in the redesign patch. New data: teammates' reviews, and Branch against the base. Tests has no source yet: leave the row out until it has one.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+readyToMerge = frame {
+  doc: "Decided. Nothing is wrong, so nothing is open: three groups, a line for each row.",
+  left: 2376px,
+  top: 3080px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : readyToMergeCode.ReadyToMerge {
+    doc: "Ready to merge needs the pull request's mergeable state, which github.status does not carry.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+reviewerStart = frame {
+  doc: "First step. Review starts a second agent on what the panel shows. You start it. It does not run after every turn.",
+  left: 0px,
+  top: 4090px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : reviewerStartCode.ReviewerStart {
+    doc: "No server work, and a review after every turn would cost a run per turn. It makes a side chat of this chat on the reviewer's model (chats.create with side_of) and sends it the patch the panel holds, since a side chat has no shell to run git with. New: the button, the prompt, and where the reviewer's model is chosen.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+reviewerChat = frame {
+  doc: "First step. The reviewer answers in a side chat tab. It reads and cannot edit. Add to Chat hands a finding to the author.",
+  left: 1188px,
+  top: 4090px,
+  width: 588px,
+  height: 784px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : reviewerChatCode.ReviewerChat {
+    doc: "Drawn with the side chat as it ships. Side chats are held to the tools that read and never write into the main chat (server/chats/side.go). Check first: the Codex harness opens its thread with full access (packages/agent/src/harness/codex.ts), so that limit may not reach it. The row in ready-local follows this chat's run.",
+    left: -698px,
+    top: -8px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+reviewerFindings = frame {
+  doc: "Later. Findings sit in the diff as comments from another author, each with Dismiss and a fix sent to the author.",
+  left: 2376px,
+  top: 4090px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : reviewerFindingsCode.ReviewerFindings {
+    doc: "Graphite and Codex show theirs this way. Waits on pinned comments. New: a tool the reviewer calls once per finding, with a path, a line and its words. Ask Claude to Fix makes the finding a pinned comment, so it goes out with the next review.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+notTakenPanelSend = frame {
+  doc: "Not taken. Send from the panel: a second send beside the composer's, and a second primary button beside Commit and Push.",
+  left: 0px,
+  top: 5134px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : notTakenPanelSendCode.NotTakenPanelSend {
+    doc: "Graphite sends a review this way, with Finish review.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+notTakenLocalList = frame {
+  doc: "Not taken. The list while the work is local: most rows are empty before a pull request, and it takes a third of the panel.",
+  left: 1188px,
+  top: 5134px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : notTakenLocalListCode.NotTakenLocalList {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+notTakenSideList = frame {
+  doc: "Not taken. The list beside the diff: at this width it wraps the code, and the file tree uses the same column.",
+  left: 2376px,
+  top: 5134px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : notTakenSideListCode.NotTakenSideList {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+notTakenHunks = frame {
+  doc: "Not taken. Keep or Undo on every edit: a click per edit, and it repeats staging. It stays in the code window.",
+  left: 3564px,
+  top: 5134px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : notTakenHunksCode.NotTakenHunks {
+    doc: "Zed removed it for external agents in February 2026, and its users called that a regression.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+notTakenChapters = frame {
+  doc: "Not taken for now. The author orders its change into chapters: the case for it is vendor claims only.",
+  left: 4752px,
+  top: 5134px,
+  width: 588px,
+  height: 750px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : notTakenChaptersCode.NotTakenChapters {
+    doc: "Plannotator, Linear and Graphite's Code Tours ship it. One report says it fails on commits of several hundred lines. It would need a contract with the agent.",
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}

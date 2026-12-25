@@ -18,44 +18,8 @@ import "icons/sf/transcript-status-stopped.png" as stoppedGlyph
 import "icons/sf/transcript-status-stale.png" as staleGlyph
 import "icons/sf/transcript-activity-changes.png" as changesGlyph
 import "icons/sf/transcript-activity-tool.png" as toolGlyph
+import "icons/sf/transcript-button-parent.png" as parentGlyph
 
-// Each row is as wide as the screen and holds its own insets, as `Inset` and the
-// 12pt above a `TranscriptEntry` do.
-// `Marker`: a note between two rules.
-export marker = frame {
-  meta: {code: "apps/ios/src/chat/marker.tsx#Marker"},
-  left: 0px,
-  top: 0px,
-  width: geo.device.width,
-  layout: {
-    grid: {
-      columns: [1fr, .auto, 1fr],
-      column-gap: geo.space.slot,
-      justify-items: .stretch,
-      align-items: .center
-    }
-  },
-  padding: [geo.space.slot, geo.space.turn, 0px],
-  children: [before, label, after],
-
-  before = frame {
-    height: 0.5px,
-    fill: color.role.divider
-  }
-
-  label = text : words.note {
-    min-height: chat.box.marker,
-    contents: "New",
-    vertical-align: .center
-  }
-
-  after = frame {
-    height: 0.5px,
-    fill: color.role.divider
-  }
-}
-
-// `Timestamp`: shown after a gap of 15 minutes.
 export timestamp = frame {
   meta: {code: "apps/ios/src/chat/timestamp.tsx#Timestamp"},
   left: 0px,
@@ -72,7 +36,6 @@ export timestamp = frame {
   }
 }
 
-// `UserMessage`: files, then the bubble, then how delivery stands.
 @variants(queuedMessage, sendingMessage, refusedMessage)
 export userMessage = frame {
   meta: {code: "apps/ios/src/chat/user-message.tsx#UserMessage"},
@@ -118,7 +81,6 @@ export userMessage = frame {
   }
 }
 
-// Queued, held, or waiting for the host: a clock under a faded bubble.
 export queuedMessage = frame : userMessage {
   left: 0px,
   top: 372px,
@@ -132,7 +94,6 @@ export queuedMessage = frame : userMessage {
   }
 }
 
-// Sending or joining: a spinner under a faded bubble.
 export sendingMessage = frame : userMessage {
   left: 0px,
   top: 534px,
@@ -178,7 +139,6 @@ export refusedMessage = frame : userMessage {
   }
 }
 
-// A reply's paragraph: 17pt on 24.
 export replyText = frame {
   meta: {code: "apps/ios/src/chat/answer-text.tsx#AnswerText"},
   left: 0px,
@@ -196,7 +156,6 @@ export replyText = frame {
   }
 }
 
-// `WorkLineBody`: what the turn is doing. The words before the first dot carry the tone.
 @variants(retryingLine, needsYouLine, failedLine, staleLine, quietLine)
 export workLine = frame {
   meta: {code: "apps/ios/src/chat/work-line.tsx#WorkLine"},
@@ -317,7 +276,6 @@ export staleLine = frame : workLine {
   }
 }
 
-// A turn that ended without failing has no glyph.
 export quietLine = frame : workLine {
   left: 500px,
   top: 576px,
@@ -334,7 +292,6 @@ export quietLine = frame : workLine {
   }
 }
 
-// `AgentRow`: a subagent, its state, and a chevron when its chat can open.
 @variants(
   needsYouAgent,
   failedAgent,
@@ -347,7 +304,7 @@ export agentRow = frame {
   meta: {code: "apps/ios/src/chat/agent-group.tsx#AgentRow"},
   left: 1000px,
   top: 0px,
-  width: chat.box.entry,
+  width: 100%,
   min-height: geo.sizes.target,
   layout: {
     grid: {
@@ -359,7 +316,7 @@ export agentRow = frame {
     }
   },
   padding: [geo.space.tight, 0px],
-  children: [mark, texts, chevron],
+  children: [mark, texts, chevron, rule],
 
   mark = frame {
     height: 18px,
@@ -371,6 +328,16 @@ export agentRow = frame {
       height: 18px,
       contents: workingGlyph
     }
+  }
+
+  rule = frame {
+    left: 40px,
+    bottom: 0px,
+    width: 100%,
+    height: 0.5px,
+    display: .none,
+    ignore-stack: .true,
+    fill: color.role.divider
   }
 
   texts = frame {
@@ -511,13 +478,12 @@ export staleAgent = frame : agentRow {
   }
 }
 
-// `FinishedLine`: folds two or more finished subagents.
 @variants(openFinishedLine)
 export finishedLine = frame {
   meta: {code: "apps/ios/src/chat/agent-group.tsx#FinishedLine"},
   left: 1000px,
   top: 770px,
-  width: chat.box.entry,
+  width: 100%,
   min-height: geo.sizes.target,
   layout: {
     grid: {
@@ -528,7 +494,7 @@ export finishedLine = frame {
       align-content: .center
     }
   },
-  children: [mark, label, chevron],
+  children: [mark, label, chevron, rule],
 
   mark = frame {
     height: 18px,
@@ -540,6 +506,16 @@ export finishedLine = frame {
       height: 18px,
       contents: finishedGlyph
     }
+  }
+
+  rule = frame {
+    left: 40px,
+    bottom: 0px,
+    width: 100%,
+    height: 0.5px,
+    display: .none,
+    ignore-stack: .true,
+    fill: color.role.divider
   }
 
   label = text : txt.content {
@@ -561,9 +537,12 @@ export openFinishedLine = frame : finishedLine {
   chevron {
     contents: chevronUp
   }
+
+  rule {
+    display: .visible
+  }
 }
 
-// A group of rows between the composer's insets.
 export entryGroup = frame {
   left: 1000px,
   top: 986px,
@@ -572,7 +551,146 @@ export entryGroup = frame {
   padding: [geo.space.slot, geo.space.turn, 0px]
 }
 
-// `SummaryLine`: where earlier context was folded into a summary.
+export agentCard = frame {
+  left: 1000px,
+  top: 1100px,
+  width: geo.device.width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  padding: [geo.space.slot, geo.space.gutter, 0px],
+  children: card,
+
+  card = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    fill: chat.surface.block,
+    corner-radius: geo.radii.grouped-card,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    padding: [geo.space.tight, geo.space.slot]
+  }
+}
+
+@variants(failedJobRow, stoppedJobRow)
+export jobRow = frame {
+  meta: {code: "apps/ios/src/chat/job-report-line.tsx#JobReport"},
+  left: 1000px,
+  top: 1220px,
+  width: 100%,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  padding: [0px, 0px, geo.space.control],
+  children: [head, rule],
+
+  head = frame {
+    width: 100%,
+    min-height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [28px, 1fr, 12px],
+        column-gap: geo.space.slot,
+        justify-items: .stretch,
+        align-items: .center,
+        align-content: .center
+      }
+    },
+    padding: [geo.space.tight, 0px],
+    children: [mark, texts, chevron],
+
+    mark = frame {
+      height: 18px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 18px,
+        height: 18px,
+        contents: finishedGlyph
+      }
+    }
+
+    texts = frame {
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      children: [line, note],
+
+      line = text : txt.content {
+        width: 100%,
+        contents: "Done · pnpm build",
+        subrange[0].fill[0].color: color.role.secondary-label,
+        subrange[0].range: [0, 4]
+      }
+
+      note = text : words.note {
+        width: 100%,
+        contents: "Exited with code 0."
+      }
+    }
+
+    chevron = asset {
+      width: 12px,
+      height: 12px,
+      contents: chevronRight
+    }
+  }
+
+  rule = frame {
+    left: 40px,
+    bottom: 0px,
+    width: 100%,
+    height: 0.5px,
+    display: .none,
+    ignore-stack: .true,
+    fill: color.role.divider
+  }
+}
+
+export failedJobRow = frame : jobRow {
+  left: 1000px,
+  top: 1330px,
+
+  head {
+    texts {
+      line {
+        subrange[0].fill[0].color: color.role.error-ink,
+        subrange[0].range: [0, 6],
+        contents: "Failed · pnpm vitest run"
+      }
+
+      note {
+        contents: "Exited with code 1."
+      }
+    }
+
+    mark {
+      glyph {
+        contents: failedGlyph
+      }
+    }
+  }
+}
+
+export stoppedJobRow = frame : jobRow {
+  left: 1000px,
+  top: 1440px,
+
+  head {
+    texts {
+      line {
+        subrange[0].range: [0, 7],
+        contents: "Stopped · pnpm dev"
+      }
+
+      note {
+        contents: "Exited when it was stopped."
+      }
+    }
+
+    mark {
+      glyph {
+        contents: stoppedGlyph
+      }
+    }
+  }
+}
+
 @variants(openSummaryLine)
 export summaryLine = frame {
   meta: {code: "apps/ios/src/chat/summary-line.tsx#SummaryLine"},
@@ -605,7 +723,6 @@ export openSummaryLine = frame : summaryLine {
   }
 }
 
-// `ToolOutput` folded to one line.
 export foldedOutput = frame {
   meta: {code: "apps/ios/src/chat/tool-output.tsx#ToolOutput"},
   left: 1500px,
@@ -621,7 +738,7 @@ export foldedOutput = frame {
       align-content: .center
     }
   },
-  fill: chat.surface.quiet,
+  fill: chat.surface.block,
   corner-radius: geo.radii.code,
   corner-smoothing: 0.6,
   padding: [0px, geo.space.slot],
@@ -633,18 +750,17 @@ export foldedOutput = frame {
 
   show = text : words.note {
     contents: "Show output",
-    fill[0].color: chat.ink.link
+    fill[0].color: chat.ink.info
   }
 }
 
-// `ToolOutput` open: the first or last 40 lines, then a button for the rest.
 export openOutput = frame {
   meta: {code: "apps/ios/src/chat/tool-output.tsx#ToolOutput"},
   left: 1500px,
   top: 292px,
   width: chat.box.entry,
   layout: {stack: {direction: .column}},
-  fill: chat.surface.quiet,
+  fill: chat.surface.block,
   corner-radius: geo.radii.code,
   corner-smoothing: 0.6,
   overflow: .clip,
@@ -668,7 +784,7 @@ export openOutput = frame {
     padding: [geo.space.control, 0px, 0px],
     children: all,
 
-    all = frame : buttons.outlineButton {
+    all = frame : buttons.pageButton {
       label {
         contents: "Show all 212 lines"
       }
@@ -676,7 +792,34 @@ export openOutput = frame {
   }
 }
 
-// `DiffStat`: lines added and removed.
+export foldedWell = frame : foldedOutput {
+  left: 1500px,
+  top: 760px,
+  width: 100%,
+  fill[0].color: chat.surface.well
+}
+
+export openWell = frame : openOutput {
+  left: 1500px,
+  top: 868px,
+  width: 100%,
+  fill[0].color: chat.surface.well,
+
+  more {
+    all {
+      fill[0].color: chat.surface.block
+    }
+  }
+
+  output {
+    width: 100%
+  }
+
+  command {
+    width: 100%
+  }
+}
+
 export diffStat = text : words.code {
   meta: {code: "apps/ios/src/changes/diff-stat.tsx#DiffStat"},
   left: 1500px,
@@ -687,9 +830,8 @@ export diffStat = text : words.code {
   subrange[0].range: [4, 7]
 }
 
-// `ChangesStrip`: the turn's file changes, under the last reply.
 export changesStrip = frame {
-  meta: {code: "apps/ios/src/changes/changes-strip.tsx#ChangesStrip"},
+  meta: {code: "apps/ios/src/chat/changes-card.tsx#ChangesCard"},
   left: 1500px,
   top: 548px,
   width: geo.device.width,
@@ -702,8 +844,19 @@ export changesStrip = frame {
       align-content: .center
     }
   },
-  padding: [0px, geo.space.turn],
-  children: [glyph, label, stat, chevron],
+  padding: [0px, 28px],
+  children: [plate, glyph, label, stat, chevron],
+
+  plate = frame {
+    left: geo.space.gutter,
+    bottom: 0px,
+    width: 370px,
+    height: geo.sizes.target,
+    ignore-stack: .true,
+    fill: chat.surface.block,
+    corner-radius: geo.radii.card,
+    corner-smoothing: 0.6
+  }
 
   glyph = asset {
     width: 18px,
@@ -712,7 +865,7 @@ export changesStrip = frame {
   }
 
   label = text : words.cardButton {
-    min-height: 36px,
+    min-height: geo.sizes.target,
     contents: "3 files changed",
     vertical-align: .center
   }
@@ -726,7 +879,6 @@ export changesStrip = frame {
   }
 }
 
-// `ToolLine` in the Activity sheet: 17pt words after a 16pt or 18pt glyph.
 export toolLine = frame {
   meta: {code: "apps/ios/src/chat/run-sheet-row.tsx#RunSheetRow"},
   left: 1500px,
@@ -770,7 +922,6 @@ export toolLine = frame {
   }
 }
 
-// `ParentMessage`: what the parent agent asked, in a subagent's chat.
 export parentMessage = frame {
   meta: {code: "apps/ios/src/chat/parent-message.tsx#ParentMessage"},
   left: 0px,
@@ -783,7 +934,7 @@ export parentMessage = frame {
   card = frame {
     width: 100%,
     layout: {stack: {direction: .column, align-items: .stretch, item-gap: 2px}},
-    fill: chat.surface.quiet,
+    fill: chat.surface.block,
     corner-radius: geo.radii.bubble,
     corner-smoothing: 0.6,
     padding: [geo.space.control, geo.space.gutter, geo.space.slot],
@@ -800,7 +951,6 @@ export parentMessage = frame {
   }
 }
 
-// The state at the leading end of `SubagentBar`. The words wrap to two lines beside two buttons.
 export barStatus = frame {
   meta: {code: "apps/ios/src/chat/subagent-bar.tsx#SubagentBar"},
   left: 500px,
@@ -817,14 +967,13 @@ export barStatus = frame {
   }
 
   body = text : txt.content {
-    contents: "Working · 2m 14s",
+    contents: "Working\n2m 14s",
     fill[0].color: color.role.secondary-label,
     subrange[0].fill[0].color: chat.ink.link,
     subrange[0].range: [0, 7]
   }
 }
 
-// `Bar`: a row of the dock.
 export dockBar = frame {
   meta: {code: "apps/ios/src/ui/layout.tsx#Bar"},
   left: 500px,
@@ -832,4 +981,33 @@ export dockBar = frame {
   width: geo.device.width,
   layout: {stack: {align-items: .center, item-gap: geo.space.control}},
   padding: [geo.space.control, geo.space.gutter]
+}
+
+export subagentBar = frame : dockBar {
+  meta: {code: "apps/ios/src/chat/subagent-bar.tsx#SubagentBar"},
+  left: 500px,
+  top: 880px,
+  overrides: [
+    insert(status, after = .nil),
+    insert(stop, after = status),
+    insert(parent, after = stop)
+  ],
+
+  status = frame : barStatus {}
+
+  stop = frame : buttons.glassPill {}
+
+  parent = frame : buttons.glassPill {
+    glass {
+      glyph {
+        width: 17px,
+        height: 16px,
+        contents: parentGlyph
+      }
+
+      label {
+        contents: "Open Parent"
+      }
+    }
+  }
 }

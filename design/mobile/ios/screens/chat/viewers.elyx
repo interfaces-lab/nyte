@@ -1,8 +1,10 @@
 import "tokens/transcript.elyx" as chat
+import "tokens/chat-E.elyx" as mine
 import "components/transcript-chat.elyx" as chatkit
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
+import "tokens/type.elyx" as typo
 import "components/glass.elyx" as glass
 import "components/transcript-media.elyx" as media
 import "components/transcript-text.elyx" as wording
@@ -17,16 +19,14 @@ import "tokens/composer-color.elyx" as ship
 import "components/composer-text.elyx" as ct
 import "components/composer-markup.elyx" as mark
 import "components/composer-phone.elyx" as ph
+import "components/transcript-rows.elyx" as rows
 import "icons/composer-stroke.svg" as strokeArt
 import "components/composer-alert.elyx" as alert
-import "components/transcript-rows.elyx" as rows
 import "components/transcript-canvas.elyx" as canvas
 import "screens/chat/transcript.elyx" as transcriptBoards
 import "screens/chat/attachments.elyx" as attachmentsBoards
 
-// A photo, full screen. It grows out of its thumbnail and is always dark.
 export photoViewer = frame : chatkit.chatScreen {
-  doc: "The first of two photos. Swipe to turn the page, pull down to close, and tap to hide the buttons.",
   meta: {
     actions: "photo-viewer.toggle-chrome photo-viewer.double-tap photo-viewer.pinch photo-viewer.pan photo-viewer.page photo-viewer.dismiss photo-viewer.adjust photo-viewer.escape",
     code: "apps/ios/src/chat/photo-viewer.tsx#PhotoViewer",
@@ -41,8 +41,8 @@ export photoViewer = frame : chatkit.chatScreen {
     insert(share, after = close),
     insert(save, after = share),
     remove(chatkit.chatScreen.topBar),
-    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.transcript)
   ],
 
@@ -53,7 +53,25 @@ export photoViewer = frame : chatkit.chatScreen {
   }
 
   statusBar {
-    doc: "The viewer doesn’t set the status bar, so in light appearance its ink stays dark over the dark screen."
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
   }
 
   photo = frame : media.dawnPhoto {
@@ -69,14 +87,14 @@ export photoViewer = frame : chatkit.chatScreen {
 
   close = frame : media.nightDisc {
     meta: {actions: "photo-viewer.close", surface: "ios-chat/Photo viewer"},
-    left: 12px,
+    left: 16px,
     top: 70px,
     connections[0].target: transcriptBoards.messageSent
   }
 
   share = frame : media.nightDisc {
     meta: {actions: "photo-viewer.share", surface: "ios-chat/Photo viewer"},
-    left: 294px,
+    left: 290px,
     top: 70px,
     connections[0].target: ::photoShareFailedAlert,
 
@@ -91,7 +109,7 @@ export photoViewer = frame : chatkit.chatScreen {
 
   save = frame : media.nightDisc {
     meta: {actions: "photo-viewer.save", surface: "ios-chat/Photo viewer"},
-    left: 346px,
+    left: 342px,
     top: 70px,
     connections[0].target: ::photoPermissionAlert,
 
@@ -105,9 +123,7 @@ export photoViewer = frame : chatkit.chatScreen {
   }
 }
 
-// Nyte may not add to Photos.
 export photoPermissionAlert = frame : photoViewer {
-  doc: "Save was pressed and Photos is off for Nyte.",
   meta: {
     code: "apps/ios/src/chat/photo-viewer.tsx#PhotoActions",
     surface: "ios-chat/Photo permission alert"
@@ -163,9 +179,7 @@ export photoPermissionAlert = frame : photoViewer {
   }
 }
 
-// Share or Save failed.
 export photoShareFailedAlert = frame : photoViewer {
-  doc: "The share sheet didn’t open.",
   meta: {
     code: "apps/ios/src/chat/photo-viewer.tsx#PhotoActions",
     surface: "ios-chat/Photo failure alert"
@@ -199,15 +213,14 @@ export photoShareFailedAlert = frame : photoViewer {
   }
 }
 
-// A file from the host in the system’s preview.
 export quickLook = frame : chatkit.chatScreen {
-  doc: "The system’s preview, with its own controls. They differ by file type.",
   meta: {
     code: "apps/ios/src/chat/server-files.ts#quickLookServerFile",
     surface: "ios-chat/Quick Look"
   },
   left: 2106px,
   top: 0px,
+  fill[0].color: mine.system.page,
   overrides: [
     insert(code, after = chatkit.chatScreen.homeIndicator),
     insert(fileName, after = code),
@@ -215,8 +228,8 @@ export quickLook = frame : chatkit.chatScreen {
     insert(share, after = done),
     insert(find, after = share),
     remove(chatkit.chatScreen.topBar),
-    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.transcript)
   ],
 
@@ -271,10 +284,8 @@ export quickLook = frame : chatkit.chatScreen {
   }
 }
 
-// Drawing on a staged photo, and saying what should change.
 @with-context(appearance="dark")
 export markup = frame : mark.editor {
-  doc: "Nothing marked yet, so undo is off. A drag draws, a tap adds a point.",
   meta: {surface: "ios-chat/Markup"},
   left: 0px,
   top: 1134px,
@@ -340,7 +351,6 @@ export markup = frame : mark.editor {
 
 @with-context(appearance="dark")
 export markupMarked = frame : mark.editor {
-  doc: "A stroke and two points. Cancel now asks before it closes.",
   meta: {surface: "ios-chat/Markup"},
   left: 702px,
   top: 1134px,
@@ -420,7 +430,6 @@ export markupMarked = frame : mark.editor {
 
 @with-context(appearance="dark")
 export markupPointSelected = frame : mark.editor {
-  doc: "A point is selected. Its comment replaces the hint, and Done on the keyboard deselects it.",
   meta: {
     actions: "markup.comment-done markup.point-edit-a11y markup.point-left markup.point-right markup.point-up markup.point-down",
     surface: "ios-chat/Markup"
@@ -464,7 +473,6 @@ export markupPointSelected = frame : mark.editor {
   }
 
   one = frame : mark.marker {
-    doc: "Dragging moves it. VoiceOver can edit its comment and move it 5% at a time.",
     meta: {actions: "markup.move-point", surface: "ios-chat/Markup"},
     left: 190px,
     top: 338px
@@ -484,9 +492,7 @@ export markupPointSelected = frame : mark.editor {
     top: 329px
   }
 
-  p1 = frame : mark.pointChip {
-    border[0].color: ship.markup.white
-  }
+  p1 = frame : mark.pointChipChosen {}
 
   p2 = frame : mark.pointChip {
     badge {
@@ -519,7 +525,6 @@ export markupPointSelected = frame : mark.editor {
 
 @with-context(appearance="dark")
 export discardMarkupAlert = frame : mark.editor {
-  doc: "Leaving markup with changes.",
   meta: {surface: "ios-chat/Discard markup alert"},
   left: 2106px,
   top: 1134px,
@@ -549,7 +554,7 @@ export discardMarkupAlert = frame : mark.editor {
         ],
 
         cancel {
-          connections[0].target: ::markup,
+          connections[0].target: ::markupMarked,
           meta: {
             actions: "discard-markup.keep",
             surface: "ios-chat/Discard markup alert"
@@ -587,9 +592,7 @@ export discardMarkupAlert = frame : mark.editor {
   }
 }
 
-// A canvas the agent drew, live in the transcript.
 export canvasCard = frame : chatkit.chatScreen {
-  doc: "The canvas runs its own controls, and its state is kept.",
   meta: {
     code: "apps/ios/src/chat/canvas-card.tsx#CanvasCard",
     surface: "ios-chat/Canvas card"
@@ -644,9 +647,7 @@ export canvasCard = frame : chatkit.chatScreen {
   }
 }
 
-// A canvas, full screen. It is always dark.
 export canvasScreen = frame : chatkit.chatScreen {
-  doc: "The canvas centers when it is shorter than the screen.",
   meta: {
     actions: "canvas.dismiss-swipe",
     code: "apps/ios/src/chat/canvas-screen.tsx#CanvasScreen",
@@ -657,8 +658,8 @@ export canvasScreen = frame : chatkit.chatScreen {
   fill[0].color: chat.night.paper,
   overrides: [
     insert(drawing, after = chatkit.chatScreen.homeIndicator),
-    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
     remove(chatkit.chatScreen.transcript)
   ],
 
@@ -679,9 +680,13 @@ export canvasScreen = frame : chatkit.chatScreen {
       shadow[1]: .nil,
 
       name {
+        fill[0].color: chat.night.label,
         contents: "Failed deliveries, version 2",
-        font-size: 17,
-        fill[0].color: chat.night.label
+        font-size: typo.size.title
+      }
+
+      tile {
+        display: .none
       }
     }
 
@@ -729,7 +734,6 @@ export canvasScreen = frame : chatkit.chatScreen {
   drawing = frame : canvas.nightCanvas {
     meta: {actions: "canvas.content", surface: "ios-chat/Canvas screen"},
     left: 16px,
-    top: 340px,
-    corner-radius: geo.radii.code
+    top: 340px
   }
 }

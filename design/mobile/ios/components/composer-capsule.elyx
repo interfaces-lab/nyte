@@ -11,8 +11,6 @@ import "icons/sf/composer-mic-24-label.png" as iMic24Label
 import "icons/sf/composer-pencil-14-secondary-semibold.png" as iPencil14SecondarySemibold
 import "icons/sf/composer-plus-22-label.png" as iPlus22Label
 
-// The composer: one glass capsule docked over the chat.
-// `ModelChip`: opens the model picker.
 export modelChip = frame {
   meta: {code: "apps/ios/src/composer/model-chip.tsx#ModelChip"},
   left: 0px,
@@ -37,7 +35,6 @@ export modelChip = frame {
   }
 }
 
-// `ProjectChip`: the folder the next chat starts in.
 export projectChip = frame {
   meta: {code: "apps/ios/src/composer/start-options.tsx#ProjectChip"},
   left: 260px,
@@ -65,7 +62,6 @@ export projectChip = frame {
   }
 }
 
-// Between the project and the model.
 export chipRule = frame {
   left: 380px,
   top: 15px,
@@ -74,7 +70,6 @@ export chipRule = frame {
   fill: ship.role.divider
 }
 
-// `ComposerCapsule`, open: focused, or holding a draft.
 export capsule = frame {
   meta: {code: "apps/ios/src/composer/composer-capsule.tsx#ComposerCapsule"},
   left: 0px,
@@ -171,7 +166,6 @@ export capsule = frame {
   }
 }
 
-// At rest: one line, with the options hidden.
 export capsuleRest = frame : capsule {
   left: 0px,
   top: 200px,
@@ -231,7 +225,6 @@ export capsuleRest = frame : capsule {
   }
 }
 
-// `NoteRow`: what the composer is doing, with the way out.
 export note = frame {
   meta: {code: "apps/ios/src/composer/composer-notes.tsx#ComposerNotes"},
   left: 0px,
@@ -272,16 +265,6 @@ export note = frame {
   }
 }
 
-// `StatusLine`: a refusal, or what a send waits for.
-export status = text : ct.meta {
-  left: 0px,
-  top: 320px,
-  width: 354px,
-  contents: "Will send when MacBook Pro is back"
-}
-
-// The dock: notes above the capsule, 8pt clear of what is below. Place it
-// with `bottom` on the home indicator or the keyboard.
 @variants(dockRest)
 export dock = frame {
   left: 0px,
@@ -308,7 +291,6 @@ export dockRest = frame : dock {
   rest = frame : capsuleRest {}
 }
 
-// The composer while recent photos are fanned out: the plus turns to a cross.
 export dockTray = frame : dockRest {
   left: 0px,
   top: 580px,
@@ -324,7 +306,6 @@ export dockTray = frame : dockRest {
   }
 }
 
-// The paper that fades in behind the tray.
 export trayBand = frame {
   left: 0px,
   top: 680px,
@@ -341,7 +322,6 @@ export trayBand = frame {
   }
 }
 
-// A new chat's composer: the project comes before the model, whose name gives way.
 export dockNew = frame : dock {
   left: 480px,
   top: 360px,

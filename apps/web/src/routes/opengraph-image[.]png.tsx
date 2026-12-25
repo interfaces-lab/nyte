@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MOON } from "~/components/landing/hero-5/ascii-moon";
+import { MARK_PATH, MARK_VIEWBOX } from "~/components/brand/mark";
 import { fixed } from "~/lib/cache";
 import { appName } from "~/lib/shared";
 
@@ -52,22 +52,9 @@ export const Route = createFileRoute("/opengraph-image.png")({
                 </div>
               </div>
             </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                flexShrink: 0,
-                fontSize: 19,
-                lineHeight: 1.25,
-              }}
-            >
-              {MOON.map((row, index) => (
-                // oxlint-disable-next-line react/no-array-index-key -- the mark's rows are fixed, known by their place
-                <div key={index} style={{ display: "flex", whiteSpace: "pre" }}>
-                  {row}
-                </div>
-              ))}
-            </div>
+            <svg viewBox={MARK_VIEWBOX} width={340} height={340} fill="currentColor">
+              <path d={MARK_PATH} />
+            </svg>
           </div>,
           { ...cardSize, fonts: cardFonts(), headers: fixed },
         );

@@ -117,6 +117,7 @@ function createBrowserFallback(): ShellBridge {
     restartServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
     stopServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
     startServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    restartOnboarding: () => Promise.reject(new Error("Onboarding runs in the Nyte app.")),
   };
 }
 

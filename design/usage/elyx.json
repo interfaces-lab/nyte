@@ -1,0 +1,19 @@
+{
+  "files": {
+    "include": [
+      "."
+    ]
+  },
+  "code": {
+    "include": [
+      "components"
+    ]
+  },
+  "dependencies": {
+    "nds": "../nds"
+  },
+  "canvasColor": {
+    "file": "tokens/canvas.elyx",
+    "token": "canvas.bg"
+  }
+}

@@ -2,6 +2,12 @@
 @import "./scroll-area.css";
 @import "./forced-colors.css";
 
+@property --_prose-measure {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
 @layer base {
   *,
   ::after,

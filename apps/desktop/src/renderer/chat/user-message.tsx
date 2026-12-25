@@ -122,9 +122,10 @@ export interface MessageEditing {
 }
 
 type UserMessageViewProps =
-  | { readonly content: UserContent; readonly pending: true }
+  | { readonly content: UserContent; readonly sender?: ReactNode; readonly pending: true }
   | {
       readonly content: UserContent;
+      readonly sender?: ReactNode;
       readonly pending?: false;
       readonly entry: IdEntry;
       readonly clipped: boolean;
@@ -276,6 +277,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           <BubbleContent
             render={<Row variant="bare" data-testid="turn-user" xstyle={bubbleStyles.default} />}
           >
+            {view.sender}
             {images.length > 0 && (
               <div {...props(turnStyles.userImages)}>
                 {images.map((item) => (

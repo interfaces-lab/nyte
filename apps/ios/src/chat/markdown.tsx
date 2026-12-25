@@ -70,6 +70,7 @@ export function Markdown(props: {
         enableTaskListItemToggle={false}
         enableCodeBlockWrapToggle={false}
         selectable
+        selectionColor={theme.accent}
         contextMenuItems={
           copyMessage && !streaming
             ? [

@@ -1,10 +1,10 @@
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
+import "tokens/transcript.elyx" as chat
 import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
 import "icons/sf/composer-xmark-17-label-semibold-n.png" as iXmark17LabelSemiboldN
 
-// A form sheet with a native bar, over a dimmed screen.
 @variants(sheetFull)
 export sheet = frame {
   left: 0px,
@@ -19,8 +19,13 @@ export sheet = frame {
     bottom: 8px,
     width: 386px,
     height: 434px,
-    fill: ship.role.elevated,
-    corner-radius: [34px, 34px, 54px, 54px],
+    fill: ship.role.paper,
+    corner-radius: [
+      geo.radii.sheet,
+      geo.radii.sheet,
+      chat.corner.sheet-bottom,
+      chat.corner.sheet-bottom
+    ],
     corner-smoothing: 0.6,
     overflow: .clip,
     children: [grabber, bar],
@@ -76,7 +81,6 @@ export sheet = frame {
   }
 }
 
-// At full height the sheet meets the screen's edges.
 export sheetFull = frame : sheet {
   left: 500px,
   top: 0px,
@@ -91,6 +95,6 @@ export sheetFull = frame : sheet {
     bottom: 0px,
     width: geo.device.width,
     height: 812px,
-    corner-radius: [38px, 38px, 0px, 0px]
+    corner-radius: [geo.radii.sheet, geo.radii.sheet, 0px, 0px]
   }
 }

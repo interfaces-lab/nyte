@@ -67,6 +67,7 @@ __pycache__/
 /design/nds/guidelines/
 /design/shipped/*/components/
 /design/shipped/*/screens/
+/design/onboarding/components/app/
 
 .zig-cache/
 

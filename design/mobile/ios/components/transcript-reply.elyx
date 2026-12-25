@@ -1,21 +1,19 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
-import "tokens/type.elyx" as typo
 import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 import "components/transcript-text.elyx" as words
 import "icons/sf/transcript-code-copy.png" as copyGlyph
 
-// A file, agent or skill link: a capsule in the line.
 @variants(skillPill, busyPill)
 export linkPill = frame {
   meta: {code: "apps/ios/src/chat/markdown-style.ts#markdownStyle"},
   left: 0px,
   top: 0px,
   layout: {stack: {}},
-  fill: chat.surface.quiet,
+  fill: chat.surface.block,
   corner-radius: geo.radii.capsule,
-  padding: [0px, geo.space.glyph-label],
+  padding: [1px, geo.space.glyph-label],
   children: label,
 
   label = text : txt.body {
@@ -34,7 +32,6 @@ export skillPill = frame : linkPill {
   }
 }
 
-// The link that is loading into Quick Look.
 export busyPill = frame : linkPill {
   left: 0px,
   top: 176px,
@@ -44,24 +41,6 @@ export busyPill = frame : linkPill {
   }
 }
 
-// `code` inside a sentence.
-export inlineCode = frame {
-  left: 0px,
-  top: 264px,
-  layout: {stack: {}},
-  fill: chat.surface.button,
-  corner-radius: 4px,
-  padding: [1px, geo.space.tight],
-  children: label,
-
-  label = text : words.code {
-    contents: "failed_at",
-    font-size: chat.scale.mono,
-    line-height: chat.scale.mono-leading
-  }
-}
-
-// One line of a paragraph that holds a capsule or code between its words.
 export mixedLine = frame {
   left: 0px,
   top: 351px,
@@ -74,7 +53,6 @@ export mixedLine = frame {
   }
 }
 
-// A list item: the marker in the 16pt margin.
 export listItem = frame {
   left: 0px,
   top: 439px,
@@ -100,15 +78,14 @@ export listItem = frame {
   }
 }
 
-// A fenced code block: the library's header, then the code.
 export codeBlock = frame {
   left: 500px,
   top: 0px,
   width: chat.box.entry,
   layout: {stack: {direction: .column, align-items: .stretch}},
-  fill: chat.surface.button,
-  border: {color: color.role.divider, width: 0.5px},
+  fill: chat.surface.block,
   corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
   overflow: .clip,
   padding: [10px, 0px, geo.space.slot],
   children: [header, rule, body],
@@ -120,14 +97,9 @@ export codeBlock = frame {
     padding: [0px, geo.space.slot],
     children: [language, copy],
 
-    language = text {
-      opacity: 0.6,
-      fill: color.role.label,
+    language = text : txt.badgeLabel {
       contents: "ts",
-      font-size: 11,
-      font-family: typo.family.sans,
-      font-style: "Medium",
-      line-height: 1.273
+      fill[0].color: color.role.tertiary-label
     }
 
     copy = asset {
@@ -140,8 +112,8 @@ export codeBlock = frame {
 
   rule = frame {
     width: 100%,
-    height: 1px,
-    fill: chat.surface.code-rule
+    height: 0.5px,
+    fill: color.role.divider
   }
 
   body = frame {
@@ -178,7 +150,6 @@ export codeBlock = frame {
   }
 }
 
-// One row of a table.
 export tableRow = frame {
   left: 500px,
   top: 377px,
@@ -211,15 +182,14 @@ export tableRow = frame {
   }
 }
 
-// A table: 15pt cells between hairlines.
 export replyTable = frame {
   left: 500px,
   top: 205px,
   width: chat.box.entry,
   layout: {stack: {direction: .column, align-items: .stretch}},
-  fill: chat.surface.quiet,
-  border: {color: color.role.divider, width: 0.5px},
+  fill: chat.surface.block,
   corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
   overflow: .clip,
   children: [header, first, last],
 

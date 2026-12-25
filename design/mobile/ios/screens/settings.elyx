@@ -1,13 +1,19 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
+import "tokens/settings.elyx" as own
 import "components/device.elyx" as device
 import "components/form.elyx" as form
 import "components/sheet.elyx" as sheet
+import "components/settings-kit.elyx" as kit
 import "screens/settings-pages.elyx" as pages
-import "icons/sf/tile-spending.png" as spendingGlyph
-import "icons/sf/tile-laptop.png" as laptopGlyph
+import "screens/tailscale.elyx" as tailscaleBoards
+import "screens/spending.elyx" as spendingBoards
 import "icons/sf/tile-host.png" as hostGlyph
 import "icons/sf/tile-add.png" as addGlyph
+import "icons/sf/tile-chats.png" as chatsGlyph
+import "screens/hosts.elyx" as hostBoards
+import "icons/sf/tile-spending.png" as spendingGlyph
+import "icons/sf/tile-laptop.png" as laptopGlyph
 import "icons/sf/tile-tailscale.png" as tailscaleGlyph
 import "icons/sf/tile-folders.png" as foldersGlyph
 import "icons/sf/tile-steer.png" as steerGlyph
@@ -17,12 +23,15 @@ import "icons/sf/tile-agents.png" as agentsGlyph
 import "icons/sf/tile-storage.png" as storageGlyph
 import "icons/sf/tile-appearance.png" as appearanceGlyph
 import "icons/sf/tile-font.png" as fontGlyph
+import "icons/sf/settings-info-link.png" as infoGlyph
 
-// The Settings sheet, opened from the home bar's Settings button. Shown at
-// its full scroll length.
-settings = frame {
-  doc: "Settings sheet, scrolled through its full length. Home Bar is gone: the home bar no longer has layouts to choose from.",
-  meta: {code: "apps/ios/src/settings/settings-screen.tsx#SettingsScreen"},
+@variants(settingsHostActions)
+export settings = frame {
+  meta: {
+    actions: "settings.refresh",
+    code: "apps/ios/src/settings/settings-screen.tsx#SettingsScreen",
+    surface: "ios-home/Settings"
+  },
   left: 0px,
   top: 0px,
   width: geo.device.width,
@@ -38,16 +47,25 @@ settings = frame {
     height: .auto,
     overrides: [insert(content, after = sheet.sheetPanel.bar)],
 
+    bar {
+      close {
+        meta: {actions: "settings.close", surface: "ios-home/Settings"}
+      }
+    }
+
     content = frame {
       width: 100%,
       layout: {
-        stack: {direction: .column, align-items: .center, item-gap: 28px}
+        stack: {
+          direction: .column,
+          align-items: .center,
+          item-gap: own.sizes.section-gap
+        }
       },
       padding: [geo.space.control, geo.space.gutter, 0px],
       children: [limits, spending, hosts, network, delivery, server, display],
 
       limits = frame {
-        doc: "Plan limits for each signed-in subscription, read from the host.",
         layout: {stack: {direction: .column}},
         children: [limitsTitle, limitsCard],
 
@@ -93,9 +111,9 @@ settings = frame {
       }
 
       spending = frame : form.formCard {
-        doc: "Closes the sheet and opens spending in the chat list.",
-
         first {
+          connections[0].target: spendingBoards.spending,
+
           tile {
             fill[0].color: color.tile.green,
 
@@ -105,6 +123,8 @@ settings = frame {
               contents: spendingGlyph
             }
           }
+
+          meta: {actions: "settings.spending", surface: "ios-home/Settings"},
 
           body {
             texts {
@@ -129,11 +149,13 @@ settings = frame {
         hostsCard = frame : form.formCard {
           overrides: [
             insert(studio, after = form.formCard.first),
-            insert(addHost, after = studio)
+            insert(staging, after = studio),
+            insert(addHost, after = staging)
           ],
 
-          @with-variant(form.formRowCheck)
           first {
+            connections[0].target: hostBoards.connection,
+
             tile {
               fill[0].color: color.tile.blue,
 
@@ -147,6 +169,14 @@ settings = frame {
             body {
               border[0].visible: .true,
 
+              trail {
+                chevron {
+                  width: 20px,
+                  height: 20px,
+                  contents: infoGlyph
+                }
+              }
+
               texts {
                 detail {
                   contents: "Connected over Tailscale",
@@ -158,13 +188,19 @@ settings = frame {
                 }
               }
             }
+
+            meta: {
+              actions: "settings.active-host",
+              surface: "ios-home/Settings"
+            }
           }
 
           studio = frame : form.formRow {
+            meta: {actions: "settings.other-host", surface: "ios-home/Settings"},
+
             tile {
               glyph {
                 width: 22px,
-                height: 19px,
                 contents: hostGlyph
               }
             }
@@ -183,13 +219,46 @@ settings = frame {
 
                 detail {
                   display: .visible,
-                  contents: "Last connected yesterday"
+                  contents: "mac-studio.tail4c2e.ts.net"
+                }
+              }
+            }
+          }
+
+          staging = frame : form.formRow {
+            meta: {actions: "settings.other-host", surface: "ios-home/Settings"},
+
+            tile {
+              glyph {
+                width: 22px,
+                contents: hostGlyph
+              }
+            }
+
+            body {
+              trail {
+                chevron {
+                  display: .none
+                }
+              }
+
+              texts {
+                label {
+                  contents: "staging-1"
+                }
+
+                detail {
+                  display: .visible,
+                  contents: "staging-1.tail4c2e.ts.net"
                 }
               }
             }
           }
 
           addHost = frame : form.formRowAction {
+            meta: {actions: "settings.add-host", surface: "ios-home/Settings"},
+            connections[0].target: hostBoards.settingsAddHostMenu,
+
             tile {
               fill[0].color: color.tile.green,
 
@@ -208,6 +277,12 @@ settings = frame {
                   contents: "Add Host"
                 }
               }
+
+              trail {
+                updown {
+                  display: .visible
+                }
+              }
             }
           }
         }
@@ -217,6 +292,8 @@ settings = frame {
         overrides: [insert(folders, after = form.formCard.first)],
 
         first {
+          connections[0].target: tailscaleBoards.tailscalePage,
+
           body {
             border[0].visible: .true,
 
@@ -228,21 +305,22 @@ settings = frame {
 
             trail {
               value {
-                contents: "Built-in"
+                contents: "Connected"
               }
             }
           }
 
+          meta: {actions: "settings.tailscale", surface: "ios-home/Settings"},
+
           tile {
             glyph {
-              width: 19px,
-              height: 19px,
               contents: tailscaleGlyph
             }
           }
         }
 
         folders = frame : form.formRow {
+          meta: {actions: "settings.folders", surface: "ios-home/Settings"},
           connections[0].target: pages.foldersPage,
 
           tile {
@@ -260,7 +338,7 @@ settings = frame {
 
             trail {
               value {
-                contents: "6"
+                contents: "4"
               }
             }
 
@@ -290,6 +368,11 @@ settings = frame {
               }
             }
 
+            meta: {
+              actions: "settings.while-working",
+              surface: "ios-home/Settings"
+            },
+
             body {
               trail {
                 value {
@@ -310,7 +393,6 @@ settings = frame {
       }
 
       server = frame {
-        doc: "Pages the host serves. Their rows come from the host's settings feed.",
         layout: {stack: {direction: .column}},
         children: [serverTitle, serverCard],
 
@@ -323,7 +405,8 @@ settings = frame {
         serverCard = frame : form.formCard {
           overrides: [
             insert(notifications, after = form.formCard.first),
-            insert(agents, after = notifications),
+            insert(chats, after = notifications),
+            insert(agents, after = chats),
             insert(storage, after = agents),
             insert(general, after = storage)
           ],
@@ -345,7 +428,7 @@ settings = frame {
 
               trail {
                 value {
-                  contents: "Claude, Codex"
+                  contents: "2 Starred"
                 }
               }
 
@@ -355,9 +438,12 @@ settings = frame {
                 }
               }
             }
+
+            meta: {actions: "settings.models", surface: "ios-home/Settings"}
           }
 
           notifications = frame : form.formRow {
+            meta: {actions: "settings.host-page", surface: "ios-home/Settings"},
             connections[0].target: pages.notificationsPage,
 
             tile {
@@ -385,12 +471,33 @@ settings = frame {
             }
           }
 
+          chats = frame : form.formRow {
+            meta: {actions: "settings.host-page", surface: "ios-home/Settings"},
+
+            tile {
+              glyph {
+                width: 21px,
+                height: 18px,
+                contents: chatsGlyph
+              }
+            }
+
+            body {
+              texts {
+                label {
+                  contents: "Chats"
+                }
+              }
+            }
+          }
+
           agents = frame : form.formRow {
+            meta: {actions: "settings.host-page", surface: "ios-home/Settings"},
+
             tile {
               fill[0].color: color.tile.indigo,
 
               glyph {
-                width: 19px,
                 height: 18px,
                 contents: agentsGlyph
               }
@@ -406,6 +513,9 @@ settings = frame {
           }
 
           storage = frame : form.formRow {
+            meta: {actions: "settings.host-page", surface: "ios-home/Settings"},
+            connections[0].target: pages.storagePage,
+
             tile {
               glyph {
                 width: 22px,
@@ -424,6 +534,9 @@ settings = frame {
           }
 
           general = frame : form.formRow {
+            meta: {actions: "settings.host-page", surface: "ios-home/Settings"},
+            connections[0].target: pages.generalPage,
+
             body {
               border[0].visible: .false
             }
@@ -459,9 +572,16 @@ settings = frame {
                 }
               }
             }
+
+            meta: {actions: "settings.appearance", surface: "ios-home/Settings"}
           }
 
           font = frame : form.formRowPicker {
+            meta: {
+              actions: "settings.message-font",
+              surface: "ios-home/Settings"
+            },
+
             tile {
               fill[0].color: color.tile.indigo,
 
@@ -496,6 +616,85 @@ settings = frame {
   statusBar = frame : device.statusBar {
     left: 0px,
     top: 0px,
+    ignore-stack: .true
+  }
+}
+
+settingsHostActions = frame : settings {
+  meta: {
+    code: "apps/ios/src/settings/hosts-screen.tsx#HostsSection",
+    surface: "ios-home/Settings"
+  },
+  left: 702px,
+  top: 0px,
+  height: geo.device.height,
+  corner-radius: 62px,
+  overrides: [insert(homeIndicator, after = settings.statusBar)],
+
+  panel {
+    content {
+      hosts {
+        hostsCard {
+          overrides: [insert(swiped, after = .nil)],
+
+          first {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  swiped = frame : kit.swipeRow {
+    actions {
+      second {
+        connections[0].target: hostBoards.forgetHostAlert,
+        meta: {actions: "settings.forget-host", surface: "ios-home/Settings"}
+      }
+
+      first {
+        connections[0].target: hostBoards.renameHost,
+        meta: {actions: "settings.rename-host", surface: "ios-home/Settings"}
+      }
+    }
+
+    row {
+      tile {
+        fill[0].color: color.tile.blue,
+
+        glyph {
+          width: 26px,
+          height: 16px,
+          contents: laptopGlyph
+        }
+      }
+
+      body {
+        trail {
+          chevron {
+            width: 20px,
+            height: 20px,
+            contents: infoGlyph
+          }
+        }
+
+        texts {
+          detail {
+            contents: "Connected over Tailscale",
+            display: .visible
+          }
+
+          label {
+            contents: "MacBook Pro"
+          }
+        }
+      }
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
     ignore-stack: .true
   }
 }

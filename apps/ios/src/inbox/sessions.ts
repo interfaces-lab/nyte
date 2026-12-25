@@ -1,12 +1,16 @@
 import type { ActivityRecord, ChatsRow, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import {
+  agentActivity,
   chatDisplayTitle,
+  failureNotice,
   findWorkspace,
   formatTimeAgo,
   parseTimestampMs,
+  runFailure,
   runIsActive,
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
+import { ASKS } from "../activity/activity-story.ts";
 import { runState, STATE_PRIORITY } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 
@@ -33,6 +37,65 @@ export function sessionSummary(row: ChatsRow, mark: TaskState, stale: boolean) {
   }
 
   return { title, state, label };
+}
+
+export interface SessionDetail {
+  readonly text: string;
+  readonly tone: "secondaryLabel" | "tertiaryLabel" | "errorInk" | "warningInk";
+}
+
+export function sessionDetail(
+  row: ChatsRow,
+  mark: TaskState,
+  context: {
+    readonly ask?: ActivityRecord;
+    readonly rows?: readonly Pick<ChatsRow, "id" | "title">[];
+    readonly lost?: { readonly since: number; readonly now: number };
+  } = {},
+): SessionDetail {
+  const { state, label } = sessionSummary(row, mark, context.lost !== undefined);
+
+  switch (state) {
+    case "needsYou":
+      return { text: askWords(context.ask), tone: "secondaryLabel" };
+    case "stale": {
+      const ago =
+        context.lost === undefined ? "now" : formatTimeAgo(context.lost.since, context.lost.now);
+
+      return { text: ago === "now" ? label : `${label} \u00B7 ${ago}`, tone: "secondaryLabel" };
+    }
+    case "working":
+      return {
+        text: agentActivity(row.activity, row.folder, context.rows ?? []) ?? label,
+        tone: "secondaryLabel",
+      };
+    case "retrying":
+      return { text: label, tone: "warningInk" };
+    case "failed": {
+      const failure = runFailure(row);
+
+      return {
+        text: failure === undefined ? label : failureNotice(failure).text,
+        tone: "errorInk",
+      };
+    }
+    case "finished":
+    case "neutral":
+      return { text: "Done", tone: "tertiaryLabel" };
+  }
+}
+
+function askWords(ask: ActivityRecord | undefined): string {
+  if (ask === undefined) return "A subagent needs you";
+  const kind = ask.kind ?? "question";
+  const question = ask.questions?.[0]?.question.trim() ?? "";
+  const title = ask.title?.trim() ?? "";
+
+  if (question !== "") return question;
+
+  if (title === "" || kind === "question") return ASKS[kind];
+
+  return kind === "secret" ? `${ASKS.secret}: ${title}` : title;
 }
 
 export function workInside(

@@ -1,8 +1,7 @@
 import { Keyboard, Pressable } from "react-native";
 import { router } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { IdChat } from "@nyte-ai/sdk/server";
-import { useServerFeeds } from "../inbox/server-feeds.tsx";
+import { modelChipLabel, useModels } from "../composer/remote-models.ts";
 import { Inset } from "../ui/layout.tsx";
 import { cards, opacities, radii, space, tokens } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
@@ -10,18 +9,21 @@ import type { TranscriptRow } from "./transcript-items.ts";
 import { transcript } from "./transcript-sizes.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-const PARENT_TITLE = "Parent agent";
-
 export function ParentMessage({ row }: { row: Extract<TranscriptRow, { kind: "parent" }> }) {
-  const { text, parent, note } = row;
-  const name = useChatTitle(parent) ?? PARENT_TITLE;
+  const { text, parent, model, note } = row;
+  const models = useModels();
+  const name =
+    model === undefined
+      ? "parent agent"
+      : (modelChipLabel(models, { model, thinking: undefined })?.name ?? model.id);
+  const sender = `Sent by ${name}`;
 
   return (
     <Inset start="composer" end="text">
       <html.div style={styles.block}>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${name} asks`}
+          accessibilityLabel={sender}
           accessibilityHint="Opens its chat"
           onPress={() => {
             Keyboard.dismiss();
@@ -30,7 +32,7 @@ export function ParentMessage({ row }: { row: Extract<TranscriptRow, { kind: "pa
         >
           {({ pressed }) => (
             <Text size="base" tone="secondary" tabular style={pressed && styles.pressed}>
-              {`${name} asks`}
+              {sender}
             </Text>
           )}
         </Pressable>
@@ -43,13 +45,6 @@ export function ParentMessage({ row }: { row: Extract<TranscriptRow, { kind: "pa
       </html.div>
     </Inset>
   );
-}
-
-function useChatTitle(chat: IdChat): string | undefined {
-  const row = useServerFeeds().listed.find((entry) => entry.id === chat);
-  const title = row?.title.trim();
-
-  return title === "" ? undefined : title;
 }
 
 const styles = css.create({

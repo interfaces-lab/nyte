@@ -1,0 +1,1344 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/board.elyx" as point
+import "screens/explored/in-place.elyx" as in-place
+import "screens/explored/shipped.elyx" as shipped
+import "screens/sentence.elyx" as sentence
+import "screens/explored/showroom.elyx" as showroom
+import "screens/explored/month.elyx" as month
+import "screens/explored/ask-both.elyx" as ask-both
+
+export verdict = frame {
+  left: 0px,
+  top: 0px,
+  width: 4440px,
+  height: 280px,
+  children: [line, why, sure, judged],
+
+  line = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "Go with Sentence",
+    font-size: 88,
+    line-height: 1.1,
+    letter-spacing: -3%
+  }
+
+  why = text : parts.body {
+    left: 0px,
+    top: 124px,
+    width: 1400px,
+    contents: "One screen that is right when it opens. Two short lines say what will happen, and clicking a pill opens the rest of the sentence.",
+    font-size: 30,
+    line-height: 1.5
+  }
+
+  sure = text : parts.body {
+    left: 1520px,
+    top: 128px,
+    width: 640px,
+    contents: "In Place was the suggestion, for having nothing before the first prompt. Sentence asks for one Return first, and says what will come in before it does.",
+    font-size: 22,
+    line-height: 1.5,
+    fill[0].color: theme.look.content-secondary
+  }
+
+  judged = text : parts.body {
+    left: 2280px,
+    top: 128px,
+    width: 640px,
+    contents: "Judged on: a first prompt sent sooner, chats brought in, a look chosen, and every Mac handled, from no agent to many folders.",
+    font-size: 22,
+    line-height: 1.5,
+    fill[0].color: theme.look.content-secondary
+  }
+}
+
+export sentenceName = frame {
+  left: 0px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: [name, tag],
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "Sentence",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+
+  tag = text : parts.body {
+    top: 14px,
+    right: 0px,
+    contents: "Chosen",
+    font-size: 22,
+    font-style: "Medium",
+    line-height: 1.4,
+    fill[0].color: theme.look.accent
+  }
+}
+
+@with-context(appearance="dark")
+export sentenceFirst = frame {
+  left: 0px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : sentence.atRest {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+@with-context(appearance="dark")
+export sentenceSecond = frame {
+  left: 0px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : sentence.pickingFolders {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+@with-context(look="claude")
+export sentenceThird = frame {
+  left: 328px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : sentence.pickingLook {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export sentenceCase = frame {
+  left: 0px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "Setup is one sentence that is already true, in two short lines. Clicking a pill brings the rest of its line into focus. Return accepts it all."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "One screen"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "The defaults are right. You read two lines and press Enter."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "You miss that the pills open. The days and folders stay out of sight until you click."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "A fill-in-the-blank form raised conversion 25 to 40% at Vast.com, by its own account."
+    }
+
+    source {
+      contents: "lukew.com/ff/entry.asp?1007"
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "Patrick McKenzie tested the style alone and lost: 27.6% signed up with a plain form, 21.7% with the sentence, over 736 people."
+    }
+
+    source {
+      contents: "kalzumeus.com/2010/02/27/lesson-from-madlibs-signup-fad-do-your-own-tests"
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "Medium. One new screen, and a new control for the pills."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Ask five people to leave a folder out. Out if three can’t find how."
+    }
+  }
+}
+
+export inPlaceName = frame {
+  left: 760px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: [name, tag],
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "In Place",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+
+  tag = text : parts.body {
+    top: 14px,
+    right: 0px,
+    contents: "Suggested",
+    font-size: 22,
+    font-style: "Medium",
+    line-height: 1.4,
+    fill[0].color: theme.look.content-tertiary
+  }
+}
+
+export inPlaceFirst = frame {
+  left: 760px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : in-place.inPlace {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+@with-context(look="claude")
+export inPlaceSecond = frame {
+  left: 760px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : in-place.inPlaceLook {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export inPlaceThird = frame {
+  left: 1088px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : in-place.inPlaceNew {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export inPlaceCase = frame {
+  left: 760px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "No setup screen. Nyte opens ready to type. The chats it found wait in the sidebar, and one card brings them in, then offers a look."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "Nothing"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "You came to work. Chats are chosen where they will live, and the same card handles having no agent."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "You type first and never look at the card. Then the looks go unseen."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "Intruder replaced a 21-step onboarding with its plain dashboard. Activation rose 30% in a test too small to prove it, and 37% a year of changes later. Its designer’s own account."
+    }
+
+    source {
+      contents: "iamkeithmason.com/onboarding"
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "NN/g: people skip whatever is pushed in front of the task they came for. A card above the composer can be that too."
+    }
+
+    source {
+      contents: "nngroup.com/articles/onboarding-tutorials"
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "Medium. A card and a sidebar section. Both full-window steps go."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Five people, a new profile, told only to start working. Out if three never notice the card."
+    }
+  }
+}
+
+export asBuiltName = frame {
+  left: 1520px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: [name, tag],
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "As Built",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+
+  tag = text : parts.body {
+    top: 14px,
+    right: 0px,
+    contents: "Baseline",
+    font-size: 22,
+    font-style: "Medium",
+    line-height: 1.4,
+    fill[0].color: theme.look.content-tertiary
+  }
+}
+
+export asBuiltFirst = frame {
+  left: 1520px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : shipped.shippedChats {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+export asBuiltSecond = frame {
+  left: 1520px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : shipped.shippedLook {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export asBuiltThird = frame {
+  left: 1848px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : shipped.shippedAgents {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export asBuiltCase = frame {
+  left: 1520px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "Two full-window steps: agents and folders, then a look beside a live preview. A third comes first when no agent is ready."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "Two screens, three without an agent"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "You want every choice up front, accent and font included."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "You came to work. Neither step is needed to send a first prompt."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "Apple allows onboarding that is “fast, fun, and optional”. Each step can be passed with one click."
+    }
+
+    source {
+      contents: "developer.apple.com/design/human-interface-guidelines/onboarding"
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "Apple also says to postpone setup that isn’t essential, and Intruder ruled out even a tidier step-by-step wizard."
+    }
+
+    source {
+      contents: "iamkeithmason.com/onboarding"
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "None, but bringing chats in hasn’t been tried end to end with either agent."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Count what first users change. Out if most click through both steps and touch nothing."
+    }
+  }
+}
+
+export showroomName = frame {
+  left: 2280px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: name,
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "Showroom",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+}
+
+@with-context(appearance="dark")
+export showroomFirst = frame {
+  left: 2280px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : showroom.showroom {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+@with-context(appearance="dark")
+export showroomSecond = frame {
+  left: 2280px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : showroom.showroomChosen {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+@with-context(appearance="dark")
+export showroomThird = frame {
+  left: 2608px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : showroom.showroomSystem {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export showroomCase = frame {
+  left: 2280px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "Nyte in every theme fills the window, with your chats already inside. You pick a window, and it opens."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "One screen"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "You care how your tools look. It makes the best first picture here, to my eye."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "You already know you want dark. Choosing chats shrinks to a link that most will miss."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "Daintree previews every theme live on the whole app before you commit to one."
+    }
+
+    source {
+      contents: "daintree.org/docs/themes/choosing-and-customizing"
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "Daintree’s own setup offers only two themes, and leaves the rest to Settings."
+    }
+
+    source {
+      contents: "The same page"
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "Large. Ten themed copies of the app, live or as pictures."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Draw all ten on the slowest Mac Nyte supports. Out if the first paint takes over a second."
+    }
+  }
+}
+
+export monthName = frame {
+  left: 3040px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: name,
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "Month",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+}
+
+@with-context(look="vesper")
+export monthFirst = frame {
+  left: 3040px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : month.month {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+@with-context(look="vesper")
+export monthSecond = frame {
+  left: 3040px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : month.monthNarrowed {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+@with-context(look="claude", appearance="dark")
+export monthThird = frame {
+  left: 3368px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : month.monthDark {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export monthCase = frame {
+  left: 3040px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "Your last thirty days as a page: a line a day, every chat by its title. Drag a line up to bring in less."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "One screen"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "Your chats are spread over the month. Reading your own titles shows the import is real."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "Your month is lumpy. On this Mac, 45 of 52 chats are in one folder and 14 fell on one day."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "Nothing found that tests it. The case for it is taste."
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "The drag needs a second way to do it, for people who can’t drag."
+    }
+
+    source {
+      contents: "w3.org/WAI/WCAG22/Understanding/dragging-movements"
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "Large. A new page, a drag line and its keyboard path."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Run on this Mac: every title needs 46 lines and 30 fit. It lives only with three titles a day, which takes 29."
+    }
+  }
+}
+
+export askBothName = frame {
+  left: 3800px,
+  top: 400px,
+  width: 640px,
+  height: 56px,
+  children: [name, tag],
+
+  name = text : parts.heading {
+    left: 0px,
+    top: 0px,
+    contents: "Ask Both",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2%
+  }
+
+  tag = text : parts.body {
+    top: 14px,
+    right: 0px,
+    contents: "Long shot",
+    font-size: 22,
+    font-style: "Medium",
+    line-height: 1.4,
+    fill[0].color: theme.look.content-tertiary
+  }
+}
+
+@with-context(appearance="dark")
+export askBothFirst = frame {
+  left: 3800px,
+  top: 504px,
+  width: 640px,
+  height: 400px,
+  children: screen,
+
+  screen = frame : ask-both.askBoth {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.5, 0, 0, 0, 0.5, 0]
+  }
+}
+
+@with-context(appearance="dark")
+export askBothSecond = frame {
+  left: 3800px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : ask-both.askBothAnswers {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+@with-context(appearance="dark")
+export askBothThird = frame {
+  left: 4128px,
+  top: 968px,
+  width: 312px,
+  height: 195px,
+  children: screen,
+
+  screen = frame : ask-both.askBothKept {
+    doc: "",
+    left: 0px,
+    top: 0px,
+    transform: [0.2438, 0, 0, 0, 0.2438, 0]
+  }
+}
+
+export askBothCase = frame {
+  left: 3800px,
+  top: 1219px,
+  width: 640px,
+  height: 1256px,
+  children: [what, before, wins, fails, pro, con, work, check],
+
+  what = frame : point.point {
+    top: 0px,
+    height: 168px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What it is"
+    }
+
+    answer {
+      contents: "The first screen is your first question. Claude Code and Codex both answer, side by side, and you keep one. Chats are offered after."
+    }
+  }
+
+  before = frame : point.point {
+    top: 168px,
+    height: 104px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Before you can type"
+    }
+
+    answer {
+      contents: "Nothing"
+    }
+  }
+
+  wins = frame : point.point {
+    top: 272px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Good when"
+    }
+
+    answer {
+      contents: "You have both agents and a real question. It shows what Nyte is for in a minute."
+    }
+  }
+
+  fails = frame : point.point {
+    top: 408px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Bad when"
+    }
+
+    answer {
+      contents: "You have one agent, or no question yet. One answer each says little about which agent is better."
+    }
+  }
+
+  pro = frame : point.point {
+    top: 544px,
+    height: 220px,
+
+    question {
+      contents: "For it"
+    }
+
+    answer {
+      contents: "AgentsRoom sells the same comparison. Its maker’s claim, with no numbers."
+    }
+
+    source {
+      contents: "agentsroom.dev/features/compare-coding-agents"
+    }
+  }
+
+  con = frame : point.point {
+    top: 764px,
+    height: 220px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Against it"
+    }
+
+    answer {
+      contents: "No source found against it. It spends two plans on one question, and two agents in one folder can edit over each other."
+    }
+  }
+
+  work = frame : point.point {
+    top: 984px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "Work"
+    }
+
+    answer {
+      contents: "Large. Split panes exist. One prompt to two agents doesn’t."
+    }
+  }
+
+  check = frame : point.point {
+    top: 1120px,
+    height: 136px,
+
+    source {
+      display: .none
+    }
+
+    question {
+      contents: "What would rule it out"
+    }
+
+    answer {
+      contents: "Count first users with two agents signed in. Out if under half."
+    }
+  }
+}

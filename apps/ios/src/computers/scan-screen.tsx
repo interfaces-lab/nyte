@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isScannedCode, useCameraDevice, useCameraPermission } from "react-native-vision-camera";
 import type { ScannedObject } from "react-native-vision-camera";
 import { css, html } from "react-strict-dom";
-import { Button } from "../ui/button.tsx";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { closeSheet } from "../ui/form-sheet.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -160,13 +159,9 @@ function CameraNotice({
       </html.p>
       <html.div style={styles.noticeActions}>
         {hasCamera ? (
-          <Button variant="solid" size="xl" onClick={onAllow}>
-            Allow Camera
-          </Button>
+          <GlassButton label="Allow Camera" size="large" prominent onPress={onAllow} />
         ) : null}
-        <Button variant="outline" size="xl" onClick={onManual}>
-          Paste Pairing Link
-        </Button>
+        <GlassButton label="Paste Pairing Link" size="large" onPress={onManual} />
       </html.div>
     </html.div>
   );
@@ -213,7 +208,7 @@ const styles = css.create({
     alignSelf: "center",
     width: "100%",
     maxWidth: sizes.actionColumn,
-    gap: space.control,
+    gap: space.slot,
     paddingTop: space.slot,
   },
   centered: { margin: 0, textAlign: "center", flexShrink: 1 },

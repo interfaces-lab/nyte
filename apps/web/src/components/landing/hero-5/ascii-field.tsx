@@ -1,18 +1,22 @@
 import { useRef } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const;
+import { MARK_PATH } from "~/components/brand/mark";
 
 const RAMP = " .'`:-=+*o%#@";
 const TOP = RAMP.length - 1;
 const CELL_HEIGHT = 16;
 const LANTERN = 120;
 
-const MARIA = [
-  [-0.18, -0.28, 0.24, 0.45],
-  [0.12, -0.05, 0.2, 0.4],
-  [-0.32, 0.18, 0.16, 0.35],
-  [0.28, 0.32, 0.14, 0.3],
+const CUT = 0.618;
+const MARK_CENTER = 512;
+const MARK_RADIUS = 382.757;
+const MARK_CLEAR = 0.05;
+
+const MOONS = [
+  { x: -0.511, y: -0.458, radius: 0.351 },
+  { x: 0.415, y: -0.553, radius: 0.447 },
+  { x: 0.415, y: 0.553, radius: 0.447 },
+  { x: -0.511, y: 0.458, radius: 0.351 },
 ] as const;
 
 interface Cell {
@@ -32,14 +36,34 @@ function smoothstep(from: number, to: number, value: number) {
   return t * t * (3 - 2 * t);
 }
 
-function layout(width: number, height: number, cellWidth: number): Cell[][] {
+function distanceToMark(x: number, y: number): number {
+  return Math.min(
+    ...MOONS.map((moon) => {
+      const nx = (x - moon.x) / moon.radius;
+      const ny = (y - moon.y) / moon.radius;
+      const side = CUT * Math.SQRT1_2;
+      const rim = Math.hypot(nx, ny) - 1;
+      const cut = CUT - Math.hypot(nx + Math.sign(moon.x) * side, ny + Math.sign(moon.y) * side);
+
+      return Math.max(rim, cut) * moon.radius;
+    }),
+  );
+}
+
+function placeMark(width: number, height: number) {
   const wide = width >= 1180;
   const narrow = width < 640;
-  const radius = wide
-    ? Math.min(height * 0.32, width * 0.22)
-    : Math.min(width * 0.36, height * 0.2);
-  const centerX = wide ? width * 0.7 : narrow ? width * 0.5 : width * 0.66;
-  const centerY = wide ? height * 0.48 : height * 0.3;
+
+  return {
+    wide,
+    radius: wide ? Math.min(height * 0.32, width * 0.22) : Math.min(width * 0.36, height * 0.2),
+    centerX: wide ? width * 0.7 : narrow ? width * 0.5 : width * 0.66,
+    centerY: wide ? height * 0.48 : height * 0.3,
+  };
+}
+
+function layout(width: number, height: number, cellWidth: number): Cell[][] {
+  const { wide, radius, centerX, centerY } = placeMark(width, height);
   const cells: Cell[][] = [];
 
   for (let row = 0; row * CELL_HEIGHT < height; row++) {
@@ -50,31 +74,16 @@ function layout(width: number, height: number, cellWidth: number): Cell[][] {
       const y = row * CELL_HEIGHT;
       const nx = (x + cellWidth / 2 - centerX) / radius;
       const ny = (y + CELL_HEIGHT / 2 - centerY) / radius;
-      const depth = 1 - nx * nx - ny * ny;
+      const distance = distanceToMark(nx, ny);
 
-      if (depth <= 0) {
-        const fade = wide
-          ? smoothstep(width * 0.2, width * 0.62, x) * (1 - smoothstep(height * 0.82, height, y))
-          : 1 - smoothstep(height * 0.4, height * 0.6, y);
-        const rim = Math.max(0, 1 - (Math.hypot(nx, ny) - 1) * 3);
-        const alpha = (0.07 + hash(col, row) * 0.09 + rim * 0.12) * fade;
-        if (alpha > 0.01) line.push({ x, y, level: 1, alpha });
-        continue;
-      }
+      if (distance < MARK_CLEAR) continue;
+      const fade = wide
+        ? smoothstep(width * 0.2, width * 0.62, x) * (1 - smoothstep(height * 0.82, height, y))
+        : 1 - smoothstep(height * 0.4, height * 0.6, y);
+      const rim = Math.max(0, 1 - distance * 5);
+      const alpha = (0.07 + hash(col, row) * 0.09 + rim * 0.12) * fade;
 
-      const sea = MARIA.reduce((dark, [mx, my, mr, md]) => {
-        const distance = Math.hypot(nx - mx, ny - my) / mr;
-        return distance < 1 ? Math.max(dark, md * (1 - distance * distance)) : dark;
-      }, 0);
-      const light = (-0.62 * nx - 0.5 * ny + 0.6 * Math.sqrt(depth)) * (1 - sea);
-      const dither = (BAYER[(row % 4) * 4 + (col % 4)] - 7.5) / 16;
-      const level = Math.round(Math.min(Math.max(light * (TOP - 1) + dither, 0), TOP - 1));
-
-      line.push(
-        level < 2
-          ? { x, y, level: 2, alpha: 0.26 }
-          : { x, y, level, alpha: 0.3 + (level / TOP) * 0.62 },
-      );
+      if (alpha > 0.01) line.push({ x, y, level: 1, alpha });
     }
   }
 
@@ -163,6 +172,16 @@ export function AsciiField({ className }: { className?: string }) {
           ink.fillText(RAMP.charAt(cell.level), cell.x, cell.y);
         }
       }
+      const mark = placeMark(width, height);
+
+      ink.save();
+      ink.globalAlpha = 1;
+      ink.translate(mark.centerX, mark.centerY);
+      ink.scale(mark.radius / MARK_RADIUS, mark.radius / MARK_RADIUS);
+      ink.translate(-MARK_CENTER, -MARK_CENTER);
+      ink.clip(new Path2D(MARK_PATH));
+      ink.fillRect(0, 0, 2 * MARK_CENTER, 2 * MARK_CENTER);
+      ink.restore();
       schedule();
     };
 

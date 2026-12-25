@@ -1,0 +1,461 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/controls.tsx" as controls
+import "components/app/app-empty.tsx" as empty-code
+import "components/app/app-start-claude.tsx" as start-code
+
+file {
+  draw-connections: .true
+}
+
+export inPlace = frame : parts.nyteWindow {
+  doc: "No setup screen. Nyte is open, and what it found is already where it will live.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Bring In",
+  connections[0].target: inPlaceLook,
+  overrides: [
+    insert(app, after = parts.nyteWindow.lights),
+    insert(found, after = app),
+    insert(card, after = found)
+  ],
+
+  app = frame : empty-code.AppEmpty {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  found = frame {
+    left: 10px,
+    top: 222px,
+    width: 230px,
+    height: 216px,
+    children: [label, rows, note, more],
+
+    label = text : parts.body {
+      left: 9px,
+      top: 0px,
+      contents: "Found on this Mac",
+      font-size: 12,
+      fill[0].color: theme.look.content-tertiary
+    }
+
+    rows = frame {
+      left: 0px,
+      top: 26px,
+      layout: {stack: {direction: .column, item-gap: 2px}},
+      children: [folder1, folder2, folder3, folder4, folder5],
+
+      folder1 = frame {
+        width: 230px,
+        height: 30px,
+        corner-radius: 8px,
+        children: [box, name, count],
+
+        box = frame : controls.Checkbox {
+          props: {checked: .true},
+          left: 9px,
+          top: 4px
+        }
+
+        name = text : parts.body {
+          left: 32px,
+          top: 6px,
+          contents: "nyte",
+          fill[0].color: theme.look.content-primary
+        }
+
+        count = text : parts.body {
+          top: 8px,
+          right: 8px,
+          contents: "21",
+          font-size: 11,
+          fill[0].color: theme.look.content-tertiary
+        }
+      }
+
+      folder2 = frame {
+        width: 230px,
+        height: 30px,
+        corner-radius: 8px,
+        children: [box, name, count],
+
+        box = frame : controls.Checkbox {
+          props: {checked: .true},
+          left: 9px,
+          top: 4px
+        }
+
+        name = text : parts.body {
+          left: 32px,
+          top: 6px,
+          contents: "bakery-site",
+          fill[0].color: theme.look.content-primary
+        }
+
+        count = text : parts.body {
+          top: 8px,
+          right: 8px,
+          contents: "12",
+          font-size: 11,
+          fill[0].color: theme.look.content-tertiary
+        }
+      }
+
+      folder3 = frame {
+        width: 230px,
+        height: 30px,
+        corner-radius: 8px,
+        children: [box, name, count],
+
+        box = frame : controls.Checkbox {
+          props: {checked: .true},
+          left: 9px,
+          top: 4px
+        }
+
+        name = text : parts.body {
+          left: 32px,
+          top: 6px,
+          contents: "order-api",
+          fill[0].color: theme.look.content-primary
+        }
+
+        count = text : parts.body {
+          top: 8px,
+          right: 8px,
+          contents: "9",
+          font-size: 11,
+          fill[0].color: theme.look.content-tertiary
+        }
+      }
+
+      folder4 = frame {
+        width: 230px,
+        height: 30px,
+        corner-radius: 8px,
+        children: [box, name, count],
+
+        box = frame : controls.Checkbox {
+          props: {checked: .true},
+          left: 9px,
+          top: 4px
+        }
+
+        name = text : parts.body {
+          left: 32px,
+          top: 6px,
+          contents: "recipes",
+          fill[0].color: theme.look.content-primary
+        }
+
+        count = text : parts.body {
+          top: 8px,
+          right: 8px,
+          contents: "7",
+          font-size: 11,
+          fill[0].color: theme.look.content-tertiary
+        }
+      }
+
+      folder5 = frame {
+        width: 230px,
+        height: 30px,
+        corner-radius: 8px,
+        children: [box, name, count],
+
+        box = frame : controls.Checkbox {
+          props: {checked: .false},
+          left: 9px,
+          top: 4px
+        }
+
+        name = text : parts.body {
+          left: 32px,
+          top: 6px,
+          contents: "dotfiles",
+          fill[0].color: theme.look.content-tertiary
+        }
+
+        count = text : parts.body {
+          top: 8px,
+          right: 8px,
+          contents: "5",
+          font-size: 11,
+          fill[0].color: theme.look.content-tertiary
+        }
+      }
+    }
+
+    note = text : parts.body {
+      left: 9px,
+      top: 194px,
+      contents: "Last 30 days",
+      font-size: 12,
+      fill[0].color: theme.look.content-tertiary
+    }
+
+    more = text : parts.body {
+      top: 194px,
+      right: 8px,
+      contents: "Change",
+      font-size: 12,
+      fill[0].color: theme.look.content-secondary
+    }
+  }
+
+  card = frame {
+    left: 350px,
+    top: 262px,
+    width: 608px,
+    height: 70px,
+    fill: theme.look.bg-base,
+    border: theme.look.stroke-tertiary,
+    shadow: {
+      drop-shadow: {
+        color: #0000000f,
+        offset: point(0px, 4px),
+        blur-radius: 16px
+      }
+    },
+    corner-radius: 16px,
+    children: [claude, codex, title, hint, skip, bring],
+
+    claude = frame : controls.Icon {
+      props: {name: "provider-claude-code", size: "lg"},
+      left: 20px,
+      top: 21px
+    }
+
+    codex = frame : controls.Icon {
+      props: {name: "provider-openai-codex", size: "lg"},
+      left: 46px,
+      top: 21px
+    }
+
+    title = text : parts.body {
+      left: 82px,
+      top: 16px,
+      contents: "49 chats are ready to come in",
+      font-style: "SemiBold"
+    }
+
+    hint = text : parts.body {
+      left: 82px,
+      top: 36px,
+      contents: "They are in the sidebar. Untick a folder to leave it out.",
+      fill[0].color: theme.look.content-secondary
+    }
+
+    skip = frame : controls.Button {
+      props: {label: "Not Now"},
+      top: 18px,
+      right: 106px
+    }
+
+    bring = frame : controls.Button {
+      props: {label: "Bring In", tone: "primary", variant: "solid"},
+      top: 18px,
+      right: 20px
+    }
+  }
+}
+
+@with-context(look="claude")
+export inPlaceLook = frame : parts.nyteWindow {
+  doc: "The chats are in. The same card offers the look next, then closes for good.",
+  left: 1640px,
+  top: 0px,
+  overrides: [
+    insert(app, after = parts.nyteWindow.lights),
+    insert(card, after = app)
+  ],
+
+  app = frame : start-code.AppStartClaude {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  card = frame {
+    left: 350px,
+    top: 262px,
+    width: 608px,
+    height: 70px,
+    fill: theme.look.bg-base,
+    border: theme.look.stroke-tertiary,
+    shadow: {
+      drop-shadow: {
+        color: #0000000f,
+        offset: point(0px, 4px),
+        blur-radius: 16px
+      }
+    },
+    corner-radius: 16px,
+    children: [title, hint, dots, on, mode, close],
+
+    title = text : parts.body {
+      left: 20px,
+      top: 16px,
+      contents: "Make it yours",
+      font-style: "SemiBold"
+    }
+
+    hint = text : parts.body {
+      left: 20px,
+      top: 36px,
+      contents: "Changes as you pick.",
+      fill[0].color: theme.look.content-secondary
+    }
+
+    dots = frame : parts.themeDots {
+      top: 21px,
+      right: 228px
+    }
+
+    on = frame {
+      top: 17px,
+      right: 262px,
+      width: 36px,
+      height: 36px,
+      border: {color: theme.look.content-primary, width: 2px},
+      corner-radius: 18px
+    }
+
+    mode = frame : parts.modes {
+      top: 21px,
+      right: 48px
+    }
+
+    close = frame : controls.IconButton {
+      props: {icon: "x", label: "Close", look: "claude", size: "md"},
+      top: 21px,
+      right: 12px
+    }
+  }
+}
+
+export inPlaceNew = frame : parts.nyteWindow {
+  doc: "No agent yet. The card asks for one, above the composer that needs it.",
+  left: 3280px,
+  top: 0px,
+  overrides: [
+    insert(app, after = parts.nyteWindow.lights),
+    insert(card, after = app)
+  ],
+
+  app = frame : empty-code.AppEmpty {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  card = frame {
+    left: 350px,
+    top: 150px,
+    width: 608px,
+    height: 182px,
+    fill: theme.look.bg-base,
+    border: theme.look.stroke-tertiary,
+    shadow: {
+      drop-shadow: {
+        color: #0000000f,
+        offset: point(0px, 4px),
+        blur-radius: 16px
+      }
+    },
+    corner-radius: 16px,
+    children: [title, hint, agents],
+
+    title = text : parts.body {
+      left: 20px,
+      top: 16px,
+      contents: "Sign in to an agent to start",
+      font-style: "SemiBold"
+    }
+
+    hint = text : parts.body {
+      left: 20px,
+      top: 36px,
+      contents: "Nyte runs it with your own sign-in.",
+      fill[0].color: theme.look.content-secondary
+    }
+
+    agents = frame {
+      left: 0px,
+      top: 66px,
+      layout: {stack: {direction: .column}},
+      children: [claude, codex],
+
+      claude = frame {
+        width: 608px,
+        height: 52px,
+        children: [glyph, name, detail, act],
+
+        glyph = frame : controls.Icon {
+          props: {name: "provider-claude-code", size: "lg"},
+          left: 20px,
+          top: 16px
+        }
+
+        name = text : parts.body {
+          left: 56px,
+          top: 8px,
+          contents: "Claude Code",
+          font-style: "Medium"
+        }
+
+        detail = text : parts.body {
+          left: 56px,
+          top: 27px,
+          contents: "Not signed in",
+          font-size: 12,
+          fill[0].color: theme.look.content-secondary
+        }
+
+        act = frame : controls.Button {
+          props: {label: "Sign In", size: "sm", variant: "outline"},
+          top: 14px,
+          right: 20px
+        }
+      }
+
+      codex = frame {
+        width: 608px,
+        height: 52px,
+        children: [glyph, name, detail, act],
+
+        glyph = frame : controls.Icon {
+          props: {name: "provider-openai-codex", size: "lg"},
+          left: 20px,
+          top: 16px
+        }
+
+        name = text : parts.body {
+          left: 56px,
+          top: 8px,
+          contents: "Codex",
+          font-style: "Medium"
+        }
+
+        detail = text : parts.body {
+          left: 56px,
+          top: 27px,
+          contents: "Not installed",
+          font-size: 12,
+          fill[0].color: theme.look.content-secondary
+        }
+
+        act = frame : controls.Button {
+          props: {label: "Install", size: "sm", variant: "outline"},
+          top: 14px,
+          right: 20px
+        }
+      }
+    }
+  }
+}

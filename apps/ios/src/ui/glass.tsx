@@ -137,7 +137,15 @@ export function GlassSurface(
   );
 }
 
-export function GlassDisc({ diameter, children }: { diameter: number; children: ReactNode }) {
+export function GlassDisc({
+  diameter,
+  prominent = false,
+  children,
+}: {
+  diameter: number;
+  prominent?: boolean;
+  children: ReactNode;
+}) {
   const theme = useTheme();
   const forcedScheme = useForcedScheme();
   const opaque = useReduceTransparency();
@@ -145,13 +153,13 @@ export function GlassDisc({ diameter, children }: { diameter: number; children: 
   return (
     <GlassView
       glassEffectStyle={opaque ? "none" : "regular"}
-      tintColor={opaque ? undefined : theme.glassButtonTint}
+      tintColor={opaque ? undefined : prominent ? theme.accent : theme.glassTint}
       isInteractive
       colorScheme={forcedScheme ?? "auto"}
       style={[
         surface.disc,
         { width: diameter, height: diameter },
-        opaque && { backgroundColor: theme.buttonFill },
+        opaque && { backgroundColor: prominent ? theme.accent : theme.buttonFill },
       ]}
     >
       {children}

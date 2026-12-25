@@ -36,12 +36,15 @@ import type { ModelChoice, ModelMode, ModelOption } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
 import { providerTitle } from "../settings/model-listing.ts";
+import { Card } from "../ui/card.tsx";
+import { ChosenTint } from "../ui/chosen-tint.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Inset, useScreenInsets } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { SearchField } from "../ui/search-field.tsx";
 import {
+  cards,
   iconSizes,
   opacities,
   radii,
@@ -121,9 +124,9 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
       onAccessibilityEscape={back}
     >
       <Stack.Screen options={{ title: effort ? title : "Model" }} />
-      <Stack.Toolbar placement="left">
+      <Stack.Toolbar placement={fromWheel ? "left" : "right"}>
         <Stack.Toolbar.Button
-          icon={fromWheel ? "arrow.left" : "xmark"}
+          icon={fromWheel ? "chevron.left" : "xmark"}
           accessibilityLabel={fromWheel ? "Back to models" : "Close"}
           onPress={back}
         />
@@ -331,6 +334,7 @@ function ModelWheel({
   bottomInset: number;
   renderRow: (model: ModelOption) => ReactNode;
 }) {
+  const theme = useTheme();
   const reduced = useReducedMotion();
   const scroller = useAnimatedRef<Animated.ScrollView>();
   const scroll = useSharedValue(0);
@@ -366,47 +370,58 @@ function ModelWheel({
   }, [height, chosenKey, holdsChosen]);
 
   return (
-    <Animated.ScrollView
-      ref={scroller}
-      style={sheet.fill}
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      contentInsetAdjustmentBehavior="never"
-      scrollIndicatorInsets={{ bottom: bottomInset }}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      onLayout={(event) => {
-        const next = event.nativeEvent.layout.height;
+    <View style={sheet.fill}>
+      <Inset grow>
+        <View
+          style={[
+            sheet.card,
+            {
+              backgroundColor: theme.groupedCard,
+              marginBottom: Math.max(bottomInset, space.gutter),
+            },
+          ]}
+        >
+          <Animated.ScrollView
+            ref={scroller}
+            style={sheet.fill}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            onLayout={(event) => {
+              const next = event.nativeEvent.layout.height;
 
-        viewport.set(next);
-        setHeight(next);
-      }}
-    >
-      <Inset>
-        <html.div style={styles.wheel}>
-          <View style={{ height: rest }} />
-          {models.map((model) => {
-            const key = model.key;
+              viewport.set(next);
+              setHeight(next);
+            }}
+          >
+            <html.div style={styles.wheel}>
+              <View style={{ height: rest }} />
+              {models.map((model) => {
+                const key = model.key;
 
-            return (
-              <WheelItem
-                key={key}
-                scroll={scroll}
-                viewport={viewport}
-                onLayout={(layout) => {
-                  rows.current.set(key, layout);
+                return (
+                  <WheelItem
+                    key={key}
+                    scroll={scroll}
+                    viewport={viewport}
+                    onLayout={(layout) => {
+                      rows.current.set(key, layout);
 
-                  if (key === chosenKey) centre();
-                }}
-              >
-                {renderRow(model)}
-              </WheelItem>
-            );
-          })}
-          <View style={{ height: rest + bottomInset }} />
-        </html.div>
+                      if (key === chosenKey) centre();
+                    }}
+                  >
+                    {renderRow(model)}
+                  </WheelItem>
+                );
+              })}
+              <View style={{ height: rest }} />
+            </html.div>
+          </Animated.ScrollView>
+        </View>
       </Inset>
-    </Animated.ScrollView>
+    </View>
   );
 }
 
@@ -476,6 +491,7 @@ function ChosenModelRow({
     (graded ? THINKING_LABELS[thinking] : "Modes");
   const body = (
     <>
+      <ChosenTint />
       <html.span style={[textStyles.title, styles.name]}>{model.name}</html.span>
       {onOpenEffort === undefined ? null : (
         <html.div style={styles.chip}>
@@ -555,7 +571,7 @@ function EffortLevel({
   const shown = preview ?? level;
 
   return (
-    <Inset>
+    <Card>
       <html.div style={styles.effortStage}>
         <html.span style={[textStyles.effortValue, styles.effortValue]}>
           {THINKING_LABELS[shown]}
@@ -574,7 +590,7 @@ function EffortLevel({
           }}
         />
       </html.div>
-    </Inset>
+    </Card>
   );
 }
 
@@ -592,23 +608,28 @@ function ModeSwitches({
   const theme = useTheme();
 
   return (
-    <Inset>
-      <Host matchContents={{ vertical: true }}>
-        <VStack spacing={space.control} modifiers={[disabledModifier(disabled), tint(theme.link)]}>
-          {offered.map((mode) => (
-            <Toggle
-              key={mode}
-              label={MODE_LABELS[mode]}
-              isOn={on.includes(mode)}
-              onIsOnChange={(next) =>
-                onChange(next ? [...on, mode] : on.filter((entry) => entry !== mode))
-              }
-              modifiers={[frame({ minHeight: sizes.target })]}
-            />
-          ))}
-        </VStack>
-      </Host>
-    </Inset>
+    <Card>
+      <html.div style={styles.modes}>
+        <Host matchContents={{ vertical: true }}>
+          <VStack
+            spacing={space.control}
+            modifiers={[disabledModifier(disabled), tint(theme.accent)]}
+          >
+            {offered.map((mode) => (
+              <Toggle
+                key={mode}
+                label={MODE_LABELS[mode]}
+                isOn={on.includes(mode)}
+                onIsOnChange={(next) =>
+                  onChange(next ? [...on, mode] : on.filter((entry) => entry !== mode))
+                }
+                modifiers={[frame({ minHeight: sizes.target })]}
+              />
+            ))}
+          </VStack>
+        </Host>
+      </html.div>
+    </Card>
   );
 }
 
@@ -617,6 +638,12 @@ const sheet = StyleSheet.create({
   pages: { flex: 1, flexDirection: "row" },
   page: { flex: 1 },
   fill: { flex: 1 },
+  card: {
+    flex: 1,
+    borderRadius: radii.groupedCard,
+    borderCurve: "continuous",
+    overflow: "hidden",
+  },
   item: { transformOrigin: I18nManager.isRTL ? "right center" : "left center" },
 });
 
@@ -631,21 +658,31 @@ const styles = css.create({
     paddingTop: space.section,
   },
   search: { display: "flex", paddingBottom: space.control },
-  wheel: { display: "flex", flexDirection: "column", gap: space.glyphLabel },
+  wheel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.glyphLabel,
+    paddingInline: space.glyphLabel,
+  },
   row: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: space.control,
     minHeight: sizes.wheelRow,
-    paddingInline: space.sheet,
-    borderRadius: radii.capsule,
-    borderCurve: "continuous",
+    paddingInline: space.sheet + cards.headerGap,
   },
   chosen: {
+    position: "relative",
     minHeight: sizes.wheelChoice,
-    paddingInlineEnd: space.control,
-    backgroundColor: tokens.buttonFill,
+    paddingInlineStart: sizes.chipPadding - cards.selectedRing,
+    paddingInlineEnd: space.slot - cards.selectedRing,
+    borderWidth: cards.selectedRing,
+    borderStyle: "solid",
+    borderColor: tokens.accent,
+    borderRadius: radii.card,
+    borderCurve: "continuous",
+    overflow: "hidden",
   },
   name: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   chip: {
@@ -661,20 +698,24 @@ const styles = css.create({
     borderRadius: radii.capsule,
     borderCurve: "continuous",
     backgroundColor: tokens.chipOnFill,
-    boxShadow: tokens.cardShadow,
   },
   chipLabel: { flexShrink: 1, minWidth: 0, lineClamp: 1 },
   caption: { margin: 0, paddingTop: space.slot, textAlign: "center" },
   effort: {
     display: "flex",
     flexDirection: "column",
-    boxSizing: "border-box",
-    height: "100%",
-    justifyContent: "center",
-    gap: space.turn,
-    paddingBottom: space.section,
+    gap: space.gutter,
+    paddingTop: space.control,
   },
-  effortStage: { display: "flex", flexDirection: "column", gap: space.turn },
+  effortStage: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.turn,
+    paddingTop: space.turn,
+    paddingInline: space.gutter,
+    paddingBottom: space.gutter,
+  },
+  modes: { paddingBlock: space.control, paddingInline: space.gutter },
   effortValue: { textAlign: "center" },
   disabled: { opacity: opacities.disabled },
   pressed: { opacity: opacities.pressed },

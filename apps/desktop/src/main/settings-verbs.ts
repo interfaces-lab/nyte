@@ -32,6 +32,7 @@ export interface SettingsVerbsOptions {
   readonly defaultApp: DefaultApp;
   readonly updates: () => Promise<SettingsUpdates>;
   readonly server: SettingsServer;
+  readonly openNyte: () => void;
 }
 
 export function broadcast(channel: string, value: unknown): void {
@@ -46,7 +47,7 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
     [SHELL_CHANNELS.setGeneralSettings]: (_event, change: unknown) => {
       if (!Value.Check(GeneralChange, change)) {
         throw new TypeError(
-          "Settings must name Nyte or Nyte Code, turn updates on or off, or pick a Dock icon",
+          "Settings must name Nyte or Nyte Code, turn updates on or off, pick a Dock icon, or say whether onboarding is done",
         );
       }
 
@@ -70,6 +71,10 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
     [SHELL_CHANNELS.stopServer]: ({ sender }) =>
       options.server.stop(BrowserWindow.fromWebContents(sender)),
     [SHELL_CHANNELS.startServer]: () => options.server.start(),
+    [SHELL_CHANNELS.restartOnboarding]: async () => {
+      await options.general.set({ onboarded: false });
+      options.openNyte();
+    },
   };
 
   for (const [channel, handler] of Object.entries(handlers)) {

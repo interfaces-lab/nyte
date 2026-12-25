@@ -24,6 +24,7 @@ export function Button({
   variant = "ghost",
   size = "md",
   tone = "neutral",
+  well,
   loading = false,
   disabled = false,
   onClick,
@@ -33,6 +34,7 @@ export function Button({
   readonly variant?: Extract<ButtonVariant, "solid" | "outline" | "ghost">;
   readonly size?: Size;
   readonly tone?: Extract<ButtonTone, "neutral" | "danger">;
+  readonly well?: "card" | "block";
   readonly onClick: () => void;
 }) {
   const theme = useTheme();
@@ -54,7 +56,8 @@ export function Button({
             styles.button,
             heights[size],
             fills[variant],
-            size === "md" && variant === "outline" && styles.ringed,
+            size === "md" && variant === "outline" && well === undefined && styles.ringed,
+            well !== undefined && wells[well],
             pressed && styles.pressed,
             disabled && styles.disabled,
           ]}
@@ -75,7 +78,7 @@ export function Button({
 function inkFor(solid: boolean, danger: boolean) {
   if (danger) return "errorInk";
 
-  return solid ? "inkOnStrong" : "label";
+  return solid ? "inkOnAccent" : "label";
 }
 
 function labelStyle(size: Size, solid: boolean) {
@@ -116,8 +119,13 @@ const heights = css.create({
   md: { minHeight: sizes.target },
 });
 
+const wells = css.create({
+  card: { backgroundColor: tokens.groupedCard },
+  block: { backgroundColor: tokens.opaqueCard },
+});
+
 const fills = css.create({
-  solid: { backgroundColor: tokens.strongAction },
+  solid: { backgroundColor: tokens.accent },
   outline: { backgroundColor: tokens.buttonFill },
   ghost: { backgroundColor: "transparent" },
 });

@@ -21,8 +21,8 @@ export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
   inline: (sizes.target - ADD.circle) / 2,
   trailingDisc: 36,
-  arrow: 16,
-  stopMark: 12,
+  arrow: 20,
+  stopMark: 16,
 } as const;
 
 export const OPEN = {

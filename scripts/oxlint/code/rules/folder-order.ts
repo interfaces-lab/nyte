@@ -28,6 +28,7 @@ const ORDER = [
   "side-chat",
   "screens",
   "settings",
+  "onboarding",
   "sidebar",
   "customize",
   "shell",

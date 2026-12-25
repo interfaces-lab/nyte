@@ -1,73 +1,436 @@
-import "components/changes-panel.elyx" as changes
+import "components/changes-panel/ready.tsx" as readyCode
+import "components/changes-panel/fixing.tsx" as fixingCode
+import "components/changes-panel/checks.tsx" as checksCode
+import "components/changes-panel/merged.tsx" as mergedCode
+import "components/changes-panel/ahead.tsx" as aheadCode
+import "components/changes-panel/push-failed.tsx" as pushFailedCode
+import "components/changes-panel/clean.tsx" as cleanCode
+import "components/changes-panel/commit-menu.tsx" as commitMenuCode
+import "components/changes-panel/file-menu.tsx" as fileMenuCode
+import "components/changes-panel/scope-menu.tsx" as scopeMenuCode
+import "components/changes-panel/searching.tsx" as searchingCode
+import "components/changes-panel/no-match.tsx" as noMatchCode
+import "components/changes-panel/commit-picked.tsx" as commitPickedCode
+import "components/changes-panel/narrow.tsx" as narrowCode
+import "components/changes-panel/dark.tsx" as darkCode
 
-ready = frame : changes.panel {
-  doc: "A message is written. The message and its button share one box, and the button is as wide as its label.",
+ready = frame {
+  doc: "The head reads branch, pull request, commit, in that order. A part with nothing to say is absent. The branch opens the menu Nyte Code already has: switch, create, push.",
   left: 0px,
   top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "ready"}
+  drawn = frame : readyCode.Ready {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }
 
-empty = frame : changes.panel {
-  doc: "Nothing written yet, so Commit and Push is off. Writing the message from the diff needs a new server call.",
-  left: 900px,
+fixing = frame {
+  doc: "Checks fail and the fix is not committed yet. The pull request folds to one row, so the commit box stays.",
+  left: 928px,
   top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "empty"}
+  drawn = frame : fixingCode.Fixing {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }
 
-checksFailed = frame : changes.panel {
-  doc: "A pull request is open and its checks fail. Re-running checks and reading their logs need new server calls.",
-  left: 1800px,
+checks = frame {
+  doc: "The same row, open. The agent gets the names and links, because the app has no logs to send. A name opens GitHub.",
+  left: 1856px,
   top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "checks"}
+  drawn = frame : checksCode.Checks {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }
 
-merged = frame : changes.panel {
-  doc: "The branch has landed, so the panel offers to clean up. Pull and Delete Branch need new server calls.",
-  left: 2700px,
+merged = frame {
+  doc: "Only Switch to main. Pull and Delete Branch wait for server calls.",
+  left: 2784px,
   top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "merged"}
+  drawn = frame : mergedCode.Merged {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }
 
-scopeMenu = frame : changes.panel {
-  doc: "Commits sit in the same menu as the scopes, with search on top. Replaces the Commits submenu.",
-  left: 3600px,
+ahead = frame {
+  doc: "Nothing left to commit, so pushing takes the place of the commit box.",
+  left: 3712px,
   top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {scopeMenu: .true, state: "ready"}
+  drawn = frame : aheadCode.Ahead {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }
 
-narrow = frame : changes.panel {
+pushFailed = frame {
+  doc: "Says what failed, then the reason Git gave. A commit that fails keeps its message below this.",
+  left: 4640px,
+  top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : pushFailedCode.PushFailed {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+clean = frame {
+  doc: "On main with nothing to do. One row and no disabled buttons.",
+  left: 5568px,
+  top: 0px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : cleanCode.Clean {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+commitMenu = frame {
+  doc: "Three choices, down from eight. New branches come from the branch menu, and Push and Create Pull Request appear when there is nothing to commit.",
+  left: 0px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : commitMenuCode.CommitMenu {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+fileMenu = frame {
+  doc: "Comment and Revert, which are two buttons on every file today. Revert also uses the Refresh icon today.",
+  left: 928px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : fileMenuCode.FileMenu {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+scopeMenu = frame {
+  doc: "Commits join the scopes, with search on top.",
+  left: 1856px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : scopeMenuCode.ScopeMenu {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+searching = frame {
+  doc: "Scopes step aside while you type.",
+  left: 2784px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : searchingCode.Searching {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+noMatch = frame {
+  doc: "Says how far it looked, and offers to look further.",
+  left: 3712px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : noMatchCode.NoMatch {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+commitPicked = frame {
+  doc: "A commit is read only, so there is no head.",
+  left: 4640px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
+
+  drawn = frame : commitPickedCode.CommitPicked {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
+  }
+}
+
+narrow = frame {
   doc: "At 360, the narrowest a workbench gets.",
-  left: 4500px,
-  top: 0px,
-  width: 360px,
+  left: 5568px,
+  top: 840px,
+  width: 400px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "ready"}
+  drawn = frame : narrowCode.Narrow {
+    left: -578px,
+    top: -42px,
+    width: 986px,
+    height: 800px
   }
 }
 
 @with-context(appearance="dark")
-dark = frame : changes.panel {
+dark = frame {
   doc: "Only the colors change.",
-  left: 5200px,
-  top: 0px,
+  left: 6308px,
+  top: 840px,
+  width: 588px,
+  height: 640px,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {
+      drop-shadow: {
+        color: #0000002e,
+        offset: point(0px, 18px),
+        blur-radius: 48px
+      }
+    }
+  ],
+  corner-radius: 10px,
+  overflow: .clip,
+  children: drawn,
 
-  changes {
-    props: {state: "ready"}
+  drawn = frame : darkCode.Dark {
+    left: -698px,
+    top: -42px,
+    width: 1294px,
+    height: 800px
   }
 }

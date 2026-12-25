@@ -19,8 +19,8 @@ import { webAddress } from "../chat/link-targets.ts";
 import { Button } from "../ui/button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { cards, iconSizes, sizes, space, textStyles, typeScale, useTheme } from "../ui/theme.ts";
-import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
+import { cards, iconSizes, sizes, space, textStyles, tokens, useTheme } from "../ui/theme.ts";
+import { AskCard, AskNote, askFieldStyle, askStyles } from "./ask-card.tsx";
 import { Text as NdsText } from "@nyte-ai/ui/text";
 
 type Submission =
@@ -125,14 +125,14 @@ export function SecretCard({
           </html.button>
         )}
       </html.div>
-      <html.div style={styles.fieldRow}>
+      <html.div style={[askStyles.well, missing && styles.missing]}>
         <TextInput
           ref={field}
           accessibilityLabel={label}
           accessibilityHint={reason === "" ? undefined : reason}
           placeholder="Paste it here"
           placeholderTextColor={theme.secondaryLabel}
-          selectionColor={theme.link}
+          selectionColor={theme.accent}
           value={value}
           editable={!blocked}
           secureTextEntry={!revealed}
@@ -147,20 +147,7 @@ export function SecretCard({
             setMissing(false);
           }}
           onSubmitEditing={save}
-          style={{
-            ...typeScale.content,
-            flex: 1,
-            fontWeight: "400",
-            color: theme.label,
-            backgroundColor: theme.groupedCard,
-            minHeight: sizes.target,
-            paddingVertical: cards.insetBlock - sizes.hairline,
-            paddingHorizontal: cards.optionInline - sizes.hairline,
-            borderWidth: missing ? cards.selectedRing : sizes.hairline,
-            borderColor: missing ? theme.errorInk : theme.divider,
-            borderRadius: cards.optionRadius,
-            borderCurve: "continuous",
-          }}
+          style={askFieldStyle(theme)}
         />
         <html.button
           aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
@@ -177,21 +164,24 @@ export function SecretCard({
           {`Paste the ${label} first.`}
         </NdsText>
       ) : null}
-      <NdsText size="base" tone="secondary" tabular style={askStyles.flush}>
-        Saved to a private file only the agent&apos;s commands can read.
-      </NdsText>
-      <html.div style={askStyles.actions}>
+      <html.div style={styles.keeping}>
+        <NdsText size="base" tone="secondary" tabular style={askStyles.flush}>
+          Saved to a private file only the agent&apos;s commands can read.
+        </NdsText>
         <LifetimeMenu days={days} disabled={blocked} onChange={setDays} />
-        <html.div style={askStyles.spacer} />
-        <Button
-          variant="outline"
-          size="md"
-          loading={submission.kind === "declining"}
-          disabled={blocked}
-          onClick={() => act(declineSecretParams(record), "declining")}
-        >
-          Decline
-        </Button>
+      </html.div>
+      <html.div style={[askStyles.actions, styles.apart]}>
+        <html.div style={askStyles.plain}>
+          <Button
+            variant="ghost"
+            size="md"
+            loading={submission.kind === "declining"}
+            disabled={blocked}
+            onClick={() => act(declineSecretParams(record), "declining")}
+          >
+            Decline
+          </Button>
+        </html.div>
         <Button
           variant="solid"
           size="md"
@@ -284,7 +274,14 @@ const styles = css.create({
     borderWidth: 0,
     backgroundColor: "transparent",
   },
-  fieldRow: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
+  missing: {
+    margin: -cards.selectedRing,
+    borderWidth: cards.selectedRing,
+    borderStyle: "solid",
+    borderColor: tokens.errorInk,
+  },
+  keeping: { display: "flex", flexDirection: "column", alignItems: "flex-start" },
+  apart: { justifyContent: "space-between" },
   reveal: {
     display: "flex",
     alignItems: "center",

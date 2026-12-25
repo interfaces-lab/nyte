@@ -3,12 +3,11 @@ import "tokens/composer-color.elyx" as ship
 import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
 import "components/composer-phone.elyx" as ph
+import "components/transcript-rows.elyx" as transcriptRows
 import "components/composer-capsule.elyx" as cap
 import "icons/sf/composer-mic-24-label.png" as iMic24Label
 import "icons/sf/composer-exclamationmark-triangle-14-secondary-semibold.png" as iExclamationmarkTriangle14SecondarySemibold
 import "icons/sf/composer-plus-22-tertiary.png" as iPlus22Tertiary
-import "icons/sf/composer-stop-fill-12-label.png" as iStopFill12Label
-import "icons/sf/composer-stop-fill-12-link.png" as iStopFill12Link
 import "components/composer-menu.elyx" as sys
 import "icons/sf/composer-arrow-turn-down-right-16-label-n.png" as iArrowTurnDownRight16LabelN
 import "icons/sf/composer-text-line-last-and-arrowtriangle-forward-16-label-n.png" as iTextLineLastAndArrowtriangleForward16LabelN
@@ -21,15 +20,12 @@ import "icons/sf/composer-folder-badge-plus-48-secondary-n.png" as iFolderBadgeP
 import "icons/sf/composer-checkmark-15-label-semibold-n.png" as iCheckmark15LabelSemiboldN
 import "components/composer-sheet.elyx" as sheets
 import "components/composer-model.elyx" as wheel
-import "icons/sf/composer-arrow-left-17-label-semibold-n.png" as iArrowLeft17LabelSemiboldN
+import "icons/sf/nav-back.png" as iNavBack
 import "screens/chat/chat.elyx" as chatBoards
-import "components/transcript-rows.elyx" as transcriptRows
 import "screens/chat/attachments.elyx" as attachmentsBoards
 import "components/transcript-ask.elyx" as transcriptAsks
 
-// The composer, docked at the bottom of a chat.
 export chatComposer = frame : ph.chat {
-  doc: "At rest: one line, options hidden. Dropping files on it stages them, and Cmd+Return, Escape and Cmd+. work from here.",
   meta: {
     actions: "composer.paste composer.add-hold-drag composer.add-recent-a11y composer.send-key composer.stop-key composer.stop-key-alt composer.escape-overlays",
     surface: "ios-chat/Chat composer"
@@ -39,7 +35,6 @@ export chatComposer = frame : ph.chat {
   overrides: [insert(dock, after = ph.phone.homeIndicator)],
 
   dock = frame : cap.dockRest {
-    left: 0px,
     bottom: 34px,
 
     rest {
@@ -58,7 +53,6 @@ export chatComposer = frame : ph.chat {
           connections[0].target: attachmentsBoards.attachmentMenu,
           connections[1].target: attachmentsBoards.recentPhotosTray,
           connections[1].label: "Hold",
-          doc: "A tap opens the attachment menu. Holding it for 280 ms fans out recent photos.",
           meta: {
             actions: "composer.add composer.add-hold",
             surface: "ios-chat/Chat composer"
@@ -70,14 +64,12 @@ export chatComposer = frame : ph.chat {
 }
 
 export composerExpanded = frame : ph.chatTyping {
-  doc: "Focused and empty. The capsule springs open and shows its options.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 702px,
   top: 0px,
   overrides: [insert(dock, after = ph.chatTyping.keyboard)],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
@@ -117,14 +109,12 @@ export composerExpanded = frame : ph.chatTyping {
 }
 
 composerTyped = frame : ph.chatTyping {
-  doc: "With a draft, Send takes the microphone's place. Return inserts a line. / and @ open the suggestion menu.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 1404px,
   top: 0px,
   overrides: [insert(dock, after = ph.chatTyping.keyboard)],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
@@ -145,14 +135,12 @@ composerTyped = frame : ph.chatTyping {
 }
 
 export composerDictating = frame : ph.chat {
-  doc: "Dictating. The field is locked and fills in as speech is recognized.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 2106px,
   top: 0px,
   overrides: [insert(dock, after = ph.phone.homeIndicator)],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 34px,
 
     open {
@@ -160,17 +148,12 @@ export composerDictating = frame : ph.chat {
 
       controls {
         trailing {
+          @with-variant(part.discLive)
           disc {
             connections[0].target: ::chatComposer,
             meta: {
               actions: "composer.stop-dictation",
               surface: "ios-chat/Chat composer"
-            },
-
-            glyph {
-              width: 12px,
-              height: 12px,
-              contents: iStopFill12Link
             }
           }
         }
@@ -265,7 +248,6 @@ export composerDictating = frame : ph.chat {
 }
 
 composerRunning = frame : ph.chat {
-  doc: "The agent is working and the draft is empty: Stop. Escape and Cmd+. do the same.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 2808px,
   top: 0px,
@@ -276,12 +258,6 @@ composerRunning = frame : ph.chat {
   }
 
   work = frame : transcriptRows.workLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     texts {
       line {
         contents: "Editing retry.test.ts"
@@ -290,7 +266,6 @@ composerRunning = frame : ph.chat {
   }
 
   dock = frame : cap.dockRest {
-    left: 0px,
     bottom: 34px,
 
     rest {
@@ -305,20 +280,13 @@ composerRunning = frame : ph.chat {
       }
     }
 
-    disc = frame : part.disc {
-      meta: {actions: "composer.stop", surface: "ios-chat/Chat composer"},
-
-      glyph {
-        width: 12px,
-        height: 12px,
-        contents: iStopFill12Label
-      }
+    disc = frame : part.discQuiet {
+      meta: {actions: "composer.stop", surface: "ios-chat/Chat composer"}
     }
   }
 }
 
 composerRunningWithText = frame : ph.chatTyping {
-  doc: "The agent is working and there is a draft.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 3510px,
   top: 0px,
@@ -329,12 +297,6 @@ composerRunningWithText = frame : ph.chatTyping {
   }
 
   work = frame : transcriptRows.workLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     texts {
       line {
         contents: "Editing retry.test.ts"
@@ -343,7 +305,6 @@ composerRunningWithText = frame : ph.chatTyping {
   }
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
@@ -352,7 +313,6 @@ composerRunningWithText = frame : ph.chatTyping {
           disc {
             connections[0].target: ::sendMenu,
             connections[0].label: "Hold",
-            doc: "Reads Steer response, or Queue message when the delivery setting is Queue. Both look the same.",
             meta: {
               actions: "composer.steer composer.queue composer.send-hold",
               surface: "ios-chat/Chat composer"
@@ -365,7 +325,6 @@ composerRunningWithText = frame : ph.chatTyping {
 }
 
 composerUnresponsive = frame : ph.chat {
-  doc: "The run did not stop. The note and the button both force it.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 0px,
   top: 1134px,
@@ -376,12 +335,6 @@ composerUnresponsive = frame : ph.chat {
   }
 
   work = frame : transcriptRows.failedLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     texts {
       line {
         subrange[0].range: [0, 14],
@@ -396,7 +349,6 @@ composerUnresponsive = frame : ph.chat {
   }
 
   dock = frame : cap.dockRest {
-    left: 0px,
     bottom: 34px,
     overrides: [insert(note, after = .nil)],
 
@@ -428,27 +380,18 @@ composerUnresponsive = frame : ph.chat {
 
       slot {
         glyph {
-          width: 14px,
-          height: 14px,
           contents: iExclamationmarkTriangle14SecondarySemibold
         }
       }
     }
 
-    disc = frame : part.disc {
-      meta: {actions: "composer.force-stop", surface: "ios-chat/Chat composer"},
-
-      glyph {
-        width: 12px,
-        height: 12px,
-        contents: iStopFill12Label
-      }
+    disc = frame : part.discQuiet {
+      meta: {actions: "composer.force-stop", surface: "ios-chat/Chat composer"}
     }
   }
 }
 
 composerAnswering = frame : ph.chatTyping {
-  doc: "An open question takes the text. This one has no choices, so the answer is typed. The model chip hides and attaching is off.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 702px,
   top: 1134px,
@@ -457,45 +400,43 @@ composerAnswering = frame : ph.chatTyping {
   transcript {
     overrides: [
       insert(work, after = ph.chat.transcript.ask),
-      insert(card, after = work),
+      insert(footer, after = work),
       remove(ph.chat.transcript.reply)
     ]
   }
 
-  work = frame : transcriptRows.needsYouLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px
-  }
+  work = frame : transcriptRows.needsYouLine {}
 
-  card = frame : transcriptAsks.questionCard {
-    width: 100%,
-    overrides: [remove(transcriptAsks.questionCard.choices)],
+  footer = frame : transcriptRows.entryGroup {
+    padding-left: geo.space.gutter,
+    padding-right: geo.space.gutter,
+    overrides: [insert(card, after = .nil)],
 
-    heading {
-      title {
-        contents: "How many tries before a delivery is marked dead?"
-      }
+    card = frame : transcriptAsks.questionCard {
+      width: 100%,
+      overrides: [remove(transcriptAsks.questionCard.choices)],
 
-      topic {
-        header {
-          contents: "Retry limit"
+      heading {
+        title {
+          contents: "How many tries before a delivery is marked dead?"
+        }
+
+        topic {
+          header {
+            contents: "Retry limit"
+          }
         }
       }
     }
   }
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
       controls {
         trailing {
           disc {
-            doc: "Reads Next question until the last one, then Send answer. Both look the same.",
             meta: {
               actions: "composer.send-answer composer.next-question",
               surface: "ios-chat/Chat composer"
@@ -503,17 +444,15 @@ composerAnswering = frame : ph.chatTyping {
           }
         }
 
-        add {
-          glyph {
-            width: 22px,
-            height: 22px,
-            contents: iPlus22Tertiary
-          }
-        }
-
         options {
           model {
             display: .none
+          }
+        }
+
+        add {
+          glyph {
+            contents: iPlus22Tertiary
           }
         }
       }
@@ -528,7 +467,6 @@ composerAnswering = frame : ph.chatTyping {
 }
 
 composerEditingQueued = frame : ph.chatTyping {
-  doc: "Editing a queued message. Files added here are not sent with the edit and stay staged.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 1404px,
   top: 1134px,
@@ -543,12 +481,6 @@ composerEditingQueued = frame : ph.chatTyping {
   }
 
   work = frame : transcriptRows.workLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     texts {
       line {
         contents: "Editing retry.ts"
@@ -557,27 +489,14 @@ composerEditingQueued = frame : ph.chatTyping {
   }
 
   queued = frame : transcriptRows.queuedMessage {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     bubble {
       words {
         contents: "Add a test for the last try"
       }
     }
-
-    delivery {
-      label {
-        contents: "Queued after this run"
-      }
-    }
   }
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
     overrides: [insert(note, after = .nil)],
 
@@ -612,14 +531,12 @@ composerEditingQueued = frame : ph.chatTyping {
 }
 
 composerDropHover = frame : ph.chat {
-  doc: "Files dragged over the capsule. Refused when full or busy. Nothing shows while dropped items load.",
   meta: {surface: "ios-chat/Chat composer"},
   left: 2106px,
   top: 1134px,
   overrides: [insert(dock, after = ph.phone.homeIndicator)],
 
   dock = frame : cap.dockRest {
-    left: 0px,
     bottom: 34px,
 
     rest {
@@ -631,9 +548,7 @@ composerDropHover = frame : ph.chat {
   }
 }
 
-// Steer or queue: a long press on Send while the agent works.
 export sendMenu = frame : ph.chatTyping {
-  doc: "A long press on Send while a run is active. Not offered while editing or answering.",
   meta: {surface: "ios-chat/Send menu"},
   left: 2808px,
   top: 1134px,
@@ -647,12 +562,6 @@ export sendMenu = frame : ph.chatTyping {
   }
 
   work = frame : transcriptRows.workLine {
-    width: 100%,
-    padding-top: 0px,
-    padding-left: 0px,
-    padding-bottom: 0px,
-    padding-right: 0px,
-
     texts {
       line {
         contents: "Editing retry.test.ts"
@@ -661,12 +570,11 @@ export sendMenu = frame : ph.chatTyping {
   }
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px
   }
 
   panel = frame : sys.panel {
-    left: 130px,
+    left: 126px,
     top: 384px,
     overrides: [insert(steer, after = .nil), insert(queue, after = steer)],
 
@@ -675,7 +583,6 @@ export sendMenu = frame : ph.chatTyping {
 
       slot {
         glyph {
-          width: 19px,
           height: 16px,
           contents: iArrowTurnDownRight16LabelN
         }
@@ -694,7 +601,6 @@ export sendMenu = frame : ph.chatTyping {
       slot {
         glyph {
           width: 23px,
-          height: 19px,
           contents: iTextLineLastAndArrowtriangleForward16LabelN
         }
       }
@@ -708,9 +614,7 @@ export sendMenu = frame : ph.chatTyping {
   }
 }
 
-// Files, commands and skills, over the composer.
 export suggestionMenu = frame : ph.chatTyping {
-  doc: "Typing @ lists files and folders. It shows five rows and scrolls past that.",
   meta: {surface: "ios-chat/Suggestion menu"},
   left: 0px,
   top: 2268px,
@@ -720,7 +624,6 @@ export suggestionMenu = frame : ph.chatTyping {
   ],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
@@ -785,13 +688,14 @@ export suggestionMenu = frame : ph.chatTyping {
           subrange[0].range: [11, 32],
           contents: "useRetry.ts · apps/web/src/hooks"
         }
+
+        border[0].visible: .false
       }
     }
   }
 }
 
 suggestionMenuCommands = frame : ph.chatTyping {
-  doc: "Typing / lists commands, then skills.",
   meta: {surface: "ios-chat/Suggestion menu"},
   left: 702px,
   top: 2268px,
@@ -801,7 +705,6 @@ suggestionMenuCommands = frame : ph.chatTyping {
   ],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 336px,
 
     open {
@@ -873,9 +776,7 @@ suggestionMenuCommands = frame : ph.chatTyping {
   }
 }
 
-// A new chat: a blank page over the composer.
-export newAgentScreen = frame : ph.phone {
-  doc: "Ready. The composer starts at rest and opens on a tap. Cmd+[ goes back.",
+export newAgentScreen = frame : ph.newAgent {
   meta: {actions: "new-agent.back-key", surface: "ios-chat/New agent screen"},
   left: 1404px,
   top: 2268px,
@@ -884,14 +785,7 @@ export newAgentScreen = frame : ph.phone {
     insert(dock, after = keyboard)
   ],
 
-  nav {
-    trail {
-      display: .hidden
-    }
-  }
-
   keyboard = frame : part.keyboard {
-    left: 0px,
     top: 538px
   }
 
@@ -939,7 +833,7 @@ export newAgentScreen = frame : ph.phone {
   }
 }
 
-newAgentNoFolders = frame : ph.phone {
+newAgentNoFolders = frame : ph.newAgent {
   meta: {surface: "ios-chat/New agent screen"},
   left: 2106px,
   top: 2268px,
@@ -948,14 +842,7 @@ newAgentNoFolders = frame : ph.phone {
     insert(dock, after = ph.phone.homeIndicator)
   ],
 
-  nav {
-    trail {
-      display: .hidden
-    }
-  }
-
   state = frame : empty.unavailable {
-    left: 0px,
     top: 410px,
 
     glyph {
@@ -980,7 +867,6 @@ newAgentNoFolders = frame : ph.phone {
   }
 
   dock = frame : cap.dockRest {
-    left: 0px,
     bottom: 34px,
 
     rest {
@@ -993,9 +879,7 @@ newAgentNoFolders = frame : ph.phone {
   }
 }
 
-// Where the next chat starts.
-export projectMenu = frame : ph.phone {
-  doc: "The choice is remembered for the next new chat. Folders the host can't open are left out.",
+export projectMenu = frame : ph.newAgent {
   meta: {surface: "ios-chat/Project menu"},
   left: 2808px,
   top: 2268px,
@@ -1005,14 +889,7 @@ export projectMenu = frame : ph.phone {
     insert(panel, after = dock)
   ],
 
-  nav {
-    trail {
-      display: .hidden
-    }
-  }
-
   keyboard = frame : part.keyboard {
-    left: 0px,
     top: 538px
   }
 
@@ -1087,18 +964,13 @@ export projectMenu = frame : ph.phone {
   }
 }
 
-// The models a chat can use, on a wheel.
 export modelPicker = frame : ph.chat {
-  doc: "Half height; the grabber takes it to full height, and down closes it. Scrolling the wheel chooses nothing. In a new chat the choice waits for Send.",
   meta: {surface: "ios-chat/Model picker"},
   left: 0px,
   top: 3402px,
   overrides: [insert(card, after = ph.phone.nav)],
 
   card = frame : sheets.sheet {
-    left: 0px,
-    top: 0px,
-
     panel {
       overrides: [
         insert(search, after = sheets.sheet.panel.bar),
@@ -1106,6 +978,14 @@ export modelPicker = frame : ph.chat {
       ],
 
       bar {
+        overrides: [
+          move(sheets.sheet.panel.bar.trail, after = .nil),
+          move(
+            sheets.sheet.panel.bar.lead,
+            after = sheets.sheet.panel.bar.title
+          )
+        ],
+
         lead {
           close {
             connections[0].target: ::chatComposer,
@@ -1114,6 +994,8 @@ export modelPicker = frame : ph.chat {
               surface: "ios-chat/Model picker"
             }
           }
+
+          layout.stack.justify-content: .end
         }
       }
 
@@ -1147,7 +1029,6 @@ export modelPicker = frame : ph.chat {
 }
 
 export modelPickerFull = frame : ph.chat {
-  doc: "Full height.",
   meta: {surface: "ios-chat/Model picker"},
   left: 702px,
   top: 3402px,
@@ -1155,13 +1036,26 @@ export modelPickerFull = frame : ph.chat {
 
   card = frame : sheets.sheetFull {
     left: 0px,
-    top: 0px,
 
     panel {
       overrides: [
         insert(search, after = sheets.sheet.panel.bar),
         insert(list, after = search)
-      ]
+      ],
+
+      bar {
+        overrides: [
+          move(sheets.sheet.panel.bar.trail, after = .nil),
+          move(
+            sheets.sheet.panel.bar.lead,
+            after = sheets.sheet.panel.bar.title
+          )
+        ],
+
+        lead {
+          layout.stack.justify-content: .end
+        }
+      }
     }
 
     search = frame : wheel.searchField {
@@ -1174,80 +1068,75 @@ export modelPickerFull = frame : ph.chat {
       left: 16px,
       top: 122px,
       width: 370px,
-      height: 690px,
+      height: 382px,
 
       a {
-        top: 162px,
+        top: 8px,
         opacity: 0.9,
 
         name {
           font-size: 17
         }
 
-        padding-left: 20px
+        padding-left: 22px
       }
 
       b {
-        top: 214px,
+        top: 60px,
 
         name {
           font-size: 17
         }
 
-        padding-left: 20px,
+        padding-left: 22px,
         opacity: 1
       }
 
       c {
-        top: 266px
+        top: 112px
       }
 
       chosen {
-        top: 318px,
-        width: 370px
+        top: 164px,
+        width: 358px
       }
 
       d {
-        top: 378px
+        top: 224px
       }
 
       e {
-        top: 430px,
+        top: 276px,
 
         name {
           font-size: 17
         }
 
-        padding-left: 20px,
+        padding-left: 22px,
         opacity: 1
       }
 
       f {
-        top: 482px,
+        top: 328px,
         opacity: 0.9,
 
         name {
           font-size: 17
         }
 
-        padding-left: 20px
+        padding-left: 22px
       }
     }
   }
 }
 
-// How hard the chosen model thinks.
 export effortPage = frame : ph.chat {
-  doc: "Slides in from the chosen model. VoiceOver moves one level at a time.",
   meta: {actions: "effort.step effort.escape", surface: "ios-chat/Effort page"},
   left: 1404px,
   top: 3402px,
   overrides: [insert(card, after = ph.phone.nav)],
 
   card = frame : sheets.sheet {
-    left: 0px,
-    top: 0px,
-
     panel {
       overrides: [insert(stage, after = sheets.sheet.panel.bar)],
 
@@ -1258,8 +1147,9 @@ export effortPage = frame : ph.chat {
             meta: {actions: "effort.back", surface: "ios-chat/Effort page"},
 
             glyph {
-              width: 20px,
-              contents: iArrowLeft17LabelSemiboldN
+              width: 15px,
+              height: 20px,
+              contents: iNavBack
             }
           }
         }
@@ -1272,7 +1162,7 @@ export effortPage = frame : ph.chat {
 
     stage = frame : wheel.effortStage {
       left: 16px,
-      top: 162px,
+      top: 76px,
 
       slider {
         meta: {actions: "effort.slider", surface: "ios-chat/Effort page"}

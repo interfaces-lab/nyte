@@ -7,7 +7,6 @@ import "icons/sf/transcript-triangle.png" as triangleGlyph
 import "icons/sf/transcript-photo.png" as photoGlyph
 import "icons/sf/transcript-button-night-xmark.png" as closeGlyph
 
-// A stand-in photo: hills at dawn. Its parts scale with its frame.
 export dawnPhoto = frame {
   left: 0px,
   top: 0px,
@@ -63,7 +62,6 @@ export dawnPhoto = frame {
   }
 }
 
-// A second stand-in photo: a beach from above.
 export seaPhoto = frame {
   left: 240px,
   top: 0px,
@@ -97,7 +95,40 @@ export seaPhoto = frame {
   }
 }
 
-// `MessagePhotos`: a sent file that isn't a photo, or a photo that didn't load.
+export fileChip = frame {
+  meta: {code: "apps/ios/src/chat/message-photos.tsx#MessagePhotos"},
+  left: 0px,
+  top: 560px,
+  height: geo.sizes.row-single,
+  max-width: 290px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
+  fill: chat.surface.block,
+  corner-radius: geo.radii.card,
+  corner-smoothing: 0.6,
+  padding: [0px, geo.space.gutter, 0px, geo.space.control],
+  children: [tile, name],
+
+  tile = frame {
+    width: chat.box.pill,
+    height: chat.box.pill,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: chat.surface.well,
+    corner-radius: geo.radii.tile,
+    corner-smoothing: 0.6,
+    children: glyph,
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      contents: docGlyph
+    }
+  }
+
+  name = text : words.cardButton {
+    contents: "webhook-failures.csv"
+  }
+}
+
 @variants(loadingTile, failedTile, removedTile)
 export fileTile = frame {
   meta: {code: "apps/ios/src/chat/message-photos.tsx#MessagePhotos"},
@@ -113,7 +144,7 @@ export fileTile = frame {
       item-gap: geo.space.tight
     }
   },
-  fill: chat.surface.quiet,
+  fill: chat.surface.block,
   corner-radius: geo.radii.bubble,
   corner-smoothing: 0.6,
   overflow: .clip,
@@ -172,7 +203,6 @@ export removedTile = frame : fileTile {
   }
 }
 
-// `ReplyImage` when it can't be loaded.
 export failedImage = frame {
   meta: {code: "apps/ios/src/chat/reply-image.tsx#ReplyImage"},
   left: 0px,
@@ -186,7 +216,7 @@ export failedImage = frame {
       align-items: .center
     }
   },
-  fill: chat.surface.quiet,
+  fill: chat.surface.block,
   corner-radius: geo.radii.code,
   corner-smoothing: 0.6,
   padding: geo.space.slot,
@@ -214,18 +244,6 @@ export failedImage = frame {
   }
 }
 
-// `ReplyImage` before its size is known: 4:3 of the column.
-export waitingImage = frame {
-  meta: {code: "apps/ios/src/chat/reply-image.tsx#ReplyImage"},
-  left: 480px,
-  top: 244px,
-  width: chat.box.entry,
-  height: 265px,
-  fill: chat.surface.quiet,
-  corner-radius: geo.radii.code
-}
-
-// A `GlassButton` in the photo viewer, which is always dark.
 export nightDisc = frame : buttons.discPill {
   left: 960px,
   top: 244px,

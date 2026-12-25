@@ -4333,6 +4333,59 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "imports.run": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "sessions": { "type": "array", "items": { "$ref": "#/$defs/imports.Named" } }
+          },
+          "required": ["sessions"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "chats": { "type": "array", "items": { "$ref": "#/$defs/imports.Made" } },
+            "failed": { "type": "array", "items": { "$ref": "#/$defs/imports.Failed" } }
+          },
+          "required": ["chats", "failed"]
+        }
+      },
+      "description": "Bring sessions imports.scan lists into Nyte, each by its provider and ID, as a chat of its own in the session's folder, titled as imports.scan titles it and read through. The chat holds what was said in the session, as a run of its agent would have saved it: the owner's messages, each starting a run, completed, and the agent's replies, thinking and tool calls with their results, without the files they wrote. It answers with the session's agent, on the model the session used while the agent offers it, or else the agent's first model, and its next run goes on in that same session, so the agent has all of it in context. Each chat's folder is added to the workspaces, as workspaces.add adds it, unless a workspace has it or a folder above it. Answers with the chats made, each with the session's provider and ID, in chats, and the sessions that weren't brought in, with why, in failed: one that isn't on the machine, isn't continuable, ran in one of Nyte's chats, is no chat, or whose chat was deleted, and one the engine couldn't read. The engine reads each session, so without one connected every session fails. A session imported already answers with its chat again and changes nothing, so the call is safe to send again.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "imports.scan": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": "integer",
+              "description": "in milliseconds since the epoch; 30 days ago when left out"
+            }
+          },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "sessions": { "type": "array", "items": { "$ref": "#/$defs/imports.Session" } }
+          },
+          "required": ["sessions"]
+        }
+      },
+      "description": "List the Claude Code and Codex sessions on the server's machine that changed since since, in milliseconds since the epoch, or in the last 30 days without it, newest first, to bring into Nyte with imports.run. Each has provider, the agent that ran it as models.watch names it, id, the agent's own ID for it, folder, the absolute path it ran in, title, the title the agent gave it or else its first message, on one line of at most 60 characters, and updated_at, when it last changed. continuable is false for a session Nyte can't go on with, because its folder is gone or is temporary, as the system's temporary folder and the folders Nyte makes in it to hand a chat over are. Claude Code's sessions are read from CLAUDE_CONFIG_DIR, or ~/.claude without it, and Codex's from CODEX_HOME, or ~/.codex without it, archived ones included. Left out are the sessions Nyte's own chats ran, those imported already, even when their chat was deleted since, subagents' sessions, sessions nobody wrote in, and runs that are no chat: claude -p and the Agent SDK, codex exec and Codex serving another agent.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "inbox.deliver": {
       "type": "object",
       "properties": {
@@ -6030,7 +6083,7 @@
           "properties": {
             "if_safe": {
               "type": "boolean",
-              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
+              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
             },
             "if_saved": {
               "type": "boolean",
@@ -6041,7 +6094,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.",
+      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6157,7 +6210,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Work" }
       },
-      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
+      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7138,6 +7191,11 @@
           "items": { "$ref": "#/$defs/app.WorkTerminal" },
           "description": "every terminal a command runs in, sorted by ID"
         },
+        "subagents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/app.WorkSubagent" },
+          "description": "every subagent working inside an agent such as Claude Code, which no run holds and which ends with the server, in the order they started"
+        },
         "documents": {
           "type": "array",
           "items": { "$ref": "#/$defs/app.WorkDocument" },
@@ -7149,7 +7207,7 @@
           "description": "every program under a debugger, which ends with the server where it is, sorted by the ID of its session"
         }
       },
-      "required": ["runs", "terminals", "documents", "debugging"]
+      "required": ["runs", "terminals", "subagents", "documents", "debugging"]
     },
     "app.WorkDebug": {
       "type": "object",
@@ -7204,6 +7262,14 @@
         "fate": { "$ref": "#/$defs/app.Fate" }
       },
       "required": ["id", "chat", "title", "status", "fate"]
+    },
+    "app.WorkSubagent": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat", "description": "the chat whose agent started it" },
+        "name": { "type": "string" }
+      },
+      "required": ["chat", "name"]
     },
     "app.WorkTerminal": {
       "type": "object",
@@ -7785,6 +7851,10 @@
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
         },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
+        },
         "usage": { "$ref": "#/$defs/store.Usage" },
         "calls": {
           "type": "array",
@@ -8210,6 +8280,10 @@
         "answers": {
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
+        },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
         },
         "text": { "type": "string" },
         "clipped": { "type": "integer" },
@@ -9795,6 +9869,61 @@
       "description": "workspace_ followed by a lowercase UUID, as in workspace_01890a5d-ac96-774b-bcce-b302099a8057",
       "format": "workspace-id"
     },
+    "imports.Failed": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "id": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["provider", "id", "message"]
+    },
+    "imports.Made": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "id": { "type": "string" },
+        "chat": { "$ref": "#/$defs/id.Chat" }
+      },
+      "required": ["provider", "id", "chat"]
+    },
+    "imports.Named": {
+      "type": "object",
+      "properties": { "provider": { "type": "string" }, "id": { "type": "string" } },
+      "required": ["provider", "id"]
+    },
+    "imports.Said": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "description": "when it was written, in milliseconds since the epoch"
+        },
+        "role": { "$ref": "#/$defs/chats.Role" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } },
+        "call": { "type": "string", "description": "on a tool result, the ID of its call" },
+        "outcome": { "$ref": "#/$defs/chats.Outcome" }
+      },
+      "required": ["at", "role", "parts"]
+    },
+    "imports.Session": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "the agent that ran it, as models.watch names it: claude-code or codex-cli"
+        },
+        "id": { "type": "string", "description": "the agent's own ID for the session" },
+        "folder": { "type": "string", "description": "the absolute path it ran in" },
+        "title": { "type": "string" },
+        "updated_at": {
+          "type": "integer",
+          "description": "when it last changed, in milliseconds since the epoch"
+        },
+        "continuable": { "type": "boolean" }
+      },
+      "required": ["provider", "id", "folder", "title", "updated_at", "continuable"]
+    },
     "language.Coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
     "language.Progress": {
       "type": "object",
@@ -10409,6 +10538,10 @@
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
         },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
+        },
         "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } }
       },
       "required": ["id", "delivery", "text"]
@@ -10470,6 +10603,14 @@
     "store.RunStatus": {
       "type": "string",
       "enum": ["queued", "running", "stopping", "unresponsive", "completed", "failed", "stopped"]
+    },
+    "store.Sender": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "model": { "$ref": "#/$defs/store.Model" }
+      },
+      "required": ["chat"]
     },
     "store.Sequence": { "type": "string", "pattern": "^[0-9]+$" },
     "store.Side": {
@@ -11586,6 +11727,8 @@
     "git.watch",
     "github.create_pull_request",
     "github.status",
+    "imports.run",
+    "imports.scan",
     "inbox.deliver",
     "inbox.edit",
     "inbox.move",
@@ -11763,7 +11906,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "32ee12297df8",
+  "hash": "d0858e0373f9",
   "services": {
     "type": "object",
     "properties": {
@@ -11922,6 +12065,36 @@
         },
         "description": "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.",
         "required": ["extension.tool", "extension.command"],
+        "additionalProperties": false,
+        "callers": ["engine"]
+      },
+      "imports": {
+        "type": "object",
+        "properties": {
+          "imports.read": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "id": { "type": "string" },
+                  "path": { "type": "string" },
+                  "folder": { "type": "string" }
+                },
+                "required": ["provider", "id", "path", "folder"]
+              },
+              "events": { "$ref": "#/$defs/imports.Said" },
+              "result": { "type": "object", "properties": { "model": { "type": "string" } } }
+            },
+            "description": "Read one session of Claude Code or Codex for imports.run: provider names the agent, id is the agent's own ID for the session, path the file the server found it in and folder where it ran. Send what was said in it as events, oldest first, the way a run of that agent would have saved it, each a message with at, when it was written in milliseconds since the epoch: the owner's messages as user, the agent's text, thinking and tool calls as assistant, each call's result as tool with the call's ID in call, and a summary the agent went on from as compaction. Leave out what the agent wrote there for itself, such as a command's output or its own instructions. Answer with model, the ID of the model the session last answered with, when it says. Fail with the reason when the session can't be read.",
+            "required": ["params", "events", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          }
+        },
+        "description": "What the engine does to bring the owner's Claude Code and Codex chats into Nyte with imports.run. The server finds each session's file, and the latest engine connection that serves imports reads it.",
+        "required": ["imports.read"],
         "additionalProperties": false,
         "callers": ["engine"]
       },
@@ -12173,7 +12346,7 @@
         "callers": ["engine"]
       }
     },
-    "required": ["browser", "canvas", "extension", "mcp", "models"],
+    "required": ["browser", "canvas", "extension", "imports", "mcp", "models"],
     "additionalProperties": false
   }
 }

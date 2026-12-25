@@ -1,0 +1,60 @@
+// apps/ios/src/ui/theme.ts themes.dark
+export night = tokens {
+  paper: #1b1b1b,
+  feed-top: #34373d,
+  feed-bottom: #0e0f11,
+  label: #f0efed,
+  reticle: .white,
+  glass-button: #1c1c1e88,
+  glass-rim: #ffffff2e,
+  glass-highlight: #ffffff33,
+  glass-shadow: #00000066
+}
+
+export system = tokens {
+  ink: .white,
+  quiet-ink: #ffffffb8,
+  control: #ffffff2e,
+  app-icon: #ffffff24,
+  island-ink: .white,
+  island-secondary: #ebebf599,
+  web-rule: #1b12001c
+}
+
+// apps/ios/src/computers/scan-camera.tsx
+export sizes = tokens {
+  reticle: 240,
+  reticle-corner: 44,
+  reticle-stroke: 4,
+  partial-sheet: 386,
+  sheet-inset: 8,
+  sheet-low: 342,
+  grabber-width: 36,
+  grabber-height: 5,
+  spinner: 20,
+  activity-mark: 76,
+  activity-glyph: 16,
+  lock-control: 50,
+  app-icon: 64,
+  app-gap: 26,
+  app-row-gap: 38,
+  dock: 378,
+  island-height: 37,
+  island-compact: 200,
+  island-slot: 85,
+  island-expanded: 378
+}
+
+export radii = tokens {
+  reticle: 28,
+  sheet-bottom: 54,
+  island-expanded: 44,
+  app-icon: 16,
+  dock: 42
+}
+
+export scale = tokens {
+  lock-clock: 96,
+  lock-date: 22,
+  code: 34
+}

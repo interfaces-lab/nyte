@@ -70,6 +70,7 @@ export interface AppMemory {
 export interface AppWork {
   runs: AppWorkRun[];
   terminals: AppWorkTerminal[];
+  subagents?: AppWorkSubagent[];
   documents?: AppWorkDocument[];
   debugging?: AppWorkDebug[];
 }
@@ -93,6 +94,10 @@ export interface AppWorkRun {
   calling?: boolean;
   waiting?: boolean;
   fate: AppFate;
+}
+export interface AppWorkSubagent {
+  chat: IdChat;
+  name: string;
 }
 export interface AppWorkTerminal {
   id: IdTerminal;
@@ -329,6 +334,7 @@ export interface ChatsMessage {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   usage?: StoreUsage;
   calls?: ChatsNestedCall[];
   more_calls?: number;
@@ -515,6 +521,7 @@ export interface ChatsTurn {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   text?: string;
   clipped?: number;
   branch?: ChatsBranch;
@@ -1064,6 +1071,35 @@ export type IdPush = string;
 export type IdRun = string;
 export type IdTerminal = string;
 export type IdWorkspace = string;
+export interface ImportsFailed {
+  provider: string;
+  id: string;
+  message: string;
+}
+export interface ImportsMade {
+  provider: string;
+  id: string;
+  chat: IdChat;
+}
+export interface ImportsNamed {
+  provider: string;
+  id: string;
+}
+export interface ImportsSaid {
+  at: number;
+  role: ChatsRole;
+  parts: ChatsPart[];
+  call?: string;
+  outcome?: ChatsOutcome;
+}
+export interface ImportsSession {
+  provider: string;
+  id: string;
+  folder: string;
+  title: string;
+  updated_at: number;
+  continuable: boolean;
+}
 export type LanguageCoverage = "complete" | "partial" | "unavailable";
 export interface LanguageProgress {
   title: string;
@@ -1327,6 +1363,7 @@ export interface StoreItem {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   files?: StoreFile[];
 }
 export interface StoreJob {
@@ -1364,6 +1401,10 @@ export interface StoreRun {
   usage?: StoreUsage;
 }
 export type StoreRunStatus = "queued" | "running" | "stopping" | "unresponsive" | "completed" | "failed" | "stopped";
+export interface StoreSender {
+  chat: IdChat;
+  model?: StoreModel;
+}
 export type StoreSequence = string;
 export interface StoreSide {
   chat: IdChat;
@@ -3295,6 +3336,23 @@ export interface Methods {
     };
     result: WorkspaceGitHub;
   };
+  "imports.run": {
+    params: {
+      sessions: ImportsNamed[];
+    };
+    result: {
+      chats: ImportsMade[];
+      failed: ImportsFailed[];
+    };
+  };
+  "imports.scan": {
+    params: {
+      since?: number;
+    };
+    result: {
+      sessions: ImportsSession[];
+    };
+  };
   "inbox.deliver": {
     params: {
       chat: IdChat;
@@ -4357,6 +4415,20 @@ export interface Services {
       };
     };
   };
+  imports: {
+    "imports.read": {
+      params: {
+        provider: string;
+        id: string;
+        path: string;
+        folder: string;
+      };
+      events: ImportsSaid;
+      result: {
+        model?: string;
+      };
+    };
+  };
   mcp: {
     "mcp.login": {
       params: {
@@ -4880,6 +4952,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "github.status": {
     "repeatable": true
   },
+  "imports.run": {
+    "since": 17,
+    "repeatable": true
+  },
+  "imports.scan": {
+    "since": 17,
+    "repeatable": true
+  },
   "inbox.deliver": {
     "repeatable": true
   },
@@ -5142,4 +5222,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":16,"oldestServer":0} as const;
+export const api = {"revision":17,"oldestServer":0} as const;

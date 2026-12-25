@@ -8,21 +8,20 @@ import "icons/sf/plus-circle.png" as plusCircle
 import "icons/sf/chevron-down.png" as chevronDown
 import "icons/sf/chevron-right.png" as chevronRight
 
-// A folder's name above its card, with New chat and collapse.
 export folderHeader = frame {
   left: 0px,
   top: 80px,
   width: geo.device.width,
-  height: 40px,
+  height: 52px,
   layout: {
     grid: {
-      columns: [1fr, 32px, 32px],
-      column-gap: geo.space.tight,
+      columns: [1fr, 44px, 44px],
+      column-gap: -8px,
       align-items: .center,
       align-content: .center
     }
   },
-  padding: [0px, geo.space.sheet, 0px, geo.space.turn],
+  padding: [geo.space.control, geo.space.gutter, 0px, geo.space.turn],
   children: [name, add, collapse],
 
   name = text : txt.folderLabel {
@@ -30,8 +29,8 @@ export folderHeader = frame {
   }
 
   add = frame {
-    width: 32px,
-    height: 32px,
+    width: geo.sizes.target,
+    height: geo.sizes.target,
     layout: {stack: {justify-content: .center, align-items: .center}},
     children: plus,
 
@@ -43,8 +42,8 @@ export folderHeader = frame {
   }
 
   collapse = frame {
-    width: 32px,
-    height: 32px,
+    width: geo.sizes.target,
+    height: geo.sizes.target,
     layout: {stack: {justify-content: .center, align-items: .center}},
     children: chevron,
 
@@ -56,9 +55,6 @@ export folderHeader = frame {
   }
 }
 
-// The provider a chat runs on, as a color tile: the provider's mark from the
-// icon set in white, on its plate. Every mark sits in the same box, so the
-// tiles match in size. The dot marks an unread chat.
 @variants(codexTile)
 export agentTile = frame {
   left: 0px,
@@ -79,13 +75,13 @@ export agentTile = frame {
   }
 
   unread = frame {
-    left: 24px,
-    top: -4px,
-    width: 12px,
-    height: 12px,
+    left: 25px,
+    top: -1px,
+    width: geo.sizes.unread-dot,
+    height: geo.sizes.unread-dot,
     display: .none,
     ignore-stack: .true,
-    fill: color.role.accent,
+    fill: color.role.link,
     border: {color: color.role.grouped-card, width: 2px, position: .outside},
     corner-radius: geo.radii.capsule
   }
@@ -102,8 +98,6 @@ export codexTile = frame : agentTile {
   }
 }
 
-// A chat inside a folder's card: agent, title, what it is doing now, and
-// when it last changed.
 @variants(needsYouGroupedRow, failedGroupedRow, finishedGroupedRow)
 export groupedRow = frame {
   meta: {code: "apps/ios/src/inbox/session-row.tsx#SessionRow"},
@@ -158,7 +152,6 @@ export groupedRow = frame {
       children: [working, badge, time],
 
       working = asset {
-        doc: "Shown while the agent works.",
         width: 15px,
         height: 5px,
         contents: ellipsisQuiet
@@ -297,7 +290,6 @@ finishedGroupedRow = frame : groupedRow {
   }
 }
 
-// The white card that holds one folder's chats, inset from the screen edges.
 export folderCard = frame {
   left: 0px,
   top: 640px,

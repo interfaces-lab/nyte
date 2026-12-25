@@ -327,7 +327,7 @@ function PhotoAccessRequestCard({
             Allow Photos
           </Button>
         )}
-        <Button variant="outline" size="md" onClick={onOpenAlbum}>
+        <Button variant="outline" well="card" onClick={onOpenAlbum}>
           Open Album
         </Button>
       </html.div>
@@ -353,11 +353,10 @@ const gateStyles = css.create({
     display: "flex",
     flexDirection: "column",
     gap: space.control,
-    padding: space.slot,
-    borderRadius: radii.group,
+    padding: space.gutter,
+    borderRadius: radii.groupedCard,
     borderCurve: "continuous",
-    backgroundColor: tokens.elevated,
-    boxShadow: tokens.elevatedShadow,
+    backgroundColor: tokens.opaqueCard,
   },
   header: {
     display: "flex",

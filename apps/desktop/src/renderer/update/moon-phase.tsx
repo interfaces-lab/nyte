@@ -4,7 +4,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { CELL, createMoon, FULL, INK, NEW } from "./moon.ts";
+import { FULL, INK, NEW, shadowAt } from "./moon.ts";
 import { useServerUpdate } from "./server-update.ts";
 
 const WANE_MS = 620;
@@ -24,7 +24,6 @@ const styles = create({
     pointerEvents: "none",
     width: "100%",
     height: "100%",
-    imageRendering: "pixelated",
   },
 });
 
@@ -42,8 +41,9 @@ const ease = (at: number): number => (at < 0.5 ? 4 * at ** 3 : 1 - (2 - 2 * at) 
 
 function openSky(night: HTMLCanvasElement, done: () => void): Sky {
   const paper = night.getContext("2d");
-  const width = Math.max(1, Math.ceil(window.innerWidth / CELL));
-  const height = Math.max(1, Math.ceil(window.innerHeight / CELL));
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const ratio = window.devicePixelRatio;
   const ink = INK[document.documentElement.dataset["displayMode"] === "dark" ? "dark" : "light"];
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let phase = FULL;
@@ -54,16 +54,22 @@ function openSky(night: HTMLCanvasElement, done: () => void): Sky {
   if (paper === null) {
     return { show: ({ kind }) => kind === "back" && done(), stop: () => undefined };
   }
-  night.width = width;
-  night.height = height;
-  const moon = createMoon(width, height);
-  const image = paper.createImageData(width, height);
-  const pixels = new Uint32Array(image.data.buffer);
+  night.width = Math.max(1, Math.round(width * ratio));
+  night.height = Math.max(1, Math.round(height * ratio));
+  paper.scale(ratio, ratio);
+  paper.fillStyle = ink.shadow;
+  paper.strokeStyle = ink.edge;
 
   const draw = (at: number): void => {
     phase = at;
-    moon.paint(pixels, phase, ink);
-    paper.putImageData(image, 0, 0);
+    const shadow = shadowAt(phase, width, height);
+
+    paper.clearRect(0, 0, width, height);
+    if (shadow === undefined) return;
+    paper.beginPath();
+    paper.arc(shadow.x, shadow.y, shadow.radius, 0, 2 * Math.PI);
+    paper.fill();
+    paper.stroke();
   };
 
   const run = (ms: number, paint: (progress: number) => void, then?: () => void): void => {

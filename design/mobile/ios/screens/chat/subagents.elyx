@@ -1,11 +1,8 @@
 import "components/transcript-button.elyx" as buttons
 import "tokens/color.elyx" as color
-import "tokens/transcript.elyx" as chat
-import "icons/sf/transcript-button-stop.png" as buttonStopIcon
-import "icons/sf/transcript-pill-agents.png" as pillAgentsIcon
 import "components/transcript-chat.elyx" as chatkit
 import "components/transcript-rows.elyx" as rows
-import "icons/sf/transcript-status-working.png" as statusWorkingIcon
+import "icons/sf/chatB-status-working.png" as statusWorkingIcon
 import "components/menu.elyx" as menu
 import "components/transcript-panels.elyx" as panels
 import "icons/sf/transcript-menu-stop.png" as menuStopIcon
@@ -13,12 +10,9 @@ import "icons/sf/transcript-menu-failed.png" as menuFailedIcon
 import "icons/sf/transcript-menu-finished.png" as menuFinishedIcon
 import "icons/sf/transcript-menu-submenu.png" as menuSubmenuIcon
 import "icons/sf/transcript-menu-working.png" as menuWorkingIcon
-import "icons/sf/transcript-button-parent.png" as buttonParentIcon
 import "screens/chat/chat.elyx" as chatBoards
 
-// Subagents at work, counted over the composer.
 export subagentsPill = frame : chatkit.chatScreen {
-  doc: "Hidden when no subagent is going.",
   meta: {
     code: "apps/ios/src/chat/agents-pill.tsx#AgentsPill",
     surface: "ios-chat/Subagents pill"
@@ -42,18 +36,20 @@ export subagentsPill = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
-  started = frame : rows.entryGroup {
-    overrides: [insert(tests, after = .nil), insert(codes, after = tests)],
+  started = frame : rows.agentCard {
+    card {
+      overrides: [insert(tests, after = .nil), insert(codes, after = tests)]
+    }
 
-    tests = frame : rows.agentRow {}
+    tests = frame : rows.agentRow {
+      rule {
+        display: .visible
+      }
+    }
 
     codes = frame : rows.agentRow {
       texts {
@@ -84,12 +80,6 @@ export subagentsPill = frame : chatkit.chatScreen {
       connections[0].target: ::subagentsMenu,
 
       glass {
-        glyph {
-          width: 16px,
-          height: 18px,
-          contents: pillAgentsIcon
-        }
-
         label {
           contents: "2 working"
         }
@@ -98,9 +88,7 @@ export subagentsPill = frame : chatkit.chatScreen {
   }
 }
 
-// The menu of the Subagents pill.
 export subagentsMenu = frame : chatkit.chatScreen {
-  doc: "A subagent with a chat opens it. One that runs inside the agent has no chat: pressing it stops it at once, and it can’t be pressed after it ends.",
   meta: {
     code: "apps/ios/src/chat/agents-pill.tsx#AgentsPill",
     surface: "ios-chat/Subagents menu"
@@ -125,22 +113,24 @@ export subagentsMenu = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
-  started = frame : rows.entryGroup {
-    overrides: [insert(tests, after = .nil), insert(codes, after = tests)],
+  started = frame : rows.agentCard {
+    card {
+      overrides: [insert(tests, after = .nil), insert(codes, after = tests)]
+    }
 
     tests = frame : rows.agentRow {
       texts {
         status {
           contents: "Working · 12m"
         }
+      }
+
+      rule {
+        display: .visible
       }
     }
 
@@ -172,12 +162,6 @@ export subagentsMenu = frame : chatkit.chatScreen {
       connections[0].target: ::subagentsMenu,
 
       glass {
-        glyph {
-          width: 16px,
-          height: 18px,
-          contents: pillAgentsIcon
-        }
-
         label {
           contents: "2 working"
         }
@@ -214,7 +198,6 @@ export subagentsMenu = frame : chatkit.chatScreen {
       padding-top: 8px,
       padding-bottom: 8px,
       connections[0].target: chatBoards.subagentChat,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -244,7 +227,6 @@ export subagentsMenu = frame : chatkit.chatScreen {
       width: 100%,
       padding-top: 8px,
       padding-bottom: 8px,
-      layout.grid.align-content: .center,
 
       slot {
         glyph {
@@ -286,7 +268,6 @@ export subagentsMenu = frame : chatkit.chatScreen {
       width: 100%,
       padding-top: 8px,
       padding-bottom: 8px,
-      layout.grid.align-content: .center,
 
       texts {
         label {
@@ -319,7 +300,6 @@ export subagentsMenu = frame : chatkit.chatScreen {
         surface: "ios-chat/Subagents menu"
       },
       width: 100%,
-      layout.grid.align-content: .center,
       layout.grid.columns: [24px, 1fr, 12px],
       overrides: [insert(more, after = menu.menuRow.texts)],
 
@@ -346,9 +326,7 @@ export subagentsMenu = frame : chatkit.chatScreen {
   }
 }
 
-// The dock of a subagent’s chat: its state, Stop, and the way back.
 export subagentBarWorking = frame : chatkit.chatScreen {
-  doc: "The subagent is at work.",
   meta: {
     code: "apps/ios/src/chat/subagent-bar.tsx#SubagentBar",
     surface: "ios-chat/Subagent bar"
@@ -395,63 +373,25 @@ export subagentBarWorking = frame : chatkit.chatScreen {
     }
   }
 
-  agentBar = frame : rows.dockBar {
-    overrides: [
-      insert(status, after = .nil),
-      insert(stop, after = status),
-      insert(parent, after = stop)
-    ],
+  agentBar = frame : rows.subagentBar {
+    parent {
+      connections[0].target: chatBoards.chatLoaded,
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"}
+    }
 
-    status = frame : rows.barStatus {
-      body {
-        subrange[0].range: [0, 7],
-        subrange[0].fill[0].color: chat.ink.link,
-        width: 94px,
-        contents: "Working · 2m 14s"
-      }
+    stop {
+      meta: {actions: "subagent-bar.stop", surface: "ios-chat/Subagent bar"}
+    }
 
+    status {
       glyph {
         contents: statusWorkingIcon
-      }
-    }
-
-    stop = frame : buttons.glassPill {
-      meta: {actions: "subagent-bar.stop", surface: "ios-chat/Subagent bar"},
-
-      glass {
-        glyph {
-          width: 18px,
-          height: 17px,
-          contents: buttonStopIcon
-        }
-
-        label {
-          contents: "Stop"
-        }
-      }
-    }
-
-    parent = frame : buttons.glassPill {
-      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
-      connections[0].target: chatBoards.chatLoaded,
-
-      glass {
-        glyph {
-          width: 17px,
-          height: 16px,
-          contents: buttonParentIcon
-        }
-
-        label {
-          contents: "Open Parent"
-        }
       }
     }
   }
 }
 
 subagentBarForceStop = frame : chatkit.chatScreen {
-  doc: "The run didn’t stop when asked. Force Stop and Open Parent leave about 35 pt for the state, so its word breaks.",
   left: 2106px,
   top: 0px,
 
@@ -465,7 +405,8 @@ subagentBarForceStop = frame : chatkit.chatScreen {
 
   dock {
     overrides: [
-      insert(agentBar, after = .nil),
+      insert(stateBar, after = .nil),
+      insert(agentBar, after = stateBar),
       remove(chatkit.chatScreen.dock.composer)
     ]
   }
@@ -501,58 +442,41 @@ subagentBarForceStop = frame : chatkit.chatScreen {
     }
   }
 
-  agentBar = frame : rows.dockBar {
-    overrides: [
-      insert(status, after = .nil),
-      insert(stop, after = status),
-      insert(parent, after = stop)
-    ],
+  stateBar = frame : rows.dockBar {
+    padding-bottom: 0px,
+    overrides: [insert(status, after = .nil)],
 
     status = frame : rows.barStatus {
       body {
         subrange[0].range: [0, 7],
-        subrange[0].fill[0].color: chat.ink.link,
-        width: 34px,
-        contents: "Wor\nki…"
+        subrange[0].fill[0].color: color.role.link,
+        contents: "Working · 14m 2s"
       }
 
       glyph {
         contents: statusWorkingIcon
       }
     }
+  }
 
-    stop = frame : buttons.glassPill {
+  agentBar = frame : rows.subagentBar {
+    layout.stack.justify-content: .end,
+    overrides: [remove(rows.subagentBar.status)],
+
+    parent {
+      connections[0].target: chatBoards.chatLoaded,
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"}
+    }
+
+    stop {
       meta: {
         actions: "subagent-bar.force-stop",
         surface: "ios-chat/Subagent bar"
       },
 
       glass {
-        glyph {
-          width: 18px,
-          height: 17px,
-          contents: buttonStopIcon
-        }
-
         label {
           contents: "Force Stop"
-        }
-      }
-    }
-
-    parent = frame : buttons.glassPill {
-      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
-      connections[0].target: chatBoards.chatLoaded,
-
-      glass {
-        glyph {
-          width: 17px,
-          height: 16px,
-          contents: buttonParentIcon
-        }
-
-        label {
-          contents: "Open Parent"
         }
       }
     }

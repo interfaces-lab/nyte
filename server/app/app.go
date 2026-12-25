@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/declared"
 	"github.com/interfaces-lab/nyte/server/modules/desks"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
+	"github.com/interfaces-lab/nyte/server/modules/imports"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/modules/models"
 	"github.com/interfaces-lab/nyte/server/modules/observe"
@@ -110,6 +112,7 @@ type services struct {
 	desks      *desks.Desks
 	extensions *extensions.Extensions
 	files      *workspace.Workspace
+	imports    *imports.Imports
 	language   *language.Language
 	models     *models.Models
 	name       *name
@@ -252,6 +255,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}
 	a.settings = settings.New(st, builtIn, builtInSections)
 	a.extensions = extensions.New(st, a.settings, a.chats)
+	a.imports = imports.New(imports.Options{Store: st, Chats: a.chats, Models: a.models, Workspaces: a.workspaces, Home: opts.Home, Getenv: os.Getenv})
 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -394,6 +398,7 @@ func Manifest() api.Manifest {
 		debug:      debug.New(nil, agentenv.Env{}, nil, nil),
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
+		imports:    imports.New(imports.Options{}),
 		language:   language.New(nil, nil, nil),
 		models:     models.New(nil),
 		ports:      ports.New(nil),
@@ -502,10 +507,10 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 			api.Define("server.memory", "Report what the server holds. footprint is the memory the system charges it, where the system can say. go_heap and go_held are the Go heap in use and what the Go runtime holds. sqlite, sqlite_peak and sqlite_limit are what SQLite holds now, the most it has held and the budget it keeps to. connections counts the connections open to the database. The rest is what the server runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. The server logs a warning when its footprint passes budget. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
 				return s.readMemory(), nil
 			}, api.Repeatable),
-			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
+			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
 				return s.work(ctx)
 			}, api.Repeatable),
-			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.", func(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
+			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.", func(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
 				if p.IfSafe {
 					return api.None{}, s.stopIfSafe(ctx, opts)
 				}
@@ -532,6 +537,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.tailscale.Methods(),
 		s.resources.Methods(),
 		s.workspaces.Methods(),
+		s.imports.Methods(),
 		s.desks.Methods(),
 		s.ports.Methods(),
 	)...)

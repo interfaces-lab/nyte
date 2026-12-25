@@ -34,7 +34,7 @@ export function StagedFileChip({
   const about = describe(file);
 
   return (
-    <View style={[frame.chip, { backgroundColor: theme.translucentCard }]}>
+    <View style={[frame.chip, { backgroundColor: theme.opaqueCard }]}>
       <View
         accessible
         accessibilityLabel={about.label}

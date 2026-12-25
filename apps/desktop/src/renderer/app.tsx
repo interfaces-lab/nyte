@@ -148,6 +148,8 @@ export interface AppProps {
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
   readonly sharedDesk?: boolean;
+  /** Onboarding is over the window, so the menu and shortcuts leave the app alone. */
+  readonly paused?: boolean;
 }
 
 function keepPaneDrafts(shown: WindowLayout): void {
@@ -185,6 +187,7 @@ export function App({
   initialSidebarOpen = true,
   initialSearchOpen = false,
   sharedDesk = false,
+  paused = false,
 }: AppProps): ReactElement {
   const [layoutStore] = useState(() => openWindowLayout(connection, sharedDesk));
   const layoutSnapshot = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
@@ -443,7 +446,17 @@ export function App({
   };
 
   useWindowCommands(
-    { onMenuCommand: runMenuCommand, onLayoutAction: changePanes, onOpenFolder: openFolder },
+    {
+      onMenuCommand: (command) => {
+        if (!paused) runMenuCommand(command);
+      },
+      onLayoutAction: (action) => {
+        if (!paused) changePanes(action);
+      },
+      onOpenFolder: (folder, file) => {
+        if (!paused) openFolder(folder, file);
+      },
+    },
     mac,
   );
 
@@ -749,6 +762,7 @@ export function App({
         onNewChat={startNewChat}
         onOpenFolder={() => fire(pickFolder())}
         onOpenSettings={openSettings}
+        onRestartOnboarding={() => fire(getShellBridge().restartOnboarding())}
       />
     </ManageProviders>
   );

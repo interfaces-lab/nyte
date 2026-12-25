@@ -1,0 +1,106 @@
+import "tokens/look.elyx" as theme
+import "@nds/tokens/type.elyx" as typo
+import "components/controls.tsx" as controls
+
+// A Nyte window. Each design puts its layers inside.
+export nyteWindow = frame {
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  fill: theme.look.bg-base,
+  corner-radius: 12px,
+  overflow: .clip,
+  shadow: [
+    {drop-shadow: {color: #00000024, offset: point(0px, 0px), spread: 1px}},
+    {drop-shadow: {color: #0000002e, offset: point(0px, 18px), blur-radius: 48px}}
+  ],
+  children: lights,
+
+  lights = frame {
+    left: 18px, top: 18px, width: 60px, height: 14px,
+    children: [close, minimize, zoom],
+    close = frame {left: 0px, top: 0px, width: 14px, height: 14px, corner-radius: 7px, fill: #ff5f57}
+    minimize = frame {left: 23px, top: 0px, width: 14px, height: 14px, corner-radius: 7px, fill: #febc2e}
+    zoom = frame {left: 46px, top: 0px, width: 14px, height: 14px, corner-radius: 7px, fill: #28c840}
+  }
+}
+
+export heading = text {
+  left: 1400px, top: 0px,
+  fill: theme.look.content-primary, contents: "Heading",
+  font-family: typo.family.sans, font-style: "Medium", font-size: typo.font-size.text-2xl, line-height: typo.leading.text-2xl, letter-spacing: -1.6%
+}
+
+export body = text {
+  left: 1400px, top: 60px,
+  fill: theme.look.content-primary, contents: "Body",
+  font-family: typo.family.sans, font-style: "Regular", font-size: typo.font-size.text-base, line-height: typo.leading.text-base
+}
+
+export quiet = text : body {left: 1400px, top: 100px, contents: "Quiet", fill[0].color: theme.look.content-tertiary}
+
+// The app's five themes, each as its own colours, in light and dark halves.
+export themeDot = frame {
+  left: 1400px, top: 140px, width: 28px, height: 28px,
+  corner-radius: 14px, overflow: .clip,
+  border: {color: theme.look.stroke-secondary, width: 1px, position: .inside},
+  children: [light, dark, accent],
+  light = frame {left: 0px, top: 0px, width: 14px, height: 28px, fill: #ffffff}
+  dark = frame {left: 14px, top: 0px, width: 14px, height: 28px, fill: #1b1b1b}
+  accent = frame {left: 9px, top: 9px, width: 10px, height: 10px, corner-radius: 5px, fill: #3884d2}
+}
+
+export themeDots = frame {
+  left: 1400px, top: 200px,
+  layout: {stack: {direction: .row, align-items: .center, item-gap: 10px}},
+  children: [linear, vercel, nyte, claude, vesper],
+  linear = frame : themeDot {light {fill[0].color: #f9f9fa} dark {fill[0].color: #121213} accent {fill[0].color: #5e6ad2}}
+  vercel = frame : themeDot {light {fill[0].color: #ffffff} dark {fill[0].color: #0a0a0a} accent {fill[0].color: #0072f5}}
+  nyte = frame : themeDot {}
+  claude = frame : themeDot {light {fill[0].color: #faf9f5} dark {fill[0].color: #1f1e1d} accent {fill[0].color: #c6613f}}
+  vesper = frame : themeDot {light {fill[0].color: #f5f4f2} dark {fill[0].color: #101010} accent {fill[0].color: #bd7634}}
+}
+
+// The theme that is on wears a ring.
+export ring = frame {
+  left: 1400px, top: 260px, width: 36px, height: 36px, corner-radius: 18px,
+  border: {color: theme.look.content-primary, width: 2px, position: .inside}
+}
+
+// System, Light or Dark.
+@variants(modesDark)
+export modes = frame {
+  left: 1400px, top: 320px, height: 28px,
+  layout: {stack: {direction: .row, align-items: .center, item-gap: 2px}},
+  padding: 2px, corner-radius: 8px, fill: theme.look.fill-tertiary,
+  children: [system, light, dark],
+  system = frame {
+    height: 24px, padding: [0px, 9px], corner-radius: 6px, layout: {stack: {align-items: .center}}, fill: theme.look.bg-elevated,
+    shadow: {drop-shadow: {color: #0000001f, offset: point(0px, 1px), blur-radius: 2px}},
+    children: word, word = text : body {contents: "System"}
+  }
+  light = frame {height: 24px, padding: [0px, 9px], corner-radius: 6px, layout: {stack: {align-items: .center}}, children: word, word = text : body {contents: "Light", fill[0].color: theme.look.content-secondary}}
+  dark = frame {height: 24px, padding: [0px, 9px], corner-radius: 6px, layout: {stack: {align-items: .center}}, children: word, word = text : body {contents: "Dark", fill[0].color: theme.look.content-secondary}}
+}
+
+// A menu that opens under a word or a control.
+export menu = frame {
+  left: 1400px, top: 380px, width: 260px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  padding: 6px, corner-radius: 14px, fill: theme.look.bg-elevated,
+  border: {color: theme.look.stroke-tertiary, width: 1px, position: .inside},
+  shadow: {drop-shadow: {color: #00000033, offset: point(0px, 12px), blur-radius: 32px}}
+}
+
+export menuItem = frame {
+  left: 1400px, top: 480px, height: 32px, width: 248px,
+  layout: {stack: {direction: .row, align-items: .center, justify-content: .space-between}},
+  padding: [0px, 10px], corner-radius: 8px,
+  children: [name, detail],
+  name = text : body {contents: "30 days"}
+  detail = text : quiet {contents: "54 chats"}
+}
+
+export modesDark = frame : modes {
+  left: 1400px, top: 660px,
+  system {fill[0].visible: .false, shadow: .nil, word {fill[0].color: theme.look.content-secondary}}
+  dark {fill: theme.look.bg-elevated, word {fill[0].color: theme.look.content-primary}}
+}

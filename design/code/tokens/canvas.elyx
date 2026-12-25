@@ -1,0 +1,4 @@
+// The canvas behind the boards: a step darker than the app's light chrome, so a window's edge shows in both appearances.
+export canvas = tokens {
+  bg: #e2e1de
+}

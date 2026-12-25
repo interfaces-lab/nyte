@@ -1,0 +1,12 @@
+export sizes = tokens {
+  segmented: 36,
+  segment-inset: 2,
+  swipe-action: 52,
+  chart: 132,
+  chart-bar: 28,
+  legend-dot: 8,
+  legend-row: 40,
+  caret-width: 2,
+  caret-height: 22,
+  section-gap: 16
+}

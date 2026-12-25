@@ -10,29 +10,29 @@ The root layout picks one of two stacks. The paired stack is `HostTree`; the unp
 
 | Route | Presentation | Screen | Source | Drawn in design/mobile/ios/screens |
 | --- | --- | --- | --- | --- |
-| `/` (`?active=1` or `0`) | Card, root of the inbox stack, back gesture off | [Home] | `apps/ios/src/app/(inbox)/(agents)/index.tsx` | `home.elyx`: home, homeActive, homeHostMenu, homeMoreMenu |
-| `/archived` | Card, title "Archived chats" | [Archived chats] | `apps/ios/src/app/(inbox)/(agents)/archived.tsx` | No |
-| `/project/[id]` | Card, title is the folder name, or "Folder" | [Folder] | `apps/ios/src/app/(inbox)/(agents)/project/[id].tsx` | No |
-| `/spending` | Card, no bar title | [Spending] | `apps/ios/src/app/(inbox)/(agents)/spending.tsx` | No |
-| `/new` in the inbox stack | Card, title "New Agent" | New Agent (composer, out of scope) | `apps/ios/src/app/(inbox)/(agents)/new.tsx` | No |
-| `/chat/[id]` | Card, no animation when `from=new` | Chat (out of scope) | `apps/ios/src/app/(inbox)/(agents)/chat/[id].tsx` | No |
-| `/chat/[id]/run` | Form sheet, detents 0.5 and 1, header shown | Run sheet (out of scope) | `apps/ios/src/app/(inbox)/(agents)/chat/[id]/run.tsx` | No |
-| `/new` in the root stack | Card, title "New Agent" | New Agent (composer, out of scope) | `apps/ios/src/app/new.tsx` | No |
-| `/model` (`?chat=`) | Form sheet, detents 0.5 and 1, header shown | Model picker (out of scope) | `apps/ios/src/app/model.tsx` | No |
-| `/settings` | Form sheet, detent 1, grabber | [Settings] | `apps/ios/src/app/settings.tsx` | `settings.elyx`: settings |
-| `/connection` (`?from=settings`) | Form sheet, detents 0.4 and 1, grabber | [Connection] | `apps/ios/src/app/connection.tsx` | No |
-| `/hosts/[id]` | Form sheet, detents 0.33 and 1, grabber | [Rename Host] | `apps/ios/src/app/hosts/[id].tsx` | No |
-| `/connect` | Form sheet, detent 1, grabber | [Paste Pairing Link] | `apps/ios/src/app/connect.tsx` | No |
-| `/pair` (`?address&server&name&token`) | Form sheet, detents 0.4 and 1, grabber | [Pair with host] | `apps/ios/src/app/pair.tsx` | No |
-| `/scan` | Full screen modal, dismiss gesture on | [Pairing scanner] | `apps/ios/src/app/scan.tsx` | No |
+| `/` (`?active=1` or `0`) | Card, root of the inbox stack, back gesture off | [Home] | `apps/ios/src/app/(inbox)/(agents)/index.tsx` | `home.elyx`: home, homeActive, homeCollapsed, homeEmpty, homeNothingActive, homeEmptyFolder; `command-panel.elyx`: homePull |
+| `/archived` | Card, title "Archived chats" | [Archived chats] | `apps/ios/src/app/(inbox)/(agents)/archived.tsx` | `archived.elyx`: archivedPage, archivedFailed |
+| `/project/[id]` | Card, title is the folder name, or "Folder" | [Folder] | `apps/ios/src/app/(inbox)/(agents)/project/[id].tsx` | `folder.elyx`: folderPage, folderTerminalsMenu, folderEmpty |
+| `/spending` | Card, no bar title | [Spending] | `apps/ios/src/app/(inbox)/(agents)/spending.tsx` | `spending.elyx`: spending, spendingChats |
+| `/new` in the inbox stack | Card, title "New Agent" | New Agent (composer, out of scope) | `apps/ios/src/app/(inbox)/(agents)/new.tsx` | `chat/composer.elyx`: newAgentScreen, newAgentNoFolders |
+| `/chat/[id]` | Card, no animation when `from=new` | Chat (out of scope) | `apps/ios/src/app/(inbox)/(agents)/chat/[id].tsx` | `chat/chat.elyx`: chatLoaded, scrolledAway, scrolledAwayFromAsk, tailscaleSignIn, startTailscale |
+| `/chat/[id]/run` | Form sheet, detents 0.5 and 1, header shown | Run sheet (out of scope) | `apps/ios/src/app/(inbox)/(agents)/chat/[id]/run.tsx` | `chat/activity.elyx`: activityLive, activityDone, activityForceStop |
+| `/new` in the root stack | Card, title "New Agent" | New Agent (composer, out of scope) | `apps/ios/src/app/new.tsx` | `chat/composer.elyx`: newAgentScreen, newAgentNoFolders |
+| `/model` (`?chat=`) | Form sheet, detents 0.5 and 1, header shown | Model picker (out of scope) | `apps/ios/src/app/model.tsx` | `chat/composer.elyx`: modelPicker, modelPickerFull |
+| `/settings` | Form sheet, detent 1, grabber | [Settings] | `apps/ios/src/app/settings.tsx` | `settings.elyx`: settings, settingsHostActions |
+| `/connection` (`?from=settings`) | Form sheet, detents 0.4 and 1, grabber | [Connection] | `apps/ios/src/app/connection.tsx` | `hosts.elyx`: connection |
+| `/hosts/[id]` | Form sheet, detents 0.33 and 1, grabber | [Rename Host] | `apps/ios/src/app/hosts/[id].tsx` | `hosts.elyx`: renameHost |
+| `/connect` | Form sheet, detent 1, grabber | [Paste Pairing Link] | `apps/ios/src/app/connect.tsx` | `pairing.elyx`: pasteLink |
+| `/pair` (`?address&server&name&token`) | Form sheet, detents 0.4 and 1, grabber | [Pair with host] | `apps/ios/src/app/pair.tsx` | `pairing.elyx`: pairConfirm, pairUnreachable, pairSignIn, pairClosed |
+| `/scan` | Full screen modal, dismiss gesture on | [Pairing scanner] | `apps/ios/src/app/scan.tsx` | `pairing.elyx`: scanner, scannerCameraOff |
 | `/welcome` | Card, unpaired stack only | [Welcome] | `apps/ios/src/app/welcome.tsx` | `welcome.elyx`: welcome, welcomeRepair |
-| `/host/[host]` | Card | [Host link] | `apps/ios/src/app/host/[host]/index.tsx` | No |
-| `/host/[host]/[...rest]` | Card | [Host link] | `apps/ios/src/app/host/[host]/[...rest].tsx` | No |
-| `/changes/[id]` | Card, title "Changed Files" | Changed files (out of scope) | `apps/ios/src/app/changes/[id].tsx` | No |
-| `/canvas/[id]` | Full screen modal, dismiss gesture on | Canvas (out of scope) | `apps/ios/src/app/canvas/[id].tsx` | No |
-| `/terminals` (`?workspace` or `?chat`) | Card, title "Terminals" | Terminals (out of scope) | `apps/ios/src/app/terminals.tsx` | No |
-| `/terminal/[id]` (`?take=1`) | Card, title "Terminal" | Terminal (out of scope) | `apps/ios/src/app/terminal/[id].tsx` | No |
-| `/annotate` (`?photo&chat`) | Full screen modal, dark, title "Markup" | Markup (out of scope) | `apps/ios/src/app/annotate.tsx` | No |
+| `/host/[host]` | Card | [Host link] | `apps/ios/src/app/host/[host]/index.tsx` | `launch.elyx`: hostLinkOpening, hostLinkUnknown |
+| `/host/[host]/[...rest]` | Card | [Host link] | `apps/ios/src/app/host/[host]/[...rest].tsx` | `launch.elyx`: hostLinkOpening, hostLinkUnknown |
+| `/changes/[id]` | Card, title "Changed Files" | Changed files (out of scope) | `apps/ios/src/app/changes/[id].tsx` | `chat/changes.elyx`: changedFiles, longDiff, allChanges, noAgentChanges, changedFilesFailed |
+| `/canvas/[id]` | Full screen modal, dismiss gesture on | Canvas (out of scope) | `apps/ios/src/app/canvas/[id].tsx` | `chat/viewers.elyx`: canvasScreen |
+| `/terminals` (`?workspace` or `?chat`) | Card, title "Terminals" | Terminals (out of scope) | `apps/ios/src/app/terminals.tsx` | `chat/terminals.elyx`: terminals, terminalsSwipeStop, terminalsSwipeClose, noTerminals |
+| `/terminal/[id]` (`?take=1`) | Card, title "Terminal" | Terminal (out of scope) | `apps/ios/src/app/terminal/[id].tsx` | `chat/terminals.elyx`: terminal, terminalTyping, terminalAgentJob, terminalExited |
+| `/annotate` (`?photo&chat`) | Full screen modal, dark, title "Markup" | Markup (out of scope) | `apps/ios/src/app/annotate.tsx` | `chat/viewers.elyx`: markup, markupMarked, markupPointSelected |
 | Any other path | Card | [Not found] | `apps/ios/src/app/+not-found.tsx` | No |
 
 Pages pushed inside the Settings sheet are SwiftUI navigation destinations, not routes: [Tailscale], [Folders], [Models] and one [Host settings page] per section the host serves. `settings-pages.elyx` draws modelsPage, notificationsPage and foldersPage.

@@ -1,11 +1,8 @@
-// Light values of the roles in apps/ios/src/ui/theme.ts. Dark values go in a
-// derived group under @context(appearance=dark).
+// apps/ios/src/ui/theme.ts, light
 export role = tokens {
   paper: .white,
-  grouped-sheet: #fbfbfa,
   grouped-card: .white,
   grouped-page: #f1f1ef,
-  card-edge: #1b12000d,
   link-ink: .white,
   label: #2c2c2b,
   secondary-label: #494846,
@@ -17,22 +14,20 @@ export role = tokens {
   success-ink: #116d3e,
   warning-ink: #955a14,
   divider: #2b1c0012,
-  quiet-rule: #1b12001c,
   glass-tint: #f5f5f794,
-  glass-button-tint: #ffffff8c,
   glass-prominent-tint: #3884d226,
-  scrim: #09090b24,
   glass-shadow: #0000000a,
   glass-rim: #0000001f,
   glass-highlight: #ffffffe6,
   glass-lens: #0000000d,
   badge-fill: #1b12000f,
+  button-fill: #2b1c0012,
+  grabber: #d4d4d8,
   menu-glass: #ffffffe0,
   menu-shadow: #0000002e,
   menu-divider: #1b12001a
 }
 
-// The app icon plate and moons, which keep one look in both appearances.
 export mark = tokens {
   plate-top: #232a44,
   plate-bottom: #0c1020,
@@ -40,14 +35,12 @@ export mark = tokens {
   plate-shadow: #0c10203d
 }
 
-// iOS system chrome drawn around a screen.
 export system = tokens {
   ink: .black,
   island: .black,
   home-indicator: .black
 }
 
-// Provider tiles in the chat list: each provider's plate, and its mark's ink.
 export agent = tokens {
   claude-plate: #d97757,
   claude-ink: .white,
@@ -55,7 +48,6 @@ export agent = tokens {
   codex-ink: .white
 }
 
-// Settings tiles: the iOS system colors `tileTints` in apps/ios/src/ui/theme.ts uses.
 export tile = tokens {
   blue: #007aff,
   purple: #af52de,
@@ -68,7 +60,6 @@ export tile = tokens {
   black: .black
 }
 
-// Form controls drawn by the system.
 export control = tokens {
   switch-on: #34c759,
   switch-off: #e9e9ea,

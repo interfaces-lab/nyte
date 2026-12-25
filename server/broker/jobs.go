@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -107,6 +108,23 @@ func (b *Broker) ReportLostJobs(ctx context.Context, lost []terminals.Terminal) 
 		job := chats.Job{ID: term.ID, Command: truncate(term.Command, jobTitle)}
 		_ = b.chats.ReportJob(ctx, *term.Chat, job, -1, fmt.Sprintf("[job %s ended] The Nyte server restarted, which stopped it. Start it again if you still need it.\n$ %s", job.ID, job.Command))
 	}
+}
+
+// ReportLostSubagents tells each chat which subagents of its agent a stopping
+// server cuts off. The message starts a run on the next server.
+func (b *Broker) ReportLostSubagents(ctx context.Context) error {
+	titles := map[id.Chat][]string{}
+	for _, subagent := range b.activity.Subagents() {
+		titles[*subagent.Chat] = append(titles[*subagent.Chat], subagent.Title)
+	}
+
+	var failed []error
+	for chat, lost := range titles {
+		named := truncate(strings.Join(lost, ", "), jobTitle)
+		job := chats.Job{ID: id.NewTerminal(), Command: named}
+		failed = append(failed, b.chats.ReportJob(ctx, chat, job, -1, "[subagents cut off] The Nyte server stopped while these subagents of yours were working, which ended them: "+named+". The files they changed are as they left them. Check how far each one got, and resume or restart those still needed."))
+	}
+	return errors.Join(failed...)
 }
 
 type jobInput struct {

@@ -57,6 +57,7 @@ import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
+import { SentBy } from "./sent-by.tsx";
 import { ToolCallView } from "./tools/tool-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type {
@@ -221,7 +222,7 @@ function LeadRow({
   readonly waiting: "held" | "next" | undefined;
   readonly editing: MessageEditing | undefined;
 }): ReactElement | null {
-  if (source.kind !== "owner") {
+  if (source.kind !== "owner" && source.kind !== "agent") {
     return (
       <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
         <ReportLine source={source} waiting={waiting} />
@@ -231,6 +232,7 @@ function LeadRow({
 
   if (text === "" && files.length === 0) return null;
   const content = { text, files };
+  const sender = source.kind === "agent" ? <SentBy model={source.model} /> : undefined;
 
   return (
     <div
@@ -239,9 +241,15 @@ function LeadRow({
       {...props(transcriptStyles.row, waiting === undefined && userMessageStyles.userSticky)}
     >
       {waiting === undefined ? (
-        <UserMessageView content={content} entry={id} clipped={clipped} editing={editing} />
+        <UserMessageView
+          content={content}
+          sender={sender}
+          entry={id}
+          clipped={clipped}
+          editing={editing}
+        />
       ) : (
-        <UserMessageView content={content} pending />
+        <UserMessageView content={content} sender={sender} pending />
       )}
     </div>
   );

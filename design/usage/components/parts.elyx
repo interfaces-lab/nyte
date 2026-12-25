@@ -1,0 +1,210 @@
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typo
+
+@with-context(appearance="dark")
+file {}
+
+// The settings page's title, beside the range picker.
+export title = text {
+  left: 0px,
+  top: 0px,
+  fill: color.role.content-primary,
+  contents: "Usage",
+  font-size: typo.font-size.text-lg,
+  font-family: typo.family.sans,
+  font-style: "Medium",
+  line-height: typo.leading.text-lg
+}
+
+// A section's heading: body size, semibold.
+export heading = text {
+  left: 0px,
+  top: 40px,
+  fill: color.role.content-primary,
+  contents: "Plan limits",
+  font-size: typo.font-size.text-base,
+  font-family: typo.family.sans,
+  font-style: "SemiBold",
+  line-height: typo.leading.text-base
+}
+
+export body = text {
+  left: 0px,
+  top: 80px,
+  fill: color.role.content-primary,
+  contents: "Body",
+  font-size: typo.font-size.text-base,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-base,
+  font-features: .tabular-figures
+}
+
+// A row's name, or a figure that leads its row.
+export strong = text : body {
+  left: 0px,
+  top: 120px,
+  contents: "Strong",
+  font-style: "Medium"
+}
+
+// A label beside a value.
+export label = text : body {
+  left: 0px,
+  top: 160px,
+  contents: "Label",
+  fill[0].color: color.role.content-secondary
+}
+
+// Metadata: a reset time, a count, a plan's name.
+export quiet = text : body {
+  left: 0px,
+  top: 200px,
+  contents: "Quiet",
+  fill[0].color: color.role.content-tertiary
+}
+
+export small = text {
+  left: 0px,
+  top: 240px,
+  fill: color.role.content-secondary,
+  contents: "Small",
+  font-size: typo.font-size.text-sm,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-sm,
+  font-features: .tabular-figures
+}
+
+export smallQuiet = text : small {
+  left: 0px,
+  top: 280px,
+  contents: "Small quiet",
+  fill[0].color: color.role.content-tertiary
+}
+
+export micro = text {
+  left: 0px,
+  top: 320px,
+  fill: color.role.content-tertiary,
+  contents: "Micro",
+  font-size: typo.font-size.text-xs,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-xs,
+  font-features: .tabular-figures
+}
+
+// A section's lead metric.
+export amount = text {
+  left: 0px,
+  top: 360px,
+  fill: color.role.content-primary,
+  contents: "$3,363.21",
+  font-size: typo.font-size.text-2xl,
+  font-family: typo.family.sans,
+  font-style: "SemiBold",
+  line-height: typo.leading.text-2xl,
+  letter-spacing: -1%,
+  font-features: .tabular-figures
+}
+
+// A supporting figure.
+export figure = text {
+  left: 0px,
+  top: 420px,
+  fill: color.role.content-primary,
+  contents: "7.86B",
+  font-size: typo.font-size.text-lg,
+  font-family: typo.family.sans,
+  font-style: "Medium",
+  line-height: typo.leading.text-lg,
+  font-features: .tabular-figures
+}
+
+// A filled card, as Card variant="filled" draws it.
+export card = frame {
+  left: 200px,
+  top: 0px,
+  width: 680px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s3}
+  },
+  fill: color.role.bg-muted-translucent,
+  corner-radius: geo.radius.card,
+  padding: geo.space.s4
+}
+
+// A hairline between rows of a card.
+export rule = frame {
+  left: 200px,
+  top: 80px,
+  width: 648px,
+  height: 1px,
+  fill: color.role.stroke-quaternary
+}
+
+// The track of a segmented Tabs. Its children are tab and tabOn.
+export segmented = frame {
+  left: 200px,
+  top: 120px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+  fill: color.role.fill-tertiary,
+  corner-radius: geo.radius.control,
+  padding: geo.space.s0-5
+}
+
+export tab = frame {
+  left: 200px,
+  top: 180px,
+  height: 24px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  corner-radius: 6px,
+  padding: [0px, geo.space.s2-5],
+  children: name,
+
+  name = text : small {
+    contents: "30 days"
+  }
+}
+
+export tabOn = frame : tab {
+  left: 300px,
+  top: 180px,
+  fill[0].color: color.role.fill-primary,
+
+  name {
+    fill[0].color: color.role.content-primary,
+    contents: "7 days",
+    font-style: "Medium"
+  }
+}
+
+// The settings pane, without the window's sidebar: the toolbar's title, then the page.
+export pane = frame {
+  left: 200px,
+  top: 260px,
+  width: 784px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s6}
+  },
+  fill: color.role.bg-base,
+  corner-radius: geo.radius.card,
+  overflow: .clip,
+  padding: [geo.space.s3, 52px, 48px]
+}
+
+// A stress case off the page: one section on the page's background.
+export sheet = frame {
+  left: 200px,
+  top: 360px,
+  width: 744px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s3}
+  },
+  fill: color.role.bg-base,
+  corner-radius: geo.radius.card,
+  overflow: .clip,
+  padding: geo.space.s8
+}

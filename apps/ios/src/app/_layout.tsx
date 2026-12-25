@@ -19,6 +19,7 @@ import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
 import { KeyboardMetricsProvider } from "../ui/keyboard.tsx";
+import { useScrollLayout } from "../ui/layout.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
 import { themes, tokens, useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
@@ -86,19 +87,7 @@ function Gate({ active }: { active: ActiveHostState }) {
     case "loading":
       return <html.div style={styles.root} />;
     case "unavailable":
-      return (
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={layoutRoot.recovery}
-        >
-          <Unavailable
-            title="Can’t open saved connections"
-            description="Make sure your device is unlocked, then try again."
-            systemImage="exclamationmark.circle"
-            actions={[{ label: "Try Again", onPress: () => void retryHostRestore() }]}
-          />
-        </ScrollView>
-      );
+      return <Recovery />;
     case "pairing":
       return <PairingStack />;
     case "ready":
@@ -115,6 +104,25 @@ function Gate({ active }: { active: ActiveHostState }) {
       return exhaustive;
     }
   }
+}
+
+function Recovery() {
+  const scroll = useScrollLayout();
+
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+      contentContainerStyle={[scroll.contentContainerStyle, layoutRoot.recovery]}
+      scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+    >
+      <Unavailable
+        title="Can’t open saved connections"
+        description="Make sure your device is unlocked, then try again."
+        systemImage="exclamationmark.circle"
+        actions={[{ label: "Try Again", prominent: true, onPress: () => void retryHostRestore() }]}
+      />
+    </ScrollView>
+  );
 }
 
 function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly SavedHost[] }) {
@@ -134,7 +142,6 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
               options={{
                 ...formSheet(theme, [0.5, 1]),
                 headerShown: true,
-                contentStyle: { backgroundColor: theme.elevated },
               }}
             />
             <Stack.Screen name="settings" options={formSheet(theme, [1])} />
@@ -208,7 +215,7 @@ function formSheet(theme: Theme, detents: number[]) {
     sheetAllowedDetents: detents,
     sheetGrabberVisible: true,
     headerShown: false,
-    contentStyle: { backgroundColor: theme.groupedSheet },
+    contentStyle: { backgroundColor: theme.groupedPage },
   } as const;
 }
 
@@ -219,7 +226,7 @@ const SCANNER = {
 } as const;
 
 const layoutRoot = StyleSheet.create({
-  recovery: { flexGrow: 1, justifyContent: "center" },
+  recovery: { justifyContent: "center" },
   fill: { flex: 1 },
 });
 

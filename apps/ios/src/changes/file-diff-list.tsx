@@ -1,31 +1,25 @@
 import { useRef, useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { RefreshControl, SectionList } from "react-native";
 import { css, html } from "react-strict-dom";
+import Svg, { Path } from "react-native-svg";
 import { Button } from "../ui/button.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { space, tokens, useTheme } from "../ui/theme.ts";
+import { radii, space, tokens, useTheme } from "../ui/theme.ts";
 import { DiffLineView } from "./diff-line.tsx";
-import { diffLines } from "@nyte-ai/sdk/view";
 import type { DiffLine } from "@nyte-ai/sdk/view";
-import type { FileChange, FileGroup } from "./diff-lines.ts";
+import type { FileGroup } from "./diff-lines.ts";
 import { FileRow } from "./file-row.tsx";
+import { fileSections } from "./file-sections.ts";
+import type { FileSection, FileView } from "./file-sections.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-const LINE_LIMIT = 400;
+const CORNER = radii.groupedCard;
 
-const OPEN_FILES = 3;
-
-type FileView = "closed" | "head" | "whole";
-
-interface FileSection {
-  readonly key: string;
-  readonly file: FileChange;
-  readonly heading: { readonly title: string; readonly count: number } | undefined;
-  readonly last: boolean;
-  readonly view: FileView | undefined;
-  readonly data: readonly DiffLine[];
-}
+const CORNER_PATHS = {
+  start: `M0 0A${String(CORNER)} ${String(CORNER)} 0 0 0 ${String(CORNER)} ${String(CORNER)}H0Z`,
+  end: `M${String(CORNER)} 0A${String(CORNER)} ${String(CORNER)} 0 0 1 0 ${String(CORNER)}H${String(CORNER)}Z`,
+} as const;
 
 export function FileDiffList({
   header,
@@ -44,35 +38,7 @@ export function FileDiffList({
   const [views, setViews] = useState<ReadonlyMap<string, FileView>>(new Map());
   const [pulling, setPulling] = useState(false);
   const grouped = groups.some((group) => group.title !== undefined);
-  const fileCount = groups.reduce((count, group) => count + group.files.length, 0);
-
-  const viewFor = (file: FileChange): FileView | undefined => {
-    if (file.hunks.length === 0) return undefined;
-
-    return (
-      views.get(file.key) ??
-      (fileCount > OPEN_FILES && file.path !== initialPath ? "closed" : "head")
-    );
-  };
-
-  const sections = groups.flatMap((group) =>
-    group.files.map((file, index): FileSection => {
-      const view = viewFor(file);
-
-      return {
-        key: file.key,
-        file,
-        heading:
-          group.title === undefined || index > 0
-            ? undefined
-            : { title: group.title, count: group.files.length },
-        last: index === group.files.length - 1,
-        view,
-        data: shownLines(file, view),
-      };
-    }),
-  );
-
+  const sections = fileSections({ groups, views, initialPath });
   const target = sections.findIndex((section) => section.file.path === initialPath);
   const setView = (key: string, view: FileView) =>
     setViews((current) => new Map(current).set(key, view));
@@ -86,6 +52,7 @@ export function FileDiffList({
   return (
     <SectionList<DiffLine, FileSection>
       ref={list}
+      style={{ backgroundColor: theme.groupedPage }}
       sections={sections}
       contentInsetAdjustmentBehavior="automatic"
       ListHeaderComponent={header}
@@ -108,34 +75,89 @@ export function FileDiffList({
           }}
         />
       }
-      renderSectionHeader={({ section }) => (
-        <html.div style={!grouped && styles.sticky}>
-          {section.heading === undefined ? null : (
-            <GroupHeading title={section.heading.title} count={section.heading.count} />
-          )}
-          <FileRow
-            file={section.file}
-            expanded={section.view === undefined ? undefined : section.view !== "closed"}
-            separator={!(section.last && section.data.length === 0)}
-            onToggle={() => setView(section.key, section.view === "closed" ? "head" : "closed")}
-          />
-        </html.div>
-      )}
+      renderSectionHeader={({ section }) => {
+        const bare = section.data.length === 0;
+
+        return (
+          <html.div style={!grouped && styles.sticky}>
+            {section.heading === undefined ? null : (
+              <GroupHeading title={section.heading.title} count={section.heading.count} />
+            )}
+            <CardSlice opens={section.opensCard} closes={section.closesCard && bare}>
+              <FileRow
+                file={section.file}
+                expanded={section.view === undefined ? undefined : section.view !== "closed"}
+                separator={bare && !section.closesCard}
+                onToggle={() => setView(section.key, section.view === "closed" ? "head" : "closed")}
+              />
+            </CardSlice>
+          </html.div>
+        );
+      }}
       renderSectionFooter={({ section }) => (
-        <ShowMore
-          hidden={section.view === "head" ? section.file.lineCount - LINE_LIMIT : 0}
-          onPress={() => setView(section.key, "whole")}
-        />
+        <SectionEnd section={section} onShowMore={() => setView(section.key, "whole")} />
       )}
-      renderItem={({ item }) => <DiffLineView line={item} />}
+      renderItem={({ item }) => (
+        <CardSlice>
+          <DiffLineView line={item} />
+        </CardSlice>
+      )}
     />
   );
 }
 
-function shownLines(file: FileChange, view: FileView | undefined): readonly DiffLine[] {
-  if (view === undefined || view === "closed") return [];
+function CardSlice({
+  opens,
+  closes,
+  children,
+}: {
+  opens?: boolean;
+  closes?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Inset>
+      <html.div style={[styles.slice, opens && styles.opens, closes && styles.closes]}>
+        {children}
+      </html.div>
+    </Inset>
+  );
+}
 
-  return diffLines(file.hunks, view === "head" ? LINE_LIMIT : Number.POSITIVE_INFINITY);
+function SectionEnd({ section, onShowMore }: { section: FileSection; onShowMore: () => void }) {
+  const theme = useTheme();
+  const more = section.hidden > 0;
+
+  if (!more && !section.closesCard) return null;
+
+  return (
+    <Inset>
+      {more ? (
+        <html.div style={[styles.slice, styles.more, section.closesCard && styles.closes]}>
+          <html.div>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={onShowMore}
+            >{`Show ${String(section.hidden)} more ${section.hidden === 1 ? "line" : "lines"}`}</Button>
+          </html.div>
+        </html.div>
+      ) : null}
+      {section.closesCard ? (
+        <html.div style={styles.gap}>
+          {more || section.data.length === 0
+            ? null
+            : (["start", "end"] as const).map((side) => (
+                <html.div key={side} style={[styles.corner, styles[side]]}>
+                  <Svg width={CORNER} height={CORNER} accessible={false}>
+                    <Path d={CORNER_PATHS[side]} fill={theme.groupedPage} />
+                  </Svg>
+                </html.div>
+              ))}
+        </html.div>
+      ) : null}
+    </Inset>
+  );
 }
 
 function GroupHeading({ title, count }: { title: string; count: number }) {
@@ -153,31 +175,36 @@ function GroupHeading({ title, count }: { title: string; count: number }) {
   );
 }
 
-function ShowMore({ hidden, onPress }: { hidden: number; onPress: () => void }) {
-  if (hidden <= 0) return null;
-
-  return (
-    <Inset align="center">
-      <html.div style={styles.more}>
-        <Button
-          variant="outline"
-          size="lg"
-          onClick={onPress}
-        >{`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}</Button>
-      </html.div>
-    </Inset>
-  );
-}
-
 const styles = css.create({
-  sticky: { backgroundColor: tokens.paper },
+  sticky: { backgroundColor: tokens.groupedPage },
+  slice: { backgroundColor: tokens.groupedCard, overflow: "hidden" },
+  opens: {
+    borderTopLeftRadius: radii.groupedCard,
+    borderTopRightRadius: radii.groupedCard,
+    borderCurve: "continuous",
+  },
+  closes: {
+    borderBottomLeftRadius: radii.groupedCard,
+    borderBottomRightRadius: radii.groupedCard,
+    borderCurve: "continuous",
+  },
+  more: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    paddingBlock: space.slot,
+    paddingInline: space.gutter,
+  },
+  gap: { position: "relative", height: space.slot },
+  corner: { position: "absolute", top: -CORNER, width: CORNER, height: CORNER },
+  start: { insetInlineStart: 0 },
+  end: { insetInlineEnd: 0 },
   heading: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingTop: space.slot,
-    paddingBottom: space.tight,
+    paddingBlock: space.control,
+    paddingInline: space.gutter,
   },
-  more: { paddingBlock: space.control },
 });

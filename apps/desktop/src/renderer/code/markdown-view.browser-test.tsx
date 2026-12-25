@@ -174,22 +174,6 @@ function paragraphWrap(): string {
   return paragraph ? getComputedStyle(paragraph).getPropertyValue("text-wrap-style") : "";
 }
 
-function pressed(): string | undefined {
-  const group = document.querySelector("[aria-label='Markdown view']");
-
-  return [...(group?.querySelectorAll("button") ?? [])]
-    .find((button) => button.getAttribute("aria-pressed") === "true")
-    ?.textContent?.trim();
-}
-
-function toggle(label: string): HTMLButtonElement | undefined {
-  const group = document.querySelector("[aria-label='Markdown view']");
-
-  return [...(group?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent?.trim() === label,
-  );
-}
-
 export async function run(): Promise<string> {
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
@@ -216,7 +200,6 @@ export async function run(): Promise<string> {
     );
 
     const heading = await until(() => prose()?.querySelector("h1"), "the document");
-    const opensAs = pressed();
     await until(() => document.activeElement === prose(), "the document to take focus");
 
     const paragraph = await until(() => prose()?.querySelector("p"), "the paragraph");
@@ -238,7 +221,6 @@ export async function run(): Promise<string> {
     const shadow = await until(editorRoot, "the source");
 
     await until(() => lineText(shadow, 3) === "One two", "the document's edit in the source");
-    const afterShortcut = pressed();
 
     await until(() => editorRoot()?.activeElement !== null, "the source to take focus");
     await pause(100);
@@ -251,7 +233,13 @@ export async function run(): Promise<string> {
       "the source's edit on the server",
     );
 
-    toggle("Document")?.click();
+    document.querySelector<HTMLElement>("[aria-label='File options']")?.click();
+    const showSource = await until(
+      () => document.querySelector<HTMLElement>("[role='menuitemcheckbox']"),
+      "Show Source",
+    );
+
+    showSource.click();
     await until(
       () => prose()?.querySelector("p")?.textContent === "Zero One two",
       "the source's edit in the document",
@@ -260,11 +248,8 @@ export async function run(): Promise<string> {
 
     return JSON.stringify({
       heading: heading.textContent,
-      opensAs,
       wrapWhileTyping,
-      afterShortcut,
       sourceGone,
-      afterClick: pressed(),
       server: server.text,
     });
   } finally {

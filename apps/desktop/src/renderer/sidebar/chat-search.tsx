@@ -58,6 +58,7 @@ export interface ChatSearchProps {
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
+  readonly onRestartOnboarding?: () => void;
 }
 
 function normalizeQuery(value: string): string {
@@ -88,12 +89,14 @@ export function buildSearchActions({
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
+  onRestartOnboarding,
 }: {
   readonly mac: boolean;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
+  readonly onRestartOnboarding?: () => void;
 }): readonly ChatSearchAction[] {
   const actions: ChatSearchAction[] = [
     {
@@ -115,6 +118,18 @@ export function buildSearchActions({
       run: onOpenFolder,
     },
   ];
+
+  if (onRestartOnboarding !== undefined) {
+    actions.push({
+      key: "restart-onboarding",
+      label: "Restart Onboarding",
+      keywords: "welcome setup first run import chats theme look",
+      icon: "sparkle",
+      group: "actions",
+      shortcut: [],
+      run: onRestartOnboarding,
+    });
+  }
 
   if (onOpenSettings !== undefined) {
     const page = (
@@ -256,6 +271,7 @@ function SearchPalette({
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
+  onRestartOnboarding,
 }: Omit<ChatSearchProps, "open" | "onOpenChange"> & {
   readonly onClose: () => void;
 }): ReactElement {
@@ -275,6 +291,7 @@ function SearchPalette({
     onOpenFolder,
     onOpenSettings,
     onOpenCustomize,
+    onRestartOnboarding,
   });
   const shownActions = filterSearchActions(allActions, tab, query);
 

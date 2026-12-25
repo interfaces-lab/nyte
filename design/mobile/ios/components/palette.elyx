@@ -1,5 +1,6 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
+import "tokens/type.elyx" as typo
 import "components/text.elyx" as txt
 import "components/form.elyx" as form
 import "components/grouped-list.elyx" as grouped
@@ -7,13 +8,11 @@ import "icons/sf/field-search.png" as searchGlyph
 import "icons/sf/field-mic.png" as micGlyph
 import "icons/sf/tile-compose.png" as composeGlyph
 
-// The command panel's search field. Its columns match `paletteRow`, so the
-// glyph sits over the tiles and the placeholder over the labels.
 export paletteField = frame {
   left: 0px,
   top: 0px,
   width: 354px,
-  height: 40px,
+  height: geo.sizes.target,
   layout: {
     grid: {
       columns: [29px, 1fr, 17px],
@@ -23,7 +22,7 @@ export paletteField = frame {
       align-content: .center
     }
   },
-  fill: color.control.field-fill,
+  fill: color.role.button-fill,
   corner-radius: geo.radii.capsule,
   padding: [0px, geo.space.control],
   children: [slot, placeholder, mic],
@@ -53,7 +52,6 @@ export paletteField = frame {
   }
 }
 
-// A group's title in the results.
 export paletteHeader = frame {
   left: 0px,
   top: 60px,
@@ -65,11 +63,11 @@ export paletteHeader = frame {
   title = text : txt.meta {
     contents: "Quick actions",
     font-style: "Semibold",
+    line-height: typo.leading.section-label,
     fill[0].color: color.role.secondary-label
   }
 }
 
-// A command: tile, label, and an optional detail at the trailing end.
 @variants(paletteChat)
 export paletteRow = frame {
   left: 0px,
@@ -109,7 +107,6 @@ export paletteRow = frame {
   }
 }
 
-// A chat: its agent, title, and state.
 paletteChat = frame : paletteRow {
   left: 0px,
   top: 180px,
@@ -135,8 +132,6 @@ paletteChat = frame : paletteRow {
   }
 }
 
-// The panel: Liquid Glass (`GlassSurface`) dropped from the top, with a
-// grabber to fling it away.
 export palettePanel = frame {
   left: 400px,
   top: 0px,
@@ -175,8 +170,8 @@ export palettePanel = frame {
 
     grabber = frame {
       width: 36px,
-      height: 5px,
-      fill: color.control.grabber,
+      height: 4px,
+      fill: color.role.grabber,
       corner-radius: geo.radii.capsule
     }
   }

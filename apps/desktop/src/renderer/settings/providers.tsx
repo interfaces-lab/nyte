@@ -248,7 +248,7 @@ function InlineForm({
   );
 }
 
-function ProviderRow({
+export function ProviderRow({
   connection,
   provider,
   models,

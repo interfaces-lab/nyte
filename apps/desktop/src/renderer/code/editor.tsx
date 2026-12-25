@@ -3,6 +3,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Icon, PanelToggleIcon, SplitPreviewIcon } from "@nyte-ai/ui/icon";
+import { Menu, MenuContent, MenuSwitchItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -20,6 +21,7 @@ import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { usePane, usePaneActions, usePaneFocusTarget } from "../layout/pane-layout.tsx";
 import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../chrome/pane-chrome.tsx";
 import type { DocumentState } from "../editing/document-session.ts";
+import { keepChosenShown, keepShown } from "../shared/scroll-strip.tsx";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import { DiffDocumentView } from "./diff-document.tsx";
@@ -247,7 +249,11 @@ export function EditorPane({
               xstyle={editorTabStyles.root}
               onValueChange={(value) => onActivateTab(String(value))}
             >
-              <Tabs.List aria-label="Open files" xstyle={editorTabStyles.tabs}>
+              <Tabs.List
+                ref={keepChosenShown}
+                aria-label="Open files"
+                xstyle={[editorTabStyles.tabs, styles.tabList]}
+              >
                 {tabs.map((tab) => {
                   const key = tabKey(tab);
                   const state = tab.kind === "file" ? (states.get(tab.path) ?? CLEAN) : CLEAN;
@@ -266,6 +272,7 @@ export function EditorPane({
                   return (
                     <span
                       key={key}
+                      ref={selected ? keepShown : undefined}
                       role="presentation"
                       data-tab-key={key}
                       onPointerDown={(event) => onTabPointerDown(tab, event)}
@@ -276,6 +283,7 @@ export function EditorPane({
                           editorTabStyles.selected,
                           editorTabStyles.kept,
                           editorTabStyles.closeShown,
+                          editorTabStyles.cap("100%"),
                         ],
                         tabDrop?.beforeKey === key && styles.insertBefore,
                         draggingKey === key && styles.draggingTab,
@@ -381,32 +389,27 @@ export function EditorPane({
             </div>
           )}
           {active?.kind === "file" && activeView !== undefined && (
-            <Tooltip>
-              <TooltipTrigger
+            <Menu>
+              <MenuTrigger
                 render={
-                  <ToggleGroup
-                    aria-label="Markdown view"
-                    aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
-                    value={[activeView]}
-                    onValueChange={(value) => {
-                      const next = value[0];
-
-                      if (next === "document" || next === "source") showView(active.path, next);
-                    }}
-                  >
-                    <Toggle value="document" size="sm">
-                      Document
-                    </Toggle>
-                    <Toggle value="source" size="sm">
-                      Source
-                    </Toggle>
-                  </ToggleGroup>
+                  <Button size="sm" iconOnly icon="more-horizontal" aria-label="File options" />
                 }
               />
-              <TooltipContent shortcut={["⇧", "⌘", "V"]}>
-                {activeView === "document" ? "View Source" : "View Document"}
-              </TooltipContent>
-            </Tooltip>
+              <MenuContent align="end">
+                <MenuSwitchItem
+                  layout="plain"
+                  aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
+                  checked={activeView === "source"}
+                  onCheckedChange={(source) =>
+                    setViews((before) =>
+                      new Map(before).set(active.path, source ? "source" : "document"),
+                    )
+                  }
+                >
+                  Show Source
+                </MenuSwitchItem>
+              </MenuContent>
+            </Menu>
           )}
           {active !== undefined && active.kind === "file" && changedPaths.has(active.path) && (
             <PaneAction
@@ -701,6 +704,7 @@ const styles = create({
     height: "100%",
     overflow: "clip",
   },
+  tabList: { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" },
   tabItem: {
     WebkitAppRegion: "no-drag",
   },

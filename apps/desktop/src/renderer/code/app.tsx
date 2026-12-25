@@ -293,6 +293,7 @@ export function App({
     },
     "new-window": () => host?.windows?.newWindow(),
     "open-nyte": () => switchToNyte(),
+    "restart-onboarding": () => void getShellBridge().restartOnboarding(),
     "new-file": () => triggerExplorerCreate("file"),
     "new-folder": () => triggerExplorerCreate("folder"),
     "quick-open": () => togglePalette(""),
@@ -787,10 +788,10 @@ export function App({
             {docked === "problems" && (
               <div {...props(cardSurface, styles.problemsDock)}>
                 <ProblemsPanel
-                  diagnostics={allDiagnostics}
                   connection={connection}
                   folder={folder}
                   paths={[...diagnosticsByPath.keys()].filter((path) => openFilePaths.has(path))}
+                  diagnostics={allDiagnostics}
                   onSelect={(path, line) => openFile(path, { line })}
                   onClose={() => setDocked(null)}
                 />

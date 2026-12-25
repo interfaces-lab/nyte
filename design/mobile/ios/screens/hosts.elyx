@@ -1,0 +1,790 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/settings.elyx" as own
+import "components/device.elyx" as device
+import "components/form.elyx" as form
+import "components/sheet.elyx" as sheet
+import "components/menu.elyx" as menu
+import "components/keyboard.elyx" as keys
+import "components/glass-button.elyx" as wide
+import "components/settings-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
+import "screens/settings.elyx" as settingsBoards
+import "screens/settings-pages.elyx" as pages
+import "screens/pairing.elyx" as pairingBoards
+import "icons/sf/settings-status-warning.png" as warningGlyph
+import "screens/home.elyx" as homeBoards
+import "icons/sf/menu-qrcode.png" as qrcodeGlyph
+import "icons/sf/menu-desktop.png" as desktopGlyph
+import "icons/sf/settings-menu-clipboard.png" as clipboardGlyph
+import "icons/sf/settings-row-key.png" as rowKey
+import "icons/sf/settings-row-qrcode.png" as rowQrcode
+import "icons/sf/settings-row-copy.png" as rowCopy
+import "icons/sf/settings-row-switch.png" as rowSwitch
+import "icons/sf/settings-fix-qrcode.png" as fixQrcode
+
+@variants(connectionSwitchMenu, connectionSignIn, connectionPairAgain)
+export connection = frame : pages.settingsPage {
+  meta: {
+    code: "apps/ios/src/computers/connection-screen.tsx#ConnectionScreen",
+    surface: "ios-home/Connection"
+  },
+  left: 0px,
+  top: 0px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      close {
+        meta: {actions: "connection.close", surface: "ios-home/Connection"}
+      }
+
+      back {
+        display: .hidden
+      }
+
+      title {
+        contents: "MacBook Pro"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [details, actions],
+
+    details = frame {
+      layout: {stack: {direction: .column}},
+      children: [detailsCard, detailsFooter],
+
+      detailsCard = frame : form.formCard {
+        overrides: [
+          insert(status, after = .nil),
+          insert(address, after = status),
+          insert(version, after = address),
+          insert(seen, after = version),
+          insert(reconnect, after = seen),
+          remove(form.formCard.first)
+        ],
+
+        status = frame : kit.formRowValue {
+          body {
+            trail {
+              value {
+                fill[0].color: color.role.success-ink,
+                contents: "Connected",
+                font-style: "Medium"
+              }
+            }
+
+            texts {
+              label {
+                contents: "Status"
+              }
+            }
+          }
+        }
+
+        address = frame : kit.formRowValue {
+          meta: {
+            actions: "connection.copy-value",
+            surface: "ios-home/Connection"
+          },
+
+          body {
+            texts {
+              label {
+                contents: "Address"
+              }
+            }
+
+            trail {
+              value {
+                contents: "macbook-pro.tail4c2e.ts.net"
+              }
+            }
+          }
+        }
+
+        version = frame : kit.formRowValue {
+          meta: {
+            actions: "connection.copy-value",
+            surface: "ios-home/Connection"
+          },
+
+          body {
+            texts {
+              label {
+                contents: "Version"
+              }
+            }
+
+            trail {
+              value {
+                contents: "1.4.0"
+              }
+            }
+          }
+        }
+
+        seen = frame : kit.formRowValue {
+          display: .none,
+
+          body {
+            border[0].visible: .false,
+
+            texts {
+              label {
+                contents: "Last seen"
+              }
+            }
+
+            trail {
+              value {
+                contents: "2m ago"
+              }
+            }
+          }
+        }
+
+        reconnect = frame : kit.formRowValue {
+          body {
+            border[0].visible: .false,
+
+            texts {
+              label {
+                contents: "Last reconnect"
+              }
+            }
+
+            trail {
+              value {
+                contents: "1.2 s"
+              }
+            }
+          }
+        }
+      }
+
+      detailsFooter = frame : form.formFooter {
+        display: .none
+      }
+    }
+
+    actions = frame : form.formCard {
+      overrides: [
+        insert(fix, after = .nil),
+        insert(signIn, after = fix),
+        insert(pairAgain, after = signIn),
+        insert(copyLog, after = pairAgain),
+        insert(rename, after = copyLog),
+        insert(switchHost, after = rename),
+        remove(form.formCard.first)
+      ],
+
+      fix = frame : kit.fixRow {
+        display: .none
+      }
+
+      signIn = frame : kit.formRowButton {
+        meta: {actions: "connection.sign-in", surface: "ios-home/Connection"},
+        display: .none,
+        connections[0].target: pairingBoards.tailscaleSignIn,
+
+        tile {
+          glyph {
+            width: 21px,
+            height: 22px,
+            contents: rowKey
+          }
+        }
+
+        body {
+          texts {
+            label {
+              contents: "Sign In to Tailscale"
+            }
+          }
+        }
+      }
+
+      pairAgain = frame : kit.formRowButton {
+        meta: {actions: "connection.pair-again", surface: "ios-home/Connection"},
+        display: .none,
+        connections[0].target: pairingBoards.scanner,
+
+        tile {
+          glyph {
+            width: 21px,
+            height: 20px,
+            contents: rowQrcode
+          }
+        }
+
+        body {
+          texts {
+            label {
+              contents: "Pair Again"
+            }
+          }
+        }
+      }
+
+      copyLog = frame : kit.formRowButton {
+        meta: {actions: "connection.copy-log", surface: "ios-home/Connection"},
+
+        tile {
+          glyph {
+            width: 21px,
+            height: 24px,
+            contents: rowCopy
+          }
+        }
+
+        body {
+          texts {
+            label {
+              contents: "Copy Reconnect Log"
+            }
+          }
+        }
+      }
+
+      rename = frame : kit.formRowButton {
+        meta: {actions: "connection.rename", surface: "ios-home/Connection"},
+        connections[0].target: renameHost
+      }
+
+      switchHost = frame : kit.formRowButton {
+        meta: {
+          actions: "connection.switch-host",
+          surface: "ios-home/Connection"
+        },
+        connections[0].target: connectionSwitchMenu,
+
+        body {
+          border[0].visible: .false,
+
+          texts {
+            label {
+              contents: "Switch Host"
+            }
+          }
+
+          trail {
+            updown {
+              display: .visible
+            }
+          }
+        }
+
+        tile {
+          glyph {
+            width: 21px,
+            height: 23px,
+            contents: rowSwitch
+          }
+        }
+      }
+    }
+  }
+}
+
+connectionSwitchMenu = frame : connection {
+  meta: {
+    code: "apps/ios/src/computers/connection-screen.tsx#ConnectionScreen",
+    surface: "ios-home/Switch Host menu"
+  },
+  left: 702px,
+  top: 0px,
+  overrides: [insert(hostMenu, after = pages.settingsPage.homeIndicator)],
+
+  hostMenu = frame : menu.menuPanel {
+    left: 126px,
+    top: 516px,
+    ignore-stack: .true,
+    overrides: [
+      insert(divider, after = menu.menuPanel.second),
+      insert(paste, after = divider),
+      insert(scan, after = paste)
+    ],
+
+    @with-variant(menu.menuRow)
+    second {
+      connections[0].target: homeBoards.home,
+      meta: {
+        actions: "switch-host-menu.host",
+        surface: "ios-home/Switch Host menu"
+      },
+
+      slot {
+        glyph {
+          width: 23px,
+          height: 19px,
+          contents: desktopGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "staging-1"
+        }
+      }
+    }
+
+    first {
+      connections[0].target: homeBoards.home,
+      meta: {
+        actions: "switch-host-menu.host",
+        surface: "ios-home/Switch Host menu"
+      },
+
+      slot {
+        glyph {
+          width: 23px,
+          height: 19px,
+          contents: desktopGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Mac Studio"
+        }
+      }
+    }
+
+    divider = frame : menu.menuDivider {}
+
+    paste = frame : menu.menuRow {
+      meta: {
+        actions: "switch-host-menu.paste",
+        surface: "ios-home/Switch Host menu"
+      },
+      connections[0].target: pairingBoards.pasteLink,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: clipboardGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Paste Pairing Link"
+        }
+      }
+    }
+
+    scan = frame : menu.menuRow {
+      meta: {
+        actions: "switch-host-menu.scan",
+        surface: "ios-home/Switch Host menu"
+      },
+      connections[0].target: pairingBoards.scanner,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 19px,
+          contents: qrcodeGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Scan Pairing Code"
+        }
+      }
+    }
+  }
+}
+
+connectionSignIn = frame : connection {
+  left: 1404px,
+  top: 0px,
+
+  panel {
+    content {
+      details {
+        detailsCard {
+          status {
+            body {
+              trail {
+                overrides: [insert(warning, after = .nil)],
+
+                value {
+                  fill[0].color: color.role.error-ink,
+                  contents: "Sign in"
+                }
+              }
+            }
+          }
+
+          version {
+            display: .none
+          }
+
+          reconnect {
+            display: .none
+          }
+
+          seen {
+            display: .visible
+          }
+        }
+
+        detailsFooter {
+          footer {
+            contents: "Nyte reaches MacBook Pro over your tailnet. Sign in with the Tailscale account MacBook Pro uses. Your saved chats stay readable."
+          }
+
+          display: .visible
+        }
+      }
+
+      actions {
+        copyLog {
+          display: .none
+        }
+
+        fix {
+          display: .visible
+        }
+
+        signIn {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  warning = asset {
+    width: 15px,
+    height: 15px,
+    contents: warningGlyph
+  }
+}
+
+connectionPairAgain = frame : connection {
+  left: 2106px,
+  top: 0px,
+
+  panel {
+    content {
+      details {
+        detailsCard {
+          status {
+            body {
+              trail {
+                overrides: [insert(warning, after = .nil)],
+
+                value {
+                  fill[0].color: color.role.error-ink,
+                  contents: "Not paired"
+                }
+              }
+            }
+          }
+
+          version {
+            display: .none
+          }
+
+          reconnect {
+            display: .none
+          }
+
+          seen {
+            display: .visible
+          }
+        }
+
+        detailsFooter {
+          footer {
+            contents: "MacBook Pro doesn’t know this iPhone anymore. It was removed on MacBook Pro, or this iPhone signed in to Tailscale again. Your saved chats stay readable."
+          }
+
+          display: .visible
+        }
+      }
+
+      actions {
+        fix {
+          slot {
+            glyph {
+              height: 20px,
+              contents: fixQrcode
+            }
+          }
+
+          body {
+            title {
+              contents: "Pair with MacBook Pro again"
+            }
+
+            detail {
+              contents: "Scan the pairing code in Nyte › Settings › Remote Access on MacBook Pro."
+            }
+          }
+
+          display: .visible
+        }
+
+        copyLog {
+          display: .none
+        }
+
+        pairAgain {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  warning = asset {
+    width: 15px,
+    height: 15px,
+    contents: warningGlyph
+  }
+}
+
+renameHost = frame : pages.settingsPage {
+  meta: {
+    code: "apps/ios/src/computers/host-form-screen.tsx#RenameForm",
+    surface: "ios-home/Rename Host"
+  },
+  left: 2808px,
+  top: 0px,
+  overrides: [insert(keyboard, after = pages.settingsPage.statusBar)],
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      close {
+        meta: {actions: "rename-host.close", surface: "ios-home/Rename Host"}
+      }
+
+      back {
+        display: .hidden
+      }
+
+      title {
+        contents: "Rename Host"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: own.sizes.section-gap
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [fields, save],
+
+    fields = frame {
+      layout: {stack: {direction: .column}},
+      children: [fieldsCard, fieldsFooter],
+
+      fieldsCard = frame : form.formCard {
+        overrides: [
+          insert(name, after = .nil),
+          insert(address, after = name),
+          remove(form.formCard.first)
+        ],
+
+        name = frame : kit.inputRowBare {
+          meta: {actions: "rename-host.name", surface: "ios-home/Rename Host"}
+        }
+
+        address = frame : kit.formRowValue {
+          body {
+            border[0].visible: .false,
+
+            texts {
+              label {
+                contents: "Address"
+              }
+            }
+
+            trail {
+              value {
+                contents: "macbook-pro.tail4c2e.ts.net"
+              }
+            }
+          }
+        }
+      }
+
+      fieldsFooter = frame : form.formFooter {
+        footer {
+          contents: "The name is kept on the host. Every paired device shows it."
+        }
+      }
+    }
+
+    save = frame : wide.prominentGlassButton {
+      meta: {actions: "rename-host.save", surface: "ios-home/Rename Host"},
+      width: geo.sizes.form-width,
+
+      label {
+        contents: "Save"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        cap {
+          contents: "done"
+        }
+      }
+    }
+  }
+}
+
+settingsAddHostMenu = frame : settingsBoards.settings {
+  meta: {
+    code: "apps/ios/src/settings/hosts-screen.tsx#HostsSection",
+    surface: "ios-home/Add Host menu"
+  },
+  left: 3510px,
+  top: 0px,
+  height: geo.device.height,
+  corner-radius: 62px,
+  overrides: [
+    insert(homeIndicator, after = settingsBoards.settings.statusBar),
+    insert(addMenu, after = homeIndicator)
+  ],
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+
+  addMenu = frame : menu.menuPanel {
+    left: 61px,
+    top: 673px,
+    ignore-stack: .true,
+
+    @with-variant(menu.menuRow)
+    second {
+      connections[0].target: pairingBoards.scanner,
+      meta: {actions: "add-host-menu.scan", surface: "ios-home/Add Host menu"},
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 19px,
+          contents: qrcodeGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Scan Pairing Code"
+        }
+      }
+    }
+
+    first {
+      connections[0].target: pairingBoards.pasteLink,
+      meta: {actions: "add-host-menu.paste", surface: "ios-home/Add Host menu"},
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: clipboardGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Paste Pairing Link"
+        }
+      }
+    }
+  }
+}
+
+forgetHostAlert = frame : settingsBoards.settings {
+  meta: {
+    code: "apps/ios/src/computers/host-actions.ts#confirmForget",
+    surface: "ios-home/Forget host"
+  },
+  left: 0px,
+  top: 1134px,
+  height: geo.device.height,
+  corner-radius: 62px,
+  overrides: [
+    insert(homeIndicator, after = settingsBoards.settings.statusBar),
+    insert(dim, after = homeIndicator),
+    insert(alert, after = dim)
+  ],
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+
+  dim = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 324px,
+    ignore-stack: .true,
+
+    buttons {
+      cancel {
+        meta: {actions: "forget-host.cancel", surface: "ios-home/Forget host"}
+      }
+
+      confirm {
+        meta: {actions: "forget-host.confirm", surface: "ios-home/Forget host"},
+
+        label {
+          contents: "Forget"
+        }
+      }
+    }
+
+    texts {
+      title {
+        contents: "Forget MacBook Pro?"
+      }
+
+      message {
+        contents: "This iPhone stops showing its agents and clears what it saved. They keep running on MacBook Pro. To remove this iPhone from MacBook Pro, use Settings › Remote Access there."
+      }
+    }
+  }
+}

@@ -1602,6 +1602,149 @@
           grid-template-columns: minmax(0, 1fr);
         }
       }
+
+      /* code engine */
+      .ce-shape {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1.5fr) 20px minmax(0, 1.5fr);
+        align-items: stretch;
+        gap: 8px;
+      }
+      .ce-shape > i {
+        align-self: center;
+        font-style: normal;
+        text-align: center;
+        color: var(--fg-3);
+      }
+      .ce-shape ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-weight: 400;
+        color: var(--fg-2);
+      }
+      .ce-shape b {
+        font-weight: 500;
+        color: var(--fg);
+      }
+      .ce-split {
+        display: grid;
+        grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+        gap: 12px;
+        align-items: stretch;
+      }
+      .ce-split.even {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 32px;
+        align-items: start;
+      }
+      .ce-split > * {
+        min-width: 0;
+      }
+      .ce-chart {
+        display: block;
+        width: 100%;
+        min-width: 540px;
+        height: auto;
+        overflow: visible;
+      }
+      .ce-chart text {
+        font-size: 12px;
+        fill: var(--fg-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .ce-chart text.strong {
+        font-weight: 500;
+        fill: var(--fg);
+      }
+      .ce-chart .axis {
+        stroke: var(--line-strong);
+      }
+      .ce-chart .guide {
+        stroke: var(--line-strong);
+        stroke-dasharray: 3 4;
+      }
+      .ce-chart .pareto {
+        fill: none;
+        stroke: var(--orange);
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+      .ce-chart .pareto-dot {
+        fill: var(--orange);
+      }
+      .ce-chart .shift {
+        stroke: var(--fg-3);
+      }
+      .ce-chart .with {
+        fill: var(--blue);
+      }
+      .ce-chart .without {
+        fill: var(--container);
+        stroke: var(--gray);
+        stroke-width: 1.5;
+      }
+      .ce-bar {
+        cursor: pointer;
+        outline: none;
+      }
+      .ce-bar .hit {
+        fill: transparent;
+      }
+      .ce-bar .fill {
+        fill: var(--gray);
+        opacity: 0.55;
+      }
+      .ce-bar.few .fill {
+        fill: var(--blue);
+        opacity: 1;
+      }
+      .ce-bar:hover .hit,
+      .ce-bar[aria-pressed="true"] .hit {
+        fill: var(--fill);
+      }
+      .ce-bar[aria-pressed="true"] text.name {
+        font-weight: 500;
+        fill: var(--fg);
+      }
+      .ce-bar:focus-visible .hit {
+        stroke: var(--focus);
+        stroke-width: 2;
+      }
+      .ce-out {
+        margin-top: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .ce-out .ok {
+        color: var(--green-fg);
+      }
+      .ce-out .part {
+        color: var(--orange-fg);
+      }
+      .ce-out .none {
+        color: var(--tomato-fg);
+      }
+      .num {
+        text-align: end;
+      }
+      @media (max-width: 1100px) {
+        .ce-split,
+        .ce-split.even {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 860px) {
+        .ce-shape {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .ce-shape > i {
+          rotate: 90deg;
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         * {
           transition: none !important;
@@ -1622,6 +1765,7 @@
         <a class="navlink" href="#start">Start here</a>
         <a class="navlink" href="#map">Map and journeys</a>
         <a class="navlink" href="#layout">Layout engine <span class="badge pill new">New</span></a>
+        <a class="navlink" href="#code">Code engine <span class="badge pill new">New</span></a>
         <a class="navlink" href="#glossary">Glossary</a>
         <p class="navlabel">Reference</p>
         <a class="navlink" href="#data">Where data lives</a>
@@ -2317,6 +2461,265 @@
                 </thead>
                 <tbody id="modulerows"></tbody>
               </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="page" id="code" hidden>
+        <div class="col wide">
+          <header>
+            <p class="eyebrow">Learn</p>
+            <h1>Code engine</h1>
+            <p class="lead">
+              An IDE without a window. The Go server runs the language servers, test runners and
+              debuggers, and answers questions about code for agents, scripts and the editor. Agents
+              use it from their shell as <code>nyte code</code>, <code>nyte test</code>,
+              <code>nyte profile</code> and <code>nyte debug</code>.
+            </p>
+          </header>
+
+          <section class="block">
+            <h2>The shape</h2>
+            <div class="ce-shape">
+              <div class="fbox">
+                <span class="badge client">Who asks</span>
+                <ul>
+                  <li><b>Agents</b>, through their shell</li>
+                  <li><b>Scripts and CI</b>, with <code>--json</code></li>
+                  <li><b>The editor</b>, over the API</li>
+                </ul>
+              </div>
+              <i aria-hidden="true">→</i>
+              <div class="fbox">
+                <span class="badge server">Engine, in the Go server</span>
+                <ul>
+                  <li><b>code</b> 25 methods: find, check, change</li>
+                  <li><b>tests</b> 1 method: run, with coverage</li>
+                  <li><b>profile</b> 6 methods: where time and memory went</li>
+                  <li><b>debug</b> 14 methods: stop at a line, read values</li>
+                </ul>
+              </div>
+              <i aria-hidden="true">→</i>
+              <div class="fbox">
+                <span class="badge world">Providers, one row of data each</span>
+                <ul>
+                  <li><b>Language servers</b> gopls, TypeScript, and four more</li>
+                  <li><b>Test runners</b> go, vitest, bun, node</li>
+                  <li><b>Debug adapters</b> dlv</li>
+                  <li><b>Checkers</b> what a repository declares, such as oxlint</li>
+                </ul>
+              </div>
+            </div>
+            <p class="keep">
+              <b>Remember</b>The engine asks and accounts; the provider knows the language. A row
+              says how to start a provider, which files it serves and how to read it. What a
+              provider lacks, the answer says.
+            </p>
+          </section>
+
+          <section class="block">
+            <h2>Six commands are 82% of use</h2>
+            <p class="note">
+              Every engine command agents ran in one repetition of the benchmark: 130 runs over 54
+              trials. The line adds the bars up from the left. Learn the blue ones first. Select a
+              bar for what it does.
+            </p>
+            <div class="ce-split">
+              <div class="frame panel">
+                <svg
+                  class="ce-chart"
+                  id="ceuse"
+                  viewBox="0 0 680 318"
+                  role="group"
+                  aria-label="Pareto chart of the engine commands agents ran, with the cumulative share"
+                ></svg>
+              </div>
+              <aside class="frame panel" id="ceusage" aria-live="polite"></aside>
+            </div>
+            <p class="note">
+              The mix follows the benchmark's 27 tasks, which are mostly finding, renaming and
+              moving code. <code>fix</code>, <code>format</code>, <code>generate</code>,
+              <code>deps</code> and <code>nyte profile</code> were there and never run.
+              <code>nyte debug</code> was built after this run.
+            </p>
+          </section>
+
+          <section class="block">
+            <h2>What it buys</h2>
+            <p class="note">
+              The same agent on the same 27 tasks, told of the engine or not. Up and left is better.
+              A point on the line is one no other point beats on both cost and passes.
+            </p>
+            <div class="ce-split">
+              <div class="frame panel">
+                <svg
+                  class="ce-chart"
+                  id="cefront"
+                  viewBox="0 0 680 270"
+                  role="img"
+                  aria-label="Cost per task against tasks passed. Haiku 5.5: 24 of 27 at 1.15 cents without the engine, 26 of 27 at 1.01 cents with it. Sonnet 5.6: 27 of 27 at 17.0 cents without, 27 of 27 at 15.4 cents with it. Both points with the engine are on the Pareto frontier."
+                ></svg>
+              </div>
+              <div class="frame">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>With the engine</th>
+                      <th class="num">Haiku 5.5</th>
+                      <th class="num">Sonnet 5.6</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Tasks passed</td>
+                      <td class="num">24 to 26</td>
+                      <td class="num">27 to 27</td>
+                    </tr>
+                    <tr>
+                      <td>Cost</td>
+                      <td class="num">−12%</td>
+                      <td class="num">−9%</td>
+                    </tr>
+                    <tr>
+                      <td>Tool steps</td>
+                      <td class="num">−15%</td>
+                      <td class="num">−14%</td>
+                    </tr>
+                    <tr>
+                      <td>Text searches</td>
+                      <td class="num">−48%</td>
+                      <td class="num">−37%</td>
+                    </tr>
+                    <tr>
+                      <td>File reads</td>
+                      <td class="num">−48%</td>
+                      <td class="num">−38%</td>
+                    </tr>
+                    <tr>
+                      <td>Cost where it can't help</td>
+                      <td class="num">+0.4%</td>
+                      <td class="num">+1.0%</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <p class="note">
+              Early numbers: December 24, 2026, the first of three planned repetitions, each task
+              once per point. In the part of the second that had finished, cost fell again and
+              passes were level, so read the cost as likely and the two extra Haiku passes as
+              unproven. In three Sonnet trials without the engine, the agent found
+              <code>nyte code</code> by itself.
+            </p>
+          </section>
+
+          <section class="block">
+            <div class="ce-split even">
+              <div class="block">
+                <h2>One question, end to end</h2>
+                <ol class="steps" id="cesteps"></ol>
+              </div>
+              <div class="block">
+                <h2>The last line is the contract</h2>
+                <p class="note">
+                  An empty list never stands for checked and clean. The last line and the exit code
+                  say how much was checked.
+                </p>
+                <pre
+                  class="ce-out"
+                ><span class="c">$ nyte code refs server/internal/tree/tree.go:Tree.End</span>
+<span class="ok">complete:</span> 12 references in 10 files under .  <span class="c">exit 0</span>
+
+<span class="c">$ nyte code impls server/store/store.go:Reader</span>
+<span class="part">partial:</span> 4 implementations in 2 files under .; not checked:
+  server/cli/dup_linux.go and 7 more (not loaded by gopls)  <span class="c">exit 4</span>
+
+<span class="c">$ nyte code types packages/sdk/src/server/client.ts:ServerError</span>
+<span class="none">unavailable:</span> typescript has no typeHierarchyProvider  <span class="c">exit 5</span></pre>
+                <dl class="kv">
+                  <div>
+                    <dt>Exit 3</dt>
+                    <dd><code>check</code> found errors, or a test failed.</dd>
+                  </div>
+                  <div>
+                    <dt>Several matches</dt>
+                    <dd>They are listed and none is taken. The engine never picks the first.</dd>
+                  </div>
+                  <div>
+                    <dt>An edit</dt>
+                    <dd>
+                      It is made in every file and prints one row per file. <code>--plan</code>
+                      prints the diff and changes nothing. A partial edit changes nothing without
+                      <code>--partial</code>. Nothing is checked afterwards: run
+                      <code>nyte code check</code>.
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </section>
+
+          <section class="block">
+            <h2>What each language gets</h2>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 30%">To do</th>
+                    <th style="width: 33%">Go</th>
+                    <th>TypeScript</th>
+                  </tr>
+                </thead>
+                <tbody id="celangs"></tbody>
+              </table>
+            </div>
+            <p class="note">
+              Rust, C and C++, Swift and Python have a language server row and no refactorings of
+              their own. They get what their server offers for finding, checking and renaming.
+            </p>
+          </section>
+
+          <section class="block">
+            <div class="ce-split even">
+              <div class="block">
+                <h2>Around it</h2>
+                <dl class="kv">
+                  <div>
+                    <dt>How agents learn it</dt>
+                    <dd>
+                      One prompt section and a skill, <code>nyte-code</code>, for Nyte's own agent,
+                      Claude Code and Codex. The setting <code>code.skill</code> takes both away.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>After a run</dt>
+                    <dd>
+                      The server checks the folders the run changed and shows you new errors under
+                      the turn. The agent is told nothing unless you send it. The setting
+                      <code>agents.observe</code> turns this off.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>What a repository adds</dt>
+                    <dd>
+                      <code>.nyte/code.json</code> declares checkers, test runners and how providers
+                      start. It is used only in a folder you trust.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>What it needs</dt>
+                    <dd>
+                      A running server. <code>nyte code</code> never starts one, and no code index
+                      is kept.
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+              <div class="block">
+                <h2>Read the code in this order</h2>
+                <dl class="kv" id="cefiles"></dl>
+              </div>
             </div>
           </section>
         </div>
@@ -5700,6 +6103,320 @@ block-size: <span class="n">${css.blockSize}</span>;
       }
       $("glossq").oninput = renderGlossary;
       renderGlossary();
+
+      // ---------- code engine
+      // Repetition 1 of server/bench/code, variant final, build 1c52120400c9: the 54 trials told of
+      // the engine. Each row is a command, its runs, and the trials that ran it.
+      const CODE_USE = [
+        {
+          name: "refs",
+          runs: 25,
+          trials: 21,
+          does: "Lists every use of a symbol and its declaration. Run it before changing a signature or deleting.",
+          run: "nyte code refs server/internal/tree/tree.go:Tree.End",
+          says: ["ok", "complete:", "12 references in 10 files under ."],
+          method: "code.references",
+        },
+        {
+          name: "check",
+          runs: 21,
+          trials: 15,
+          does: "Lists the errors in files and folders, from their language servers and from the checkers the repository declares.",
+          run: "nyte code check provider.ts",
+          says: ["ok", "complete:", "no errors; typescript checked 1 file"],
+          method: "code.check",
+        },
+        {
+          name: "test",
+          runs: 18,
+          trials: 15,
+          does: "Runs each package's own test runner and lists the tests that failed, with their place and message.",
+          run: "nyte test sub",
+          says: ["ok", "complete:", "1 passed; go ./sub/... in . (from its cache)"],
+          method: "tests.run",
+        },
+        {
+          name: "def",
+          runs: 15,
+          trials: 5,
+          does: "Prints where a symbol is defined, with that line.",
+          run: "nyte code def price.go:Total",
+          says: ["ok", "complete:", "1 definition under ."],
+          method: "code.definition",
+        },
+        {
+          name: "calls",
+          runs: 14,
+          trials: 6,
+          does: "Lists every call of a function and the function each is in. With --callees, what it calls.",
+          run: "nyte code calls server/api/api.go:Registry.Call",
+          says: ["ok", "complete:", "12 calls in 5 files under ."],
+          method: "code.callers, code.callees",
+        },
+        {
+          name: "rename",
+          runs: 13,
+          trials: 8,
+          does: "Renames a symbol in every file, and leaves other things with the same name alone.",
+          run: "nyte code rename server/store/store.go:Store.Read View",
+          says: ["ok", "complete:", "36 edits in 29 files made"],
+          method: "code.rename",
+        },
+        {
+          name: "impls",
+          runs: 8,
+          trials: 4,
+          does: "Lists what implements an interface, or a method of one.",
+          run: "nyte code impls server/store/store.go:Reader",
+          says: [
+            "part",
+            "partial:",
+            "4 implementations in 2 files under .; not checked: server/cli/dup_linux.go and 7 more (not loaded by gopls)",
+          ],
+          method: "code.implementations",
+        },
+        {
+          name: "signature",
+          runs: 5,
+          trials: 4,
+          does: "Removes or reorders a function's parameters, in every call too. gopls adds none.",
+          run: "nyte code signature server/internal/tree/ledger.go:OpenLedger --remove grace",
+          says: ["ok", "complete:", "7 edits in 5 files made"],
+          method: "code.signature",
+        },
+        {
+          name: "move",
+          runs: 5,
+          trials: 2,
+          does: "Moves a declaration to another file and fixes what uses it.",
+          run: "nyte code move shapes.go:Describe --to describe.go",
+          says: [
+            "ok",
+            "complete:",
+            "3 edits in 2 files made; gopls moves a declaration without its doc comment, which stays in the file it leaves",
+          ],
+          method: "code.move",
+        },
+        {
+          name: "types",
+          runs: 3,
+          trials: 2,
+          does: "Lists the types directly above and below a type.",
+          run: "nyte code types packages/sdk/src/server/client.ts:ServerError",
+          says: ["none", "unavailable:", "typescript has no typeHierarchyProvider"],
+          method: "code.supertypes, code.subtypes",
+        },
+        {
+          name: "outline",
+          runs: 2,
+          trials: 2,
+          does: "Lists what a file declares, in place of reading the whole file.",
+          run: "nyte code outline server/api/patch.go",
+          method: "code.symbols",
+        },
+        {
+          name: "extract",
+          runs: 1,
+          trials: 1,
+          does: "Turns lines or an expression into a new function, method, variable, constant or file.",
+          run: "nyte code extract server/api/patch.go:106-115 --to function --name dropped",
+          says: ["ok", "complete:", "2 edits in 1 file made"],
+          method: "code.extract",
+        },
+      ];
+
+      {
+        // Bars and line share one scale, so the top of the plot is every run.
+        const total = CODE_USE.reduce((sum, use) => sum + use.runs, 0);
+        const [left, right, top, bottom] = [40, 676, 20, 280];
+        const slot = (right - left) / CODE_USE.length;
+        const y = (runs) => bottom - (runs / total) * (bottom - top);
+        let sum = 0;
+        const rows = CODE_USE.map((use, i) => {
+          const before = sum / total;
+          sum += use.runs;
+          return { ...use, few: before < 0.8, x: left + slot * (i + 0.5), share: sum / total };
+        });
+        const percent = (share) => `${Math.round(share * 100)}%`;
+        const chart = $("ceuse");
+        chart.innerHTML =
+          [0, 0.5, 0.8, 1]
+            .map(
+              (share) =>
+                `<line class="${share ? "guide" : "axis"}" x1="${left}" x2="${right}" y1="${y(share * total)}" y2="${y(share * total)}"/><text x="${left - 8}" y="${y(share * total) + 4}" text-anchor="end">${percent(share)}</text>`,
+            )
+            .join("") +
+          rows
+            .map(
+              (row, i) =>
+                `<g class="ce-bar${row.few ? " few" : ""}" role="button" tabindex="0" data-use="${i}" aria-label="${row.name}, ${row.runs} runs, ${percent(row.share)} so far"><rect class="hit" x="${row.x - slot / 2 + 1}" y="${top - 16}" width="${slot - 2}" height="${bottom - top + 48}" rx="6"/><rect class="fill" x="${row.x - 15}" y="${y(row.runs)}" width="30" height="${bottom - y(row.runs)}" rx="2"/><text class="name" x="${row.x}" y="${bottom + 18}" text-anchor="middle">${row.name}</text></g>`,
+            )
+            .join("") +
+          `<g pointer-events="none"><polyline class="pareto" points="${rows.map((row) => `${row.x},${y(row.share * total)}`).join(" ")}"/>${rows
+            .map(
+              (row, i) =>
+                `<circle class="pareto-dot" cx="${row.x}" cy="${y(row.share * total)}" r="3"/><text${row.few ? ' class="strong"' : ""} x="${row.x}" y="${y(row.share * total) - 9}" text-anchor="middle">${percent(row.share)}</text>${i ? `<text x="${row.x}" y="${y(row.runs) - 6}" text-anchor="middle">${row.runs}</text>` : `<text x="${row.x}" y="${y(row.runs) + 18}" text-anchor="middle" style="fill:#fff">${row.runs}</text>`}`,
+            )
+            .join("")}</g>`;
+        const bars = [...chart.querySelectorAll(".ce-bar")];
+        const show = (i) => {
+          const use = rows[i];
+          bars.forEach((bar, at) => bar.setAttribute("aria-pressed", String(at === i)));
+          $("ceusage").innerHTML =
+            `<h3>${use.name}</h3><p class="sub">${use.does}</p><pre class="ce-out"><span class="c">$ ${use.run}</span>${use.says ? `\n<span class="${use.says[0]}">${use.says[1]}</span> ${use.says[2]}` : ""}</pre><dl class="kv">${kvRows(
+              [
+                ["Runs", `${use.runs} of ${total}, in ${use.trials} of 54 trials`],
+                [
+                  "API",
+                  use.method
+                    .split(", ")
+                    .map((name) => `<code>${name}</code>`)
+                    .join(" "),
+                ],
+              ],
+            )}</dl>`;
+        };
+        bars.forEach((bar, i) => {
+          bar.onclick = () => show(i);
+          bar.onkeydown = (e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            show(i);
+          };
+        });
+        show(0);
+      }
+
+      {
+        // Mean cost of a task in cents, on a log scale, against the tasks passed of 27.
+        const [left, right, top, bottom] = [40, 670, 24, 220];
+        const x = (cents) => left + (Math.log(cents / 0.8) / Math.log(40 / 0.8)) * (right - left);
+        const y = (passed) => bottom - ((passed - 23) / (27.6 - 23)) * (bottom - top);
+        const at = (cents, passed) => ({ x: x(cents), y: y(passed) });
+        const haiku = { without: at(1.153, 24), with: at(1.013, 26) };
+        const sonnet = { without: at(17.02, 27), with: at(15.42, 27) };
+        const label = (p, dx, dy, anchor, text, strong) =>
+          `<text${strong ? ' class="strong"' : ""} x="${p.x + dx}" y="${p.y + dy}" text-anchor="${anchor}">${text}</text>`;
+        $("cefront").innerHTML =
+          [24, 25, 26, 27]
+            .map(
+              (passed) =>
+                `<line class="guide" x1="${left}" x2="${right}" y1="${y(passed)}" y2="${y(passed)}"/><text x="${left - 8}" y="${y(passed) + 4}" text-anchor="end">${passed}</text>`,
+            )
+            .join("") +
+          `<line class="axis" x1="${left}" x2="${right}" y1="${bottom}" y2="${bottom}"/>` +
+          [1, 2, 5, 10, 20, 40]
+            .map(
+              (cents) =>
+                `<text x="${x(cents)}" y="${bottom + 18}" text-anchor="middle">${cents}¢</text>`,
+            )
+            .join("") +
+          `<text x="${left - 8}" y="${top - 10}">Tasks passed, of 27</text><text x="${right}" y="${bottom + 38}" text-anchor="end">Mean cost of a task, log scale</text>` +
+          `<polyline class="pareto" points="${haiku.with.x},${haiku.with.y} ${sonnet.with.x},${haiku.with.y} ${sonnet.with.x},${sonnet.with.y} ${right},${sonnet.with.y}"/>` +
+          `<text x="${(haiku.with.x + sonnet.with.x) / 2}" y="${haiku.with.y + 18}" text-anchor="middle" style="fill:var(--orange-fg)">Pareto frontier</text>` +
+          `<line class="shift" x1="${haiku.without.x}" y1="${haiku.without.y - 6}" x2="${haiku.with.x}" y2="${haiku.with.y + 6}"/>` +
+          [haiku, sonnet]
+            .map(
+              (model) =>
+                `<circle class="without" cx="${model.without.x}" cy="${model.without.y}" r="4.5"/><circle class="with" cx="${model.with.x}" cy="${model.with.y}" r="5"/>`,
+            )
+            .join("") +
+          label(haiku.with, 0, -12, "start", "Haiku with the engine, 1.01¢", true) +
+          label(haiku.without, 12, -6, "start", "Haiku without, 1.15¢") +
+          label(sonnet.with, -10, -10, "end", "Sonnet with the engine, 15.4¢", true) +
+          label(sonnet.without, 8, 20, "start", "without, 17.0¢");
+      }
+
+      $("cesteps").innerHTML = [
+        [
+          "The agent asks",
+          "server/cli/code.go",
+          "<code>nyte code refs Tree.End</code> calls <code>code.references</code> on the server that runs the chat.",
+        ],
+        [
+          "Find the symbol",
+          "server/modules/code/query.go",
+          "A name path leads to one declaration. If several share it, the command lists them and stops.",
+        ],
+        [
+          "Find the files to account for",
+          "server/modules/code/query.go",
+          "A text search lists every file that has the word. A use can be nowhere else.",
+        ],
+        [
+          "Ask the language server",
+          "server/modules/language",
+          "One process for the whole workspace, for Go and TypeScript. It answers with the uses it knows, unsaved text included.",
+        ],
+        [
+          "Account for the rest",
+          "server/modules/code/uses.go",
+          "For a file with the word and no row, the engine makes sure it was loaded, or asks what the word means there.",
+        ],
+        [
+          "Answer",
+          "server/modules/code/code.go",
+          "The rows in path order, then the last line. A file nobody could vouch for makes it partial, by name.",
+        ],
+      ]
+        .map(
+          ([title, file, text]) =>
+            `<li><b>${title} <code>${file}</code></b><span>${text}</span></li>`,
+        )
+        .join("");
+
+      $("celangs").innerHTML = [
+        [
+          "Find: refs, def, calls, outline, symbols, impls",
+          ["yes", "Yes"],
+          ["yes", "Yes", "impls is always partial"],
+        ],
+        ["Find: types", ["yes", "Yes"], ["no", "Unavailable", "use impls"]],
+        ["Check, rename", ["yes", "Yes"], ["yes", "Yes"]],
+        [
+          "Extract, inline, move, signature",
+          ["yes", "Yes", "signature adds no parameter"],
+          ["no", "Unavailable"],
+        ],
+        ["Fix, imports, format, implement", ["yes", "Yes"], ["yes", "Yes"]],
+        ["Generate a test or a literal's fields", ["yes", "Yes"], ["no", "Unavailable"]],
+        ["Dependencies: deps, upgrade, tidy", ["yes", "Yes"], ["no", "Unavailable"]],
+        ["Test, with coverage", ["yes", "go test"], ["yes", "vitest, bun, node"]],
+        [
+          "Profile",
+          ["yes", "CPU, heap, block, mutex"],
+          ["part", "CPU", "bun and node, not vitest"],
+        ],
+        ["Debug", ["yes", "dlv"], ["no", "Unavailable"]],
+      ]
+        .map(
+          ([what, ...languages]) =>
+            `<tr><td>${what}</td>${languages.map(([tone, word, note]) => `<td class="dim"><span class="dur ${tone}">${word}</span>${note ? `, ${note}` : ""}</td>`).join("")}</tr>`,
+        )
+        .join("");
+
+      $("cefiles").innerHTML = kvRows([
+        [
+          "The commands",
+          "<code>server/cli/code.go</code>, then <code>test.go</code> and <code>debug.go</code>",
+        ],
+        [
+          "The answer",
+          "<code>server/modules/code/code.go</code>: the methods, and <code>Answer</code>",
+        ],
+        [
+          "Finding",
+          "<code>server/modules/code/query.go</code>, <code>uses.go</code>, <code>hierarchy.go</code>",
+        ],
+        ["Changing", "<code>server/modules/code/act.go</code>: the one path every edit takes"],
+        [
+          "Provider rows",
+          "<code>server/modules/language/language.go</code>, <code>tests/runners.go</code>, <code>debug/adapters.go</code>",
+        ],
+        ["After a run", "<code>server/modules/observe/observe.go</code>"],
+        ["The editor's side", "<code>apps/desktop/src/renderer/language/engine.ts</code>"],
+        ["The benchmark", "<code>server/bench/code/README.md</code>"],
+      ]);
 
       // ---------- pages
       function route() {

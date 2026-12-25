@@ -8,7 +8,7 @@ import type { HostStore } from "../store/host-store.ts";
 import { Loader } from "../ui/loader.tsx";
 import { NotFound } from "../ui/not-found.tsx";
 import { firstParam } from "../ui/route-params.ts";
-import { iconSizes, useTheme } from "../ui/theme.ts";
+import { iconSizes, tokens, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { DEVICE } from "../ui/device.ts";
@@ -120,5 +120,6 @@ const styles = css.create({
     justifyContent: "center",
     alignItems: "center",
     height: "100%",
+    backgroundColor: tokens.groupedPage,
   },
 });

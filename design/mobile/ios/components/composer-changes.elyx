@@ -1,18 +1,22 @@
+import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
 import "tokens/composer-size.elyx" as dim
 import "components/composer-text.elyx" as ct
 import "components/composer-phone.elyx" as ph
 import "components/composer-row.elyx" as row
+import "components/glass-button.elyx" as gbtn
 import "icons/sf/composer-doc-fill-20-success-semibold.png" as iDocFill20SuccessSemibold
+import "components/composer-menu.elyx" as sys
+import "icons/sf/composer-eye-16-label-n.png" as iEye16LabelN
+import "icons/sf/composer-doc-on-doc-16-label-n.png" as iDocOnDoc16LabelN
 
-// Changed Files: the tabs, the toolbar, and the page its menus and alerts sit on.
-// SwiftUI's segmented picker, large.
+@variants(tabsMac, tabsAll)
 export tabs = frame {
   left: 0px,
   top: 0px,
-  width: 370px,
-  height: 40px,
+  width: geo.sizes.form-width,
+  height: geo.sizes.target,
   layout: {
     grid: {
       columns: [1fr, 1fr, 1fr],
@@ -20,66 +24,58 @@ export tabs = frame {
       align-items: .stretch
     }
   },
-  fill: ship.system.fill,
+  fill: color.role.grouped-card,
   corner-radius: geo.radii.capsule,
-  padding: 3px,
+  padding: geo.space.tight,
   children: [agent, mac, all],
 
   agent = frame {
-    height: 34px,
+    height: 36px,
     layout: {stack: {justify-content: .center, align-items: .center}},
-    fill: ship.system.segment,
-    shadow: {
-      drop-shadow: {
-        color: ship.system.segment-shadow,
-        offset: point(0px, 2px),
-        blur-radius: 6px
-      }
-    },
+    fill: color.role.glass-prominent-tint,
+    border: {color: color.role.accent, width: 2px},
     corner-radius: geo.radii.capsule,
     children: label,
 
     label = text : ct.cardButtonStrong {
-      contents: "Agent Edits",
-      fill[0].color: ship.system.ink
+      contents: "Agent Edits"
     }
   }
 
   mac = frame {
-    height: 34px,
+    height: 36px,
     layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: {color: color.role.glass-prominent-tint, visible: .false},
+    border: {color: color.role.accent, visible: .false, width: 2px},
     corner-radius: geo.radii.capsule,
     children: label,
 
     label = text : ct.cardButton {
-      contents: "On Mac",
-      fill[0].color: ship.system.ink
+      contents: "On Mac"
     }
   }
 
   all = frame {
-    height: 34px,
+    height: 36px,
     layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: {color: color.role.glass-prominent-tint, visible: .false},
+    border: {color: color.role.accent, visible: .false, width: 2px},
     corner-radius: geo.radii.capsule,
     children: label,
 
     label = text : ct.cardButton {
-      contents: "All Changes",
-      fill[0].color: ship.system.ink
+      contents: "All Changes"
     }
   }
 }
 
-// The tabs with On Mac chosen, and with All Changes chosen.
 export tabsMac = frame : tabs {
   left: 0px,
-  top: 60px,
+  top: 100px,
 
   mac {
-    shadow[0].drop-shadow.color: ship.system.segment-shadow,
-    fill[0].color: ship.system.segment,
-    shadow[0].drop-shadow.offset: [0px, 2px],
-    shadow[0].drop-shadow.blur-radius: 6px,
+    fill[0].visible: .true,
+    border[0].visible: .true,
 
     label {
       font-style: "Semibold"
@@ -88,7 +84,7 @@ export tabsMac = frame : tabs {
 
   agent {
     fill[0].visible: .false,
-    shadow[0].drop-shadow.visible: .false,
+    border[0].visible: .false,
 
     label {
       font-style: "Medium"
@@ -98,13 +94,11 @@ export tabsMac = frame : tabs {
 
 export tabsAll = frame : tabs {
   left: 0px,
-  top: 120px,
+  top: 200px,
 
   all {
-    shadow[0].drop-shadow.color: ship.system.segment-shadow,
-    fill[0].color: ship.system.segment,
-    shadow[0].drop-shadow.offset: [0px, 2px],
-    shadow[0].drop-shadow.blur-radius: 6px,
+    fill[0].visible: .true,
+    border[0].visible: .true,
 
     label {
       font-style: "Semibold"
@@ -113,7 +107,7 @@ export tabsAll = frame : tabs {
 
   agent {
     fill[0].visible: .false,
-    shadow[0].drop-shadow.visible: .false,
+    border[0].visible: .false,
 
     label {
       font-style: "Medium"
@@ -121,31 +115,109 @@ export tabsAll = frame : tabs {
   }
 }
 
-// `variant="prominent"` with the merge tint.
-export merge = frame {
+export merge = frame : gbtn.prominentGlassButton {
   left: 0px,
-  top: 180px,
+  top: 300px,
+  width: .auto,
   height: geo.sizes.target,
-  layout: {stack: {justify-content: .center, align-items: .center}},
-  fill: ship.role.merge-action,
-  corner-radius: geo.radii.capsule,
-  padding: [0px, geo.sizes.chip-padding],
-  children: label,
 
-  label = text : ct.title {
-    contents: "Ask to Merge",
-    fill[0].color: ship.role.ink-on-solid
+  label {
+    contents: "Ask to Merge"
   }
 }
 
-// The page. The title gives way to the toolbar.
+@variants(fileCard)
+export card = frame {
+  left: 0px,
+  top: 400px,
+  width: geo.sizes.form-width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
+@variants(fileCardOpen)
+export fileCard = frame : card {
+  left: 0px,
+  top: 480px,
+  overrides: [insert(file, after = .nil)],
+
+  file = frame : row.fileRow {
+    body {
+      border[0].visible: .false
+    }
+  }
+}
+
+export fileCardOpen = frame : fileCard {
+  left: 0px,
+  top: 620px,
+
+  file {
+    body {
+      trail {
+        chevron {
+          transform: [0, -1, 12, 1, 0, 0]
+        }
+      }
+    }
+  }
+}
+
+export showMore = frame {
+  left: 0px,
+  top: 760px,
+  width: geo.sizes.form-width,
+  layout: {stack: {justify-content: .center}},
+  padding: [geo.space.slot, geo.space.gutter],
+  children: show,
+
+  show = frame {
+    height: geo.sizes.target,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.role.button-fill,
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.space.sheet],
+    children: label,
+
+    label = text : ct.rowTitle {
+      contents: "Show 24 more lines",
+      font-style: "Semibold"
+    }
+  }
+}
+
+export fileGroup = frame {
+  left: 0px,
+  top: 900px,
+  width: geo.sizes.form-width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .stretch,
+      item-gap: geo.space.control
+    }
+  },
+  children: [heading, files],
+
+  heading = frame : row.groupHeading {
+    width: 100%,
+    padding-top: geo.space.control,
+    padding-bottom: 0px
+  }
+
+  files = frame : card {}
+}
+
 export page = frame : ph.phone {
   left: 480px,
   top: 0px,
   overrides: [insert(body, after = .nil)],
 
   nav {
-    layout.grid.columns: [44px, 1fr, 180px],
+    layout.grid.columns: [44px, 1fr, .auto],
 
     middle {
       title {
@@ -164,7 +236,14 @@ export page = frame : ph.phone {
     left: 0px,
     top: dim.sizes.nav-bottom,
     width: geo.device.width,
-    layout: {stack: {direction: .column, align-items: .stretch}},
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.slot
+      }
+    },
+    padding: [geo.space.tight, geo.space.gutter, 0px],
     children: header,
 
     header = frame {
@@ -176,20 +255,27 @@ export page = frame : ph.phone {
           item-gap: geo.space.slot
         }
       },
-      padding: [geo.space.tight, geo.space.gutter, geo.space.slot],
-      children: [tabs, caption],
+      children: [tabs, note],
 
-      tabs = frame : ::tabs {}
+      tabs = frame : ::tabs {
+        width: 100%
+      }
 
-      caption = text : ct.meta {
+      note = frame {
         width: 100%,
-        contents: "Files each agent run changed, by edit tools and commands alike."
+        layout: {stack: {}},
+        padding: [0px, geo.space.gutter],
+        children: caption,
+
+        caption = text : ct.meta {
+          width: 100%,
+          contents: "Files each agent run changed, by edit tools and commands alike."
+        }
       }
     }
   }
 }
 
-// The page with files, under a menu or an alert.
 export pageFiles = frame : page {
   left: 960px,
   top: 0px,
@@ -202,9 +288,53 @@ export pageFiles = frame : page {
     ]
   }
 
-  a = frame : row.fileRow {}
+  a = frame : fileCard {}
 
-  b = frame : row.fileRow {
+  b = frame : newFile {}
+
+  c = frame : fileCard {
+    file {
+      body {
+        texts {
+          line {
+            name {
+              contents: "deliveries.ts"
+            }
+
+            stat {
+              added {
+                contents: "+12"
+              }
+
+              removed {
+                contents: "−6"
+              }
+            }
+          }
+
+          detail {
+            contents: "src/store"
+          }
+        }
+      }
+    }
+  }
+}
+
+export lifted = frame : fileCard {
+  left: 480px,
+  top: 960px,
+  width: 386px,
+  shadow[0].drop-shadow.blur-radius: 28px,
+  shadow[0].drop-shadow.color: color.role.menu-shadow,
+  shadow[0].drop-shadow.offset: [0px, 8px]
+}
+
+export newFile = frame : fileCard {
+  left: 0px,
+  top: 1040px,
+
+  file {
     body {
       texts {
         detail {
@@ -233,55 +363,64 @@ export pageFiles = frame : page {
 
     slot {
       glyph {
-        width: 20px,
-        height: 20px,
         contents: iDocFill20SuccessSemibold
-      }
-    }
-  }
-
-  c = frame : row.fileRow {
-    body {
-      border[0].visible: .false,
-
-      texts {
-        line {
-          name {
-            contents: "deliveries.ts"
-          }
-
-          stat {
-            added {
-              contents: "+12"
-            }
-
-            removed {
-              contents: "−6"
-            }
-          }
-        }
-
-        detail {
-          contents: "src/store"
-        }
       }
     }
   }
 }
 
-// A row lifted off the page while its menu is open.
-export lifted = frame : row.fileRow {
-  left: 480px,
-  top: 960px,
-  width: 386px,
-  corner-radius: geo.radii.card,
-  corner-smoothing: 0.6,
-  fill[0].color: ship.role.paper,
-  shadow[0].drop-shadow.blur-radius: 28px,
-  shadow[0].drop-shadow.color: ship.role.shadow,
-  shadow[0].drop-shadow.offset: [0px, 8px],
+export pageFilesMac = frame : pageFiles {
+  left: 1440px,
+  top: 0px,
 
   body {
-    border[0].visible: .false
+    header {
+      note {
+        caption {
+          contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
+        }
+      }
+
+      @with-variant(tabsMac)
+      tabs {}
+    }
+  }
+}
+
+export fileActions = frame : sys.panel {
+  left: 0px,
+  top: 1160px,
+  overrides: [insert(look, after = .nil), insert(copy, after = look)],
+
+  look = frame : sys.item {
+    slot {
+      glyph {
+        width: 25px,
+        height: 17px,
+        contents: iEye16LabelN
+      }
+    }
+
+    texts {
+      label {
+        contents: "Quick Look"
+      }
+    }
+  }
+
+  copy = frame : sys.item {
+    slot {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: iDocOnDoc16LabelN
+      }
+    }
+
+    texts {
+      label {
+        contents: "Copy Path"
+      }
+    }
   }
 }

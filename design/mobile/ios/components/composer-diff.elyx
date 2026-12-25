@@ -2,13 +2,12 @@ import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
 import "components/composer-text.elyx" as ct
 
-// `DiffLineView`: one line of a file's diff, number and sign first.
 @variants(added, removed)
 export context = frame {
   meta: {code: "apps/ios/src/changes/diff-line.tsx#DiffLineView"},
   left: 0px,
   top: 0px,
-  width: geo.device.width,
+  width: 100%,
   layout: {grid: {columns: [36px, 20px, 1fr], justify-items: .stretch}},
   children: [number, sign, code],
 
@@ -60,11 +59,10 @@ export removed = frame : context {
   }
 }
 
-// The header of a hunk.
 export hunk = frame {
   left: 0px,
   top: 120px,
-  width: geo.device.width,
+  width: 100%,
   layout: {
     grid: {
       columns: [36px, 1fr],

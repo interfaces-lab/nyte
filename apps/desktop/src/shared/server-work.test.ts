@@ -100,6 +100,17 @@ test("unsaved files count as lost work, named first", () => {
   );
 });
 
+test("subagents working after their chat's run count as lost work", () => {
+  const subagents = [
+    { chat: "chat_1", name: "Parser" },
+    { chat: "chat_1", name: "Wrapper" },
+  ] as const;
+  const counted = { ...work([], [{ name: "vite", resumes: false }]), subagents: [...subagents] };
+
+  expect(losesWork({ ...work([]), subagents: [...subagents] })).toBe(true);
+  expect(workSentence(counted, name)).toBe("This stops 2 subagents and the vite terminal.");
+});
+
 test("a terminal whose name can't be read is counted", () => {
   expect(workSentence(work([], [{ name: "", resumes: false }]), name)).toBe(
     "This stops 1 terminal.",

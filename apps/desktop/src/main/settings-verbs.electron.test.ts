@@ -16,6 +16,7 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
   const setChannel = vi.fn(() => Promise.resolve());
   const restart = vi.fn(() => Promise.resolve());
   const stopServer = vi.fn(() => Promise.resolve());
+  const openNyte = vi.fn();
   const general = generalSettingsStore(
     "/nowhere/general.json",
     () => "{}",
@@ -38,6 +39,7 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
       stop: stopServer,
       start: () => Promise.resolve(),
     },
+    openNyte,
   });
   const window = new BrowserWindow({ show: false });
 
@@ -49,11 +51,13 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
       [SHELL_CHANNELS.setUpdateChannel]: ["nightly"],
       [SHELL_CHANNELS.restartServer]: [],
       [SHELL_CHANNELS.stopServer]: [],
+      [SHELL_CHANNELS.restartOnboarding]: [],
     }),
   ).toEqual([]);
   expect(claim).not.toHaveBeenCalled();
   expect(restart).not.toHaveBeenCalled();
   expect(stopServer).not.toHaveBeenCalled();
+  expect(openNyte).not.toHaveBeenCalled();
   expect(setChannel).not.toHaveBeenCalled();
   expect(general.get().openIn).not.toBe("code");
 
@@ -66,5 +70,8 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
   ).resolves.toEqual({});
   await ipcMain.invoke(SHELL_CHANNELS.restartServer, window.webContents);
   expect(restart).toHaveBeenCalledTimes(1);
+  await ipcMain.invoke(SHELL_CHANNELS.restartOnboarding, window.webContents);
+  expect(general.get().onboarded).toBe(false);
+  expect(openNyte).toHaveBeenCalledTimes(1);
   stop();
 });

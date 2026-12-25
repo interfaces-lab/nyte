@@ -1,12 +1,12 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/transcript.elyx" as chat
+import "tokens/chat-E.elyx" as mine
 import "components/text.elyx" as txt
 import "components/transcript-text.elyx" as words
 import "icons/sf/transcript-canvas.png" as canvasGlyph
 import "icons/sf/transcript-expand.png" as expandGlyph
 
-// One bar of the sample canvas.
 export sampleBar = frame {
   left: 0px,
   top: 0px,
@@ -24,8 +24,8 @@ export sampleBar = frame {
   bar = frame {
     width: 28px,
     height: 60px,
-    fill: chat.sample.bar-quiet,
-    corner-radius: 4px
+    fill: mine.sample.bar-quiet,
+    corner-radius: geo.space.tight
   }
 
   day = text : txt.stamp {
@@ -33,12 +33,11 @@ export sampleBar = frame {
   }
 }
 
-// What an agent's canvas could draw: failed deliveries by day, and a link.
-@variants(nightCanvas)
+@variants(nightCanvas, inlineCanvas)
 export sampleCanvas = frame {
   left: 0px,
   top: 144px,
-  width: 353px,
+  width: chat.box.entry,
   layout: {
     stack: {direction: .column, align-items: .stretch, item-gap: geo.space.slot}
   },
@@ -113,7 +112,7 @@ export sampleCanvas = frame {
 
     sat = frame : sampleBar {
       bar {
-        fill[0].color: chat.sample.bar,
+        fill[0].color: color.role.accent,
         height: 12px
       }
 
@@ -125,15 +124,16 @@ export sampleCanvas = frame {
 
   link = text : txt.content {
     contents: "Open the delivery log",
-    fill[0].color: chat.sample.bar
+    fill[0].color: color.role.link
   }
 }
 
-// The same canvas full screen, where the app is always dark.
 export nightCanvas = frame : sampleCanvas {
   left: 400px,
   top: 0px,
   width: 370px,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
   padding-top: geo.space.gutter,
   fill[0].color: chat.night.elevated,
 
@@ -145,6 +145,10 @@ export nightCanvas = frame : sampleCanvas {
     sat {
       day {
         fill[0].color: chat.night.secondary-label
+      }
+
+      bar {
+        fill[0].color: chat.night.accent
       }
     }
 
@@ -190,16 +194,24 @@ export nightCanvas = frame : sampleCanvas {
   }
 }
 
-// `CanvasCard`: a header over the canvas. Insert what it draws into `body`.
+// Redesign: an inline canvas gets its own grey block; the app draws it bare.
+export inlineCanvas = frame : sampleCanvas {
+  left: 0px,
+  top: 420px,
+  corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
+  padding-top: geo.space.slot,
+  fill[0].color: chat.surface.block
+}
+
 export canvasCard = frame {
   meta: {code: "apps/ios/src/chat/canvas-card.tsx#CanvasCard"},
   left: 800px,
   top: 0px,
   width: chat.box.entry,
   layout: {stack: {direction: .column, align-items: .stretch}},
-  fill: color.role.paper,
-  border: {color: color.role.divider, width: 0.5px},
-  corner-radius: geo.radii.code,
+  fill: chat.surface.block,
+  corner-radius: geo.radii.grouped-card,
   corner-smoothing: 0.6,
   overflow: .clip,
   children: [header, body],
@@ -217,7 +229,7 @@ export canvasCard = frame {
       }
     },
     padding: [0px, 0px, 0px, geo.space.slot],
-    children: [glyph, title, expand, drafting],
+    children: [glyph, title, expand],
 
     glyph = asset {
       width: 14px,
@@ -241,18 +253,6 @@ export canvasCard = frame {
         contents: expandGlyph
       }
     }
-
-    drafting = frame {
-      height: 44px,
-      display: .none,
-      layout: {stack: {align-items: .center}},
-      padding: [0px, geo.space.slot, 0px, 0px],
-      children: label,
-
-      label = text : txt.meta {
-        contents: "Drafting"
-      }
-    }
   }
 
   body = frame {
@@ -264,22 +264,5 @@ export canvasCard = frame {
         align-items: .center
       }
     }
-  }
-}
-
-// `Notice`: words in place of the canvas.
-export canvasNotice = frame {
-  meta: {code: "apps/ios/src/chat/canvas-web-view.tsx#CanvasWebView"},
-  left: 800px,
-  top: 108px,
-  width: 100%,
-  min-height: 80px,
-  layout: {stack: {justify-content: .center, align-items: .center}},
-  padding: geo.space.slot,
-  children: label,
-
-  label = text : txt.content {
-    contents: "Update Nyte to see this canvas.",
-    fill[0].color: color.role.secondary-label
   }
 }

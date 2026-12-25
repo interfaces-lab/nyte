@@ -65,7 +65,9 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	if p.Query == "" {
 		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: "query is empty"}
 	}
-	tool, args, ripgrep, err := p.command([]string{"--json"}, []string{"-z", "--line-number", "--column"})
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd, ripgrep, err := p.command(runCtx, []string{"--json"}, []string{"-z", "--line-number", "--column"})
 	if err != nil {
 		return searched{}, err
 	}
@@ -86,10 +88,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 			return fields[0], Match{Line: n, Column: 1 + units(text[:min(max(col-1, 0), len(text))]), Length: queryLen, Text: shown(text)}, true
 		}
 	}
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	cmd := exec.CommandContext(runCtx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
-	cmd.Dir = string(p.Folder)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -113,8 +111,8 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 
 // command is the search as ripgrep runs it, or as git grep does on a machine
 // without ripgrep. rg and git say how each writes what it finds.
-func (p searchParams) command(rg, git []string) (tool string, args []string, ripgrep bool, err error) {
-	var flags []string
+func (p searchParams) command(ctx context.Context, rg, git []string) (cmd *exec.Cmd, ripgrep bool, err error) {
+	var args, flags []string
 	if !p.Regex {
 		flags = append(flags, "--fixed-strings")
 	}
@@ -138,14 +136,19 @@ func (p searchParams) command(rg, git []string) (tool string, args []string, rip
 		for _, glob := range p.Exclude {
 			args = append(args, "--glob=!"+glob)
 		}
-		return found, append(args, "--regexp="+p.Query, "./"), true, nil
+		cmd = exec.CommandContext(ctx, found, append(args, "--regexp="+p.Query, "./")...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
+		cmd.Dir = string(p.Folder)
+		return cmd, true, nil
 	}
-	if tool, err = userGit(); err != nil {
-		return "", nil, false, err
+	tool, err := userGit()
+	if err != nil {
+		return nil, false, err
 	}
 	args = append(slices.Concat([]string{"-c", "grep.fallbackToNoIndex=true", "grep", "--no-index", "--exclude-standard", "--no-color", "-I"}, git), flags...)
 	if p.Regex {
-		args = append(args, "--extended-regexp")
+		// An extended regexp reads \d and \w as the letters d and w, and finds
+		// nothing where ripgrep finds a match.
+		args = append(args, "--perl-regexp")
 	}
 	args = append(args, "-e", p.Query, "--")
 	anywhere := func(glob string) string {
@@ -166,7 +169,12 @@ func (p searchParams) command(rg, git []string) (tool string, args []string, rip
 	for dir := range systemDirs(string(p.Folder)) {
 		args = append(args, ":(top,exclude)"+dir)
 	}
-	return tool, args, false, nil
+	cmd = exec.CommandContext(ctx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
+	cmd.Dir = string(p.Folder)
+	// git reads text as bytes outside a UTF-8 locale, and a server the app
+	// started from the Dock may have none.
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C.UTF-8")
+	return cmd, false, nil
 }
 
 // Mention is text to look for in a folder's files, as files.search reads them.
@@ -181,12 +189,10 @@ type Mention struct {
 // text that is only in a document isn't found.
 func Mentioning(ctx context.Context, folder string, m Mention) ([]string, error) {
 	p := searchParams{Folder: abs.Path(folder), Query: m.Text, CaseSensitive: m.CaseSensitive, WholeWord: m.WholeWord}
-	tool, args, _, err := p.command([]string{"--files-with-matches", "--null"}, []string{"-z", "--files-with-matches"})
+	cmd, _, err := p.command(ctx, []string{"--files-with-matches", "--null"}, []string{"-z", "--files-with-matches"})
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, tool, args...) //nolint:gosec // G204: the text goes in as one argument that can't be read as an option.
-	cmd.Dir = folder
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

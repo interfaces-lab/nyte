@@ -116,10 +116,10 @@ export function EffortSlider({
           step(event.nativeEvent.actionName === "increment" ? 1 : -1)
         }
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-        style={[track.frame, { backgroundColor: theme.buttonFill }]}
+        style={[track.frame, { backgroundColor: theme.groupedPage }]}
       >
-        <Animated.View style={[track.fill, { width, backgroundColor: theme.strongAction }, fill]}>
-          <View style={[track.thumb, { backgroundColor: theme.inkOnStrong }]} />
+        <Animated.View style={[track.fill, { width, backgroundColor: theme.accent }, fill]}>
+          <View style={[track.thumb, { backgroundColor: theme.inkOnAccent }]} />
         </Animated.View>
         <View style={track.dots} pointerEvents="none">
           {Array.from({ length: count }, (_, stop) => (

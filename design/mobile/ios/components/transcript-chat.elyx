@@ -4,12 +4,12 @@ import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 import "components/device.elyx" as device
 import "components/glass.elyx" as glass
+import "components/grouped-list.elyx" as grouped
 import "icons/sf/nav-back.png" as backGlyph
 import "icons/sf/transcript-composer-plus.png" as plusGlyph
 import "icons/sf/transcript-composer-mic.png" as micGlyph
 import "icons/sf/transcript-composer-stop.png" as stopGlyph
 
-// The composer at rest, as context for the transcript. Its own board is in the composer half.
 @variants(composerRunning)
 export composerRest = frame {
   meta: {code: "apps/ios/src/composer/composer-capsule.tsx#ComposerCapsule"},
@@ -28,8 +28,6 @@ export composerRest = frame {
     padding-bottom: 0px,
     padding-right: geo.space.glyph-label,
     fill[0].color: color.role.glass-tint,
-    filter[1].radius: 6px,
-    filter[1].type: .background-blur,
     layout.stack.item-gap: geo.space.tight,
     layout.stack.justify-content: .start,
     overrides: [
@@ -76,8 +74,8 @@ export composerRest = frame {
         display: .none,
 
         glyph {
-          width: 12px,
-          height: 12px,
+          width: 16px,
+          height: 16px,
           contents: stopGlyph
         }
       }
@@ -85,7 +83,6 @@ export composerRest = frame {
   }
 }
 
-// While a run goes and the field is empty, the trailing button is Stop.
 export composerRunning = frame : composerRest {
   left: 0px,
   top: 124px,
@@ -103,15 +100,13 @@ export composerRunning = frame : composerRest {
   }
 }
 
-// `ChatScreen`: the transcript under a glass header and the dock. Insert rows into
-// `transcript`, and notes or pills into `dock` before `composer`.
 export chatScreen = frame {
   meta: {code: "apps/ios/src/chat/chat-screen.tsx#ChatScreen"},
   left: 0px,
   top: 248px,
   width: geo.device.width,
   height: geo.device.height,
-  fill: color.role.paper,
+  fill: chat.surface.page,
   corner-radius: chat.corner.screen,
   corner-smoothing: 0.6,
   overflow: .clip,
@@ -207,12 +202,27 @@ export chatScreen = frame {
       meta: {code: "apps/ios/src/chat/chat-header.tsx#ChatTitle"},
       width: .auto,
       height: geo.sizes.target,
-      padding-left: geo.sizes.chip-padding,
+      padding-left: 10px,
       padding-right: geo.sizes.chip-padding,
       fill[0].color: color.role.glass-tint,
-      filter[1].radius: 6px,
-      filter[1].type: .background-blur,
-      overrides: [insert(name, after = .nil), remove(glass.glassDisc.glyph)],
+      layout.stack.item-gap: geo.space.control,
+      layout.stack.justify-content: .start,
+      overrides: [
+        insert(tile, after = .nil),
+        insert(name, after = tile),
+        remove(glass.glassDisc.glyph)
+      ],
+
+      tile = frame : grouped.agentTile {
+        width: geo.sizes.agent-tile-small,
+        height: geo.sizes.agent-tile-small,
+        corner-radius: geo.radii.agent-tile-small,
+
+        mark {
+          width: geo.sizes.agent-mark-small,
+          height: geo.sizes.agent-mark-small
+        }
+      }
 
       name = text : txt.hostName {
         contents: "Add webhook retries"
@@ -228,7 +238,6 @@ export chatScreen = frame {
   }
 }
 
-// The dark cover behind a menu, an alert or a sheet.
 export scrim = frame {
   left: 502px,
   top: 0px,

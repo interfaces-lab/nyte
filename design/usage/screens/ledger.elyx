@@ -1,0 +1,1409 @@
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "components/parts.elyx" as parts
+import "components/glyph.tsx" as glyphs
+import "components/meter.tsx" as meters
+import "components/charts.tsx" as charts
+
+@with-context(appearance="dark")
+file {}
+
+// One window of a plan: its name, the bar on the track every row shares, what is used, and when it resets.
+limitRow = frame {
+  left: -800px,
+  top: 0px,
+  width: 648px,
+  height: 28px,
+  layout: {stack: {align-items: .center}},
+  children: [name, bar, used, note, reset],
+
+  name = text : parts.label {
+    width: 128px,
+    contents: "Weekly"
+  }
+
+  bar = frame : meters.PaceMeter {
+    props: {elapsed: 93, used: 25},
+    width: 208px,
+    height: 12px
+  }
+
+  used = text : parts.strong {
+    width: 48px,
+    contents: "25%",
+    align: .right
+  }
+
+  note = frame {
+    width: 184px,
+    height: 18px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s1}},
+    padding: [0px, 0px, 0px, geo.space.s4],
+    children: [mark, words],
+
+    mark = frame : glyphs.Glyph {
+      props: {name: "circle-ban", size: "xs", tone: "danger"},
+      display: .none
+    }
+
+    words = text : parts.small {
+      contents: "",
+      fill[0].color: color.role.content-tertiary
+    }
+  }
+
+  reset = text : parts.quiet {
+    width: 80px,
+    contents: "11h 14m",
+    align: .right
+  }
+}
+
+// A provider and its plan, above that plan's windows.
+groupHead = frame {
+  left: -800px,
+  top: 80px,
+  width: 648px,
+  height: 28px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  children: [lead, trail],
+
+  lead = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+    children: [mark, name, plan],
+
+    mark = frame : glyphs.Glyph {
+      props: {name: "model-anthropic", size: "sm", tone: "secondary"}
+    }
+
+    name = text : parts.strong {
+      contents: "Anthropic"
+    }
+
+    plan = text : parts.quiet {
+      contents: "Max"
+    }
+  }
+
+  trail = text : parts.smallQuiet {
+    contents: ""
+  }
+}
+
+// The table's column names. The tick is named here once, over the bars it sits on.
+columnNames = frame {
+  left: -800px,
+  top: 160px,
+  width: 648px,
+  height: 20px,
+  layout: {stack: {align-items: .center}},
+  children: [name, pace, used, gap, reset],
+
+  name = text : parts.micro {
+    width: 128px,
+    contents: "Limit"
+  }
+
+  pace = frame {
+    width: 208px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+    children: [tick, words],
+
+    tick = frame {
+      width: 1.5px,
+      height: 10px,
+      fill: color.role.content-primary,
+      corner-radius: 1px
+    }
+
+    words = text : parts.micro {
+      contents: "Time passed"
+    }
+  }
+
+  used = text : parts.micro {
+    width: 48px,
+    contents: "Used",
+    align: .right
+  }
+
+  gap = frame {
+    width: 184px,
+    height: 1px
+  }
+
+  reset = text : parts.micro {
+    width: 80px,
+    contents: "Resets in",
+    align: .right
+  }
+}
+
+// One model: its share on a scale every row shares, its days, and what it cost.
+modelRow = frame {
+  left: -800px,
+  top: 240px,
+  width: 648px,
+  height: 32px,
+  layout: {stack: {align-items: .center}},
+  children: [rank, model, bar, days, cost, share, chats],
+
+  rank = text : parts.micro {
+    width: 24px,
+    contents: "01"
+  }
+
+  model = frame {
+    width: 172px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+    children: [mark, name],
+
+    mark = frame : glyphs.Glyph {
+      props: {name: "model-anthropic", size: "sm", tone: "secondary"}
+    }
+
+    name = text : parts.strong {
+      contents: "claude-opus-5-5"
+    }
+  }
+
+  bar = frame : meters.PaceMeter {
+    props: {elapsed: 0, used: 59},
+    width: 140px,
+    height: 12px
+  }
+
+  days = frame {
+    width: 80px,
+    height: 16px,
+    layout: {stack: {align-items: .stretch}},
+    padding: [0px, 0px, 0px, geo.space.s4],
+    children: spark,
+
+    spark = frame : charts.Spark {
+      props: {values: "715,700,300,60,120,80,22.4"},
+      width: 64px,
+      height: 16px
+    }
+  }
+
+  cost = text : parts.strong {
+    width: 92px,
+    contents: "$1,997.40",
+    align: .right
+  }
+
+  share = text : parts.quiet {
+    width: 48px,
+    contents: "59%",
+    align: .right
+  }
+
+  chats = text : parts.quiet {
+    width: 92px,
+    contents: "70 chats",
+    align: .right
+  }
+}
+
+modelNames = frame {
+  left: -800px,
+  top: 320px,
+  width: 648px,
+  height: 20px,
+  layout: {stack: {align-items: .center}},
+  children: [rank, model, bar, days, cost, share, chats],
+
+  rank = frame {
+    width: 24px,
+    height: 1px
+  }
+
+  model = text : parts.micro {
+    width: 172px,
+    contents: "Model"
+  }
+
+  bar = text : parts.micro {
+    width: 140px,
+    contents: "Share of spend"
+  }
+
+  days = text : parts.micro {
+    width: 80px,
+    contents: "    Per day"
+  }
+
+  cost = text : parts.micro {
+    width: 92px,
+    contents: "Cost",
+    align: .right
+  }
+
+  share = frame {
+    width: 48px,
+    height: 1px
+  }
+
+  chats = text : parts.micro {
+    width: 92px,
+    contents: "Chats",
+    align: .right
+  }
+}
+
+// A figure under the chart. Four sit in a row, with no card of their own.
+stat = frame {
+  left: -800px,
+  top: 400px,
+  width: 162px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  children: [name, value, meta],
+
+  name = text : parts.smallQuiet {
+    contents: "Chats"
+  }
+
+  value = text : parts.figure {
+    contents: "153"
+  }
+
+  meta = text : parts.micro {
+    contents: "$21.98 each"
+  }
+}
+
+// A section's heading row. Controls that govern the section sit at its right.
+sectionHead = frame {
+  left: -800px,
+  top: 520px,
+  width: 680px,
+  height: 28px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  children: [name, tools],
+
+  name = text : parts.heading {
+    contents: "Plan limits"
+  }
+
+  tools = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.s2}},
+    children: [read, again],
+
+    read = text : parts.smallQuiet {
+      contents: "Read 2 min ago"
+    }
+
+    again = frame : glyphs.Glyph {
+      props: {name: "refresh", size: "sm", tone: "secondary"}
+    }
+  }
+}
+
+// Spend over the range: the total, one bar a day, and the range's figures.
+spendSection = frame {
+  left: -800px,
+  top: 600px,
+  width: 680px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s2}
+  },
+  children: [head, body],
+
+  head = frame {
+    height: 28px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [name, range],
+
+    name = text : parts.heading {
+      contents: "Spend"
+    }
+
+    range = frame : parts.segmented {
+      overrides: [
+        insert(week, after = .nil),
+        insert(month, after = week),
+        insert(quarter, after = month),
+        insert(all, after = quarter)
+      ],
+
+      week = frame : parts.tabOn {}
+
+      month = frame : parts.tab {}
+
+      quarter = frame : parts.tab {
+        name {
+          contents: "90 days"
+        }
+      }
+
+      all = frame : parts.tab {
+        name {
+          contents: "All time"
+        }
+      }
+    }
+  }
+
+  body = frame : parts.card {
+    layout.stack.item-gap: geo.space.s4,
+    overrides: [
+      insert(lead, after = .nil),
+      insert(days, after = lead),
+      insert(split, after = days),
+      insert(stats, after = split)
+    ],
+
+    lead = frame {
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.s0-5
+        }
+      },
+      children: [first, change],
+
+      first = frame {
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [amount, views],
+
+        amount = text : parts.amount {}
+
+        views = frame {
+          layout: {stack: {item-gap: geo.space.s2}},
+          children: [measure, grain],
+
+          measure = frame : parts.segmented {
+            overrides: [
+              insert(cost, after = .nil),
+              insert(tokens, after = cost)
+            ],
+
+            cost = frame : parts.tabOn {
+              name {
+                contents: "Cost"
+              }
+            }
+
+            tokens = frame : parts.tab {
+              name {
+                contents: "Tokens"
+              }
+            }
+          }
+
+          grain = frame : parts.segmented {
+            overrides: [
+              insert(daily, after = .nil),
+              insert(weekly, after = daily)
+            ],
+
+            daily = frame : parts.tabOn {
+              name {
+                contents: "Daily"
+              }
+            }
+
+            weekly = frame : parts.tab {
+              name {
+                contents: "Weekly"
+              }
+            }
+          }
+        }
+      }
+
+      change = text : parts.small {
+        contents: "↓ 28% from the 7 days before  ·  $480 a day",
+        fill[0].color: color.role.content-tertiary
+      }
+    }
+
+    days = frame : charts.Columns {
+      props: {
+        axis: "Thu,Fri,Sat,Sun,Mon,Tue,Wed",
+        valueLabels: .true,
+        values: "715,708,362,163,318,560,537.21"
+      },
+      width: 100%,
+      height: 148px
+    }
+
+    split = frame : parts.rule {}
+
+    stats = frame {
+      layout: {stack: {}},
+      children: [chats, tokens, cache, saved],
+
+      chats = frame : stat {}
+
+      tokens = frame : stat {
+        name {
+          contents: "Tokens"
+        }
+
+        value {
+          contents: "7.86B"
+        }
+
+        meta {
+          contents: "31.2M output"
+        }
+      }
+
+      cache = frame : stat {
+        name {
+          contents: "Cache hit"
+        }
+
+        value {
+          contents: "96%"
+        }
+
+        meta {
+          contents: "7.55B read"
+        }
+      }
+
+      saved = frame : stat {
+        name {
+          contents: "Saved by cache"
+        }
+
+        value {
+          contents: "$26,226.00"
+        }
+
+        meta {
+          contents: "vs list input price"
+        }
+      }
+    }
+  }
+}
+
+// Every model in the range, ranked, on one scale.
+modelsSection = frame {
+  left: -800px,
+  top: 1100px,
+  width: 680px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s2}
+  },
+  children: [head, table],
+
+  head = frame {
+    height: 28px,
+    layout: {stack: {align-items: .center}},
+    children: name,
+
+    name = text : parts.heading {
+      contents: "Models"
+    }
+  }
+
+  table = frame : parts.card {
+    layout.stack.item-gap: geo.space.s0-5,
+    overrides: [insert(names, after = .nil)],
+
+    names = frame : modelNames {}
+  }
+}
+
+export page = frame : parts.pane {
+  doc: "The page, with the figures from the screenshot. Limits lead, and the range picker moves down to Spend, which it governs.",
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(top, after = .nil),
+    insert(limits, after = top),
+    insert(spend, after = limits),
+    insert(models, after = spend)
+  ],
+
+  top = frame {
+    layout: {stack: {direction: .column, item-gap: geo.space.s3}},
+    children: [name, about],
+
+    name = text : parts.title {}
+
+    about = text : parts.label {
+      contents: "Every chat this server ran, from any device."
+    }
+  }
+
+  limits = frame {
+    doc: "One row per window on shared columns, so any number of windows and providers stays aligned. The tick is how much of the window has passed, so a bar past it has used more than time has. Nothing is forecast: a row is marked only when its limit is reached, could not be read, or has no reset time.",
+    layout: {
+      stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s2}
+    },
+    children: [head, table],
+
+    head = frame : sectionHead {}
+
+    table = frame : parts.card {
+      layout.stack.item-gap: geo.space.s1,
+      overrides: [
+        insert(names, after = .nil),
+        insert(anthropic, after = names),
+        insert(weekly, after = anthropic),
+        insert(fable, after = weekly),
+        insert(split, after = fable),
+        insert(codex, after = split),
+        insert(codexWeekly, after = codex)
+      ],
+
+      names = frame : columnNames {}
+
+      anthropic = frame : groupHead {}
+
+      weekly = frame : limitRow {}
+
+      fable = frame : limitRow {
+        bar {
+          props: {elapsed: 93, used: 29}
+        }
+
+        name {
+          contents: "Fable weekly"
+        }
+
+        used {
+          contents: "29%"
+        }
+      }
+
+      split = frame : parts.rule {}
+
+      codex = frame : groupHead {
+        lead {
+          mark {
+            props: {
+              name: "provider-openai-codex",
+              size: "sm",
+              tone: "secondary"
+            }
+          }
+
+          name {
+            contents: "Codex"
+          }
+
+          plan {
+            contents: "prolite"
+          }
+        }
+      }
+
+      codexWeekly = frame : limitRow {
+        bar {
+          props: {elapsed: 48, used: 10}
+        }
+
+        used {
+          contents: "10%"
+        }
+
+        reset {
+          contents: "3d 16h"
+        }
+      }
+    }
+  }
+
+  spend = frame : spendSection {
+    body {
+      doc: "One bar a day, so a model that dominates can't flatten the rest. The split by model is the table below."
+    }
+  }
+
+  models = frame : modelsSection {
+    doc: "Replaces the stacked bars' layers and the top model cards. Pointing at a row lights that model's part of each bar above. Chat cost and Where it went stay below, as shipped.",
+
+    table {
+      overrides: [
+        insert(first, after = modelsSection.table.names),
+        insert(second, after = first),
+        insert(third, after = second),
+        insert(rest, after = third)
+      ]
+    }
+
+    first = frame : modelRow {}
+
+    second = frame : modelRow {
+      bar {
+        props: {elapsed: 0, used: 32}
+      }
+
+      days {
+        spark {
+          props: {height: 60, values: "0,8,62,103,198,420,285.69"}
+        }
+      }
+
+      rank {
+        contents: "02"
+      }
+
+      model {
+        name {
+          contents: "claude-opus-5-6"
+        }
+      }
+
+      cost {
+        contents: "$1,076.69"
+      }
+
+      share {
+        contents: "32%"
+      }
+
+      chats {
+        contents: "42 chats"
+      }
+    }
+
+    third = frame : modelRow {
+      model {
+        mark {
+          props: {name: "model-generic", size: "sm", tone: "secondary"}
+        }
+
+        name {
+          contents: "opus"
+        }
+      }
+
+      bar {
+        props: {elapsed: 0, used: 5}
+      }
+
+      days {
+        spark {
+          props: {height: 16, values: "0,0,0,0,0,42,115.5"}
+        }
+      }
+
+      rank {
+        contents: "03"
+      }
+
+      cost {
+        contents: "$157.50"
+      }
+
+      share {
+        contents: "5%"
+      }
+
+      chats {
+        contents: "11 chats"
+      }
+    }
+
+    rest = frame : modelRow {
+      model {
+        name {
+          fill[0].color: color.role.content-secondary,
+          contents: "Other models",
+          font-style: "Regular"
+        }
+
+        mark {
+          display: .none
+        }
+      }
+
+      bar {
+        props: {elapsed: 0, used: 4}
+      }
+
+      days {
+        spark {
+          props: {height: 16, values: "0,0,0,0,0,18,113.62"}
+        }
+      }
+
+      rank {
+        contents: ""
+      }
+
+      cost {
+        contents: "$131.62"
+      }
+
+      share {
+        contents: "4%"
+      }
+
+      chats {
+        contents: "30 chats"
+      }
+    }
+  }
+}
+
+export everyLimit = frame : parts.sheet {
+  doc: "Sample data: four plans, nine windows, every state a window takes.",
+  left: 1184px,
+  top: 0px,
+  overrides: [insert(head, after = .nil), insert(table, after = head)],
+
+  head = frame : sectionHead {
+    tools {
+      read {
+        contents: "Read just now"
+      }
+    }
+  }
+
+  table = frame : parts.card {
+    doc: "Top to bottom. 5-hour is reached, the only state that takes color. Opus weekly is past its tick and Sonnet weekly, at 91% with five hours left, is short of it: both stay neutral and the tick tells them apart. Codex could not be read, so its bars are outlines of the last values. Primary came with no length or reset: no tick, and a dash.",
+    layout.stack.item-gap: geo.space.s1,
+    overrides: [
+      insert(names, after = .nil),
+      insert(anthropic, after = names),
+      insert(session, after = anthropic),
+      insert(weekly, after = session),
+      insert(opus, after = weekly),
+      insert(sonnet, after = opus),
+      insert(fable, after = sonnet),
+      insert(splitA, after = fable),
+      insert(codex, after = splitA),
+      insert(codexSession, after = codex),
+      insert(codexWeekly, after = codexSession),
+      insert(splitB, after = codexWeekly),
+      insert(cli, after = splitB),
+      insert(primary, after = cli),
+      insert(splitC, after = primary),
+      insert(claudeCode, after = splitC),
+      insert(none, after = claudeCode)
+    ],
+
+    names = frame : columnNames {}
+
+    anthropic = frame : groupHead {
+      lead {
+        plan {
+          contents: "Max 20x"
+        }
+      }
+    }
+
+    session = frame : limitRow {
+      doc: "Reached. The note says so, and the reset is when work goes on.",
+
+      note {
+        words {
+          fill[0].color: color.intent-danger.content-accent,
+          contents: "Reached"
+        }
+
+        mark {
+          props: {name: "circle-ban", size: "xs", tone: "danger"},
+          display: .visible
+        }
+      }
+
+      reset {
+        fill[0].color: color.role.content-primary,
+        contents: "1h 12m"
+      }
+
+      bar {
+        props: {elapsed: 76, tone: "danger", used: 100}
+      }
+
+      name {
+        contents: "5-hour"
+      }
+
+      used {
+        contents: "100%"
+      }
+    }
+
+    weekly = frame : limitRow {
+      bar {
+        props: {elapsed: 58, used: 52}
+      }
+
+      used {
+        contents: "52%"
+      }
+
+      reset {
+        contents: "2d 22h"
+      }
+    }
+
+    opus = frame : limitRow {
+      doc: "Past the tick: more used than time passed. The row says so by position and marks nothing.",
+
+      bar {
+        props: {elapsed: 58, used: 82}
+      }
+
+      name {
+        contents: "Opus weekly"
+      }
+
+      used {
+        contents: "82%"
+      }
+
+      reset {
+        contents: "2d 22h"
+      }
+    }
+
+    sonnet = frame : limitRow {
+      doc: "91% used with five hours left, and short of the tick. Shipped paints this red.",
+
+      bar {
+        props: {elapsed: 97, used: 91}
+      }
+
+      name {
+        contents: "Sonnet weekly"
+      }
+
+      used {
+        contents: "91%"
+      }
+
+      reset {
+        contents: "5h 2m"
+      }
+    }
+
+    fable = frame : limitRow {
+      bar {
+        props: {elapsed: 58, used: 12}
+      }
+
+      name {
+        contents: "Fable weekly"
+      }
+
+      used {
+        contents: "12%"
+      }
+
+      reset {
+        contents: "2d 22h"
+      }
+    }
+
+    splitA = frame : parts.rule {}
+
+    codex = frame : groupHead {
+      doc: "The last read failed. The bars keep the last values as outlines, and the plan's row says when they are from.",
+
+      lead {
+        mark {
+          props: {name: "provider-openai-codex", size: "sm", tone: "secondary"}
+        }
+
+        name {
+          contents: "OpenAI Codex"
+        }
+
+        plan {
+          contents: "Pro"
+        }
+      }
+
+      trail {
+        contents: "Couldn't refresh. Last read 11:02 AM."
+      }
+    }
+
+    codexSession = frame : limitRow {
+      used {
+        fill[0].color: color.role.content-tertiary,
+        contents: "38%"
+      }
+
+      bar {
+        props: {elapsed: 64, stale: .true, used: 38}
+      }
+
+      name {
+        contents: "5-hour"
+      }
+
+      reset {
+        contents: "1h 48m"
+      }
+    }
+
+    codexWeekly = frame : limitRow {
+      used {
+        fill[0].color: color.role.content-tertiary,
+        contents: "71%"
+      }
+
+      bar {
+        props: {elapsed: 80, stale: .true, used: 71}
+      }
+
+      reset {
+        contents: "1d 9h"
+      }
+    }
+
+    splitB = frame : parts.rule {}
+
+    cli = frame : groupHead {
+      lead {
+        mark {
+          props: {name: "provider-openai-codex", size: "sm", tone: "secondary"}
+        }
+
+        name {
+          contents: "Codex CLI"
+        }
+
+        plan {
+          contents: "Plus"
+        }
+      }
+    }
+
+    primary = frame : limitRow {
+      doc: "The provider gave no window length or reset: no tick, and a dash.",
+
+      bar {
+        props: {elapsed: 0, used: 46}
+      }
+
+      name {
+        contents: "Primary"
+      }
+
+      used {
+        contents: "46%"
+      }
+
+      reset {
+        contents: "—"
+      }
+    }
+
+    splitC = frame : parts.rule {}
+
+    claudeCode = frame : groupHead {
+      lead {
+        mark {
+          props: {name: "provider-claude-code", size: "sm", tone: "secondary"}
+        }
+
+        name {
+          contents: "Claude Code"
+        }
+
+        plan {
+          contents: "Team"
+        }
+      }
+    }
+
+    none = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center}},
+      children: words,
+
+      words = text : parts.quiet {
+        contents: "No limits reported."
+      }
+    }
+  }
+}
+
+export lightUse = frame : parts.sheet {
+  doc: "Sample data: a first week, 42 cents on two days. Days with nothing keep their place, and the average waits for a third day.",
+  left: 2328px,
+  top: 0px,
+  layout.stack.item-gap: geo.space.s6,
+  overrides: [insert(spend, after = .nil), insert(models, after = spend)],
+
+  spend = frame : spendSection {
+    body {
+      days {
+        props: {
+          axis: "Thu,Fri,Sat,Sun,Mon,Tue,Wed",
+          valueLabels: .true,
+          values: "0,0,0,0,0,0.31,0.11"
+        }
+      }
+
+      lead {
+        first {
+          amount {
+            contents: "$0.42"
+          }
+        }
+
+        change {
+          contents: "First use on Tue, Dec 22"
+        }
+      }
+
+      stats {
+        chats {
+          value {
+            contents: "3"
+          }
+
+          meta {
+            contents: "$0.14 each"
+          }
+        }
+
+        tokens {
+          value {
+            contents: "96.4K"
+          }
+
+          meta {
+            contents: "4.1K output"
+          }
+        }
+
+        cache {
+          value {
+            contents: "41%"
+          }
+
+          meta {
+            contents: "38.2K read"
+          }
+        }
+
+        saved {
+          value {
+            contents: "$0.03"
+          }
+        }
+      }
+    }
+  }
+
+  models = frame : modelsSection {
+    table {
+      overrides: [insert(first, after = modelsSection.table.names)]
+    }
+
+    first = frame : modelRow {
+      bar {
+        props: {elapsed: 0, used: 100}
+      }
+
+      days {
+        spark {
+          props: {values: "0,0,0,0,0,0.31,0.11"}
+        }
+      }
+
+      model {
+        name {
+          contents: "claude-haiku-5"
+        }
+      }
+
+      cost {
+        contents: "$0.42"
+      }
+
+      share {
+        contents: "100%"
+      }
+
+      chats {
+        contents: "3 chats"
+      }
+    }
+  }
+}
+
+export heavyUse = frame : parts.sheet {
+  doc: "Sample data: 90 days, nine models, one of them 86% of the spend.",
+  left: 3472px,
+  top: 0px,
+  layout.stack.item-gap: geo.space.s6,
+  overrides: [insert(spend, after = .nil), insert(models, after = spend)],
+
+  spend = frame : spendSection {
+    head {
+      range {
+        quarter {
+          fill[0].color: color.role.fill-primary,
+
+          name {
+            fill[0].color: color.role.content-primary,
+            font-style: "Medium"
+          }
+        }
+
+        week {
+          fill[0]: .nil,
+
+          name {
+            fill[0].color: color.role.content-secondary,
+            font-style: "Regular"
+          }
+        }
+      }
+    }
+
+    body {
+      days {
+        props: {
+          axis: "Sep 25,Oct 9,Oct 23,Nov 6,Nov 20,Dec 4,Dec 18",
+          bars: 90,
+          level: "heavy",
+          peak: 1381,
+          seed: 4
+        }
+      }
+
+      stats {
+        saved {
+          value {
+            contents: "$318,402.10"
+          }
+        }
+
+        cache {
+          meta {
+            contents: "91.2B read"
+          }
+
+          value {
+            contents: "95%"
+          }
+        }
+
+        tokens {
+          meta {
+            contents: "402M output"
+          }
+
+          value {
+            contents: "96.3B"
+          }
+        }
+
+        chats {
+          meta {
+            contents: "$22.11 each"
+          }
+
+          value {
+            contents: "1,864"
+          }
+        }
+      }
+
+      lead {
+        change {
+          contents: "↑ 212% from the 90 days before  ·  $458 a day"
+        }
+
+        first {
+          amount {
+            contents: "$41,204.88"
+          }
+        }
+      }
+    }
+  }
+
+  models = frame : modelsSection {
+    table {
+      overrides: [
+        insert(first, after = modelsSection.table.names),
+        insert(second, after = first),
+        insert(third, after = second),
+        insert(fourth, after = third),
+        insert(rest, after = fourth)
+      ]
+    }
+
+    first = frame : modelRow {
+      bar {
+        props: {elapsed: 0, used: 86}
+      }
+
+      days {
+        spark {
+          props: {bars: 90, level: "heavy", seed: 4}
+        }
+      }
+
+      cost {
+        contents: "$35,436.20"
+      }
+
+      share {
+        contents: "86%"
+      }
+
+      chats {
+        contents: "1,402 chats"
+      }
+    }
+
+    second = frame : modelRow {
+      bar {
+        props: {elapsed: 0, used: 9}
+      }
+
+      days {
+        spark {
+          props: {bars: 90, height: 22, level: "heavy", seed: 11}
+        }
+      }
+
+      rank {
+        contents: "02"
+      }
+
+      model {
+        name {
+          contents: "claude-opus-5-6"
+        }
+      }
+
+      cost {
+        contents: "$3,708.44"
+      }
+
+      share {
+        contents: "9%"
+      }
+
+      chats {
+        contents: "251 chats"
+      }
+    }
+
+    third = frame : modelRow {
+      model {
+        mark {
+          props: {name: "model-openai", size: "sm", tone: "secondary"}
+        }
+
+        name {
+          contents: "gpt-5.6-sol"
+        }
+      }
+
+      bar {
+        props: {elapsed: 0, used: 2}
+      }
+
+      days {
+        spark {
+          props: {bars: 90, height: 8, level: "typical", seed: 7}
+        }
+      }
+
+      rank {
+        contents: "03"
+      }
+
+      cost {
+        contents: "$824.10"
+      }
+
+      share {
+        contents: "2%"
+      }
+
+      chats {
+        contents: "118 chats"
+      }
+    }
+
+    fourth = frame : modelRow {
+      bar {
+        props: {elapsed: 0, used: 1}
+      }
+
+      days {
+        spark {
+          props: {bars: 90, height: 6, level: "typical", seed: 13}
+        }
+      }
+
+      rank {
+        contents: "04"
+      }
+
+      model {
+        name {
+          contents: "claude-sonnet-5-5"
+        }
+      }
+
+      cost {
+        contents: "$494.46"
+      }
+
+      share {
+        contents: "1%"
+      }
+
+      chats {
+        contents: "61 chats"
+      }
+    }
+
+    rest = frame : modelRow {
+      doc: "Past the top four the rest fold into one row, which opens.",
+
+      model {
+        name {
+          fill[0].color: color.role.content-secondary,
+          contents: "5 more models",
+          font-style: "Regular"
+        }
+
+        mark {
+          display: .none
+        }
+      }
+
+      bar {
+        props: {elapsed: 0, used: 2}
+      }
+
+      days {
+        spark {
+          props: {bars: 90, height: 8, level: "typical", seed: 9}
+        }
+      }
+
+      rank {
+        contents: ""
+      }
+
+      cost {
+        contents: "$741.68"
+      }
+
+      share {
+        contents: "2%"
+      }
+
+      chats {
+        contents: "32 chats"
+      }
+    }
+  }
+}

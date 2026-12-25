@@ -6,15 +6,17 @@ import "components/glass-button.elyx" as glass
 import "components/device.elyx" as device
 
 @variants(welcomeRepair)
-welcome = frame {
-  doc: "First launch: no Mac is paired.",
-  meta: {code: "apps/ios/src/computers/welcome-screen.tsx#WelcomeScreen"},
+export welcome = frame {
+  meta: {
+    code: "apps/ios/src/computers/welcome-screen.tsx#WelcomeScreen",
+    surface: "ios-home/Welcome"
+  },
   left: 0px,
   top: 0px,
   width: geo.device.width,
   height: geo.device.height,
   layout: {stack: {direction: .column, align-items: .stretch}},
-  fill: color.role.paper,
+  fill: color.role.grouped-page,
   corner-radius: 62px,
   corner-smoothing: 0.6,
   overflow: .clip,
@@ -83,19 +85,26 @@ welcome = frame {
         item-gap: geo.space.slot
       }
     },
-    padding: [0px, geo.space.turn],
+    padding: [0px, geo.space.gutter],
     children: [notice, scanButton, pasteButton],
 
-    notice = text : txt.content {
-      doc: "Shown when saved pairings can no longer be read.",
+    notice = frame {
       width: 100%,
       display: .none,
-      contents: "Pair with your Mac again to restore access.",
-      align: .center,
-      fill[0].color: color.role.secondary-label
+      layout: {stack: {}},
+      padding: [0px, geo.space.gutter, geo.space.tight],
+      children: line,
+
+      line = text : txt.content {
+        width: 100%,
+        contents: "Pair with your Mac again to restore access.",
+        align: .center,
+        fill[0].color: color.role.secondary-label
+      }
     }
 
     scanButton = frame : glass.prominentGlassButton {
+      meta: {actions: "welcome.scan", surface: "ios-home/Welcome"},
       width: 100%,
 
       label {
@@ -104,6 +113,7 @@ welcome = frame {
     }
 
     pasteButton = frame : glass.glassButton {
+      meta: {actions: "welcome.paste", surface: "ios-home/Welcome"},
       width: 100%,
 
       label {
@@ -120,7 +130,6 @@ welcome = frame {
 }
 
 welcomeRepair = frame : welcome {
-  doc: "Saved pairings can no longer be read, so the Mac has to be paired again.",
   left: 702px,
   top: 0px,
 

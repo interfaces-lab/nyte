@@ -3,26 +3,22 @@ import "tokens/composer-color.elyx" as base
 @context(appearance="dark")
 file {}
 
-// Dark values of `composer-color.elyx`, for markup, which is dark in both
-// appearances.
 export roleDark = tokens : base.role {
-  paper: #1b1b1b,
+  paper: #141414,
+  chat-paper: #1b1b1b,
   elevated: #202020,
   opaque-card: #202020,
-  translucent-card: #ffffff0f,
   button-fill: #fffff315,
   chip-on-fill: #3a3a3c,
-  human-bubble: #2e2e2d,
   label: #f0efed,
   secondary-label: #bcbab6,
   tertiary-label: #a19e99,
   link: #63afff,
-  selected-accent: #63afff,
+  selected-accent: #3884d2,
   error-ink: #ff535a,
   success-ink: #0bcb74,
-  merge-action: #b784ff,
-  strong-action: .white,
-  ink-on-strong: #0b0b0b,
+  strong-action: #3884d2,
+  ink-on-strong: .white,
   divider: #fffff315,
   quiet-rule: #fffff022,
   media-control: #5a5a5e,
@@ -32,13 +28,10 @@ export roleDark = tokens : base.role {
   added-line: #58b97b26,
   removed-line: #ff959226,
   hunk-header: #459ffe1f,
-  glass-tint: #1c1c1ea8,
-  glass-button-tint: #1c1c1e88,
+  glass-tint: #1c1c1e88,
   glass-rim: #ffffff24,
   glass-highlight: #ffffff40,
-  shadow-ring: #fcfcfc14,
   shadow: #00000066,
-  chip-shadow: #00000080,
   tray-band: #1b1b1be0,
   tray-band-clear: #1b1b1b00
 }
@@ -46,12 +39,9 @@ export roleDark = tokens : base.role {
 export systemDark = tokens : base.system {
   ink: .white,
   fill: #7676803d,
-  segment: #6c6c70,
   alert: #2c2c2eeb,
-  tint: #0a84ff,
   destructive: #ff453a,
   disabled-ink: #ebebf54d,
   grabber: #ebebf54d,
-  scrim: #0000007a,
-  key-latched: #0a84ff
+  scrim: #0000007a
 }

@@ -24,7 +24,7 @@ func TestASubagentInsideAnAgentHasAChatItsCallShows(t *testing.T) {
 	watched := s.Owner().Watch("turns.watch", params{"chat": s.chat})
 	parent.Call("runs.progress", params{"item": "c1", "kind": "tool", "name": "delegate", "input": params{"task": "look"}}).AssertOK()
 	child := s.engine.Delegate(params{"chat": s.chat, "call": "c1", "title": "Looker", "task": "look around"})
-	child.Equals("chat.title", "Looker").Equals("history.0.message.parts.0.text", "look around")
+	child.Equals("chat.title", "Looker").Equals("history.0.message.parts.0.text", "look around").Equals("history.0.message.sent_by.chat", s.chat)
 	watched.Until(func(j *nytetest.JSON) bool {
 		return strings.Contains(string(j.Raw("")), `"child":"`+child.Chat+`"`)
 	})

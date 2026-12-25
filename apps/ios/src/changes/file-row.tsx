@@ -162,7 +162,7 @@ function FileContextMenu({
     <Host style={MENU_HOST} ignoreSafeArea="all">
       <ContextMenu>
         <ContextMenu.Trigger>
-          <RNHostView matchContents boundedByHost>
+          <RNHostView matchContents={VERTICAL} boundedByHost>
             <View
               accessible
               accessibilityRole={expanded === undefined ? undefined : "button"}
@@ -198,6 +198,8 @@ function FileContextMenu({
 }
 
 const MENU_HOST = { alignSelf: "stretch" } as const;
+
+const VERTICAL = { vertical: true } as const;
 
 const styles = css.create({
   clamp: { lineClamp: 1, textAlign: "start" },
