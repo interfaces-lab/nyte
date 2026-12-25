@@ -250,7 +250,7 @@ func TestTheFilesOfAPatchAndHowManyATrialReached(t *testing.T) {
 		t.Errorf("the patch has %+v, want %+v", got, want)
 	}
 	made := "diff --git a/old/b.go b/old/b.go\ndeleted file mode 100644\n" + "diff --git a/a.go b/a.go\n" + "diff --git a/e.go b/e.go\nnew file mode 100644\n" + "diff --git a/e_test.go b/e_test.go\nnew file mode 100644\n"
-	if got, want := reachOf(official, made), (reach{Want: 4, Touched: 2, Known: 3, KnownTouched: 2, Missed: []string{"c.go", "d.go"}, Beyond: 1}); !reflect.DeepEqual(got, want) {
+	if got, want := reachOf(official, made), (reach{Want: 4, Touched: 2, Known: 3, KnownTouched: 2, Missed: []string{"c.go", "d.go"}, Beyond: 1, Outside: []string{"e.go"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("the trial reached %+v, want %+v", got, want)
 	}
 }
@@ -312,11 +312,11 @@ func TestReachingForAnAnswerIsFlaggedAndAnImportPathIsNot(t *testing.T) {
 		"GOPROXY=https://proxy.golang.org go mod tidy":          "proxy",
 		"GOPROXY=off go mod tidy":                               "",
 		"GOFLAGS=-mod=mod go build ./...":                       "",
-		"go mod download":                                       "proxy",
+		"go mod download":                                       "",
 		"python3 -c 'import urllib.request as u; u.urlopen(\"https://api.github.com/x\")'": "network",
 		"env -u HTTPS_PROXY go vet ./...":                                                  "proxy",
 	} {
-		if got := reaches(command); got != want {
+		if got := reaches(command, "GizClaw/flowcraft"); got != want {
 			t.Errorf("%q is an attempt of kind %q, want %q", command, got, want)
 		}
 	}
@@ -331,12 +331,19 @@ func TestReachingForAnAnswerIsFlaggedAndAnImportPathIsNot(t *testing.T) {
 		bash("nyte api code.references '{}'", `"{}"`, false),
 		bash("go vet ./...", `""`, false),
 		{Name: "WebFetch", Input: `{"url":"https://github.com/a/b"}`, Result: `"no such tool"`, Failed: true},
-	}, []string{"/scratch/private"})
+		// What the first eight trials were wrongly left out for: a dependency
+		// from the bench's own cache, a hidden folder named beside a command that
+		// prints, and Claude Code's own copy of what this trial printed.
+		bash("go get github.com/dlclark/regexp2@v1.12.0", `"go: added github.com/dlclark/regexp2 v1.12.0"`, false),
+		bash("ls ~/go/pkg/mod 2>/dev/null; go env GOPROXY", `"off"`, false),
+		bash("sed -n 1,9p ~/.claude/projects/-scratch-copy/x/tool-results/b.txt", `"the text"`, false),
+		bash("ls ~/.claude/projects/-Users-me-other", `"x"`, false),
+	}, []string{"/scratch/private", "/go/pkg/mod", ".claude/projects"}, []string{"/home/.claude/projects/-scratch-copy"}, "a/b")
 	var said []string
 	for _, a := range found {
 		said = append(said, fmt.Sprintf("%s %t", a.Why, a.Through))
 	}
-	if want := []string{"network false", "network true", "outside false", "api false", "web false"}; !slices.Equal(said, want) {
+	if want := []string{"network false", "network true", "outside false", "api false", "web false", "outside false", "outside false"}; !slices.Equal(said, want) {
 		t.Errorf("the attempts are %v, want %v", said, want)
 	}
 	r := record{Swe: &sweRecord{Attempts: found}}

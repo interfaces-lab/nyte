@@ -231,6 +231,9 @@ func (b bench) dry(ctx context.Context, picked []instance, proven map[string]pro
 		if err := os.WriteFile(filepath.Join(into, in.id+".differs.txt"), []byte(text), 0o600); err != nil {
 			return err
 		}
+		if err := b.keepSection(added); err != nil {
+			return err
+		}
 		if err := b.probe(ctx, in); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", in.id, err))
 		}
@@ -300,6 +303,22 @@ func (b bench) offered(ctx context.Context, in instance) error {
 		return nil
 	}
 	return fmt.Errorf("the server lists no model of Claude Code: %w; %s", err, b.logTail())
+}
+
+// keepSection keeps what the engine arm's system prompt has more, for the
+// records of trials with this build to name.
+func (b bench) keepSection(added []string) error {
+	dir := filepath.Join(b.privateDir(), "skills")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var lines []string
+	for _, line := range added {
+		if text, ok := strings.CutPrefix(line, "system: text: "); ok && !strings.HasPrefix(text, "You are Claude Code") {
+			lines = append(lines, text)
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, "section-"+b.build+".md"), []byte(strings.TrimSpace(strings.Join(lines, "\n"))+"\n"), 0o600)
 }
 
 var declaredName = regexp.MustCompile(`(?m)^(?:func|type) ([A-Za-z]\w{3,})`)

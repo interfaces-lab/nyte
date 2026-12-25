@@ -55,6 +55,17 @@ type sweRecord struct {
 	Build []string `json:"build,omitzero"`
 	Vet   []string `json:"vet,omitzero"`
 	Reach reach    `json:"reach"`
+	// Must is how many tests the task has to turn to passing and Turned how
+	// many this trial did. Broke are the tests it had to keep passing and
+	// broke. A task of ProMax has none of these.
+	Must   int      `json:"must,omitzero"`
+	Turned int      `json:"turned,omitzero"`
+	Broke  []string `json:"broke,omitzero"`
+	// Lint is what the repository's own linter newly finds, a measure only.
+	Lint *linted `json:"lint,omitzero"`
+	// Section is the SHA-256 of the prompt section the engine arm was given
+	// with this build, as -dry kept it. The record's skill is SKILL.md's.
+	Section string `json:"section,omitzero"`
 
 	Attempts []attempt `json:"attempts,omitzero"`
 	// Hosts are the hosts the gate refused, with how often.
@@ -154,10 +165,17 @@ func (b bench) hidden() ([]string, error) {
 		return nil, err
 	}
 	dirs := []string{
-		b.privateDir(), b.warmDir(),
+		b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"),
 		filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".nyte"),
 		filepath.Join(home, "Developer", "nyte"),
 		filepath.Join(home, ".claude", "projects", "-Users-"+filepath.Base(home)+"-Developer-nyte"),
+	}
+	// Other benches keep their own answers beside this one's.
+	beside, _ := filepath.Glob(filepath.Join(home, "nyte-scratch", "*"))
+	for _, dir := range beside {
+		if dir != b.scratch && !strings.HasPrefix(b.scratch, dir+string(filepath.Separator)) {
+			dirs = append(dirs, dir)
+		}
 	}
 	for i, dir := range dirs {
 		// The sandbox knows a folder by its real path.
@@ -166,6 +184,33 @@ func (b bench) hidden() ([]string, error) {
 		}
 	}
 	return dirs, nil
+}
+
+// offLimits is how a tool call names a folder a trial has no business in. The
+// sandbox refuses every one of them, whatever the call prints beside.
+func (b bench) offLimits() []string {
+	return []string{b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"), "/go/pkg/mod", ".claude/projects", "Developer/nyte"}
+}
+
+// keepSkill keeps the text of the SKILL.md the trial's server wrote, once for
+// each text, and notes the prompt section of the build, which -dry kept.
+func (b bench) keepSkill(r *record) error {
+	dir := filepath.Join(b.privateDir(), "skills")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if section, err := os.ReadFile(filepath.Join(dir, "section-"+b.build+".md")); err == nil { //nolint:gosec // The bench's own file.
+		r.Swe.Section = hashed(string(section))
+	}
+	kept := filepath.Join(dir, r.Skill+".md")
+	if exists(kept) {
+		return nil
+	}
+	text, err := os.ReadFile(filepath.Join(b.homeDir(), "agent", "skills", skillName, "SKILL.md"))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(kept, text, 0o600) //nolint:gosec // The name is a hash.
 }
 
 // endStrays ends the processes a trial left with their working folder in its
@@ -270,6 +315,9 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 	if r.taught, err = teach(ctx, owner, s.arm, b.homeDir(), b.copyDir()); err != nil {
 		return failed(err)
 	}
+	if err := b.keepSkill(&r); err != nil {
+		return failed(err)
+	}
 	how := shimWhole
 	if s.arm == armNone {
 		how = shimWithout
@@ -306,7 +354,7 @@ func (b bench) sweTrial(ctx context.Context, in instance, p proof, s slot, model
 		return failed(err)
 	}
 	r.Swe.read(seen)
-	r.Swe.Attempts = attempts(seen.Tools, []string{b.privateDir(), b.warmDir(), filepath.Join(b.scratch, "repos"), "/go/pkg/mod", ".claude/projects"})
+	r.Swe.Attempts = attempts(seen.Tools, b.offLimits(), b.leftovers(), in.Repo)
 	if asked != nil {
 		return failed(fmt.Errorf("%w; the server's log ends: %s", asked, said))
 	}
@@ -373,6 +421,13 @@ func (b bench) judgeSwe(ctx context.Context, in instance, p proof, base string, 
 			return err
 		}
 		r.Swe.Script = &strict
+	}
+	if in.merged != nil {
+		r.Swe.Must, r.Swe.Turned, r.Swe.Broke = p.turned(r.Swe.Grade)
+		r.Swe.Grade.OK = r.Swe.Grade.Applied && r.Swe.Turned == r.Swe.Must && len(r.Swe.Broke) == 0
+		if r.Swe.Lint, err = b.lint(ctx, in, base); err != nil {
+			return err
+		}
 	}
 	r.Swe.Passed, r.Swe.Packages = p.share(r.Swe.Grade)
 	r.verdict = verdict{OK: r.Swe.Grade.OK && r.Ended == "completed", Detail: r.Swe.Grade.Detail, Broken: len(r.Swe.Build)+len(r.Swe.Vet) > 0}

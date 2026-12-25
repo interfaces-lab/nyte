@@ -17,32 +17,47 @@ import (
 const (
 	suiteNyte   = "nyte"
 	suitePromax = "promax"
+	suiteMerged = "merged"
 )
 
 var (
-	suite     = flag.String("suite", suiteNyte, "the tasks: nyte, the 27 written for this repository, or promax, 18 Go tasks of SWE-Bench ProMax, whose defaults of -scratch, -agent, -reps, -timeout and -out are its own")
-	prepare   = flag.Bool("prepare", false, "promax: download the dataset, the base commits and the modules they need. Nothing after it reaches a network but the model's")
-	rehearse  = flag.Bool("dry", false, "promax: run both arms of each task with a scripted model in the model's place, compare what each was told, and ask the engine in each repository")
-	expects   = flag.String("expect", "claude-code/claude-opus-5-5=claude-opus-5-5,claude-code/opus=claude-opus-5-6", "promax: the model that must answer each agent. A run stops at the first answer by another, or at another effort than the agent's")
-	firstOnly = flag.Int("trials", 0, "promax: stop once this many trials of the plan are recorded, for a look before the rest; 0 runs all")
+	suite     = flag.String("suite", suiteNyte, "the tasks: nyte, the 27 written for this repository, promax, 18 Go tasks of SWE-Bench ProMax, or merged, tasks from recently merged pull requests. The last two have defaults of their own of -scratch, -agent, -reps, -timeout and -out")
+	prepare   = flag.Bool("prepare", false, "promax, merged: download the tasks' changes, the base commits, the modules they need and the linters. Nothing after it reaches a network but the model's")
+	rehearse  = flag.Bool("dry", false, "promax, merged: run both arms of each task with a scripted model in the model's place, compare what each was told, and ask the engine in each repository")
+	expects   = flag.String("expect", "claude-code/claude-opus-5-5=claude-opus-5-5,claude-code/opus=claude-opus-5-6,claude-code/sonnet=claude-sonnet-5-6,claude-code/haiku=claude-haiku-5-5", "promax, merged: the model that must answer each agent. A run stops at the first answer by another, or at another effort than the agent's")
+	firstOnly = flag.Int("trials", 0, "promax, merged: stop once this many trials of the plan are recorded, for a look before the rest; 0 runs all")
+	draft     = flag.String("draft", "", "merged: a task's file that is not in the suite, to prepare, admit and prove as if it were")
+	admits    = flag.Bool("admit", false, "merged: print what the hidden tests of each task need that the base lacks and whether the statement says it, and fail on what it doesn't")
+	exports   = flag.String("export", "", "promax, merged: files of records, comma separated, to print as a row for each model, effort and arm: score, cost and their intervals over the tasks")
+	idle      = flag.Int("idle", 4, "promax, merged: stop when this many trials of the engine arm have ended and none ran a command of the engine, because the rest would compare two arms that are the same; 0 goes on")
 )
 
-// promaxDefaults are the suite's own defaults of the flags both suites have.
-var promaxDefaults = map[string]string{
-	"scratch": "~/nyte-scratch/promax",
-	// medium is Claude Code's default for both. Unless told, it would take the
-	// effort the owner set for one of them.
-	"agent":   "claude-code/claude-opus-5-5@medium,claude-code/opus@medium",
-	"reps":    "2",
-	"timeout": "60m",
-	"variant": "promax",
+// suiteDefaults are the defaults of the flags every suite has, for the suites
+// of other projects.
+var suiteDefaults = map[string]map[string]string{
+	suitePromax: {
+		"scratch": "~/nyte-scratch/promax",
+		// medium is Claude Code's default for all of these. Unless told, it
+		// would take the effort the owner set for one of them.
+		"agent":   "claude-code/claude-opus-5-5@medium,claude-code/opus@medium",
+		"reps":    "2",
+		"timeout": "60m",
+		"variant": "promax",
+	},
+	suiteMerged: {
+		"scratch": "~/nyte-scratch/merged",
+		"agent":   "claude-code/haiku@medium,claude-code/sonnet@medium,claude-code/opus@medium",
+		"reps":    "1",
+		"timeout": "60m",
+		"variant": "merged",
+	},
 }
 
-// promaxRun is the suite promax: the bench's trial on tasks of other projects.
+// promaxRun is the suites of other projects: the bench's trial on their tasks.
 func promaxRun(ctx context.Context) error {
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	for name, value := range promaxDefaults {
+	for name, value := range suiteDefaults[*suite] {
 		if !given[name] {
 			if err := flag.Set(name, value); err != nil {
 				return err
@@ -57,6 +72,13 @@ func promaxRun(ctx context.Context) error {
 		summarizeSwe(os.Stdout, records)
 		return nil
 	}
+	if *exports != "" {
+		records, err := readRecords(*exports)
+		if err != nil {
+			return err
+		}
+		return export(os.Stdout, records)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -68,13 +90,7 @@ func promaxRun(ctx context.Context) error {
 	if err := os.MkdirAll(b.privateDir(), 0o700); err != nil {
 		return err
 	}
-	data := filepath.Join(b.privateDir(), "data")
-	if *prepare {
-		if err := download(ctx, data); err != nil {
-			return err
-		}
-	}
-	all, err := loadInstances(data)
+	all, err := b.instances(ctx)
 	if err != nil {
 		return err
 	}
@@ -87,6 +103,17 @@ func promaxRun(ctx context.Context) error {
 		}
 	}
 	switch {
+	case *admits:
+		var failed error
+		for _, in := range picked {
+			failed = errors.Join(failed, b.admit(ctx, os.Stdout, *in.merged))
+		}
+		return failed
+	case *list && *suite == suiteMerged:
+		for _, in := range picked {
+			fmt.Printf("%s  %s, %s of %s, merged %s\n\n%s\n\n", in.id, in.merged.Kind, in.merged.Language, in.Repo, in.merged.Merged, in.merged.marked())
+		}
+		return nil
 	case *list:
 		for _, in := range picked {
 			fmt.Printf("%-46s %s  created %s  %2d files  %s\n", in.id, in.version, in.created(), len(filesOf(in.Patch)), in.differs)
@@ -140,11 +167,67 @@ func promaxRun(ctx context.Context) error {
 		if expected[model] == "" || effort == "" {
 			return fmt.Errorf("%s needs a model in -expect that answers it, and how hard it thinks, as claude-code/opus@medium", agent)
 		}
+		for _, in := range picked {
+			if in.merged == nil {
+				continue
+			}
+			if err := in.merged.unseen(expected[model]); err != nil {
+				return err
+			}
+		}
 	}
 	if *rehearse {
 		return b.dry(ctx, picked, proven, models, expected)
 	}
 	return b.promaxTrials(ctx, picked, proven, models, order, expected, find)
+}
+
+// instances loads the suite's tasks, and with -prepare fetches what they are
+// made of first.
+func (b bench) instances(ctx context.Context) ([]instance, error) {
+	if *suite == suitePromax {
+		data := filepath.Join(b.privateDir(), "data")
+		if *prepare {
+			if err := download(ctx, data); err != nil {
+				return nil, err
+			}
+		}
+		return loadInstances(data)
+	}
+	tasks, err := loadTasks(*draft)
+	if err != nil {
+		return nil, err
+	}
+	if len(tasks) == 0 {
+		return nil, errors.New("the suite has no task: name one with -draft")
+	}
+	if *prepare {
+		for _, t := range tasks {
+			if err := b.pull(ctx, t); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return b.loadMerged(tasks)
+}
+
+// unused says that the engine arm's trials so far are enough to see that no
+// agent calls the engine, and none did.
+func unused(records []record, variant string, after int) error {
+	ended, called := 0, 0
+	for _, r := range records {
+		if r.Variant != variant || r.Arm != armEngine || r.Error != "" {
+			continue
+		}
+		ended++
+		if r.engineCalls() > 0 {
+			called++
+		}
+	}
+	if after == 0 || ended < after || called > 0 {
+		return nil
+	}
+	return fmt.Errorf("stopped: %d trials of the engine arm ended and none ran the engine, so the arms don't differ. -idle 0 goes on from here", ended)
 }
 
 // promaxTrials runs what the records lack of the plan.
@@ -179,7 +262,7 @@ func (b bench) promaxTrials(ctx context.Context, picked []instance, proven map[s
 	}, func(r record) error {
 		records = append(records, r)
 		fmt.Printf("%s  %s\n", time.Now().Format(time.TimeOnly), sweLine(r))
-		return appendRecord(*out, r)
+		return errors.Join(appendRecord(*out, r), unused(records, b.variant, *idle))
 	})
 	summarizeSwe(os.Stdout, records)
 	return errors.Join(ran, removeAll(b.warmDir()), removeAll(b.cacheDir()))
