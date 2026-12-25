@@ -1,9 +1,13 @@
 package code_test
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
@@ -45,9 +49,9 @@ func TestShowIsTheWholeDeclarationAndEachThatUsesItOnce(t *testing.T) {
 		t.Errorf("the declaration of host is\n%s\nwant it with the lines right above it and its body\n%s", strings.Join(blocks(got.Declarations), "\n"), strings.Join(want, "\n"))
 	}
 	want := []string{
-		`app/main.ts:2-2  [{2 [0]}] "use host"`,
-		`lib/host.ts:8-10 boot [{9 [0]} {10 [0]}] "def boot\n  call host\n  call host"`,
-		`lib/host.ts:12-13 Box.open [{13 [0]}] "  def open\n  call host"`,
+		`app/main.ts:2-2  [{2 5 [0]}] "use host"`,
+		`lib/host.ts:8-10 boot [{9 8 [0]} {10 8 [0]}] "def boot\n  call host\n  call host"`,
+		`lib/host.ts:12-13 Box.open [{13 8 [0]}] "  def open\n  call host"`,
 	}
 	if users := blocks(got.Users); !slices.Equal(users, want) || got.Answer.State != code.Complete {
 		t.Errorf("what uses host is\n%s\n%+v\nwant it complete, a use in no declaration without a name, and one in a method with the method alone\n%s", strings.Join(users, "\n"), got.Answer, strings.Join(want, "\n"))
@@ -80,4 +84,55 @@ func TestShowFindsAMethodByItsOwnNameAsCodeWritesIt(t *testing.T) {
 		}
 	}
 	owner.Call("code.show", params{"folder": dir, "symbol": "nowhere"}).AssertCode("not_found")
+}
+
+func TestWhatIsNotCheckedOfOneSymbolIsNotSaidOfAnother(t *testing.T) {
+	t.Parallel()
+	// Python's server runs for the package two, and can't be shown the use in
+	// three. Nothing is left unchecked of the host of TypeScript's.
+	dir := tree(t, map[string]string{
+		"lib/package.json":   "{}\n",
+		"lib/host.ts":        "def host\nuse host\n",
+		"two/pyproject.toml": "",
+		"two/host.py":        "def host\n",
+		"three/uses.py":      "use host\n",
+	})
+	lsptest.Install(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "basedpyright-langserver")
+	owner := nytetest.New(t).Owner()
+
+	got := owner.Call("code.show", params{"folder": dir, "symbol": "host", "uses": true}).Decode[shown]("")
+	left := []code.Unchecked{{What: "1 file in .", Why: "outside two, the root of pyright", Files: []string{"three/uses.py"}}}
+	if len(got.Declarations) != 2 || got.Declarations[0].Unchecked != nil || !slices.EqualFunc(got.Declarations[1].Unchecked, left, code.Unchecked.Same) || !slices.EqualFunc(got.Answer.Unchecked, left, code.Unchecked.Same) {
+		t.Errorf("two symbols named host are answered %+v, want what is left unchecked of the one in two, and none of the one in lib:\n%+v", got, left)
+	}
+}
+
+func TestCodeThatCannotBeReadIsNotChecked(t *testing.T) {
+	t.Parallel()
+	dir, pipes := tree(t, map[string]string{"go.mod": "module m\n", "host.go": "def host\n"}), t.TempDir()
+	hung, wait := filepath.Join(pipes, "hung"), filepath.Join(pipes, "wait")
+	for _, pipe := range []string{hung, wait} {
+		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_HOLD=textDocument/documentSymbol", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
+	owner := nytetest.New(t).Owner()
+
+	// The first outline finds host. Its file is gone before the second, and so
+	// are the pipes, which hold no request after that.
+	asked := owner.Watch("code.show", params{"folder": dir, "symbol": "host"})
+	_, _ = os.ReadFile(hung)
+	_ = os.WriteFile(wait, nil, 0o600)
+	_, _ = os.ReadFile(hung)
+	held, err := os.OpenFile(wait, os.O_WRONLY, 0)
+	if err := errors.Join(err, os.Remove(hung), os.Remove(wait), os.Remove(filepath.Join(dir, "host.go")), held.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	got := asked.End().Decode[shown]("")
+	if len(got.Declarations) != 1 || got.Declarations[0].Code != "" || got.Answer.State != code.Partial || len(got.Answer.Unchecked) != 1 || got.Answer.Unchecked[0].What != "the code of host in host.go" {
+		t.Errorf("a declaration whose file is gone is answered %+v, want it without code, partial, and its code not checked", got)
+	}
 }
