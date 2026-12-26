@@ -35,7 +35,7 @@ const square = {
   },
 };
 
-test("asks the open file's server workspace/symbol through language.request as the # query settles, never the code engine, and keeps only the last answer", async () => {
+test("asks the open file's server workspace/symbol through language.request as each letter is typed, never the code engine, and keeps only the last answer", async () => {
   const outside = { name: "Outside", kind: 12, location: { uri: "file:///elsewhere/b.ts" } };
   const { search, asked, methods } = setup((query) => (query === "Squ" ? [square, outside] : []));
 
@@ -45,7 +45,11 @@ test("asks the open file's server workspace/symbol through language.request as t
   expect(search.get()).toMatchObject({ needle: "Squ", loading: true });
   await vi.advanceTimersByTimeAsync(200);
 
-  expect(asked).toEqual([{ path: "src/b.ts", query: "Squ" }]);
+  expect(asked.map(({ path, query }) => `${path} ${query}`)).toEqual([
+    "src/b.ts S",
+    "src/b.ts Sq",
+    "src/b.ts Squ",
+  ]);
   expect([...methods]).toEqual(["language.request workspace/symbol"]);
   expect(search.get()).toMatchObject({
     needle: "Squ",

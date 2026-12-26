@@ -26,6 +26,11 @@ import (
 )
 
 const (
+	// passEvery is the least time between two looks at the diagnostics of a
+	// file an editor has open, so that changes at once are looked at once and
+	// a single one is not waited on. A file only the disk holds is left to
+	// settle, since it can be empty while it is written.
+	passEvery  = 10 * time.Millisecond
 	settleFor  = 40 * time.Millisecond
 	stopWithin = 2 * time.Second
 	idleFor    = 5 * time.Minute
@@ -548,6 +553,7 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 	}()
 
 	for first := true; ; first = false {
+		began := time.Now()
 		in, done, err := l.serving(ctx, t)
 		if release != nil {
 			release()
@@ -594,8 +600,12 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		pause := settleFor
+		if slices.Contains(l.files.Open(t.folder), filepath.Clean(t.path)) {
+			pause = time.Until(began.Add(passEvery))
+		}
 		select {
-		case <-time.After(settleFor):
+		case <-time.After(pause):
 		case <-ctx.Done():
 			return ctx.Err()
 		}

@@ -6,8 +6,6 @@ import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
 
 export const WORKSPACE_SYMBOL_PREFIX = "#";
 
-const SEARCH_MS = 120;
-
 export interface WorkspaceSymbolResults {
   readonly needle: string;
   readonly items: readonly WorkspaceSymbolItem[];
@@ -39,8 +37,6 @@ export class WorkspaceSymbolSearch {
 
   private readonly listeners = new Set<() => void>();
 
-  private timer: ReturnType<typeof setTimeout> | undefined;
-
   private abort: AbortController | undefined;
 
   private languages: {
@@ -61,11 +57,7 @@ export class WorkspaceSymbolSearch {
 
   readonly get = (): WorkspaceSymbolResults => this.state;
 
-  update(
-    query: string | undefined,
-    front: string | undefined,
-    files: readonly string[],
-  ): void {
+  update(query: string | undefined, front: string | undefined, files: readonly string[]): void {
     if (query?.startsWith(WORKSPACE_SYMBOL_PREFIX) !== true) {
       this.stop();
       this.publish(IDLE);
@@ -88,12 +80,10 @@ export class WorkspaceSymbolSearch {
       error: undefined,
       unsearched: undefined,
     });
-    this.timer = setTimeout(() => {
-      const controller = new AbortController();
+    const controller = new AbortController();
 
-      this.abort = controller;
-      void this.ask(asked, needle, controller.signal);
-    }, SEARCH_MS);
+    this.abort = controller;
+    void this.ask(asked, needle, controller.signal);
   }
 
   private asked(front: string | undefined, files: readonly string[]): readonly AskedFile[] {
@@ -169,8 +159,6 @@ export class WorkspaceSymbolSearch {
   }
 
   private stop(): void {
-    clearTimeout(this.timer);
-    this.timer = undefined;
     this.abort?.abort();
     this.abort = undefined;
   }
