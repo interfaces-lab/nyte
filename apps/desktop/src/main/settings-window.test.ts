@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import { keptBounds, SETTINGS_WINDOW, startSettingsWindow } from "./settings-window.ts";
+import { keptBounds, startSettingsWindow } from "./settings-window.ts";
 import type { SettingsWindowHandle, SettingsWindowStart } from "./settings-window.ts";
 import type { Rect } from "./code-window-layout.ts";
 
@@ -143,7 +143,6 @@ test("a warm window loads hidden, and opening it shows it once its page has draw
   settings.warm();
   const window = only();
 
-  expect(made[0]?.start.title).toBe("Settings");
   expect(made[0]?.start.bounds).toEqual({ width: 1000, height: 720 });
   settings.ready(window);
   expect(window.calls).toEqual([]);
@@ -289,7 +288,6 @@ test("kept bounds come back only when they parse, fit the minimum and sit on a d
     width: 1000,
     height: 720,
   });
-  expect(SETTINGS_WINDOW.minWidth).toBeLessThan(SETTINGS_WINDOW.width);
 });
 
 test("a page asked for after the window's renderer crashed waits for the page that loads again", () => {

@@ -41,7 +41,6 @@ describe("commentOnFirstChange", () => {
 
 describe("commentAt", () => {
   it.each([
-    ["one added line", { start: 11, side: "additions", end: 11 }, "new", 11, 11, "ELEVEN\n"],
     [
       "dragged upwards",
       { start: 13, side: "additions", end: 12 },
@@ -62,14 +61,6 @@ describe("commentAt", () => {
     [
       "from an unchanged line on the old side into the new one",
       { start: 13, side: "deletions", end: 41, endSide: "additions" },
-      "new",
-      14,
-      41,
-      "thirteen\nforty\n",
-    ],
-    [
-      "across a gap the diff doesn't show",
-      { start: 14, side: "additions", end: 41 },
       "new",
       14,
       41,

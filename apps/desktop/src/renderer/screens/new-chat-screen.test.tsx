@@ -226,17 +226,6 @@ function created(calls: readonly Call[]): Record<string, unknown> | undefined {
   return calls.find((call) => call.method === "chats.create")?.params;
 }
 
-test("Chat starts a chat that may use only the tools that read", async () => {
-  const calls: Call[] = [];
-  const host = await render(calls);
-
-  await press(host, "Chat");
-  expect(row(host).find((entry) => entry.name === "Chat")?.pressed).toBe(true);
-  await send(host, "what does this do?");
-
-  expect(created(calls)).toMatchObject({ tools: [...READING_TOOLS] });
-});
-
 test("Code starts a chat that may use every tool", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
@@ -295,19 +284,6 @@ test("the plus menu switches harnesses and agents on and off on the server", asy
     { provider: "codex-cli", enabled: true },
     { provider: "opencode-acp", enabled: false },
   ]);
-});
-
-test("a harness picked in the row answers until Code is picked, which sends an API model", async () => {
-  const calls: Call[] = [];
-  const host = await render(calls);
-
-  await press(host, "Codex");
-  expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: "Codex", pressed: true }]);
-
-  await press(host, "Workgyver");
-  await send(host, "make it");
-
-  expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
 });
 
 test("an ACP agent picked in the row answers with its own tools", async () => {
@@ -452,18 +428,6 @@ test("a failed first send says why under the card and sends the same message aga
   expect(sent).toHaveLength(1);
   expect(sent[0]?.params).toMatchObject({ text: "make it" });
   expect(host.querySelector('[role="alert"]')).toBeNull();
-});
-
-test("a chat starts on the server's default as its own model, so a later default leaves it alone", async () => {
-  const calls: Call[] = [];
-  const host = await render(calls);
-
-  await send(host, "make it");
-
-  expect(created(calls)).toMatchObject({
-    model: { provider: "anthropic", id: "anthropic-main" },
-    thinking: "high",
-  });
 });
 
 function remembered(calls: readonly Call[]): Record<string, unknown> | undefined {

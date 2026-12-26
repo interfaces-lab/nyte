@@ -79,7 +79,9 @@ export async function run(): Promise<string> {
       const agent = buttons.find((button) => button.textContent === name);
 
       agent?.click();
-      await wait(200);
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))),
+      );
 
       if (
         agent &&

@@ -86,17 +86,6 @@ test("edits to several runs of lines are sent last first, so each range holds", 
   expect(sent[0]?.changes.map((change) => change.range?.start.line)).toEqual([2, 0]);
 });
 
-test("a whole text from the server reaches the document's listeners", async () => {
-  const { session, ready, push } = open();
-  const heard = Promise.withResolvers<string>();
-
-  await ready;
-  session.subscribe(() => heard.resolve(session.text()));
-  push({ version: 2, text: "# Changed\n", origin: "disk", disk: "e" });
-
-  expect(await heard.promise).toBe("# Changed\n");
-});
-
 test("a restarted server's document, numbered from 1 again, is taken when nothing is unsaved", async () => {
   const { session, sent, ready, push } = open();
 

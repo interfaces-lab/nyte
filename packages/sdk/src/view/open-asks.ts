@@ -1,4 +1,4 @@
-import type { ActivityAction, ActivityRecord, IdChat, Params } from "../server/client.ts";
+import type { ActivityRecord, IdChat, Params } from "../server/client.ts";
 
 export interface OpenAsks {
   readonly questions: readonly ActivityRecord[];
@@ -56,17 +56,6 @@ export function declineSecretParams(
   return decline === undefined
     ? { id: record.id, dismiss: true }
     : { id: record.id, action: decline.id };
-}
-
-const DENY_ACTION_IDS = new Set(["deny", "decline", "reject", "cancel", "skip", "no"]);
-
-export function denyAction(record: Pick<ActivityRecord, "actions">): ActivityAction | undefined {
-  const actions = record.actions ?? [];
-
-  return (
-    actions.find((action) => DENY_ACTION_IDS.has(action.id.toLowerCase())) ??
-    (actions.length > 1 ? actions.at(-1) : undefined)
-  );
 }
 
 export function approvalTitle(record: Pick<ActivityRecord, "title" | "kind">): string {

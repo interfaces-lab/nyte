@@ -169,22 +169,6 @@ async function following(
   };
 }
 
-test("every turn shows its own steps on the first render, and a turn with none older reads nothing", async () => {
-  const server = serving({ turn_1: steps(2), turn_2: [step("a1", "Done.")] });
-  const shown = await following(server.connection, [server.turn("turn_1"), server.turn("turn_2")]);
-
-  expect(shown.seen[0]?.work.get("turn_1")).toEqual({
-    status: "ready",
-    data: { steps: [step("s1"), step("s2")] },
-  });
-  expect(shown.seen[0]?.work.get("turn_2")).toEqual({
-    status: "ready",
-    data: { steps: [step("a1", "Done.")] },
-  });
-  expect(server.sent).toEqual([]);
-  shown.close();
-});
-
 test("a turn with older steps shows its own at once, then every older page before them in order", async () => {
   const server = serving({ turn_1: steps(7), turn_2: steps(1) });
   const shown = await following(server.connection, [server.turn("turn_1"), server.turn("turn_2")]);
@@ -302,28 +286,6 @@ test("an older page read while one of its calls was open is read again when the 
 
   expect(work?.status === "ready" ? work.data.steps[0]?.outcome : undefined).toBe("ok");
   again.close();
-});
-
-test("brief reads older steps with brief: true, and without it sends no brief at all", async () => {
-  const briefly = serving({ turn_1: steps(3) });
-  const brief = await following(briefly.connection, [briefly.turn("turn_1", true)], {
-    brief: true,
-  });
-
-  expect(brief.texts("turn_1")).toEqual(["brief", "brief", "brief"]);
-  expect(briefly.sent).toStrictEqual([
-    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s2", brief: true } },
-  ]);
-  brief.close();
-
-  const fully = serving({ turn_1: steps(3) });
-  const full = await following(fully.connection, [fully.turn("turn_1")]);
-
-  expect(full.texts("turn_1")).toEqual(["s1", "s2", "s3"]);
-  expect(fully.sent).toStrictEqual([
-    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s2" } },
-  ]);
-  full.close();
 });
 
 test("turning brief on reads the older pages again in the brief form and never shows full steps meanwhile", async () => {

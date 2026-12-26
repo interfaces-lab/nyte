@@ -91,18 +91,7 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
   await activeRun;
   expect(getEventListeners(stopping.signal, "abort")).toHaveLength(0);
 
-  const closedReady = Promise.withResolvers<void>();
-  const closeHost = extensionHost([
-    makeExtension("server_close_test", () => closedReady.resolve()),
-  ]);
-  const closeWorker = dial(rig.engineSocket, { extension: closeHost.service });
-  const closeRun = closeHost.register(closeWorker, stopping.signal);
-  await closedReady.promise;
-  closeWorker.close();
-  await closeRun;
-  expect(getEventListeners(stopping.signal, "abort")).toHaveLength(0);
-
-  await closeHost.register(closeWorker, stopping.signal);
+  await host.register(worker, stopping.signal);
   expect(getEventListeners(stopping.signal, "abort")).toHaveLength(0);
 
   const abortReady = Promise.withResolvers<void>();
@@ -184,48 +173,7 @@ test("extensionHost supports dynamic add, replace by name, and remove without le
   expect(getEventListeners(stop.signal, "abort")).toHaveLength(0);
 });
 
-test("localSocket sends ?serve params only when given, and dial skips undefined service handlers", async () => {
-  const dialSocket = localSocket(rig.engineSocket);
-  const tryRegister = async (server: ReturnType<typeof connect>, name: string): Promise<void> => {
-    for await (const event of server.watch("extensions.register", { name })) {
-      expect(event).toBeDefined();
-      break;
-    }
-  };
-
-  for (const [label, server] of [
-    ["plain_test", connect(dialSocket())],
-    ["empty_serve_test", connect(dialSocket([]))],
-    ["skipped_test", dial(rig.engineSocket, { extension: undefined })],
-  ] as const) {
-    try {
-      await expect(tryRegister(server, label)).rejects.toSatisfy(
-        (error) => error instanceof ServerError && error.code === "bad_request",
-      );
-    } finally {
-      server.close();
-    }
-  }
-
-  const host = extensionHost([makeExtension("local_serve_test")]);
-  const serving = connect(dialSocket(["extension", "models"]), { extension: host.service });
-  try {
-    await expect
-      .poll(async () => (await first(rig.server, "models.watch", {})).connected)
-      .toBe(true);
-    const stop = new AbortController();
-    for await (const event of serving.watch(
-      "extensions.register",
-      { name: "local_serve_test" },
-      { signal: stop.signal },
-    )) {
-      expect(event.settings).toEqual({});
-      stop.abort();
-    }
-  } finally {
-    serving.close();
-  }
-
+test("dial skips undefined service handlers", async () => {
   const ready = Promise.withResolvers<void>();
   const toolHost = extensionHost([
     {

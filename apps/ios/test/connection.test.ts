@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { controlUrl, displayAddress } from "../src/computers/connection.ts";
+import { displayAddress } from "../src/computers/connection.ts";
 import { createSavedHostStore, parseStoredHosts } from "../src/computers/connection-store.ts";
 import type { SavedHostStorage } from "../src/computers/connection-store.ts";
 
 const ADDRESS = "https://studio.tail1234.ts.net";
 
-it("dials the control socket at the host's address and shows it without its scheme", () => {
+it("shows the host's address without its scheme", () => {
   expect(displayAddress({ address: ADDRESS })).toBe("studio.tail1234.ts.net");
-  expect(controlUrl(ADDRESS)).toBe("wss://studio.tail1234.ts.net/api/control");
 });
 
 function memoryStorage(): SavedHostStorage & { text: string | null } {

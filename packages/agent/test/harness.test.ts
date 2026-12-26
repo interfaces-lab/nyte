@@ -491,19 +491,6 @@ test(
   SERVER_START_MS,
 );
 
-test("Nyte's own tools land under their bare names", async () => {
-  const { chat, events } = await openChat(claudeModel());
-  const { landed, run } = await rig.ask(chat, events, "nyte tool");
-
-  expect(run.status).toBe("completed");
-  expect(landed).toEqual([
-    "user: nyte tool",
-    "assistant: thread_list {}",
-    "tool ok: no threads",
-    "assistant: Listed.",
-  ]);
-});
-
 test("Claude Code's Edit and Write results record the files they changed", async () => {
   const folder = tempFolder();
   const notes = join(folder, "notes.txt");

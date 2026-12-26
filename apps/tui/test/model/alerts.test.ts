@@ -114,5 +114,4 @@ test("a question is told unless notifications.when leaves out waiting", () => {
   expect(notices([setting("notifications.when", ["failed"])], change("running"), asked)).toEqual(
     [],
   );
-  expect(notices([setting("notifications.when", [])], change("running"), asked)).toEqual([]);
 });

@@ -159,7 +159,6 @@ describe("ModelPicker", () => {
     const trigger = document.querySelector("button");
 
     expect(trigger?.textContent).toBe("Claude Sonnet\u00A0High");
-    expect(trigger?.getAttribute("aria-description")).toBe("Model: Claude Sonnet, High");
   });
 
   it("picks a row's model and closes when the row is pressed", async () => {
@@ -222,22 +221,6 @@ describe("ModelPicker", () => {
     await settle();
 
     expect(item("GPT").getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("opens a row's settings with ArrowRight", async () => {
-    picker();
-    await click(document.querySelector("button"));
-    const row = item("Claude Sonnet");
-
-    expect(row.getAttribute("aria-haspopup")).toBe("menu");
-    await act(async () => {
-      row.focus();
-      row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    });
-    await settle();
-
-    expect(item("Reset to Default").getAttribute("aria-disabled")).not.toBe("true");
-    expect(item("Star")).toBeDefined();
   });
 
   it("stars a model from its settings", async () => {

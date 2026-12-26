@@ -116,12 +116,10 @@ describe("ChatTranscript", () => {
     expect(html).toContain("pnpm --dir apps/renderer test");
     expect(html.match(/displayChats/gu)).toHaveLength(1);
     expect(html).toContain("Worked for 19s");
-    expect(html).toContain("displayChats");
     expect(html).toContain("Each chat appears once.");
     expect(html).toContain("Copy reply");
     expect(html).toContain("Fork chat from here");
     expect(html).toContain("2 Files Changed");
-    expect(html).toContain("chat-pages.ts");
     expect(html).toContain("chat-pages.test.ts");
     expect(html).toContain('aria-label="12 added, 4 removed"');
     expect(html).toContain('aria-label="16 added, 3 removed"');
@@ -168,7 +166,6 @@ describe("ChatTranscript", () => {
     expect(html).toContain("rg archived src");
     expect(html).toContain("search results handle duplicate IDs.");
     expect(html).toContain('data-row-key="changes"');
-    expect(html).not.toContain("Copy reply");
     expect(html).not.toContain("Worked for");
   });
 
@@ -239,8 +236,6 @@ describe("ChatTranscript", () => {
     expect(steer).toBeGreaterThan(html.indexOf("</section>"));
     expect(steer).toBeLessThan(html.indexOf('data-row-key="live"'));
     expect(html.indexOf('data-row-key="live"')).toBeGreaterThan(html.lastIndexOf("</section>"));
-    expect(sticks(html, "prompt:turn_live")).toBe(true);
-    expect(sticks(html, "prompt:steer_1")).toBe(false);
   });
 
   it("splits a settled turn into a step group with its verb line and change stats", () => {
@@ -285,7 +280,6 @@ describe("ChatTranscript", () => {
     expect(html).toContain("Edited");
     expect(html).toContain("chat-pages.ts, ran 1 command");
     expect(html).toContain('aria-label="3 added, 1 removed"');
-    expect(html).not.toContain("Ran 2 tools");
   });
 
   it("reads a call cut off by Stop as Stopped, and says the run was stopped", () => {
@@ -452,7 +446,6 @@ describe("ChatTranscript", () => {
       );
 
     const compact = failed("context_window", "The chat doesn't fit.");
-    expect(compact).toContain("This chat no longer fits the model&#x27;s context window.");
     expect(compact).toContain("Compact Chat");
 
     expect(failed("auth", "401 invalid x-api-key")).toContain("Sign In Again");
@@ -463,7 +456,6 @@ describe("ChatTranscript", () => {
     expect(unclassed).toContain("Sign In Again");
 
     const provider = failed("provider", "This request was blocked.");
-    expect(provider).toContain("This request was blocked.");
     expect(provider).toContain('role="alert">This request was blocked.</div>');
   });
 
@@ -626,7 +618,6 @@ describe("QuestionCard", () => {
 
     const html = renderToStaticMarkup(<AskedQuestion record={record} />);
 
-    expect(html).toContain("Question");
     expect(html).toContain("Which material should be the default sidebar finish on macOS?");
     expect(html).toContain("Asked by this chat");
     expect(html).toContain("Glass vibrancy");

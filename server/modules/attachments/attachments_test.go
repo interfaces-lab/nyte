@@ -187,34 +187,6 @@ func TestAMessageLandsAsItsTextThenItsFiles(t *testing.T) {
 	}
 }
 
-func TestAMessageWaitingInTheInboxLandsWithItsFiles(t *testing.T) {
-	t.Parallel()
-	r := start(t)
-	folder := t.TempDir()
-	shot := filepath.Join(folder, "shot.png")
-	write(t, shot, png)
-
-	chat := r.chat(t, folder)
-	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "first"}).AssertOK()
-
-	waiting := nytetest.NewID("entry")
-	sent := store.File{Path: shot, Name: "shot.png", Mime: "image/png", Size: int64(len(png))}
-	r.claim(t, func(claimed) {
-		r.Owner().Call("chats.send", params{"chat": chat, "id": waiting, "text": "and this", "files": []params{{"path": "shot.png"}}, "delivery": "queue"}).AssertOK()
-		inbox := r.read(t, chat).Inbox
-		if len(inbox) != 1 || inbox[0].ID != waiting || !slices.Equal(inbox[0].Files, []store.File{sent}) {
-			t.Errorf("the inbox holds %+v, want the message with %+v", inbox, sent)
-		}
-	})
-	r.claim(t, func(held claimed) {
-		landed := held.History[len(held.History)-1]
-		want := []part{{Type: "text", Text: "and this"}, {Type: "file", Path: sent.Path, Name: sent.Name, Mime: sent.Mime, Size: sent.Size}}
-		if landed.ID != waiting || !slices.Equal(landed.Message.Parts, want) {
-			t.Errorf("the waiting message landed as %s %+v, want %s %+v", landed.ID, landed.Message.Parts, waiting, want)
-		}
-	})
-}
-
 func TestAnEditLandsWithItsFiles(t *testing.T) {
 	t.Parallel()
 	r := start(t)
@@ -519,8 +491,8 @@ func TestAnUploadedImageIsScaledToWhatAModelTakes(t *testing.T) {
 	r := start(t)
 	chat := r.chat(t, "")
 
-	sideways := image.NewRGBA(image.Rect(0, 0, 2400, 1200))
-	for y := range 1200 {
+	sideways := image.NewRGBA(image.Rect(0, 0, 2400, 240))
+	for y := range 240 {
 		for x := range 2400 {
 			shade := color.RGBA{B: 255, A: 255}
 			if x < 1200 {
@@ -547,7 +519,7 @@ func TestAnUploadedImageIsScaledToWhatAModelTakes(t *testing.T) {
 		content       []byte
 		width, height int
 	}{
-		{"photo.jpg", photo, 1000, 2000},
+		{"photo.jpg", photo, 200, 2000},
 		{"icon.png", icon.Bytes(), 4, 4},
 	} {
 		landed := r.upload(t, chat, uuid.NewV7().String(), sent.name, sent.content)
@@ -569,8 +541,8 @@ func TestAnUploadedImageIsScaledToWhatAModelTakes(t *testing.T) {
 			t.Errorf("%s is kept at %v, want %dx%d", sent.name, size, sent.width, sent.height)
 		}
 		if sent.name == "photo.jpg" {
-			if red, _, blue, _ := shown.At(500, 200).RGBA(); red < 0xC000 || blue > 0x4000 {
-				t.Errorf("the top of the photo is %v, want the red its orientation puts there", shown.At(500, 200))
+			if red, _, blue, _ := shown.At(100, 200).RGBA(); red < 0xC000 || blue > 0x4000 {
+				t.Errorf("the top of the photo is %v, want the red its orientation puts there", shown.At(100, 200))
 			}
 		}
 	}

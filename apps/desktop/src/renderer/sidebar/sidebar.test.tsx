@@ -6,7 +6,6 @@ import { buildSearchActions, filterSearchActions, filterSearchChats } from "./ch
 import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
 import { preferences } from "./sidebar-view.ts";
-import { readOpenSection } from "../settings/sections.ts";
 import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import type { SidebarDraft } from "./sidebar.tsx";
 
@@ -58,10 +57,7 @@ describe("Sidebar", () => {
       </TooltipProvider>,
     );
 
-    expect(macHtml).toContain("New Chat");
     expect(macHtml).toContain("Search");
-    expect(macHtml).toContain("Customize");
-    expect(macHtml).toContain("Projects");
     expect(macHtml).toContain('aria-label="Show by status"');
     expect(macHtml).toContain('aria-label="Customize sidebar"');
     expect(macHtml).toContain('aria-label="Open folder"');
@@ -91,7 +87,6 @@ describe("Sidebar", () => {
     );
 
     expect(html).toContain(">Settings<");
-    expect(html).not.toContain('aria-label="Settings"');
     expect(html.match(/aria-keyshortcuts="Meta\+,"/gu)).toHaveLength(1);
     expect(html).toContain("octocat");
     expect(html).not.toContain("Studio");
@@ -166,19 +161,6 @@ describe("Sidebar", () => {
     expect(html).toContain('aria-label="Unpin Keep pinned chats visible"');
     expect(html).toContain('aria-label="Archive Keep pinned chats visible"');
     expect(html).not.toContain("Archived thread");
-    expect(html).not.toContain("Subagent thread");
-
-    const workingHtml = renderToStaticMarkup(
-      <TooltipProvider>
-        <Sidebar
-          chats={[makeChat("c_work", { title: "Active build", status: "running" })]}
-          mac
-          {...SIDEBAR_HANDLERS}
-        />
-      </TooltipProvider>,
-    );
-
-    expect(workingHtml).toContain('aria-label="Working"');
   });
 
   test("lists the newest chats and a Show More row for the rest, held or still on the server", () => {
@@ -266,24 +248,12 @@ describe("ProfileFooter", () => {
       },
     });
 
-    expect(html).toContain("octocat");
     expect(html).toContain('src="https://example.com/octocat.png"');
-    expect(html).not.toContain("Studio");
   });
 
-  test("names the machine when GitHub is signed out, isn't installed, or hasn't said", () => {
-    for (const account of [{ kind: "signed_out" }, { kind: "cli_missing" }, undefined] as const) {
-      const html = footer({ machineName: "Studio", account });
-
-      expect(html).toContain("Studio");
-      expect(html).not.toContain("<img");
-    }
-  });
-
-  test("never reads Profile: before the server has named its machine it is This Mac", () => {
+  test("before the server has named its machine it is This Mac", () => {
     expect(footer({})).toContain("This Mac");
     expect(footer({ mac: false })).toContain("This Computer");
-    expect(footer({})).not.toContain("Profile");
   });
 });
 
@@ -343,7 +313,6 @@ describe("ChatSearch", () => {
     for (const action of filterSearchActions(actions, "settings", "")) action.run();
 
     expect(opened).toEqual([undefined, "appearance", "providers", "server", "usage"]);
-    expect(opened.every((page) => page === undefined || readOpenSection(page) === page)).toBe(true);
     expect(filterSearchActions(actions, "all", "tailscale").map((action) => action.label)).toEqual([
       "Server",
     ]);

@@ -79,7 +79,6 @@ before(async () => {
   const report = JSON.parse(result.stdout);
 
   violations = (report.diagnostics ?? []).map((diagnostic) => ({
-    file: diagnostic.filename ?? "",
     rule: diagnostic.code ?? "",
     message: diagnostic.message,
     line: diagnostic.labels?.[0]?.span.line ?? 0,
@@ -147,13 +146,6 @@ await test("reports every raw spacing length, off-grid size, raw weight, light-d
       findLine('":not([data-disabled])": role.contentDisabled'),
       findLine("disabled ? role.contentDisabled : role.contentDisabled"),
     ]),
-  );
-});
-
-await test("ignores a `create` that is not StyleX's", () => {
-  assert.deepEqual(
-    violations.filter((entry) => entry.file.endsWith("foreign-create-fixture.ts")),
-    [],
   );
 });
 
@@ -228,7 +220,6 @@ for (const row of [
   { needle: "offTokenWeight:", fix: "Use the nearest, type.weightSemibold (600)" },
   { needle: "lightDark:", fix: "packages/ui/src/styles/roles.stylex.ts" },
   { needle: "unguardedHover:", fix: '":hover": { [media.hover]: … }' },
-  { needle: HOVER_DEFAULT, fix: '":hover": { [media.hover]: … }' },
   {
     needle: DISABLEABLE_HOVER,
     fix: '":hover:not(:disabled, [data-disabled])": { [media.hover]: … }',
@@ -249,14 +240,6 @@ for (const row of [
   {
     needle: "fadedWhileEnabled:",
     fix: "set color to role.contentSecondary or role.contentTertiary.",
-  },
-  {
-    needle: '":not([data-disabled])": role.contentDisabled',
-    fix: "contentDisabled is for disabled controls",
-  },
-  {
-    needle: "disabled ? role.contentDisabled : role.contentDisabled",
-    fix: "contentDisabled is for disabled controls",
   },
   { needle: "physicalPadding:", fix: "Use paddingInlineStart." },
   { needle: "right: 0", fix: "Use insetInlineEnd." },

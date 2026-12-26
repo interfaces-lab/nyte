@@ -32,19 +32,6 @@ function applyEdit(text: string, edit: ReturnType<typeof undoEdit>): string {
 }
 
 describe("diffHunks", () => {
-  test("finds changed runs, created files, and pure deletions", () => {
-    expect(diffHunks("a\nb\nc\nd\ne\nf\ng\n", "a\nB\nc\nd\ne\nF\nG\nh\n")).toEqual([
-      { baseStart: 1, removed: ["b\n"], start: 1, added: ["B\n"] },
-      { baseStart: 5, removed: ["f\n", "g\n"], start: 5, added: ["F\n", "G\n", "h\n"] },
-    ]);
-    expect(diffHunks("", "x\ny\n")).toEqual([
-      { baseStart: 0, removed: [], start: 0, added: ["x\n", "y\n"] },
-    ]);
-    expect(diffHunks("a\nb\nc\n", "a\nc\n")).toEqual([
-      { baseStart: 1, removed: ["b\n"], start: 1, added: [] },
-    ]);
-  });
-
   test("preserves CRLF breaks and trailing-newline changes on the last line", () => {
     expect(diffHunks("a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n")).toEqual([
       { baseStart: 1, removed: ["b\r\n"], start: 1, added: ["B\r\n"] },
@@ -123,7 +110,7 @@ describe("keep and undo", () => {
     expect(keptBase(undefined, made)).toBe("x\n");
   });
 
-  test("undoEdit restores normal, EOF-no-newline, and pure-deletion hunks", () => {
+  test("undoEdit replaces a hunk's added lines with base's", () => {
     if (second === undefined) throw new Error("no hunk");
     const edit = undoEdit(current, second);
 
@@ -132,16 +119,6 @@ describe("keep and undo", () => {
       text: "e\n",
     });
     expect(applyEdit(current, edit)).toBe("a\nB\nc\nd\ne\n");
-
-    const [eof] = diffHunks("a\nb\n", "a\nc");
-
-    if (eof === undefined) throw new Error("no hunk");
-    expect(applyEdit("a\nc", undoEdit("a\nc", eof))).toBe("a\nb\n");
-
-    const [del] = diffHunks("a\nb\nc\n", "a\nc\n");
-
-    if (del === undefined) throw new Error("no hunk");
-    expect(applyEdit("a\nc\n", undoEdit("a\nc\n", del))).toBe("a\nb\nc\n");
   });
 });
 

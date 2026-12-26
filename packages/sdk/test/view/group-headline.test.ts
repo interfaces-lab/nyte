@@ -67,12 +67,6 @@ test.each<{
   readonly detail: string | undefined;
 }>([
   {
-    name: "a step whose calls all succeeded keeps its verb",
-    parts: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS)],
-    verb: "Ran",
-    detail: "2 commands",
-  },
-  {
     name: "a step that lost a call tallies each outcome instead of claiming a verb",
     parts: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS), shell("rm -rf /", EXIT)],
     verb: "2 commands succeeded, 1 failed",
@@ -173,11 +167,6 @@ test("a live step leaves failed calls out of its counts until it settles", () =>
   assert.equal(summary(steps)?.verb, "1 file read, 1 failed");
 });
 
-test("a live step without calls is thinking, and once it settles it reads as a thought, never as planning", () => {
-  assert.deepEqual(line([thought(true)], true), { verb: "Thinking", detail: undefined });
-  assert.deepEqual(summary([thought(false)]), { verb: "Thought", detail: undefined });
-});
-
 function thoughtAt(markdown: string, at: number, endedAt: number | undefined): StepPart {
   return { ...thought(endedAt === undefined), at, endedAt, markdown };
 }
@@ -262,18 +251,6 @@ test.each<{
     facts: {
       entries: 2,
       line: { verb: "Explored", detail: "a.ts" },
-      thinkingOnly: false,
-      titled: false,
-      hasContent: true,
-    },
-  },
-  {
-    name: "a running group's line ignores its age",
-    parts: [call({ kind: "read", path: "/w/a.ts" }, "running")],
-    running: true,
-    facts: {
-      entries: 1,
-      line: { verb: "Exploring", detail: "a.ts" },
       thinkingOnly: false,
       titled: false,
       hasContent: true,

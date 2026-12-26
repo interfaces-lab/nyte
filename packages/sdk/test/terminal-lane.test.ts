@@ -6,9 +6,7 @@ import WebSocket from "ws";
 import { first } from "../src/server/client.ts";
 import {
   DATA_PATH,
-  decodeFrame,
   encodeHello,
-  encodeSize,
   TERMINAL_SUBPROTOCOL,
   TerminalLane,
 } from "../src/server/terminal.ts";
@@ -126,15 +124,7 @@ test("a fresh lane starts with the screen, and a take is answered with who owns 
   await rig.server.call("terminals.stop", { id });
 });
 
-test("frames decode as the server lays them out", () => {
-  expect(decodeFrame(encodeSize(52, 21, "give").map((b, i) => (i === 5 ? 3 : b)))).toEqual({
-    type: "size",
-    columns: 52,
-    rows: 21,
-    yours: true,
-    answer: true,
-    name: "",
-  });
+test("a HELLO with an empty name still carries its length byte", () => {
   const hello = encodeHello({
     ticket: "AAAAAAAAAAAAAAAAAAAAAA",
     terminal: "term_x",

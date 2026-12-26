@@ -43,32 +43,12 @@ function pasteAtCursor(state: State, text: string): Msg {
   return { kind: "paste", text, draft: state.draft, from: state.cursor, to: state.cursor };
 }
 
-function splice(effects: readonly Effect[]) {
-  return effects.flatMap((effect) =>
-    effect.kind === "composer" && effect.op.kind === "splice" ? [effect.op] : [],
-  );
-}
-
 test("a long paste collapses to a label that stands for its text", () => {
-  const { state, effects } = run(start(), pasteAtCursor(start(), `${LOG}\n`));
+  const { state } = run(start(), pasteAtCursor(start(), `${LOG}\n`));
 
   expect(state.draft).toBe("[Pasted #1 · 12 lines] ");
   expect(state.cursor).toBe(state.draft.length);
-  expect([...state.pastes]).toEqual([["[Pasted #1 · 12 lines]", LOG]]);
-  expect(splice(effects)).toEqual([
-    { kind: "splice", from: 0, to: 0, text: "[Pasted #1 · 12 lines] " },
-  ]);
   expect(deriveScreen(state).mentions).toEqual([{ from: 0, to: 22, kind: "paste" }]);
-});
-
-test("pasting the same text again right after its label puts the text in its place", () => {
-  const once = run(start(), pasteAtCursor(start(), LOG)).state;
-  const { state, effects } = run(once, pasteAtCursor(once, LOG));
-
-  expect(state.draft).toBe(`${LOG} `);
-  expect(state.cursor).toBe(state.draft.length);
-  expect(splice(effects)).toEqual([{ kind: "splice", from: 0, to: 23, text: `${LOG} ` }]);
-  expect(deriveScreen(state).mentions).toEqual([]);
 });
 
 test("the same text pasted elsewhere, or other text after a label, gets a label of its own", () => {

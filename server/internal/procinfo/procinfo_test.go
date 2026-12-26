@@ -75,8 +75,8 @@ func TestTheServersOwnFootprintIsWhatItHolds(t *testing.T) {
 	}
 
 	held := make([]byte, 64<<20)
-	for i := range held {
-		held[i] = byte(i)
+	for i := 0; i < len(held); i += 4096 {
+		held[i] = 1
 	}
 	after, err := procinfo.Footprint(os.Getpid())
 	if err != nil || after-before < 48<<20 {

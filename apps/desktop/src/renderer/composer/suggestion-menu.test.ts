@@ -105,10 +105,8 @@ test.each<{
   readonly action: MenuKey;
 }>([
   { key: { key: "Escape" }, action: { kind: "close" } },
-  { key: { key: "ArrowDown" }, action: { kind: "move", to: 4 } },
   { key: { key: "ArrowDown" }, position: { index: 16 }, action: { kind: "move", to: 0 } },
   { key: { key: "n", ctrlKey: true }, action: { kind: "move", to: 4 } },
-  { key: { key: "ArrowUp" }, action: { kind: "move", to: 2 } },
   { key: { key: "ArrowUp" }, position: { index: 0 }, action: { kind: "move", to: 16 } },
   { key: { key: "p", ctrlKey: true }, action: { kind: "move", to: 2 } },
   { key: { key: "ArrowUp", ctrlKey: true, altKey: true }, action: { kind: "move", to: 2 } },

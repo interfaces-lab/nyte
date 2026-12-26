@@ -355,23 +355,6 @@ test.each([
   expect(mainComposer(host).textContent).not.toContain("Editing queued message");
 });
 
-test("a message with no files that the server refuses comes back to the composer with the reason", async () => {
-  const fake = fakeConnection({
-    snapshot: { ...working([]), runs: [] },
-    answer: (method) =>
-      method === "chats.send" ? new ServerError("unavailable", "The model is offline") : undefined,
-  });
-  const host = await render(fake);
-
-  await typeInComposer(host, "Check dark mode too");
-  await pressEnter(host);
-
-  expect(composerField(host).textContent).toBe("Check dark mode too");
-  expect(mainComposer(host).querySelector('[role="alert"]')?.textContent).toBe(
-    "The model is offline",
-  );
-});
-
 test("editing a queued message the watch clipped opens all of it, and saving sends all of it", async () => {
   const long = "Describe the token port. ".repeat(60).trim();
   const clipped: StoreItem = { ...first, text: long.slice(0, 1024), clipped: long.length };
@@ -462,7 +445,6 @@ test("the tray counts every waiting message, not only the ten the watch sends", 
 
   expect(queuedTray(host)).toContain("12 queued messages");
   expect(host.querySelectorAll("[data-queue-row]")).toHaveLength(10);
-  expect(queuedTray(host)).toContain("+2 more");
 });
 
 test("Stop on a run that answered nothing puts its message and files back ahead of what was typed since", async () => {

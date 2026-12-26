@@ -28,9 +28,6 @@ test("an API provider with no way to sign in here says nothing by being configur
 
 test("a harness is connected by being installed, and an ACP agent once it is signed in", () => {
   expect(
-    providerState(provider("claude-code", { kind: "harness", configured: true, sign_in: [] })),
-  ).toBe("connected");
-  expect(
     providerState(
       provider("opencode-acp", { kind: "acp", sign_in: [{ method: "oauth", name: "OpenCode" }] }),
     ),

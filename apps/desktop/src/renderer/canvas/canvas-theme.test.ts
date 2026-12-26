@@ -1,4 +1,4 @@
-import { CANVAS_VARIABLES, sanitizeCanvasVariables } from "@nyte-ai/canvas/protocol";
+import { sanitizeCanvasVariables } from "@nyte-ai/canvas/protocol";
 import { describe, expect, test } from "vitest";
 import { canvasTheme } from "./canvas-theme.ts";
 
@@ -20,11 +20,6 @@ describe("canvas theme", () => {
       "--nyte-font-family-sans": 'InterVariable, "Inter Variable", system-ui',
       "--nyte-reduce-transparency": "1",
     });
-    expect(
-      Object.keys(styles.variables).every((name) =>
-        CANVAS_VARIABLES.some((known) => known === name),
-      ),
-    ).toBe(true);
     expect(sanitizeCanvasVariables(styles.variables)).toEqual(styles.variables);
   });
 

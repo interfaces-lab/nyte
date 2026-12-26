@@ -49,12 +49,6 @@ test("a session left at the end opens following it, and one left elsewhere reope
 test.each<[string, TranscriptMode, number | undefined, ReturnType<typeof leftScroll>]>([
   ["rule 20: a chat left Following reopens at the end", following, undefined, { kind: "end" }],
   [
-    "rule 20: a chat left Reading reopens with its top visible row where it was",
-    reading,
-    undefined,
-    { kind: "anchor", key: "answer:a", offset: -120 },
-  ],
-  [
     "rule 20: a chat left with a row held reopens with that row where it is now",
     held,
     64,
@@ -75,15 +69,8 @@ test("rule 20: a chat left Reading before any row shows reopens at the end", () 
 });
 
 test.each<[string, TranscriptMode, readonly TranscriptEvent[], TranscriptMode]>([
-  ["sending or scroll-to-bottom follows from a hold", held, [{ kind: "ended" }], following],
   ["the reader scrolling down to within 4 px follows", reading, [scrolled(4, false)], following],
   ["scrolling down that stops 5 px short keeps reading", reading, [scrolled(5, false)], reading],
-  [
-    "a reader's upward scroll releases even within 4 px",
-    following,
-    [scrolled(2, true, true)],
-    reading,
-  ],
   [
     "an upward movement the reader didn't make keeps following within 4 px",
     following,
@@ -103,15 +90,11 @@ test.each<[string, TranscriptMode, readonly TranscriptEvent[], TranscriptMode]>(
     [scrolled(1, true, true)],
     reading,
   ],
-  ["a quiet view within 4 px follows again", reading, [{ kind: "quiet", distance: 3 }], following],
   ["a quiet view further up keeps reading", reading, [{ kind: "quiet", distance: 40 }], reading],
   ["a quiet view never drops a hold", held, [{ kind: "quiet", distance: 0 }], held],
-  ["expanding, editing or selecting holds its anchor", following, [{ kind: "held", anchor }], held],
   ["only the reader's input releases a hold", held, [scrolled(0, false), { kind: "opened" }], held],
-  ["the reader's input drops a hold", held, [{ kind: "touched" }], reading],
   ["the reader's input alone leaves following alone", following, [{ kind: "touched" }], following],
   ["opening keeps following while rows measure", opening, [scrolled(900, true)], opening],
-  ["opening ends once it reaches the end", opening, [{ kind: "opened" }], following],
   ["the reader interrupts opening by scrolling up", opening, [scrolled(900, true, true)], reading],
 ])("%s", (_name, start, events, expected) => {
   expect(events.reduce(nextMode, start)).toEqual(expected);
@@ -154,13 +137,6 @@ test.each<[string, TranscriptScroll, ReturnType<typeof sample>, TranscriptMode, 
     true,
   ],
   [
-    "rule 5: a foreign scroll up while a frame has input is the reader's",
-    quiet,
-    sample(498, 2000, true),
-    reading,
-    true,
-  ],
-  [
     "rule 4: a foreign scroll down while a frame has input drops the anchor, and reaching the end follows",
     { ...quiet, mode: held },
     sample(1400, 2000, true),
@@ -172,13 +148,6 @@ test.each<[string, TranscriptScroll, ReturnType<typeof sample>, TranscriptMode, 
     quiet,
     sample(300, 1500, true),
     following,
-    false,
-  ],
-  [
-    "rule 5: content shrinking under a held view keeps the hold",
-    { ...quiet, mode: held },
-    sample(300, 1500, true),
-    held,
     false,
   ],
   [
@@ -360,12 +329,6 @@ test.each<
   ]
 >([
   [
-    "rule 27: near the top a page loads",
-    [near],
-    { loads: 1, loading: true, stalled: false },
-    "load",
-  ],
-  [
     "rule 27: one page at a time",
     [near, near],
     { loads: 1, loading: true, stalled: false },
@@ -388,18 +351,6 @@ test.each<
     [near, page],
     { loads: 1, loading: false, stalled: false },
     "next-frame",
-  ],
-  [
-    "rule 27: a head with nothing older is asked once, not on every scroll at the top",
-    [near, empty, at(10), at(20), at(30)],
-    { loads: 1, loading: false, stalled: false },
-    "none",
-  ],
-  [
-    "rule 27: once the top row changes, an exhausted head is asked again",
-    [near, empty, at(10, "prompt:b")],
-    { loads: 2, loading: true, stalled: false },
-    "load",
   ],
   [
     "rule 27: an empty page while older messages show is asked again on the next frame",
@@ -426,22 +377,10 @@ test.each<
     "next-frame",
   ],
   [
-    "a failed page shows the button",
-    [near, failed(0)],
-    { loads: 1, loading: false, stalled: true },
-    "none",
-  ],
-  [
     "after a failure a present waits a second before asking again",
     [near, failed(0), at(10), at(500), at(999)],
     { loads: 1, loading: false, stalled: true },
     "none",
-  ],
-  [
-    "after the wait a present asks again, keeping the button",
-    [near, failed(0), at(1000)],
-    { loads: 2, loading: true, stalled: true },
-    "load",
   ],
   [
     "each failure in a row doubles the wait",

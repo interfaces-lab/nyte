@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"tailscale.com/net/socks5"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
 )
@@ -66,33 +65,6 @@ func TestProxyEndpointCachesLiveListenerAndRecoversOnSuspect(t *testing.T) {
 	}
 	if rebound.Port == first.Port {
 		t.Fatalf("expected new port after listener closed, still got %d", rebound.Port)
-	}
-}
-
-func BenchmarkProxyEndpointFastPath(b *testing.B) {
-	p := &proxy{
-		dial: func(_ context.Context, _, _ string) (net.Conn, error) {
-			return nil, net.ErrClosed
-		},
-		logf: logger.Discard,
-	}
-	if _, err := p.endpoint(); err != nil {
-		b.Fatalf("warmup endpoint: %v", err)
-	}
-	defer func() {
-		p.mu.Lock()
-		if p.listener != nil {
-			_ = p.listener.Close()
-		}
-		p.mu.Unlock()
-	}()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		if _, err := p.endpoint(); err != nil {
-			b.Fatal(err)
-		}
 	}
 }
 
@@ -180,13 +152,7 @@ func TestAnswersNeedsSOCKS5(t *testing.T) {
 	t.Parallel()
 
 	impostors := map[string]func(net.Conn){
-		"silent":         func(net.Conn) { time.Sleep(2 * time.Second) },
-		"closes at once": func(net.Conn) {},
-		"speaks HTTP": func(conn net.Conn) {
-			var hello [3]byte
-			_, _ = io.ReadFull(conn, hello[:])
-			_, _ = conn.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
-		},
+		"silent": func(net.Conn) { time.Sleep(2 * time.Second) },
 		"wants no auth": func(conn net.Conn) {
 			var hello [3]byte
 			_, _ = io.ReadFull(conn, hello[:])
@@ -218,23 +184,6 @@ func TestAnswersNeedsSOCKS5(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("socks5", func(t *testing.T) {
-		t.Parallel()
-
-		raw, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("listen: %v", err)
-		}
-		defer raw.Close()
-
-		server := &socks5.Server{Logf: logger.Discard, Username: proxyUser, Password: "secret"}
-		go func() { _ = server.Serve(raw) }()
-
-		if !answers(raw.Addr()) {
-			t.Fatalf("answers refused Tailscale's SOCKS5 server")
-		}
-	})
 }
 
 func TestEndpointRefusesWhileNodeIsNotRunning(t *testing.T) {

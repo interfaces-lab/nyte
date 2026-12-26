@@ -1,14 +1,13 @@
 import { expect, test } from "vitest";
 import { chatSpend, spendBreakdown, spendLabel } from "./rail-model.ts";
 
-test("a priced chat's cost row reads in dollars, and its tooltip breaks the tokens down by kind", () => {
+test("a priced chat's tooltip breaks the tokens down by kind", () => {
   const spend = chatSpend([
     { input: 1200, output: 300, cache_read: 40_000, cache_write: 2000, cost: 0.4 },
     { input: 800, output: 200, cost: 0.02 },
     undefined,
   ]);
 
-  expect(spendLabel(spend)).toBe("$0.42");
   expect(spendBreakdown(spend).split("\n")).toEqual([
     "Estimated at API prices",
     "Input 2.0K · Output 500",

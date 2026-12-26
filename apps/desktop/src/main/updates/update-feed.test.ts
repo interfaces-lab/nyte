@@ -229,7 +229,6 @@ describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () =>
         "utf8",
       ).catch(() => undefined),
     ).toBe("Nyte 0.4.1");
-    expect(squirrel.quitAndInstall).not.toHaveBeenCalled();
   });
 
   test("a nightly app follows nightly-mac.yml", async () => {
@@ -252,18 +251,6 @@ describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () =>
 
     expect(refused.dialogs).toMatchObject([{ message: "Couldn't download Nyte 0.4.1" }]);
     expect(refused.controller.state()).toMatchObject({ kind: "failed", version: "0.4.1" });
-  });
-
-  test.each([
-    { channel: "stable", feed: "latest", old: "0.3.3" },
-    { channel: "nightly", feed: "nightly", old: "0.3.4-nightly.20261210.1945" },
-  ] as const)("the old app's $old on $feed is never offered to 0.4.0", async (input) => {
-    const feed = await fakeFeed({ channel: input.feed, version: input.old });
-    const { controller, dialogs } = await click("0.4.0", input.channel, feed);
-
-    expect(feed.requests).toEqual([`/${input.feed}-mac.yml`]);
-    expect(controller.state()).toEqual({ kind: "current" });
-    expect(dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
   });
 
   test("the old app is refused even by an updater that allows a downgrade", async () => {

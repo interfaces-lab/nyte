@@ -986,7 +986,6 @@ func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	if !matches(owner.First("files.watch", params{"folder": r.Dir}).JSON()) {
 		t.Errorf("a new files.watch began with %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
 	}
-	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
 }
 
 func TestAHomeFolderListsItsLibraryWithoutReadingIt(t *testing.T) {

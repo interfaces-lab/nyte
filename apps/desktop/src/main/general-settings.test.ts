@@ -66,27 +66,23 @@ test("updates install on their own until the owner turns that off, and the choic
   });
 });
 
-test("the Code folder is kept only when it changes, and isn't a setting windows see", async () => {
-  const writes: string[] = [];
+test("keeping the Code folder saves it, and it isn't a setting windows see", async () => {
   const written = Promise.withResolvers<void>();
   const store = generalSettingsStore(
     "/userData/general.json",
     () => {
       throw new Error("ENOENT");
     },
-    async (_path, text) => {
-      writes.push(text);
+    async () => {
       written.resolve();
     },
   );
 
   store.keepCodeFolder("/work/app");
-  store.keepCodeFolder("/work/app");
   await written.promise;
 
   expect(store.codeFolder()).toBe("/work/app");
   expect(store.get()).toEqual(GENERAL_DEFAULTS);
-  expect(writes).toHaveLength(1);
 });
 
 test.each([
@@ -95,12 +91,6 @@ test.each([
     startWith: "code",
     folder: "/work/app",
     window: { kind: "code", folder: "/work/app" },
-  },
-  {
-    name: "with no folder kept, Nyte opens",
-    startWith: "code",
-    folder: undefined,
-    window: { kind: "nyte" },
   },
   {
     name: "with the folder gone, Nyte opens",

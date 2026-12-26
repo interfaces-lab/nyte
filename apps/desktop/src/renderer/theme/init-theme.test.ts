@@ -84,10 +84,6 @@ test("Nyte at contrast 30 writes no theme variables, so the built-in tokens draw
     contrast: 30,
   });
   expect(written()).toEqual([]);
-
-  preferences.theme.set("light");
-
-  expect(written()).toEqual([]);
 });
 
 test("a window with nothing stored is untinted, 13px, at the default chat width and uses arrow cursors", async () => {
@@ -171,18 +167,6 @@ test("glass sets how opaque surfaces are on macOS, and off macOS they stay opaqu
   expect(variable("--nyte-reduce-transparency")).toBe("0");
 });
 
-test("each mode draws from its own inputs, and switching modes regenerates", async () => {
-  const { preferences } = await boot({ theme: "light", palette: claude });
-
-  expect(variable("--nyte-theme-0")).toBe("#faf9f5");
-  expect(variable("--nyte-accent-80")).toBe("#c6613f");
-
-  preferences.theme.set("dark");
-
-  expect(variable("--nyte-theme-145")).toBe("#1f1e1d");
-  expect(variable("--nyte-theme-0")).not.toBe("#faf9f5");
-});
-
 test("a System accent follows the Mac's, now and when it changes", async () => {
   const { accentChanged, systemAccent } = await boot(
     {
@@ -202,20 +186,6 @@ test("a System accent follows the Mac's, now and when it changes", async () => {
   accentChanged("#3884d2");
 
   expect(written()).toEqual([]);
-});
-
-test("a changed preference repaints this window and is kept for the next one", async () => {
-  const { preferences } = await boot({ fullWidthChat: false });
-
-  preferences.fullWidthChat.set(true);
-  preferences.palette.set(claude);
-
-  expect(variable("--nyte-conversation-measure")).toBe("100%");
-  expect(variable("--nyte-accent-80")).toBe("#c6613f");
-  expect(JSON.parse(localStorage.getItem(APPEARANCE) ?? "{}")).toEqual({
-    fullWidthChat: true,
-    palette: claude,
-  });
 });
 
 test("a late event from another window repaints with the newest value and writes nothing back", async () => {

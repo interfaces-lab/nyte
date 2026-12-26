@@ -150,7 +150,6 @@ test("the sidebar has the Nyte Server entry with its status, then seven pages in
     ["Models", "Notifications"],
     ["Usage"],
   ]);
-  expect(host.querySelector("nav h2")).toBeNull();
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
 });
 

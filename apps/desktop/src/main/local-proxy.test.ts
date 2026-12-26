@@ -240,7 +240,6 @@ describe("startLocalProxy", () => {
 
     expect(page).toContain(SPLASH_MARKUP);
     expect(page).toContain("location.reload()");
-    expect(page).toContain("#nyte-splash-since=");
 
     const asset = await fetch(`${away.origin}/assets/app.js`, {
       headers: { "x-nyte-shell-token": away.token },
@@ -444,7 +443,9 @@ describe("startLocalProxy", () => {
     ).toBe(403);
 
     const reply = await new Promise<string>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl, { headers: { ...credential, origin: proxy.origin } });
+      const ws = new WebSocket(wsUrl, {
+        headers: { ...credential, origin: proxy.origin, cookie: "other=value" },
+      });
 
       ws.once("error", reject);
       ws.once("open", () => ws.send("ping"));

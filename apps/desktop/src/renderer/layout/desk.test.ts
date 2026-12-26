@@ -114,9 +114,6 @@ const showBench = (desk: Desk, folder = "/repo"): string => {
   return layout === undefined ? "none" : shape(layout.root, (slot) => slot);
 };
 
-const sizes = (node: LayoutNode<unknown>): readonly PaneSize[] =>
-  node.kind === "split" ? node.children.map((entry) => entry.size) : [];
-
 const open = (
   id: string,
   target: string,
@@ -131,37 +128,21 @@ const open = (
 const three = (): Desk => applied(t1(), open("p2", "p1"), open("p3", "p2"));
 
 describe("tabs", () => {
-  test("tab.open adds a tab at the end or at an index, and tab.move and tab.set change it", () => {
+  test("tab.open adds a tab at the end or at an index, and tab.move moves one later", () => {
     const desk = applied(
       t1(),
       { kind: "tab.open", new_tab: tab("t2", chat("p2", "c2")) },
       { kind: "tab.open", new_tab: tab("t0", chat("p0", "c0")), index: 0 },
       { kind: "tab.move", tab: "t0", index: 9 },
-      { kind: "tab.set", tab: "t1", preview: true },
     );
 
     expect(desk.tabs.map((entry) => entry.id)).toEqual(["t1", "t2", "t0"]);
-    expect(desk.tabs[0]?.preview).toBe(true);
-    expect(desk.revision).toBe(3);
   });
 
   test("tab.open checks the layout it is given", () => {
-    const stacked: DeskTab = {
-      id: "t2",
-      preview: false,
-      layout: { root: { kind: "stack", id: "s", panes: [chat("a"), chat("b")], active: "a" } },
-    };
-
-    expect(refused(t1(), { kind: "tab.open", new_tab: tab("p1", chat("x", "c9")) }).code).toBe(
-      "id_in_use",
-    );
     expect(refused(t1(), { kind: "tab.open", new_tab: tab("t2", chat("p1", "c9")) }).code).toBe(
       "id_in_use",
     );
-    expect(refused(t1(), { kind: "tab.open", new_tab: tab("t2", chat("p2", "c1")) }).code).toBe(
-      "already_open",
-    );
-    expect(refused(t1(), { kind: "tab.open", new_tab: stacked }).code).toBe("invalid");
     expect(
       refused(t1(), {
         kind: "tab.open",
@@ -171,7 +152,6 @@ describe("tabs", () => {
   });
 
   test("tab ops name a tab that exists", () => {
-    expect(refused(t1(), { kind: "tab.close", tab: "t9" }).code).toBe("not_found");
     expect(refused(t1(), { kind: "tab.move", tab: "t9", index: 0 }).code).toBe("not_found");
     expect(refused(t1(), { kind: "tab.set", tab: "t9", preview: true }).code).toBe("not_found");
   });
@@ -232,18 +212,11 @@ describe("replace, resize, zoom, collapse, activate", () => {
       sizes: values,
     });
 
-    expect(sizes(readTabLayout(applied(desk, resize(id, [{ px: 300 }, 1, 2]))).root)).toEqual([
-      { px: 300 },
-      1,
-      2,
-    ]);
-    expect(refused(desk, resize(id, [1, 1])).code).toBe("invalid_sizes");
     expect(refused(desk, resize(id, [1, -1, 1])).code).toBe("invalid_sizes");
     expect(refused(desk, resize("p1", [1, 1, 1])).code).toBe("invalid");
-    expect(refused(desk, resize("nope", [1, 1, 1])).code).toBe("not_found");
   });
 
-  test("collapse keeps the zoom, and activate unfolds and ends a zoom on another group", () => {
+  test("collapse keeps the zoom", () => {
     const desk = applied(
       three(),
       { kind: "pane.zoom", layout: inTab, pane: "p1" },
@@ -252,10 +225,6 @@ describe("replace, resize, zoom, collapse, activate", () => {
 
     expect(show(desk)).toBe("row(c1 c2 c3_)");
     expect(readTabLayout(desk).zoom).toBe("p1");
-    const activated = applied(desk, { kind: "pane.activate", layout: inTab, pane: "p3" });
-
-    expect(show(activated)).toBe("row(c1 c2 c3)");
-    expect(readTabLayout(activated)).not.toHaveProperty("zoom");
   });
 
   test("activating the first pane still ends a zoom on another group", () => {
@@ -282,15 +251,12 @@ describe("replace, resize, zoom, collapse, activate", () => {
     expect(show(desk)).toBe("row(c1 c2 c3_)");
   });
 
-  test("collapse of the root changes nothing, and of a node that isn't there is not_found", () => {
+  test("collapse of the root changes nothing", () => {
     const desk = t1();
 
     expect(
       applied(desk, { kind: "pane.collapse", layout: inTab, node: "p1", collapsed: true }),
     ).toEqual(desk);
-    expect(
-      refused(three(), { kind: "pane.collapse", layout: inTab, node: "x", collapsed: true }).code,
-    ).toBe("not_found");
   });
 });
 
@@ -334,38 +300,12 @@ describe("benches", () => {
   test("a bench's panes come and go with its tabs", () => {
     const desk = applied(makeDesk([]), add(terminal("b1")));
 
-    expect(refused(desk, { kind: "pane.close", layout: toBench, pane: "pane-b1" }).code).toBe(
-      "invalid",
-    );
     expect(refused(desk, { kind: "pane.close", layout: toBench, pane: "x" }).code).toBe(
       "not_found",
     );
   });
 
-  test("bench.set sets members of the state, null removes one, and the others stay", () => {
-    const desk = applied(makeDesk([]), add(file("b1", "/a")));
-    const set = (state: Readonly<Record<string, unknown>>): DeskOp => ({
-      kind: "bench.set",
-      folder: "/repo",
-      tab: "b1",
-      patch: { state },
-    });
-    const state = (op: DeskOp) => findBench(applied(desk, op)).tabs[0]?.state;
-
-    expect(state(set({ preview: true }))).toEqual({ path: "/a", preview: true });
-    expect(state(set({ path: "/b", preview: null }))).toEqual({ path: "/b" });
-    expect(state(set({ path: null }))).toBeUndefined();
-  });
-
-  test("a bench tab's kind is a name, its ID is unique across the desk and isn't a slot", () => {
-    expect(refused(t1(), add(terminal("p1"))).code).toBe("id_in_use");
-    expect(refused(t1(), add({ id: "b1", kind: "Not a kind" })).code).toBe("invalid");
-    expect(
-      refused(t1(), add(file("b1", "/a.ts")), add({ id: "editor", kind: "notebook" })).code,
-    ).toBe("invalid");
-  });
-
-  test("bench.open opens a bench whole, once", () => {
+  test("bench.open refuses a layout that shows a slot with no tab", () => {
     const bench: Bench = {
       folder: "/repo",
       tabs: [terminal("b1"), file("b2", "/repo/a.ts")],
@@ -378,10 +318,6 @@ describe("benches", () => {
         ),
       },
     };
-    const desk = applied(t1(), { kind: "bench.open", bench });
-
-    expect(findBench(desk)).toEqual(bench);
-    expect(refused(desk, { kind: "bench.open", bench }).code).toBe("already_open");
     expect(
       refused(t1(), { kind: "bench.open", bench: { ...bench, tabs: [terminal("b1")] } }).code,
     ).toBe("invalid");

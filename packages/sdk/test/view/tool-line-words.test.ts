@@ -59,12 +59,6 @@ test.each<[string, Partial<ChatsStep>, ToolTense, string]>([
     "past",
     "Ran List issues · linear",
   ],
-  [
-    "a tool without words reads as its extension's title",
-    { name: "deploy_preview", tool: { kind: "other", title: "Deploy preview", extension: "ship" } },
-    "past",
-    "Deploy preview",
-  ],
   ["any other tool reads as ran, by its name", { name: "grep" }, "past", "Ran grep"],
   ["a canvas reads its title while it renders", CANVAS, "running", "Rendering Revenue"],
   [

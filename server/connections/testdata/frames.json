@@ -1,6 +1,7 @@
 [
   {
     "name": "a call answers with its result",
+    "only": "server",
     "frames": [
       {
         "client": {
@@ -45,6 +46,7 @@
   },
   {
     "name": "an unknown method is refused",
+    "only": "server",
     "frames": [
       { "client": { "type": "request", "id": "1", "method": "test.nope", "params": {} } },
       {
@@ -59,6 +61,7 @@
   {
     "name": "the server calls a callback on the connection serving its service",
     "serve": ["echo"],
+    "only": "server",
     "frames": [
       {
         "client": { "type": "request", "id": "1", "method": "test.ask", "params": { "text": "hi" } }

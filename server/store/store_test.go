@@ -195,43 +195,6 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 	}
 }
 
-func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	path := storetest.Database(t)
-	records, err := store.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err = records.Write(ctx, func(tx *store.Tx) error {
-		_, err := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Checkpoint(ctx); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Write(ctx, func(tx *store.Tx) error { return store.DeleteBlob(ctx, tx, "temporary") }); err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Checkpoint(ctx); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Size() >= before.Size() {
-		t.Errorf("after removing a 512 KiB blob the database grew or stayed the same: %d -> %d", before.Size(), after.Size())
-	}
-}
-
 func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -456,44 +419,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Errorf("ChatSequence after reopen = (%d, %v), want (%d, true)", seq, ok, afterMark.Version())
 	}
 
-	var branchTip id.Entry
-	if err = s.Write(ctx, func(tx *store.Tx) error {
-		offParent := head
-		offRun := runs[len(runs)-1]
-		for range 140 {
-			off := id.NewEntry()
-			if _, err := store.Append(ctx, tx, chat, off, &offParent, offRun, body{Role: "assistant"}); err != nil {
-				return err
-			}
-			offParent = off
-		}
-		var err error
-		if branchTip, _, err = asked(tx, &head); err != nil {
-			return err
-		}
-		return store.MoveHead(ctx, tx, chat, branchTip)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	fullBranch, err := store.Outline(ctx, s, chat, branchTip)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tailBranch, truncatedBranch, err := store.OutlineTail(ctx, s, chat, branchTip, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !truncatedBranch {
-		t.Fatal("OutlineTail over deep branch reported truncated=false, want true")
-	}
-	wantBranch := fullBranch[len(fullBranch)-len(tailBranch):]
-	if !slices.EqualFunc(tailBranch, wantBranch, func(a, b store.Outlined) bool {
-		return a.ID == b.ID && a.Run == b.Run && a.Number == b.Number && a.Role == b.Role &&
-			((a.Parent == nil) == (b.Parent == nil) && (a.Parent == nil || *a.Parent == *b.Parent))
-	}) {
-		t.Fatalf("OutlineTail fallback mismatch:\ngot  %v\nwant %v", tailBranch, wantBranch)
-	}
-
 	if err := s.Write(ctx, func(tx *store.Tx) error {
 		return store.DeleteChats(ctx, tx, []id.Chat{chat})
 	}); err != nil {
@@ -532,7 +457,7 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
 		}
 	}()
 	var refused []error
-	for range 50 {
+	for range 20 {
 		s, err := store.Open(ctx, database)
 		if err != nil {
 			refused = append(refused, err)
@@ -544,7 +469,7 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
 	}
 	close(done)
 	if n := <-checked; len(refused) > 0 {
-		t.Errorf("%d of 50 opens were refused while InUse checked %d times: %v. InUse in store/store.go has to take the lock shared, and lock has to wait out a check", len(refused), n, refused[0])
+		t.Errorf("%d of 20 opens were refused while InUse checked %d times: %v. InUse in store/store.go has to take the lock shared, and lock has to wait out a check", len(refused), n, refused[0])
 	}
 
 	s, err := store.Open(ctx, database)

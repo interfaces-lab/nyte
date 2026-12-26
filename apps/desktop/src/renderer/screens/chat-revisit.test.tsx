@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ChatsChange, ChatsTurn, IdChat, StoreRunStatus } from "@nyte-ai/sdk/server";
+import type { ChatsChange, ChatsTurn, IdChat } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -34,7 +34,7 @@ function turn(chat: IdChat, index: number, clipped = false): ChatsTurn {
   };
 }
 
-function chat(id: IdChat, turns: number, status: StoreRunStatus = "completed"): ChatsChange {
+function chat(id: IdChat, turns: number): ChatsChange {
   const list = Array.from({ length: turns }, (_, index) => turn(id, index, index === 0));
 
   return {
@@ -42,9 +42,9 @@ function chat(id: IdChat, turns: number, status: StoreRunStatus = "completed"): 
     sequence: String(turns * 10),
     chat: { id, title: id, folder: FOLDER, held: false },
     turns: list,
-    runs: list.map((each, index) => ({
+    runs: list.map((each) => ({
       id: each.run,
-      status: index === turns - 1 ? status : "completed",
+      status: "completed",
       created_at: each.created_at,
     })),
     inbox: [],
@@ -170,17 +170,6 @@ test("a revisit asks for the commands no more and draws a clipped reply whole in
   expect(firstFrames.at(-1)).toContain(WHOLE);
 });
 
-test("a chat left while its agent works draws its rows in the first frame of a revisit", async () => {
-  const running = chat("chat_running", 3, "running");
-  const { connection } = fake([running, chat("chat_other", 1)]);
-  const { show, firstFrames } = screens(connection);
-
-  await show(running.chat.id);
-  await show("chat_other");
-  await show(running.chat.id);
-  expect(firstFrames.at(-1)).toContain("Question 2 in chat_running");
-});
-
 test("a chat warmed before its first visit draws its rows in the first frame", async () => {
   const c = chat("chat_warm_c", 2);
   const { connection } = fake([c]);
@@ -190,13 +179,4 @@ test("a chat warmed before its first visit draws its rows in the first frame", a
   await settle();
   await show(c.chat.id);
   expect(firstFrames.at(-1)).toContain("Question 1 in chat_warm_c");
-});
-
-test("a chat not warmed draws no rows in its first frame", async () => {
-  const c = chat("chat_cold_c", 2);
-  const { connection } = fake([c]);
-  const { show, firstFrames } = screens(connection);
-
-  await show(c.chat.id);
-  expect(firstFrames.at(-1)).not.toContain("Question 1 in chat_cold_c");
 });

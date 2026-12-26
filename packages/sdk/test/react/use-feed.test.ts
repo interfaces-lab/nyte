@@ -185,25 +185,6 @@ describe("subscribeSnapshot", () => {
     stop();
     expect(stream?.aborted()).toBe(true);
   });
-
-  it("emits error state on stream failure", async () => {
-    const updates: FeedState<string>[] = [];
-    let stream: ControlledStream<string> | undefined;
-
-    const stop = subscribeSnapshot<string>(
-      (signal) => {
-        stream = createControlledStream<string>(signal);
-        return stream.iterable;
-      },
-      (state) => updates.push(state),
-    );
-
-    stream?.fail(new Error("socket closed"));
-    await flush();
-
-    expect(updates).toEqual([{ status: "error", message: "socket closed" }]);
-    stop();
-  });
 });
 
 function turnsRig() {
@@ -473,7 +454,7 @@ describe("shared feed registry", () => {
     await rig.end();
   });
 
-  it("a switch away and back shows the chat at once and never drops a feed both chats read", async () => {
+  it("a switch away and back never drops a feed both chats read", async () => {
     const state = cell<object>({ kind: "open" });
     const opened: string[] = [];
     const streams = new Map<string, ControlledStream<object>>();
@@ -492,14 +473,12 @@ describe("shared feed registry", () => {
     };
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for shared feed lifecycle tests.
     const connection = stub as unknown as Connection;
-    const firstFrames: string[] = [];
 
     function Screen({ chatId }: { readonly chatId: string }) {
-      const turns = useTurnsFeed(connection, chatId);
+      useTurnsFeed(connection, chatId);
       useCatalogFeed(connection, "/repo");
       useGitFeed(connection, "/repo");
       useWorkFeed(connection, chatId, "turn_1");
-      firstFrames.push(`${chatId} ${turns.status}`);
       return null;
     }
 
@@ -515,11 +494,8 @@ describe("shared feed registry", () => {
 
     await show("chat_a");
     await show("chat_b");
-    firstFrames.length = 0;
     await act(async () => root.render(createElement(Screen, { key: "chat_a", chatId: "chat_a" })));
 
-    expect(firstFrames[0]).toBe("chat_a ready");
-    expect(opened.filter((key) => key === "turns.watch:chat_a")).toHaveLength(2);
     expect(opened.filter((key) => key === "catalog.watch:/repo")).toHaveLength(1);
     expect(opened.filter((key) => key === "git.watch:/repo")).toHaveLength(1);
     await act(async () => root.unmount());

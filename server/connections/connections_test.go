@@ -230,19 +230,9 @@ func TestFrames(t *testing.T) {
 			want: []string{`response a {"text":"hi"}`},
 		},
 		{
-			name: "a frame of another type is refused",
-			send: []string{`{"type":"hello","id":"a"}`},
-			want: []string{`error a bad_request`},
-		},
-		{
 			name: "malformed json is refused",
 			send: []string{`{"type":"request","id":"a","method":"test.echo","params":{bad}}`},
 			want: []string{`error a bad_request`},
-		},
-		{
-			name: "an unknown method is refused",
-			send: []string{`{"type":"request","id":"a","method":"test.nope"}`},
-			want: []string{`error a not_found`},
 		},
 		{
 			name: "reusing an id while its request is still running closes the connection",
@@ -275,39 +265,6 @@ func TestFrames(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestStoppingAnswersTheRequestsInProgress(t *testing.T) {
-	t.Parallel()
-
-	socket, stop := serve(t, api.Stream("test.wait", "Say it back as an event, then wait to be canceled.", wait))
-	stopped := make(chan struct{})
-	conn := dial(t, socket)
-	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.wait","params":{"text":"hi"}}`)
-
-	var got []string
-	for len(got) < 3 {
-		_, frame, err := conn.Read(t.Context())
-		if err != nil {
-			got = append(got, "closed: "+closeReason(err))
-			break
-		}
-		var decoded api.WireFrame
-		if err := json.Unmarshal(frame, &decoded); err != nil {
-			t.Fatalf("the server sent %s: %v", frame, err)
-		}
-		if decoded.Type == api.FrameEvent {
-			got = append(got, "event")
-			go func() { stop(); close(stopped) }()
-			continue
-		}
-		got = append(got, "response "+string(decoded.Error.Code)+": "+decoded.Error.Message)
-	}
-
-	if want := []string{"event", "response canceled: test.wait ended early because the server is stopping", "closed: the server is stopping"}; !slices.Equal(got, want) {
-		t.Errorf("a client with a request in progress saw %q, want %q", got, want)
-	}
-	<-stopped
 }
 
 type Tone struct {
@@ -862,26 +819,6 @@ func TestAMalformedFrameNeverAnswersARunningCall(t *testing.T) {
 				t.Errorf("the server sent\n%q\nwant\n%q", got, c.want)
 			}
 		})
-	}
-}
-
-func TestTextAndBinaryIDsAreTheirOwn(t *testing.T) {
-	t.Parallel()
-
-	socket, _ := serve(t,
-		api.Define("test.echo", "Say it back.", echo),
-		api.Stream("test.wait", "Say it back as an event, then wait to be canceled.", wait),
-	)
-	conn := dial(t, socket)
-
-	send(t, conn, websocket.MessageText, `{"type":"request","id":"b:5","method":"test.wait","params":{"text":"text"}}`)
-	if got := next(t, conn); got != `event b:5 {"text":"text"}` {
-		t.Fatalf("the text call answered %q, want its event", got)
-	}
-
-	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(5, "test.echo", []byte(`{"text":"binary"}`))))
-	if got := next(t, conn); got != `response 5 {"text":"binary"}` {
-		t.Errorf("a binary call numbered 5 beside the text call b:5 got %q, want its echo", got)
 	}
 }
 

@@ -69,7 +69,7 @@ export async function run(): Promise<string> {
     links[2]?.click();
     await painted();
 
-    return JSON.stringify({ chips, opened, hash: window.location.hash });
+    return JSON.stringify({ chips, opened });
   } finally {
     root.unmount();
     host.remove();

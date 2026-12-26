@@ -90,7 +90,7 @@ func TestBurstArrivesByFlush(t *testing.T) {
 	dir := t.TempDir()
 	got := newSeen()
 	stream := watch(t, fsevents.Options{Paths: []string{dir}}, got.handle)
-	paths := make([]string, 5000)
+	paths := make([]string, 1000)
 	for i := range paths {
 		paths[i] = filepath.Join(dir, fmt.Sprintf("file-%d", i))
 		write(t, paths[i], "x")

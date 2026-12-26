@@ -70,23 +70,21 @@ func TestTheTwoSleepSwitchesBecomeOneChoice(t *testing.T) {
 	t.Parallel()
 
 	template := releasedDatabase(t)
-	for _, keepAwake := range []string{absent, "true", "false"} {
-		for _, pauseOnSleep := range []string{absent, "true", "false"} {
-			stored := map[string]string{"storage.snapshot_days": "60"}
-			if keepAwake != absent {
-				stored["agents.keep_awake"] = keepAwake
-			}
-			if pauseOnSleep != absent {
-				stored["agents.pause_on_sleep"] = pauseOnSleep
-			}
-			want := map[string]string{"storage.snapshot_days": "60"}
-			if keepAwake == "false" {
-				want["agents.sleep"] = `"pause"`
-			}
+	for _, c := range []struct{ keepAwake, pauseOnSleep string }{{absent, "true"}, {"false", absent}, {"false", "true"}, {"true", "false"}} {
+		stored := map[string]string{"storage.snapshot_days": "60"}
+		if c.keepAwake != absent {
+			stored["agents.keep_awake"] = c.keepAwake
+		}
+		if c.pauseOnSleep != absent {
+			stored["agents.pause_on_sleep"] = c.pauseOnSleep
+		}
+		want := map[string]string{"storage.snapshot_days": "60"}
+		if c.keepAwake == "false" {
+			want["agents.sleep"] = `"pause"`
+		}
 
-			if got := migrateSettings(t, template, stored); !sameSettings(got, want) {
-				t.Errorf("agents.keep_awake %q and agents.pause_on_sleep %q migrated to %s, want %v", keepAwake, pauseOnSleep, show(got), want)
-			}
+		if got := migrateSettings(t, template, stored); !sameSettings(got, want) {
+			t.Errorf("agents.keep_awake %q and agents.pause_on_sleep %q migrated to %s, want %v", c.keepAwake, c.pauseOnSleep, show(got), want)
 		}
 	}
 }

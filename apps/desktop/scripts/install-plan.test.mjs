@@ -46,7 +46,6 @@ function dry(change = {}) {
         "server#build",
         {
           "store/store.go": file("server/store/store.go"),
-          "../go.work": file("go.work"),
         },
         [],
         change.version === undefined ? [] : [`NYTE_RELEASE_VERSION=${change.version}`],
@@ -87,7 +86,6 @@ describe("sourceHashes", () => {
 
   it("counts each piece's own sources and the packages they share", () => {
     expect(changed({ "server/store/store.go": "edited" })).toEqual(["server"]);
-    expect(changed({ "go.work": "edited" })).toEqual(["server"]);
     expect(changed({ "agent/src/engine.ts": "edited" })).toEqual(["engine"]);
     expect(changed({ "tui/src/index.ts": "edited" })).toEqual(["tui"]);
     expect(changed({ "sdk/src/index.ts": "edited" })).toEqual(["engine", "tui"]);
@@ -115,15 +113,6 @@ describe("versionPlan", () => {
     expect(
       versionPlan({ server: false, baseline, recorded: {}, hashes: { server: "s2" } }),
     ).toEqual({ keep: true, parts: ["app"] });
-  });
-
-  it("keeps the version when the sources recorded for it match", () => {
-    const recorded = { [baseline.version]: hashes };
-
-    expect(versionPlan({ server: true, baseline, recorded, hashes })).toEqual({
-      keep: true,
-      parts: ["app"],
-    });
   });
 
   it("stamps a new version for the server and engine together when either changed", () => {

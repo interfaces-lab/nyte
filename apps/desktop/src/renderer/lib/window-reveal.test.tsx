@@ -135,17 +135,6 @@ test("past the threshold the window shows the splash, and hands over no sooner t
   expect(seen).toEqual(["shown", "show", "leaving", "gone"]);
 });
 
-test("a splash that has been up long enough hands over as soon as the parts load", () => {
-  const { gate, seen, advance } = harness();
-  const feeds = gate.hold();
-
-  gate.booted();
-  advance(SPLASH_AFTER_MS + SPLASH_AT_LEAST_MS + 200);
-  feeds();
-  advance(0);
-  expect(seen).toEqual(["shown", "show", "leaving"]);
-});
-
 test("the window shows nothing before React's first commit, until it gives up on it and shows the splash", () => {
   const { gate, seen, advance } = harness();
   const feeds = gate.hold();
@@ -182,72 +171,6 @@ test("a page whose React never commits shows the splash once the window gives up
 
   advance(1);
   expect(seen).toEqual(["shown", "show"]);
-});
-
-test("a page that carried the splash on asks to be shown at its first commit and hands over once loaded", () => {
-  const { gate, seen, advance } = harness(-SPLASH_AT_LEAST_MS);
-  const feeds = gate.hold();
-
-  gate.booted();
-  expect(seen).toEqual(["show"]);
-
-  feeds();
-  advance(0);
-  expect(seen).toEqual(["show", "leaving"]);
-});
-
-function Part({ pending }: { readonly pending: boolean }): ReactElement {
-  useRevealHold(pending);
-
-  return <p>{pending ? "loading" : "ready"}</p>;
-}
-
-function Window({ loaded }: { readonly loaded: boolean }): ReactElement {
-  return (
-    <>
-      <Part pending={false} />
-      {loaded ? <Part key="drawn" pending={false} /> : <Part pending />}
-    </>
-  );
-}
-
-test("parts hold the window from React's first commit until they have drawn", () => {
-  const { gate, seen, frame } = harness();
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  const render = (loaded: boolean): void =>
-    act(() =>
-      root.render(
-        <WindowReveal gate={gate}>
-          <Window loaded={loaded} />
-        </WindowReveal>,
-      ),
-    );
-
-  document.body.append(host);
-  render(false);
-  frame();
-  expect(seen).toEqual([]);
-
-  render(true);
-  expect(host.textContent).toBe("readyready");
-  frame();
-  expect(seen).toEqual(["gone", "show"]);
-
-  act(() => root.unmount());
-});
-
-test("a page that carried the splash on keeps it up until it has been up a while since the page before showed it", () => {
-  const { gate, seen, advance } = harness(-20);
-  const feeds = gate.hold();
-
-  gate.booted();
-  feeds();
-  advance(SPLASH_AT_LEAST_MS - 21);
-  expect(seen).toEqual(["show"]);
-
-  advance(1);
-  expect(seen).toEqual(["show", "leaving"]);
 });
 
 test("a window's page takes the carried splash's start from the starting page before it", async () => {

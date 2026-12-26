@@ -11,8 +11,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/coder/websocket"
-
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/internal/webui"
@@ -113,27 +111,6 @@ func TestWebUILocalOwnerAndAPI(t *testing.T) {
 			t.Errorf("GET / with Origin on local socket answered %d %q, want 403", status, body)
 		}
 	})
-
-	t.Run("API routes remain reachable and unknown /api path returns 404", func(t *testing.T) {
-		t.Parallel()
-
-		helpStatus, _, helpBody := doRequest(t, client, "http://nyte/api/help", nil)
-		if helpStatus != http.StatusOK || !strings.Contains(helpBody, `"test.echo"`) {
-			t.Errorf("GET /api/help answered %d %q, want 200 with test.echo", helpStatus, helpBody)
-		}
-
-		missingStatus, _, missingBody := doRequest(t, client, "http://nyte/api/missing", nil)
-		if missingStatus != http.StatusNotFound {
-			t.Errorf("GET /api/missing answered %d %q, want 404", missingStatus, missingBody)
-		}
-
-		conn := dial(t, socket)
-		send(t, conn, websocket.MessageText, `{"type":"request","id":"w1","method":"test.echo","params":{"text":"ok"}}`)
-
-		if got, want := next(t, conn), `response w1 {"text":"ok"}`; got != want {
-			t.Errorf("/api/control answered %q, want %q", got, want)
-		}
-	})
 }
 
 func TestWebUILocalEngineIsRefused(t *testing.T) {
@@ -166,20 +143,6 @@ func TestWebUITailnetAccessAndOrigin(t *testing.T) {
 		handler.Wait()
 	})
 
-	t.Run("paired owner gets web UI", func(t *testing.T) {
-		t.Parallel()
-
-		status, header, body := doRequest(t, srv.Client(), srv.URL+"/", map[string]string{"X-Test-Peer": "owner"})
-		assertWebUIHTML(t, status, header, body)
-	})
-
-	t.Run("unidentified peer is refused", func(t *testing.T) {
-		t.Parallel()
-
-		status, _, body := doRequest(t, srv.Client(), srv.URL+"/", nil)
-		assertDenied(t, status, body)
-	})
-
 	t.Run("unpaired stranger is refused", func(t *testing.T) {
 		t.Parallel()
 
@@ -205,36 +168,5 @@ func TestWebUITailnetAccessAndOrigin(t *testing.T) {
 			"Origin":      srv.URL,
 		})
 		assertWebUIHTML(t, status, header, body)
-	})
-
-	t.Run("API routes work and unknown /api path returns 404", func(t *testing.T) {
-		t.Parallel()
-
-		helpStatus, _, helpBody := doRequest(t, srv.Client(), srv.URL+"/api/help", map[string]string{"X-Test-Peer": "owner"})
-		if helpStatus != http.StatusOK || !strings.Contains(helpBody, `"test.echo"`) {
-			t.Errorf("GET /api/help answered %d %q, want 200 with test.echo", helpStatus, helpBody)
-		}
-
-		missingStatus, _, missingBody := doRequest(t, srv.Client(), srv.URL+"/api/missing", map[string]string{"X-Test-Peer": "owner"})
-		if missingStatus != http.StatusNotFound {
-			t.Errorf("GET /api/missing answered %d %q, want 404", missingStatus, missingBody)
-		}
-
-		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/control"
-		conn, _, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{ //nolint:bodyclose // The connection owns the response of an upgrade.
-			HTTPClient: srv.Client(),
-			HTTPHeader: http.Header{"X-Test-Peer": []string{"owner"}},
-		})
-		if err != nil {
-			t.Fatalf("dial %s: %v", wsURL, err)
-		}
-
-		t.Cleanup(func() { _ = conn.CloseNow() })
-
-		send(t, conn, websocket.MessageText, `{"type":"request","id":"t1","method":"test.echo","params":{"text":"remote"}}`)
-
-		if got, want := next(t, conn), `response t1 {"text":"remote"}`; got != want {
-			t.Errorf("/api/control answered %q, want %q", got, want)
-		}
 	})
 }

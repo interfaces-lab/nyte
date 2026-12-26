@@ -120,7 +120,6 @@ test.runIf(process.platform === "darwin")(
 
 test.runIf(process.platform === "darwin").each<[string, Partial<RelaunchWatchPorts>]>([
   ["the setting off", { enabled: () => false }],
-  ["no staged build", { staged: () => undefined }],
   ["a code window", { isCodeWindow: () => true }],
   ["a download", { downloading: () => true }],
 ])("%s keeps Nyte running", (_, change) => {

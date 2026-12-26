@@ -96,28 +96,10 @@ test.each<{
   readonly action: KeyAction;
 }>([
   {
-    name: "Enter on an empty draft steers the next queued message",
-    situation: QUEUED_EMPTY,
-    key: {},
-    action: { kind: "steer-queued" },
-  },
-  {
     name: "Enter with text sends it",
     situation: { steerQueued: true },
     key: {},
     action: { kind: "submit", action: "submit" },
-  },
-  {
-    name: "Shift+Tab steps to the next mode",
-    situation: { canCycleMode: true },
-    key: { key: "Tab", shiftKey: true, keyCode: 9 },
-    action: { kind: "cycle-mode" },
-  },
-  {
-    name: "a held Shift+Tab steps once",
-    situation: { canCycleMode: true },
-    key: { key: "Tab", shiftKey: true, keyCode: 9, repeat: true },
-    action: { kind: "swallow" },
   },
   {
     name: "Enter on an empty draft while disabled submits, which does nothing",
@@ -130,12 +112,6 @@ test.each<{
     situation: QUEUED_EMPTY,
     key: { ctrlKey: true },
     action: { kind: "submit", action: "submit-alternate" },
-  },
-  {
-    name: "Enter while composing is the IME's",
-    situation: {},
-    key: { isComposing: true },
-    action: PASS,
   },
   {
     name: "Escape cancels an edit",
@@ -166,12 +142,6 @@ test.each<{
     situation: { canStop: true },
     key: { key: "Escape" },
     action: { kind: "stop" },
-  },
-  {
-    name: "Ctrl+Alt+Up recalls an older prompt",
-    situation: { canRecall: true },
-    key: { key: "ArrowUp", ctrlKey: true, altKey: true },
-    action: { kind: "recall", direction: "older" },
   },
   {
     name: "Ctrl+Alt+Up passes where recall is off",

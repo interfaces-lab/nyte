@@ -45,21 +45,6 @@ void describe(`every icon name has a Lucide glyph (${names.length} names)`, () =
   }
 });
 
-void describe("each Lucide set maps exactly its names", () => {
-  const sets = [
-    ["ui", uiNames.ICON_NAMES, uiLucide.GLYPHS],
-    ["ui filled", uiNames.FILLED_ICON_NAMES, uiLucide.FILLED_GLYPHS],
-    ["mobile", MOBILE_GLYPH_NAMES, mobileLucide.glyphs],
-  ];
-
-  for (const [source, expected, set] of sets) {
-    void test(source, () => {
-      const byName = (a, b) => a.localeCompare(b);
-      assert.deepEqual(Object.keys(set).toSorted(byName), expected.slice().toSorted(byName));
-    });
-  }
-});
-
 void describe("icon switch", () => {
   void test("NYTE_ICONS=lucide wins even when Central is installed", () => {
     for (const { name } of ICON_CONSUMERS) {

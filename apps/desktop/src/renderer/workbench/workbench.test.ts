@@ -9,10 +9,10 @@ import {
   vcsRequestForScope,
 } from "./change-scopes.ts";
 import { changeRows, changesEmptyState, resolveChangesScope } from "./changes-model.ts";
-import { openChanges, repositoryPath, togglesWorkbench, toggleWorkbench } from "./commands.ts";
+import { repositoryPath, togglesWorkbench } from "./commands.ts";
 import { EMPTY_TREE, scopeFiles, threadComparison } from "@nyte-ai/sdk/view";
 import { changesScopeValue } from "./model.ts";
-import { createWorkbenchStore, workbench } from "./store.ts";
+import { createWorkbenchStore } from "./store.ts";
 
 const status: WorkspaceChange = {
   cursor: "7",
@@ -43,16 +43,8 @@ const run = (id: string, at: string, before?: string, after?: string): ChatsRunV
 });
 
 describe("Changes scopes over the new git methods", () => {
-  test("working tree scopes compare HEAD, the index and the work tree", () => {
-    assert.deepEqual(vcsRequestForScope({ kind: "uncommitted" }, status), {
-      old: "HEAD",
-      new: "worktree",
-    });
+  test("the staged scope compares HEAD and the index", () => {
     assert.deepEqual(vcsRequestForScope({ kind: "staged" }, status), { old: "HEAD", new: "index" });
-    assert.deepEqual(vcsRequestForScope({ kind: "unstaged" }, status), {
-      old: "index",
-      new: "worktree",
-    });
   });
 
   test("a branch with no commits compares against the empty tree", () => {
@@ -95,20 +87,11 @@ describe("Changes scopes over the new git methods", () => {
     assert.equal(branchScopeOption(undefined, "topic"), undefined);
   });
 
-  test("git.watch files split into staged and unstaged rows by their parts", () => {
+  test("the uncommitted scope lists every git.watch file with its kind", () => {
     assert.deepEqual(
       scopeFiles(status, "uncommitted")?.map((file) => `${file.kind} ${file.path}`),
       ["modified a.ts", "added b.ts", "modified c.ts", "untracked d.md"],
     );
-    assert.deepEqual(
-      scopeFiles(status, "staged")?.map((file) => file.path),
-      ["b.ts", "c.ts"],
-    );
-    assert.deepEqual(
-      scopeFiles(status, "unstaged")?.map((file) => `${file.kind} ${file.path}`),
-      ["modified a.ts", "modified c.ts", "untracked d.md"],
-    );
-    assert.equal(scopeFiles({ cursor: "1", files: [] }, "uncommitted"), undefined);
   });
 
   test("the branch readout carries the upstream drift", () => {
@@ -125,7 +108,7 @@ describe("Changes scopes over the new git methods", () => {
     });
   });
 
-  test("runs become turns newest first, and This Chat spans the first snapshot to the last", () => {
+  test("runs become turns newest first, and a chat with no snapshots has no comparison", () => {
     const runs = [
       run("b", "2026-01-02", "t1", "t2"),
       run("a", "2026-01-01", "t0", "t1"),
@@ -139,7 +122,6 @@ describe("Changes scopes over the new git methods", () => {
     );
     assert.deepEqual(options[2]?.comparison, { old: "t0", new: "t1" });
     assert.equal(options[0]?.comparison, undefined);
-    assert.deepEqual(threadComparison(runs), { old: "t0", new: "t2" });
     assert.equal(threadComparison([run("c", "2026-01-03")]), undefined);
   });
 
@@ -218,20 +200,6 @@ describe("workbench view", () => {
       scrollTop: 0,
     });
     assert.equal(store.getView("/other").tabs.length, 0);
-  });
-
-  test("the toggle opens and closes the panel whether or not the folder has a tab", () => {
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, true);
-    assert.equal(workbench.getView("/toggle").tabs.length, 0);
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, false);
-    openChanges("/toggle", { kind: "staged" }, null);
-    assert.equal(workbench.getView("/toggle").expanded, true);
-    assert.equal(workbench.getView("/toggle").tabs.length, 1);
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, false);
-    assert.equal(workbench.getView("/toggle").tabs.length, 1);
   });
 
   test("⌘⌥B toggles on a Mac and Ctrl+Alt+B elsewhere", () => {

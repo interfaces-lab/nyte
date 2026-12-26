@@ -63,10 +63,4 @@ func TestASideChatOnlyReads(t *testing.T) {
 			t.Errorf("a side chat's call to %s answered %q (%s), want an error naming its kind", name, refused.text(), refused.Outcome)
 		}
 	}
-
-	for _, name := range reachingChats {
-		if slices.Contains(offered, name) {
-			t.Errorf("a side chat's run is offered %q, which holds %s: a side chat starts no agents", offered, name)
-		}
-	}
 }

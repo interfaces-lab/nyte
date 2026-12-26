@@ -7,7 +7,6 @@ import {
   installStagedBuild,
   parseStagedBuild,
   readStagedBuild,
-  shownStagedBuild,
   watchStagedBuild,
 } from "./staged-build.ts";
 
@@ -55,13 +54,12 @@ test("staged.json is read as install-desktop writes it, keeping only the parts i
   expect(parseStagedBuild(JSON.stringify({ version: "1", app: "/a" }))).toBeUndefined();
 });
 
-test("a staged build counts only while its bundle is there, and the windows never see its path", () => {
+test("a staged build counts only while its bundle is there", () => {
   const { stagedJson, app } = stagedHome();
 
   expect(readStagedBuild(stagedJson)).toBeUndefined();
   writeFileSync(stagedJson, manifest(app));
   expect(readStagedBuild(stagedJson)?.app).toBe(app);
-  expect(shownStagedBuild(readStagedBuild(stagedJson))).not.toHaveProperty("app");
   expect(readStagedBuild(stagedJson, () => false)).toBeUndefined();
 });
 

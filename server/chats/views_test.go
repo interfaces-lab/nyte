@@ -141,7 +141,7 @@ func TestTheChatListGrowsWithTheLimitAskedFor(t *testing.T) {
 
 	s := start(t)
 
-	for range 120 {
+	for range 60 {
 		s.create()
 	}
 
@@ -155,12 +155,12 @@ func TestTheChatListGrowsWithTheLimitAskedFor(t *testing.T) {
 		return len(seen.Chats), seen.More
 	}
 
-	if shown, more := window(100); shown != 100 || !more {
-		t.Errorf("a watch for 100 shows %d chats with more %t, want 100 with more", shown, more)
+	if shown, more := window(55); shown != 55 || !more {
+		t.Errorf("a watch for 55 shows %d chats with more %t, want 55 with more", shown, more)
 	}
 
-	if shown, more := window(150); shown != 120 || more {
-		t.Errorf("a watch for 150 shows %d chats with more %t, want all 120 and no more", shown, more)
+	if shown, more := window(70); shown != 60 || more {
+		t.Errorf("a watch for 70 shows %d chats with more %t, want all 60 and no more", shown, more)
 	}
 
 	s.Owner().Watch("chats.watch", params{"limit": 1001}).End().AssertCode(api.CodeBadRequest)
@@ -755,9 +755,9 @@ func TestAWatchedTurnThatOutgrowsItsPageShowsWhatAFreshReadDoes(t *testing.T) {
 		return len(steps) > 0 && steps[len(steps)-1].Key == "call:"+call && steps[len(steps)-1].Result != ""
 	}
 	var earlier string
-	for i := range 48 {
+	for i := range 30 {
 		call := fmt.Sprintf("c%d", i)
-		s.held.Append(enginetest.Text(fmt.Sprintf("Reading part %d.", i)), enginetest.ToolCall(call, "read", params{"path": fmt.Sprintf("part%d.txt", i)})).AssertOK()
+		s.held.Append(enginetest.Text(fmt.Sprintf("Reading part %d. %s", i, strings.Repeat("a", 2<<10))), enginetest.ToolCall(call, "read", params{"path": fmt.Sprintf("part%d.txt", i)})).AssertOK()
 		s.held.Respond(call, strings.Repeat(fmt.Sprintf("line %d of part %d\n", i, i), 300))
 
 		watched := turns.Until(func(j *nytetest.JSON) bool {

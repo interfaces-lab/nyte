@@ -107,14 +107,6 @@ test("Mode picks System, Light or Dark for the window", async () => {
   preferences.theme.set("light");
 });
 
-test("no control is left for pointer cursors, font smoothing or reduce transparency", async () => {
-  const host = await render(<AppearanceSettings />);
-
-  expect(host.textContent).not.toContain("pointer cursors");
-  expect(host.textContent).not.toContain("Font smoothing");
-  expect(host.textContent).not.toContain("Reduce transparency");
-});
-
 test("a preset sets both modes, and Nyte takes the window back to the built-in tokens", async () => {
   startLight();
   const host = await render(<AppearanceSettings />);

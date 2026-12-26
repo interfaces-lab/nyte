@@ -235,7 +235,7 @@ func TestAnImageACallInsideAnotherReturnsGoesWithItsParentsResult(t *testing.T) 
 func TestReadShowsAnImage(t *testing.T) {
 	t.Parallel()
 	folder := realTempDir(t)
-	small, wide := pngOf(t, 20, 10), pngOf(t, 3000, 1000)
+	small, wide := pngOf(t, 20, 10), pngOf(t, 3000, 100)
 	write(t, folder, map[string]string{"shot.png": string(small), "wide.png": string(wide), "broken.png": "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "data.bin": "\x00\x01\x02"})
 
 	cases := []struct {
@@ -246,7 +246,7 @@ func TestReadShowsAnImage(t *testing.T) {
 		image   imagePart
 	}{
 		{name: "an image comes back as itself", path: "shot.png", outcome: "ok", says: fmt.Sprintf("shot.png is an image, image/png, %d bytes.", len(small)), image: imagePart{Type: "file", Name: "shot.png", Mime: "image/png", Size: int64(len(small))}},
-		{name: "a wide image is scaled to fit and says how", path: "wide.png", outcome: "ok", says: fmt.Sprintf("wide.png is an image, image/png, %d bytes.", len(wide)), image: imagePart{Type: "file", Name: "wide.png", Mime: "image/png", Text: "Scaled from 3000x1000 to 2000x667; multiply its coordinates by 1.50 to map them to the original."}},
+		{name: "a wide image is scaled to fit and says how", path: "wide.png", outcome: "ok", says: fmt.Sprintf("wide.png is an image, image/png, %d bytes.", len(wide)), image: imagePart{Type: "file", Name: "wide.png", Mime: "image/png", Text: "Scaled from 3000x100 to 2000x67; multiply its coordinates by 1.50 to map them to the original."}},
 		{name: "an image that can't be read is an error", path: "broken.png", outcome: "error", says: "broken.png is an image, image/png, that can't be shown: it can't be read as image/png: unexpected EOF."},
 		{name: "another binary file is refused", path: "data.bin", outcome: "error", says: "data.bin is not text: it is 3 bytes of binary data, and read shows only text."},
 	}

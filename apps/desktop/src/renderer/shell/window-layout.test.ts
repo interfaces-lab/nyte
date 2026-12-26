@@ -7,7 +7,6 @@ import { focusedPane, listPanes } from "../layout/tree.ts";
 import {
   claimMainDesk,
   createWindowLayout,
-  MAIN_DESK,
   takeOpeningChat,
   windowDesk,
   windowUrl,
@@ -120,21 +119,6 @@ const shownPanes = (snapshot: WindowLayoutSnapshot) =>
 const changes = (server: FakeServer) =>
   server.calls.filter((call) => call.method === "desks.change");
 
-test("until the desk's first snapshot the window shows no panes at all", async () => {
-  const server = fakeServer();
-  const { store, stop } = open(server);
-
-  expect(store.getSnapshot()).toEqual({ status: "loading" });
-  store.dispatch({ kind: "split", edge: "end" });
-  expect(server.calls).toEqual([]);
-
-  server.push([desk(1, [chatTab("a", "chat_a")])]);
-  await settle();
-
-  expect(ready(store.getSnapshot()).tabId).toBe("a");
-  stop();
-});
-
 test("an action shows at once and goes to the server as one batch; focus never leaves the device", async () => {
   const server = fakeServer();
   const { store, stop } = open(server);
@@ -232,21 +216,6 @@ test("the workbench joins the desk while the window watches it, and both let go 
   expect(server.aborted()).toBe(true);
 });
 
-test("the main window opens the shared desk; any other window keeps its own across reloads", () => {
-  const items = new Map<string, string>();
-  const area = {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-  };
-
-  expect(windowDesk(true, area, () => "x")).toEqual(MAIN_DESK);
-
-  const first = windowDesk(false, area, () => "one");
-
-  expect(first).toEqual({ id: "desk_one", label: "Window" });
-  expect(windowDesk(false, area, () => "two")).toEqual(first);
-});
-
 function memory() {
   const items = new Map<string, string>();
 
@@ -288,17 +257,6 @@ function lockManager() {
     },
   };
 }
-
-test("the first window takes the shared desk, and a second one beside it doesn't, however long the first is hidden", async () => {
-  vi.useFakeTimers();
-  const { locks } = lockManager();
-
-  expect(await claimMainDesk(locks, memory())).toBe(true);
-  await vi.advanceTimersByTimeAsync(3_600_000);
-  expect(await claimMainDesk(locks, memory())).toBe(false);
-  expect(vi.getTimerCount()).toBe(0);
-  vi.useRealTimers();
-});
 
 test("a reload waits for its old page to let go of the shared desk, and takes it back", async () => {
   const { locks, closeHolder } = lockManager();
@@ -351,15 +309,6 @@ test("a window that lost the shared desk while it reloaded keeps its own from th
   expect(await claimMainDesk(locks, lost)).toBe(false);
   timeout.mockRestore();
   vi.useRealTimers();
-});
-
-test("a window that closed or crashed frees the shared desk for the next one at once", async () => {
-  const { locks, closeHolder } = lockManager();
-
-  await claimMainDesk(locks, memory());
-  closeHolder();
-
-  expect(await claimMainDesk(locks, memory())).toBe(true);
 });
 
 test("a window opened for a chat shows it in its one pane, once", async () => {

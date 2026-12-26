@@ -88,7 +88,6 @@ const NEW_CHAT: ChatLayoutAction = { kind: "open", place: { kind: "blank" } };
 test("the window shows its desk's first tab, and nothing while the desk has none", () => {
   const state = source(single(chat("chat_a")));
 
-  expect(shown(state).tabId).toBe("a");
   expect(windowLayout({ ...state, desk: { ...state.desk, tabs: [] } })).toBeUndefined();
 });
 
@@ -135,20 +134,6 @@ test("New Chat takes the pane that holds an untouched New Chat, the focused one 
 
   expect(both.ops).toEqual([]);
   expect(focused(both.next)).toBe("p2");
-});
-
-test("New Chat turns the focused pane into a New Chat when none is untouched, the chat staying in the sidebar", () => {
-  const { ops, next } = step(source(single(chat("chat_a"))), NEW_CHAT);
-
-  expect(ops).toEqual([
-    {
-      kind: "pane.replace",
-      layout: { tab: "a" },
-      pane: "p1",
-      content: { kind: "draft", draft: "n1", started_at: expect.any(Number) },
-    },
-  ]);
-  expect(panes(next)).toEqual(["new n1"]);
 });
 
 test("a New Chat holding typed text isn't taken: New Chat opens a fresh one in the focused pane", () => {

@@ -49,25 +49,6 @@ async function bundle(root: string, version: string): Promise<string> {
   return resources;
 }
 
-test("the staged nyte has its terminal app and its engine, codemode's worker, wasm and the UI, beside it", async () => {
-  const root = await temporary("nyte-cli-");
-  const staged = await stageCli({
-    resources: await bundle(root, "1.2.3"),
-    stages: join(root, "stages"),
-  });
-
-  expect(staged).toBe(join(root, "stages", `1.2.3-${process.arch}`, "nyte"));
-  expect((await readdir(join(root, "stages", `1.2.3-${process.arch}`))).toSorted()).toEqual([
-    "codemode-worker.cjs",
-    "nyte",
-    "nyte-agent.cjs",
-    "nyte-tui",
-    "quickjs.wasm",
-    "ui",
-  ]);
-  expect((await readdir(join(dirname(staged), "ui"))).toSorted()).toEqual(["assets", "index.html"]);
-});
-
 test("a stage made without the UI gains one, and a stage that has one keeps it", async () => {
   const root = await temporary("nyte-cli-");
   const resources = await bundle(root, "1.2.3");

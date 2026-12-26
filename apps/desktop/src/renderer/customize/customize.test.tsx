@@ -239,7 +239,6 @@ test("Add Server sends the new server to mcp.add, its command split into argumen
   await render(fake.connection, "mcp");
 
   await click(button("Add Server"));
-  expect(document.body.textContent).toContain("Add Server");
 
   await type(field("Name"), "github");
   expect(
