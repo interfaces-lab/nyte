@@ -250,6 +250,18 @@ func TestARenameWhoseCheckTheServerFailsIsNotApplied(t *testing.T) {
 	}
 }
 
+func TestTheNameInAnImportPathIsNoUse(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{
+		"package.json": "{}\n", "host.ts": "def host\ndef port\n", "app.ts": "import ./host.ts\nuse port\n",
+	})
+	lsptest.Install(t, dir, "typescript-language-server")
+	done := nytetest.New(t).Owner().Call("language.rename", params{"folder": dir, "path": "host.ts", "line": 1, "column": 5, "new_name": "guest"}).Decode[renamed]("")
+	if !done.Applied || done.State != language.Complete || !slices.Equal(done.Others, []string{"app.ts"}) {
+		t.Errorf("the rename answered %+v, want it applied and complete, with app.ts among the others", done)
+	}
+}
+
 func TestARenameAsksAboutEveryPlaceAFileHasTheNameAt(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)

@@ -166,6 +166,8 @@ func (s *Server) keep() {
 // out of the files that have the name into that file's package, as to a
 // built copy of it; or to the file itself where the server has nothing to
 // say of it, as at an import it can't follow. The server lists no such use.
+// The path of an import has the name when a file is named after what it
+// declares. It leads to the file, not to a place in it, and is no use.
 // A file is unchecked too when the server fails to answer for it, and every
 // file when it does not say where the asked name is declared.
 func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, places int, in func(file string) bool) Checked {
@@ -173,19 +175,21 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 	if c.Others = slices.DeleteFunc(c.Others, in); s.LoadsRoot() {
 		return c
 	}
-	leads := func(at map[string]any) (string, error) {
+	leads := func(at map[string]any) (to string, whole bool, err error) {
 		raw, err := s.Request(ctx, "textDocument/definition", at)
 		var places []struct {
-			URI    string `json:"uri"`
-			Target string `json:"targetUri"`
+			URI         string         `json:"uri"`
+			Range       workspace.Span `json:"range"`
+			Target      string         `json:"targetUri"`
+			TargetRange workspace.Span `json:"targetSelectionRange"`
 		}
 		if err != nil || json.Unmarshal(raw, &places) != nil || len(places) == 0 {
-			return "", err
+			return "", false, err
 		}
-		file, _ := uriPath(cmp.Or(places[0].URI, places[0].Target))
-		return file, nil
+		to, _ = uriPath(cmp.Or(places[0].URI, places[0].Target))
+		return to, cmp.Or(places[0].Range, places[0].TargetRange) == workspace.Span{}, nil
 	}
-	declared, failed := leads(at)
+	declared, path, failed := leads(at)
 	if failed == nil && declared == "" {
 		failed = fmt.Errorf("%s does not say where it is declared", s.Name())
 	}
@@ -196,7 +200,10 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 		for _, found := range word.FindAllStringIndex(text, -1) {
 			before := text[:found[0]]
 			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
-			to, err := leads(here)
+			to, whole, err := leads(here)
+			if whole && !path {
+				continue
+			}
 			is := to == declared || !slices.Contains(had, s.rel(to)) && s.Package(to) == home && strings.HasPrefix(to, home)
 			if err == nil && to == file {
 				said, failed := s.Request(ctx, "textDocument/hover", here)

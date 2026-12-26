@@ -363,7 +363,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			result = f.outline(file)
 		case "textDocument/definition":
 			result = []spot{}
-			if at, ok := f.at(file, m.Params.Position); ok {
+			if at, ok := f.at(file, m.Params.Position); at.verb == "import" {
+				result = []spot{located(f.built(filepath.Join(filepath.Dir(file), at.name)), word{})}
+			} else if ok {
 				if to, declared, ok := f.resolve(file, at); ok {
 					result = []spot{located(to, declared)}
 				} else if at.verb == "alias" {
