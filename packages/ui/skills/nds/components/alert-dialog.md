@@ -37,6 +37,7 @@ A modal dialog that asks before a destructive action. Control it with `open` and
 - `description` (`ReactNode`): What the action does and what is lost, shown under the title.
 - `confirmLabel` (`string`): The label of the red confirm button. Usually the same words as the title.
 - `onConfirm` (`() => void`): Runs when the user presses the confirm button. It doesn't close the dialog, so close it here or once the action finishes.
+- `rescue` (`{ label: string; onClick: () => void }`): A way to lose nothing, such as saving a file before it closes. It becomes the main button, after the confirm button.
 - `handle` (`ConfirmHandle<Payload>`): A handle from `createConfirmHandle`. Call `handle.openWithPayload(item)` to open the dialog for one item, and `handle.close()` to close it.
 - `children` (`(payload: Payload) => { title, description, confirmLabel, onConfirm }`): With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`.
 - `pending` (`boolean`, default `false`): Marks the action as running. The confirm button shows a spinner, Cancel is disabled, and Escape no longer closes the dialog. `handle.close()` still does.

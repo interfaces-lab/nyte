@@ -30,7 +30,8 @@ const styles = create({
     flexShrink: 0,
     color: role.contentQuaternary,
   },
-  crumb: { minWidth: 0 },
+  crumb: { minWidth: 0, flexShrink: 1000 },
+  currentCrumb: { flexShrink: 1 },
   current: { color: role.contentPrimary, fontWeight: type.weightMedium },
 });
 
@@ -103,7 +104,7 @@ function BreadcrumbsCrumb({
       variant="ghost"
       size={use(SizeContext)}
       iconOnly={false}
-      xstyle={styles.crumb}
+      xstyle={[styles.crumb, current && styles.currentCrumb]}
     >
       {icon}
       <span onPointerEnter={titleWhenCut} {...props(truncate, current && styles.current)}>

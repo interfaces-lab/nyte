@@ -72,6 +72,7 @@ One result. Run its action from `onClick`.
 - `value` (`unknown`, required): The item's value. It has to match an entry in the popup's `items`.
 - `leading` (`ReactNode`): An icon or other mark before the label. Screen readers skip it.
 - `meta` (`ReactNode`): Secondary text at the end of the row, such as a file's folder.
+- `cut` (`"label" | "meta"`, default `"label"`): What gives way first in a row too narrow for both. Pass `meta` for a file, whose name matters more than its folder.
 - `shortcut` (`readonly string[]`): The keys of the command's shortcut, shown as keycaps at the end of the row.
 - `xstyle` (`StyleXStyles`, web only): StyleX styles for its place in a layout, limited to margin, flex and grid placement.
 

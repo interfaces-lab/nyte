@@ -27,6 +27,7 @@ interface ConfirmContent {
   readonly description: ReactNode;
   readonly confirmLabel: string;
   readonly onConfirm: () => void;
+  readonly rescue?: { readonly label: string; readonly onClick: () => void };
 }
 
 function ConfirmActions({
@@ -34,8 +35,9 @@ function ConfirmActions({
   pending,
   confirmLabel,
   onConfirm,
+  rescue,
   onDontAskAgain,
-}: Pick<ConfirmContent, "confirmLabel" | "onConfirm"> & {
+}: Pick<ConfirmContent, "confirmLabel" | "onConfirm" | "rescue"> & {
   readonly cancelRef: RefObject<HTMLButtonElement | null>;
   readonly pending: boolean;
   readonly onDontAskAgain: (() => void) | undefined;
@@ -62,9 +64,10 @@ function ConfirmActions({
           }
         />
         <Button
-          variant="solid"
+          variant={rescue === undefined ? "solid" : "outline"}
           tone="danger"
-          loading={pending}
+          disabled={rescue !== undefined && pending}
+          loading={rescue === undefined && pending}
           onClick={() => {
             if (dontAskAgain) onDontAskAgain?.();
             onConfirm();
@@ -72,6 +75,11 @@ function ConfirmActions({
         >
           {confirmLabel}
         </Button>
+        {rescue !== undefined && (
+          <Button variant="solid" tone="primary" loading={pending} onClick={rescue.onClick}>
+            {rescue.label}
+          </Button>
+        )}
       </Dialog.Footer>
     </>
   );
@@ -137,6 +145,7 @@ export function ConfirmDialog<Payload>(
                 pending={pending}
                 confirmLabel={content.confirmLabel}
                 onConfirm={content.onConfirm}
+                rescue={content.rescue}
                 onDontAskAgain={onDontAskAgain}
               />
             </Dialog.Popup>

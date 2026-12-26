@@ -5,9 +5,12 @@ import { appearance, motion, role, type } from "../styles/vars.stylex.ts";
 
 const BULLET_SIZE = "5px";
 
+const PROSE_MEASURE = "var(--_prose-measure)";
+
 export const proseStyles = create({
   root: {
     "--_prose-citation-color": role.contentAccent,
+    "--_prose-measure": type.proseMeasure,
     display: "flow-root",
     width: "100%",
     minWidth: 0,
@@ -15,6 +18,7 @@ export const proseStyles = create({
     userSelect: "text",
   },
   paragraph: {
+    maxWidth: PROSE_MEASURE,
     marginInline: 0,
     marginBlockStart: {
       default: space.s4,
@@ -39,8 +43,9 @@ export const proseStyles = create({
     },
   },
   heading: {
+    maxWidth: PROSE_MEASURE,
     marginInline: 0,
-    marginBlockStart: { default: type.leadingLg, ":first-child": 0 },
+    marginBlockStart: { default: space.s4, ":first-child": 0 },
     marginBlockEnd: { default: space.s1, ":last-child": 0 },
     fontWeight: type.weightSemibold,
     lineHeight: type.leadingLg,
@@ -65,13 +70,14 @@ export const proseStyles = create({
     marginBlockEnd: { default: space.s1_5, ":last-child": 0 },
     fontSize: type.fontLg,
   },
-  h4: { fontSize: "1em", marginBlockStart: { default: space.s3, ":first-child": 0 } },
+  h4: { fontSize: "1em" },
   h5: { fontSize: "0.866em", color: role.contentSecondary },
   h6: { fontSize: "0.8em", color: role.contentSecondary },
   list: {
     display: "flex",
     flexDirection: "column",
     gap: space.s2,
+    maxWidth: PROSE_MEASURE,
     marginInline: 0,
     marginBlockStart: { default: space.s2, ":is(li > ul, li > ol)": space.s1, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
@@ -118,7 +124,7 @@ export const proseStyles = create({
     backgroundColor: { default: role.bgMuted, ":is([data-nyte-linked])": "transparent" },
     color: "inherit",
     fontFamily: type.fontMono,
-    fontSize: type.fontCode,
+    fontSize: `max(${type.fontCode}, calc(13em / 15))`,
     letterSpacing: type.letterBase,
     lineHeight: type.leadingCode,
     whiteSpace: "break-spaces",
@@ -189,6 +195,7 @@ export const proseStyles = create({
     userSelect: "none",
   },
   blockquote: {
+    maxWidth: PROSE_MEASURE,
     marginInline: 0,
     marginBlockStart: { default: space.s3, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },

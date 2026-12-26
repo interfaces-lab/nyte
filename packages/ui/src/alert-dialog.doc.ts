@@ -62,6 +62,11 @@ export const doc: ComponentDoc<typeof import("./alert-dialog.tsx")> = {
             "Runs when the user presses the confirm button. It doesn't close the dialog, so close it here or once the action finishes.",
           type: "() => void",
         },
+        rescue: {
+          description:
+            "A way to lose nothing, such as saving a file before it closes. It becomes the main button, after the confirm button.",
+          type: "{ label: string; onClick: () => void }",
+        },
         handle: {
           description:
             "A handle from `createConfirmHandle`. Call `handle.openWithPayload(item)` to open the dialog for one item, and `handle.close()` to close it.",

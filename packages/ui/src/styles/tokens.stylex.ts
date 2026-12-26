@@ -58,6 +58,7 @@ export const typography = defineVars({
   "--nyte-line-height-3xl": "round(up, calc(var(--nyte-font-size-base) * 34 / 13), 1px)",
   "--nyte-line-height-code": "round(up, calc(var(--nyte-font-size-code) * 18 / 12), 1px)",
   "--nyte-line-height-prose": "round(up, calc(var(--nyte-font-size-base) * 20 / 13), 1px)",
+  "--nyte-prose-measure": "65ch",
   "--nyte-letter-spacing-base": "0em",
   "--nyte-letter-spacing-lg": "-0.016em",
   "--nyte-font-weight-regular": "400",

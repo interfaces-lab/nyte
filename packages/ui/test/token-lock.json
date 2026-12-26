@@ -785,6 +785,7 @@
       "--nyte-line-height-sm",
       "--nyte-line-height-xl",
       "--nyte-line-height-xs",
+      "--nyte-prose-measure",
       "--nyte-ui-font-inter",
       "--nyte-ui-font-system"
     ],
@@ -959,6 +960,7 @@
       "leadingXs",
       "letterBase",
       "letterLg",
+      "proseMeasure",
       "uiFontInter",
       "uiFontSystem",
       "weightMedium",

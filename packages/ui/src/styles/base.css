@@ -2,6 +2,12 @@
 @import "./scroll-area.css";
 @import "./forced-colors.css";
 
+@property --_prose-measure {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
 @layer base {
   *,
   ::after,
@@ -179,6 +185,10 @@
 
   ::-webkit-search-decoration {
     -webkit-appearance: none;
+  }
+
+  ::-webkit-search-cancel-button {
+    display: none;
   }
 
   ::-webkit-date-and-time-value {

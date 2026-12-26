@@ -68,6 +68,7 @@ export const type = defineConsts({
   leading3xl: "var(--nyte-line-height-3xl)",
   leadingCode: "var(--nyte-line-height-code)",
   leadingProse: "var(--nyte-line-height-prose)",
+  proseMeasure: "var(--nyte-prose-measure)",
   letterBase: "var(--nyte-letter-spacing-base)",
   letterLg: "var(--nyte-letter-spacing-lg)",
   weightRegular: "var(--nyte-font-weight-regular)",

@@ -24,9 +24,10 @@ const styles = create({
     width: "max-content",
     maxHeight: "min(320px, var(--available-height))",
     padding: 0,
-    overflowY: "auto",
-    overscrollBehavior: "contain",
+    overflow: "hidden",
   },
+  // WARNING: the popup draws its border inside itself, so what scrolls must be a box within it.
+  scroll: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
   section: {
     display: "flex",
     flexDirection: "column",
@@ -80,7 +81,6 @@ export function EditorPopup({
       <Popover.Portal>
         <Popover.Positioner anchor={anchor} side={side} align="start" sideOffset={4}>
           <Popover.Popup
-            data-nyte-scrollport=""
             initialFocus={false}
             aria-label={label}
             role={popupRole}
@@ -88,7 +88,9 @@ export function EditorPopup({
             onPointerEnter={onPointerEnter}
             onPointerLeave={onPointerLeave}
           >
-            {children}
+            <div data-nyte-scrollport="" {...props(styles.scroll)}>
+              {children}
+            </div>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

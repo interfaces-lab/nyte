@@ -121,6 +121,12 @@ export const doc: ComponentDoc<typeof import("./command.tsx")> = {
           description: "Secondary text at the end of the row, such as a file's folder.",
           type: "ReactNode",
         },
+        cut: {
+          description:
+            "What gives way first in a row too narrow for both. Pass `meta` for a file, whose name matters more than its folder.",
+          type: '"label" | "meta"',
+          default: "label",
+        },
         shortcut: {
           description:
             "The keys of the command's shortcut, shown as keycaps at the end of the row.",
