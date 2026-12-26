@@ -131,7 +131,7 @@ function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactEle
       disabled={find.isPending || state.kind === "checking" || state.kind === "downloading"}
       onClick={() => find.mutate()}
     >
-      Check Now
+      Check for Updates
     </Button>
   );
 }

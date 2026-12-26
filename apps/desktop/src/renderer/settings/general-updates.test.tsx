@@ -163,7 +163,7 @@ test("off macOS the Default app row hides, and in a browser only Developer mode 
   const web = await render(<GeneralSettings />);
 
   expect(web.textContent).not.toContain("Start with");
-  expect(web.textContent).not.toContain("Check Now");
+  expect(web.textContent).not.toContain("Check for Updates");
   expect(web.textContent).toContain("Developer mode");
 });
 
@@ -173,7 +173,7 @@ test("General opens on the update card, above the app's rows", async () => {
   const text = host.textContent ?? "";
 
   expect(text).toContain("Nyte is up to date");
-  expect(button(host, "Check Now")).toBeDefined();
+  expect(button(host, "Check for Updates")).toBeDefined();
   expect(text.indexOf("Nyte is up to date")).toBeLessThan(
     text.indexOf("Open folders and files in"),
   );
@@ -193,7 +193,7 @@ test("Updates checks on a click, then offers the restart once the update is read
   expect(host.textContent).toContain("Nyte is up to date");
   expect(host.textContent).toContain("Version 0.4.0");
 
-  await click(button(host, "Check Now"));
+  await click(button(host, "Check for Updates"));
   expect(shell.calls).toEqual(["find"]);
 
   await act(async () =>
@@ -203,7 +203,7 @@ test("Updates checks on a click, then offers the restart once the update is read
       state: { kind: "downloading", version: "0.4.1", percent: 10 },
     }),
   );
-  expect(button(host, "Check Now")?.disabled).toBe(true);
+  expect(button(host, "Check for Updates")?.disabled).toBe(true);
 
   await act(async () =>
     shell.updates({
@@ -212,7 +212,7 @@ test("Updates checks on a click, then offers the restart once the update is read
       state: { kind: "ready", version: "0.4.1" },
     }),
   );
-  expect(button(host, "Check Now")).toBeUndefined();
+  expect(button(host, "Check for Updates")).toBeUndefined();
   expect(host.textContent).toContain("Nyte 0.4.1 is ready");
 
   await click(button(host, "Restart to Update"));
@@ -232,7 +232,7 @@ test("a copy that can't update has no button, only the reason", async () => {
 
   expect(host.textContent).toContain("Nyte 0.4.0-dev");
   expect(host.textContent).toContain("This is a development build.");
-  expect(button(host, "Check Now")).toBeUndefined();
+  expect(button(host, "Check for Updates")).toBeUndefined();
   expect(host.querySelector('[aria-label="Channel"]')?.textContent).toBe("Nightly");
 });
 

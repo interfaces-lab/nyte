@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { MentionFile } from "../lib/use-folder-files.ts";
 import { fileFromUrl, referenceTitle } from "./message-references.ts";
 import type { MessageReference } from "./message-references.ts";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { openExternal } from "../lib/open-external.ts";
 import { inlineCodeReference } from "./code-citations.ts";
 
 const NO_FILES: readonly MentionFile[] = [];
@@ -67,18 +67,12 @@ function citation(reference: MessageReference | undefined): MarkdownFile | undef
   };
 }
 
-function openExternally(url: string): void {
-  void getShellBridge()
-    .openExternal(url)
-    .catch(() => undefined);
-}
-
 export function Prose({
   markdown,
   streaming = false,
   files = NO_FILES,
   onOpenFile,
-  onOpenUrl = openExternally,
+  onOpenUrl = openExternal,
 }: ProseProps): ReactElement {
   const cite = use(AgentCitationContext);
 

@@ -4,7 +4,9 @@ import { serverUpdate } from "./server-update.ts";
 
 const OLD = { version: "1.2.3", build: "old" };
 
-function updating(restart = vi.fn(async () => undefined)) {
+const mayLose = async (): Promise<boolean> => false;
+
+function updating(restart = vi.fn(async () => true)) {
   const seen: ShellServerUpdate["kind"][] = [];
   const update = serverUpdate({ restart, changed: ({ kind }) => seen.push(kind) });
 
@@ -44,11 +46,22 @@ test("a server something else replaced has no update waiting", () => {
 });
 
 test("a restart says so while it runs, and one that fails leaves the update available", async () => {
-  const restart = vi.fn(async () => undefined).mockRejectedValueOnce(new Error("Couldn't start"));
+  const restart = vi
+    .fn(async () => true)
+    .mockRejectedValueOnce(new Error("Couldn't start"))
+    .mockResolvedValueOnce(false);
   const { seen, update } = updating(restart);
 
   update.found(OLD, "1.2.4");
-  await expect(update.restart()).rejects.toThrow("Couldn't start");
-  await update.restart();
-  expect(seen).toEqual(["available", "restarting", "available", "restarting", "current"]);
+  await expect(update.restart(mayLose)).rejects.toThrow("Couldn't start");
+  await update.restart(mayLose);
+  expect(seen, "the owner kept the old server").toEqual([
+    "available",
+    "restarting",
+    "available",
+    "restarting",
+    "available",
+  ]);
+  await update.restart(mayLose);
+  expect(seen.slice(-2)).toEqual(["restarting", "current"]);
 });

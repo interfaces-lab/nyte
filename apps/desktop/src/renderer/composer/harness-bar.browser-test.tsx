@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
 import { HarnessBar } from "./harness-bar.tsx";
+import { ManageProviders } from "../models/picker.tsx";
 import type { Answerer } from "./harness.ts";
 
 const WIDTHS = [600, 448, 280];
@@ -33,14 +34,14 @@ const wait = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-function Row(): ReactElement {
+function Row({ agents }: { readonly agents: readonly ModelsProvider[] }): ReactElement {
   const [answerer, setAnswerer] = useState<Answerer>({ kind: "chat" });
 
   return (
     <HarnessBar
       answerer={answerer}
       host="A Computer With a Very Long Name"
-      agents={AGENTS}
+      agents={agents}
       off={[]}
       onSelect={setAnswerer}
       onSwitch={() => undefined}
@@ -54,12 +55,18 @@ export async function run(): Promise<string> {
   document.body.append(host);
   createRoot(host).render(
     <TooltipProvider>
-      <Row />
+      <Row agents={AGENTS} />
+      <ManageProviders value={() => undefined}>
+        <div data-alone="">
+          <Row agents={[]} />
+        </div>
+      </ManageProviders>
     </TooltipProvider>,
   );
 
   await wait(200);
-  const buttons = [...host.querySelectorAll("button")];
+  const alone = [...host.querySelectorAll<HTMLElement>("[data-alone] button")];
+  const buttons = [...host.querySelectorAll("button")].filter((each) => !alone.includes(each));
 
   const inReach = (button: HTMLElement): boolean => {
     const { left, right, top } = button.getBoundingClientRect();
@@ -90,5 +97,11 @@ export async function run(): Promise<string> {
     }
   }
 
-  return JSON.stringify(reached);
+  const apart = [600, 448, 280, 200].filter((width) => {
+    host.style.width = `${String(width)}px`;
+
+    return alone.length === 3 && alone.every((button) => inReach(button));
+  });
+
+  return JSON.stringify({ reached, apart });
 }

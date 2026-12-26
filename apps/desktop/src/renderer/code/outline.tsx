@@ -219,7 +219,8 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     gap: space.s1_5,
-    paddingInline: space.s2,
+    paddingInlineStart: space.s2,
+    paddingInlineEnd: space.s5,
     flexShrink: 0,
   },
   fileIdentity: {
@@ -241,6 +242,7 @@ const styles = create({
     fontVariantNumeric: "tabular-nums",
   },
   controls: {
+    display: "grid",
     paddingInline: space.s2,
     flexShrink: 0,
   },

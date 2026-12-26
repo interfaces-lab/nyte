@@ -72,8 +72,13 @@ export function ChatMenuItems({
       <MenuItem icon="pencil" onClick={onRename}>
         Rename Chat…
       </MenuItem>
-      {chat.forkable && onFork !== undefined && (
-        <MenuItem icon="fork" onClick={onFork}>
+      {onFork !== undefined && (
+        <MenuItem
+          icon="fork"
+          disabled={!chat.forkable}
+          title={chat.forkable ? undefined : "Available when the agent is done"}
+          onClick={onFork}
+        >
           Fork Chat
         </MenuItem>
       )}

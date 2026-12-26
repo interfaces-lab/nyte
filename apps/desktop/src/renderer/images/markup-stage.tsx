@@ -121,6 +121,7 @@ export function Stage(input: {
   readonly onMark: (mark: Mark, fresh: readonly Point[] | undefined) => void;
   readonly onErase: (ids: readonly number[]) => void;
   readonly onCropStart: () => void;
+  readonly onWheelCrop: (edit: Edit) => void;
   readonly onCrop: (edit: Edit) => void;
   readonly onCropEnd: (edit: Edit) => void;
   readonly onFreeze: (camera: Camera) => void;
@@ -157,8 +158,6 @@ export function Stage(input: {
       }
     | undefined
   >(undefined);
-
-  const wheelIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const view = cameraMatrix(input.viewport, input.camera);
   const full = view.multiply(orientation(input.image, input.edit));
@@ -197,25 +196,12 @@ export function Stage(input: {
 
     observer.observe(element);
 
-    return () => {
-      observer.disconnect();
-      clearTimeout(wheelIdle.current);
-    };
+    return () => observer.disconnect();
   });
 
   const onWheel = (event: WheelEvent, element: SVGSVGElement) => {
     event.preventDefault();
-
-    if (wheelIdle.current === undefined) input.onCropStart();
-    else clearTimeout(wheelIdle.current);
-
-    const next = wheeled(event, element.getBoundingClientRect());
-
-    input.onCrop(next);
-    wheelIdle.current = setTimeout(() => {
-      wheelIdle.current = undefined;
-      input.onCropEnd(next);
-    }, 240);
+    input.onWheelCrop(wheeled(event, element.getBoundingClientRect()));
   };
 
   const wheeled = (event: WheelEvent, box: DOMRect): Edit => {

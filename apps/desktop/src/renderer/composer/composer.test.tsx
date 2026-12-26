@@ -577,6 +577,22 @@ describe("Pasting", () => {
     });
   }
 
+  it("keeps the selected text when an image is pasted where files aren't taken", () => {
+    const documents: string[] = [];
+    render(
+      <Composer
+        variant="new-chat"
+        document={{ text: "keep me", selectionStart: 0, selectionEnd: 7 }}
+        onDocumentChange={(next) => documents.push(next.text)}
+        onSubmit={() => undefined}
+      />,
+    );
+
+    paste("");
+    expect(document.querySelector('[contenteditable="true"]')?.textContent).toBe("keep me");
+    expect(documents).not.toContain("");
+  });
+
   it("shows a long paste as a chip, and the same paste again as its text", () => {
     const body = Array.from({ length: 12 }, (_, at) => `line ${String(at + 1)}`).join("\n");
     const documents: string[] = [];
@@ -646,7 +662,7 @@ describe("Mention suggestions", () => {
           suggestionCatalog={{
             status: "ready",
             data: {
-              commands: [{ name: "compact", description: "Summarize the chat.", owner: "" }],
+              commands: [{ name: "compact", description: "Summarize the chat.", source: "" }],
               skills: [],
             },
           }}

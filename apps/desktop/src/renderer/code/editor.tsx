@@ -34,7 +34,7 @@ import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { FindBar } from "./find-bar.tsx";
 import { baseName, plural } from "./format.ts";
-import { primaryModifier } from "../language/hover-doc.tsx";
+import { primaryModifier } from "../lib/window-keys.ts";
 import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { activeTab, tabFolder, tabKey, tabTitle } from "./split-layout.ts";
@@ -314,9 +314,6 @@ export function EditorPane({
           event.stopPropagation();
           actions.dispatch("pane.zoom");
         }
-        if (event.key !== "s" || !primaryModifier(event, mac)) return;
-        event.preventDefault();
-        save(false);
       }}
       {...props(styles.pane)}
     >

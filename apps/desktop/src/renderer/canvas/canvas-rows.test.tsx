@@ -80,3 +80,42 @@ test("the transcript holds a canvas's place at its height while its code is read
   expect(transcript([revenue])).toMatch(/Revenue[\s\S]*height:212px/u);
   expect(transcript()).not.toContain("height:212px");
 });
+
+test("a canvas gives way only to a newer version that is on the path shown", () => {
+  const first = { ...revenue, latest: 2 };
+  const second = { ...revenue, call: "toolu_again", version: 2, latest: 2, title: "Revenue" };
+  const byCall = canvasesByCall([first, second]);
+  const shown = (...calls: readonly string[]): string => {
+    const steps = calls.map((call) => drew(call));
+    const turn: ChatsTurn = {
+      id: "turn_1",
+      run: "run_1",
+      created_at: "2026-12-12T09:00:00.000Z",
+      sequence: "1",
+      text: "Chart the revenue",
+      work: { steps: 1 },
+      steps,
+    };
+
+    return renderToStaticMarkup(
+      <ChatTranscript
+        turns={[turn]}
+        runs={[{ id: "run_1", status: "completed", created_at: turn.created_at }]}
+        work={new Map([[turn.id, { status: "ready", data: { steps } }]])}
+        scope={{
+          chatId: "chat_1",
+          readEntry: () => Promise.reject(new Error("unread")),
+          canvases: {
+            chat: "chat_1",
+            byCall,
+            read: () => new Promise(() => undefined),
+            save: () => undefined,
+          },
+        }}
+      />,
+    );
+  };
+
+  expect(shown("toolu_first", "toolu_again")).toContain("updated to version 2 below");
+  expect(shown("toolu_first")).not.toContain("updated to version");
+});

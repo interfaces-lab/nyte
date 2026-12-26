@@ -3,6 +3,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { first } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, Serving, SettingsSetting } from "@nyte-ai/sdk/server";
 import { localSocket } from "@nyte-ai/sdk/server/node";
+import { runIsActive } from "@nyte-ai/sdk/view";
 import type { ServerActivity } from "../shared/update-state.ts";
 
 export interface ServerSnapshot {
@@ -124,10 +125,6 @@ export function readSwitch(
   return typeof value === "boolean" ? value : fallback;
 }
 
-export function runWorking(row: Pick<ChatsRow, "status">): boolean {
-  return row.status === "running" || row.status === "stopping";
-}
-
 const ACTIVITY_MS = 15_000;
 
 export async function readActivity(connection: Connection): Promise<ServerActivity> {
@@ -141,7 +138,7 @@ export async function readActivity(connection: Connection): Promise<ServerActivi
     const { terminals } = await first(connection, "terminals.watch", {}, { signal });
 
     return {
-      runs: new Set(rows.filter(runWorking).map((row) => row.id)).size,
+      runs: new Set(rows.filter(runIsActive).map((row) => row.id)).size,
       jobs: terminals.filter((terminal) => terminal.busy && terminal.exit === undefined).length,
     };
   } finally {

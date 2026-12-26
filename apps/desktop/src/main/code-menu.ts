@@ -1,65 +1,48 @@
 import type { MenuItemConstructorOptions } from "electron";
+import { CODE_COMMAND_NAMES } from "../shared/code-command-names.ts";
 import type { CodeMenuCommand } from "../shared/code-contract.ts";
+import { helpMenu, macAppMenu, settingsItem } from "./standard-menus.ts";
+import type { StandardMenuOptions } from "./standard-menus.ts";
 
-export interface CodeMenuOptions {
-  readonly platform?: NodeJS.Platform;
-  readonly name: string;
+export interface CodeMenuOptions extends StandardMenuOptions {
   readonly command: (command: CodeMenuCommand) => void;
   readonly newWindow: () => void;
   readonly openNyte: () => void;
-  readonly openSettings: () => void;
   readonly zoom: (step: -1 | 0 | 1) => void;
 }
 
 export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorOptions[] {
   const macOS = (options.platform ?? process.platform) === "darwin";
-  const send = (command: CodeMenuCommand) => () => options.command(command);
-
-  const settings: MenuItemConstructorOptions = {
-    label: "Settings…",
-    accelerator: "CommandOrControl+,",
-    click: options.openSettings,
-  };
+  const item = (
+    command: keyof typeof CODE_COMMAND_NAMES,
+    accelerator?: string,
+  ): MenuItemConstructorOptions => ({
+    id: command,
+    label: CODE_COMMAND_NAMES[command],
+    ...(accelerator === undefined ? {} : { accelerator }),
+    click: () => options.command(command),
+  });
 
   return [
-    ...(macOS
-      ? [
-          {
-            label: options.name,
-            submenu: [
-              { role: "about" },
-              { type: "separator" },
-              settings,
-              { type: "separator" },
-              { role: "services" },
-              { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              { type: "separator" },
-              { role: "quit" },
-            ],
-          } satisfies MenuItemConstructorOptions,
-        ]
-      : []),
+    ...(macOS ? [macAppMenu(options)] : []),
     {
       label: "File",
       submenu: [
-        { label: "New File…", accelerator: "CommandOrControl+N", click: send("new-file") },
+        item("new-file", "CommandOrControl+N"),
         { label: "New Window", accelerator: "Shift+CommandOrControl+N", click: options.newWindow },
         { type: "separator" },
-        { label: "Open Folder…", accelerator: "CommandOrControl+O", click: send("open-folder") },
-        { label: "Go to File…", click: send("quick-open") },
+        item("open-folder", "CommandOrControl+O"),
+        item("quick-open"),
         { type: "separator" },
-        { label: "Save", accelerator: "CommandOrControl+S", click: send("save") },
-        { label: "Save All", accelerator: "Alt+CommandOrControl+S", click: send("save-all") },
+        item("save", "CommandOrControl+S"),
+        item("save-all", "Alt+CommandOrControl+S"),
         { type: "separator" },
-        { label: "Close Tab", accelerator: "CommandOrControl+W", click: send("close-tab") },
+        item("close-tab", "CommandOrControl+W"),
         ...(macOS
           ? ([
               { role: "close", label: "Close Window", accelerator: "Shift+CommandOrControl+W" },
             ] as const)
-          : ([{ type: "separator" }, settings, { role: "quit" }] as const)),
+          : ([{ type: "separator" }, settingsItem(options), { role: "quit" }] as const)),
       ],
     },
     {
@@ -73,13 +56,9 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
         { role: "paste" },
         { role: "selectAll" },
         { type: "separator" },
-        { label: "Find…", accelerator: "CommandOrControl+F", click: send("find") },
-        {
-          label: "Find and Replace…",
-          accelerator: "CommandOrControl+Alt+F",
-          click: send("find-replace"),
-        },
-        { label: "Format Document", accelerator: "Shift+Alt+F", click: send("format-document") },
+        item("find", "CommandOrControl+F"),
+        item("find-replace", "CommandOrControl+Alt+F"),
+        item("format-document", "Shift+Alt+F"),
       ],
     },
     {
@@ -87,38 +66,22 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
       submenu: [
         { label: "Switch to Nyte", accelerator: "Control+Shift+1", click: options.openNyte },
         { type: "separator" },
-        {
-          label: "Command Menu…",
-          accelerator: "CommandOrControl+Shift+P",
-          click: send("command-menu"),
-        },
+        item("command-menu", "CommandOrControl+Shift+P"),
         { type: "separator" },
-        {
-          label: "Toggle Sidebar",
-          accelerator: "CommandOrControl+B",
-          click: send("toggle-sidebar"),
-        },
-        { label: "Show Files", click: send("view-files") },
-        {
-          label: "Search in Folder",
-          accelerator: "CommandOrControl+Shift+F",
-          click: send("view-search"),
-        },
-        { label: "Show Changes", click: send("view-changes") },
-        { label: "Show Outline", click: send("view-outline") },
+        item("toggle-sidebar", "CommandOrControl+B"),
+        item("view-files"),
+        item("view-search", "CommandOrControl+Shift+F"),
+        item("view-changes"),
+        item("view-outline"),
         { type: "separator" },
-        {
-          label: "Toggle Problems",
-          accelerator: "CommandOrControl+Shift+M",
-          click: send("toggle-problems"),
-        },
-        { label: "Toggle Terminal", accelerator: "Control+`", click: send("toggle-terminal") },
-        { label: "Toggle Chat", accelerator: "CommandOrControl+Alt+B", click: send("toggle-chat") },
+        item("toggle-problems", "CommandOrControl+Shift+M"),
+        item("toggle-terminal", "Control+`"),
+        item("toggle-chat", "CommandOrControl+Alt+B"),
         { type: "separator" },
-        { label: "Split Right", accelerator: "CommandOrControl+\\", click: send("split-right") },
-        { label: "Split Down", click: send("split-down") },
-        { label: "Maximize Pane", click: send("toggle-zoom") },
-        { label: "Close Pane", click: send("close-pane") },
+        item("split-right", "CommandOrControl+\\"),
+        item("split-down"),
+        item("toggle-zoom"),
+        item("close-pane"),
         { type: "separator" },
         { role: "reload" },
         { role: "forceReload" },
@@ -134,49 +97,26 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
     {
       label: "Go",
       submenu: [
-        {
-          label: "Go Back",
-          click: send("go-back"),
-          ...(macOS ? { accelerator: "Command+[" } : {}),
-        },
-        {
-          label: "Go Forward",
-          click: send("go-forward"),
-          ...(macOS ? { accelerator: "Command+]" } : {}),
-        },
+        item("go-back", macOS ? "Command+[" : undefined),
+        item("go-forward", macOS ? "Command+]" : undefined),
         { type: "separator" },
-        { label: "Go to File…", accelerator: "CommandOrControl+P", click: send("quick-open") },
-        {
-          label: "Go to Symbol…",
-          accelerator: "CommandOrControl+Shift+O",
-          click: send("go-to-symbol"),
-        },
-        {
-          label: "Go to Symbol in Folder…",
-          accelerator: "CommandOrControl+T",
-          click: send("go-to-workspace-symbol"),
-        },
-        { label: "Go to Line…", accelerator: "Control+G", click: send("go-to-line") },
+        item("quick-open", "CommandOrControl+P"),
+        item("go-to-symbol", "CommandOrControl+Shift+O"),
+        item("go-to-workspace-symbol", "CommandOrControl+T"),
+        item("go-to-line", "Control+G"),
         { type: "separator" },
-        { label: "Next Tab", accelerator: "CommandOrControl+Shift+]", click: send("next-tab") },
-        {
-          label: "Previous Tab",
-          accelerator: "CommandOrControl+Shift+[",
-          click: send("previous-tab"),
-        },
-        { label: "Last Used Tab", accelerator: "Control+Tab", click: send("last-tab") },
+        item("next-tab", "CommandOrControl+Shift+]"),
+        item("previous-tab", "CommandOrControl+Shift+["),
+        item("last-tab", "Control+Tab"),
         { type: "separator" },
-        { label: "Go to Definition", accelerator: "F12", click: send("go-to-definition") },
-        { label: "Go to Type Definition", click: send("go-to-type-definition") },
-        {
-          label: "Go to Implementations",
-          accelerator: "CommandOrControl+F12",
-          click: send("go-to-implementation"),
-        },
-        { label: "Find All References", accelerator: "Shift+F12", click: send("find-references") },
-        { label: "Show Call Hierarchy", click: send("call-hierarchy") },
+        item("go-to-definition", "F12"),
+        item("go-to-type-definition"),
+        item("go-to-implementation", "CommandOrControl+F12"),
+        item("find-references", "Shift+F12"),
+        item("call-hierarchy"),
       ],
     },
     { role: "windowMenu" },
+    helpMenu(options),
   ];
 }

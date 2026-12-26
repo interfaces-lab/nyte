@@ -13,6 +13,8 @@ export function fakeEditor(text: string, options: FakeEditorOptions = {}) {
   const changes: EditorChange[][] = [];
   const editor = {
     getEditState: () => ({ document }),
+    getFile: () => ({ name: "a.ts", contents: document.getText() }),
+    getText: () => document.getText(),
     getViewState: () => ({ selections: selections.map((selection) => ({ ...selection })) }),
     applyEdits: (edits: TextEdit[]) => {
       const resolved = document.resolveEdits(edits).map((edit) => ({
@@ -42,6 +44,11 @@ export function fakeEditor(text: string, options: FakeEditorOptions = {}) {
 
   return {
     changes,
+    undo: (): void => {
+      const [change] = document.undo() ?? [];
+
+      if (change !== undefined) options.onChange?.(change.changes);
+    },
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the editor calls the code under test makes, over a real document
     editor: editor as unknown as Editor<"file">,
     document,

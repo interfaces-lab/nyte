@@ -10,7 +10,7 @@ import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
 import { shownHost } from "../lib/hosts-bridge.ts";
@@ -20,6 +20,7 @@ import { useWindowActive } from "../lib/window-active.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { SidebarHead } from "../chrome/titlebar.tsx";
 import { WindowShell } from "../chrome/window-shell.tsx";
+import { MenuAbout } from "../chrome/menu-about.tsx";
 import { shell } from "../theme/schema.stylex.ts";
 import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
@@ -198,6 +199,11 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const pageInfo: SettingsPageInfo | undefined =
     entry === undefined ? undefined : SETTINGS_PAGES[entry.to];
 
+  const windowTitle = entry === undefined ? "Settings" : `${entry.title} — Settings`;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
+  useEffect(() => getShellBridge().setWindowTitle(windowTitle), [windowTitle]);
+
   const open = (to: SettingsSection): void => {
     setHistory((last) => visit(last, shown, to));
     settingsPage.set(to);
@@ -306,6 +312,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
               />
             )}
           </main>
+          <MenuAbout />
           <ToastStack />
         </WindowShell>
       </ToastProvider>

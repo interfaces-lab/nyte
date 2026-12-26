@@ -1,5 +1,6 @@
 import type {
   ComposerAttachment,
+  ComposerContent,
   ComposerView,
   UserContent,
   UserEditState,
@@ -12,6 +13,7 @@ import { announceDiscarded } from "../composer/discard-toast.ts";
 import { composerDrafts } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { listenerSet } from "../lib/listener-set.ts";
+import { contentPaths } from "./send-edit.ts";
 
 export interface OpenEdit {
   readonly key: string;
@@ -47,6 +49,7 @@ function restoreEdit(owner: DraftOwner, original: UserContent): OpenEdit | undef
 
   if (draft === undefined) return undefined;
   const { document, attachments } = draft.draft.composer;
+  const saving = draft.attempt?.starting === true;
   const held = new Set(attachments.map((attachment) => attachment.id));
   const kept = original.files.filter((file) => held.has(file.path));
 
@@ -60,14 +63,35 @@ function restoreEdit(owner: DraftOwner, original: UserContent): OpenEdit | undef
       attachments: attachments.filter(({ id }) => !kept.some((file) => file.path === id)),
       model: draft.start?.model,
       thinkingLevel: draft.start?.thinking,
+      saving,
     },
   };
 }
 
+// WARNING: An edit another window typed in or ended has to show here, or this window saves its older text over it.
+composerDrafts.onAdopted((owner) => {
+  const open = edits.get(owner);
+
+  if (open === undefined) return;
+  const next = restoreEdit(owner, open.original);
+
+  if (next === undefined) edits.delete(owner);
+  else {
+    const { attachmentReads, attachmentError, error } = open.state;
+
+    edits.set(owner, {
+      ...next,
+      key: open.key,
+      state: { ...next.state, attachmentReads, attachmentError, error },
+    });
+  }
+  listeners.notify();
+});
+
 function readEdit(owner: DraftOwner, original: UserContent): OpenEdit | undefined {
   const open = edits.get(owner);
 
-  if (open !== undefined) return open;
+  if (open !== undefined || composerDrafts.isElsewhere(owner)) return open;
   const restored = restoreEdit(owner, original);
 
   if (restored !== undefined) edits.set(owner, restored);
@@ -91,7 +115,23 @@ function writeEdit(owner: DraftOwner, edit: OpenEdit | undefined): void {
 }
 
 export function openEdit(owner: DraftOwner, original: UserContent): void {
-  writeEdit(owner, { key: crypto.randomUUID(), original, state: beginEdit(original) });
+  writeEdit(
+    owner,
+    restoreEdit(owner, original) ?? {
+      key: crypto.randomUUID(),
+      original,
+      state: beginEdit(original),
+    },
+  );
+}
+
+/** The ID to send an edit under, or undefined while another window is sending it. */
+export function beginSave(owner: DraftOwner, content: ComposerContent): IdEntry | undefined {
+  return composerDrafts.beginSend(owner, { text: content.text, files: contentPaths(content) });
+}
+
+export function failSave(owner: DraftOwner): void {
+  composerDrafts.failSend(owner);
 }
 
 export function patchEdit(

@@ -1,8 +1,8 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { useConnectionState } from "@nyte-ai/sdk/react";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactElement } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { useMutation } from "../lib/use-mutation.ts";
@@ -14,6 +14,8 @@ export function TrustedFolders({
 }: {
   readonly connection: Connection;
 }): ReactElement | null {
+  const supported = useConnectionState(connection, () => connection.supports("workspace.trusted"));
+  const open = useConnectionState(connection, (state) => state.kind === "open");
   const [folders, setFolders] = useState<readonly string[] | undefined>(undefined);
 
   const read = (): void =>
@@ -22,7 +24,12 @@ export function TrustedFolders({
       () => undefined,
     );
 
-  useMountEffect(read);
+  const readNow = useEffectEvent(read);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the list each time the server is back
+  useEffect(() => {
+    if (open && supported) readNow();
+  }, [open, supported]);
 
   const remove = useMutation({
     mutationFn: (folder: string) => connection.call("workspace.trust", { folder }),
@@ -35,7 +42,7 @@ export function TrustedFolders({
       }),
   });
 
-  if (folders === undefined) return null;
+  if (!supported || folders === undefined) return null;
 
   return (
     <SettingsSection

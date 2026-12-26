@@ -33,7 +33,7 @@ export interface ChatListContext {
   readonly groups: readonly WorkspaceSessions[];
   readonly listed: readonly ListedChat[];
   readonly entries: readonly FolderEntry[];
-  readonly openWorkspace: IdWorkspace | null;
+  readonly openWorkspace: IdWorkspace | null | undefined;
   readonly marks: ChatMarks;
   readonly settling: Settling;
   readonly rowStatus: (chat: ChatsRow) => ChatStatus;

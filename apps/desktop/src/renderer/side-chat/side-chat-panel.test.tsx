@@ -130,27 +130,42 @@ test("a first question is there after leaving the chat, and goes with its files"
 
   const { form } = await openPanel(fake);
   expect(form.textContent).toContain("Why the move?");
+  const id = composerDrafts.messageId(`chat:${CHAT}:side`, {
+    text: "Why the move?",
+    files: [shot.path],
+  });
   await submit(form);
 
   expect(fake.calls.find((call) => call.method === "chats.send")?.params).toMatchObject({
+    id,
     text: "Why the move?",
     files: [{ path: shot.path }],
   });
 });
 
-test("a first question the server refuses comes back with the reason", async () => {
+test("a first question whose send failed goes again to the same chat under the same ID", async () => {
+  const outcomes = [new ServerError("unavailable", "The connection was lost."), undefined];
   const fake = fakeConnection({
     snapshot: snapshot(),
-    answer: (method) =>
-      method === "chats.create" ? new ServerError("internal", "disk full") : undefined,
+    answer: (method) => (method === "chats.send" ? outcomes.shift() : undefined),
   });
   const { host, form } = await openPanel(fake);
   await type(form, "Why the move?");
   await submit(form);
+  const again = host.querySelector<HTMLFormElement>('form[data-composer-frame="side-chat"]');
 
-  const again = host.querySelector('form[data-composer-frame="side-chat"]');
-  expect(again?.textContent).toContain("Why the move?");
-  expect(host.textContent).toContain("disk full");
+  if (again === null) throw new Error("the question didn't come back");
+  expect(again.textContent).toContain("Why the move?");
+  expect(host.textContent).toContain("The connection was lost.");
+  await submit(again);
+
+  const sent = (method: string): unknown[] =>
+    fake.calls.filter((call) => call.method === method).map((call) => call.params["id"]);
+  for (const ids of [sent("chats.create"), sent("chats.send")]) {
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+  }
+  expect(composerDrafts.read(`chat:${CHAT}:side`)).toBeUndefined();
 });
 
 const SIDE: ChatsRow = {

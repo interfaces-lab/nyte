@@ -87,6 +87,7 @@ const boxText = (): string | undefined =>
 export async function run(): Promise<string> {
   applyDisplayMode("dark");
   const added: MessageReference[] = [];
+  const staged: string[] = [];
   const stopReceiving = receiveChatExcerpts((excerpt) => {
     if ("reference" in excerpt && excerpt.reference !== undefined) added.push(excerpt.reference);
 
@@ -115,6 +116,11 @@ export async function run(): Promise<string> {
           onViewedChange={() => undefined}
           onScrollTop={() => undefined}
           onActivePath={() => undefined}
+          commentKey="uncommitted"
+          staging={{
+            state: () => "partly",
+            onChange: (path, next) => staged.push(`${path} ${String(next)}`),
+          }}
         />
       </TooltipProvider>,
     );
@@ -131,13 +137,29 @@ export async function run(): Promise<string> {
     point(last, "pointermove", 1);
     point(last, "pointerup", 0);
 
-    const box = await until(
+    const field = await until(
       () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]'),
       "the comment box",
     );
     const opened = boxText();
-    const focused = document.activeElement === box;
+    const focused = document.activeElement === field;
     document.execCommand("insertText", false, "say why");
+
+    root.render(null);
+    await until(
+      () => (document.querySelector('textarea[aria-label="Comment"]') === null ? true : undefined),
+      "the list of changes to go away",
+    );
+    show(10);
+    const back = await until(
+      () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]'),
+      "the comment box once the list is back",
+    );
+    const survived = back.value;
+
+    const box = document.querySelector<HTMLElement>(`[aria-label="Stage ${PATH}"]`);
+    const stagedState = box?.getAttribute("aria-checked");
+    box?.click();
 
     show(40);
     await until(() => gutter(41), "the refreshed diff");
@@ -171,7 +193,17 @@ export async function run(): Promise<string> {
     );
     const fromHeader = boxText();
 
-    return JSON.stringify({ opened, focused, moved, words, added, fromHeader });
+    return JSON.stringify({
+      opened,
+      focused,
+      survived,
+      stagedState,
+      staged,
+      moved,
+      words,
+      added,
+      fromHeader,
+    });
   } finally {
     stopReceiving();
     root.unmount();

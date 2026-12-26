@@ -180,28 +180,25 @@ describe("ModelPicker", () => {
     expect(document.querySelector('[data-slot="menu-sub-content"]')).toBeNull();
   });
 
-  it("opens a row's settings from Edit, choosing that model as they open", async () => {
+  it("opens a row's settings from Edit and leaves the model as it is", async () => {
     const { changes } = picker();
     await click(document.querySelector("button"));
     await click(item("GPT").querySelector("[data-row-edit]"));
 
-    expect(changes).toEqual([{ key: "openai/gpt", thinking: "medium", modes: [] }]);
+    expect(changes).toEqual([]);
     expect(item("GPT").getAttribute("aria-expanded")).toBe("true");
     expect(item("Low").getAttribute("role")).toBe("menuitemradio");
     expect(item("Fast").getAttribute("role")).toBe("menuitemcheckbox");
   });
 
-  it("changes effort and switches from the settings without closing", async () => {
+  it("keeps a row's effort and switches for when the row is picked, without closing", async () => {
     const { changes } = picker();
     await click(document.querySelector("button"));
     await click(item("GPT").querySelector("[data-row-edit]"));
     await click(item("Low"));
     await click(item("Fast"));
 
-    expect(changes.slice(1)).toEqual([
-      { key: "openai/gpt", thinking: "low", modes: [] },
-      { key: "openai/gpt", thinking: "low", modes: ["fast"] },
-    ]);
+    expect(changes).toEqual([]);
     expect(modelSettings.get()["openai/gpt"]).toEqual({
       thinking: "low",
       fast: true,
@@ -209,6 +206,18 @@ describe("ModelPicker", () => {
       ultracode: false,
     });
     expect(open()).toBe(true);
+
+    await click(item("GPT"));
+    expect(changes).toEqual([{ key: "openai/gpt", thinking: "low", modes: ["fast"] }]);
+  });
+
+  it("changes the current model's effort at once", async () => {
+    const { changes } = picker();
+    await click(document.querySelector("button"));
+    await click(item("Claude Sonnet").querySelector("[data-row-edit]"));
+    await click(item("Low"));
+
+    expect(changes).toEqual([{ key: "anthropic/sonnet", thinking: "low", modes: [] }]);
   });
 
   it("keeps a row's settings open while the pointer crosses other rows", async () => {

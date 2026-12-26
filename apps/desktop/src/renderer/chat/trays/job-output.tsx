@@ -104,6 +104,7 @@ export function JobOutput({
 
       const socket = host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
       let closedWith: number | undefined;
+      let failed = false;
       socket.addEventListener("close", (event) => {
         closedWith = event.code;
       });
@@ -128,8 +129,12 @@ export function JobOutput({
           }
         },
         (end) => {
-          if (stopped || end === "exited") return;
-          if (closedWith === LANE_RESET) {
+          if (stopped || failed || end === "exited") return;
+          if (end instanceof Error) {
+            failed = true;
+            clearTimeout(retry);
+            show((current) => ({ ...current, error: end.message }));
+          } else if (closedWith === LANE_RESET) {
             void holdsTerminal(connection, id)
               .catch(() => true)
               .then((holds) => {
@@ -139,8 +144,6 @@ export function JobOutput({
                   show((current) => ({ ...current, error: "The server no longer has this job." }));
                 }
               });
-          } else if (end instanceof Error) {
-            show((current) => ({ ...current, error: end.message }));
           } else {
             retry = setTimeout(() => void connect(), RETRY_MS);
           }

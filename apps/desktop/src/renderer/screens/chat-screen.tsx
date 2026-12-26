@@ -33,7 +33,6 @@ import {
   useTurnsFeed,
   useTurnSteps,
 } from "@nyte-ai/sdk/react";
-import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { AgentsScope } from "../chat/tools/agent-citation.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
@@ -53,13 +52,12 @@ import {
   promptReader,
   readPrompts,
   recallTyped,
+  heldSince,
   runIsActive,
+  showsRecalled,
   shownView,
   stepRecall,
-  stopParams,
   stopTask,
-  takenBack,
-  textView,
   wholeQueued,
 } from "@nyte-ai/sdk/view";
 import {
@@ -76,7 +74,6 @@ import { Composer } from "../composer/composer.tsx";
 import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
 import { attachmentUploader } from "@nyte-ai/sdk/connect";
 import { FileDrop } from "../composer/file-drop-zone.tsx";
-import { modelsFor } from "../composer/harness.ts";
 import { recordUse } from "../composer/last-used.ts";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
@@ -86,7 +83,7 @@ import type {
   PromptRecallEvent,
   RecallDirection,
 } from "@nyte-ai/sdk/view";
-import { composerDrafts, draftHasContent, useComposerDraft } from "../composer/drafts.ts";
+import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { savedEdit } from "../composer/typed-while-sending.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
@@ -94,11 +91,16 @@ import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../lib/use-folder-files.ts";
 import { useSameItems } from "../lib/use-same-items.ts";
 import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
-import { draftEmpty } from "../composer/key-bindings.ts";
+import { draftEmpty, runningPreference } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { EscapeToStop } from "../composer/type-to-compose.ts";
-import { canvasesByCall, draftsByCall, islandsByKey } from "../canvas/canvas-context.ts";
+import { useAnswerField, waitsForAnswer } from "./use-answer-field.ts";
+import { useTakenBack } from "./use-taken-back.ts";
+import { keepSentText, sentView } from "../composer/sent-views.ts";
+import { showWhileUnsent, useUnsentMessages } from "../composer/unsent-messages.ts";
+import { chatCanvases } from "../canvas/chat-canvases.ts";
 import { TrustOffer } from "./folder-trust.tsx";
+import { AttachmentChatContext } from "../images/blob-image.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
@@ -113,12 +115,10 @@ import { usePublishedChatStage } from "../shared/published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
 import {
   askOnTheSide,
-  markSideChatRead,
   sentFrom,
   sideAnswerer,
   sideModelWaits,
   SIDECHAT_COMMAND,
-  SideChatHostContext,
   useSideChatList,
   withSideChatCommand,
 } from "../side-chat/side-chats.ts";
@@ -135,6 +135,9 @@ const styles = create({
   },
 });
 
+const STILL_STOPPING =
+  "The agent is still stopping. Force Stop ends it and the processes it started.";
+
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
@@ -142,11 +145,13 @@ const fire = (work: Promise<unknown>): void => {
 export interface ChatScreenProps {
   readonly connection: Connection;
   readonly chatId: IdChat;
-  readonly fallbackFolder?: string;
+  /** The folder the chat's row names. Without a row the chat has none until it is read. */
+  readonly rowFolder?: string | undefined;
   readonly modelsView: ModelsView | undefined;
   readonly activityRecords: readonly ActivityRecord[];
   readonly chats?: readonly ChatsRow[];
   readonly onOpenChat?: Subagents["open"];
+  readonly onForked?: (chat: IdChat) => void;
   readonly onNewChat?: ((folder: string | undefined) => void) | undefined;
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
@@ -158,11 +163,12 @@ export interface ChatScreenProps {
 export function ChatScreen({
   connection,
   chatId,
-  fallbackFolder,
+  rowFolder,
   modelsView,
   activityRecords,
   chats = [],
   onOpenChat,
+  onForked,
   onNewChat,
   disabled = false,
   inputRef,
@@ -179,11 +185,12 @@ export function ChatScreen({
     <ChatView
       connection={connection}
       chatId={chatId}
-      fallbackFolder={fallbackFolder}
+      rowFolder={rowFolder}
       modelsView={modelsView}
       activityRecords={records}
       chats={rows}
       onOpenChat={onOpenChat}
+      onForked={onForked}
       onNewChat={onNewChat}
       disabled={disabled}
       inputRef={inputRef}
@@ -197,11 +204,12 @@ export function ChatScreen({
 function ChatView({
   connection,
   chatId,
-  fallbackFolder,
+  rowFolder,
   modelsView,
   activityRecords,
   chats,
   onOpenChat,
+  onForked,
   onNewChat,
   disabled,
   inputRef,
@@ -238,7 +246,7 @@ function ChatView({
   const [attempt, setAttempt] = useState(0);
   const turnsFeed = useTurnsFeed(connection, chatId, attempt);
   const snapshot = turnsFeed.status === "ready" ? turnsFeed.data : undefined;
-  const folder = snapshot === undefined ? fallbackFolder : snapshot.chat.folder;
+  const folder = snapshot === undefined ? rowFolder : snapshot.chat.folder;
 
   const activeRun = snapshot?.runs.find((run) => runIsActive(run));
   const shown = useTranscriptTurns(connection, chatId, snapshot);
@@ -279,17 +287,22 @@ function ChatView({
   const looking = useWindowFocused() && visible;
   const row = chats.find((item) => item.id === chatId);
   const unseen = row?.unread === true ? row.sequence : undefined;
-  const due = hasSnapshot && looking && (row === undefined || unseen !== undefined);
+  const [atEnd, setAtEnd] = useState(false);
+  const due = hasSnapshot && looking && atEnd && (row === undefined || unseen !== undefined);
   const markRead = useEffectEvent((id: IdChat) => {
     onMarkRead?.(id, unseen);
   });
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- a chat on show is read once its snapshot arrives, and again at each row that lands unread while the person looks at it
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a chat on show is read once its snapshot arrives, and again at each row that lands unread, while its end is on screen
   useEffect(() => {
     if (due) markRead(chatId);
   }, [chatId, due, unseen]);
 
   const inbox = snapshot?.inbox ?? [];
+  const unsent = useUnsentMessages(chatId).filter(
+    ({ id }) =>
+      !inbox.some((item) => item.id === id) && !shown.turns.some((turn) => turn.id === id),
+  );
   const steeredItems = inbox.filter((item) => item.delivery === "steer");
   const queuedItems = inbox.filter((item) => item.delivery === "queue");
   const held = snapshot?.chat.held === true;
@@ -349,6 +362,10 @@ function ChatView({
   const recallPrompt = (direction: RecallDirection): boolean =>
     stepPrompts({ kind: "recall", direction, loaded: loadedPrompts(snapshot) });
 
+  const leaveRecall = useEffectEvent(() => stepPrompts({ kind: "left" }));
+
+  useMountEffect(() => () => void leaveRecall());
+
   const typeDraft = (document: ComposerDocumentState): void => {
     const before = composerDrafts.get(owner);
     patchDraft({ kind: "typed", document });
@@ -392,6 +409,7 @@ function ChatView({
     workflows,
     open: openChild,
     models: modelsView,
+    since: row?.created_at,
   };
   const childRows = family.rows.filter((row) => row.parent === chatId);
   const agents = listAgents(
@@ -415,30 +433,11 @@ function ChatView({
   const composerEmpty =
     queuedEdit === undefined &&
     draftEmpty(composerView.document.text, composerView.attachments.length);
-  const asked = questions?.ownWords === true ? questions.record.id : undefined;
-  const [answerField, setAnswerField] = useState<{
-    readonly question: string | undefined;
-    readonly open: boolean;
-  }>({ question: undefined, open: false });
-
-  if (answerField.question !== asked) {
-    setAnswerField({ question: asked, open: composerEmpty && intake.reads === 0 });
-  }
-  const answering =
-    asked === undefined ||
-    !answerField.open ||
-    questions?.pending === true ||
-    questions?.settled === true
-      ? undefined
-      : questions;
-  const steerQueued = questions === undefined && composerEmpty ? queue.steerNext : undefined;
-
-  const answerInComposer = async (dock: QuestionDock): Promise<void> => {
-    const { kind } = await dock.advance();
-
-    if (kind !== "failed" || !draftHasContent(composerDrafts.get(owner))) return;
-    setAnswerField({ question: dock.record.id, open: false });
-  };
+  const answerField = useAnswerField(questions, owner, typeDraft);
+  const { answering } = answerField;
+  const steers = held || runningPreference(modelsView, snapshot?.chat.model) === "steer";
+  const steerQueued =
+    answering === undefined && composerEmpty && steers ? queue.steerNext : undefined;
 
   const addFiles = (
     files: readonly ComposerFile[],
@@ -518,14 +517,16 @@ function ChatView({
 
   const handleSubmit = (payload: ComposerSubmitPayload): void | Promise<void> => {
     if (queuedEdit !== undefined) return saveQueuedEdit(payload);
-    const sentView = draft.composer;
-    const sentImagesSettled = composerDrafts.sending(sentView);
+    const sentDraft = draft.composer;
+    const sentImagesSettled = composerDrafts.sending(sentDraft);
+    const id = composerDrafts.messageId(owner, {
+      text: payload.text,
+      files: payload.attachments.map((attachment) => attachment.upload.path),
+    });
     patchDraft({ kind: "sent" });
-    setAnswerField({ question: asked, open: true });
     stepPrompts({ kind: "ended" });
     notify(undefined);
     transcript.current?.follow();
-    const id: IdEntry = `entry_${crypto.randomUUID()}`;
     const command =
       payload.attachments.length > 0
         ? undefined
@@ -543,29 +544,40 @@ function ChatView({
     }
     const sent =
       command === undefined
-        ? sentFrom(connection, sideOf, payload.text).then((text) =>
-            connection.call("chats.send", {
+        ? sentFrom(connection, sideOf, payload.text, sentView(sentDraft)?.sent.as).then((text) => {
+            if (text !== payload.text) keepSentText(sentDraft, text);
+
+            return connection.call("chats.send", {
               chat: chatId,
               id,
               text,
               delivery: payload.delivery,
               files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
-            }),
-          )
+            });
+          })
         : connection.call("commands.run", {
             chat: chatId,
             id,
             name: command.name,
             text: command.argument,
           });
+
+    if (command === undefined) {
+      const item: StoreItem = {
+        id,
+        text: payload.text,
+        delivery: payload.delivery,
+        files: payload.attachments.map((attachment) => attachment.upload),
+      };
+      showWhileUnsent(chatId, item, sent);
+    }
     fire(
       sent
         .catch((cause: unknown) => {
           const walk = recall.current.recall;
           if (walk !== null) patchDraft({ kind: "typed", document: walk.saved.document });
           stepPrompts({ kind: "ended" });
-          patchDraft({ kind: "unsent", view: sentView });
-          setAnswerField((current) => ({ ...current, open: false }));
+          patchDraft({ kind: "unsent", view: sentDraft });
           notify(errorMessage(cause));
         })
         .finally(sentImagesSettled),
@@ -588,28 +600,14 @@ function ChatView({
     orNotify("Couldn't star the model", connection.call("models.set_listing", { model, starred }));
   };
 
+  const stopRun = useTakenBack(connection, chatId, snapshot?.withdrawn);
   const handleStop = (): void => {
     if (activeRun === undefined) return;
-    orNotify(
-      "Couldn't stop",
-      connection.call("runs.stop", stopParams(chatId, activeRun)).then((stopped) => {
-        const back = takenBack(stopped);
-
-        if (back === undefined) return;
-        patchDraft({
-          kind: "unsent",
-          view: {
-            ...textView(back.text),
-            attachments: back.files.map((upload) => ({
-              kind: "file",
-              id: crypto.randomUUID(),
-              name: upload.name,
-              upload,
-            })),
-          },
-        });
-      }),
-    );
+    const stopping = stopRun(activeRun).catch((cause: unknown) => {
+      if (cause instanceof ServerError && cause.code === "conflict") return;
+      throw cause;
+    });
+    orNotify("Couldn't stop", stopping);
   };
 
   const retries = useConnectionState(connection, () => connection.supports("runs.retry"));
@@ -618,6 +616,13 @@ function ChatView({
     retries && !disabled && row?.parent === undefined && newestRun?.status === "failed"
       ? newestRun
       : undefined;
+  const forkFrom = async (entry: IdEntry): Promise<void> => {
+    const id: IdChat = `chat_${crypto.randomUUID()}`;
+
+    await connection.call("chats.fork", { chat: chatId, entry, id });
+    onForked?.(id);
+  };
+
   const chatModel = snapshot?.chat.model;
   const chatThinking = snapshot?.chat.thinking;
   const modelWaits =
@@ -658,6 +663,21 @@ function ChatView({
           readThrough={snapshot?.read_through}
           steered={held ? reports : steeredItems}
           held={held}
+          unsent={unsent}
+          steering={{
+            onEdit: editQueued,
+            onRemove: (item) =>
+              orNotify(
+                "Couldn't remove the message",
+                connection.call("inbox.remove", { chat: chatId, item: item.id }),
+              ),
+            editWaits:
+              answering !== undefined
+                ? "Answer the question first"
+                : queuedEdit === undefined
+                  ? undefined
+                  : "Finish editing the queued message first",
+          }}
           cwd={folder}
           files={mentions.data}
           loading={turnsFeed.status === "loading"}
@@ -679,33 +699,15 @@ function ChatView({
               folder === undefined
                 ? undefined
                 : async (id) => (await connection.call("git.blob", { folder, id })).blob,
-            canvases: {
-              chat: chatId,
-              byCall: canvasesByCall(
-                canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : undefined,
-              ),
-              drafts: draftsByCall(
-                canvasesFeed.status === "ready" ? canvasesFeed.data.drafts : undefined,
-              ),
-              read: (canvas, version) =>
-                connection.call("canvas.read", { chat: chatId, canvas, version }),
-              save: (canvas, version, state) =>
-                void connection
-                  .call("canvas.state", { chat: chatId, canvas, version, state })
-                  .catch(() => undefined),
-              islands: islandsByKey(
-                canvasesFeed.status === "ready" ? canvasesFeed.data.islands : undefined,
-              ),
-              report: (canvas, version, drew) =>
-                void connection
-                  .call("canvas.report", { chat: chatId, canvas, version, ...drew })
-                  .catch(() => undefined),
-              pin:
-                chatWindow.workbench && folder !== undefined
-                  ? ({ canvas, version, title }) =>
-                      pinCanvas(folder, { chat: chatId, canvas, version, title })
-                  : undefined,
-            },
+            canvases: chatCanvases(
+              connection,
+              chatId,
+              canvasesFeed,
+              chatWindow.workbench && folder !== undefined
+                ? ({ canvas, version, title }) =>
+                    pinCanvas(folder, { chat: chatId, canvas, version, title })
+                : undefined,
+            ),
             away: disabled,
             recovery: {
               compact: async () => {
@@ -757,16 +759,8 @@ function ChatView({
               ? undefined
               : { element: dock, composer: dockComposer, paging: sideOf === undefined }
           }
-          onFork={(entryId) =>
-            orNotify(
-              "Couldn't fork the chat",
-              connection.call("chats.fork", {
-                chat: chatId,
-                entry: entryId,
-                id: `chat_${crypto.randomUUID()}`,
-              }),
-            )
-          }
+          onAtEnd={setAtEnd}
+          onFork={(entryId) => orNotify("Couldn't fork the chat", forkFrom(entryId))}
           onOpenUrl={(url) =>
             folder === undefined
               ? fire(getShellBridge().openExternal(url))
@@ -793,17 +787,17 @@ function ChatView({
             onAct={handleAct}
           />
         )}
-        {questions !== undefined && (
+        {answerField.dock !== undefined && (
           <QuestionCard
-            key={questions.record.id}
-            dock={questions}
-            origin={asks.origin(questions.record)}
+            key={answerField.dock.record.id}
+            dock={answerField.dock}
+            origin={asks.origin(answerField.dock.record)}
             disabled={disabled}
             onTypeAnswer={
-              asked === undefined || answerField.open
+              answerField.open === undefined
                 ? undefined
                 : () => {
-                    setAnswerField({ question: asked, open: true });
+                    answerField.open?.();
                     inputRef?.current?.focus({ preventScroll: true });
                   }
             }
@@ -815,11 +809,13 @@ function ChatView({
           order={snapshot?.waiting_ids}
           queue={queue}
           held={held}
+          heldSince={snapshot === undefined ? undefined : heldSince(snapshot)}
           editingId={queuedEdit?.item.id}
           editBlock={
             answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
           }
           enterSteers={steerQueued !== undefined}
+          steers={steers}
           onEdit={editQueued}
           onEditBlocked={notify}
           onReturn={() => inputRef?.current?.focus({ preventScroll: true })}
@@ -854,72 +850,87 @@ function ChatView({
             />
           </div>
         )}
-        <div ref={setDockComposer} {...props(chatDockStyles.composerGroup)}>
-          <ScrollToBottom
-            onClick={() => {
-              transcript.current?.follow();
-              inputRef?.current?.focus({ preventScroll: true });
-            }}
-          />
-          <Composer
-            variant={sideOf === undefined ? "follow-up" : "side-chat"}
-            receivesExcerpts={sideOf === undefined}
-            hasConversationContext={sideOf !== undefined}
-            running={activeRun !== undefined}
-            stopping={activeRun?.status === "stopping"}
-            onStop={handleStop}
-            onSteerQueued={steerQueued}
-            offline={disabled}
-            modelsView={modelsView}
-            placeholder={modelWaits}
-            model={chatModel}
-            thinking={chatThinking}
-            onSelectModel={handleSelectModel}
-            onStarModel={handleStarModel}
-            suggestionCatalog={suggestionCatalog}
-            mentionFiles={mentionFiles}
-            folder={folder}
-            inputRef={inputRef}
-            {...(answering === undefined
-              ? {
-                  sendWaits: modelWaits,
-                  document: composerView.document,
-                  onDocumentChange: typeDraft,
-                  onSubmit: handleSubmit,
-                  onRecall: queuedEdit === undefined ? recallPrompt : undefined,
-                  attachments: composerView.attachments,
-                  keptFiles: queuedEdit?.kept,
-                  onKeptFileRemove: (file: StoreFile) => patchDraft({ kind: "removed-kept", file }),
-                  attachmentBusy: intake.reads !== 0,
-                  attachmentError: intake.error,
-                  onFilesSelected: addFiles,
-                  onRemoveAttachment: (id: string) => {
-                    patchDraft({ kind: "detached", id });
-                    notify(undefined);
-                  },
-                  editing:
-                    queuedEdit === undefined
-                      ? undefined
-                      : {
-                          kind: "queued" as const,
-                          delivery: queuedEdit.item.delivery,
-                          onCancel: () => {
-                            patchDraft({ kind: "edit-cancelled" });
-                            notify(undefined);
+        <AttachmentChatContext value={chatId}>
+          <div ref={setDockComposer} {...props(chatDockStyles.composerGroup)}>
+            <ScrollToBottom
+              unread={unseen !== undefined && !atEnd}
+              onClick={() => {
+                transcript.current?.follow();
+                inputRef?.current?.focus({ preventScroll: true });
+              }}
+            />
+            <Composer
+              variant={sideOf === undefined ? "follow-up" : "side-chat"}
+              receivesExcerpts={sideOf === undefined}
+              hasConversationContext={sideOf !== undefined}
+              running={activeRun !== undefined}
+              stopping={activeRun?.status === "stopping"}
+              unresponsive={activeRun?.status === "unresponsive"}
+              onStop={handleStop}
+              onSteerQueued={steerQueued}
+              offline={disabled}
+              modelsView={modelsView}
+              placeholder={modelWaits}
+              model={chatModel}
+              thinking={chatThinking}
+              onSelectModel={handleSelectModel}
+              onStarModel={handleStarModel}
+              suggestionCatalog={suggestionCatalog}
+              mentionFiles={mentionFiles}
+              folder={folder}
+              inputRef={inputRef}
+              {...(answering === undefined
+                ? {
+                    sendWaits: modelWaits,
+                    notice: waitsForAnswer(activeRun, chatId, [
+                      currentApproval,
+                      currentSecret,
+                      questions?.record,
+                    ])
+                      ? "Messages wait while the agent waits for your answer."
+                      : undefined,
+                    document: composerView.document,
+                    onDocumentChange: typeDraft,
+                    onSubmit: handleSubmit,
+                    onRecall: queuedEdit === undefined ? recallPrompt : undefined,
+                    isRecalling: () => showsRecalled(recall.current, composerDrafts.get(owner)),
+                    attachments: composerView.attachments,
+                    keptFiles: queuedEdit?.kept,
+                    onKeptFileRemove: (file: StoreFile) =>
+                      patchDraft({ kind: "removed-kept", file }),
+                    attachmentBusy: intake.reads !== 0,
+                    attachmentError:
+                      intake.error ??
+                      (activeRun?.status === "unresponsive" ? STILL_STOPPING : undefined),
+                    onFilesSelected: addFiles,
+                    onRemoveAttachment: (id: string) => {
+                      patchDraft({ kind: "detached", id });
+                      notify(undefined);
+                    },
+                    editing:
+                      queuedEdit === undefined
+                        ? undefined
+                        : {
+                            kind: "queued" as const,
+                            delivery: queuedEdit.item.delivery,
+                            onCancel: () => {
+                              patchDraft({ kind: "edit-cancelled" });
+                              notify(undefined);
+                            },
                           },
-                        },
-                }
-              : {
-                  answering: true,
-                  sendWaits: answering.sendWaits,
-                  document: answering.document,
-                  onDocumentChange: answering.changeDocument,
-                  onSubmit: () => void answerInComposer(answering),
-                  tray: { open: true, close: () => void answering.dismiss() },
-                })}
-          />
-          <ComposerFooterBar connection={connection} repository={repository} context={context} />
-        </div>
+                  }
+                : {
+                    answering: true,
+                    onStopAnswering: answering.stop,
+                    sendWaits: answering.dock.sendWaits,
+                    document: answering.dock.document,
+                    onDocumentChange: answering.dock.changeDocument,
+                    onSubmit: () => void answering.submit(),
+                  })}
+            />
+            <ComposerFooterBar connection={connection} repository={repository} context={context} />
+          </div>
+        </AttachmentChatContext>
       </div>
       {sideOf === undefined &&
         folder !== undefined &&
@@ -967,45 +978,6 @@ function ChatView({
           </PaneWhenFocused>
         )}
       {opened}
-    </>
-  );
-}
-
-export function QueuedEditRelease({ chat }: { readonly chat: IdChat }): null {
-  useMountEffect(
-    () => () =>
-      void composerDrafts.update(`chat:${chat}`, (current) =>
-        nextDraft(current, { kind: "closed" }),
-      ),
-  );
-
-  return null;
-}
-
-export function SideConversation({
-  chat,
-  inputRef,
-}: {
-  readonly chat: IdChat;
-  readonly inputRef: RefObject<ComposerFocus | null>;
-}): ReactElement | null {
-  const host = use(SideChatHostContext);
-
-  if (host === undefined) return null;
-  const { connection, parent } = host;
-
-  return (
-    <>
-      <QueuedEditRelease key={chat} chat={chat} />
-      <ChatScreen
-        {...host.screen}
-        modelsView={host.screen.modelsView && modelsFor(host.screen.modelsView, { kind: "chat" })}
-        connection={connection}
-        chatId={chat}
-        sideOf={parent}
-        inputRef={inputRef}
-        onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
-      />
     </>
   );
 }

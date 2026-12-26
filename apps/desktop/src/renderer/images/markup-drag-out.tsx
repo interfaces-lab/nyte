@@ -74,13 +74,17 @@ export function MarkupDragOut(input: {
     Math.abs(each - aspect) < Math.abs(best - aspect) ? each : best,
   );
 
-  useMountEffect(() => () => {
-    disposed.current = true;
+  useMountEffect(() => {
+    disposed.current = false;
 
-    if (lifting.current !== undefined) cancelAnimationFrame(lifting.current);
-    window.removeEventListener("drop", watchDrop, { capture: true });
+    return () => {
+      disposed.current = true;
 
-    if (prepared.current !== undefined) URL.revokeObjectURL(prepared.current.url);
+      if (lifting.current !== undefined) cancelAnimationFrame(lifting.current);
+      window.removeEventListener("drop", watchDrop, { capture: true });
+
+      if (prepared.current !== undefined) URL.revokeObjectURL(prepared.current.url);
+    };
   });
 
   const current = (made: { readonly edit: Edit; readonly marks: readonly Mark[] } | undefined) =>

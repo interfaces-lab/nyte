@@ -370,9 +370,41 @@ export class Notification extends EventEmitter {
   }
 }
 
+class FakeMenu {
+  static shown: FakeMenu | null = null;
+  readonly items: readonly FakeMenuItem[];
+
+  constructor(template: readonly FakeMenuItem[]) {
+    this.items = template.map((item) => ({
+      enabled: true,
+      ...item,
+      ...(Array.isArray(item.submenu) ? { submenu: new FakeMenu(item.submenu) } : {}),
+    }));
+  }
+
+  getMenuItemById(id: string): FakeMenuItem | null {
+    for (const item of this.items) {
+      const found =
+        item.id === id
+          ? item
+          : item.submenu instanceof FakeMenu && item.submenu.getMenuItemById(id);
+
+      if (found) return found;
+    }
+
+    return null;
+  }
+}
+
+interface FakeMenuItem {
+  readonly id?: string;
+  readonly submenu?: FakeMenu | readonly FakeMenuItem[];
+}
+
 export const Menu = lenient({
-  getApplicationMenu: () => null,
-  buildFromTemplate: () => lenient({ items: [] }),
+  getApplicationMenu: () => FakeMenu.shown,
+  setApplicationMenu: (menu: FakeMenu) => void (FakeMenu.shown = menu),
+  buildFromTemplate: (template: readonly FakeMenuItem[]) => lenient(new FakeMenu(template)),
 });
 
 export const dialog = lenient({});
@@ -399,4 +431,5 @@ export function resetElectron(): void {
   for (const known of sessions.values()) known.removeAllListeners();
   sessions.clear();
   Notification.heard = undefined;
+  FakeMenu.shown = null;
 }

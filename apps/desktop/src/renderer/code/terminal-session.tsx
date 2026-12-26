@@ -20,7 +20,8 @@ import { openTerminalSurface } from "../terminal/terminal-surface.ts";
 import { terminalStyles } from "../terminal/terminal.stylex.ts";
 import type { KeyInput, Terminal } from "../terminal/vt/index.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { passesTerminal } from "./app-commands.ts";
+import { passesTerminal } from "../lib/window-keys.ts";
+import { windowUsesKey } from "./app-commands.ts";
 
 const RESIZE_DEBOUNCE_MS = 60;
 const RETRY_FIRST_MS = 250;
@@ -108,7 +109,7 @@ function windowClosing(event: Event): boolean {
   return closing;
 }
 
-function attachTerminalInput(host: {
+export function attachTerminalInput(host: {
   readonly terminal: Terminal;
   readonly element: HTMLElement;
   readonly textarea: HTMLTextAreaElement;
@@ -165,7 +166,7 @@ function attachTerminalInput(host: {
   ): void => target.addEventListener(type, handler, { capture, signal: listeners.signal });
 
   on(textarea, "keydown", (event) => {
-    if (event.isComposing || event.key === "Process" || event.key === "Dead") return;
+    if (event.isComposing || event.keyCode === 229 || event.key === "Dead") return;
     committed = "";
     if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === "c") {
       event.preventDefault();
@@ -193,7 +194,7 @@ function attachTerminalInput(host: {
 
       return;
     }
-    if (passesTerminal(event, mac)) return;
+    if (passesTerminal(event, mac, windowUsesKey)) return;
     const bytes = terminal.key(toKey(event, event.repeat ? "repeat" : "press"));
     if (bytes.length === 0) return;
     event.preventDefault();

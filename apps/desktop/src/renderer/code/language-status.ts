@@ -5,6 +5,7 @@ const SETTLE_MS = [300, 600, 1000] as const;
 const PROGRESS_POLL_MS = 400;
 const MAX_POLLS = 150;
 const REST_MS = 5000;
+const UNTRUSTED_MS = 1000;
 
 export interface ServerWork {
   readonly name: string;
@@ -58,6 +59,10 @@ export function nextStatusPoll(
 
   if (polling.polls >= MAX_POLLS) return rest;
   const polls = polling.polls + 1;
+
+  if (servers.some((server) => server.state === "untrusted")) {
+    return { delay: UNTRUSTED_MS, polling: { polls: 0, quiet: 0 } };
+  }
 
   if (servers.some((server) => server.state === "starting")) {
     const delay = STARTING_BACKOFF_MS[Math.min(polling.polls, STARTING_BACKOFF_MS.length - 1)];

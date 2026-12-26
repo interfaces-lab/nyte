@@ -5,10 +5,12 @@ import {
   discardFile,
   hasStagedChanges,
   namesRepository,
+  offerTrust,
   revertConfirmation,
   revertPaths,
   revertTarget,
   stagedState,
+  trustForCommit,
 } from "@nyte-ai/sdk/view";
 import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
@@ -33,6 +35,7 @@ import {
   runGitAction,
   setCommitMessage,
   showGitResult,
+  unlistedNote,
   useGitWork,
 } from "../shared/git-actions.ts";
 import { GitResult } from "../shared/git-result.tsx";
@@ -93,11 +96,11 @@ export function commitPlan(input: {
   readonly folder: string;
   readonly repository: WorkspaceRepository | null;
   readonly changes: readonly WorkspaceFile[];
-  readonly git: Pick<GitReading, "outside" | "unlisted">;
+  readonly git: Pick<GitReading, "outside" | "unlisted" | "unlistedStaged">;
 }): CommitPlan {
   const { changes, folder, repository } = input;
-  const { outside, unlisted } = input.git;
-  const staged = changes.filter(hasStagedChanges).length;
+  const { outside, unlisted, unlistedStaged } = input.git;
+  const staged = changes.filter(hasStagedChanges).length + unlistedStaged;
   const stagedOutside = outside.filter(hasStagedChanges).length;
   const pathspec = folderPathspec(folder, repository);
   const listsAll = pathspec === "." || unlisted === 0;
@@ -115,11 +118,7 @@ export function commitPlan(input: {
 
   const notes: string[] = [];
 
-  if (unlisted > 0) {
-    notes.push(
-      `${String(unlisted)} more changed ${unlisted === 1 ? "file isn’t" : "files aren’t"} listed.`,
-    );
-  }
+  if (unlisted > 0) notes.push(unlistedNote(unlisted, unlistedStaged));
 
   if (stagedOutside > 0) {
     notes.push(
@@ -149,7 +148,7 @@ export function ChangesPanel({
   onOpenDiff,
 }: ChangesPanelProps): ReactElement {
   const { repository, changes, git } = useSyncExternalStore(feed.subscribe, feed.get);
-  const { message, running, result } = useGitWork(folder);
+  const { message, running, result, trustAndRun } = useGitWork(folder);
   const [discardDialog] = useState(() => createConfirmHandle<WorkspaceFile>());
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
@@ -176,32 +175,46 @@ export function ChangesPanel({
 
   const toggleStage = (file: WorkspaceFile, next: boolean): void => {
     showGitResult(folder, undefined);
+    const path = toRepoPath(file.path, folder, repository);
     void connection
       .call(next ? "git.stage" : "git.unstage", {
         folder,
-        paths: [...revertPaths({ ...file, path: toRepoPath(file.path, folder, repository) })],
+        paths: next ? [path] : [...revertPaths({ ...file, path })],
       })
       .catch((cause: unknown) =>
         showFailure(`Couldn’t ${next ? "stage" : "unstage"} ${file.path}.`, cause),
       );
   };
 
+  const focusMessage = (): void => {
+    const focused = document.activeElement;
+
+    if (focused === document.body || root.current?.contains(focused) === true) {
+      messageField.current?.focus();
+    }
+  };
+
   const commit = (): void => {
     if (!canCommit) return;
 
-    void runGitAction(folder, "commit", async () => {
-      const committed = await commitChanges(connection, folder, message.trim(), plan.stage);
+    const words = message.trim();
+    const checked = { folder, stage: plan.stage, push: false };
 
-      if (committed.tone === "success") setCommitMessage(folder, "");
+    void runGitAction(folder, "commit", async (trust) => {
+      const stopped =
+        trust === undefined ? undefined : await trustForCommit(connection, checked, trust);
 
-      return committed;
-    }).then(() => {
-      const focused = document.activeElement;
+      if (stopped !== undefined) return stopped;
+      const committed = await commitChanges(connection, folder, words, plan.stage, trust?.state);
 
-      if (focused === document.body || root.current?.contains(focused) === true) {
-        messageField.current?.focus();
+      if (committed.tone === "success") {
+        setCommitMessage(folder, "");
+
+        return committed;
       }
-    });
+
+      return trust === undefined ? offerTrust(connection, checked, "commit", committed) : committed;
+    }).then(focusMessage);
   };
 
   const push = (): void => {
@@ -215,11 +228,11 @@ export function ChangesPanel({
       { ...file, path: toRepoPath(file.path, folder, repository) },
       "uncommitted",
     );
-    const outcome = await discardFile(connection, folder, revertPaths(target), target.staged);
+    const failure = await discardFile(connection, folder, revertPaths(target), target.staged);
     setDiscarding(false);
 
-    if (outcome.kind === "failed") {
-      setDiscardError(outcome.reason);
+    if (failure !== undefined) {
+      setDiscardError(failure);
 
       return;
     }
@@ -311,7 +324,13 @@ export function ChangesPanel({
           </p>
         ))}
         {result?.tone === "error" && (
-          <GitResult result={result} onDismiss={() => showGitResult(folder, undefined)} />
+          <GitResult
+            result={result}
+            onDismiss={() => showGitResult(folder, undefined)}
+            onTrustAndCommit={
+              trustAndRun === undefined ? undefined : () => void trustAndRun().then(focusMessage)
+            }
+          />
         )}
         {git.failure !== null && (
           <GitResult

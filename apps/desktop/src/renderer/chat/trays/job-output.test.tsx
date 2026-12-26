@@ -11,6 +11,8 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
+const REJECT = 0x82;
+
 class Lane extends EventTarget {
   static opened: Lane[] = [];
   binaryType = "blob";
@@ -27,6 +29,14 @@ class Lane extends EventTarget {
 
   close(): void {
     this.dispatchEvent(Object.assign(new Event("close"), { code: 1000 }));
+  }
+
+  refuse(): void {
+    this.dispatchEvent(new Event("open"));
+    this.dispatchEvent(
+      Object.assign(new Event("message"), { data: Uint8Array.of(REJECT, 1).buffer }),
+    );
+    this.close();
   }
 
   serve(output: string): void {
@@ -48,6 +58,7 @@ class Lane extends EventTarget {
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the output reads only terminals.connect's ticket
 const connection = {
   call: () => Promise.resolve({ ticket: "AAAAAAAAAAAAAAAAAAAAAA" }),
+  state: { get: () => ({ kind: "opening" }) },
 } as unknown as Connection;
 
 const job: TerminalsTerminal = {
@@ -99,4 +110,18 @@ test("output shown again after its chat was hidden goes on from where it was, an
 
   expect(text()).toBe("fresh run");
   act(() => root.unmount());
+});
+
+test("a stream the server refuses is an error once, and isn't asked for again", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () => root.render(<JobOutput connection={connection} terminal={job} />));
+  await act(async () => Lane.opened[0]?.refuse());
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+
+  expect(host.textContent).toContain("the server refused the terminal stream");
+  expect(Lane.opened).toHaveLength(1);
+  act(() => root.unmount());
+  vi.useRealTimers();
 });

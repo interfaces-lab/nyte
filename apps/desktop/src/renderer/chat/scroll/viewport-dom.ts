@@ -79,8 +79,10 @@ export function navigatesUp(event: KeyboardEvent): boolean {
   return /^(ArrowUp|PageUp|Home)$/.test(event.key) || (event.key === " " && event.shiftKey);
 }
 
+export const NEAR_END = 60;
+
 export function syncScrollButton(viewport: HTMLElement, dock: HTMLElement | null): void {
-  const shown = distanceFromEnd(viewport) > 60;
+  const shown = distanceFromEnd(viewport) > NEAR_END;
   const button = dock?.querySelector<HTMLElement>("[data-slot='scroll-to-bottom']");
 
   if (button == null) return;

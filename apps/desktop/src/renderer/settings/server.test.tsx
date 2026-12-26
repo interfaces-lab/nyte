@@ -158,6 +158,7 @@ function fakeConnection(): {
 
   const stub = {
     state: { get: () => OPEN, subscribe: () => () => undefined },
+    supports: () => true,
     watch: (method: string, _params: unknown, call: { signal: AbortSignal }) =>
       method === "server.tailscale.watch"
         ? follow(() => tailscale, call.signal)

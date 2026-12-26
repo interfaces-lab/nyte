@@ -234,12 +234,17 @@ export class DebugProgram {
     this.listeners.notify();
   }
 
-  async end(): Promise<void> {
-    if (!underDebugger(this.state)) return;
+  /** Ends the program. False when it could not be. */
+  async end(): Promise<boolean> {
+    if (!underDebugger(this.state)) return true;
     try {
       await this.connection.call("debug.stop", { session: this.id });
+
+      return true;
     } catch (cause: unknown) {
       this.refuse(cause);
+
+      return !underDebugger(this.state);
     }
   }
 
@@ -522,6 +527,8 @@ export class DebugProgram {
   }
 
   private take(event: Events<"debug.watch">): void {
+    const back = this.whole;
+
     this.print(event);
     const { stop, status } = event;
     const was = this.state;
@@ -532,6 +539,7 @@ export class DebugProgram {
       clearTimeout(this.holding);
       if (same) {
         this.publish({ session: event, stop, away: false });
+        if (back) this.readLost();
         if (!this.showsPlace()) return;
         if (was.variables.kind !== "listed") this.show(stop);
         else if (JSON.stringify(was.stop?.locals) !== JSON.stringify(stop.locals)) {
@@ -577,6 +585,16 @@ export class DebugProgram {
       }, HOLD_MS);
     }
     if (status === "ended") clearTimeout(this.holding);
+  }
+
+  private readLost(): void {
+    const { variables, insides } = this.state;
+
+    this.publish({
+      insides: new Map([...insides].filter(([, inside]) => inside.kind !== "loading")),
+    });
+    if (variables.kind !== "loading") this.refill();
+    else if (!this.showsPlace()) void this.readVariables();
   }
 
   private showsPlace(): boolean {

@@ -15,6 +15,7 @@ import { createRevealGate, GIVE_UP_MS, WindowReveal } from "./lib/window-reveal.
 import type { RevealGate } from "./lib/window-reveal.tsx";
 import { paneHost } from "./chrome/pane-marker.stylex.ts";
 import { workbench } from "./workbench/store.ts";
+import { SIGNED_OUT_PROVIDERS } from "../../test/providers.ts";
 import { trackResources } from "../../test/resource-balance.ts";
 
 declare global {
@@ -321,7 +322,13 @@ function revealCounter(): {
 
 const EVERY_FEED = {
   "activity.watch": { records: [] },
-  "models.watch": { connected: true, providers: [], default: {}, listings: [], disabled: [] },
+  "models.watch": {
+    connected: true,
+    providers: SIGNED_OUT_PROVIDERS,
+    default: {},
+    listings: [],
+    disabled: [],
+  },
   "workspaces.watch": { workspaces: [] },
 };
 
@@ -699,7 +706,6 @@ test("⌘D splits the tab into two chat panes, each with its own header, and ⌘
         new KeyboardEvent("keydown", {
           key: "d",
           code: "KeyD",
-          metaKey: true,
           ctrlKey: true,
           shiftKey,
           bubbles: true,
@@ -954,172 +960,4 @@ test("deleting a chat that works says what it stops first", async () => {
   expect(deletes).toEqual([{ chat: "chat_folder", stop: true }]);
   expect(document.body.textContent).toContain("is still working. Stop each one");
   expect(document.body.textContent).not.toContain("run_1");
-});
-
-const TWO_PROJECTS = {
-  "activity.watch": { records: [] },
-  "models.watch": {
-    connected: true,
-    default: { model: { provider: "anthropic", id: "main" } },
-    listings: [],
-    disabled: [],
-    providers: [
-      {
-        id: "anthropic",
-        name: "Anthropic",
-        kind: "api",
-        configured: true,
-        sign_in: [],
-        accounts: [],
-        models: [{ id: "main", name: "Main", context_window: 1000, max_tokens: 100 }],
-      },
-    ],
-  },
-  "workspaces.watch": {
-    workspaces: [
-      { id: "workspace_a", path: "/work/alpha", name: "alpha", exists: true, git: false },
-      { id: "workspace_b", path: "/work/beta", name: "beta", exists: true, git: false },
-    ],
-  },
-};
-
-const newChatIn = async (project: string): Promise<void> => {
-  act(() => document.querySelector<HTMLElement>(`[aria-label="New Chat in ${project}"]`)?.click());
-  await settle();
-};
-
-const writeDraft = async (text: string): Promise<void> => {
-  const paragraph = document.querySelector('form[data-composer-frame="new-chat"] p');
-
-  if (paragraph === null) throw new Error("no composer paragraph");
-  await act(async () => {
-    paragraph.textContent = text;
-    await vi.advanceTimersByTimeAsync(300);
-  });
-  await settle();
-};
-
-test("Open Folder on a folder that is a project already adds nothing", async () => {
-  const picked = { path: "/work/beta" };
-  Object.assign(window, {
-    nyteShell: { ...getShellBridge(), pickFolder: async () => picked.path },
-  });
-  const { connection } = fakeConnection(OPEN, [], [], TWO_PROJECTS);
-  const added: unknown[] = [];
-  Object.assign(connection, {
-    call: (method: string, params: unknown) => {
-      if (method === "workspaces.add") added.push(params);
-
-      return new Promise(() => undefined);
-    },
-  });
-  const press = hearMenu();
-  mounted.push(() => localStorage.clear());
-  render(connection);
-  await settle();
-  const openFolder = async (): Promise<void> => {
-    await press("search");
-    act(() =>
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent.includes("Open Folder…"))
-        ?.click(),
-    );
-    await settle();
-  };
-
-  await openFolder();
-  expect(added).toEqual([]);
-  picked.path = "/work/gamma";
-  await openFolder();
-  expect(added).toMatchObject([{ path: "/work/gamma" }]);
-});
-
-test("a draft goes to the project it was written for after another New Chat in another project", async () => {
-  const { connection } = fakeConnection(OPEN, [], [], TWO_PROJECTS);
-  const starts: unknown[] = [];
-  const call = connection.call.bind(connection);
-  Object.assign(connection, {
-    call: (method: string, params: never) => {
-      if (method === "chats.create") starts.push(params);
-
-      return call(method as never, params);
-    },
-  });
-  mounted.push(() => localStorage.clear());
-  render(connection);
-  await settle();
-
-  await newChatIn("alpha");
-  await writeDraft("Fix alpha");
-  await newChatIn("beta");
-  await writeDraft("Fix beta");
-
-  const listing = document.querySelector("aside")?.textContent ?? "";
-  const order = ["alpha", "Fix alpha", "beta", "Fix beta"].map((label) => listing.indexOf(label));
-
-  expect(order).not.toContain(-1);
-  expect(order).toEqual(order.toSorted((left, right) => left - right));
-
-  openChat("Fix alpha");
-  await settle();
-  act(() => document.querySelector<HTMLElement>('[data-testid="send-button"]')?.click());
-  await settle();
-
-  expect(starts).toMatchObject([{ folder: "/work/alpha" }]);
-});
-
-function hearMenu(): (command: string) => Promise<void> {
-  let hear: ((command: string) => void) | undefined;
-
-  Object.assign(window, {
-    nyteShell: {
-      ...window.nyteShell,
-      onMenuCommand: (listener: (command: string) => void) => {
-        hear = listener;
-
-        return () => undefined;
-      },
-    },
-  });
-
-  return async (command) => {
-    act(() => hear?.(command));
-    await settle();
-  };
-}
-
-async function passFrames(): Promise<void> {
-  await act(async () => {
-    for (let frame = 0; frame < 3; frame += 1) {
-      await new Promise((resolve) => {
-        requestAnimationFrame(resolve);
-      });
-    }
-  });
-}
-
-test("a chat opened from the sidebar has the keyboard in its composer, and a double click keeps it in the name", async () => {
-  const fake = fakeConnection(OPEN, [folderChat()]);
-
-  render(fake.connection);
-  await settle();
-  const row = document.querySelector<HTMLElement>(
-    '[data-testid="chat-row"] [data-slot="row-primary"]',
-  );
-
-  if (row === null) throw new Error("no chat row");
-  row.focus();
-  act(() => row.click());
-  await settle();
-  await passFrames();
-  expect(document.activeElement?.closest("form[data-composer-frame]")).not.toBeNull();
-
-  act(() => row.focus());
-  act(() => {
-    row.click();
-    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  });
-  await settle();
-  await passFrames();
-  expect(document.activeElement?.getAttribute("aria-label")).toBe(`Rename ${CHAT}`);
 });

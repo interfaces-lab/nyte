@@ -153,7 +153,7 @@ export function HarnessBar({
             {agents.length > 0 && manageProviders !== undefined && <MenuSeparator />}
             {manageProviders !== undefined && (
               <MenuItem icon="plus" onClick={manageProviders}>
-                Set Up Provider
+                Set Up Provider…
               </MenuItem>
             )}
           </MenuContent>

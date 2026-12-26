@@ -26,6 +26,8 @@ function until(signal: AbortSignal | undefined): Promise<void> {
 }
 
 const stub = {
+  state: { get: () => ({ kind: "open", server: {} }), subscribe: () => () => undefined },
+  supports: () => true,
   async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
     if (method === "documents.open") yield { version: 1, text: "hello", disk: "d" };
     await until(call?.signal);

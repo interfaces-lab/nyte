@@ -4,7 +4,7 @@ import { props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
-import { AboutDialog } from "./about-dialog.tsx";
+import { AboutDialog } from "../chrome/about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { persisted } from "../lib/persisted.ts";

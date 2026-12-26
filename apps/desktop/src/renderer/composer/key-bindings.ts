@@ -19,10 +19,11 @@ export interface KeySituation {
   readonly editing: boolean;
   readonly empty: boolean;
   readonly steerQueued: boolean;
-  readonly trayOpen: boolean;
+  readonly answering: boolean;
   readonly menuOpen: boolean;
   readonly canStop: boolean;
   readonly canRecall: boolean;
+  readonly recalling: boolean;
   readonly canCycleMode: boolean;
 }
 
@@ -35,7 +36,7 @@ export type KeyAction =
   | { readonly kind: "recall"; readonly direction: RecallDirection }
   | { readonly kind: "cancel-edit" }
   | { readonly kind: "swallow" }
-  | { readonly kind: "dismiss-tray" }
+  | { readonly kind: "stop-answering" }
   | { readonly kind: "cycle-mode" }
   | { readonly kind: "stop" };
 
@@ -58,6 +59,16 @@ export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
 
   if (recall !== undefined) {
     return situation.canRecall ? { kind: "recall", direction: recall } : PASS;
+  }
+
+  if (
+    situation.canRecall &&
+    !situation.menuOpen &&
+    !(key.ctrlKey || key.altKey || key.metaKey || key.shiftKey) &&
+    ((key.key === "ArrowUp" && (situation.empty || situation.recalling)) ||
+      (key.key === "ArrowDown" && situation.recalling))
+  ) {
+    return { kind: "recall", direction: key.key === "ArrowUp" ? "older" : "newer" };
   }
   const enter = composerEnterAction(key);
 
@@ -92,7 +103,9 @@ export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
     return situation.submitting ? { kind: "swallow" } : { kind: "cancel-edit" };
   }
 
-  if (situation.trayOpen) return { kind: "dismiss-tray" };
+  if (key.repeat) return { kind: "swallow" };
+
+  if (situation.answering) return { kind: "stop-answering" };
 
   return situation.canStop ? { kind: "stop" } : PASS;
 }

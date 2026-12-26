@@ -91,9 +91,13 @@ export function FirstQuestion({
     const id = composerDrafts.claimChat(owner);
     const sent = composerDrafts.get(owner).composer;
     const settled = composerDrafts.sending(sent);
+    const entry = composerDrafts.messageId(owner, {
+      text: sent.document.text.trim(),
+      files: sent.attachments.map((attachment) => attachment.upload.path),
+    });
 
     composerDrafts.forget(owner);
-    await startSideChat(connection, parent, { id, sent, choice: picked });
+    await startSideChat(connection, parent, { id, entry, sent, choice: picked });
     settled();
   };
 
@@ -131,7 +135,9 @@ export function FirstQuestion({
         <Composer
           variant="side-chat"
           document={starting ? textView(shown.question).document : draft.document}
-          onDocumentChange={(document) => patchDraft({ kind: "typed", document })}
+          onDocumentChange={(document) => {
+            if (!starting) patchDraft({ kind: "typed", document });
+          }}
           onSubmit={ask}
           placeholder="Ask on the side"
           disabled={starting}

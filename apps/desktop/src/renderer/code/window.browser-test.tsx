@@ -3,6 +3,7 @@ import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
 import { focusedElement } from "../lib/focus-owner.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { App } from "./app.tsx";
 import type { HostBridge } from "./app.tsx";
 import { chatDocks } from "./chat-dock-state.ts";
@@ -15,6 +16,7 @@ const FILES = [
 ];
 
 function stubConnection(): Connection {
+  const changed = new Map<string, (event: unknown) => void>();
   const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
   const stub = {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
@@ -22,10 +24,19 @@ function stubConnection(): Connection {
     wake: () => {},
     close: () => {},
     supports: () => true,
-    call: (method: string, params: { readonly version?: number }): Promise<unknown> => {
+    call: (
+      method: string,
+      params: { readonly path?: string; readonly version?: number; readonly origin?: string },
+    ): Promise<unknown> => {
       switch (method) {
-        case "documents.change":
-          return Promise.resolve({ version: (params.version ?? 1) + 1 });
+        case "documents.change": {
+          const { path = "", version: from = 1, origin } = params;
+          const version = from + 1;
+
+          changed.get(path)?.({ from, version, origin, dirty: true, disk: "d" });
+
+          return Promise.resolve({ version });
+        }
         case "language.symbols":
           return Promise.resolve({ symbols: [] });
         case "language.status":
@@ -47,6 +58,7 @@ function stubConnection(): Connection {
         yield { files: [] };
       } else if (method === "documents.open") {
         yield { version: 1, text: `const value = 1;\n// ${params.path ?? ""}\n`, disk: "d" };
+        yield await new Promise((resolve) => changed.set(params.path ?? "", resolve));
       }
 
       await new Promise<void>((resolve) => {
@@ -76,7 +88,11 @@ async function until<Value>(
     await nextFrame();
   }
 
-  throw new Error(`Timed out waiting for ${what}, with the focus on ${focusName()}`);
+  const panes = all("[data-nyte-pane]").map((pane) => pane.getAttribute("aria-label"));
+
+  throw new Error(
+    `Timed out waiting for ${what}, with the focus on ${focusedElement()?.tagName ?? "nothing"} ${focusName()} and the panes ${panes.join(", ")}: ${String(all("main")[0]?.getBoundingClientRect().width)}`,
+  );
 }
 
 function focusName(): string {
@@ -124,18 +140,13 @@ function mount(width: number) {
     },
   };
 
-  element.style.cssText = `width:${String(width)}px;height:700px;display:flex;`;
+  element.style.cssText = `width:${String(width)}px;height:700px;`;
   document.body.append(element);
   const root = createRoot(element);
 
   root.render(
     <TooltipProvider>
-      <App
-        connection={stubConnection()}
-        folder={FOLDER}
-        settings={deviceSettings}
-        host={host}
-      />
+      <App connection={stubConnection()} folder={FOLDER} settings={deviceSettings} host={host} />
     </TooltipProvider>,
   );
 
@@ -151,6 +162,38 @@ function mount(width: number) {
       element.remove();
     },
   };
+}
+
+function strike(key: {
+  readonly key: string;
+  readonly code: string;
+  readonly keyCode: number;
+  readonly modifiers: number;
+  readonly text?: string;
+}): Promise<unknown> {
+  return new Promise((resolve) => {
+    document.addEventListener("renderer-key-pressed", resolve, { once: true });
+    window.rendererKey(JSON.stringify(key));
+  });
+}
+
+const COMMAND = 4;
+
+async function placesFromTheText() {
+  const view = mount(1000);
+  const front = (): string | null | undefined =>
+    all('[role="tab"][aria-selected="true"]')[0]?.getAttribute("aria-label");
+
+  await view.open("src/module-a.ts");
+  await until(inText, "the caret in the first file");
+  await view.open("src/module-b.ts");
+  await until(() => front() === "src/module-b.ts" && inText(), "the caret in the second file");
+  await strike({ key: "[", code: "BracketLeft", keyCode: 219, modifiers: COMMAND });
+  await until(() => front() === "src/module-a.ts" && inText(), "the first file after ⌘[");
+  await strike({ key: "]", code: "BracketRight", keyCode: 221, modifiers: COMMAND });
+  await until(() => front() === "src/module-b.ts" && inText(), "the second file after ⌘]");
+  if (tabNames().some((name) => name.includes("unsaved"))) throw new Error("⌘[ or ⌘] indented");
+  view.close();
 }
 
 async function focusMoves() {
@@ -199,7 +242,7 @@ async function tabRow() {
   const front = item("src/module-g.ts");
   const width = front.getBoundingClientRect().width;
 
-  document.execCommand("insertText", false, "x");
+  await strike({ key: "x", code: "", keyCode: 0, modifiers: 0, text: "x" });
   await until(
     () => tabNames().some((name) => name.includes("unsaved changes")),
     "the tab to say that its text isn't saved",
@@ -254,7 +297,10 @@ async function widths() {
   const sash = await until(() => all('[aria-label="Resize sidebar"]')[0], "the sidebar's edge");
 
   sash.focus();
-  for (let step = 0; step < 4; step += 1) press({ key: "ArrowRight" });
+  for (let step = 0; step < 4; step += 1) {
+    press({ key: "ArrowRight" });
+    await nextFrame();
+  }
   const wide = await until(() => {
     const width = all('aside[aria-label="Explorer"]')[0]?.getBoundingClientRect().width ?? 0;
 
@@ -276,8 +322,11 @@ async function widths() {
 }
 
 export async function run(): Promise<string> {
+  Object.assign(getShellBridge(), { platform: "darwin" });
   sessionStorage.clear();
   localStorage.clear();
+  await placesFromTheText();
+  sessionStorage.clear();
   await focusMoves();
   sessionStorage.clear();
   const tabs = await tabRow();

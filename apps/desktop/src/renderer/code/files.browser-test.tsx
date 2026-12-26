@@ -217,11 +217,6 @@ function whole(element: Element | null | undefined): boolean {
 
 const COMMAND = 4;
 
-async function shot(name: string): Promise<void> {
-  if (!("rendererShot" in window)) return;
-  await new Promise<void>((resolve) => { document.addEventListener("renderer-shot-taken", () => resolve(), { once: true }); (window as unknown as { rendererShot: (n: string) => void }).rendererShot(name); });
-}
-
 async function openMenu(text: string): Promise<void> {
   await press("p", { code: "KeyP", keyCode: 80, modifiers: COMMAND });
   await until(
@@ -290,15 +285,15 @@ async function searchAndBack() {
 
   document.querySelectorAll<HTMLElement>('[data-search-row="match"]')[1]?.click();
   const place = await until(
-    () => /Ln 3, Col (?!1\b)\d+/u.exec(document.body.textContent)?.[0],
+    () => /Ln 3, Col (?!1(?!\d))\d+/u.exec(document.body.textContent)?.[0],
     "the caret at the match",
   );
-  await shot("search");
 
   button("Files")?.click();
   await until(() => (field.clientWidth === 0 ? true : undefined), "the files");
   const marked = await until(
-    () => row("src/lib/util.ts")?.matches('[data-item-selected="true"]') === true && "src/lib/util.ts",
+    () =>
+      row("src/lib/util.ts")?.matches('[data-item-selected="true"]') === true && "src/lib/util.ts",
     "the front file in the tree",
   );
 
@@ -333,17 +328,16 @@ async function deepFile() {
     sideways: list !== null && list.scrollWidth > list.clientWidth,
   };
 
-  await shot("palette");
   await press("Enter", { keyCode: 13 });
   const bar = await until(() => {
     const crumbs = document.querySelector('nav[aria-label="Breadcrumb"]');
+    const file = crumbs?.querySelector('[aria-current="location"]')?.textContent;
 
-    return crumbs?.textContent.endsWith("index.tsx") === true ? crumbs : undefined;
-  }, "the breadcrumbs").catch(async (cause: unknown) => { await shot("fail"); throw cause; });
+    return file === "index.tsx" ? crumbs : undefined;
+  }, "the breadcrumbs");
   const current = bar.querySelector('[aria-current="location"] span:last-child');
 
   await pause(50);
-  await shot("deep");
 
   return {
     palette,
@@ -374,7 +368,6 @@ async function longOutline() {
   await press("Enter", { keyCode: 13 });
   await until(() => document.body.textContent.includes("Ln 152"), "line 152");
   await pause(100);
-  await shot("outline");
 
   return { before, after: marked() };
 }

@@ -39,6 +39,7 @@ import { fileActions } from "./file-store.ts";
 import { followDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import { useIntellisense } from "../language/intellisense.ts";
+import { LanguageOffBar } from "../language/language-off.tsx";
 import type { IntellisenseController } from "../language/intellisense.ts";
 import { servedLanguage } from "../language/languages.ts";
 import { IntellisensePopups } from "../language/popups.tsx";
@@ -309,7 +310,7 @@ function TextFileEditor({
     done: SaveState = { kind: "saved" },
   ): Promise<boolean> => {
     setSaving({ kind: "saving" });
-    fileActions.setSaving(viewKey, file.path, true);
+    fileActions.setSaving(viewKey, file.id, true);
 
     const outcome = await work().then(
       () => done,
@@ -320,7 +321,7 @@ function TextFileEditor({
     );
 
     setSaving(outcome);
-    fileActions.setSaving(viewKey, file.path, false);
+    fileActions.setSaving(viewKey, file.id, false);
 
     return outcome === done;
   };
@@ -462,7 +463,12 @@ function TextFileEditor({
           }}
         />
       ) : (
-        !file.external && <LanguageBar connection={connection} {...address} />
+        !file.external &&
+        (problems?.off === undefined ? (
+          <LanguageBar connection={connection} {...address} />
+        ) : (
+          <LanguageOffBar connection={connection} off={problems.off} />
+        ))
       )}
       {!documentView && visible && (
         <FileCodeView

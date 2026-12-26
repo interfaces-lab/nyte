@@ -121,6 +121,8 @@ export function attachPointer(host: PointerHost): () => void {
   };
 
   const modifierChanged = (event: KeyboardEvent): void => {
+    if (!canvas.isConnected) pointer = null;
+
     if (pointer !== null && dragging === null) showLink(linkAt(pointer, event));
   };
 

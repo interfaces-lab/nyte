@@ -286,6 +286,18 @@ describe("the workbench layout", () => {
     workbench.dispatch(view, { kind: "activate", id: "diff" });
     toggleTerminal(view);
     expect(workbench.getView(view).active).toBe("t1");
+
+    workbench.dispatch(view, {
+      kind: "layout",
+      action: {
+        kind: "collapse",
+        node: groupId({ actions: [], view: workbench.getView(view) }, "diff"),
+        collapsed: true,
+      },
+    });
+    toggleTerminal(view);
+    expect(show(workbench.getView(view).layout)).toBe("column(-diff t1) @t1");
+    expect(workbench.getView(view).expanded).toBe(false);
   });
 
   test("the workbench covers the chat while maximized, or while the stage has no room for both", () => {

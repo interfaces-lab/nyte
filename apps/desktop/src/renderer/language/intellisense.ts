@@ -8,6 +8,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { continuesWord, WORD_CHARACTER, wordStart } from "./words.ts";
 import { lineText } from "../editing/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { primaryModifier } from "../lib/window-keys.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { requestAutoInsert } from "./auto-close-tag.ts";
 import { EditingAssists } from "./editing-assists.ts";
@@ -17,7 +18,6 @@ import {
   diagnosticsAtPosition,
   identifierAtPosition,
   mergeDiagnosticRanges,
-  primaryModifier,
   selectQuickFixes,
   tokenPosition,
 } from "./hover-doc.tsx";
@@ -125,7 +125,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   const mac = getShellBridge().platform === "darwin";
   const refs = useRef<RuntimeRefs>({
     compTicket: 0,
-    resolveCache: new Map(),
+    resolved: new WeakMap(),
     popupTicket: 0,
     modifierHeld: false,
     applyingEdit: false,
@@ -276,17 +276,20 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         setPopup((cur) => (cur?.kind === "message" && cur.busy ? undefined : cur));
       });
   };
-  const runPopupTask = (
+  const lookUp = (
     place: DOMRect,
     busyLabel: string,
     errorLabel: string,
     task: (signal: AbortSignal, mine: number) => Promise<void>,
   ): void => {
     closeCompletion();
-    signatureHelp.close();
     const taken = takePopup();
     refs.current.looking = { mine: taken.mine, caret: currentCaret() };
     waitInPopup(taken, place, busyLabel, errorLabel, task(taken.signal, taken.mine));
+  };
+  const runPopupTask = (...lookup: Parameters<typeof lookUp>): void => {
+    signatureHelp.close();
+    lookUp(...lookup);
   };
   const applyEdit = (edit: WorkspaceEdit): Promise<void> => {
     refs.current.applyingEdit = true;
@@ -318,12 +321,11 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   };
   const resolveSelected = (candidate: CompletionCandidate | undefined): void => {
     if (candidate === undefined) return;
-    const key = `${candidate.label}\0${candidate.detail}`;
     const update = (detail: CompletionCandidate): void =>
       setCompletion((cur) =>
         cur?.ranked[cur.selected]?.item === candidate ? { ...cur, resolvedDetail: detail } : cur,
       );
-    const cached = refs.current.resolveCache.get(key);
+    const cached = refs.current.resolved.get(candidate);
     if (cached !== undefined) return update(cached);
     if (candidate.documentation !== "" && candidate.detail !== "") return;
     const mine = refs.current.compTicket;
@@ -334,8 +336,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     void resolveCompletionItem({ ...fileReq(resolving.signal), item: candidate })
       .then((resolved) => {
         if (resolved === undefined) return;
-        if (refs.current.resolveCache.size > 200) refs.current.resolveCache.clear();
-        refs.current.resolveCache.set(key, resolved);
+        refs.current.resolved.set(candidate, resolved);
         if (refs.current.compTicket === mine) update(resolved);
       })
       .catch(() => undefined);
@@ -401,7 +402,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     }
   };
   const triggerCompletion = (): void =>
-    runPopupTask(caretRect(), "Finding suggestions…", "Couldn’t find suggestions", () =>
+    lookUp(caretRect(), "Finding suggestions…", "Couldn’t find suggestions", () =>
       beginCompletion(1, true),
     );
   const refilterCompletion = (): void => {
@@ -422,7 +423,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     const picked = completion?.ranked[index]?.item;
     const editor = options.editor();
     if (current === undefined || picked === undefined || editor === undefined) return;
-    const cached = refs.current.resolveCache.get(`${picked.label}\0${picked.detail}`);
+    const cached = refs.current.resolved.get(picked);
     closeCompletion();
     const mine = refs.current.compTicket;
     const version = editor.getEditState()?.document.version;
@@ -681,10 +682,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   };
   const moveSelection = (shown: CompletionPopupState, nextIndex: number): void => {
     const nextItem = shown.ranked[nextIndex]?.item;
-    const cached =
-      nextItem === undefined
-        ? undefined
-        : refs.current.resolveCache.get(`${nextItem.label}\0${nextItem.detail}`);
+    const cached = nextItem === undefined ? undefined : refs.current.resolved.get(nextItem);
     setCompletion({ ...shown, selected: nextIndex, resolvedDetail: cached ?? nextItem });
     resolveSelected(nextItem);
   };

@@ -172,7 +172,7 @@ export function CustomizeSurface({
                       disabled={servers === undefined}
                       onClick={() => setDialog({ kind: "add-server" })}
                     >
-                      Add Server
+                      Add Server…
                     </Button>
                   ) : (
                     <Button
@@ -185,7 +185,7 @@ export function CustomizeSurface({
                       }
                       onClick={() => setDialog({ kind: "new-skill" })}
                     >
-                      New Skill
+                      New Skill…
                     </Button>
                   )}
                 </div>

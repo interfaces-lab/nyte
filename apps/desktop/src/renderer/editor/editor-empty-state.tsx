@@ -60,6 +60,7 @@ export function EditorEmptyState({
               setHighlight(0);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "Escape") setQuery("");
 
               if (matches.length === 0) return;

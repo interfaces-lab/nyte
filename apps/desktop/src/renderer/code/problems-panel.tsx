@@ -426,7 +426,7 @@ const styles = create({
   empty: {
     margin: 0,
     paddingBlock: space.s4,
-    paddingInline: space.s3,
+    paddingInline: space.s1_5,
     color: role.contentTertiary,
     textWrap: "pretty",
   },

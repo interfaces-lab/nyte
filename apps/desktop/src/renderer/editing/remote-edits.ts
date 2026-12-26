@@ -1,5 +1,4 @@
 import type { WorkspaceEdit as DocumentEdit, WorkspacePosition } from "@nyte-ai/sdk/server";
-import { TextDocument } from "@nyte-ai/ui/diffs/edit";
 import type { Editor, TextEdit } from "@nyte-ai/ui/diffs/edit";
 import { lineEdits, replaceContents } from "./outside-edits.ts";
 
@@ -42,15 +41,51 @@ export function applyRemoteEdits(
   }
 }
 
+function place(
+  lines: readonly string[],
+  { line: index, character }: WorkspacePosition,
+): { readonly line: number; readonly character: number } | undefined {
+  const line = lines[index];
+
+  if (line === undefined || character < 0) return undefined;
+  const length = index < lines.length - 1 && line.endsWith("\r") ? line.length - 1 : line.length;
+  const at = Math.min(character, length);
+  const split = at > 0 && (line.codePointAt(at - 1) ?? 0) > 0xff_ff;
+
+  return { line: index, character: split ? at + 1 : at };
+}
+
+/**
+ * The text that a server has after `edits`, as splice in server/workspace/documents.go makes it: its
+ * lines end at "\n" alone, and it refuses a place on a line that isn't there.
+ */
 export function editedText(text: string, edits: readonly DocumentEdit[]): string {
-  let document = new TextDocument("", text);
+  let lines: readonly string[] = text.split("\n");
 
   for (const { range, text: newText } of edits) {
-    if (range === undefined) document = new TextDocument("", newText);
-    else document.applyEdits([{ range, newText }]);
+    if (range === undefined) {
+      lines = newText.split("\n");
+      continue;
+    }
+    const start = place(lines, range.start);
+    const end = place(lines, range.end);
+
+    if (start === undefined || end === undefined || before(end, start) < 0) {
+      throw new RangeError(
+        `The text has no span from line ${String(range.start.line)} to line ${String(range.end.line)}`,
+      );
+    }
+    const head = lines[start.line]?.slice(0, start.character) ?? "";
+    const tail = lines[end.line]?.slice(end.character) ?? "";
+
+    lines = [
+      ...lines.slice(0, start.line),
+      ...`${head}${newText}${tail}`.split("\n"),
+      ...lines.slice(end.line + 1),
+    ];
   }
 
-  return document.getText();
+  return lines.join("\n");
 }
 
 /** The edits that turn `from` into `to`, last first, so that each range holds. */
@@ -58,22 +93,4 @@ export function documentEdits(from: string, to: string): DocumentEdit[] {
   return lineEdits(from, to)
     .toReversed()
     .map((edit) => ({ range: edit.range, text: edit.newText }));
-}
-
-/** Joins two edits of `base`, line by line. Where both changed the same lines, `mine` stays. */
-export function mergeText(base: string, mine: string, theirs: string): string {
-  const ours = lineEdits(base, mine);
-  const others = lineEdits(base, theirs).filter(
-    ({ range: { start, end } }) =>
-      !ours.some(
-        ({ range }) =>
-          before(start, range.start) === 0 ||
-          (before(start, range.end) < 0 && before(range.start, end) < 0),
-      ),
-  );
-  const document = new TextDocument("", base);
-
-  document.applyEdits([...ours, ...others]);
-
-  return document.getText();
 }

@@ -140,7 +140,7 @@ function screens(connection: Connection) {
             key={id}
             connection={connection}
             chatId={id}
-            fallbackFolder={FOLDER}
+            rowFolder={FOLDER}
             modelsView={undefined}
             activityRecords={[]}
             chats={[]}

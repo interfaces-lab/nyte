@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Events } from "@nyte-ai/sdk/server";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import "../theme/tokens.stylex.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
 import { mountCode } from "./mount-code.tsx";
@@ -198,6 +199,8 @@ export async function run(): Promise<string> {
 
   const server: Server = { text: TEXT, changes: 0 };
   const mac = navigator.userAgent.includes("Mac");
+
+  window.nyteShell = { ...getShellBridge(), platform: mac ? "darwin" : "linux" };
 
   const view = mountCode({
     connection: stubConnection(server),

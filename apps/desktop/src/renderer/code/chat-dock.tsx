@@ -31,7 +31,7 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { MotionConfig } from "motion/react";
-import { Activity, Fragment, useEffectEvent, useRef, useState } from "react";
+import { Activity, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { addToChat, NO_CHAT, receiveChatExcerpts } from "../shared/add-to-chat.ts";
 import { chooseDraftFolder, useDraftFolders } from "../composer/draft-folder.ts";
@@ -44,7 +44,7 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { openSettings } from "../settings/open-settings.ts";
-import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
+import { ChatScreen } from "../screens/chat-screen.tsx";
 import { ChatWindowContext } from "../screens/chat-window.ts";
 import type { ChatWindow } from "../screens/chat-window.ts";
 import { pickFolder as pickHostFolder } from "../hosts/folder-dialog.tsx";
@@ -237,6 +237,12 @@ function DockCard({
   };
   const [drag, setDrag] = useState<{ readonly from: number; readonly room: number }>();
   const [dragWidth, setDragWidth] = useState<number>();
+  const showing = useRef(shows);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a chat that has started takes the place of its draft only while the dock still shows the draft
+  useLayoutEffect(() => {
+    showing.current = shows;
+  }, [shows]);
   const draftFolder = useDraftFolders(folder)(shows.kind === "draft" ? shows.draft : undefined);
   const watchLimit = useWatchLimit();
   const chatsFeed = useChatsFeed(connection, watchLimit.limit);
@@ -440,22 +446,21 @@ function DockCard({
             <ChatWindowContext value={chatWindow}>
               <MotionConfig reducedMotion="user">
                 {shows.kind === "chat" ? (
-                  <Fragment key={shows.chat}>
-                    <QueuedEditRelease chat={shows.chat} />
-                    <ChatScreen
-                      connection={connection}
-                      chatId={shows.chat}
-                      fallbackFolder={row === undefined ? folder : row.folder}
-                      modelsView={modelsView}
-                      activityRecords={activityRecords}
-                      chats={chats}
-                      onOpenChat={(child) => openNyte?.(child)}
-                      onNewChat={startNewChat}
-                      disabled={!online}
-                      inputRef={inputRef}
-                      onMarkRead={markRead}
-                    />
-                  </Fragment>
+                  <ChatScreen
+                    key={shows.chat}
+                    connection={connection}
+                    chatId={shows.chat}
+                    rowFolder={row?.folder}
+                    modelsView={modelsView}
+                    activityRecords={activityRecords}
+                    chats={chats}
+                    onOpenChat={(child) => openNyte?.(child)}
+                    onForked={(forked) => onShow({ kind: "chat", chat: forked })}
+                    onNewChat={startNewChat}
+                    disabled={!online}
+                    inputRef={inputRef}
+                    onMarkRead={markRead}
+                  />
                 ) : shows.kind === "draft" ? (
                   <NewChatScreen
                     key={shows.draft}
@@ -468,7 +473,14 @@ function DockCard({
                     inputRef={inputRef}
                     onSelectFolder={(next) => chooseDraftFolder(shows.draft, next)}
                     onPickFolder={() => fire(pickFolder(shows.draft))}
-                    onCreatedChat={(created) => onShow({ kind: "chat", chat: created })}
+                    onCreatedChat={(created) => {
+                      const now = showing.current;
+
+                      if (now.kind === "draft" && now.draft === shows.draft) {
+                        onShow({ kind: "chat", chat: created });
+                      }
+                    }}
+                    onShowDraft={() => onShow({ kind: "draft", draft: shows.draft })}
                   />
                 ) : (
                   <FolderChats

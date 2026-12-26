@@ -1,19 +1,9 @@
 import type { MenuItemConstructorOptions } from "electron";
+import { helpMenu, macAppMenu, settingsItem } from "./standard-menus.ts";
+import type { StandardMenuOptions } from "./standard-menus.ts";
 
-export interface SettingsMenuOptions {
-  readonly platform?: NodeJS.Platform;
-  readonly name: string;
-  readonly openSettings: () => void;
-  readonly checkForUpdates: () => void;
-}
-
-export function settingsMenuTemplate(options: SettingsMenuOptions): MenuItemConstructorOptions[] {
+export function settingsMenuTemplate(options: StandardMenuOptions): MenuItemConstructorOptions[] {
   const macOS = (options.platform ?? process.platform) === "darwin";
-  const settings: MenuItemConstructorOptions = {
-    label: "Settings…",
-    accelerator: "CommandOrControl+,",
-    click: options.openSettings,
-  };
   const close: MenuItemConstructorOptions = {
     role: "close",
     label: "Close Window",
@@ -21,30 +11,12 @@ export function settingsMenuTemplate(options: SettingsMenuOptions): MenuItemCons
   };
 
   return [
-    ...(macOS
-      ? [
-          {
-            label: options.name,
-            submenu: [
-              { role: "about" },
-              { label: "Check for Updates…", click: options.checkForUpdates },
-              { type: "separator" },
-              settings,
-              { type: "separator" },
-              { role: "services" },
-              { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              { type: "separator" },
-              { role: "quit" },
-            ],
-          } satisfies MenuItemConstructorOptions,
-        ]
-      : []),
+    ...(macOS ? [macAppMenu(options)] : []),
     {
       label: "File",
-      submenu: macOS ? [close] : [close, { type: "separator" }, settings, { role: "quit" }],
+      submenu: macOS
+        ? [close]
+        : [close, { type: "separator" }, settingsItem(options), { role: "quit" }],
     },
     { role: "editMenu" },
     {
@@ -52,5 +24,6 @@ export function settingsMenuTemplate(options: SettingsMenuOptions): MenuItemCons
       submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }],
     },
     { role: "windowMenu", submenu: [{ role: "minimize" }, { role: "zoom" }] },
+    helpMenu(options),
   ];
 }

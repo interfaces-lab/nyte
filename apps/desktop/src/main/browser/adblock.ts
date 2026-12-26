@@ -41,7 +41,7 @@ export function createBlocker(engine: FiltersEngine): Blocker {
       const hostname = URL.parse(url)?.hostname ?? "";
 
       if (hostname === "") return "";
-      const domain = hostname.split(".").slice(-2).join(".");
+      const { domain } = Request.fromRawDetails({ url });
 
       return engine.getCosmeticsFilters({
         url,

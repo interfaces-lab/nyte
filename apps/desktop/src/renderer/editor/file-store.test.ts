@@ -111,6 +111,34 @@ describe("file runtime store", () => {
     );
   });
 
+  test("a file renamed while it is saved is done saving once the save ends", () => {
+    const store = createFileTabStore(createWorkbenchStore());
+    store.actions.open(key, first);
+    const id = store.getView(key).tabs[0]?.id ?? "";
+
+    store.actions.setDirty(key, first.path, true);
+    store.actions.setSaving(key, id, true);
+    store.actions.moved(key, [{ from: first.path, to: "/workspace/src/new.ts" }]);
+    store.actions.setDirty(key, "/workspace/src/new.ts", false);
+    store.actions.setSaving(key, id, false);
+    store.actions.setDirty(key, first.path, true);
+    assert.equal(store.getView(key).tabs[0]?.saving, false);
+    assert.equal(store.unsaved(), false);
+    assert.equal(store.actions.close(key, id), true);
+  });
+
+  test("a reveal is over once the sidebar opened and the tree showed the folder", () => {
+    const store = createFileTabStore(createWorkbenchStore());
+
+    store.actions.reveal(key, "src/");
+    assert.equal(store.getView(key).revealOpensSidebar, true);
+    store.actions.sidebarOpened(key);
+    assert.equal(store.getView(key).revealOpensSidebar, false);
+    assert.equal(store.getView(key).revealPath, "src/");
+    store.actions.revealed(key);
+    assert.equal(store.getView(key).revealPath, undefined);
+  });
+
   test("clean previews replace each other while pinned files remain", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);
@@ -138,11 +166,13 @@ describe("file runtime store", () => {
     }
 
     for (const tab of store.getView(key).tabs) store.actions.close(key, tab.id);
-    store.actions.setSaving(key, second.path, true);
+    const saving = store.getView(key).tabs.find((tab) => tab.path === second.path)?.id ?? "";
+
+    store.actions.setSaving(key, saving, true);
     store.actions.setDirty(key, second.path, false);
     store.actions.setDirty(key, first.path, false);
     assert.equal(store.getView(key).pendingClose?.path, second.path);
-    store.actions.setSaving(key, second.path, false);
+    store.actions.setSaving(key, saving, false);
     assert.equal(store.getView(key).pendingClose, undefined);
     assert.equal(store.getView(key).tabs.length, 0);
   });

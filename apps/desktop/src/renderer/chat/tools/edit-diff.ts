@@ -9,6 +9,7 @@ interface EditPatch {
   readonly added: number;
   readonly removed: number;
   readonly created: boolean;
+  readonly deleted: boolean;
   readonly kept: boolean;
 }
 
@@ -25,6 +26,7 @@ export function editDiff(call: ToolPart): EditPatch | undefined {
     added: edit.added,
     removed: edit.removed,
     created: edit.status === "added",
+    deleted: edit.status === "deleted",
     kept:
       (edit.status === "added" || edit.old !== undefined) &&
       (edit.status === "deleted" || edit.new !== undefined),

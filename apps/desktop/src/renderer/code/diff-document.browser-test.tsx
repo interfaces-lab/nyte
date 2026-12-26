@@ -93,7 +93,15 @@ export async function run(): Promise<string> {
     files: [PATH],
     repository: { root: "/r", branch: "main" },
     changes,
-    git: { read: true, cursor: "1", failure: null, outside: [], unlisted: 0, unpublished: false },
+    git: {
+      read: true,
+      cursor: "1",
+      failure: null,
+      outside: [],
+      unlisted: 0,
+      unlistedStaged: 0,
+      unpublished: false,
+    },
     failure: null,
   });
 

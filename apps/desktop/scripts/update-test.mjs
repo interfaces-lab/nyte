@@ -13,39 +13,48 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 
+const PACKAGES = ["server", "@nyte-ai/agent", "@nyte-ai/desktop", "@nyte-ai/tui"];
+
 const directory = await mkdtemp(join(tmpdir(), "nyte-update-test-"));
 
 const feed = join(directory, "feed");
 
 await mkdir(feed);
 
-function run(command, args) {
-  const result = spawnSync(command, args, {
-    cwd: desktop,
-    env: { ...process.env, NYTE_DESKTOP_BUILD: "Nyte Update Test" },
-    stdio: "inherit",
-  });
+function run(command, args, options) {
+  const result = spawnSync(command, args, { stdio: "inherit", ...options });
 
   if (result.error) throw result.error;
 
   if (result.status !== 0) throw new Error(`${command} failed with exit code ${result.status}`);
 }
 
-run("pnpm", ["build"]);
-
 for (const version of ["1.0.0", "1.0.1"]) {
-  run("node", [
-    "node_modules/electron-builder/out/cli/cli.js",
-    "--config",
-    "electron-builder.config.ts",
-    "--mac",
-    "zip",
-    "--arm64",
-    "--publish",
-    "never",
-    `--config.directories.output=${join(directory, version)}`,
-    `--config.extraMetadata.version=${version}`,
-  ]);
+  const env = {
+    ...process.env,
+    NYTE_DESKTOP_BUILD: "Nyte Update Test",
+    NYTE_RELEASE_VERSION: version,
+  };
+
+  run("pnpm", ["exec", "turbo", "build", ...PACKAGES.map((name) => `--filter=${name}`)], {
+    cwd: join(desktop, "..", ".."),
+    env,
+  });
+  run(
+    "node",
+    [
+      "node_modules/electron-builder/out/cli/cli.js",
+      "--config",
+      "electron-builder.config.ts",
+      "--mac",
+      "zip",
+      "--arm64",
+      "--publish",
+      "never",
+      `--config.directories.output=${join(directory, version)}`,
+    ],
+    { cwd: desktop, env },
+  );
 }
 
 const files = new Map([

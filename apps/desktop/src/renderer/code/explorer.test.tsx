@@ -1,6 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { Events } from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { CallOptions, Events, Params, Stream } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,6 +43,7 @@ async function mount(
     readonly listing?: Partial<Events<"files.watch">>;
     readonly answer?: Parameters<typeof fakeConnection>[0]["answer"];
     readonly props?: Partial<ExplorerProps>;
+    readonly files?: () => AsyncIterable<unknown>;
   } = {},
 ): Promise<{
   readonly fake: Fake;
@@ -55,7 +57,15 @@ async function mount(
     },
     ...(options.answer === undefined ? {} : { answer: options.answer }),
   });
-  const feed = createWorkspaceFeed(fake.connection, FOLDER);
+  const { files } = options;
+  const connection: Fake["connection"] =
+    files === undefined
+      ? fake.connection
+      : Object.assign(Object.create(fake.connection), {
+          watch: (method: Stream, params: Params<Stream>, call?: CallOptions) =>
+            method === "files.watch" ? files() : fake.connection.watch(method, params, call),
+        });
+  const feed = createWorkspaceFeed(connection, FOLDER);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const opened = vi.fn<ExplorerProps["onOpen"]>();
@@ -223,8 +233,7 @@ test("the tree unfolds to the file in front and marks it, and folds nothing else
 
 test("New File starts at the top until a row or a file is chosen", async () => {
   const { render } = await mount();
-  const place = (): string | undefined =>
-    document.querySelector("span[title]")?.textContent;
+  const place = (): string | undefined => document.querySelector("span[title]")?.textContent;
 
   await render({ createSignal: { kind: "file", seq: 1 } });
   expect(place()).toBeUndefined();
@@ -296,6 +305,91 @@ test("⌘⌫ asks before it deletes the focused row", async () => {
   ]);
 });
 
+const BROKEN = "exit status 3: no runtime here";
+
+const unstarted = (method: string, params: Record<string, unknown>): unknown => {
+  switch (method) {
+    case "language.status":
+      return {
+        servers: String(params["path"]).endsWith(".ts")
+          ? [{ name: "typescript", root: FOLDER, state: "failed", message: BROKEN }]
+          : [],
+      };
+    case "language.tokens":
+    case "language.move":
+      return new ServerError("internal", `nothing was moved: typescript failed: ${BROKEN}`);
+    default:
+      return undefined;
+  }
+};
+
+function moves(fake: Fake): Fake["calls"] {
+  return fake.calls.filter((call) => ["files.move", "language.move"].includes(call.method));
+}
+
+function question(): string | null | undefined {
+  return document.querySelector('[role="alertdialog"]:not([data-ending-style])')?.textContent;
+}
+
+test("a file whose language server can't start is renamed without its imports once the owner says so", async () => {
+  const onRenamed = vi.fn<ExplorerProps["onRenamed"]>();
+  const { fake } = await mount({ answer: unstarted, props: { onRenamed } });
+
+  await send(row("z.ts"), mouse("click", { detail: 1 }));
+  await send(row("z.ts"), key("F2"));
+  await submit("New name", "y.ts");
+  expect(question()).toContain("Move “z.ts” without updating imports?");
+  expect(question()).toContain(
+    `Imports of “z.ts” can’t be updated, because the language server can’t start. typescript: ${BROKEN}`,
+  );
+  expect(moves(fake)).toEqual([]);
+
+  await choose("Cancel");
+  expect(moves(fake)).toEqual([]);
+  expect(field("New name").value).toBe("y.ts");
+  expect(field("New name").readOnly).toBe(false);
+
+  await submit("New name", "y.ts");
+  await choose("Move Without Updating Imports");
+  expect(moves(fake)).toEqual([
+    { method: "files.move", params: { folder: FOLDER, from: "z.ts", to: "y.ts" } },
+  ]);
+  expect(onRenamed.mock.calls).toEqual([["z.ts", "y.ts"]]);
+});
+
+test("a drag asks before any of its files moves, and puts them all back when it is canceled", async () => {
+  const listing = { files: ["a.md", "docs/", "docs/notes.md", "z.ts"], ignored: [] };
+  const { fake } = await mount({ answer: unstarted, listing });
+  const drop = async (): Promise<void> => {
+    await send(row("a.md"), mouse("click", { detail: 1 }));
+    await send(row("z.ts"), mouse("click", { detail: 1, metaKey: true }));
+    await send(row("z.ts"), mouse("dragstart"));
+    const target = row("docs/");
+    const tree = target.getRootNode();
+
+    Object.assign(tree, { elementFromPoint: () => target });
+    await send(target, mouse("dragover"), mouse("drop"));
+    act(() => void window.dispatchEvent(new Event("dragend")));
+    await settle();
+  };
+
+  await drop();
+  expect(question()).toContain("Move 2 items without updating imports?");
+  expect(question()).toContain("Imports of “z.ts” can’t be updated");
+  expect(moves(fake)).toEqual([]);
+
+  await choose("Cancel");
+  expect(moves(fake)).toEqual([]);
+  expect(paths()).toEqual(expect.arrayContaining(["a.md", "docs/", "z.ts"]));
+
+  await drop();
+  await choose("Move Without Updating Imports");
+  expect(moves(fake)).toEqual([
+    { method: "files.move", params: { folder: FOLDER, from: "a.md", to: "docs/a.md" } },
+    { method: "files.move", params: { folder: FOLDER, from: "z.ts", to: "docs/z.ts" } },
+  ]);
+});
+
 test("the menu reveals a file in Finder, adds it to the chat and duplicates it under a free name", async () => {
   const revealInFolder = vi.fn(() => Promise.resolve());
   const received = vi.fn(() => document.body);
@@ -358,11 +452,32 @@ test("an empty folder offers New File, and a listing the server cut says so", as
   expect(document.activeElement).toBe(field("New file path"));
 
   await mount({ listing: { files: ["a.ts"], truncated: true } });
-  expect(document.querySelector('[role="status"]')?.textContent).toContain("too many files to list");
+  expect(document.querySelector('[role="status"]')?.textContent).toContain(
+    "too many files to list",
+  );
 });
 
-test("a folder the server may not read says so in its row", async () => {
-  await mount({ listing: { files: ["secret/", "src/", "src/a.ts"], unreadable: ["secret/"] } });
-  expect(row("secret/").textContent).toContain("No access");
-  expect(row("src/").textContent).not.toContain("No access");
+test("a row says that its folder can't be read for as long as that is so", async () => {
+  const later = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+  const files = async function* () {
+    yield { cursor: "1", root: FOLDER, files: ["empty/"], unreadable: ["empty/"] };
+    let from = 1;
+
+    for (const next of later) {
+      const unreadable = await next.promise;
+
+      yield { cursor: String(from + 1), from: String(from), root: FOLDER, unreadable };
+      from += 1;
+    }
+    await new Promise(() => undefined);
+  };
+
+  await mount({ files });
+  expect(row("empty/").textContent).toContain("No access");
+  later[0]?.resolve([]);
+  await settle();
+  expect(row("empty/").textContent).not.toContain("No access");
+  later[1]?.resolve(["empty/"]);
+  await settle();
+  expect(row("empty/").textContent).toContain("No access");
 });

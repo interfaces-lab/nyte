@@ -556,7 +556,9 @@ export function CommandMenu({
                           key={row.key}
                           value={row.key}
                           leading={<FileTypeIcon path={row.path} />}
-                          meta={row.detail === undefined ? undefined : <PathDetail path={row.detail} />}
+                          meta={
+                            row.detail === undefined ? undefined : <PathDetail path={row.detail} />
+                          }
                           cut="meta"
                           onClick={(event) => run(() => onOpenFile(row.path, event.altKey))}
                         >

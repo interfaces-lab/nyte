@@ -22,7 +22,6 @@ export async function endedWithServer(
   const listed = await first(connection, "terminals.watch", {}, { signal });
 
   return listed.terminals.some(
-    (entry) =>
-      entry.id === terminal && entry.exit !== undefined && entry.exit.code === undefined,
+    (entry) => entry.id === terminal && entry.exit !== undefined && entry.exit.code === undefined,
   );
 }

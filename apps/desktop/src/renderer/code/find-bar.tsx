@@ -10,7 +10,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { primaryModifier } from "../language/hover-doc.tsx";
+import { primaryModifier } from "../lib/window-keys.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 
 interface FindBarProps {

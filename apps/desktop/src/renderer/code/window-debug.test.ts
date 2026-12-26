@@ -3,7 +3,7 @@ import type { DebugStop } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import type { DebugProgramState } from "./debug-program.ts";
 import type { Debugger } from "./debugger.ts";
-import { sendStop } from "./window-debug.ts";
+import { debugAt, sendStop } from "./window-debug.ts";
 
 const STOP: DebugStop = {
   number: 1,
@@ -84,4 +84,31 @@ test("a stop is sent with its own variables, or not at all", async () => {
   await expect(sent({ stop: { ...STOP, number: 2, line: 9 } })).rejects.toThrow("Nothing was sent");
   await expect(sent({ chosen: { thread: 2, frame: 0 } })).rejects.toThrow("Nothing was sent");
   await expect(sent({}, true)).rejects.toThrow("Nothing was sent");
+});
+
+test("a test file isn't debugged as a program when its tests can't be listed", async () => {
+  const launched: unknown[] = [];
+  const debug = {
+    adapter: () => "delve",
+    launch: (asked: unknown) => {
+      launched.push(asked);
+
+      return Promise.resolve();
+    },
+  };
+  const file = { tests: [{ name: "TestA" }], run: undefined, inside: " > ", answer: {} };
+  const at = (listNow: () => Promise<unknown>): Promise<void> =>
+    debugAt(
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- what starting a program asks of the debugger
+      debug as unknown as Parameters<typeof debugAt>[0],
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one list it asks for
+      { listNow } as unknown as Parameters<typeof debugAt>[1],
+      "a_test.go",
+      undefined,
+    );
+
+  await at(() => Promise.reject(new Error("gone")));
+  expect(launched).toEqual([]);
+  await at(() => Promise.resolve(file));
+  expect(launched).toEqual([{ kind: "test", path: "a_test.go" }]);
 });

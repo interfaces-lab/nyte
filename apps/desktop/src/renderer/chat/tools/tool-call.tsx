@@ -1,7 +1,9 @@
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { PLAN_TOOL, QUESTION_TOOL, SECRET_TOOL } from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
+import { CutShort } from "../cut-short.tsx";
 import { EditCallView } from "./edit-call.tsx";
 import { McpCallView } from "./mcp-call.tsx";
 import { PlanCallView } from "./plan-call.tsx";
@@ -12,6 +14,7 @@ import { ShellCallView } from "./shell-call.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { SubagentLineView } from "./subagent-call.tsx";
 import { ToolLineView } from "./tool-line.tsx";
+import { useCutResult } from "./use-full-result.ts";
 import { FetchCallView, SearchCallView } from "./web-call.tsx";
 
 interface ToolCallViewProps {
@@ -22,12 +25,23 @@ interface ToolCallViewProps {
 
 export function ToolCallView(view: ToolCallViewProps): ReactElement {
   const { call, cwd } = view;
+  const retry = useCutResult(call);
 
-  if (call.class.kind === "edit" || call.edits.length === 0) return <CallView {...view} />;
+  const cut = retry !== undefined && <CutShort onRetry={retry} />;
+
+  if (call.class.kind === "edit" || call.edits.length === 0) {
+    return (
+      <>
+        <CallView {...view} />
+        {cut}
+      </>
+    );
+  }
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <CallView {...view} />
+      {cut}
       <EditedFiles call={{ ...call, phase: "ok" }} cwd={cwd} />
     </div>
   );
@@ -71,7 +85,7 @@ function EditCallsView({
   readonly toolClass: Extract<ToolClass, { readonly kind: "edit" }>;
   readonly cwd: string | undefined;
 }): ReactElement {
-  if (call.edits.length < 2) {
+  if (call.edits.length < 2 && call.step?.more_edits === undefined) {
     return <EditCallView call={call} toolClass={toolClass} cwd={cwd} />;
   }
 
@@ -88,15 +102,26 @@ function EditedFiles({
 }: {
   readonly call: ToolPart;
   readonly cwd: string | undefined;
-}): ReactElement[] {
-  return call.edits.map((edit, index) => (
-    <EditCallView
-      key={`${edit.path}:${String(index)}`}
-      call={{ ...call, edits: [edit] }}
-      toolClass={{ kind: "edit", path: edit.path }}
-      cwd={cwd}
-    />
-  ));
+}): ReactElement {
+  const more = call.step?.more_edits ?? 0;
+
+  return (
+    <>
+      {call.edits.map((edit, index) => (
+        <EditCallView
+          key={`${edit.path}:${String(index)}`}
+          call={{ ...call, edits: [edit] }}
+          toolClass={{ kind: "edit", path: edit.path }}
+          cwd={cwd}
+        />
+      ))}
+      {more > 0 && (
+        <span {...props(text.base, toolCardStyles.line)}>
+          {`+${String(more)} more ${more === 1 ? "file" : "files"}`}
+        </span>
+      )}
+    </>
+  );
 }
 
 function CustomCallView({

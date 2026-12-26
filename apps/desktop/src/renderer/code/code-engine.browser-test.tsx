@@ -5,6 +5,7 @@ import "../theme/tokens.stylex.ts";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
 import { mountCode } from "./mount-code.tsx";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -124,7 +125,13 @@ function answer(
         ],
         answer: {
           state: "partial",
-          unchecked: [{ what: "apps/web/public/twin.js", why: "over 512 KiB" }],
+          unchecked: [
+            {
+              what: "apps/web/public/twin.js",
+              why: "over 512 KiB",
+              files: ["apps/web/public/twin.js"],
+            },
+          ],
         },
       };
     }
@@ -389,6 +396,10 @@ async function references() {
 }
 
 export async function run(): Promise<string> {
+  window.nyteShell = {
+    ...getShellBridge(),
+    platform: navigator.userAgent.includes("Mac") ? "darwin" : "linux",
+  };
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
   ensureHighlighterPreloaded(["typescript"]);

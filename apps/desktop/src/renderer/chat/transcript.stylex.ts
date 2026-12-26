@@ -1,4 +1,4 @@
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
@@ -73,6 +73,16 @@ export const transcriptStyles = create({
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
     transitionTimingFunction: motion.easeOut,
+  },
+  scrollUnread: {
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInlineEnd: 0,
+    width: space.s2,
+    height: space.s2,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentAccent,
+    pointerEvents: "none",
   },
   statusMarker: {
     boxSizing: "border-box",

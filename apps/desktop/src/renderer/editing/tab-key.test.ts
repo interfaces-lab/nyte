@@ -19,6 +19,10 @@ test("Tab goes on through a text it came to, and indents once the caret was put 
   window.dispatchEvent(new Event("pointerdown"));
   tab.entered();
   expect(tab.movesFocus(key("Tab"))).toBe(false);
+
+  window.dispatchEvent(key("Tab", { ctrlKey: true }));
+  tab.entered();
+  expect(tab.movesFocus(key("Tab"))).toBe(false);
 });
 
 test("the switch makes Tab move the focus in every text until it is turned off", () => {

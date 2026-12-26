@@ -41,3 +41,37 @@ test.each([
   });
   expect(cells).toEqual(["alpha", `1${typed}`, "beta", "2"]);
 });
+
+function typed(text: string, more: string): string {
+  const parsed = parseMarkdown(text);
+  const doc = schema.nodeFromJSON(parsed.content);
+  const edited = EditorState.create({ doc }).tr.insertText(more, doc.content.size - 1).doc;
+
+  return serializeMarkdown(edited, markdownOrigin(doc, parsed.layout));
+}
+
+test.each([
+  ["\\* foo\n", "x", "\\* foox\n"],
+  ["## Learn C\n", " #", "## Learn C \\#\n"],
+  ["## Learn C\n", "#", "## Learn C#\n"],
+])("%j with %j typed at its end reads back as it was typed", (text, more, saved) => {
+  expect(typed(text, more)).toBe(saved);
+  const [before, after] = [text, saved].map((source) =>
+    schema.nodeFromJSON(parseMarkdown(source).content),
+  );
+
+  expect(after?.firstChild?.type).toBe(before?.firstChild?.type);
+  expect(after?.textContent).toBe(`${before?.textContent ?? ""}${more}`);
+});
+
+test("a link goes to the first of two definitions of its reference", () => {
+  const { content } = parseMarkdown(
+    "[docs][a]\n\n[a]: https://one.example\n\n[a]: https://two.example\n",
+  );
+  const links: unknown[] = [];
+
+  schema.nodeFromJSON(content).descendants((node) => {
+    for (const mark of node.marks) links.push(mark.attrs["href"]);
+  });
+  expect(links).toEqual(["https://one.example"]);
+});

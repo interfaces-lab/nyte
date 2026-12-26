@@ -15,6 +15,7 @@ import { useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { preferences } from "./sidebar-view.ts";
 import { composes } from "../lib/composing.ts";
+import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import {
@@ -63,6 +64,19 @@ function groupsWithin(
   }
 
   return kept;
+}
+
+export function ArchivedFailure({ onRetry }: { readonly onRetry: () => void }): ReactElement {
+  return (
+    <>
+      <div role="status" {...props(text.base, styles.quiet)}>
+        Couldn't load archived chats
+      </div>
+      <Row interactive xstyle={styles.showMore}>
+        <Row.Primary onClick={onRetry}>Try Again</Row.Primary>
+      </Row>
+    </>
+  );
 }
 
 function EmptyList({
@@ -484,6 +498,7 @@ export function WorkspaceRow({
   readonly children: ReactNode;
 }): ReactElement {
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
+  const confirmRemove = usePersisted(confirmations.removeFolder);
   const returnFocusRef = useRef<HTMLButtonElement>(null);
   const contentId = useId();
 
@@ -548,7 +563,7 @@ export function WorkspaceRow({
       )}
       {onRemove !== undefined && (
         <MenuItem icon="trash" variant="danger" onClick={onRemove}>
-          Remove
+          {confirmRemove ? "Remove Folder…" : "Remove Folder"}
         </MenuItem>
       )}
     </>

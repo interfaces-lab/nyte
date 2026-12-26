@@ -11,6 +11,8 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
+import { composerDrafts } from "./drafts.ts";
+import { shownText } from "../shared/message-references.ts";
 import { Tray } from "../shared/tray.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { tray } from "../theme/schema.stylex.ts";
@@ -39,7 +41,7 @@ const styles = create({
 });
 
 function queuedItemPreview(item: StoreItem): string {
-  const words = item.text.trim();
+  const words = shownText(item.text).trim();
   if (words !== "") return words;
 
   const files = item.files ?? [];
@@ -91,13 +93,16 @@ export function useQueuedRows(
 ) {
   const [rows, setRows] = useState<ReadonlyMap<IdEntry, RowAction>>(new Map());
 
+  if ([...rows.keys()].some((id) => !items.some((item) => item.id === id))) {
+    setRows(new Map([...rows].filter(([id]) => items.some((item) => item.id === id))));
+  }
+
   const setRow = (id: IdEntry, action: RowAction | null): void =>
     setRows((current) => {
-      const next = new Map(
-        [...current].filter(([shown]) => shown !== id && items.some((item) => item.id === shown)),
-      );
+      const next = new Map(current);
 
-      if (action !== null) next.set(id, action);
+      if (action === null) next.delete(id);
+      else next.set(id, action);
 
       return next;
     });
@@ -138,6 +143,7 @@ export function useQueuedRows(
     cancel: (item: StoreItem): void =>
       act(item, { kind: "cancelling" }, "cancel", async () => {
         await connection.call("inbox.remove", { chat, item: item.id });
+        composerDrafts.dropId(`chat:${chat}`, item.id);
 
         return false;
       }),
@@ -160,9 +166,12 @@ export interface QueuedTrayProps {
   readonly order?: readonly IdEntry[];
   readonly queue: ReturnType<typeof useQueuedRows>;
   readonly held?: boolean;
+  readonly heldSince?: string | undefined;
   readonly editingId?: IdEntry;
   readonly editBlock?: "asking" | "editing" | null;
   readonly enterSteers: boolean;
+  /** Whether the agent takes a message while it works. */
+  readonly steers?: boolean;
   readonly onEdit: (item: StoreItem) => void;
   readonly onEditBlocked: (reason: string) => void;
   readonly onReturn: () => void;
@@ -174,16 +183,18 @@ export function QueuedTray({
   order,
   queue: { rows: rowActions, steer: onSteer, move: onMove, cancel: onCancel },
   held = false,
+  heldSince = "Held until your next message",
   editingId,
   editBlock = null,
   enterSteers,
+  steers = true,
   onEdit,
   onEditBlocked,
   onReturn,
 }: QueuedTrayProps): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<IdEntry>();
-  const moving = useRef<IdEntry>(undefined);
+  const moving = useRef<{ readonly id: IdEntry; readonly from: string }>(undefined);
   const queued = items.filter((item) => item.delivery === "queue");
   const delivery = order ?? queued.map((item) => item.id);
   const count = items.length + more;
@@ -191,14 +202,19 @@ export function QueuedTray({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps DOM focus on a row moved by keyboard: reordering reinserts rows, which drops focus.
   useLayoutEffect(() => {
-    const id = moving.current;
+    const moved = moving.current;
 
-    if (id === undefined || document.activeElement !== document.body) return;
+    if (moved === undefined) return;
+    const failed = rowActions.get(moved.id)?.kind === "failed";
+
+    if (!failed && moved.from === shown) return;
     moving.current = undefined;
+
+    if (failed || document.activeElement !== document.body) return;
     listRef.current
-      ?.querySelector<HTMLElement>(`[data-queue-row="${CSS.escape(id)}"] ${PRIMARY}`)
+      ?.querySelector<HTMLElement>(`[data-queue-row="${CSS.escape(moved.id)}"] ${PRIMARY}`)
       ?.focus({ preventScroll: true });
-  }, [shown]);
+  }, [shown, rowActions]);
 
   const mac = getShellBridge().platform === "darwin";
   const editBlocked =
@@ -206,7 +222,7 @@ export function QueuedTray({
   const focusKey = items.some((item) => item.id === active) ? active : items[0]?.id;
   const deleteKey = mac ? "Meta+Backspace" : "Control+Delete";
   const moveKey = mac ? "Option" : "Alt";
-  const description = `Enter ${held ? "sends now" : "steers"}. Space or Right Arrow edits. ${moveKey}+Up Arrow or ${moveKey}+Down Arrow moves. ${mac ? "Command+Backspace" : "Ctrl+Delete"} removes. Escape returns to the composer.`;
+  const description = `${steers ? `Enter ${held ? "sends now" : "steers"}. ` : ""}Space or Right Arrow edits. ${moveKey}+Up Arrow or ${moveKey}+Down Arrow moves. ${mac ? "Command+Backspace" : "Ctrl+Delete"} removes. Escape returns to the composer.`;
 
   const rowButton = (icon: IconName, label: string, run: () => void, title?: string) => (
     <Button
@@ -232,7 +248,7 @@ export function QueuedTray({
       const to = placement(queued, delivery, item, event.key === "ArrowUp" ? -1 : 1);
 
       if (locked || to === undefined) return;
-      moving.current = item.id;
+      moving.current = { id: item.id, from: shown };
       onMove(item, to.before);
 
       return;
@@ -268,6 +284,8 @@ export function QueuedTray({
 
     if (event.key === "Enter") {
       event.preventDefault();
+
+      if (!steers) return;
       onReturn();
       onSteer(item);
 
@@ -288,7 +306,8 @@ export function QueuedTray({
           {String(count)} queued {count === 1 ? "message" : "messages"}
           {held ? (
             <span {...props(text.sm, intent.warning, styles.held)}>
-              {" · Held until your next message"}
+              {" · "}
+              {heldSince}
             </span>
           ) : (
             enterSteers && <span {...props(text.sm)}> · Enter to steer</span>
@@ -342,14 +361,15 @@ export function QueuedTray({
                     disabledReason={editBlocked}
                     onClick={() => onEdit(item)}
                   />
-                  {rowButton(
-                    "arrow-up",
-                    held ? "Send Now" : "Steer",
-                    () => onSteer(item),
-                    held
-                      ? "Starts the next turn with what's waiting"
-                      : "Sends without stopping the agent",
-                  )}
+                  {steers &&
+                    rowButton(
+                      "arrow-up",
+                      held ? "Send Now" : "Steer",
+                      () => onSteer(item),
+                      held
+                        ? "Starts the next turn with what's waiting"
+                        : "Sends without stopping the agent",
+                    )}
                   {above !== undefined &&
                     rowButton("arrow-up", "Move Up", () => onMove(item, above.before))}
                   {below !== undefined &&

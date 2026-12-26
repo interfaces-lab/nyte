@@ -41,7 +41,7 @@ import { useDeleteChat } from "./delete-chat.tsx";
 import type { ReadFamily } from "./delete-chat.tsx";
 import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
 import type { ChatLine, WorkspaceChange } from "./hooks.ts";
-import { PinnedSection, SettledSection } from "./lists.tsx";
+import { ArchivedFailure, PinnedSection, SettledSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences } from "./sidebar-view.ts";
@@ -77,7 +77,8 @@ export interface SidebarProps {
   readonly onLoadMore?: () => void;
   readonly archivedChats?: ChatPages;
   readonly workspaces?: readonly WorkspacesWorkspace[];
-  readonly openFolder?: string;
+  /** The folder of what is open: null when it has none, undefined while that isn't known. */
+  readonly openFolder?: string | null;
   readonly mac: boolean;
   readonly account?: ProfileAccount;
   readonly machineName?: string;
@@ -688,7 +689,10 @@ export function Sidebar({
           ...(homeListed ? [{ kind: "home" } as const] : []),
           ...rail.map((workspace) => ({ kind: "workspace", ...workspace }) as const),
         ],
-        openWorkspace: findWorkspace(openFolder, rail)?.id ?? null,
+        openWorkspace:
+          openFolder === undefined
+            ? undefined
+            : (findWorkspace(openFolder ?? undefined, rail)?.id ?? null),
         marks: rowState,
         settling,
         rowStatus,
@@ -734,6 +738,7 @@ export function Sidebar({
         <ScrollArea gutter="none" xstyle={styles.scroll}>
           <PinnedSection />
           <ChatsSection onOpenFolder={onOpenFolder} />
+          {pages.retry !== undefined && <ArchivedFailure onRetry={pages.retry} />}
         </ScrollArea>
         {byStatus && <SettledSection />}
         <ProfileFooter

@@ -4,10 +4,9 @@ import { Loader } from "@nyte-ai/ui/loader";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
 import type { ReactElement } from "react";
+import { useLate } from "../lib/use-late.ts";
 import { useServerUpdate } from "../update/server-update.ts";
 
 const GRACE_MS = 1000;
@@ -65,13 +64,7 @@ function Reconnecting({
   readonly since: number;
   readonly unstable: boolean;
 }): ReactElement | null {
-  const [late, setLate] = useState(() => Date.now() - since >= GRACE_MS);
-
-  useMountEffect(() => {
-    const timer = setTimeout(() => setLate(true), since + GRACE_MS - Date.now());
-
-    return () => clearTimeout(timer);
-  });
+  const late = useLate(GRACE_MS, since);
 
   if (!late) return null;
 

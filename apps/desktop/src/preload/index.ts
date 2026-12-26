@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { IpcRendererEvent } from "electron";
-import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
+import { KEPT_TEXT_CHANNEL, SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type {
   ShellBridge,
   ShellGeneralSettings,
+  ShellKeptText,
   ShellMenuCommand,
   ShellServerUpdate,
   ShellUpdates,
@@ -11,6 +12,13 @@ import type {
 import "./browser-bridge.ts";
 import "./code-bridge.ts";
 import { onAnotherHost } from "./hosts-bridge.ts";
+
+// WARNING: a page that is still loading has to answer too, or a quit asks about it.
+let tellKeptText: () => readonly ShellKeptText[] = () => [];
+
+ipcRenderer.on(SHELL_CHANNELS.onKeptTextAsk, (_event, ask: number) =>
+  ipcRenderer.send(KEPT_TEXT_CHANNEL, ask, tellKeptText()),
+);
 
 const shell: ShellBridge = {
   platform: process.platform,
@@ -23,6 +31,17 @@ const shell: ShellBridge = {
   setWindowTitle: (title) => ipcRenderer.send(SHELL_CHANNELS.setWindowTitle, title),
   windowReady: () => ipcRenderer.send(SHELL_CHANNELS.windowReady),
   setUnsaved: (unsaved) => ipcRenderer.send(SHELL_CHANNELS.setUnsaved, unsaved),
+  setMenuState: (state) => ipcRenderer.send(SHELL_CHANNELS.setMenuState, state),
+  onKeptTextAsk: (answer) => {
+    tellKeptText = answer;
+
+    return () => {
+      tellKeptText = () => [];
+    };
+  },
+  keptTexts: () => ipcRenderer.invoke(SHELL_CHANNELS.keptTexts),
+  dropKeptText: (id) => ipcRenderer.invoke(SHELL_CHANNELS.dropKeptText, id),
+  setAsideText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.setAsideText, text),
   onFullscreenChange: (listener) => {
     const forward = (_event: IpcRendererEvent, fullscreen: boolean): void => listener(fullscreen);
 

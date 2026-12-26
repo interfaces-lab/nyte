@@ -160,7 +160,7 @@ test("added providers, harnesses and ACP agents share one list, problems show as
   expect(buttons(agents)).toEqual([
     "Add Provider…",
     "Models for Claude Code",
-    "Sign In to Antigravity",
+    "Sign In… to Antigravity",
   ]);
 
   const notices = [...section(host, "Provider problems").querySelectorAll('[role="status"]')];
@@ -170,7 +170,7 @@ test("added providers, harnesses and ACP agents share one list, problems show as
     "models.json couldn't be read.",
   ]);
 
-  await press(agents, "Sign In to Antigravity");
+  await press(agents, "Sign In… to Antigravity");
 
   const login = sent.find((entry) => entry.method === "accounts.login");
   const choice = agents.querySelector<HTMLElement>('[role="group"]');
@@ -277,6 +277,47 @@ async function addKey(first: HTMLElement): Promise<void> {
   });
   await press(first, "Save API Key");
 }
+
+test("agents that are behind are updated from one list, a manual one gives its command, and one switched off isn't listed", async () => {
+  const { sent, connection } = signInConnection([]);
+  const update = { latest: "2.2.0", command: "claude update", runs: true };
+  const manual = { latest: "0.101.0", command: "sudo port upgrade codex" };
+  const listing = (change: Partial<ModelsView["providers"][number]>): ModelsView => ({
+    ...VIEW,
+    disabled: ["antigravity"],
+    problems: [],
+    providers: [
+      provider("claude-code", "Claude Code", {
+        kind: "harness",
+        version: "2.1.4",
+        update,
+        ...change,
+      }),
+      provider("codex-cli", "Codex", { kind: "harness", version: "0.98.0", update: manual }),
+      provider("antigravity", "Antigravity", { kind: "acp", version: "1.0.0", update }),
+    ],
+  });
+  const updates = section(await render(connection, listing({})), "Agent updates");
+
+  expect(updates.textContent).toContain("2.1.4 to 2.2.0");
+  expect(updates.textContent).toContain("0.98.0 to 0.101.0. Run the command on");
+  expect(updates.textContent).not.toContain("Antigravity");
+  expect(buttons(updates)).toEqual(["Update All", "Update Claude Code", "Copy Command"]);
+
+  await press(updates, "Update All");
+  expect(sent.filter(({ method }) => method === "models.update_agent")).toEqual([
+    { method: "models.update_agent", params: { provider: "claude-code" } },
+  ]);
+
+  const message = "Chats are using Claude Code. Finish or stop them, then try again.";
+  const failed = section(
+    await render(connection, listing({ update: { ...update, state: "failed", message } })),
+    "Agent updates",
+  );
+
+  expect(failed.querySelector('[role="alert"]')?.textContent).toBe(message);
+  expect(buttons(failed)).toContain("Try Again Claude Code");
+});
 
 test("an agent that is signed out is listed with where to sign in, and looked for again on return", async () => {
   const { sent, connection } = signInConnection([]);

@@ -189,6 +189,29 @@ describe("Sidebar", () => {
     expect(render(chats.slice(0, 5), true)).toContain("Show More");
   });
 
+  test("says when archived chats couldn't be loaded, and offers to try again", () => {
+    preferences.sidebarView.set({ ...FLAT, archived: true });
+    const render = (failed: boolean): string =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <Sidebar
+            chats={[]}
+            archivedChats={{
+              rows: [],
+              more: false,
+              loadMore: () => undefined,
+              ...(failed ? { retry: () => undefined } : {}),
+            }}
+            mac
+            {...SIDEBAR_HANDLERS}
+          />
+        </TooltipProvider>,
+      );
+
+    expect(render(true)).toMatch(/Couldn(?:'|&#x27;)t load archived chats.*Try Again/u);
+    expect(render(false)).not.toContain("Try Again");
+  });
+
   test("groups chats, one in a worktree among them, under their projects and Home, and offers older chats the server keeps", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>

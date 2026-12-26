@@ -131,7 +131,7 @@ function shellTokens(command: string): readonly ShellToken[] {
 
     if (text.startsWith(">") || text.startsWith("<")) return { type: "operator", text };
 
-    if (/^-\w/u.test(text)) {
+    if (/^--?\w/u.test(text)) {
       expectCommand = false;
 
       return { type: "flag", text };

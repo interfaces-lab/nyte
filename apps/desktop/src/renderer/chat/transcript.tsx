@@ -12,6 +12,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
@@ -40,6 +41,7 @@ import {
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { CompactingMarker, CompactionMarker } from "./compaction-marker.tsx";
+import { CutShort } from "./cut-short.tsx";
 import { EarlierSteps } from "./earlier-steps.tsx";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
@@ -72,10 +74,11 @@ import type {
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
+import { ShownCanvasesContext, shownCanvases } from "../canvas/canvas-context.ts";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
 import { DockInput } from "./scroll/dock-input.tsx";
 import type { TranscriptDock } from "./scroll/dock-input.tsx";
-import type { MessageEditing } from "./user-message.tsx";
+import type { MessageEditing, PendingActions } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 import { TurnFailure } from "./turn-failure.tsx";
 import { TurnObservation } from "./turn-observation.tsx";
@@ -90,6 +93,12 @@ export interface TranscriptHandle {
   readonly follow: () => void;
 }
 
+export interface Steering {
+  readonly onEdit: (item: StoreItem) => void;
+  readonly onRemove: (item: StoreItem) => void;
+  readonly editWaits: string | undefined;
+}
+
 export interface ChatTranscriptProps {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
@@ -98,6 +107,9 @@ export interface ChatTranscriptProps {
   readonly readThrough?: StoreSequence;
   readonly steered?: readonly StoreItem[];
   readonly held?: boolean;
+  /** Messages the server is slow to take. */
+  readonly unsent?: readonly StoreItem[];
+  readonly steering?: Steering;
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly loading?: boolean;
@@ -110,6 +122,7 @@ export interface ChatTranscriptProps {
   readonly messageEditing?: MessageEditing;
   readonly scope?: TranscriptScope;
   readonly onFork?: (entryId: IdEntry) => void;
+  readonly onAtEnd?: (atEnd: boolean) => void;
   readonly onOpenChanges?: (path: string | null) => void;
   readonly onOpenFile?: OpenFile;
   readonly onOpenUrl?: (url: string) => void;
@@ -149,7 +162,10 @@ function TurnGroupView({
           />
         );
       }
-      const edits = group.parts.flatMap((part) => (part.kind === "tool" ? part.edits : []));
+      const calls = group.parts.flatMap((part) => (part.kind === "tool" ? [part] : []));
+      const edits = calls.some((call) => (call.step?.more_edits ?? 0) > 0)
+        ? []
+        : calls.flatMap((call) => call.edits);
       return (
         <StepGroupFactsView
           facts={view.facts}
@@ -214,6 +230,7 @@ function LeadRow({
   clipped,
   branch,
   waiting,
+  actions,
   editing,
 }: {
   readonly id: IdEntry;
@@ -223,6 +240,7 @@ function LeadRow({
   readonly clipped: boolean;
   readonly branch?: ChatsTurn["branch"];
   readonly waiting: "held" | "next" | undefined;
+  readonly actions?: PendingActions;
   readonly editing: MessageEditing | undefined;
 }): ReactElement | null {
   if (source.kind !== "owner" && source.kind !== "agent") {
@@ -253,7 +271,7 @@ function LeadRow({
           editing={editing}
         />
       ) : (
-        <UserMessageView content={content} sender={sender} pending />
+        <UserMessageView content={content} sender={sender} pending actions={actions} />
       )}
     </div>
   );
@@ -266,6 +284,7 @@ function TurnRows({
   cwd,
   files,
   readReply,
+  cut,
   onFork,
   onOpenChanges,
   onOpenUrl,
@@ -276,6 +295,7 @@ function TurnRows({
   readonly cwd: string | undefined;
   readonly files: readonly MentionFile[] | undefined;
   readonly readReply: ((reply: ChatsReply) => Promise<string>) | undefined;
+  readonly cut: (() => void) | undefined;
   readonly onFork: ((entryId: IdEntry) => void) | undefined;
   readonly onOpenChanges: ((path: string | null) => void) | undefined;
   readonly onOpenUrl: ((url: string) => void) | undefined;
@@ -336,15 +356,21 @@ function TurnRows({
         );
       })}
 
+      {cut !== undefined && (
+        <div data-row-key={`cut:${turn.id}`} {...props(transcriptStyles.row)}>
+          <CutShort onRetry={cut} />
+        </div>
+      )}
+
       {failure !== undefined && (
         <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
-          <TurnFailure failure={failure} run={shown.run?.id} />
+          <TurnFailure failure={failure} run={shown.run?.id} latest={shown.latest} />
         </div>
       )}
 
       {shown.lastOfRun && shown.run?.observation !== undefined && (
         <div data-row-key={`observation:${turn.id}`} {...props(transcriptStyles.row)}>
-          <TurnObservation observation={shown.run.observation} cwd={cwd} />
+          <TurnObservation observation={shown.run.observation} latest={shown.latest} cwd={cwd} />
         </div>
       )}
 
@@ -369,6 +395,8 @@ export function ChatTranscript({
   readThrough,
   steered = [],
   held = false,
+  unsent = [],
+  steering,
   cwd,
   files,
   loading = false,
@@ -381,6 +409,7 @@ export function ChatTranscript({
   messageEditing,
   scope: transcriptScope,
   onFork,
+  onAtEnd,
   onOpenChanges,
   onOpenFile,
   onOpenUrl,
@@ -406,11 +435,13 @@ export function ChatTranscript({
     earlierStalled,
     askEarlier,
     openedAtEnd,
+    atEnd,
   } = useTranscriptScroll({
     chat: transcriptScope?.chatId,
     ready: !loading,
     dock: dock?.element ?? null,
     loadEarlier: mountedAll ? loadEarlier : undefined,
+    onAtEnd,
   });
 
   useMountEffect(() => startTransition(() => setMountedAll(true)));
@@ -426,6 +457,7 @@ export function ChatTranscript({
 
   const whole = useWholeText(transcriptScope?.readEntry, turns, work);
   const readReply = whole.reply;
+  const cutShort = [...whole.failed].filter((key) => !whole.texts.has(key));
   const compacting = live?.items.some((item) => item.kind === "compaction") === true;
 
   const shownTurns = transcriptTurns({
@@ -439,12 +471,20 @@ export function ChatTranscript({
   });
 
   const everySpan = promptSpans(shownTurns);
+  const working = shownTurns.at(-1)?.working === true;
+  const [told, setTold] = useState({ working, message: "" });
+  if (told.working !== working) {
+    setTold({
+      working,
+      message: !working && shownTurns.at(-1)?.state === "completed" ? "Reply finished" : "",
+    });
+  }
   const spans = mountedAll || !openedAtEnd ? everySpan : lastScreens(everySpan);
   const latestTurn = shownTurns.at(-1);
   const changes = latestTurn?.run?.changes;
 
   const [visit, setVisit] = useState<number | null>();
-  const looking = useWindowFocused();
+  const looking = useWindowFocused() && atEnd;
   const replies = shownTurns
     .flatMap((shown) => shown.replies)
     .filter((reply) => Number.isFinite(reply.at));
@@ -462,192 +502,233 @@ export function ChatTranscript({
     <TranscriptScopeProvider value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
       <TranscriptControlsContext value={{ hold: onHold, reveal: onReveal, follow }}>
         <FileOpenerContext value={onOpenFile}>
-          <div data-testid="transcript" {...props(transcriptStyles.frame)}>
-            <FileTypeIconSprite />
-            <div
-              ref={setViewport}
-              role="region"
-              aria-label="Messages"
-              tabIndex={-1}
-              data-nyte-scrollport="balanced"
-              {...props(
-                transcriptStyles.viewport,
-                dockHeight > 0 && transcriptStyles.docked(dockHeight),
-              )}
-            >
-              <div ref={content} {...props(text.lg, transcriptStyles.column)}>
-                {loadEarlier !== undefined && mountedAll && (
-                  <div data-row-key="earlier">
-                    <Marker role="status" {...props(transcriptStyles.statusMarker)}>
-                      {earlierStalled ? (
-                        <Button variant="ghost" onClick={askEarlier}>
-                          Show Earlier Steps
-                        </Button>
-                      ) : (
+          <ShownCanvasesContext value={shownCanvases(shownTurns)}>
+            <div data-testid="transcript" {...props(transcriptStyles.frame)}>
+              <FileTypeIconSprite />
+              <div role="status" {...props(srOnly)}>
+                {told.message}
+              </div>
+              <div
+                ref={setViewport}
+                role="region"
+                aria-label="Messages"
+                tabIndex={-1}
+                data-nyte-scrollport="balanced"
+                {...props(
+                  transcriptStyles.viewport,
+                  dockHeight > 0 && transcriptStyles.docked(dockHeight),
+                )}
+              >
+                <div ref={content} {...props(text.lg, transcriptStyles.column)}>
+                  {loadEarlier !== undefined && mountedAll && (
+                    <div data-row-key="earlier">
+                      <Marker role="status" {...props(transcriptStyles.statusMarker)}>
+                        {earlierStalled ? (
+                          <Button variant="ghost" onClick={askEarlier}>
+                            Show Earlier Steps
+                          </Button>
+                        ) : (
+                          <>
+                            <MarkerIcon>
+                              <Loader />
+                            </MarkerIcon>
+                            <MarkerContent>Loading Earlier Steps</MarkerContent>
+                          </>
+                        )}
+                      </Marker>
+                    </div>
+                  )}
+
+                  {loading && turns.length === 0 && error === undefined && <OpeningChat />}
+
+                  {error !== undefined && (
+                    <Marker
+                      role="alert"
+                      title={error}
+                      {...props(transcriptStyles.statusMarker, intent.danger)}
+                    >
+                      Couldn’t load this chat.
+                      {onRetry !== undefined && (
                         <>
-                          <MarkerIcon>
-                            <Loader />
-                          </MarkerIcon>
-                          <MarkerContent>Loading Earlier Steps</MarkerContent>
+                          {" "}
+                          <Button variant="ghost" onClick={onRetry}>
+                            Try Again
+                          </Button>
                         </>
                       )}
                     </Marker>
-                  </div>
-                )}
+                  )}
 
-                {loading && turns.length === 0 && error === undefined && <OpeningChat />}
+                  {[
+                    ...spans.map((span) => (
+                      <section
+                        key={span.id}
+                        data-turn-id={span.id}
+                        {...props(transcriptStyles.turn, span.joins && transcriptStyles.joinedTurn)}
+                      >
+                        {span.turns.map((shown) => {
+                          const { turn } = shown;
+                          const feed = work.get(turn.id);
 
-                {error !== undefined && (
-                  <Marker
-                    role="alert"
-                    title={error}
-                    {...props(transcriptStyles.statusMarker, intent.danger)}
-                  >
-                    Couldn’t load this chat.
-                    {onRetry !== undefined && (
-                      <>
-                        {" "}
-                        <Button variant="ghost" onClick={onRetry}>
-                          Try Again
-                        </Button>
-                      </>
-                    )}
-                  </Marker>
-                )}
-
-                {[
-                  ...spans.map((span) => (
-                    <section
-                      key={span.id}
-                      data-turn-id={span.id}
-                      {...props(transcriptStyles.turn, span.joins && transcriptStyles.joinedTurn)}
-                    >
-                      {span.turns.map((shown) => {
-                        const { turn } = shown;
-                        const feed = work.get(turn.id);
-
-                        return (
-                          <Fragment key={turn.id}>
-                            <LeadRow
-                              id={turn.id}
-                              source={shown.source}
-                              text={turn.text ?? ""}
-                              files={turn.files}
-                              clipped={turn.clipped !== undefined}
-                              branch={turn.branch}
-                              waiting={undefined}
-                              editing={messageEditing}
-                            />
-                            <TurnRows
-                              shown={shown}
-                              unread={
-                                shown.replies.some((reply) => reply.row === unread)
-                                  ? unread
-                                  : undefined
+                          return (
+                            <Fragment key={turn.id}>
+                              <LeadRow
+                                id={turn.id}
+                                source={shown.source}
+                                text={turn.text ?? ""}
+                                files={turn.files}
+                                clipped={turn.clipped !== undefined}
+                                branch={turn.branch}
+                                waiting={undefined}
+                                editing={messageEditing}
+                              />
+                              <TurnRows
+                                shown={shown}
+                                unread={
+                                  shown.replies.some((reply) => reply.row === unread)
+                                    ? unread
+                                    : undefined
+                                }
+                                loadEarlierSteps={
+                                  feed?.status === "ready" && feed.data.earlier !== undefined
+                                    ? loadEarlierSteps
+                                    : undefined
+                                }
+                                cwd={cwd}
+                                files={files}
+                                readReply={readReply}
+                                onFork={onFork}
+                                cut={
+                                  cutShort.length > 0 &&
+                                  (cutShort.includes(turn.answer?.id ?? "") ||
+                                    shown.parts.some((part) => cutShort.includes(part.id)))
+                                    ? whole.retry
+                                    : undefined
+                                }
+                                onOpenChanges={onOpenChanges}
+                                onOpenUrl={onOpenUrl}
+                              />
+                            </Fragment>
+                          );
+                        })}
+                      </section>
+                    )),
+                    ...steered.map((item) => (
+                      <section key={item.id} {...props(transcriptStyles.turn)}>
+                        <Fragment key={item.id}>
+                          <LeadRow
+                            id={item.id}
+                            source={messageSource(item)}
+                            text={item.text}
+                            files={item.files}
+                            clipped={false}
+                            waiting={held ? "held" : "next"}
+                            actions={
+                              steering && {
+                                onEdit: () => steering.onEdit(item),
+                                onRemove: () => steering.onRemove(item),
+                                editWaits: steering.editWaits,
                               }
-                              loadEarlierSteps={
-                                feed?.status === "ready" && feed.data.earlier !== undefined
-                                  ? loadEarlierSteps
-                                  : undefined
-                              }
-                              cwd={cwd}
-                              files={files}
-                              readReply={readReply}
-                              onFork={onFork}
-                              onOpenChanges={onOpenChanges}
-                              onOpenUrl={onOpenUrl}
-                            />
-                          </Fragment>
-                        );
-                      })}
-                    </section>
-                  )),
-                  ...steered.map((item) => (
-                    <section key={item.id} {...props(transcriptStyles.turn)}>
-                      <Fragment key={item.id}>
+                            }
+                            editing={undefined}
+                          />
+                        </Fragment>
+                      </section>
+                    )),
+                    ...unsent.map((item) => (
+                      <section key={item.id} {...props(transcriptStyles.turn)}>
                         <LeadRow
                           id={item.id}
                           source={messageSource(item)}
                           text={item.text}
                           files={item.files}
                           clipped={false}
-                          waiting={held ? "held" : "next"}
+                          waiting="next"
                           editing={undefined}
                         />
-                      </Fragment>
-                    </section>
-                  )),
-                ]}
+                        <div data-row-key={`unsent:${item.id}`} {...props(transcriptStyles.row)}>
+                          <Marker role="status" {...props(transcriptStyles.statusMarker)}>
+                            Not sent yet. Waiting for the server…
+                          </Marker>
+                        </div>
+                      </section>
+                    )),
+                  ]}
 
-                {latestTurn?.retry !== undefined && (
-                  <div
-                    data-row-key="retry"
-                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
-                  >
-                    <RetryMarker retry={latestTurn.retry} />
-                  </div>
-                )}
+                  {latestTurn?.retry !== undefined && (
+                    <div
+                      data-row-key="retry"
+                      {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                    >
+                      <RetryMarker retry={latestTurn.retry} />
+                    </div>
+                  )}
 
-                {latestTurn?.working === true && (
-                  <div
-                    data-row-key="live"
-                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
-                  >
-                    {compacting ? <CompactingMarker /> : <LiveTurn live={latestTurn.live} />}
-                  </div>
-                )}
+                  {latestTurn?.working === true && (
+                    <div
+                      data-row-key="live"
+                      {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                    >
+                      {compacting ? <CompactingMarker /> : <LiveTurn live={latestTurn.live} />}
+                    </div>
+                  )}
 
-                {compacting && latestTurn?.working !== true && (
-                  <div
-                    data-row-key="compacting"
-                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
-                  >
-                    <CompactingMarker />
-                  </div>
-                )}
+                  {compacting && latestTurn?.working !== true && (
+                    <div
+                      data-row-key="compacting"
+                      {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                    >
+                      <CompactingMarker />
+                    </div>
+                  )}
 
-                {(latestTurn?.working === true ||
-                  (changes !== undefined && changes.files.length > 0)) && (
-                  <div
-                    data-row-key="changes"
-                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
-                  >
-                    <FilesChangedSlot
-                      card={latestTurn?.working === true ? undefined : changes}
-                      onOpenChanges={onOpenChanges}
-                    />
-                  </div>
-                )}
+                  {(latestTurn?.working === true ||
+                    (changes !== undefined && changes.files.length > 0)) && (
+                    <div
+                      data-row-key="changes"
+                      {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                    >
+                      <FilesChangedSlot
+                        card={latestTurn?.working === true ? undefined : changes}
+                        onOpenChanges={onOpenChanges}
+                      />
+                    </div>
+                  )}
 
-                {!loading && error === undefined && turns.length === 0 && steered.length === 0 && (
-                  <div {...props(text.base, transcriptStyles.emptyState)}>No messages yet.</div>
-                )}
+                  {!loading &&
+                    error === undefined &&
+                    turns.length === 0 &&
+                    steered.length === 0 &&
+                    unsent.length === 0 && (
+                      <div {...props(text.base, transcriptStyles.emptyState)}>No messages yet.</div>
+                    )}
+                </div>
               </div>
+              {viewport !== null && (
+                <ViewportInput
+                  viewport={viewport}
+                  content={content}
+                  onPresent={onPresent}
+                  onResize={onResize}
+                  onHold={onHold}
+                  onInput={onInput}
+                  onPress={onPress}
+                  onSelectionChange={onSelectionChange}
+                />
+              )}
+              {viewport !== null && dock !== undefined && (
+                <DockInput
+                  dock={dock}
+                  onResize={(height) => {
+                    flushSync(() => onDock(height));
+                    onResize();
+                  }}
+                  onWheel={onWheel}
+                  onPage={onPage}
+                />
+              )}
             </div>
-            {viewport !== null && (
-              <ViewportInput
-                viewport={viewport}
-                content={content}
-                onPresent={onPresent}
-                onResize={onResize}
-                onHold={onHold}
-                onInput={onInput}
-                onPress={onPress}
-                onSelectionChange={onSelectionChange}
-              />
-            )}
-            {viewport !== null && dock !== undefined && (
-              <DockInput
-                dock={dock}
-                onResize={(height) => {
-                  flushSync(() => onDock(height));
-                  onResize();
-                }}
-                onWheel={onWheel}
-                onPage={onPage}
-              />
-            )}
-          </div>
+          </ShownCanvasesContext>
         </FileOpenerContext>
       </TranscriptControlsContext>
     </TranscriptScopeProvider>

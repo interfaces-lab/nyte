@@ -283,7 +283,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
         <ConfirmDialog
           open
           finalFocus={confirmationReturnRef}
-          title={`Archive Chats in ${archiving.name}`}
+          title={`Archive the chats in ${archiving.name}?`}
           description={archiveText(archiving.chats, list.marks)}
           confirmLabel={
             archiving.chats.length === 1
@@ -309,7 +309,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
                 : undefined
           }
           finalFocus={confirmationReturnRef}
-          title={`Remove ${removing.name}`}
+          title={`Remove ${removing.name}?`}
           description="The folder leaves the sidebar. Its chats stay and move to Home, and the files on disk stay."
           confirmLabel="Remove Folder"
           onDontAskAgain={() => confirmations.removeFolder.set(false)}

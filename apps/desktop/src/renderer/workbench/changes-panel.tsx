@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { createDiffFilesLoader } from "./diff-expansion.ts";
 import type { DiffFilesLoader } from "./diff-expansion.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { showGitResult } from "../shared/git-actions.ts";
+import { showGitResult, unlistedNote } from "../shared/git-actions.ts";
 import {
   readGitPatches,
   refreshVcs,
@@ -27,6 +27,7 @@ import {
   stagedState,
 } from "@nyte-ai/sdk/view";
 import type { GitComparison, RevertTarget } from "@nyte-ai/sdk/view";
+import { WithheldNotice } from "./withheld-notice.tsx";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
@@ -182,16 +183,6 @@ function useStackSections(
   return stackSections(rows, manifest, snapshot, source);
 }
 
-async function revertFile(
-  connection: Connection,
-  folder: string | undefined,
-  target: RevertTarget,
-): Promise<string | undefined> {
-  const outcome = await discardFile(connection, folder, revertPaths(target), target.staged);
-
-  return outcome.kind === "failed" ? outcome.reason : undefined;
-}
-
 interface ChangesPanelProps {
   readonly visible?: boolean;
   readonly scope: WorkbenchChangesScope;
@@ -323,6 +314,7 @@ function ChangesPanelView({
   const patches = usePatchLoader(patchSource, preparedPaths);
   const refresh = useMutation({
     mutationFn: async () => {
+      patches.retry();
       refreshVcs(folder);
     },
   });
@@ -436,7 +428,7 @@ function ChangesPanelView({
   };
 
   const stageFile = (path: string, staged: boolean): void => {
-    const paths = revertPaths({ path, from: statusByPath.get(path)?.from });
+    const paths = staged ? [path] : revertPaths({ path, from: statusByPath.get(path)?.from });
 
     void connection
       .call(staged ? "git.stage" : "git.unstage", { folder, paths: [...paths] })
@@ -452,7 +444,7 @@ function ChangesPanelView({
   const confirmRevert = async (target: RevertTarget): Promise<void> => {
     setReverting(true);
     setRevertError(undefined);
-    const failure = await revertFile(connection, folder, target);
+    const failure = await discardFile(connection, folder, revertPaths(target), target.staged);
     setReverting(false);
 
     if (failure !== undefined) {
@@ -605,9 +597,16 @@ function ChangesPanelView({
           />
         </div>
       )}
+      {root !== undefined && (snapshot.data?.repository?.withheld?.length ?? 0) > 0 && (
+        <WithheldNotice
+          connection={connection}
+          root={root}
+          withheld={snapshot.data?.repository?.withheld ?? []}
+        />
+      )}
       {workingScope && (snapshot.data?.more ?? 0) > 0 && (
         <div role="status" {...props(styles.unmarked)}>
-          {`${String(snapshot.data?.more)} more changed ${snapshot.data?.more === 1 ? "file isn’t" : "files aren’t"} listed.`}
+          {unlistedNote(snapshot.data?.more ?? 0, snapshot.data?.more_staged ?? 0)}
         </div>
       )}
       {markNotice.scope === activeScopeValue && markNotice.text !== "" && (

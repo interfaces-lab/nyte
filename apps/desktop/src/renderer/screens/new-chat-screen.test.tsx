@@ -2,11 +2,12 @@
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsKind, ModelsProvider, ModelsView } from "@nyte-ai/sdk/server";
+import { toast } from "@nyte-ai/ui/toast";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
 import { READING_TOOLS } from "../composer/harness.ts";
 import { lastUsed } from "../composer/last-used.ts";
@@ -497,6 +498,24 @@ test("New Chat opens on the harness used last, and Code goes back to Nyte's last
     model: { provider: "openai", id: "openai-main" },
     thinking: "low",
   });
+});
+
+test("a model that can't be starred says so", async () => {
+  const told = vi.spyOn(toast, "add");
+  const host = await render([], new Map([["models.set_listing", "The server is offline."]]));
+
+  act(() => host.querySelector<HTMLElement>('button[aria-description^="Model:"]')?.click());
+  await settle();
+  act(() => document.querySelector<HTMLElement>("[data-row-edit]")?.click());
+  await settle();
+  act(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent === "Star")
+      ?.click(),
+  );
+  await settle();
+
+  expect(told.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Couldn’t star the model." });
 });
 
 test("a typed draft keeps its model and answerer when another chat uses others", async () => {

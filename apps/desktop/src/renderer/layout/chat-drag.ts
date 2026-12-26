@@ -24,6 +24,8 @@ interface Pending {
 
 const THRESHOLD = 4;
 
+const RELEASES = ["pointerup", "pointercancel"] as const;
+
 let pending: Pending | undefined;
 
 let current: ChatDrag | undefined;
@@ -41,7 +43,14 @@ function publish(next: ChatDrag | undefined): void {
   listeners.notify();
 }
 
-function finish(drop: boolean): void {
+function allowClicks(): void {
+  for (const type of RELEASES) window.removeEventListener(type, allowClicks, true);
+  setTimeout(() => {
+    swallowClick = false;
+  }, 0);
+}
+
+function finish(drop: boolean, held = false): void {
   const ended = current;
 
   window.removeEventListener("pointermove", move, true);
@@ -52,9 +61,8 @@ function finish(drop: boolean): void {
 
   if (ended === undefined) return;
   swallowClick = true;
-  setTimeout(() => {
-    swallowClick = false;
-  }, 0);
+  if (held) for (const type of RELEASES) window.addEventListener(type, allowClicks, true);
+  else allowClicks();
   publish(undefined);
 
   if (drop) target?.drop(ended);
@@ -88,11 +96,13 @@ function escape(event: KeyboardEvent): void {
   if (event.key !== "Escape" || current === undefined) return;
   event.preventDefault();
   event.stopPropagation();
-  finish(false);
+  finish(false, true);
 }
 
 export function beginChatDrag(chatId: IdChat, title: string, event: ReactPointerEvent): void {
   if (event.button !== 0 || event.pointerType === "touch" || pending !== undefined) return;
+  for (const type of RELEASES) window.removeEventListener(type, allowClicks, true);
+  swallowClick = false;
   pending = {
     chatId,
     title,

@@ -7,7 +7,7 @@ export async function writeAtomically(path: string, contents: string): Promise<v
   const temporary = `${path}.${randomUUID()}.tmp`;
 
   try {
-    await writeFile(temporary, contents, { mode: 0o600 });
+    await writeFile(temporary, contents, { mode: 0o600, flush: true });
     await rename(temporary, path);
   } catch (cause: unknown) {
     await rm(temporary, { force: true }).catch(() => undefined);

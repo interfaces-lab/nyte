@@ -410,6 +410,7 @@ describe("shell terminals", () => {
     const socket = await fake.socket(0);
     socket.open();
     socket.welcome();
+    terminalActions.resize(id, 120, 40);
     socket.drop(4012);
     await vi.advanceTimersByTimeAsync(0);
 
@@ -419,7 +420,7 @@ describe("shell terminals", () => {
     await terminalActions.restart({ id, host: fake.host, folder: "/repo" });
     expect(fake.called("terminals.start").map((call) => call.params)).toEqual([
       { id: terminal, folder: "/repo", columns: 80, rows: 24 },
-      { id: terminal, folder: "/repo", columns: 80, rows: 24 },
+      { id: terminal, folder: "/repo", columns: 120, rows: 40 },
     ]);
     await fake.socket(1);
     expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
@@ -735,7 +736,7 @@ describe("terminal tabs", () => {
     release();
   });
 
-  test("shells are kept with their folder across a reload, behind its tabs, and a closed one is forgotten", async () => {
+  test("shells are kept with their folder across a reload, on the tab it showed, and a closed one is forgotten", async () => {
     const kept = launchTerminal("/shells");
     const closed = launchTerminal("/shells");
     forgetTerminalTab("/shells", closed);
@@ -749,7 +750,7 @@ describe("terminal tabs", () => {
     expect(store.workbench.getView("/shells")).toMatchObject({
       tabs: [shell],
       active: kept,
-      expanded: false,
+      expanded: true,
     });
   });
 });

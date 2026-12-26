@@ -50,9 +50,9 @@ export function useFileClosing({
       open={pendingFile !== undefined}
       pending={pendingFile?.saving === true}
       finalFocus={restoreFileFocus}
-      title="Save Changes"
+      title={`Save changes to ${pendingFile?.displayPath ?? "this file"}?`}
       description={
-        <span aria-live="polite">{`Your changes to ${pendingFile?.displayPath ?? "this file"} will be lost if you don't save them.`}</span>
+        <span aria-live="polite">Your changes will be lost if you don't save them.</span>
       }
       confirmLabel="Discard Changes"
       rescue={{

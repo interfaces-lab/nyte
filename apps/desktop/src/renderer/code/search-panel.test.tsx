@@ -273,8 +273,7 @@ describe("the search panel", () => {
     const row = button("a.ts, line 1: greet()");
     const click = (kind: string, detail: number): void =>
       act(
-        () =>
-          void row.dispatchEvent(new MouseEvent(kind, { bubbles: true, altKey: true, detail })),
+        () => void row.dispatchEvent(new MouseEvent(kind, { bubbles: true, altKey: true, detail })),
       );
 
     click("click", 1);

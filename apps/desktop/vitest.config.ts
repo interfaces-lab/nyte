@@ -23,6 +23,7 @@ export default defineConfig({
   },
   test: {
     execArgv: ["--expose-gc"],
+    globalSetup: ["../../scripts/test-deadline.mjs"],
     projects: [
       {
         extends: true,
@@ -44,7 +45,7 @@ export default defineConfig({
           include: RENDERER_TESTS,
           setupFiles: ["test/renderer-setup.ts"],
           testTimeout: 60_000,
-          hookTimeout: 720_000,
+          hookTimeout: 240_000,
           // WARNING: a second worker, or isolation, starts an Electron per test file.
           isolate: false,
           maxWorkers: 1,

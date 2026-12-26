@@ -8,9 +8,9 @@ import { create, props } from "@stylexjs/stylex";
 import { use, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { CANVAS_DEFAULT_HEIGHT } from "@nyte-ai/canvas/protocol";
-import type { CanvasState } from "@nyte-ai/canvas/protocol";
 import { ChatCanvasesContext } from "./canvas-context.ts";
 import type { ChatCanvases } from "./canvas-context.ts";
+import { useCanvasSettings } from "./canvas-states.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import type { DrawnCanvas } from "./canvas-frame.tsx";
 import { keptFrame, useKeptVersion } from "./transcript-canvas.tsx";
@@ -49,7 +49,7 @@ function LiveIsland({
   const [shownDraft, setShownDraft] = useState<CanvasIslandView>();
   const kept = useKeptVersion(canvases, view?.error === undefined ? view : undefined);
   const [failed, setFailed] = useState<{ readonly kept: CanvasDrawn; readonly message: string }>();
-  const [latestState, setLatestState] = useState<CanvasState>();
+  const settings = useCanvasSettings(kept == null ? undefined : { ...kept, chat: canvases.chat });
   const reportedHeight = useRef(false);
   // WARNING: destructured; React Compiler reads `near.shown` on an object holding `ref` as a ref read and skips this component, so every streamed token redraws the frame.
   const { ref: nearRef, shown: near, height: farHeight } = useNearViewport();
@@ -72,9 +72,8 @@ function LiveIsland({
     kept === undefined
       ? draftFrame(shownDraft)
       : {
-          ...keptFrame(kept),
+          ...keptFrame(kept, settings),
           title: "",
-          ...(latestState === undefined ? {} : { saved: latestState }),
         };
 
   if (frame === undefined) {
@@ -90,12 +89,7 @@ function LiveIsland({
           bare
           state={frame}
           onSave={
-            kept === undefined
-              ? undefined
-              : (state) => {
-                  setLatestState(state);
-                  save(kept.canvas, kept.version, state);
-                }
+            kept === undefined ? undefined : (changes) => save(kept.canvas, kept.version, changes)
           }
           onError={(message) => {
             if (kept === undefined) return;

@@ -22,6 +22,30 @@ export type ShellMenuCommand =
   | "settings"
   | "open-code";
 
+/** What only a window that is already open can do. */
+export const WINDOW_COMMANDS: readonly ShellMenuCommand[] = [
+  "archive-chat",
+  "split-right",
+  "split-down",
+  "close-pane",
+  "toggle-sidebar",
+  "focus-composer",
+  "next-chat",
+  "previous-chat",
+  "next-needing-you",
+  "zoom-reset",
+  "zoom-in",
+  "zoom-out",
+];
+
+/** What the menu bar shows for a window, by the command each item runs. */
+export interface ShellMenuState {
+  /** Commands that would do nothing now. The menu bar dims them. */
+  readonly off: readonly string[];
+  /** Commands named by what they would do now, such as Hide Sidebar. */
+  readonly names: Readonly<Record<string, string>>;
+}
+
 export interface ShellAppInfo {
   readonly name: string;
   readonly version: string;
@@ -51,6 +75,7 @@ export interface ShellGeneralSettings {
   readonly startWith: ShellApp;
   readonly installUpdates?: boolean;
   readonly dockIcon?: ShellDockIcon;
+  readonly menuBarIcon?: boolean;
   readonly onboarded?: boolean;
 }
 
@@ -95,6 +120,39 @@ export interface ShellFontCatalog {
   readonly monospace: readonly string[];
 }
 
+/** A file by the folder it was opened in and its path there. */
+export interface ShellOpenedFile {
+  readonly folder: string;
+  readonly path: string;
+}
+
+/** Unsaved text, as `UnsavedText` in renderer/editing/rejoin-text.ts tells of it. */
+export interface ShellKeptText extends ShellOpenedFile {
+  readonly text: string;
+  /** The ID of the document, wherever its file goes. */
+  readonly id?: string | undefined;
+  readonly base?: string | undefined;
+  readonly disk?: string | undefined;
+  readonly held?: string | undefined;
+  readonly server?: string | undefined;
+  readonly kept?: string | undefined;
+  /** The ID of the server whose file it is. */
+  readonly store?: string | undefined;
+}
+
+/** Text kept on disk: a `ShellKeptText` as JSON. */
+export interface ShellStoredText {
+  readonly id: string;
+  readonly stored: string;
+}
+
+/** Unsaved text whose file can't be opened any more. */
+export interface ShellAsideText {
+  readonly path: string;
+  readonly text: string;
+  readonly why: string;
+}
+
 export interface ShellBridge {
   readonly platform: string;
   pickFolder(defaultPath?: string): Promise<string | null>;
@@ -106,6 +164,13 @@ export interface ShellBridge {
   setWindowTitle(title: string): void;
   windowReady(): void;
   setUnsaved(unsaved: boolean): void;
+  /** Asks for the unsaved text that the window alone has. */
+  onKeptTextAsk(answer: () => readonly ShellKeptText[]): () => void;
+  keptTexts(): Promise<readonly ShellStoredText[]>;
+  dropKeptText(id: string): Promise<void>;
+  /** Puts the text in a file and tells the owner. Resolves once it may go from where it was. */
+  setAsideText(text: ShellAsideText): Promise<void>;
+  setMenuState(state: ShellMenuState): void;
   onFullscreenChange(listener: (fullscreen: boolean) => void): () => void;
   onActiveChange(listener: (active: boolean) => void): () => void;
   getZoom(): Promise<number>;
@@ -152,6 +217,11 @@ export const SHELL_CHANNELS = {
   setWindowTitle: "nyte-shell:set-window-title",
   windowReady: "nyte-shell:window-ready",
   setUnsaved: "nyte-shell:set-unsaved",
+  onKeptTextAsk: "nyte-shell:kept-text-asked",
+  keptTexts: "nyte-shell:kept-texts",
+  dropKeptText: "nyte-shell:drop-kept-text",
+  setAsideText: "nyte-shell:set-aside-text",
+  setMenuState: "nyte-shell:set-menu-state",
   onFullscreenChange: "nyte-shell:fullscreen-changed",
   onActiveChange: "nyte-shell:active-changed",
   getZoom: "nyte-shell:get-zoom",
@@ -191,3 +261,6 @@ export const SHELL_CHANNELS = {
   Exclude<keyof ShellBridge, "platform" | "pathForFile">,
   `nyte-shell:${string}`
 >;
+
+/** What a window answers `onKeptTextAsk` on. */
+export const KEPT_TEXT_CHANNEL = "nyte-shell:kept-text";

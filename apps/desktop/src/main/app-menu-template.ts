@@ -1,139 +1,65 @@
-import type { MenuItemConstructorOptions, NativeImage } from "electron";
+import type { MenuItemConstructorOptions } from "electron";
 import type { ShellMenuCommand } from "../shared/bridge-contract.ts";
+import { helpMenu, macAppMenu, settingsItem, updateItem } from "./standard-menus.ts";
+import type { StandardMenuOptions } from "./standard-menus.ts";
 
-export interface AppMenuOptions {
-  readonly platform?: NodeJS.Platform;
-  readonly name: string;
+export interface AppMenuOptions extends StandardMenuOptions {
   readonly dispatch: (command: ShellMenuCommand) => void;
   readonly newWindow: () => void;
-  readonly checkForUpdates: () => void;
-  readonly openSettings: () => void;
   readonly installCli?: () => void;
-  readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
 }
 
 export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstructorOptions[] {
-  const platform = options.platform ?? process.platform;
-  const macOS = platform === "darwin";
-  const { name } = options;
+  const macOS = (options.platform ?? process.platform) === "darwin";
+  const item = (
+    command: ShellMenuCommand,
+    label: string,
+    accelerator: string,
+  ): MenuItemConstructorOptions => ({
+    id: command,
+    label,
+    accelerator,
+    click: () => options.dispatch(command),
+  });
 
-  const about: MenuItemConstructorOptions = {
-    label: `About ${name}`,
-    click: () => options.dispatch("about"),
-  };
-
-  const update: MenuItemConstructorOptions = {
-    id: "check-for-updates",
-    label: "Check for Updates…",
-    click: options.checkForUpdates,
-  };
-
-  const settings: MenuItemConstructorOptions = {
-    label: "Settings…",
-    accelerator: "CommandOrControl+,",
-    click: options.openSettings,
-  };
-
-  const fileActions: MenuItemConstructorOptions[] = [
-    {
-      label: "New Window",
-      accelerator: "Shift+CommandOrControl+N",
-      click: options.newWindow,
-    },
-    {
-      label: "New Chat",
-      accelerator: "CommandOrControl+N",
-      click: () => options.dispatch("new-chat"),
-    },
-    {
-      label: "Open Folder…",
-      accelerator: "CommandOrControl+O",
-      click: () => options.dispatch("open-folder"),
-    },
-  ];
-
-  const chatActions: MenuItemConstructorOptions[] = [
-    {
-      label: "Archive Chat",
-      accelerator: "Shift+CommandOrControl+A",
-      click: () => options.dispatch("archive-chat"),
-    },
-  ];
-
-  const paneActions: MenuItemConstructorOptions[] = [
-    {
-      label: "Split Right",
-      accelerator: "CommandOrControl+D",
-      click: () => options.dispatch("split-right"),
-    },
-    {
-      label: "Split Down",
-      accelerator: "Shift+CommandOrControl+D",
-      click: () => options.dispatch("split-down"),
-    },
-    {
-      label: "Close Pane",
-      accelerator: "CommandOrControl+W",
-      click: () => options.dispatch("close-pane"),
-    },
-  ];
-
-  const installCli: MenuItemConstructorOptions | undefined =
-    options.installCli === undefined
-      ? undefined
-      : { id: "install-cli", label: "Install Command-Line Tool…", click: options.installCli };
-
-  const updateIcon = macOS ? options.createMenuSymbol?.("arrow.down.circle") : undefined;
   const cliIcon = macOS ? options.createMenuSymbol?.("terminal") : undefined;
-  const quitIcon = macOS ? options.createMenuSymbol?.("xmark.square") : undefined;
+  const installCli: MenuItemConstructorOptions[] =
+    options.installCli === undefined
+      ? []
+      : [
+          {
+            id: "install-cli",
+            label: "Install Command-Line Tool",
+            click: options.installCli,
+            ...(cliIcon === undefined ? {} : { icon: cliIcon }),
+          },
+        ];
+
+  const fileItems: MenuItemConstructorOptions[] = [
+    { label: "New Window", accelerator: "Shift+CommandOrControl+N", click: options.newWindow },
+    item("new-chat", "New Chat", "CommandOrControl+N"),
+    item("open-folder", "Open Folder…", "CommandOrControl+O"),
+    { type: "separator" },
+    item("archive-chat", "Archive Chat", "Shift+CommandOrControl+A"),
+    { type: "separator" },
+    item("split-right", "Split Right", "CommandOrControl+D"),
+    item("split-down", "Split Down", "Shift+CommandOrControl+D"),
+    item("close-pane", "Close Pane", "CommandOrControl+W"),
+  ];
 
   return [
-    ...(macOS
-      ? [
-          {
-            label: name,
-            submenu: [
-              about,
-              { ...update, ...(updateIcon === undefined ? {} : { icon: updateIcon }) },
-              ...(installCli === undefined
-                ? []
-                : [{ ...installCli, ...(cliIcon === undefined ? {} : { icon: cliIcon }) }]),
-              { type: "separator" },
-              settings,
-              { type: "separator" },
-              { role: "services" },
-              { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
-              { type: "separator" },
-              { role: "quit", ...(quitIcon === undefined ? {} : { icon: quitIcon }) },
-            ],
-          } satisfies MenuItemConstructorOptions,
-        ]
-      : []),
+    ...(macOS ? [macAppMenu(options, installCli)] : []),
     {
       label: "File",
       submenu: macOS
-        ? [
-            ...fileActions,
-            { type: "separator" },
-            ...chatActions,
-            { type: "separator" },
-            ...paneActions,
-            { role: "close", accelerator: "Shift+CommandOrControl+W" },
-          ]
+        ? [...fileItems, { role: "close", accelerator: "Shift+CommandOrControl+W" }]
         : [
-            ...fileActions,
+            ...fileItems,
             { type: "separator" },
-            ...chatActions,
+            updateItem(options),
+            ...installCli,
             { type: "separator" },
-            ...paneActions,
-            { type: "separator" },
-            update,
-            ...(installCli === undefined ? [] : [installCli]),
-            { type: "separator" },
-            settings,
+            settingsItem(options),
             { role: "quit" },
           ],
     },
@@ -141,59 +67,19 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
     {
       label: "View",
       submenu: [
-        {
-          label: "Nyte Code",
-          accelerator: "Control+Shift+2",
-          click: () => options.dispatch("open-code"),
-        },
+        item("open-code", "Nyte Code", "Control+Shift+2"),
         { type: "separator" },
-        {
-          label: "Toggle Sidebar",
-          accelerator: "CommandOrControl+B",
-          click: () => options.dispatch("toggle-sidebar"),
-        },
-        {
-          label: "Search",
-          accelerator: "CommandOrControl+K",
-          click: () => options.dispatch("search"),
-        },
-        {
-          label: "Focus Composer",
-          accelerator: "CommandOrControl+L",
-          click: () => options.dispatch("focus-composer"),
-        },
+        item("toggle-sidebar", "Show Sidebar", "CommandOrControl+B"),
+        item("search", "Search…", "CommandOrControl+K"),
+        item("focus-composer", "Focus Composer", "CommandOrControl+L"),
         { type: "separator" },
-        {
-          label: "Next Chat",
-          accelerator: "Shift+CommandOrControl+]",
-          click: () => options.dispatch("next-chat"),
-        },
-        {
-          label: "Previous Chat",
-          accelerator: "Shift+CommandOrControl+[",
-          click: () => options.dispatch("previous-chat"),
-        },
-        {
-          label: "Next Chat That Needs You",
-          accelerator: "Shift+CommandOrControl+J",
-          click: () => options.dispatch("next-needing-you"),
-        },
+        item("next-chat", "Next Chat", "Shift+CommandOrControl+]"),
+        item("previous-chat", "Previous Chat", "Shift+CommandOrControl+["),
+        item("next-needing-you", "Next Chat That Needs You", "Shift+CommandOrControl+J"),
         { type: "separator" },
-        {
-          label: "Actual Size",
-          accelerator: "CommandOrControl+0",
-          click: () => options.dispatch("zoom-reset"),
-        },
-        {
-          label: "Zoom In",
-          accelerator: "CommandOrControl+Plus",
-          click: () => options.dispatch("zoom-in"),
-        },
-        {
-          label: "Zoom Out",
-          accelerator: "CommandOrControl+-",
-          click: () => options.dispatch("zoom-out"),
-        },
+        item("zoom-reset", "Actual Size", "CommandOrControl+0"),
+        item("zoom-in", "Zoom In", "CommandOrControl+Plus"),
+        item("zoom-out", "Zoom Out", "CommandOrControl+-"),
         { type: "separator" },
         { role: "reload" },
         { role: "forceReload" },
@@ -219,9 +105,6 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
             { role: "close", accelerator: "Shift+CommandOrControl+W" },
           ],
         },
-    {
-      role: "help",
-      submenu: macOS ? [] : [about, update],
-    },
+    helpMenu(options),
   ];
 }

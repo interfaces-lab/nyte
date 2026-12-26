@@ -34,6 +34,20 @@ test("a failed upload keeps the others and names the file with the reason", asyn
   expect(result.error).toBe("Couldn’t upload huge.png. Too large.");
 });
 
+test("a failed upload doesn't hide that another file has to be saved first", async () => {
+  const { error } = await attachComposerFiles({
+    files: [
+      { file: new File(["md"], "notes.md"), kind: "file" },
+      { file: new File(["b"], "shot.png", { type: "image/png" }), kind: "file" },
+    ],
+    upload: () => Promise.reject(new Error("Too large.")),
+  });
+
+  expect(error).toBe(
+    "Couldn’t upload shot.png. Too large. Save notes.md to disk, then attach it again.",
+  );
+});
+
 test("a file or folder with no path on disk isn't uploaded and asks to save it first", async () => {
   const uploaded: string[] = [];
   const result = await attachComposerFiles({

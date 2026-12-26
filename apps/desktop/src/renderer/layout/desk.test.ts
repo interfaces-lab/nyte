@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import type { DesksDesk, DesksOp } from "@nyte-ai/sdk/server";
 import { describe, expect, test } from "vitest";
 import { applyDeskOps, rebase } from "./desk.ts";
@@ -395,7 +395,7 @@ function canonical(value: unknown): unknown {
 }
 
 describe("conformance with the server", () => {
-  test.skipIf(!existsSync(fixtures))("every case in server/modules/desks/testdata/ops.json", () => {
+  test("every case in server/modules/desks/testdata/ops.json", () => {
     const cases: readonly {
       readonly name: string;
       readonly desk: DesksDesk;

@@ -2,7 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { LanguageStatus } from "@nyte-ai/sdk/server";
 import { describe, expect, test } from "vitest";
-import { moveEntry } from "./move-entry.ts";
+import { failedServers, moveEntry } from "./move-entry.ts";
 
 function server(answers: {
   readonly servers?: readonly LanguageStatus[];
@@ -90,5 +90,52 @@ describe("moveEntry", () => {
     expect(
       await moveEntry(connection, "/repo", { from: "src/a.ts", to: "src/b.ts", entryKind: "file" }),
     ).toEqual({ warning: message });
+  });
+});
+
+describe("failedServers", () => {
+  const files = (...paths: readonly string[]) =>
+    paths.map((from) => ({ from, to: `lib/${from}`, entryKind: "file" as const }));
+
+  test("names a server that can't start once, with its files, and moves nothing", async () => {
+    const calls: string[] = [];
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls a check makes
+    const connection = {
+      call: (method: string, { path }: { readonly path: string }) => {
+        calls.push(`${method} ${path}`);
+        if (method === "language.tokens") return Promise.reject(new Error("gopls failed: no go"));
+        const state = path.endsWith(".go") ? "failed" : "ready";
+
+        return Promise.resolve({ servers: [{ ...gopls(state), message: "no go" }] });
+      },
+    } as unknown as Connection;
+
+    expect(await failedServers(connection, "/repo", files("a.go", "a.ts", "b.go"))).toEqual([
+      { name: "gopls", message: "no go", paths: ["a.go", "b.go"] },
+    ]);
+    expect(calls.filter((call) => !call.startsWith("language.status"))).toEqual([
+      "language.tokens a.go",
+    ]);
+  });
+
+  test("a server that failed before and starts now is not named, nor is a folder asked about", async () => {
+    const { connection, methods } = server({ servers: [gopls("failed")] });
+
+    expect(await failedServers(connection, "/repo", files("a.go"))).toEqual([]);
+    expect(methods()).toEqual(["language.status", "language.tokens"]);
+    expect(
+      await failedServers(connection, "/repo", [{ from: "src", to: "lib", entryKind: "folder" }]),
+    ).toEqual([]);
+    expect(methods()).toHaveLength(2);
+  });
+
+  test("a server that is off because the folder isn't trusted is named, and not asked to start", async () => {
+    const off = { ...gopls("untrusted"), message: "the folder is not trusted" };
+    const { connection, methods } = server({ servers: [off] });
+
+    expect(await failedServers(connection, "/repo", files("a.go", "b.go"))).toEqual([
+      { name: "gopls", message: "the folder is not trusted", paths: ["a.go", "b.go"] },
+    ]);
+    expect(methods()).toEqual(["language.status", "language.status"]);
   });
 });

@@ -17,7 +17,7 @@ interface UpdateDependencies {
   /** Resolves once the next quit can install the downloaded update. */
   prepare: () => Promise<void>;
   /** Quits, installs and opens Nyte again. Returns false when Nyte stays open or the owner quits it. */
-  restart: () => boolean;
+  restart: () => boolean | Promise<boolean>;
   publish: (state: UpdateState) => void;
   message: (options: MessageBoxOptions) => Promise<{ readonly response: number }>;
   log: (event: string, details?: UpdateLogDetails) => void;
@@ -126,7 +126,7 @@ export function createUpdateController({
 
   const prepared = (): Promise<void> => (preparing ??= prepare());
 
-  const install = async (leave: (version: string) => boolean): Promise<void> => {
+  const install = async (leave: (version: string) => boolean | Promise<boolean>): Promise<void> => {
     const ready = state;
 
     if (ready.kind !== "ready") return;
@@ -142,7 +142,7 @@ export function createUpdateController({
 
     try {
       await prepared();
-      if (state.kind === "installing" && !leave(version)) callOff();
+      if (state.kind === "installing" && !(await leave(version))) callOff();
     } catch (cause) {
       const detail = firstLine(cause);
 

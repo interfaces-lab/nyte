@@ -129,7 +129,7 @@ function McpServerRow({
                 loading={signIn.isPending}
                 onClick={() => signIn.mutate()}
               >
-                Sign In
+                Sign In…
                 <span {...props(srOnly)}> to {server.name}</span>
               </Button>
             )
@@ -137,7 +137,7 @@ function McpServerRow({
           {!failed && (
             <span {...props(styles.reveal)}>
               <Button size="sm" variant="outline" onClick={() => onEdit(server.name)}>
-                Edit
+                Edit…
                 <span {...props(srOnly)}> {server.name}</span>
               </Button>
             </span>
@@ -157,7 +157,7 @@ function McpServerRow({
             {server.error === undefined || server.error === "" ? "" : `: ${server.error}`}
           </span>
           <Button size="sm" onClick={() => onEdit(server.name)}>
-            Edit
+            Edit…
             <span {...props(srOnly)}> {server.name}</span>
           </Button>
           <Button

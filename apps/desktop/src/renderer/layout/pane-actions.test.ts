@@ -158,6 +158,7 @@ describe("two panes", () => {
       zoomed,
     );
 
+    expect(resolvePaneAction(folded, "pane.collapse", "a", OWNER)).toBeUndefined();
     expect(folded.zoom).toBeNull();
     expect(folded.root.kind === "split" && folded.root.children[1].collapsed).toBe(true);
   });

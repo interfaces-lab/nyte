@@ -5,6 +5,7 @@ export const LANGUAGE_STATE_LABELS: Readonly<Record<LanguageState, string>> = {
   ready: "Ready",
   failed: "Failed",
   missing: "Not installed",
+  untrusted: "Off",
 };
 
 export function baseName(path: string): string {

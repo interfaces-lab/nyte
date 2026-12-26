@@ -5,6 +5,7 @@ import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { SIGNED_OUT_PROVIDERS } from "../../../test/providers.ts";
 import { settle } from "../../../test/settle.ts";
 import { SettingsApp, settingsPage } from "./settings-app.tsx";
 
@@ -90,12 +91,13 @@ function fakeConnection(
           disabled: [],
           default: {},
           listings: [],
-          providers: [],
+          providers: SIGNED_OUT_PROVIDERS,
         },
       }
     : {};
   const stub = {
     state: { get: () => state, subscribe: () => () => undefined },
+    supports: () => true,
     async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
       if (Object.hasOwn(answers, method)) yield answers[method];
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));

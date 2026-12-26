@@ -26,7 +26,7 @@ export interface RuntimeRefs {
   compTimer?: ReturnType<typeof setTimeout>;
   compAbort?: AbortController;
   resolveAbort?: AbortController;
-  resolveCache: Map<string, CompletionCandidate>;
+  resolved: WeakMap<CompletionCandidate, CompletionCandidate>;
   popupTicket: number;
   popupAbort?: AbortController;
   looking?: { readonly mine: number; readonly caret: LspPosition | undefined };

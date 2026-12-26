@@ -57,7 +57,7 @@ export function DiscardChanges({
       pending={discarding}
       error={discardError}
       finalFocus={menuRef}
-      title="Discard Changes"
+      title="Discard your changes?"
       description="Your unsaved edits will be replaced by the current file on disk."
       confirmLabel="Discard Changes"
       onClose={onClose}

@@ -5,7 +5,7 @@ import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import type { SideChatHost } from "../side-chat/side-chats.ts";
 import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
 import { useChatStage } from "../shared/published-stage.ts";
-import { SideConversation } from "./chat-screen.tsx";
+import { SideConversation } from "./side-conversation.tsx";
 
 export function ChatStage({
   connection,

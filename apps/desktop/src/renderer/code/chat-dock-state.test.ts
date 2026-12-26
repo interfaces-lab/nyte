@@ -192,10 +192,5 @@ test("a chat is marked while it runs, waits, or has something unread, and not wh
     { id: "chat_asking", app: "agent", state: "blocked", chat: "chat_asking" },
   ]);
 
-  expect(rows.map(({ id }) => mark(id)?.state)).toEqual([
-    "working",
-    "waiting",
-    "done",
-    undefined,
-  ]);
+  expect(rows.map(({ id }) => mark(id)?.state)).toEqual(["working", "waiting", "done", undefined]);
 });

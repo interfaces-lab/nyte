@@ -6,6 +6,7 @@ import "../theme/tokens.stylex.ts";
 import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { deviceSettings } from "./settings/device.ts";
 import recorded from "./tests-recorded.json" with { type: "json" };
 
@@ -439,6 +440,10 @@ const openPath = async (path: string, line: string): Promise<void> => {
 };
 
 export async function run(): Promise<string> {
+  window.nyteShell = {
+    ...getShellBridge(),
+    platform: navigator.userAgent.includes("Mac") ? "darwin" : "linux",
+  };
   if (window.rendererShot !== undefined) await scenario("light");
 
   return scenario("dark");

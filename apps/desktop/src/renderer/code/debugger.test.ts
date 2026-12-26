@@ -30,6 +30,7 @@ function opened(
     readonly shut?: readonly string[];
     readonly files?: Readonly<Record<string, string>>;
     readonly event?: Partial<DebugSession>;
+    readonly stopFails?: boolean;
   } = {},
 ) {
   const { texts = [], files = {} } = more;
@@ -56,6 +57,7 @@ function opened(
         // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the params of files.read
         return { text: files[(params as Params<"files.read">).path] };
       }
+      if (method === "debug.stop" && more.stopFails === true) throw new Error("the server is away");
       if (method === "debug.launch") {
         const launch = asked("debug.launch").length === 1 ? launches[0] : launches[1];
 
@@ -273,5 +275,35 @@ test("a file that was unsaved before the program started is not said to have cha
   await launch;
   expect(debug.get().shown?.unsaved).toEqual(["b.go", "c.go"]);
   expect(debug.get().changed).toEqual([]);
+  close();
+});
+
+test("a program that could not be ended is not shown as ending", async () => {
+  const { debug, close, launching } = opened(undefined, { stopFails: true });
+  const launch = debug.launch(TARGET);
+
+  (await launching(0)).resolve(session("own"));
+  await launch;
+  const end = debug.end();
+
+  expect(debug.get().shown?.ending).toBe(true);
+  await end;
+  expect(debug.get().shown?.ending).toBe(false);
+  expect(debug.get().now?.refused).toBe("the server is away");
+  close();
+});
+
+test("a program that was opened during a launch is let go of once the new one is there", async () => {
+  const { debug, close, launching, watching, asked } = opened(undefined, {
+    event: { chat: "chat_1" },
+  });
+  const launch = debug.launch(TARGET);
+  const answer = await launching(0);
+
+  debug.open(session("theirs", { chat: "chat_1" }));
+  answer.resolve(session("own"));
+  await launch;
+  expect([watching.get("theirs")?.aborted, watching.get("own")?.aborted]).toEqual([true, false]);
+  expect(asked("debug.stop")).toEqual([]);
   close();
 });

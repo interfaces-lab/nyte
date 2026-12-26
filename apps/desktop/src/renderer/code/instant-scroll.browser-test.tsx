@@ -5,6 +5,7 @@ import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
 import { mountCode } from "./mount-code.tsx";
 import { deviceSettings } from "./settings/device.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 
 declare global {
   interface Window {
@@ -180,6 +181,7 @@ async function pageDownScrolls(scroller: HTMLElement): Promise<boolean> {
 }
 
 export async function run(): Promise<string> {
+  window.nyteShell = { ...getShellBridge(), platform: "darwin" };
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
   ensureHighlighterPreloaded(["typescript"]);

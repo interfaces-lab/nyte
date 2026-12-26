@@ -311,10 +311,15 @@ test("breakpoints are set in the gutter beside the tests, a test is debugged fro
         idle: 120,
       },
       installs: 2,
+      tab: "web/price.ts",
+      takesTyping: false,
       summary: "cart.tsStopped at price.ts:9 in total, breakpoint",
       notes: [],
       output: "Nothing printed yet.",
-      lane: ["8 Clear breakpoint on line 8, no code here, stops at line 9"],
+      lane: [
+        "8 Clear breakpoint on line 8, no code here, stops at line 9",
+        "9 Set breakpoint on line 9. The program is stopped here",
+      ],
       stack: ["totalprice.ts:9", "<anonymous>cart.ts:8", "6 library frames", "1 more frame"],
     },
     listed: {

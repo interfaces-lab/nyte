@@ -4,6 +4,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
+import { useLate } from "../lib/use-late.ts";
 import { openSettings } from "../settings/open-settings.ts";
 import { useServerUpdate } from "../update/server-update.ts";
 
@@ -59,7 +60,7 @@ function Misfit({
       icon="triangle-alert"
       action={
         <Button size="sm" variant="outline" onClick={() => openSettings(page)}>
-          Open Settings
+          Open Settings…
         </Button>
       }
     >
@@ -75,23 +76,13 @@ function Away({
   readonly connection: Connection;
   readonly since: number;
 }): ReactElement | null {
-  const [late, setLate] = useState(() => Date.now() - since >= GRACE_MS);
+  const late = useLate(GRACE_MS, since);
   const next = useSyncExternalStore(connection.retry.subscribe, connection.retry.get);
-
-  useMountEffect(() => {
-    const timer = setTimeout(() => setLate(true), since + GRACE_MS - Date.now());
-
-    return () => clearTimeout(timer);
-  });
 
   if (!late) return null;
 
   return (
-    <Banner
-      tone="warning"
-      icon="triangle-alert"
-      action={<RetryButton connection={connection} />}
-    >
+    <Banner tone="warning" icon="triangle-alert" action={<RetryButton connection={connection} />}>
       The Nyte server is away.{" "}
       <span aria-hidden="true">
         {next === undefined ? "Trying again…" : <Countdown key={next} until={next} />}

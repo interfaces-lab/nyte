@@ -104,7 +104,12 @@ async function chooseRemove(): Promise<void> {
     );
   });
   await settle();
-  await click(find('[role="menuitem"]', "Remove"));
+  await click(
+    find(
+      '[role="menuitem"]',
+      confirmations.removeFolder.get() ? "Remove Folder…" : "Remove Folder",
+    ),
+  );
 }
 
 const dialog = (): Element | null => document.querySelector('[role="alertdialog"]');

@@ -1,28 +1,33 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdChat, ModelsView } from "@nyte-ai/sdk/server";
+import type { ComposerContent } from "@nyte-ai/sdk/view";
 import { recordUse } from "../composer/last-used.ts";
 import type { MessageEditing } from "./user-message.tsx";
+
+export function contentPaths(content: ComposerContent): readonly string[] {
+  return [
+    ...content.files.map((file) => file.path),
+    ...content.attachments.map((attachment) => attachment.upload.path),
+  ];
+}
 
 export function messageEditor(
   connection: Connection,
   chat: IdChat,
   remembersIn: ModelsView | undefined,
 ): MessageEditing["onEdit"] {
-  return async (entry, content, { model, thinkingLevel }) => {
+  return async (entry, id, content, { model, thinkingLevel }) => {
     const chosen =
-      model === undefined
+      model === undefined || !connection.supports("chats.edit", "model")
         ? undefined
         : { model, ...(thinkingLevel === undefined ? {} : { thinking: thinkingLevel }) };
 
     await connection.call("chats.edit", {
       chat,
-      id: `entry_${crypto.randomUUID()}`,
+      id,
       entry,
       text: content.text,
-      files: [
-        ...content.files.map((file) => ({ path: file.path })),
-        ...content.attachments.map((attachment) => ({ path: attachment.upload.path })),
-      ],
+      files: contentPaths(content).map((path) => ({ path })),
       ...chosen,
     });
     if (chosen !== undefined && remembersIn !== undefined) {

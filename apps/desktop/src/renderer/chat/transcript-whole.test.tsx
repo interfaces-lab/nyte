@@ -5,6 +5,7 @@ import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
+import { referenceText } from "../shared/message-references.ts";
 import { fakeConnection, mounted, render, settle, snapshot } from "../screens/chat-screen-kit.tsx";
 import { ChatTranscript } from "./transcript.tsx";
 
@@ -191,4 +192,92 @@ test("editing a message the server cut short sends its parts apart by a blank li
     text: "Fix the pager.\n\nSkip pinned chats.",
   });
   for (const unmount of mounted.splice(0)) unmount();
+});
+
+test("a message the server cut inside an excerpt ends there, and Show More reads the rest", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: true }));
+  const text = `Look at ${referenceText({
+    kind: "excerpt",
+    source: { kind: "terminal", command: "pnpm build" },
+    text: "the build failed",
+  })}`;
+  const cut: ChatsTurn = {
+    id: "turn_cut",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: text.slice(0, -12),
+    clipped: text.length,
+    work: {},
+    steps: [],
+  };
+  const host = await render(
+    fakeConnection({
+      snapshot: snapshot([], [cut]),
+      answer: (method) =>
+        method === "entries.read"
+          ? { entry: entry("turn_cut", [{ type: "text", text }]) }
+          : undefined,
+    }),
+  );
+  const message = host.querySelector("[data-composer-readonly]");
+
+  expect(message?.textContent).toBe("Look at …");
+
+  act(() =>
+    [...host.querySelectorAll("button")]
+      .find((button) => button.textContent === "Show More")
+      ?.click(),
+  );
+  await settle();
+
+  expect(message?.textContent).toBe("Look at pnpm build");
+  for (const unmount of mounted.splice(0)) unmount();
+  vi.unstubAllGlobals();
+});
+
+test("a reply that couldn't be read whole says so, and Try Again reads the rest", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const whole = `${"Pinned chats stay. ".repeat(40)}The very end.`;
+  let away = true;
+  const turn: ChatsTurn = {
+    id: "turn_far",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: "Why?",
+    work: {},
+    steps: [],
+    answer: { id: "reply_far", created_at: AT, text: whole.slice(0, 40), clipped: whole.length },
+  };
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ChatTranscript
+        turns={[turn]}
+        runs={[{ id: "run_1", status: "completed", created_at: AT, ended_at: AT }]}
+        work={new Map([["turn_far", { status: "ready", data: { steps: [] } }]])}
+        scope={{
+          chatId: "chat_1",
+          readEntry: () =>
+            away
+              ? Promise.reject(new Error("away"))
+              : Promise.resolve(entry("reply_far", [{ type: "text", text: whole }])),
+        }}
+      />,
+    ),
+  );
+
+  expect(host.textContent).toContain("Couldn't load the rest.");
+  away = false;
+  const again = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Try Again",
+  );
+  await act(async () => again?.click());
+
+  expect(host.textContent).toContain("The very end.");
+  expect(host.textContent).not.toContain("Couldn't load the rest.");
+  act(() => root.unmount());
 });

@@ -67,6 +67,7 @@ import {
   windowUrl,
 } from "./shell/window-layout.ts";
 import type { WindowLayoutStore } from "./shell/window-layout.ts";
+import { useSidebarOpen } from "./shell/use-sidebar-open.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { settles as offersSettle } from "./sidebar/chat-menu.tsx";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
@@ -80,7 +81,9 @@ import { useNowMinute } from "./lib/use-now-minute.ts";
 import { usePersisted } from "./lib/persisted.ts";
 import { deferredComponent } from "./lib/deferred-component.ts";
 import { usePaneRows } from "./shell/pane-rows.ts";
+import { useMenuState } from "./lib/menu-state.ts";
 import "./shell/workbench-tabs.ts";
+import { WINDOW_COMMANDS } from "../shared/bridge-contract.ts";
 import { errorMessage } from "../shared/error-message.ts";
 
 const CustomizeSurface = deferredComponent(
@@ -125,8 +128,8 @@ function setWindowTitle(title: string | undefined): void {
 
 async function stepZoom(delta: number): Promise<void> {
   const bridge = getShellBridge();
-  const next = Math.min(2, Math.max(0.5, Math.round(((await bridge.getZoom()) + delta) * 10) / 10));
-  await bridge.setZoom(next);
+
+  await bridge.setZoom(Math.round(((await bridge.getZoom()) + delta) * 10) / 10);
 }
 
 function summarizeBlockedActivities(records: readonly ActivityRecord[]): {
@@ -231,7 +234,7 @@ export function App({
   const layoutSnapshot = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
   const shown = layoutSnapshot.status === "ready" ? layoutSnapshot.shown : undefined;
   const listedDrafts = useListedDrafts();
-  const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
+  const [sidebarOpen, toggleSidebar] = useSidebarOpen(initialSidebarOpen);
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
   const [lastFolder, setLastFolder] = useLastFolder();
@@ -310,6 +313,9 @@ export function App({
   const activeTitle = activeChat?.title ?? chatStage?.chat?.title;
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
   const shownFolder = selectedChatId === undefined ? draftFolder : workbenchFolder;
+  const folderKnown =
+    selectedChatId === undefined || activeChat !== undefined || chatStage !== undefined;
+  const codeFolder = folderKnown ? (shownFolder ?? draftFolder) : undefined;
   const workbenchOpen = useSyncExternalStore(
     workbench.subscribe,
     () => shownFolder !== undefined && workbench.getView(shownFolder).expanded,
@@ -492,14 +498,14 @@ export function App({
         break;
       case "archive-chat":
         if (selectedChatId !== undefined) {
-          archiveOpenChat(selectedChatId, activeChat?.archived !== true);
+          archiveOpenChat(selectedChatId, archivedNow !== true);
         }
         break;
       case "search":
         setSearchOpen((open) => !open);
         break;
       case "toggle-sidebar":
-        setSidebarOpen((open) => !open);
+        toggleSidebar();
         break;
       case "focus-composer":
         focusComposer();
@@ -526,7 +532,7 @@ export function App({
         openSettings();
         break;
       case "open-code":
-        fire(openCode(workbenchFolder ?? draftFolder, () => pickHostFolder(connection)));
+        fire(openCode(codeFolder, () => pickHostFolder(connection)));
         break;
     }
   };
@@ -557,6 +563,24 @@ export function App({
     if (file === undefined) requestAnimationFrame(focusComposer);
     else openFile(target, file);
   };
+
+  const archivedNow = activeChat?.archived ?? chatStage?.chat?.archived;
+  const needing = nextNeedingYou(chats, blocked.blockedChatIds, selectedChatId);
+
+  useMenuState({
+    off: paused
+      ? [...WINDOW_COMMANDS, "new-chat", "open-folder", "search", "open-code"]
+      : [
+          ...(panesShown ? [] : ["split-right", "split-down", "close-pane", "focus-composer"]),
+          ...(selectedChatId === undefined ? ["archive-chat"] : []),
+          ...(chats.length === 0 ? ["next-chat", "previous-chat"] : []),
+          ...(needing === undefined ? ["next-needing-you"] : []),
+        ],
+    names: {
+      ...(sidebarOpen ? { "toggle-sidebar": "Hide Sidebar" } : {}),
+      ...(archivedNow === true ? { "archive-chat": "Unarchive Chat" } : {}),
+    },
+  });
 
   useWindowCommands(
     {
@@ -600,6 +624,17 @@ export function App({
       },
     });
     focusOpened();
+  };
+
+  const showStarted = (draft: string, chat: IdChat): void => {
+    setLastFolder(folderOfDraft(draft));
+    layoutStore.dispatch((current) => {
+      const pane = listDraftPanes(current.layout).find((entry) => entry.draft === draft)?.pane;
+
+      return pane === undefined
+        ? undefined
+        : { kind: "pane", action: { kind: "replace", pane, content: { kind: "chat", chat } } };
+    });
   };
 
   const deleteDraft = (draft: string): void => {
@@ -739,7 +774,7 @@ export function App({
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
         onSidebarWidthChange={setSidebarWidth}
-        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        onToggleSidebar={toggleSidebar}
         mac={mac}
         attention={blocked.blockedChatIds.size > 0}
         codeSwitch={
@@ -747,9 +782,7 @@ export function App({
             <WindowSwitch
               here="nyte"
               mac={mac}
-              onSwitch={() =>
-                fire(openCode(workbenchFolder ?? draftFolder, () => pickHostFolder(connection)))
-              }
+              onSwitch={() => fire(openCode(codeFolder, () => pickHostFolder(connection)))}
             />
           )
         }
@@ -771,11 +804,7 @@ export function App({
               onLoadMore={() => watchLimit.loadMore(chatsFeed)}
               archivedChats={archivedChats}
               workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
-              openFolder={
-                activeDraftId === undefined
-                  ? (activeChat?.project ?? workbenchFolder ?? draftFolder)
-                  : draftFolder
-              }
+              openFolder={folderKnown ? (activeChat?.project ?? shownFolder ?? null) : undefined}
               mac={mac}
               customizeActive={customize !== undefined}
               onNewChat={startNewChat}
@@ -852,6 +881,7 @@ export function App({
                     activityRecords,
                     chats: paneRows,
                     onOpenChat: openChild,
+                    onForked: openChat,
                     disabled: !open,
                   }}
                 >
@@ -879,7 +909,10 @@ export function App({
                         onSelectFolder: selectFolder,
                         onPickFolder: (draft) => fire(pickFolder(draft)),
                         onNewChat: startNewChatIn,
+                        onStartedChat: showStarted,
+                        onShowDraft: showDraft,
                         onOpenChat: openChild,
+                        onForked: openChat,
                         onMarkRead: markRead,
                         onOpenInNewWindow: (pane) => {
                           fire(

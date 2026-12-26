@@ -1,5 +1,5 @@
 import type { FileTree } from "@nyte-ai/ui/trees";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { fuzzyScore } from "@nyte-ai/sdk/view";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { TreePaths } from "../workbench/tree-paths.ts";
@@ -12,8 +12,8 @@ export function useShownPaths({
   scope,
   filter,
   revealPath,
-  revealRevision,
   activePath,
+  onRevealed,
 }: {
   readonly model: FileTree;
   /** What {@linkcode treePaths} shows of the folder, or undefined until it is listed. */
@@ -21,8 +21,8 @@ export function useShownPaths({
   readonly scope: Scope;
   readonly filter: string;
   readonly revealPath: string | undefined;
-  readonly revealRevision: number;
   readonly activePath: string | undefined;
+  readonly onRevealed: () => void;
 }) {
   const [shown] = useState(() => new TreePaths());
   const expandedFilter = useRef({ scope, filter });
@@ -53,15 +53,13 @@ export function useShownPaths({
     }
   }, [model, shown, paths, scope, filter]);
 
-  const revealed = useRef(0);
+  const consumeReveal = useEffectEvent(onRevealed);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reveals the requested path once the Pierre tree has it
   useLayoutEffect(() => {
-    if (revealPath === undefined || revealed.current === revealRevision) return;
-
-    if (!shown.has(revealPath)) return;
-    revealed.current = revealRevision;
+    if (revealPath === undefined || !shown.has(revealPath)) return;
     revealTreePath(model, revealPath);
-  }, [model, shown, paths, revealPath, revealRevision]);
+    consumeReveal();
+  }, [model, shown, paths, revealPath]);
 
   const pendingRename = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- names a completed copy only after the refreshed index has added its row

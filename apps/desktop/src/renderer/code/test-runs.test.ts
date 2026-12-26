@@ -390,6 +390,15 @@ test("a failure is told by its error, and one placed at a folder opens nothing",
   expect(failureLine({ path: PATH, kind: "test", message: "\nno\nyes" })).toBe("no");
 });
 
+test("a list that a later one took over is asked for again", async () => {
+  const { connection } = server({});
+  const runs = new TestRuns(connection, FOLDER);
+  const first = runs.listNow(PATH);
+
+  runs.relist(PATH);
+  expect((await first)?.tests.length).toBeGreaterThan(0);
+});
+
 test("an older server is asked nothing", async () => {
   const { connection, calls } = server({ older: true });
   const runs = new TestRuns(connection, FOLDER);

@@ -1,3 +1,4 @@
+import { freeKey, primaryModifier } from "../lib/window-keys.ts";
 import type { WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { workbench } from "./store.ts";
 
@@ -25,13 +26,13 @@ export function toggleWorkbench(view: WorkbenchViewKey): void {
 export function togglesWorkbench(
   event: Pick<
     KeyboardEvent,
-    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing"
   >,
   mac: boolean,
 ): boolean {
-  if (event.isComposing || event.shiftKey || !event.altKey || event.code !== "KeyB") return false;
+  if (!freeKey(event) || event.shiftKey || !event.altKey || event.code !== "KeyB") return false;
 
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return primaryModifier(event, mac);
 }
 
 export function repositoryPath(path: string, roots: readonly (string | undefined)[]): string {

@@ -12,14 +12,20 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";
 import { Composer } from "../composer/composer.tsx";
 import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
 import { attachmentUploader } from "@nyte-ai/sdk/connect";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
-import { composerDrafts, useComposerDraft, useDraftStart } from "../composer/drafts.ts";
+import {
+  composerDrafts,
+  useComposerDraft,
+  useDraftAttempt,
+  useDraftStart,
+} from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { nextDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraftEvent, ComposerView } from "@nyte-ai/sdk/view";
@@ -80,12 +86,6 @@ const styles = create({
   cause: { overflowWrap: "anywhere" },
 });
 
-interface Failure {
-  readonly cause: string;
-  readonly payload: ComposerSubmitPayload;
-  readonly sent: ComposerView;
-}
-
 export interface NewChatScreenProps {
   readonly draftId: string;
   readonly connection: Connection;
@@ -97,6 +97,7 @@ export interface NewChatScreenProps {
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
+  readonly onShowDraft?: (() => void) | undefined;
 }
 
 export function NewChatScreen({
@@ -110,6 +111,7 @@ export function NewChatScreen({
   onSelectFolder,
   onPickFolder,
   onCreatedChat,
+  onShowDraft,
 }: NewChatScreenProps): ReactElement {
   const owner: DraftOwner = `tab:${draftId}`;
   const draft = useComposerDraft(owner).composer;
@@ -120,8 +122,16 @@ export function NewChatScreen({
     composerDrafts.update(owner, (current) => nextDraft(current, event));
   };
   const [intake, setIntake] = useState(NO_INTAKE);
-  const [failure, setFailure] = useState<Failure>();
-  const [retrying, setRetrying] = useState(false);
+  const { starting, failure } = useDraftAttempt(owner);
+  const shown = useRef(false);
+
+  useMountEffect(() => {
+    shown.current = true;
+
+    return () => {
+      shown.current = false;
+    };
+  });
   const claimChat = (): IdChat => composerDrafts.claimChat(owner);
 
   const catalog = useCatalogFeed(connection, folder);
@@ -180,7 +190,15 @@ export function NewChatScreen({
     sentBefore?: ComposerView,
   ): Promise<void> => {
     const sent = sentBefore ?? composerDrafts.get(owner).composer;
+    const files = payload.attachments.map((attachment) => attachment.upload.path);
     const chatId = claimChat();
+    const entryId = composerDrafts.beginSend(
+      owner,
+      { text: payload.text, files },
+      sentBefore === undefined ? undefined : failure,
+    );
+
+    if (entryId === undefined) return;
     const chat = {
       id: chatId,
       ...(folder !== undefined ? { folder } : {}),
@@ -191,9 +209,9 @@ export function NewChatScreen({
     };
     const entry = {
       chat: chatId,
-      id: `entry_${crypto.randomUUID()}`,
+      id: entryId,
       text: payload.text,
-      files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
+      files: files.map((path) => ({ path })),
     } as const;
     try {
       const brought =
@@ -229,10 +247,19 @@ export function NewChatScreen({
       }
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
-      setFailure(undefined);
       onCreatedChat(chatId);
-    } catch (cause: unknown) {
-      setFailure({ cause: errorMessage(cause), payload, sent });
+    } catch (error: unknown) {
+      const cause = errorMessage(error);
+      composerDrafts.failSend(owner, { cause, payload, sent });
+      if (shown.current || composerDrafts.read(owner) === undefined) return;
+      toast.add({
+        type: "error",
+        title: "Couldn’t start the chat.",
+        description: cause,
+        ...(onShowDraft === undefined
+          ? {}
+          : { actionProps: { children: "Open Draft", onClick: onShowDraft } }),
+      });
     }
   };
 
@@ -264,23 +291,27 @@ export function NewChatScreen({
           receivesExcerpts
           document={draft.document}
           onDocumentChange={(document) => {
-            if (document.text !== draft.document.text) setFailure(undefined);
+            if (document.text !== draft.document.text && failure !== undefined) {
+              composerDrafts.setAttempt(owner, { starting });
+            }
             if (draft.document.text === "" && document.text !== "") keepStart();
             patchDraft({ kind: "typed", document });
           }}
-          onSubmit={(payload) => {
-            setFailure(undefined);
-
-            return handleSubmit(payload);
-          }}
+          onSubmit={(payload) => handleSubmit(payload)}
           offline={disabled}
           modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
           model={sentModel}
           thinking={sentThinking}
-          sendWaits={sendWaits ?? (retrying ? "Wait for the chat to start" : undefined)}
+          sendWaits={sendWaits ?? (starting ? "Wait for the chat to start" : undefined)}
           onSelectModel={pickModel}
           onStarModel={(model, starred) =>
-            void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
+            void connection.call("models.set_listing", { model, starred }).catch((error: unknown) =>
+              toast.add({
+                type: "error",
+                title: "Couldn’t star the model.",
+                description: errorMessage(error),
+              }),
+            )
           }
           attachments={draft.attachments}
           attachmentBusy={intake.reads !== 0}
@@ -332,12 +363,9 @@ export function NewChatScreen({
             </div>
             <Button
               size="xs"
-              loading={retrying}
+              loading={starting}
               disabled={disabled}
-              onClick={() => {
-                setRetrying(true);
-                void handleSubmit(failure.payload, failure.sent).finally(() => setRetrying(false));
-              }}
+              onClick={() => void handleSubmit(failure.payload, failure.sent)}
             >
               Try Again
             </Button>

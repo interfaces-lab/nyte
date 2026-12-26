@@ -1,6 +1,7 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import {
   IDLE_HISTORY,
   endScroll,
@@ -21,6 +22,7 @@ import type {
   TranscriptScroll,
 } from "./follow-mode.ts";
 import {
+  NEAR_END,
   distanceFromEnd,
   frameHasInput,
   syncScrollButton,
@@ -41,6 +43,7 @@ export interface TranscriptScrollOptions {
   readonly ready: boolean;
   readonly dock: HTMLElement | null;
   readonly loadEarlier: (() => Promise<number>) | undefined;
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }
 
 export interface TranscriptScrollHandle {
@@ -62,6 +65,7 @@ export interface TranscriptScrollHandle {
   readonly earlierStalled: boolean;
   readonly askEarlier: () => void;
   readonly openedAtEnd: boolean;
+  readonly atEnd: boolean;
 }
 
 function rowKey(element: Element | null | undefined): string | undefined {
@@ -97,6 +101,7 @@ export function useTranscriptScroll({
   ready,
   dock,
   loadEarlier,
+  onAtEnd,
 }: TranscriptScrollOptions): TranscriptScrollHandle {
   const [viewport, setViewportState] = useState<HTMLDivElement | null>(null);
   const scrollport = useRef<HTMLDivElement>(null);
@@ -109,6 +114,22 @@ export function useTranscriptScroll({
   const reading = useRef<RowPlace | undefined>(undefined);
   const history = useRef<HistoryPager>(IDLE_HISTORY);
   const [earlierStalled, setEarlierStalled] = useState(false);
+  const openedAtEnd = opened.mode.kind === "following";
+  const [atEnd, setAtEnd] = useState(openedAtEnd);
+  const told = useRef(openedAtEnd);
+
+  useMountEffect(() => onAtEnd?.(told.current));
+
+  const syncEnd = (viewport: HTMLElement): void => {
+    syncScrollButton(viewport, dock);
+    const reached =
+      position.current.mode.kind === "following" || distanceFromEnd(viewport) <= NEAR_END;
+
+    if (reached === told.current) return;
+    told.current = reached;
+    setAtEnd(reached);
+    onAtEnd?.(reached);
+  };
 
   const write = (target: number): void => {
     const viewport = scrollport.current;
@@ -121,8 +142,17 @@ export function useTranscriptScroll({
     viewport.scrollTop = target;
   };
 
+  const earlier = useRef(loadEarlier);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a page that loads asks for the next one from a later frame, which has to begin where that page began
+  useLayoutEffect(() => {
+    earlier.current = loadEarlier;
+  });
+
   const pageHistory = (event: HistoryEvent): void => {
-    if (loadEarlier === undefined) return;
+    const load = earlier.current;
+
+    if (load === undefined) return;
     const step = nextHistory(history.current, event);
 
     if (step.pager.stalled !== history.current.stalled) setEarlierStalled(step.pager.stalled);
@@ -131,7 +161,7 @@ export function useTranscriptScroll({
     if (step.action === "next-frame") requestAnimationFrame(() => presentHistory());
 
     if (step.action === "load") {
-      void loadEarlier().then(
+      void load().then(
         (count) => pageHistory({ kind: "loaded", count }),
         () => pageHistory({ kind: "failed", now: performance.now() }),
       );
@@ -261,7 +291,7 @@ export function useTranscriptScroll({
       }).state;
       reading.current = topRow(viewport);
       syncSticky(viewport);
-      syncScrollButton(viewport, dock);
+      syncEnd(viewport);
       presentHistory();
     },
     onResize: () => {
@@ -269,7 +299,7 @@ export function useTranscriptScroll({
       if (viewport === null) return;
       settle();
       syncSticky(viewport);
-      syncScrollButton(viewport, dock);
+      syncEnd(viewport);
       presentHistory();
     },
     onHold: hold,
@@ -339,9 +369,11 @@ export function useTranscriptScroll({
       if (viewport === null) return;
       position.current = endScroll(position.current);
       write(viewport.scrollHeight - viewport.clientHeight);
+      syncEnd(viewport);
     },
     earlierStalled,
-    openedAtEnd: opened.mode.kind === "following",
+    openedAtEnd,
+    atEnd,
     askEarlier: () => {
       const viewport = scrollport.current;
       if (viewport === null) return;

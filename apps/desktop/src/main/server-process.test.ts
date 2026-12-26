@@ -11,7 +11,7 @@ import {
   reviveServer,
   runServer,
   serverCrashed,
-  stopServerIfSaved,
+  stopKeeping,
 } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
@@ -26,7 +26,7 @@ async function fakeNyte(status: Record<string, string>) {
       'echo "$1 $2" >> "$NYTE_HOME/calls"',
       'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; exit; fi',
       'if [ "$1" = api ]; then cat "$NYTE_HOME/work.json"; exit; fi',
-      'case "$*" in *--if-saved) [ -f "$NYTE_HOME/lacks-if-saved" ] && exit 2 ;; esac',
+      'case "$*" in *--if-kept) [ -f "$NYTE_HOME/lacks-if-kept" ] && exit 2 ;; esac',
       'if [ -f "$NYTE_HOME/exit" ]; then cat "$NYTE_HOME/stderr" >&2 2>/dev/null; exit "$(cat "$NYTE_HOME/exit")"; fi',
       'echo "$*" > "$NYTE_HOME/last"',
       "",
@@ -138,37 +138,87 @@ test("a restart runs this app's build and Electron, and one that fails says why"
     `server restart --home ${command.nyteHome} --node ${process.execPath}\n`,
   );
   await writeFile(exit, "3");
-  await expect(runServer(command, "stop", "--if-saved")).resolves.toBe(false);
+  await expect(runServer(command, "restart", "--if-safe")).resolves.toBe(false);
   await rm(exit);
-  await expect(runServer(command, "stop", "--if-saved")).resolves.toBe(true);
+  await expect(runServer(command, "stop")).resolves.toBe(true);
   expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
-    `server stop --home ${command.nyteHome} --if-saved\n`,
+    `server stop --home ${command.nyteHome}\n`,
   );
 });
 
-test("a nyte without --if-saved stops the server only when no document has unsaved text", async () => {
+test("a server that keeps its unsaved text is stopped and restarted without a question", async () => {
+  const { command, calls } = await fakeNyte({ state: "running", this_build: "aaa" });
+  const mayLose = vi.fn(async () => false);
+
+  await expect(stopKeeping(command, "stop", mayLose)).resolves.toBe(true);
+  await expect(restartServer(command, mayLose)).resolves.toBe(true);
+  expect(await calls()).toEqual(["server stop", "server status", "server restart"]);
+  expect(await readFile(join(command.nyteHome, "last"), "utf8")).toContain("--if-kept");
+  expect(mayLose).not.toHaveBeenCalled();
+});
+
+test("a server that can't keep its text says which, and stops only when the owner agrees", async () => {
+  const { command, calls } = await fakeNyte({ state: "running", this_build: "aaa" });
+  const mayLose = vi.fn(async (_question: string) => false);
+
+  await writeFile(join(command.nyteHome, "exit"), "3");
+  await writeFile(
+    join(command.nyteHome, "stderr"),
+    `Error: Can't keep all unsaved text, so the Nyte server keeps running\n  Server reported can't keep the unsaved text of /w/a.ts, /w/b.ts: no space left on device\n`,
+  );
+  await expect(stopKeeping(command, "stop", mayLose)).resolves.toBe(false);
+  expect(mayLose).toHaveBeenCalledExactlyOnceWith(
+    "The server can't keep the unsaved text of /w/a.ts, /w/b.ts: no space left on device. That text will be lost.",
+  );
+  expect(await calls()).toEqual(["server stop"]);
+  mayLose.mockImplementation(async () => {
+    await rm(join(command.nyteHome, "exit"));
+
+    return true;
+  });
+  await expect(stopKeeping(command, "stop", mayLose)).resolves.toBe(true);
+  expect(await calls()).toEqual(["server stop", "server stop", "server stop"]);
+});
+
+test("a stop that lost the text it was allowed to lose is done", async () => {
+  const { command } = await fakeNyte({ state: "running", this_build: "aaa" });
+
+  await writeFile(join(command.nyteHome, "exit"), "4");
+  await expect(runServer(command, "stop")).resolves.toBe(true);
+  await expect(runServer(command, "restart")).resolves.toBe(true);
+});
+
+test("a nyte or a server of an earlier version is asked for its unsaved files, and so is the owner", async () => {
   const { command, calls } = await fakeNyte({ state: "running", this_build: "aaa" });
   const work = join(command.nyteHome, "work.json");
-  const asked = ["server stop", "server status", "api call"];
+  const mayLose = vi.fn(async (_question: string) => false);
+  const stop = () => stopKeeping(command, "stop", mayLose);
 
-  await writeFile(join(command.nyteHome, "lacks-if-saved"), "");
-  await writeFile(work, JSON.stringify({ documents: [{ path: "/a.ts" }] }));
-  await expect(stopServerIfSaved(command)).resolves.toBe(false);
-  expect(await calls()).toEqual(asked);
+  await writeFile(join(command.nyteHome, "lacks-if-kept"), "");
+  await writeFile(work, JSON.stringify({ documents: [{ path: "/w/a.ts" }] }));
+  await expect(stop()).resolves.toBe(false);
+  expect(mayLose).toHaveBeenLastCalledWith("Your unsaved changes in a.ts will be lost.");
+  await writeFile(work, "?");
+  await expect(stop()).resolves.toBe(false);
+  expect(mayLose).toHaveBeenLastCalledWith("Your unsaved changes will be lost.");
+  mayLose.mockClear();
   await writeFile(work, JSON.stringify({ documents: [] }));
-  await expect(stopServerIfSaved(command)).resolves.toBe(true);
-  expect(await calls()).toEqual([...asked, ...asked, "server stop"]);
+  await expect(stop()).resolves.toBe(true);
+  expect(mayLose).not.toHaveBeenCalled();
+  const asked = ["server stop", "api call"];
+
+  expect(await calls()).toEqual([...asked, ...asked, ...asked, "server stop"]);
 });
 
 test("a server that doesn't answer is restarted by force, and one that does isn't", async () => {
   const hung = await fakeNyte({ state: "unresponsive", this_build: "aaa" });
 
-  await restartServer(hung.command);
+  await restartServer(hung.command, async () => false);
   expect(await readFile(join(hung.command.nyteHome, "last"), "utf8")).toContain("--force");
 
   const running = await fakeNyte({ state: "running", this_build: "aaa" });
 
-  await restartServer(running.command);
+  await restartServer(running.command, async () => false);
   expect(await readFile(join(running.command.nyteHome, "last"), "utf8")).not.toContain("--force");
 });
 
@@ -179,6 +229,18 @@ test("a server that left its socket behind crashed, and one that stopped took it
   await expect(serverCrashed(command, socket)).resolves.toBe(false);
   await writeFile(socket, "");
   await expect(serverCrashed(command, socket)).resolves.toBe(true);
+});
+
+test("a server that the owner stops while its crash is looked into stays stopped", async () => {
+  const { command } = await fakeNyte({ state: "stopped", this_build: "aaa" });
+  const socket = join(command.nyteHome, "nyte.sock");
+
+  await writeFile(socket, "");
+  await writeFile(
+    command.nyte,
+    `#!/bin/sh\ncat "$NYTE_HOME/status.json"\nrm "$NYTE_HOME/nyte.sock"\n`,
+  );
+  await expect(serverCrashed(command, socket)).resolves.toBe(false);
 });
 
 test("a crashed server is started again, once a minute at most, and a stopped one isn't", async () => {
@@ -193,6 +255,7 @@ test("a crashed server is started again, once a minute at most, and a stopped on
   let state: ConnectionState = OPEN;
   let heard = (): void => undefined;
   let crashed = false;
+  let quitting = false;
   const start = vi.fn();
   const become = async (next: ConnectionState): Promise<void> => {
     state = next;
@@ -211,7 +274,7 @@ test("a crashed server is started again, once a minute at most, and a stopped on
         },
       },
     },
-    { crashed: async () => crashed, start },
+    { crashed: async () => crashed, start, quitting: () => quitting },
   );
 
   await become(AWAY);
@@ -227,4 +290,13 @@ test("a crashed server is started again, once a minute at most, and a stopped on
   expect(start).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(start).toHaveBeenCalledTimes(2);
+
+  await become(OPEN);
+  await become(AWAY);
+  quitting = true;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(start, "a quit begins while the start waits").toHaveBeenCalledTimes(2);
+  quitting = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(start, "the quit is called off").toHaveBeenCalledTimes(3);
 });

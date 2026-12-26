@@ -61,46 +61,41 @@ const styles = create({
   quiet: { color: role.contentTertiary },
 });
 
-export function useStopTasks<Id extends string, Outcome>(stopOne: (id: Id) => Promise<Outcome>) {
+export function useStopTasks<Id extends string>(stopOne: (id: Id) => Promise<void>) {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
-  const [result, setResult] = useState<
-    { readonly failed: boolean; readonly outcomes?: readonly Outcome[] } | undefined
-  >();
+  const [failed, setFailed] = useState(false);
   const latest = useRef(0);
 
   const run = (ids: readonly Id[]): void => {
     latest.current += 1;
     const attempt = latest.current;
+
     setStopping((current) => new Set([...current, ...ids]));
-    void Promise.all(ids.map(stopOne))
-      .then(
-        (outcomes) => {
-          if (attempt === latest.current) setResult({ failed: false, outcomes });
-        },
-        () => {
-          if (attempt === latest.current) setResult({ failed: true });
-        },
-      )
-      .finally(() =>
-        setStopping(
-          (current) => new Set([...current].filter((id) => !ids.some((one) => one === id))),
+    void Promise.allSettled(
+      ids.map((id) =>
+        stopOne(id).finally(() =>
+          setStopping((current) => new Set([...current].filter((one) => one !== id))),
         ),
-      );
+      ),
+    ).then((results) => {
+      if (attempt === latest.current) {
+        setFailed(results.some((result) => result.status === "rejected"));
+      }
+    });
   };
 
   return {
     stopping,
     run,
-    failed: result?.failed === true,
-    outcomes: result?.outcomes,
+    failed,
     reset: () => {
       latest.current += 1;
-      setResult(undefined);
+      setFailed(false);
     },
   };
 }
 
-type StopTasks<Id extends string> = ReturnType<typeof useStopTasks<Id, unknown>>;
+type StopTasks<Id extends string> = ReturnType<typeof useStopTasks<Id>>;
 
 export function TaskGlyph({
   state,
@@ -380,7 +375,6 @@ export function TaskTray<T extends Task>({
   stop,
   open,
   detail,
-  notice,
   viewport,
   onOpen,
   onClose,
@@ -401,7 +395,6 @@ export function TaskTray<T extends Task>({
     readonly actions: ReactNode;
     readonly content: ReactNode;
   };
-  readonly notice?: string;
   readonly viewport: HTMLElement | null;
   readonly onOpen: () => void;
   readonly onClose: () => void;
@@ -507,12 +500,9 @@ export function TaskTray<T extends Task>({
             {detail.content}
           </>
         )}
-        {(notice !== undefined || stop.failed) && (
+        {stop.failed && (
           <Tray.Card>
-            {notice !== undefined && <Tray.Status role="status">{notice}</Tray.Status>}
-            {stop.failed && (
-              <Tray.Status role="alert">Couldn’t stop the {noun.one}. Try again.</Tray.Status>
-            )}
+            <Tray.Status role="alert">Couldn’t stop the {noun.one}. Try again.</Tray.Status>
           </Tray.Card>
         )}
       </Tray>

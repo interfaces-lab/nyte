@@ -26,7 +26,7 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
         </Button>
       );
     case "switch-model":
-      return <ChatModelChip {...scope.model} />;
+      return <ChatModelChip {...scope.model} label="Choose Another Model" />;
     case "new-chat":
       return scope.newChat === undefined ? null : (
         <Button variant="ghost" onClick={scope.newChat}>
@@ -41,11 +41,7 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
   }
 }
 
-export function RetryButton({ go }: { readonly go: () => Promise<void> }): ReactElement {
-  return <WorkButton label="Try Again" failed="Couldn't try again" work={go} />;
-}
-
-function WorkButton({
+export function WorkButton({
   label,
   failed,
   work,

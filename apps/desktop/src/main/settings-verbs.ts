@@ -47,7 +47,7 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
     [SHELL_CHANNELS.setGeneralSettings]: (_event, change: unknown) => {
       if (!Value.Check(GeneralChange, change)) {
         throw new TypeError(
-          "Settings must name Nyte or Nyte Code, turn updates on or off, pick a Dock icon, or say whether onboarding is done",
+          "Settings must name Nyte or Nyte Code, turn updates on or off, pick a Dock icon, show or hide the menu bar icon, or say whether onboarding is done",
         );
       }
 

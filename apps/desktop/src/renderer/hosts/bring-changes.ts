@@ -11,6 +11,7 @@ export function useChangesHere(folder: string | undefined): ChangesHere | undefi
       ? undefined
       : `changes-here:${folder}`,
     async () => (folder === undefined ? null : ((await bridge?.changesHere(folder)) ?? null)),
+    folder,
   );
 
   return read.data ?? undefined;

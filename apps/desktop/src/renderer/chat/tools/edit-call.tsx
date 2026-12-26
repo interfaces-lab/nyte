@@ -120,9 +120,16 @@ export function EditCallView({
   const facts = editDiff(call);
   const path = tidyPath(toolClass.path, cwd);
   const name = pathLeaf(path);
-  const verb = status.tone === "success" && facts?.created === true ? "Created" : tool.verb;
+  const verb =
+    status.tone !== "success"
+      ? tool.verb
+      : facts?.created === true
+        ? "Created"
+        : facts?.deleted === true
+          ? "Deleted"
+          : tool.verb;
 
-  const file = running ? undefined : fileUrl(toolClass.path, cwd);
+  const file = running || facts?.deleted === true ? undefined : fileUrl(toolClass.path, cwd);
   const openFile =
     file === undefined || opener === undefined ? undefined : () => opener(toolClass.path);
 
@@ -133,7 +140,8 @@ export function EditCallView({
 
   const toggle = (next: boolean): void => {
     setOpen(next);
-    if (!next || read !== undefined || diff === undefined || readBlob === undefined) return;
+    if (!next || diff === undefined || readBlob === undefined) return;
+    if (read !== undefined && read.kind !== "failed") return;
     setRead({ kind: "loading" });
     readEditDiff(diff, readBlob).then(
       (file) => setRead({ kind: "ready", file }),

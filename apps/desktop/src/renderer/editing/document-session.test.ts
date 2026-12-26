@@ -32,7 +32,7 @@ function open(answers: Answers = {}) {
   const states: DocumentState[] = [];
   const moved: string[] = [];
   const refused: string[] = [];
-  const link: { state: unknown } = { state: { kind: "open" } };
+  const link: { state: unknown } = { state: { kind: "open", server: { started_at: "monday" } } };
   const stub = {
     state: { get: () => link.state },
     supports: () => true,
@@ -96,6 +96,9 @@ function open(answers: Answers = {}) {
     moved,
     refused,
     link,
+    restart: (): void => {
+      link.state = { kind: "open", server: { started_at: "tuesday" } };
+    },
     ready: ready.promise,
     seen: seen.promise,
     dirty: dirty.promise,
@@ -119,7 +122,7 @@ test("edits to several runs of lines are sent last first, so each range holds", 
 });
 
 test("a restarted server's document, numbered from 1 again, is taken when nothing is unsaved", async () => {
-  const { session, sent, ready, push } = open();
+  const { session, sent, ready, push, restart } = open();
 
   await ready;
   session.edit("# Title\n\nOne\n");
@@ -129,6 +132,7 @@ test("a restarted server's document, numbered from 1 again, is taken when nothin
   const heard = Promise.withResolvers<string>();
 
   session.subscribe(() => heard.resolve(session.text()));
+  restart();
   push({ version: 1, text: "# Title\n\nFrom disk\n", disk: "e" });
 
   expect(await heard.promise).toBe("# Title\n\nFrom disk\n");
@@ -140,7 +144,7 @@ test("a restarted server's document, numbered from 1 again, is taken when nothin
 test("unsaved text outlives a server restart: the window sends it to the new server", async () => {
   const resent = Promise.withResolvers<Params<"documents.change">>();
   let asked = 0;
-  const { session, sent, ready, dirty, push } = open({
+  const { session, sent, ready, dirty, push, restart } = open({
     change: (params) => {
       asked += 1;
       if (asked === 2) resent.resolve(params);
@@ -154,6 +158,7 @@ test("unsaved text outlives a server restart: the window sends it to the new ser
   await session.flush();
   push({ version: 2, from: 2, disk: "d", dirty: true, origin: sent[0]?.origin ?? "" });
   await dirty;
+  restart();
   push({ version: 1, text: "# Notes\n\nOne\n", disk: "d" });
 
   expect(await resent.promise).toMatchObject({ version: 1, changes: [{ text: "Mine\n" }] });
@@ -282,7 +287,7 @@ test("an edit counts as unsaved before the server has it", async () => {
 
 test("a file that changed while the server restarted is a conflict, and the text stays", async () => {
   const resent = Promise.withResolvers<Params<"documents.change">>();
-  const { session, sent, ready, push } = open({
+  const { session, sent, states, ready, push, restart } = open({
     change: (params) => {
       if (params.base !== undefined) resent.resolve(params);
 
@@ -294,6 +299,8 @@ test("a file that changed while the server restarted is a conflict, and the text
   session.edit("# Mine\n\nOne\n");
   await session.flush();
   push({ version: 2, from: 2, disk: "d", dirty: true, origin: sent[0]?.origin ?? "" });
+  await expect.poll(() => states.at(-1)?.dirty).toBe(true);
+  restart();
   push({ version: 1, text: "# Notes\n\nTheirs\n", disk: "e" });
 
   expect(await resent.promise).toMatchObject({ version: 1, base: "# Notes\n\nOne\n" });
@@ -305,7 +312,7 @@ test("a file that changed while the server restarted is a conflict, and the text
 });
 
 test("a file saved before the server restarted is the one its next edits are made from", async () => {
-  const { session, sent, states, ready, push } = open();
+  const { session, sent, states, ready, push, restart } = open();
 
   await ready;
   session.edit("# Saved\n\nOne\n");
@@ -314,23 +321,9 @@ test("a file saved before the server restarted is the one its next edits are mad
   await expect.poll(() => states.at(-1)?.disk).toBe("e");
   session.edit("# Saved\n\nMine\n");
   await session.flush();
+  restart();
   push({ version: 1, text: "# Saved\n\nTheirs\n", disk: "f" });
   await expect.poll(() => sent.at(-1)?.base).toBe("# Saved\n\nOne\n");
-});
-
-test("text typed while the server was away is joined with the document it comes back with", async () => {
-  const { session, sent, ready, link } = open({
-    read: () => ({ version: 1, text: "Above\n# Notes\n\nOne\n", disk: "e" }),
-  });
-
-  await ready;
-  link.state = { kind: "open" };
-  session.edit("# Notes\n\nMine\n");
-  await session.flush();
-
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ version: 1, base: "# Notes\n\nOne\n" });
-  expect(session.text()).toBe("# Notes\n\nMine\n");
 });
 
 test("a save is given up after ten seconds, and doesn't land when the server comes back", async () => {
@@ -353,7 +346,9 @@ test("a save is given up after ten seconds, and doesn't land when the server com
 });
 
 test("a document goes where its file was moved", async () => {
-  const { session, sent, ready, moved, push } = open();
+  const { session, sent, ready, moved, push } = open({
+    read: () => ({ version: 1, text: "# Notes\n\nOne\n", disk: "d" }),
+  });
 
   await ready;
   push({ version: 1, from: 1, disk: "d", path: "docs/notes.md" });
@@ -397,4 +392,27 @@ test("a file that can't be read as text says so, and the text stays", async () =
   push({ version: 1, from: 1, disk: "d", unreadable: "notes.md is a binary file, not text" });
   await expect.poll(() => states.at(-1)?.unreadable).toBe("notes.md is a binary file, not text");
   expect(session.text()).toBe("# Notes\n\nOne\n");
+});
+
+test("work on a version starts once the typed text is sent, and a conflict is read again, not repeated", async () => {
+  const { session, sent, ready } = open({
+    read: () => ({ version: 7, text: "# Notes\n\nMine\n", disk: "d", dirty: true }),
+  });
+  const versions: number[] = [];
+  const refuse = (): Promise<never> =>
+    session.atVersion(({ document }) => {
+      versions.push(document);
+
+      return Promise.reject(new ServerError("conflict", "It moved on"));
+    });
+
+  await ready;
+  session.edit("# Notes\n\nMine\n");
+  await expect(refuse()).rejects.toThrow("It moved on");
+  expect(sent).toHaveLength(1);
+  expect(versions).toEqual([2]);
+  await session.flush();
+  expect(versions).toEqual([2]);
+  await expect(refuse()).rejects.toThrow("It moved on");
+  expect(versions).toEqual([2, 7]);
 });

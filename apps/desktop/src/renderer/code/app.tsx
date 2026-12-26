@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import { focusedElement } from "../lib/focus-owner.ts";
+import { useMenuState } from "../lib/menu-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
@@ -26,9 +27,9 @@ import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { Sidebar } from "./sidebar.tsx";
 import {
   buildCommandSpecs,
+  codeMenuState,
   runDocumentCommand,
   closeDeletedTabs,
-  shortcutCommand,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { WindowSwitch } from "../shell/window-switch.tsx";
@@ -58,6 +59,7 @@ import { countProblems, useRunProblems } from "./run-problems.ts";
 import { RunsDock } from "./runs-dock.tsx";
 import { saveAll } from "./save-all.ts";
 import { showLine } from "./show-line.ts";
+import { listenForWindowKeys } from "./window-listener.ts";
 import { useWindowRuns } from "./window-runs.ts";
 import { selectedQueryText } from "./find-bar.tsx";
 import { SearchPanel } from "./search-panel.tsx";
@@ -452,30 +454,17 @@ export function App({
   useMountEffect(() => {
     const unsubscribeHost = host?.onCommand(handleMenuCommand);
 
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const command = shortcutCommand(event, host !== undefined, host?.windows !== undefined, mac);
-
-      if (command === null) return;
-
-      if (
-        command.startsWith("review-") &&
-        (event.defaultPrevented ||
-          event.target instanceof HTMLInputElement ||
-          event.target instanceof HTMLTextAreaElement ||
-          (event.target instanceof HTMLElement && event.target.isContentEditable))
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-      handleMenuCommand(command);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
+    const stopKeys = listenForWindowKeys({
+      mac,
+      hasHost: host !== undefined,
+      hasWindows: host?.windows !== undefined,
+      reviewing: () => (activeDocument()?.review()?.hunks()?.length ?? 0) > 0,
+      run: handleMenuCommand,
+    });
 
     return () => {
       unsubscribeHost?.();
-      window.removeEventListener("keydown", onKeyDown);
+      stopKeys();
     };
   });
 
@@ -635,7 +624,7 @@ export function App({
     }
   };
 
-  const commands = buildCommandSpecs({
+  const specs = buildCommandSpecs({
     hasHost: host !== undefined,
     hasWindows: host?.windows !== undefined,
     currentTab,
@@ -644,9 +633,15 @@ export function App({
     zoomed: layout.zoom !== null,
     sidebarOpen,
     chatOpen: chatDock.dock.open,
+    terminalOpen: terminals.open,
+    problemsOpen: docked === "problems",
     reviewing: reviewing.files.length,
     ...runs.commands,
-  }).map((spec) => ({
+  });
+
+  useMenuState(codeMenuState(specs));
+
+  const commands = specs.map((spec) => ({
     key: spec.key,
     label: spec.label,
     group: spec.group,
@@ -731,9 +726,7 @@ export function App({
                   folder={folder}
                   feed={feed}
                   shown={sidebarOpen && section === "search"}
-                  onOpen={(path, { line, column, length }, options) =>
-                    openFile(path, { line, column, length, ...options })
-                  }
+                  onOpen={(path, match, options) => openFile(path, { ...match, ...options })}
                 />
               </div>
               {section === "changes" && (
@@ -920,9 +913,7 @@ export function App({
           returnFocus={focusAfterPalette}
           onOpenFile={(path, inSplit) => openFile(path, { inSplit })}
           onGoToLine={goToLine}
-          onOpenSymbol={({ path, line, column }, inSplit) =>
-            openFile(path, { line, column, inSplit })
-          }
+          onOpenSymbol={(symbol, inSplit) => openFile(symbol.path, { ...symbol, inSplit })}
         />
 
         {tabDrag.activeDrag !== null && !tabDrag.activeDrag.outsideViewport && (

@@ -153,7 +153,8 @@ function matchKey(path: string, match: WorkspaceMatch, index: number): string {
 
 function listStep(event: ReactKeyboardEvent<HTMLElement>): HTMLElement | undefined {
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-search-row]")];
-  const at = document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;
+  const at =
+    document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;
 
   switch (event.key) {
     case "ArrowDown":
@@ -366,7 +367,9 @@ export function SearchPanel({
                 search(query, 0, false);
               } else if (event.key === "ArrowDown") {
                 event.preventDefault();
-                list.current?.querySelector<HTMLElement>('[data-search-row][tabindex="0"]')?.focus();
+                list.current
+                  ?.querySelector<HTMLElement>('[data-search-row][tabindex="0"]')
+                  ?.focus();
               }
             }}
           />

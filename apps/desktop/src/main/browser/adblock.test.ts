@@ -4,7 +4,12 @@ import { createBlocker, parseFilterLists, shieldPaused } from "./adblock.ts";
 
 const blocker = createBlocker(
   parseFilterLists(
-    ["||tracker.example^", "@@||tracker.example/allowed.js", "news.example##.promo"].join("\n"),
+    [
+      "||tracker.example^",
+      "@@||tracker.example/allowed.js",
+      "news.example##.promo",
+      "search.*##.ad",
+    ].join("\n"),
   ),
 );
 
@@ -37,6 +42,8 @@ describe("filter engine", () => {
     assert.match(blocker.stylesFor("https://news.example/story"), /\.promo/);
     assert.equal(blocker.stylesFor("https://other.example/"), "");
     assert.equal(blocker.stylesFor("not a url"), "");
+    assert.match(blocker.stylesFor("https://www.search.com/"), /\.ad/);
+    assert.match(blocker.stylesFor("https://www.search.co.uk/"), /\.ad/);
   });
 
   test("a paused host covers its subdomains and nothing else", () => {

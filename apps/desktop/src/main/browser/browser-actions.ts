@@ -58,9 +58,9 @@ export async function showBrowserMenu({
       { type: "separator" },
       item("Close All Browser Tabs", "close-tabs"),
       { type: "separator" },
-      item("Clear Browsing History", "clear-history"),
-      item("Clear Cookies", "clear-cookies"),
-      item("Clear Cache", "clear-cache"),
+      item("Clear Browsing History…", "clear-history"),
+      item("Clear Cookies…", "clear-cookies"),
+      item("Clear Cache…", "clear-cache"),
     ]);
 
     menu.popup({ window, x, y, callback: () => resolve(undefined) });

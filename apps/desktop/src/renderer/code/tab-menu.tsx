@@ -2,10 +2,7 @@ import { ContextMenuItem, ContextMenuSeparator } from "@nyte-ai/ui/context-menu"
 import { toast } from "@nyte-ai/ui/toast";
 import type { ReactElement } from "react";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
-import { mentionFileAt } from "../lib/use-folder-files.ts";
-import { addToChat, NO_CHAT } from "../shared/add-to-chat.ts";
-import { joinAbsolutePath } from "./explorer-actions.tsx";
-import { baseName } from "./format.ts";
+import { addPathToChat, joinAbsolutePath } from "./explorer-actions.tsx";
 import { tabKey } from "./split-layout.ts";
 import type { Tab } from "./split-layout.ts";
 
@@ -55,17 +52,7 @@ function FileItems({ path, full }: { readonly path: string; readonly full: strin
   return (
     <>
       <ContextMenuSeparator />
-      <ContextMenuItem
-        icon="bubble"
-        onClick={() => {
-          if (addToChat({ reference: { kind: "file", file: mentionFileAt(full, "file") } })) return;
-          toast.add({
-            type: "error",
-            title: `Couldn’t add ${baseName(path)} to the chat`,
-            description: NO_CHAT,
-          });
-        }}
-      >
+      <ContextMenuItem icon="bubble" onClick={() => addPathToChat(full, "file")}>
         Add File to Chat
       </ContextMenuItem>
       <ContextMenuItem icon="copy" onClick={() => copy(full)}>

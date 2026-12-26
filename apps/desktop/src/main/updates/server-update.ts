@@ -1,18 +1,20 @@
 import type { ShellServerUpdate } from "../../shared/bridge-contract.ts";
 import { compareVersions } from "../../shared/versions.ts";
 import type { ServerStatus } from "../server-process.ts";
+import type { MayLose } from "../unsaved-files.ts";
 
 export interface ServerUpdate {
   state(): ShellServerUpdate;
   found(running: Pick<ServerStatus, "version" | "build">, installedVersion: string): void;
   seen(build: string | undefined): void;
-  restart(): Promise<void>;
+  /** `mayLose` is asked before unsaved text is lost, and the server stays when it says no. */
+  restart(mayLose: MayLose): Promise<void>;
 }
 
 const CURRENT: ShellServerUpdate = { kind: "current" };
 
 export function serverUpdate(ports: {
-  readonly restart: () => Promise<void>;
+  readonly restart: (mayLose: MayLose) => Promise<boolean>;
   readonly changed: (update: ShellServerUpdate) => void;
 }): ServerUpdate {
   let state = CURRENT;
@@ -35,14 +37,13 @@ export function serverUpdate(ports: {
       if (state.kind !== "available" || build === undefined || build === old) return;
       publish(CURRENT);
     },
-    async restart() {
+    async restart(mayLose) {
       const before = state;
 
       publish({ kind: "restarting" });
 
       try {
-        await ports.restart();
-        publish(CURRENT);
+        publish((await ports.restart(mayLose)) ? CURRENT : before);
       } catch (cause) {
         publish(before);
 

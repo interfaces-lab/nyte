@@ -9,13 +9,15 @@ import type { ReactElement } from "react";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { useTranscriptScope } from "./transcript-context.ts";
-import { RecoveryAction, RetryButton } from "./turn-recovery.tsx";
+import { RecoveryAction, WorkButton } from "./turn-recovery.tsx";
 
 export function TurnFailure({
   failure,
+  latest,
   run,
 }: {
   readonly failure: Failure;
+  readonly latest: boolean;
   readonly run?: IdRun | undefined;
 }): ReactElement {
   const recovery = useTranscriptScope()?.recovery;
@@ -34,7 +36,7 @@ export function TurnFailure({
       {...props(transcriptStyles.statusMarker, notice.tone === "danger" && intent.danger)}
     >
       {notice.text}
-      {notice.recovery !== undefined && (
+      {latest && notice.recovery !== undefined && (
         <>
           {" "}
           <RecoveryAction recovery={notice.recovery} />
@@ -43,7 +45,7 @@ export function TurnFailure({
       {retry !== undefined && retry.run === run && (
         <>
           {" "}
-          <RetryButton go={retry.go} />
+          <WorkButton label="Try Again" failed="Couldn't try again" work={retry.go} />
         </>
       )}
       {notice.detail !== undefined && (

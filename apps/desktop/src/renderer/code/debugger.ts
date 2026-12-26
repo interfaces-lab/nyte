@@ -312,6 +312,12 @@ export class Debugger {
         unsaved: [...texts.filter(([, text]) => text.dirty).map(([path]) => path), ...shut],
       };
       program.answered(answer);
+      const { shown } = this.state;
+
+      if (shown !== undefined) {
+        if (shown.own) void shown.program.end();
+        this.leave(shown.program);
+      }
       this.show(this.own);
       this.known = known;
       this.sync();
@@ -338,7 +344,11 @@ export class Debugger {
       return;
     }
     this.replace(shown, { ending: true });
-    await shown.program.end();
+    if (await shown.program.end()) return;
+    const now = this.state.shown;
+
+    if (now?.program === shown.program) this.replace(now, { ending: false });
+    else if (this.own?.program === shown.program) this.own = { ...this.own, ending: false };
   }
 
   /** Shows a program from the list, which a chat may have left stopped. */

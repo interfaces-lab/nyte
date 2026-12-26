@@ -5,12 +5,10 @@ import type { ReactElement } from "react";
 import { terminalHost } from "../../terminal/terminal-host.ts";
 import { openJobTerminal } from "../../terminal/terminal-tabs.ts";
 import { JobOutput } from "./job-output.tsx";
-import { trayTasks } from "@nyte-ai/sdk/view";
+import { stopTask, trayTasks } from "@nyte-ai/sdk/view";
 import type { JobTask, Task } from "@nyte-ai/sdk/view";
 import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
-
-type StopOutcome = { readonly kind: "stopped" } | { readonly kind: "missing" };
 
 export function listTerminals(
   tasks: readonly Task[],
@@ -41,20 +39,13 @@ export function BackgroundWork({
   readonly onRelease: () => void;
   readonly viewport: HTMLElement | null;
 }): ReactElement {
-  const stop = useStopTasks(async (job: string): Promise<StopOutcome> => {
-    try {
-      await connection.call("activity.act", { id: job, action: "stop" });
+  const stop = useStopTasks(async (id: string): Promise<void> => {
+    const job = terminals.find((terminal) => terminal.id === id);
 
-      return { kind: "stopped" };
-    } catch (cause: unknown) {
-      if (
-        cause instanceof ServerError &&
-        (cause.code === "not_found" || cause.code === "conflict")
-      ) {
-        return { kind: "missing" };
-      }
-      throw cause;
-    }
+    if (job === undefined) return;
+    await stopTask(connection, job).catch((cause: unknown) => {
+      if (!(cause instanceof ServerError && cause.code === "conflict")) throw cause;
+    });
   });
   const shown = view.kind === "job" ? terminals.find((job) => job.id === view.job) : undefined;
 
@@ -84,11 +75,6 @@ export function BackgroundWork({
                 />
               ),
             }
-      }
-      notice={
-        stop.outcomes?.some((outcome) => outcome.kind === "missing") === true
-          ? "The server no longer has this job."
-          : undefined
       }
       viewport={viewport}
       onOpen={() =>

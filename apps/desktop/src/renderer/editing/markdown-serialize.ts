@@ -115,9 +115,11 @@ function serializeBlock(node: ProseMirrorNode, origin: MarkdownOrigin): string {
             : (level === 1 ? "=" : "-").repeat(3)
         }`;
       }
-      const content = serializeInline(node, { origin, singleLine: true, table: false });
+      const close = attribute(node, "close", "");
+      const inline = serializeInline(node, { origin, singleLine: true, table: false });
+      const content = close === "" ? inline.replace(/(^|\s)(#+\s*)$/u, String.raw`$1\$2`) : inline;
 
-      return `${"#".repeat(level)}${content === "" ? "" : ` ${content}`}${attribute(node, "close", "")}`;
+      return `${"#".repeat(level)}${content === "" ? "" : ` ${content}`}${close}`;
     }
 
     case "blockquote":
@@ -415,7 +417,7 @@ function escapeText(text: string, lineStart: boolean, context: InlineContext): s
   return escaped
     .replace(/^\[(?=[^\]]*\]:)/u, String.raw`\[`)
     .replace(/^(#{1,6})(?=\s|$)/u, String.raw`\$1`)
-    .replace(/^([>+-])(?=\s|$)/u, String.raw`\$1`)
+    .replace(/^([>*+-])(?=\s|$)/u, String.raw`\$1`)
     .replace(/^(\d+)([.)])(?=\s|$)/u, String.raw`$1\$2`)
     .replace(/^(=+|-+)(?=\s*$)/u, String.raw`\$1`);
 }

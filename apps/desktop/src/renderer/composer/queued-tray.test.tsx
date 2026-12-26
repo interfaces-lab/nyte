@@ -1,11 +1,13 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { StoreItem } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { QueuedTray } from "./queued-tray.tsx";
+import { referenceText } from "../shared/message-references.ts";
+import { QueuedTray, useQueuedRows } from "./queued-tray.tsx";
 import type { QueuedTrayProps } from "./queued-tray.tsx";
 
 declare global {
@@ -125,6 +127,74 @@ test("a focused row steers on Enter, edits on Space or Right, moves with Alt and
   expect(primary(two).getAttribute("aria-description")).toBe(
     "Enter steers. Space or Right Arrow edits. Alt+Up Arrow or Alt+Down Arrow moves. Ctrl+Delete removes. Escape returns to the composer.",
   );
+});
+
+test("a queued excerpt reads as its chip, not in its encoded form", () => {
+  const text = `Look at ${referenceText({
+    kind: "excerpt",
+    source: { kind: "terminal" },
+    text: "the build failed",
+  })}`;
+  mount({
+    items: [
+      { ...one, text },
+      { ...two, text: text.slice(0, -12) },
+    ],
+  });
+
+  expect(primary(one).textContent).toMatch(/^Look at [^@{…]+$/u);
+  expect(primary(two).textContent).toBe("Look at …");
+});
+
+test("a model that can't be steered is offered no steering", () => {
+  const { did } = mount({ steers: false, enterSteers: false });
+
+  key(one, { key: "Enter" });
+  expect(did).toEqual([]);
+  expect(document.querySelector('[aria-label="Steer"]')).toBeNull();
+  expect(document.querySelector('[data-slot="tray"]')?.textContent).not.toContain("to steer");
+});
+
+test("a row moved by keyboard takes the focus back only for that move", () => {
+  const { show } = mount();
+
+  act(() => primary(two).focus());
+  key(two, { key: "ArrowUp", altKey: true });
+  show({ items: [two, one, three] });
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  show({ items: [two, one] });
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("a row's state outlives an older action on another row", async () => {
+  const answers = new Map<string, PromiseWithResolvers<object>>();
+  const call = (method: string): Promise<object> => {
+    const answer = Promise.withResolvers<object>();
+    answers.set(method, answer);
+
+    return answer.promise;
+  };
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The rows call nothing else on the connection.
+  const connection = { call } as unknown as Connection;
+  let queue: ReturnType<typeof useQueuedRows> | undefined;
+
+  function Rows({ items }: { readonly items: readonly StoreItem[] }): null {
+    queue = useQueuedRows(connection, "chat_a", items, false);
+
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  mounted.push(() => act(() => root.unmount()));
+  act(() => root.render(<Rows items={[one, two]} />));
+  act(() => queue?.move(one, undefined));
+  act(() => root.render(<Rows items={[one, two, three]} />));
+  act(() => queue?.cancel(three));
+  await act(async () => answers.get("inbox.move")?.reject(new Error("No.")));
+
+  expect(queue?.rows.get(three.id)).toEqual({ kind: "cancelling" });
+  expect(queue?.rows.get(one.id)?.kind).toBe("failed");
 });
 
 test("Escape on a row gives focus back to the composer", () => {

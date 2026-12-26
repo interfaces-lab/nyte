@@ -8,6 +8,7 @@ export function ChatModelChip({
   model,
   thinking,
   disabled = false,
+  label,
   onSelect,
   onStar,
 }: {
@@ -15,6 +16,7 @@ export function ChatModelChip({
   readonly model: StoreModel | undefined;
   readonly thinking: StoreThinking | undefined;
   readonly disabled?: boolean;
+  readonly label?: string;
   readonly onSelect?: (model: StoreModel, thinking: StoreThinking) => void;
   readonly onStar?: (model: StoreModel, starred: boolean) => void;
 }): ReactElement {
@@ -28,6 +30,7 @@ export function ChatModelChip({
       thinkingLevel={selected.thinking}
       modes={selected.modes}
       loading={modelsView === undefined}
+      triggerLabel={label}
       disabled={disabled || onSelect === undefined}
       onChange={(change) =>
         onSelect?.(modelRefFor(change.option, change.modes), change.thinkingLevel)

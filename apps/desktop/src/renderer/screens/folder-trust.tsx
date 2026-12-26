@@ -37,7 +37,10 @@ const TRUSTED_FILES = [
   "AGENTS.MD",
   "CLAUDE.md",
   "CLAUDE.MD",
+  ".nyte/SYSTEM.md",
+  ".nyte/APPEND_SYSTEM.md",
   ".nyte/code.json",
+  ".codex/config.toml",
 ];
 
 interface TrustPrompt {
@@ -45,14 +48,14 @@ interface TrustPrompt {
   readonly path: string;
 }
 
-let prompt: TrustPrompt | undefined;
+let prompts: readonly TrustPrompt[] = [];
 
 const offered = new Set<string>();
 
 const listeners = listenerSet();
 
-function setPrompt(next: TrustPrompt | undefined): void {
-  prompt = next;
+function setPrompts(next: readonly TrustPrompt[]): void {
+  prompts = next;
 
   listeners.notify();
 }
@@ -70,7 +73,7 @@ function grant(connection: Connection, folder: string): void {
 function observeTrust(connection: Connection, path: string): void {
   if (offered.has(path)) return;
   offered.add(path);
-  setPrompt({ connection, path });
+  setPrompts([...prompts, { connection, path }]);
 }
 
 export function TrustOffer({
@@ -108,31 +111,31 @@ export function TrustOffer({
 }
 
 export function TrustDialogHost(): ReactElement | null {
-  const asked = useSyncExternalStore(listeners.subscribe, () => prompt);
+  const asked = useSyncExternalStore(listeners.subscribe, () => prompts[0]);
 
   if (asked === undefined) return null;
 
+  const answered = (): void => setPrompts(prompts.filter((held) => held !== asked));
+
   const decide = (): void => {
-    setPrompt(undefined);
+    answered();
     grant(asked.connection, asked.path);
   };
 
   return (
-    <Dialog.Root
-      key={asked.path}
-      defaultOpen
-      onOpenChange={(open) => !open && setPrompt(undefined)}
-    >
+    <Dialog.Root key={asked.path} defaultOpen onOpenChange={(open) => !open && answered()}>
       <Dialog.Popup xstyle={styles.popup}>
         <Dialog.Title xstyle={styles.title}>Trust Folder</Dialog.Title>
         <div {...props(styles.path)}>{asked.path}</div>
         <Dialog.Description>
-          This folder has its own AGENTS.md, skills, or .nyte/code.json. Trusting it gives its
-          instructions to every chat that works here, and lets Nyte run the checkers, test runners,
-          and language server commands the folder declares.
+          This folder has its own instructions, skills, Codex config, or .nyte/code.json. Trusting
+          it gives its instructions to every chat that works here, and lets Nyte run the folder’s
+          own language servers and the checkers and test runners it declares. Codex then trusts the
+          folder too, loads its config, and starts its MCP servers. Codex and Claude Code read
+          AGENTS.md or CLAUDE.md either way.
         </Dialog.Description>
         <Dialog.Footer>
-          <Button onClick={() => setPrompt(undefined)}>Not Now</Button>
+          <Button onClick={answered}>Not Now</Button>
           <Button variant="solid" tone="primary" onClick={decide}>
             Trust Folder
           </Button>

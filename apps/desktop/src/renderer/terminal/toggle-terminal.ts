@@ -25,6 +25,15 @@ export function toggleTerminal(view: WorkbenchViewKey): void {
     const pane = shownPane(dock).id;
     const handle = layoutHandle(view);
 
+    if (
+      action === "pane.collapse" &&
+      resolvePaneAction(layout, action, pane, NO_SPLITS) === undefined
+    ) {
+      workbench.dispatch(view, { kind: "toggle" });
+
+      return;
+    }
+
     if (handle === undefined) {
       const outcome = resolvePaneAction(layout, action, pane, NO_SPLITS);
 

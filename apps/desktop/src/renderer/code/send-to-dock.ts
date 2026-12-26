@@ -28,7 +28,11 @@ function addToDraft(draft: string, folder: string, text: string): void {
 
 /** Sends to the docked chat. A new chat has nothing to send to yet, so it gets the text in its composer, and the answer is false. */
 export async function sendToDock(
-  { connection, folder, chat }: {
+  {
+    connection,
+    folder,
+    chat,
+  }: {
     readonly connection: Pick<Connection, "call">;
     readonly folder: string;
     readonly chat: SendDock;

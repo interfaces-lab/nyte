@@ -102,5 +102,13 @@ test("deleting unsaved text asks and names the files, though questions are turne
   act(() => handle.close());
   await act(() => ask("src/other.ts"));
   expect(calls.map((call) => call.method)).toEqual(["server.work", "server.work", "files.remove"]);
+
+  await act(() => ask("src/lib/"));
+  await settle();
+  await click("button", "Delete");
+  expect(calls.slice(-2)).toEqual([
+    { method: "files.remove", params: { folder: FOLDER, paths: ["src/lib"] } },
+    { method: "documents.reload", params: { folder: FOLDER, path: "src/lib/util.ts" } },
+  ]);
   act(() => root.unmount());
 });

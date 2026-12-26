@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ChatsChange, StoreItem } from "@nyte-ai/sdk/server";
+import type { ChatsChange, ChatsRunView, StoreItem } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
 import { act, Activity } from "react";
@@ -11,11 +11,13 @@ import { ChatScreen } from "./chat-screen.tsx";
 import { composerDrafts } from "../composer/drafts.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
 import {
+  buttonNamed,
   composerField,
   mainComposer,
   settle,
   turnFor,
   typeInComposer,
+  shot,
 } from "./chat-screen-kit.tsx";
 
 declare global {
@@ -226,6 +228,23 @@ test("Steer on a queued row makes that message a steer while the run works, with
   expect(host.querySelector("[data-queue-row]")).toBeNull();
 });
 
+test("a queue held by a failure says why, and goes back to the plain words once a later run has ended", async () => {
+  const held = working([first], true);
+  const ended = (run: Partial<ChatsRunView>): ChatsChange => ({
+    ...held,
+    runs: held.runs.map((each) => ({ ...each, ended_at: each.created_at, ...run })),
+  });
+  const fake = fakeConnection({ snapshot: ended({ status: "failed", failure: "auth" }) });
+  const host = await render(fake);
+
+  expect(queuedTray(host)).toContain("1 queued message · Held since the sign-in was refused");
+  expect(queueRow(host, first.id).querySelector('button[aria-label="Send Now"]')).not.toBeNull();
+
+  await act(async () => fake.push(ended({ status: "completed" })));
+  await settle();
+  expect(queuedTray(host)).toContain("1 queued message · Held until your next message");
+});
+
 test("after Stop the tray says the inbox is held and lists the steer that never landed, and Send Now delivers what waits", async () => {
   const steer: StoreItem = { id: "entry_s1", delivery: "steer", text: "Stop after 5 attempts." };
   const fake = fakeConnection({ snapshot: working([first, steer], true) });
@@ -249,6 +268,24 @@ test("after Stop the tray says the inbox is held and lists the steer that never 
   expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: steer.id }]);
 });
 
+test("a steer that hasn't landed is edited in the composer or removed from the transcript", async () => {
+  const steer: StoreItem = { id: "entry_s1", delivery: "steer", text: "Skip the iPad." };
+  const fake = fakeConnection({ snapshot: working([steer]) });
+  const host = await render(fake);
+  const pending = host.querySelector<HTMLElement>('[data-row-key="prompt:entry_s1"]');
+  if (pending === null) throw new Error("no pending steer");
+
+  await press(pending, "Edit Message");
+  await typeInComposer(host, "Skip the iPad and the watch.");
+  await pressEnter(host);
+  expect(called(fake, "inbox.edit")).toMatchObject([
+    { item: "entry_s1", text: "Skip the iPad and the watch.", delivery: "steer" },
+  ]);
+
+  await press(pending, "Remove Message");
+  expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: "entry_s1" }]);
+});
+
 test("Enter in an empty composer steers the first queued message, and the tray promises it only while it would", async () => {
   const fake = fakeConnection({ snapshot: working([first, second]) });
   const host = await render(fake);
@@ -266,28 +303,30 @@ test("Enter in an empty composer steers the first queued message, and the tray p
   expect(queuedTray(host)).not.toContain("Enter to steer");
 });
 
-test("with a question up, Enter in the empty composer steers nothing and the tray doesn't say it would", async () => {
+test("with a question up, Enter in the empty composer steers what is queued, and not once it answers", async () => {
+  const activityRecords: ChatScreenProps["activityRecords"] = [
+    {
+      id: "run_a/question_1",
+      app: "agent",
+      state: "blocked",
+      kind: "question",
+      chat: CHAT,
+      questions: [{ question: "Which database?", options: [{ label: "Postgres" }] }],
+    },
+  ];
   const fake = fakeConnection({ snapshot: working([first]) });
-  const host = await render(fake, {
-    activityRecords: [
-      {
-        id: "run_a/question_1",
-        app: "agent",
-        state: "blocked",
-        kind: "question",
-        msg: "Go ahead with it?",
-        chat: CHAT,
-        actions: [{ id: "yes", label: "Yes" }],
-      },
-    ],
-  });
+  const host = await render(fake, { activityRecords });
 
+  await act(async () => buttonNamed(host, "Type Answer").click());
   expect(queuedTray(host)).toContain("1 queued message");
   expect(queuedTray(host)).not.toContain("Enter to steer");
-
   await pressEnter(host);
-
   expect(called(fake, "inbox.edit")).toEqual([]);
+
+  await press(host, "Stop Answering");
+  expect(queuedTray(host)).toContain("Enter to steer");
+  await pressEnter(host);
+  expect(called(fake, "inbox.edit")).toHaveLength(1);
 });
 
 test("a steer or a remove the server refuses says so on its row and keeps the message", async () => {
@@ -471,13 +510,32 @@ test("Escape stops the run when nothing has the keyboard, and not while somethin
   expect(stops()).toBe(1);
 });
 
+test("a message taken back while no window was there goes into the draft when the chat is opened", async () => {
+  const left: ChatsChange = {
+    ...working([]),
+    turns: [],
+    runs: [],
+    withdrawn: [{ id: "entry_l", text: "Fix the reconnect loop.", files: [shot] }],
+  };
+  const fake = fakeConnection({ snapshot: left });
+  const host = await render(fake);
+
+  expect(composerField(host).textContent).toBe("Fix the reconnect loop.");
+  expect(mainComposer(host).querySelector('img[alt="shot.png"]')).not.toBeNull();
+  expect(called(fake, "inbox.release")).toEqual([{ chat: CHAT, items: ["entry_l"] }]);
+
+  await act(async () => fake.push({ ...left, withdrawn: undefined }));
+  await settle();
+  expect(composerField(host).textContent).toBe("Fix the reconnect loop.");
+});
+
 test("Stop on a run that answered nothing puts its message and files back ahead of what was typed since", async () => {
   const note = { path: "/srv/note.txt", name: "note.txt", mime: "text/plain", size: 4 };
   const fake = fakeConnection({
     snapshot: working([]),
     answer: (method) =>
       method === "runs.stop"
-        ? { withdrawn: [{ id: "entry_a", text: "Fix the reconnect loop.", files: [note] }] }
+        ? { withdrawn: [{ id: "entry_a", text: "Fix the reconnect loop.", files: [note, shot] }] }
         : undefined,
   });
   const host = await render(fake);
@@ -491,7 +549,10 @@ test("Stop on a run that answered nothing puts its message and files back ahead 
   expect(fake.calls.find((call) => call.method === "runs.stop")?.params).toEqual({
     chat: CHAT,
     run: "run_a",
+    keep: true,
   });
+  expect(called(fake, "inbox.release")).toEqual([{ chat: CHAT, items: ["entry_a"] }]);
   expect(composerField(host).textContent).toBe("Fix the reconnect loop.and the retry");
   expect(mainComposer(host).textContent).toContain("note.txt");
+  expect(mainComposer(host).querySelector('img[alt="shot.png"]')).not.toBeNull();
 });

@@ -174,7 +174,9 @@ function LanguageIndicator({
   const language = languageLabelForPath(path);
   const failed = servers.find((server) => server.state === "failed");
   const starting = servers.find((server) => server.state === "starting");
-  const missing = servers.find((server) => server.state === "missing");
+  const missing = servers.find(
+    (server) => server.state === "missing" || server.state === "untrusted",
+  );
   const work = activeWork(servers);
 
   const tooltip =
@@ -223,7 +225,9 @@ function LanguageIndicator({
         work === undefined &&
         missing !== undefined && (
           <Button size="xs" variant="ghost" tone="warning" title={tooltip} onClick={onClick}>
-            <bdi {...props(styles.serverText, truncate)}>{missing.name} missing</bdi>
+            <bdi {...props(styles.serverText, truncate)}>
+              {missing.name} {missing.state === "missing" ? "missing" : "off"}
+            </bdi>
           </Button>
         )}
       <Button size="xs" variant="ghost" title={tooltip} onClick={onClick}>

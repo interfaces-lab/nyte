@@ -155,13 +155,6 @@ test("a clean observation, and one with nothing new, show no row", () => {
       counts: { new: 0, present: 0, unchanged: 0, fixed: 1 },
     },
     { ...observed, findings: [], counts: { new: 0, present: 0, unchanged: 2, fixed: 0 } },
-    {
-      ...observed,
-      state: "unfinished",
-      reason: "the check did not end within 1m0s",
-      findings: [],
-      counts: { new: 0, present: 0, unchanged: 0, fixed: 0 },
-    },
   ];
 
   for (const observation of quiet) {
@@ -175,4 +168,25 @@ test("a clean observation, and one with nothing new, show no row", () => {
   const none = mount(<ChatTranscript turns={turns} runs={run()} work={new Map()} scope={scope} />);
 
   expect(row(none.host)).toBeNull();
+});
+
+test("a check that didn't finish says so under the last run only", () => {
+  const cut: ChatsObservation = {
+    ...observed,
+    state: "unfinished",
+    reason: "the check did not end within 60 s",
+    findings: [],
+    counts: { new: 0, present: 0, unchanged: 0, fixed: 0 },
+  };
+  const { host, show } = mount(
+    <ChatTranscript turns={turns} runs={run(cut)} work={new Map()} scope={scope} />,
+  );
+
+  expect(row(host)?.textContent).toBe("Code not checked: the check did not end within 60 s");
+
+  const later = turns.map((turn) => ({ ...turn, id: "turn_2", run: "run_2" }));
+  show(
+    <ChatTranscript turns={[...turns, ...later]} runs={run(cut)} work={new Map()} scope={scope} />,
+  );
+  expect(row(host)?.textContent ?? "").toBe("");
 });

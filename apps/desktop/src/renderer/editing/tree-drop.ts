@@ -7,16 +7,44 @@ interface DroppedMove {
   readonly to: string;
 }
 
+/**
+ * Saves the moves of a drop. `allow` is asked before any of them is saved, and false puts every row
+ * back, but for one that a listing put back while it was asked.
+ */
 export async function saveDrop(
   model: FileTree,
   event: FileTreeDropResult,
   save: (move: DroppedMove, entryKind: "file" | "folder") => Promise<unknown>,
+  allow?: (
+    moves: readonly (DroppedMove & { readonly entryKind: "file" | "folder" })[],
+  ) => Promise<boolean>,
 ): Promise<readonly DroppedMove[]> {
   const folder = event.target.kind === "directory" ? (event.target.directoryPath ?? "") : "";
 
   const moves = event.draggedPaths
     .map((path) => ({ path, to: `${folder}${path.slice(bare(path).lastIndexOf("/") + 1)}` }))
     .filter((move) => move.to !== move.path);
+
+  const putBack = (left: typeof moves): void => {
+    for (const back of left) {
+      if (model.getItem(back.to) !== null) model.move(back.to, back.path);
+    }
+  };
+
+  if (
+    allow !== undefined &&
+    !(await allow(
+      moves.map(({ path, to }) => ({
+        from: bare(path),
+        to: bare(to),
+        entryKind: path.endsWith("/") ? "folder" : "file",
+      })),
+    ))
+  ) {
+    putBack(moves);
+
+    return [];
+  }
 
   const saved: DroppedMove[] = [];
 
@@ -29,7 +57,7 @@ export async function saveDrop(
     } catch (cause: unknown) {
       const left = moves.slice(index);
 
-      for (const back of left) model.move(back.to, back.path);
+      putBack(left);
       toast.add({
         type: "error",
         title: `Couldn't move ${left.length === 1 ? bare(move.path) : `${String(left.length)} items`}`,

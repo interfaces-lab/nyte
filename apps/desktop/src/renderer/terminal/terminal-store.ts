@@ -594,8 +594,8 @@ function startShell(
   host: TerminalHost,
   terminal: IdTerminal,
   folder: string,
+  fitted?: Feed["fitted"],
 ): Promise<void> {
-  const fitted = feeds.get(id)?.fitted;
   publish(new Map(snapshot.tabs).set(id, newShellTab(id, terminal, folder, { kind: "starting" })));
 
   const pending = (async () => {
@@ -880,7 +880,7 @@ export const terminalActions = {
     stopFollowing(feed);
     feeds.delete(id);
 
-    return startShell(id, host, tab.terminal, folder);
+    return startShell(id, host, tab.terminal, folder, feed?.fitted);
   },
   async close(id: WorkbenchTabId): Promise<void> {
     if (getTerminal(id)?.kind === "shell") {

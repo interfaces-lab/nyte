@@ -86,17 +86,17 @@ test("nothing is lost when every run resumes or waits and every terminal comes b
 
 test("a server that can't count its work gets the general sentence, and one that loses none says so", () => {
   expect(workSentence(undefined, name)).toBe(
-    "Chats pick up where they left off once it starts again. Commands running in terminals stop.",
+    "Chats pick up where they left off once it starts again. Commands running in terminals stop. Unsaved changes in files that aren't open in a window may be lost.",
   );
   expect(workSentence(work([run("c1", "waits")]), name)).toBe(
     "Chats pick up where they left off once it starts again.",
   );
 });
 
-test("unsaved files count as lost work, named first", () => {
-  expect(losesWork(work([], [], ["/w/a.txt"]))).toBe(true);
+test("unsaved text comes back with the server, so it isn't lost work", () => {
+  expect(losesWork(work([], [], ["/w/a.txt"]))).toBe(false);
   expect(workSentence(work([run("c1", "fails")], [], ["/w/a.txt"]), name)).toBe(
-    "Your unsaved changes in a.txt will be lost. This stops 1 chat.",
+    "This stops 1 chat.",
   );
 });
 

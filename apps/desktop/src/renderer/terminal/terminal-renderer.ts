@@ -273,6 +273,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   let paintedLength = 0;
   let dirtyMask = new Uint8Array(0);
   let linked: TerminalLink | null = null;
+  let linkAbove = 0;
+  let linkBelow = 0;
   const atlas = createAtlas();
   const onscreen = { context, fill: -1, font: "" };
   const glyphs = { context: atlas.context, fill: -1, font: "" };
@@ -682,10 +684,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     );
   };
 
-  const markLink = (link: TerminalLink | null, count: number): void => {
+  const markLink = (link: TerminalLink | null, count: number, above = 0, below = 0): void => {
     if (link === null) return;
-    const start = Math.max(0, link.start.row);
-    const end = Math.min(count - 1, link.end.row);
+    const start = Math.max(0, link.start.row + above);
+    const end = Math.min(count - 1, link.end.row + below);
 
     for (let y = start; y <= end; y += 1) dirtyMask[y] = 1;
   };
@@ -753,6 +755,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       const shift = whole ? findShift(painted, next, lines) : 0;
 
       if (shift !== 0) {
+        linkAbove = Math.min(0, linkAbove - shift);
+        linkBelow = Math.max(0, linkBelow - shift);
         const kept = (lines - Math.abs(shift)) * m.height;
         const from = Math.max(0, shift) * m.height;
         const to = Math.max(0, -shift) * m.height;
@@ -760,6 +764,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       }
 
       if ((frame.full || recolored) && shift === 0) {
+        linkAbove = 0;
+        linkBelow = 0;
         setFill(frame.background);
         context.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -795,8 +801,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
         if (cursor !== null && cursor.y >= 0 && cursor.y < count) dirtyMask[cursor.y] = 1;
 
         if (linked !== scene.link) {
-          markLink(linked, count);
+          markLink(linked, count, linkAbove, linkBelow);
           markLink(scene.link, count);
+          linkAbove = 0;
+          linkBelow = 0;
         }
 
         for (let y = 0; y < count; y += 1) {

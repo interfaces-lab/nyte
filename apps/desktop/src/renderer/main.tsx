@@ -12,6 +12,7 @@ import { reportUnsavedFiles } from "./editor/report-unsaved.ts";
 import { createClientConnection } from "./shell/client-connection.ts";
 import { followPreferences } from "./lib/preferences.ts";
 import { claimMainDesk } from "./shell/window-layout.ts";
+import { getShellBridge } from "./lib/shell-bridge.ts";
 import { pageRevealGate, WindowReveal } from "./lib/window-reveal.tsx";
 import { initTheme } from "./theme/init-theme.ts";
 import { FirstRun } from "./onboarding/first-run.tsx";
@@ -26,7 +27,7 @@ if (container !== null) {
   const connection = createClientConnection();
 
   // WARNING: before the listener that closes the connection, which tells whether the server has the text.
-  keepUnsavedText(connection);
+  getShellBridge().onKeptTextAsk(keepUnsavedText(connection, { app: getShellBridge() }));
   window.addEventListener("pagehide", () => connection.close());
   reportUnsavedFiles();
 

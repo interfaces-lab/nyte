@@ -4,6 +4,7 @@ import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Suspense, useState } from "react";
 import type { ReactElement } from "react";
+import { readCanvas, saveCanvas } from "./canvas-states.ts";
 import { DrawnCanvas } from "./transcript-canvas.tsx";
 
 interface Held {
@@ -39,7 +40,7 @@ export function CanvasPanel({
   let read = held?.key === key ? held.read : undefined;
 
   if (read === undefined) {
-    read = connection.call("canvas.read", { chat, canvas, version }).catch(() => undefined);
+    read = readCanvas(connection, { chat, canvas, version }).catch(() => undefined);
     setHeld({ key, read });
   }
 
@@ -48,10 +49,9 @@ export function CanvasPanel({
       <Suspense fallback={null}>
         <DrawnCanvas
           read={read}
-          save={(drawnCanvas, drawnVersion, state) =>
-            void connection
-              .call("canvas.state", { chat, canvas: drawnCanvas, version: drawnVersion, state })
-              .catch(() => undefined)
+          chat={chat}
+          save={(drawnCanvas, drawnVersion, changes) =>
+            saveCanvas(connection, { chat, canvas: drawnCanvas, version: drawnVersion }, changes)
           }
         />
       </Suspense>

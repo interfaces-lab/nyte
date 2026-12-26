@@ -38,6 +38,28 @@ async function deleteEntry(
     return;
   }
   for (const path of paths) onDeleted(path);
+  await dropUnsaved(connection, folder, target.unsaved ?? []);
+}
+
+// WARNING: the server keeps the unsaved text of a file that is gone, and a quit would bring it back.
+async function dropUnsaved(
+  connection: Connection,
+  folder: string,
+  files: readonly string[],
+): Promise<void> {
+  await Promise.all(
+    files.map((path) =>
+      connection
+        .call("documents.reload", { folder, path }, { waits: true })
+        .catch((cause: unknown) => {
+          toast.add({
+            type: "error",
+            title: `Couldn’t drop the unsaved changes in ${deletedName([path])}`,
+            description: errorMessage(cause),
+          });
+        }),
+    ),
+  );
 }
 
 /** Deletes at once when the setting says not to ask, unless unsaved text would be lost. */

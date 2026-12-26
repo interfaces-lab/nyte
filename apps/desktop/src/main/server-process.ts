@@ -6,6 +6,8 @@ import type { AppWork } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { errorMessage } from "../shared/error-message.ts";
+import { lossQuestion } from "./unsaved-files.ts";
+import type { MayLose } from "./unsaved-files.ts";
 
 const execute = promisify(execFile);
 
@@ -61,9 +63,14 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
+// WARNING: longer than `nyte server` itself waits, for it to be the one that says what went wrong.
+const COMMAND_MS = { start: 60_000, stop: 60_000, restart: 120_000 } as const;
+
 const UNKNOWN_OPTION = 2;
 
 const KEPT_RUNNING = 3;
+
+const LOST_TEXT = 4;
 
 function failureReason(stderr: string): string {
   const [, headline] = /^(?:Error:|✗) +(.+)$/mu.exec(stderr) ?? [];
@@ -71,12 +78,18 @@ function failureReason(stderr: string): string {
   return (headline ?? stderr.trim()).replace("answer server.stop", "answer");
 }
 
-/** Resolves to false when an option kept the server from stopping, or nyte is too old to have it. */
-export function runServer(
+type Verb = "start" | "restart" | "stop";
+
+interface Said {
+  readonly outcome: "done" | "kept running" | "unknown option";
+  readonly stderr: string;
+}
+
+function callServer(
   command: ServerCommand,
-  verb: "start" | "restart" | "stop",
-  ...options: readonly ("--if-saved" | "--if-safe" | "--force")[]
-): Promise<boolean> {
+  verb: Verb,
+  options: readonly ("--if-kept" | "--if-safe" | "--force")[],
+): Promise<Said> {
   const node = verb === "stop" ? [] : ["--node", command.node];
   const args = ["server", verb, "--home", command.nyteHome, ...node, ...options];
 
@@ -84,59 +97,117 @@ export function runServer(
     execFile(
       command.nyte,
       args,
-      { env: environment(command), timeout: 60_000 },
+      { env: environment(command), timeout: COMMAND_MS[verb] },
       (error, _stdout, stderr) => {
-        if (error === null || error.code === KEPT_RUNNING) resolve(error === null);
-        else if (options.length > 0 && error.code === UNKNOWN_OPTION) resolve(false);
-        else reject(new Error(failureReason(stderr) || error.message, { cause: error }));
+        if (error === null || error.code === LOST_TEXT) resolve({ outcome: "done", stderr });
+        else if (error.code === KEPT_RUNNING) resolve({ outcome: "kept running", stderr });
+        else if (options.length > 0 && error.code === UNKNOWN_OPTION) {
+          resolve({ outcome: "unknown option", stderr });
+        } else reject(new Error(failureReason(stderr) || error.message, { cause: error }));
       },
     );
   });
 }
 
-/** Asks for the unsaved documents when nyte lacks `--if-saved`: `install:desktop` keeps an older one. */
-export async function stopServerIfSaved(command: ServerCommand): Promise<boolean> {
-  if (await runServer(command, "stop", "--if-saved")) return true;
-  if ((await serverStatus(command)).state === "stopped") return true;
+/** Resolves to false when an option kept the server from stopping, or nyte is too old to have it. */
+export async function runServer(
+  command: ServerCommand,
+  verb: Verb,
+  ...options: readonly ("--if-safe" | "--force")[]
+): Promise<boolean> {
+  return (await callServer(command, verb, options)).outcome === "done";
+}
 
-  const { stdout } = await execute(
-    command.nyte,
-    ["api", "call", "server.work", "--home", command.nyteHome],
-    { env: environment(command), timeout: 15_000 },
-  );
-  const work: Pick<AppWork, "documents"> = JSON.parse(stdout);
+async function listUnsaved(command: ServerCommand): Promise<readonly string[] | undefined> {
+  try {
+    const { stdout } = await execute(
+      command.nyte,
+      ["api", "call", "server.work", "--home", command.nyteHome],
+      { env: environment(command), timeout: 15_000 },
+    );
+    const work: Pick<AppWork, "documents"> = JSON.parse(stdout);
 
-  return work.documents?.length === 0 && runServer(command, "stop");
+    return work.documents?.map(({ path }) => path);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Stops or restarts a server, which keeps its unsaved text. Asks when it can't, as on a full disk, or
+ * when it is of an earlier version, which loses that text. Resolves to false when the owner would
+ * rather have it go on.
+ */
+export async function stopKeeping(
+  command: ServerCommand,
+  verb: "restart" | "stop",
+  mayLose: MayLose,
+): Promise<boolean> {
+  const { outcome, stderr } = await callServer(command, verb, ["--if-kept"]);
+
+  if (outcome === "done") return true;
+  const [, reason] = /^ +Server reported +(.+)$/mu.exec(stderr) ?? [];
+  const unsaved = reason === undefined ? await listUnsaved(command) : undefined;
+  const question =
+    reason === undefined
+      ? lossQuestion(unsaved ?? [])
+      : `The server ${reason}. That text will be lost.`;
+
+  if (unsaved?.length !== 0 && !(await mayLose(question))) return false;
+
+  return runServer(command, verb);
 }
 
 /** Restarts a server, and ends its process first when it doesn't answer. */
-export async function restartServer(command: ServerCommand): Promise<void> {
+export async function restartServer(command: ServerCommand, mayLose: MayLose): Promise<boolean> {
   const { state } = await serverStatus(command);
 
-  if (state !== "unresponsive") await runServer(command, "restart");
-  else if (!(await runServer(command, "restart", "--force"))) {
-    throw new Error("The Nyte server isn't responding, and this version of nyte can't end it.");
-  }
+  if (state !== "unresponsive") return stopKeeping(command, "restart", mayLose);
+  if (await runServer(command, "restart", "--force")) return true;
+  throw new Error("The Nyte server isn't responding, and this version of nyte can't end it.");
 }
 
 /** A server that stops takes its socket away. One that crashed leaves it, with nobody listening. */
 export async function serverCrashed(command: ServerCommand, socketPath: string): Promise<boolean> {
-  return existsSync(socketPath) && (await serverStatus(command)).state === "stopped";
+  const { state } = await serverStatus(command);
+
+  // WARNING: the owner may stop it while its status is asked for, so the socket is looked at last.
+  return state === "stopped" && existsSync(socketPath);
 }
 
 const REVIVE_EVERY_MS = 60_000;
 
-/** Starts a server again that ended without being stopped, at most once a minute. */
+const QUITTING_MS = 1000;
+
+/** Starts a server again that ended without being stopped, at most once a minute and not in a quit. */
 export function reviveServer(
   { state }: Pick<Connection, "state">,
-  { crashed, start }: { readonly crashed: () => Promise<boolean>; readonly start: () => unknown },
+  {
+    crashed,
+    start,
+    quitting,
+  }: {
+    readonly crashed: () => Promise<boolean>;
+    readonly start: () => unknown;
+    readonly quitting: () => boolean;
+  },
 ): void {
   let open = state.get().kind === "open";
   let revivedAt = -Infinity;
   let waiting: ReturnType<typeof setTimeout> | undefined;
 
+  const reviveIn = (ms: number): void => {
+    waiting = setTimeout(() => void revive().catch(() => undefined), ms);
+  };
+
   const revive = async (): Promise<void> => {
-    if (!(await crashed()) || state.get().kind === "open") return;
+    if (!quitting() && !(await crashed())) return;
+    if (state.get().kind === "open") return;
+    if (quitting()) {
+      reviveIn(QUITTING_MS);
+
+      return;
+    }
     revivedAt = Date.now();
     start();
   };
@@ -147,10 +218,7 @@ export function reviveServer(
     open = state.get().kind === "open";
     if (open) clearTimeout(waiting);
     if (!was || state.get().kind !== "away") return;
-    waiting = setTimeout(
-      () => void revive().catch(() => undefined),
-      Math.max(0, revivedAt + REVIVE_EVERY_MS - Date.now()),
-    );
+    reviveIn(Math.max(0, revivedAt + REVIVE_EVERY_MS - Date.now()));
   });
 }
 

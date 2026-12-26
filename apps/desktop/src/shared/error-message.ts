@@ -8,7 +8,6 @@ const INTERNAL_NAME =
 
 const RUN_GOING = /\brun_[\w-]{6,}|\ba run going\b|\ba live run\b/u;
 
-/** What to say for a refusal the server worded for callers of its API. */
 function refusalText(code: ServerErrorCode, message: string): string {
   switch (code) {
     case "conflict":

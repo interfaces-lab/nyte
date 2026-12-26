@@ -1,31 +1,29 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { Type } from "typebox";
+import type { Params } from "@nyte-ai/sdk/server";
 import type { Static } from "typebox";
 import { Compile } from "typebox/compile";
-import { rejoinText } from "./rejoin-text.ts";
+import type { ShellBridge, ShellKeptText } from "../../shared/bridge-contract.ts";
+import { KeptTextSchema } from "../../shared/kept-text.ts";
+import { alongWith, rejoinText, serverTexts, takesBase, tellBothStay } from "./rejoin-text.ts";
+import type { UnsavedText } from "./rejoin-text.ts";
 import { documentEdits } from "./remote-edits.ts";
 
 const KEY = "nyte.desktop.unsaved-text.v1:";
 
-const KeptTextSchema = Type.Object({
-  folder: Type.String(),
-  path: Type.String(),
-  base: Type.Optional(Type.String()),
-  text: Type.String(),
-});
+const NO_FILE: ReadonlySet<string> = new Set(["bad_request", "not_found"]);
 
 const keptTextValidator = Compile(KeptTextSchema);
 
 export type KeptText = Readonly<Static<typeof KeptTextSchema>>;
 
-type OnlyCopy = () => KeptText | undefined;
+type OnlyCopy = () => (UnsavedText & Pick<KeptText, "folder" | "path" | "id">) | undefined;
 
-const holders = new Set<OnlyCopy>();
+const holders = new Map<OnlyCopy, string>();
 
 /** Has the text kept when the page goes while it is the only copy, until the answer is called. */
 export function holdText(onlyCopy: OnlyCopy): () => void {
-  holders.add(onlyCopy);
+  holders.set(onlyCopy, crypto.randomUUID());
 
   return () => holders.delete(onlyCopy);
 }
@@ -41,22 +39,31 @@ function parseKept(stored: string): KeptText | undefined {
 }
 
 async function giveBack(connection: Connection, kept: KeptText): Promise<void> {
-  const { base, text, ...address } = kept;
+  const address: Params<"documents.read"> = {
+    folder: kept.folder,
+    path: kept.path,
+    ...(kept.id !== undefined && { id: kept.id }),
+  };
 
   for (;;) {
     const latest = await connection.call("documents.read", address);
-    const next = rejoinText({ base: base ?? latest.text, text }, latest);
+    const next = rejoinText(kept, latest, {
+      server: serverTexts(connection.state.get()),
+      takesBase: takesBase(connection),
+      live: false,
+    });
 
+    address.path = latest.path ?? address.path;
+    if (latest.id !== undefined) address.id = latest.id;
     if (next.text === latest.text) return;
     try {
       await connection.call("documents.change", {
         ...address,
         version: latest.version,
         changes: documentEdits(latest.text, next.text),
-        ...(next.base !== undefined && connection.supports("documents.change", "base")
-          ? { base: next.base }
-          : {}),
+        ...alongWith(connection, next),
       });
+      if (next.both) tellBothStay(address.path);
 
       return;
     } catch (cause) {
@@ -70,51 +77,100 @@ async function giveBack(connection: Connection, kept: KeptText): Promise<void> {
 
 /**
  * Keeps unsaved text that only this page has when the page goes, as in a reload while the server is
- * away, and gives what was kept to the server once it is there. What the server doesn't take stays
- * kept for the next time, and so do the texts that fit when the storage is full. Call it before what
- * closes the connection as the page goes.
+ * away, and gives what was kept to the server once it is there, also what the app kept on disk. What
+ * the server doesn't take stays kept for the next time, and so do the texts that fit when the storage
+ * is full. Text whose file can't be opened any more is set aside. Call it before what closes the
+ * connection as the page goes. It answers with what tells the text that only this page has.
  */
 export function keepUnsavedText(
   connection: Connection,
-  storage: Storage = window.localStorage,
-): void {
-  const giving = new Set<string>();
+  {
+    storage = window.localStorage,
+    locks = navigator.locks,
+    app,
+  }: {
+    readonly storage?: Storage;
+    readonly app?: Pick<ShellBridge, "keptTexts" | "dropKeptText" | "setAsideText">;
+    readonly locks?: { request: (name: string, work: () => Promise<void>) => Promise<unknown> };
+  } = {},
+): () => readonly ShellKeptText[] {
+  let store: string | undefined;
+
+  const learnStore = (): void => {
+    const state = connection.state.get();
+
+    if (state.kind === "open") store = state.server.id;
+  };
 
   window.addEventListener("pagehide", () => {
-    for (const onlyCopy of holders) {
+    for (const [onlyCopy, id] of holders) {
       const kept = onlyCopy();
 
       if (kept === undefined) continue;
       try {
-        storage.setItem(`${KEY}${kept.folder}\0${kept.path}`, JSON.stringify(kept));
+        storage.setItem(`${KEY}${id}`, JSON.stringify({ ...kept, store }));
       } catch {
         continue;
       }
     }
   });
 
-  const give = async (key: string): Promise<void> => {
-    const stored = storage.getItem(key);
+  const giveKept = async (): Promise<void> => {
+    const onDisk = (await app?.keptTexts().catch(() => [])) ?? [];
+    const kept = [
+      ...onDisk.map(({ id, stored }) => ({ stored, remove: async () => app?.dropKeptText(id) })),
+      ...Object.keys(storage)
+        .filter((key) => key.startsWith(KEY))
+        .map((key) => ({
+          stored: storage.getItem(key) ?? "",
+          remove: async () => storage.removeItem(key),
+        })),
+    ].map(({ stored, remove }) => ({ text: parseKept(stored), remove }));
 
-    if (stored === null || giving.has(key)) return;
-    const kept = parseKept(stored);
+    for (const { text, remove } of kept) if (text === undefined) await remove();
 
-    giving.add(key);
-    try {
-      if (kept !== undefined) await giveBack(connection, kept);
-      if (storage.getItem(key) === stored) storage.removeItem(key);
-    } finally {
-      giving.delete(key);
+    // WARNING: what the last server had goes first, for a text that went on from it to be merged from there.
+    const texts = kept
+      .flatMap(({ text, remove }) => (text === undefined ? [] : [{ text, remove }]))
+      .filter(({ text }) => text.store === undefined || text.store === store)
+      .toSorted((one, two) => Number(typedOn(one.text)) - Number(typedOn(two.text)));
+
+    for (const { text, remove } of texts) {
+      try {
+        await giveBack(connection, text);
+        await remove();
+      } catch (cause) {
+        const why = cause instanceof ServerError && NO_FILE.has(cause.code) && cause.message;
+
+        if (app === undefined || why === false) continue;
+        // WARNING: the owner's answer may take long, and the other windows wait for this work.
+        void app
+          .setAsideText({ path: `${text.folder}/${text.path}`, text: text.text, why })
+          .then(remove)
+          .catch(() => undefined);
+      }
     }
   };
 
   const giveAll = (): void => {
+    learnStore();
     if (connection.state.get().kind !== "open") return;
-    for (const key of Object.keys(storage)) {
-      if (key.startsWith(KEY)) give(key).catch(() => undefined);
-    }
+    if (app === undefined && !Object.keys(storage).some((key) => key.startsWith(KEY))) return;
+    // WARNING: every window of the app reads the same storage.
+    void locks.request(KEY, giveKept);
   };
 
   connection.state.subscribe(giveAll);
   giveAll();
+
+  return () =>
+    [...holders.keys()].flatMap((onlyCopy) => {
+      const text = onlyCopy();
+
+      return text === undefined ? [] : [{ ...text, store }];
+    });
+}
+
+function typedOn(kept: KeptText): boolean {
+  return kept.text !== kept.held;
 }

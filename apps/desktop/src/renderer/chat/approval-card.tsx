@@ -6,6 +6,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactElement } from "react";
+import { keyOwner } from "../lib/focus-owner.ts";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { approvalCardStyles } from "./approval-card.stylex.ts";
 import { AskedBy } from "./ask-origin.tsx";
@@ -42,7 +43,9 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 function takeFocus(card: HTMLDivElement | null): void {
-  card?.focus();
+  const owner = keyOwner();
+
+  if (owner === undefined || owner.getAttribute("data-empty") === "true") card?.focus();
 }
 
 export interface ApprovalCardProps {

@@ -23,6 +23,8 @@ export interface TreeFeed {
   expanded(path: string, expanded: boolean): void;
   /** Reads the ignored folder that holds `path` again, since the server follows none of what is in one. */
   changed(path: string): void;
+  /** Draws the rows again, since the tree doesn't see a change in what their decorations say. */
+  redecorate(): void;
   dispose(): void;
 }
 
@@ -211,6 +213,8 @@ export function createTreeFeed(
       }
       if (slash > 0) reread(path.slice(0, slash + 1));
     },
+
+    redecorate: () => model.setLabels(),
 
     dispose() {
       loading?.dispose();

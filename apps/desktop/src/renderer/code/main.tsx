@@ -16,6 +16,7 @@ import { pickFolder } from "../hosts/folder-dialog.tsx";
 import { followPreferences } from "../lib/preferences.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { pageRevealGate, WindowReveal } from "../lib/window-reveal.tsx";
+import { MenuAbout } from "../chrome/menu-about.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { App } from "./app.tsx";
 import type { HostBridge } from "./app.tsx";
@@ -86,6 +87,7 @@ function Root({
           ? { initialSidebarOpen: first.sidebarOpen }
           : {})}
       />
+      <MenuAbout />
       <HostDialogs />
     </TooltipProvider>
   );
@@ -108,7 +110,7 @@ if (container !== null) {
   applyAppearance(settings);
   ensureHighlighterPreloaded();
   // WARNING: before the listener that closes the connection, which tells whether the server has the text.
-  keepUnsavedText(connection);
+  getShellBridge().onKeptTextAsk(keepUnsavedText(connection, { app: getShellBridge() }));
   // WARNING: not beforeunload. A window's listeners run in the order they were added, capture or not, and what this window runs is ended over the connection there.
   window.addEventListener("pagehide", () => connection.close());
   reportUnsavedText(connection, (unsaved) => getShellBridge().setUnsaved(unsaved));

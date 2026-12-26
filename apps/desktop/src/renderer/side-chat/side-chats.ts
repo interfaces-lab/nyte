@@ -5,6 +5,7 @@ import type {
   ChatsTurn,
   ExtensionsListed,
   IdChat,
+  IdEntry,
   ModelsView,
   StoreModel,
 } from "@nyte-ai/sdk/server";
@@ -29,6 +30,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { focusSideChat, showSideChatTab } from "./side-chat-focus.ts";
 import { nextSideChat, resolveSideChat, sideChats } from "./side-chat-state.ts";
 import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
+import { keepSentView } from "../composer/sent-views.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
 const CONVERSATION_BUDGET = 24_000;
@@ -48,6 +50,7 @@ interface SideChatScreen {
   readonly activityRecords: readonly ActivityRecord[];
   readonly chats: readonly ChatsRow[];
   readonly onOpenChat?: Subagents["open"];
+  readonly onForked?: (chat: IdChat) => void;
   readonly disabled: boolean;
 }
 
@@ -225,24 +228,32 @@ export interface SideQuestion {
   readonly sent: ComposerView;
   readonly choice: Partial<ModelChoice> | undefined;
   readonly id?: IdChat;
+  readonly entry?: IdEntry;
 }
 
 export async function startSideChat(
   connection: Connection,
   parent: IdChat,
-  { sent, choice, id = `chat_${crypto.randomUUID()}` }: SideQuestion,
+  {
+    sent,
+    choice,
+    id = `chat_${crypto.randomUUID()}`,
+    entry = `entry_${crypto.randomUUID()}`,
+  }: SideQuestion,
 ): Promise<void> {
   const text = sent.document.text.trim();
+  const files = sent.attachments.map((attachment) => attachment.upload.path);
   const starting: SideChatShown = { kind: "starting", question: text };
+  keepSentView(sent, { chat: id, sent: { id: entry, text, files } });
   moveSideChat(parent, { kind: "show", shown: starting });
 
   try {
     await connection.call("chats.create", { id, side_of: parent, ...choice });
     await connection.call("chats.send", {
       chat: id,
-      id: `entry_${crypto.randomUUID()}`,
+      id: entry,
       text,
-      files: sent.attachments.map((attachment) => ({ path: attachment.upload.path })),
+      files: files.map((path) => ({ path })),
     });
     await refreshSideChats(connection, parent);
     moveSideChat(parent, { kind: "replace", from: starting, to: { kind: "chat", id } });
@@ -325,7 +336,9 @@ export async function sentFrom(
   connection: Connection,
   sideOf: IdChat | undefined,
   text: string,
+  before?: string,
 ): Promise<string> {
+  if (before !== undefined) return before;
   const parts = messageParts(text, { complete: true });
 
   if (

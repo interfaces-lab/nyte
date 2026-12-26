@@ -1,4 +1,4 @@
-import { findGroup, findPane, listGroups, listPanes, stepPane } from "./tree.ts";
+import { findGroup, findPane, listGroups, listPanes, stepPane, visibleGroups } from "./tree.ts";
 import type { Edge, Layout, LayoutAction } from "./tree.ts";
 
 export const PANE_ACTIONS = [
@@ -73,7 +73,7 @@ export function resolvePaneAction<C>(
         ? { kind: "close", pane: target, group: group.id }
         : undefined;
     case "pane.collapse":
-      return groups > 1
+      return visibleGroups({ ...layout, zoom: null }).length > 1
         ? {
             kind: "tree",
             changes: [

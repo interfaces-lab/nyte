@@ -1,5 +1,6 @@
 import type { KeyInput, Terminal } from "./vt/index.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { passesTerminal, primaryModifier } from "../lib/window-keys.ts";
 
 interface InputHost {
   readonly terminal: Terminal;
@@ -39,10 +40,24 @@ const MAC_EDITING = new Map([
   ["Alt+ArrowRight", "\u001Bf"],
 ]);
 
-function appChord(event: KeyboardEvent, mac: boolean): boolean {
-  if (mac) return event.metaKey;
+const WINDOW_KEYS: ReadonlySet<string> = new Set([
+  "shift+BracketLeft",
+  "shift+BracketRight",
+  "shift+KeyA",
+  "shift+KeyD",
+  "shift+KeyJ",
+  "shift+KeyN",
+  "shift+KeyW",
+  "alt+KeyB",
+]);
 
-  return event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v";
+function windowUsesKey(event: KeyboardEvent, mac: boolean): boolean {
+  if (event.ctrlKey && event.shiftKey && event.code === "Digit2") return true;
+
+  return (
+    primaryModifier(event, mac) &&
+    WINDOW_KEYS.has(`${event.altKey ? "alt+" : ""}${event.shiftKey ? "shift+" : ""}${event.code}`)
+  );
 }
 
 export function attachInput(host: InputHost): () => void {
@@ -60,8 +75,6 @@ export function attachInput(host: InputHost): () => void {
   const keydown = (event: KeyboardEvent): void => {
     if (event.isComposing || event.keyCode === 229 || event.key === "Dead") return;
     committed = "";
-
-    if (event.ctrlKey && event.code === "Backquote") return;
 
     if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === "c") {
       event.preventDefault();
@@ -84,7 +97,7 @@ export function attachInput(host: InputHost): () => void {
       return;
     }
 
-    if (appChord(event, mac)) return;
+    if (passesTerminal(event, mac, windowUsesKey)) return;
     const bytes = host.terminal.key(keyInput(event, event.repeat ? "repeat" : "press", mac));
 
     if (bytes.length === 0) return;

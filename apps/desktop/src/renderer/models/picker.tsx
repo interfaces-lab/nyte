@@ -162,6 +162,7 @@ export function ModelPicker({
   modes,
   disabled = false,
   loading = false,
+  triggerLabel,
   onChange,
   onStar,
 }: {
@@ -171,6 +172,7 @@ export function ModelPicker({
   modes: readonly ModelMode[];
   disabled?: boolean;
   loading?: boolean;
+  triggerLabel?: string | undefined;
   onChange: (change: ModelPickerChange) => void;
   onStar?: (option: ModelOption, starred: boolean) => void;
 }): ReactElement {
@@ -203,7 +205,7 @@ export function ModelPicker({
     };
   };
 
-  const choose = (option: ModelOption, next: Settings) => {
+  const change = (option: ModelOption, next: Settings) => {
     modelSettings.set({
       ...saved,
       [option.key]: {
@@ -213,8 +215,12 @@ export function ModelPicker({
         ultracode: next.modes.includes("ultracode"),
       },
     });
-    onChange({ option, thinkingLevel: next.thinking, modes: next.modes });
+
+    if (option.key === current?.key) pick(option, next);
   };
+
+  const pick = (option: ModelOption, next: Settings) =>
+    onChange({ option, thinkingLevel: next.thinking, modes: next.modes });
 
   if (
     current === undefined &&
@@ -261,8 +267,8 @@ export function ModelPicker({
               xstyle={styles.trigger}
             >
               <span {...props(styles.triggerLabel)}>
-                <span {...props(truncate, styles.triggerName)}>{label.name}</span>
-                {label.detail !== undefined && (
+                <span {...props(truncate, styles.triggerName)}>{triggerLabel ?? label.name}</span>
+                {triggerLabel === undefined && label.detail !== undefined && (
                   <span {...props(truncate, styles.triggerDetail)}>{`\u00A0${label.detail}`}</span>
                 )}
               </span>
@@ -309,16 +315,12 @@ export function ModelPicker({
                         editing={edited === option.key}
                         peeks={edited === null}
                         providers={catalog?.providers}
-                        onEditing={(next) => {
-                          setEdited(next ? option.key : null);
-
-                          if (next) choose(option, settings);
-                        }}
+                        onEditing={(next) => setEdited(next ? option.key : null)}
                         onPick={() => {
-                          choose(option, settings);
+                          pick(option, settings);
                           setOpen(false);
                         }}
-                        onChange={(next) => choose(option, next)}
+                        onChange={(next) => change(option, next)}
                         onStar={onStar}
                       />
                     );
@@ -424,7 +426,7 @@ function ModelRow({
         }
 
         const target = details.event.target;
-        const pressed = next && details.reason === "trigger-press" && target instanceof Element;
+        const pressed = details.reason === "trigger-press" && target instanceof Element;
 
         if (!pressed || target.closest("[data-row-edit]") !== null) {
           onEditing(next);

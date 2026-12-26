@@ -47,6 +47,8 @@ export interface Subagents {
   readonly workflows: readonly SubagentTask[];
   readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
   readonly models: ModelsView | undefined;
+  /** When the chat was made. Calls from before it were copied by a fork, and their agents stay with the other chat. */
+  readonly since?: string | undefined;
 }
 
 export const SubagentsContext = createContext<Subagents | undefined>(undefined);
@@ -60,6 +62,10 @@ function useWorkflows(): readonly SubagentTask[] {
 
 function useFamily(): FamilyRows {
   return useContext(SubagentsContext)?.family ?? NO_FAMILY;
+}
+
+function useSince(): number {
+  return parseTimestampMs(useContext(SubagentsContext)?.since ?? "") || 0;
 }
 
 function childTitle(chat: ChatsRow | undefined, delegated: string | null = null): string {
@@ -331,6 +337,7 @@ export function callTaskState(
   parent: IdChat | undefined,
   family: FamilyRows,
   workflows: readonly SubagentTask[],
+  since: number,
 ): TaskState {
   const workflow = callWorkflow(call, workflows);
   if (workflow !== undefined) return workflow === "ended" ? "done" : workflow.state;
@@ -341,6 +348,7 @@ export function callTaskState(
     status.tone === "success" &&
     family.listed &&
     answered !== undefined &&
+    answered > since &&
     !family.rows.some((row) => row.parent === parent && parseTimestampMs(row.created_at) > answered)
     ? "working"
     : toolTaskState(status);
@@ -360,6 +368,7 @@ export function SubagentCallView({
   const child = task?.id ?? toolClass.child ?? undefined;
   const family = useFamily();
   const workflows = useWorkflows();
+  const since = useSince();
 
   return (
     <div {...props(toolCardStyles.stack)}>
@@ -368,7 +377,7 @@ export function SubagentCallView({
         task={task}
         child={child}
         parent={parent}
-        callState={callTaskState(call, toolClass, parent, family, workflows)}
+        callState={callTaskState(call, toolClass, parent, family, workflows, since)}
         callStopped={toolStatus(call).tone === "stopped"}
         callEnded={callWorkflow(call, workflows) === "ended"}
         xstyle={styles.header}
@@ -387,6 +396,7 @@ export function SubagentGroupView({
   const blocked = useBlocked();
   const family = useFamily();
   const workflows = useWorkflows();
+  const since = useSince();
   const tasks = family.rows;
 
   const rows = calls.flatMap((call) => {
@@ -399,7 +409,7 @@ export function SubagentGroupView({
     const task = findChild(tasks, toolClass);
 
     return task === undefined
-      ? callTaskState(call, toolClass, parent, family, workflows)
+      ? callTaskState(call, toolClass, parent, family, workflows, since)
       : taskStateForChat(task, blocked);
   });
 

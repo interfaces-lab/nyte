@@ -9,6 +9,7 @@ import {
   openLinkResult,
   readShellMessage,
   renderNotification,
+  stateNotification,
 } from "@nyte-ai/canvas/protocol";
 import type { CanvasMeasuredHeight, CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -81,7 +82,9 @@ function canvasLink(href: string, openFile: OpenFile | undefined): (() => void) 
     return () => openExternal(url.href);
   }
 
-  if (url !== null || openFile === undefined) return undefined;
+  const namesLine = url !== null && url.protocol !== "tel:" && /^\d+$/u.test(url.pathname);
+
+  if ((url !== null && !namesLine) || openFile === undefined) return undefined;
   const located = LOCATED.exec(href)?.groups;
   const path = located?.["path"];
   const line = Number(located?.["line"]);
@@ -110,6 +113,16 @@ export interface DrawnCanvas {
 
 const SAVE_DELAY = 300;
 
+const NOTHING_SET: CanvasState = {};
+
+function changesTo(before: CanvasState, after: CanvasState): CanvasState {
+  return Object.fromEntries(
+    Object.entries(after).filter(
+      ([key, value]) => JSON.stringify(before[key]) !== JSON.stringify(value),
+    ),
+  );
+}
+
 export function CanvasFrame({
   state,
   onSave,
@@ -118,7 +131,7 @@ export function CanvasFrame({
   bare = false,
 }: {
   readonly state: DrawnCanvas;
-  readonly onSave?: (state: CanvasState) => void;
+  readonly onSave?: (changes: CanvasState) => void;
   readonly onError?: (message: string) => void;
   readonly onHeight?: (height: number) => void;
   readonly bare?: boolean;
@@ -184,7 +197,7 @@ function CanvasShell({
   readonly state: DrawnCanvas;
   readonly onResize: (height: number) => void;
   readonly onError: (message: string) => void;
-  readonly onSave: ((state: CanvasState) => void) | undefined;
+  readonly onSave: ((changes: CanvasState) => void) | undefined;
 }): ReactElement {
   const shell = use(loadCanvasShell());
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -200,14 +213,19 @@ function CanvasShell({
   const resized = useEffectEvent(onResize);
   const failed = useEffectEvent(onError);
   const pending = useRef<{ state: CanvasState; timer: ReturnType<typeof setTimeout> }>(undefined);
-  const save = useEffectEvent((next: CanvasState) => onSave?.(next));
+  const settled = useRef<CanvasState>(NOTHING_SET);
   const flush = useEffectEvent(() => {
     const held = pending.current;
 
     if (held === undefined) return;
     clearTimeout(held.timer);
     pending.current = undefined;
-    save(held.state);
+
+    if (onSave === undefined) return;
+    const changes = changesTo(settled.current, held.state);
+
+    settled.current = { ...settled.current, ...changes };
+    if (Object.keys(changes).length > 0) onSave(changes);
   });
   const hold = useEffectEvent((next: CanvasState) => {
     if (pending.current !== undefined) clearTimeout(pending.current.timer);
@@ -275,6 +293,21 @@ function CanvasShell({
 
     return () => window.removeEventListener("message", receive);
   }, [shell, theme, openFile]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- tells the running iframe shell what another place that draws this canvas set, but not what this one is setting now
+  useLayoutEffect(() => {
+    if (saved === undefined) return;
+    const elsewhere = changesTo(settled.current, saved);
+    const here = pending.current && changesTo(settled.current, pending.current.state);
+
+    settled.current = { ...settled.current, ...elsewhere };
+    const news = Object.fromEntries(
+      Object.entries(elsewhere).filter(([key]) => here === undefined || !(key in here)),
+    );
+    if (started.current && Object.keys(news).length > 0) {
+      post(frameRef.current, stateNotification(news));
+    }
+  }, [saved]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts the theme to the running iframe shell
   useLayoutEffect(() => {

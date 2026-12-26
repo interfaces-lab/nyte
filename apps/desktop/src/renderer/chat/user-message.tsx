@@ -42,9 +42,11 @@ import type {
   UserEditEvent,
 } from "@nyte-ai/sdk/view";
 import {
+  beginSave,
   closeEdit,
   discardEdit,
   editOwner,
+  failSave,
   openEdit,
   patchEdit,
   useMessageEdit,
@@ -54,10 +56,12 @@ import { errorMessage } from "../../shared/error-message.ts";
 
 function UserMessagePreview({
   editable,
+  cut,
   onExpand,
   children,
 }: {
   editable: boolean;
+  cut: boolean;
   onExpand: (() => void) | undefined;
   children: ReactNode;
 }): ReactElement {
@@ -96,7 +100,7 @@ function UserMessagePreview({
       >
         <div ref={contentRef}>{children}</div>
       </div>
-      {overflowing && (
+      {(overflowing || cut) && (
         <Button
           variant="ghost"
           tone="neutral"
@@ -131,6 +135,7 @@ export interface MessageEditing {
   readonly upload: UploadFile;
   readonly onEdit: (
     entry: IdEntry,
+    id: IdEntry,
     content: ComposerContent,
     choice: BranchModelChoice,
   ) => Promise<void>;
@@ -138,8 +143,19 @@ export interface MessageEditing {
   readonly moveWaits: string | undefined;
 }
 
+export interface PendingActions {
+  readonly onEdit: () => void;
+  readonly onRemove: () => void;
+  readonly editWaits: string | undefined;
+}
+
 type UserMessageViewProps =
-  | { readonly content: UserContent; readonly sender?: ReactNode; readonly pending: true }
+  | {
+      readonly content: UserContent;
+      readonly sender?: ReactNode;
+      readonly pending: true;
+      readonly actions?: PendingActions;
+    }
   | {
       readonly content: UserContent;
       readonly sender?: ReactNode;
@@ -159,8 +175,8 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const onEdit =
     view.pending === true || editing === undefined
       ? undefined
-      : (next: ComposerContent, choice: BranchModelChoice) =>
-          editing.onEdit(view.entry, next, choice);
+      : (id: IdEntry, next: ComposerContent, choice: BranchModelChoice) =>
+          editing.onEdit(view.entry, id, next, choice);
   const rowRef = useRef<HTMLDivElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<ComposerFocus | null>(null);
@@ -176,6 +192,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
       : editOwner(scope?.chatId, view.entry);
   const open = useMessageEdit(owner, content);
   const edit = open?.state;
+  const ownModel = editing?.picksModel === true ? edit?.model : undefined;
   const canDismissEdit = open !== undefined && dismissible(open.state, open.original);
   const readWhole = async (failure: string): Promise<string | undefined> => {
     if (view.pending === true || !view.clipped || scope === undefined) return content.text;
@@ -257,11 +274,19 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     patchEdit(owner, open.key, () => decision.edit);
 
     if (decision.kind === "empty") return;
+    const id = beginSave(owner, draft);
+
+    if (id === undefined) {
+      step({ kind: "failed", error: "Another window is sending this edit." });
+
+      return;
+    }
     const messages = rowRef.current?.closest<HTMLElement>('[role="region"]');
 
-    const failure = await onEdit(draft, decision.choice).then(() => undefined, errorMessage);
+    const failure = await onEdit(id, draft, edit).then(() => undefined, errorMessage);
 
     if (failure !== undefined) {
+      failSave(owner);
       step({ kind: "failed", error: failure });
 
       return;
@@ -295,6 +320,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
             {original !== "" && (
               <UserMessagePreview
                 editable={onEdit !== undefined}
+                cut={view.pending !== true && view.clipped && whole === undefined}
                 onExpand={() => void readWhole("Couldn't load the rest of the message")}
               >
                 <UserMessageText text={original} />
@@ -365,8 +391,8 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               }
               onRemoveAttachment={(id) => step({ kind: "removed-attachment", id })}
               modelsView={branchModel?.catalog}
-              model={edit.model ?? branchModel?.model}
-              thinking={edit.model === undefined ? branchModel?.thinkingLevel : edit.thinkingLevel}
+              model={ownModel ?? branchModel?.model}
+              thinking={ownModel === undefined ? branchModel?.thinkingLevel : edit.thinkingLevel}
               onSelectModel={
                 editing?.picksModel === true
                   ? (option, thinkingLevel) =>
@@ -380,6 +406,28 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           </div>
         )}
       </Message>
+      {view.pending === true && view.actions !== undefined && (
+        <div {...props(turnStyles.messageControls)}>
+          <Button
+            variant="ghost"
+            size="xs"
+            iconOnly
+            icon="pencil"
+            aria-label="Edit Message"
+            disabled={view.actions.editWaits !== undefined}
+            disabledReason={view.actions.editWaits}
+            onClick={view.actions.onEdit}
+          />
+          <Button
+            variant="ghost"
+            size="xs"
+            iconOnly
+            icon="trash"
+            aria-label="Remove Message"
+            onClick={view.actions.onRemove}
+          />
+        </div>
+      )}
       {view.pending !== true &&
         edit === undefined &&
         view.branch !== undefined &&

@@ -416,11 +416,15 @@ describe("ChatTranscript", () => {
       work: {},
       steps: [],
     };
-    const failed = (failure: ChatsRunView["failure"], error: string): string =>
+    const failed = (
+      failure: ChatsRunView["failure"],
+      error: string,
+      after: readonly ChatsTurn[] = [],
+    ): string =>
       renderToStaticMarkup(
         <ManageProviders value={() => undefined}>
           <ChatTranscript
-            turns={[turn]}
+            turns={[turn, ...after]}
             runs={[
               {
                 id: "run_fail",
@@ -453,7 +457,7 @@ describe("ChatTranscript", () => {
     expect(compact).toContain("Compact Chat");
 
     expect(failed("auth", "401 invalid x-api-key")).toContain("Sign In Again");
-    expect(failed("quota", "Your credit balance is too low")).toContain('aria-description="Model:');
+    expect(failed("quota", "Your credit balance is too low")).toContain("Choose Another Model");
 
     const unclassed = failed(undefined, "Request failed: 401 unauthorized");
     expect(unclassed).toContain("The provider rejected the sign-in.");
@@ -461,6 +465,12 @@ describe("ChatTranscript", () => {
 
     const provider = failed("provider", "This request was blocked.");
     expect(provider).toContain('role="alert">This request was blocked.</div>');
+
+    const older = failed("context_window", "The chat doesn't fit.", [
+      { ...turn, id: "turn_next", run: "run_next" },
+    ]);
+    expect(older).toContain("This chat no longer fits the model&#x27;s context window.");
+    expect(older).not.toContain("Compact Chat");
   });
 
   it("draws a subagent's report and a late answer as one line each, never as the owner's prompt, and keeps a mid-run report under the prompt it serves", () => {
@@ -698,7 +708,7 @@ describe("SecretCard", () => {
     expect(html).toContain("Open linear.app");
     expect(html).toContain("Used to fetch issue details for the release checklist.");
     expect(html).toContain("Paste it here");
-    expect(html).toContain("Saved to a private file only the agent&#x27;s commands can read.");
+    expect(html).toContain("Saved to a private file. The model isn&#x27;t shown it.");
     expect(html).toContain("Delete after 24 hours");
     expect(html).toContain("Decline");
     expect(html).toContain(">Save<");

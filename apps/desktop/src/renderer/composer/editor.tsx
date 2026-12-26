@@ -196,6 +196,8 @@ export function ComposerEditor({
           }
 
           const text = event.clipboardData?.getData("text/plain") ?? "";
+
+          if (text === "") return true;
           const clipboard = clipboardReferenceFromPaste(text);
 
           view.dispatch(

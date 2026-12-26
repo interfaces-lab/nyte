@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CSSProperties, KeyboardEvent, ReactElement, ReactNode, Ref } from "react";
+import { listenerSet } from "../lib/listener-set.ts";
 import { boxStyle, edgeBox, layoutGeometry, splitFits, WHOLE } from "./geometry.ts";
 import type { Box, Geometry, PaneMetrics, Separator } from "./geometry.ts";
 import { layoutStyles as styles } from "./layout.stylex.ts";
@@ -118,22 +119,20 @@ const RESIZE_RULES: LayoutRules<unknown> = {
 
 const SPLIT_EDGES: readonly Edge[] = ["end", "bottom"];
 
+type PaneFrame = ReturnType<typeof createFrame>;
+
 function createFrame() {
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let size: Frame | undefined;
 
   return {
     size: () => size,
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     watch: (element: HTMLElement | null): (() => void) => {
       const observer = new ResizeObserver(([entry]) => {
         if (entry === undefined) return;
         size = { width: entry.contentRect.width, height: entry.contentRect.height };
-        for (const listener of listeners) listener();
+        listeners.notify();
       });
 
       if (element !== null) observer.observe(element);
@@ -363,6 +362,7 @@ export function PaneLayout<C>({
             <LayoutSash
               key={separatorKey(separator)}
               layout={layout}
+              frame={frame}
               separator={separator}
               geometry={geometry}
               root={root}
@@ -471,6 +471,7 @@ function PaneSlot<C>({
 
 interface LayoutSashProps {
   readonly layout: Layout<unknown>;
+  readonly frame: PaneFrame;
   readonly separator: Separator;
   readonly geometry: Geometry;
   readonly root: { readonly current: HTMLDivElement | null };
@@ -506,6 +507,7 @@ function sashStyle(separator: Separator, gap: number): CSSProperties {
 
 function LayoutSash({
   layout,
+  frame,
   separator,
   geometry,
   root,
@@ -524,7 +526,20 @@ function LayoutSash({
     .slice(0, separator.index + 1)
     .filter((child) => child.collapsed !== true)
     .reduce((sum, child) => sum + weight(child.size), 0);
-  const value = { now: total === 0 ? 50 : Math.round((leading / total) * 100), min: 0, max: 100 };
+  const weighted = total === 0 ? 50 : Math.round((leading / total) * 100);
+  const now = useSyncExternalStore(frame.subscribe, () => {
+    const size = frame.size();
+    const spans =
+      size === undefined ? undefined : measureSeparator(layout, separator, geometry, size, metrics);
+
+    if (spans === undefined) return weighted;
+    const lengths = spans.spans.map((span) => span.length);
+    const whole = lengths.reduce((sum, length) => sum + length, 0);
+    const before = lengths.slice(0, spans.at + 1).reduce((sum, length) => sum + length, 0);
+
+    return whole === 0 ? weighted : Math.round((before / whole) * 100);
+  });
+  const value = { now, min: 0, max: 100 };
 
   const measured = () => {
     const element = root.current;

@@ -11,6 +11,7 @@ export const GENERAL_DEFAULTS = {
   startWith: "nyte",
   installUpdates: true,
   dockIcon: "system",
+  menuBarIcon: true,
 } as const satisfies ShellGeneralSettings;
 
 const DockIcon = Type.Enum(["system", "day", "night"]);
@@ -23,6 +24,7 @@ export const GeneralChange = Type.Object(
     startWith: Type.Optional(App),
     installUpdates: Type.Optional(Type.Boolean()),
     dockIcon: Type.Optional(DockIcon),
+    menuBarIcon: Type.Optional(Type.Boolean()),
     onboarded: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
@@ -33,6 +35,7 @@ const Kept = Type.Object({
   startWith: App,
   installUpdates: Type.Optional(Type.Boolean()),
   dockIcon: Type.Optional(DockIcon),
+  menuBarIcon: Type.Optional(Type.Boolean()),
   onboarded: Type.Optional(Type.Boolean()),
   codeFolder: Type.Optional(Type.String()),
 });
@@ -75,6 +78,7 @@ export function generalSettingsStore(
     startWith: kept.startWith,
     installUpdates: kept.installUpdates ?? GENERAL_DEFAULTS.installUpdates,
     dockIcon: kept.dockIcon ?? GENERAL_DEFAULTS.dockIcon,
+    menuBarIcon: kept.menuBarIcon ?? GENERAL_DEFAULTS.menuBarIcon,
     onboarded: kept.onboarded ?? true,
   });
 

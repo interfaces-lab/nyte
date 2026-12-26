@@ -6,7 +6,6 @@ import {
   pendingHunks,
   splitLines,
   stepReview,
-  undoEdit,
 } from "./review-hunks.ts";
 import type { ReviewHunk } from "./review-hunks.ts";
 
@@ -23,14 +22,6 @@ function applyAll(base: string, hunks: readonly ReviewHunk[]): string {
   return out.concat(lines.slice(at)).join("");
 }
 
-function applyEdit(text: string, edit: ReturnType<typeof undoEdit>): string {
-  const lines = text.split(/(?<=\n)/u);
-  const offset = (position: { line: number; character: number }): number =>
-    lines.slice(0, position.line).join("").length + position.character;
-
-  return text.slice(0, offset(edit.range.start)) + edit.text + text.slice(offset(edit.range.end));
-}
-
 describe("diffHunks", () => {
   test("preserves CRLF breaks and trailing-newline changes on the last line", () => {
     expect(diffHunks("a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n")).toEqual([
@@ -45,7 +36,7 @@ describe("diffHunks", () => {
     ]);
   });
 
-  test("keeping every hunk gives the file, undoing every hunk gives base", () => {
+  test("keeping every hunk gives the file", () => {
     const base = Array.from({ length: 400 }, (_, index) => `line ${String(index % 37)}\n`).join("");
     const current = splitLines(base)
       .map((line, index) => (index % 7 === 0 ? `changed ${String(index)}\n` : line))
@@ -55,9 +46,6 @@ describe("diffHunks", () => {
     const hunks = diffHunks(base, current);
 
     expect(applyAll(base, hunks)).toBe(current);
-    expect(hunks.reduceRight((text, hunk) => applyEdit(text, undoEdit(text, hunk)), current)).toBe(
-      base,
-    );
   });
 
   test("a heavy rewrite of a large file stays fast", () => {
@@ -92,7 +80,7 @@ test("pendingHunks hides only unsaved owner changes that miss every agent hunk, 
   ]);
 });
 
-describe("keep and undo", () => {
+describe("keep", () => {
   const base = "a\nb\nc\nd\ne\n";
   const current = "a\nB\nc\nd\nE\nf\n";
   const [first, second] = diffHunks(base, current);
@@ -108,17 +96,6 @@ describe("keep and undo", () => {
 
     if (made === undefined) throw new Error("no hunk");
     expect(keptBase(undefined, made)).toBe("x\n");
-  });
-
-  test("undoEdit replaces a hunk's added lines with base's", () => {
-    if (second === undefined) throw new Error("no hunk");
-    const edit = undoEdit(current, second);
-
-    expect(edit).toEqual({
-      range: { start: { line: 4, character: 0 }, end: { line: 6, character: 0 } },
-      text: "e\n",
-    });
-    expect(applyEdit(current, edit)).toBe("a\nB\nc\nd\ne\n");
   });
 });
 

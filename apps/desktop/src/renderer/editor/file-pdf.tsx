@@ -40,7 +40,7 @@ export function FilePdf(input: {
   return <PdfDocument {...input} runtime={loaded.module} />;
 }
 
-function PdfDocument(input: {
+export function PdfDocument(input: {
   readonly active: boolean;
   readonly document: MediaFile;
   readonly url: string;
@@ -93,13 +93,15 @@ function PdfDocument(input: {
   }
 
   return (
-    <div {...viewerRoot(input.active)}>
+    <>
       {open}
-      <runtime.PdfViewer
-        file={opened.version === version ? opened.file : undefined}
-        label={path.split("/").at(-1) ?? path}
-      />
-    </div>
+      <div {...viewerRoot(input.active)}>
+        <runtime.PdfViewer
+          file={opened.version === version ? opened.file : undefined}
+          label={path.split("/").at(-1) ?? path}
+        />
+      </div>
+    </>
   );
 }
 

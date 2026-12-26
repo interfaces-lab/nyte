@@ -19,6 +19,7 @@ const styles = create({
     overflowWrap: "anywhere",
     textWrap: "pretty",
   },
+  trust: { paddingBlockStart: space.s1 },
   failed: { color: role.contentAccent },
   detail: {
     maxHeight: "10lh",
@@ -37,10 +38,12 @@ export function GitResult({
   result,
   onDismiss,
   onOpenLink,
+  onTrustAndCommit,
 }: {
   readonly result: GitActionResult;
   readonly onDismiss?: () => void;
   readonly onOpenLink?: (url: string) => void;
+  readonly onTrustAndCommit?: () => void;
 }): ReactElement {
   const { tone, detail, url } = result;
 
@@ -54,6 +57,13 @@ export function GitResult({
           <div tabIndex={0} role="group" aria-label="Details" {...props(text.xs, styles.detail)}>
             {detail}
           </div>
+        )}
+        {onTrustAndCommit !== undefined && (
+          <span {...props(styles.trust)}>
+            <Button size="sm" variant="outline" onClick={onTrustAndCommit}>
+              Trust and Commit
+            </Button>
+          </span>
         )}
         {url !== undefined && (
           <span>

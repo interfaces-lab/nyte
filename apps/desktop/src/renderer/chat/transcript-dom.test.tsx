@@ -386,3 +386,86 @@ test("a group opened in an earlier session is open when its chat is read again",
     JSON.stringify([["call:1", false]]),
   );
 });
+
+test("the end of a reply is told to a screen reader, and opening a finished chat isn't", () => {
+  const turn: ChatsTurn = {
+    id: "turn_1",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: "Fix it.",
+    work: {},
+    steps: [],
+  };
+  const at = (status: ChatsRunView["status"]): ReactElement => (
+    <ChatTranscript
+      turns={[turn]}
+      runs={[{ id: "run_1", status, created_at: AT }]}
+      work={new Map()}
+      scope={scope}
+    />
+  );
+  const said = (host: HTMLElement): string =>
+    [...host.querySelectorAll('[role="status"]')].map((part) => part.textContent).join(" ");
+
+  const opened = mount(at("completed"));
+  expect(said(opened.host)).not.toContain("Reply finished");
+
+  const { host, show } = mount(at("running"));
+  show(at("completed"));
+  expect(said(host)).toContain("Reply finished");
+});
+
+async function frame(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+  });
+}
+
+test("the page before the one that just loaded is asked for next, not the same one again", async () => {
+  const turn: ChatsTurn = {
+    id: "turn_1",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: "Fix it.",
+    work: {},
+    steps: [],
+  };
+  const older = { ...turn, id: "turn_0", run: "run_0" };
+  const third = vi.fn(() => new Promise<number>(() => undefined));
+  const loaded = Promise.withResolvers<number>();
+  const second = vi.fn(() => loaded.promise);
+  const at = (
+    turns: readonly ChatsTurn[],
+    loadEarlier: (() => Promise<number>) | undefined,
+  ): ReactElement => (
+    <ChatTranscript
+      turns={turns}
+      runs={[]}
+      work={new Map()}
+      scope={scope}
+      loadEarlier={loadEarlier}
+    />
+  );
+  const { host, show } = mount(at([turn], second));
+  await frame();
+  const viewport = host.querySelector('[aria-label="Messages"]');
+  if (viewport === null) throw new Error("no transcript");
+  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
+  act(() => void viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -10 })));
+  act(() => void viewport.dispatchEvent(new Event("scroll")));
+  expect(second).toHaveBeenCalledTimes(1);
+
+  show(at([older, turn], third));
+  await act(async () => {
+    loaded.resolve(1);
+    await loaded.promise;
+  });
+  await frame();
+
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(third).toHaveBeenCalledTimes(1);
+});

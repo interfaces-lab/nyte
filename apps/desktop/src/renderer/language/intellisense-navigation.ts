@@ -178,7 +178,7 @@ export function createNavigation(input: NavigationInput) {
           : await requestDocumentSymbols({
               ...input.fileReq(signal),
               path: target.path,
-              through: target.path.startsWith("/") ? (input.through ?? input.path) : undefined,
+              through: undefined,
             }).catch(() => []);
         const end =
           symbols.find((symbol) => symbol.line === target.line)?.endLine ??

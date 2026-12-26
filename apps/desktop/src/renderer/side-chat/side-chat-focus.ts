@@ -1,3 +1,4 @@
+import { freeKey, primaryModifier } from "../lib/window-keys.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import "./side-chat-kind.ts";
@@ -63,11 +64,11 @@ export function toggleSideChat(view: WorkbenchViewKey): void {
 export function togglesSideChat(
   event: Pick<
     KeyboardEvent,
-    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing"
   >,
   mac: boolean,
 ): boolean {
-  if (event.isComposing || event.shiftKey || event.altKey || event.code !== "KeyJ") return false;
+  if (!freeKey(event) || event.shiftKey || event.altKey || event.code !== "KeyJ") return false;
 
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return primaryModifier(event, mac);
 }

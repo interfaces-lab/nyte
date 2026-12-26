@@ -1,22 +1,22 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ReviewFile } from "@nyte-ai/sdk/server";
 import type { FileContents } from "@nyte-ai/ui/diffs";
-import type { EditorSelection, TextEdit } from "@nyte-ai/ui/diffs/edit";
+import type { EditorSelection } from "@nyte-ai/ui/diffs/edit";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
 import { addCommentToChat } from "../shared/comment-box.tsx";
 import type { CommentLines } from "../shared/comment-box.tsx";
-import { replaceContents } from "../editing/outside-edits.ts";
 import { adoptSheet } from "../editing/pierre-editor.ts";
 import type { AnnotationLines } from "./annotation-lines.ts";
 import type { ReviewFeed, ReviewJump } from "./review-feed.ts";
 import {
+  agentEdit,
   hunkAtLine,
   keptBase,
   pendingHunks,
   sameHunk,
   splitLines,
-  undoEdit,
 } from "./review-hunks.ts";
 import type { ReviewHunk } from "./review-hunks.ts";
 
@@ -42,6 +42,8 @@ interface ReviewState {
   readonly busy: boolean;
   /** The file on disk holds edits that the unsaved text here doesn't. */
   readonly conflict: boolean;
+  /** The server can undo an edit. One of an earlier version can't. */
+  readonly undoes: boolean;
 }
 
 export interface DocumentReview {
@@ -54,7 +56,7 @@ export interface DocumentReview {
 }
 
 export interface ReviewSessionInput {
-  readonly connection: Pick<Connection, "call">;
+  readonly connection: Pick<Connection, "call" | "supports">;
   readonly folder: string;
   readonly path: string;
   readonly feed: ReviewFeed | null;
@@ -62,7 +64,6 @@ export interface ReviewSessionInput {
     | {
         getText(): string;
         getFile(): FileContents | undefined;
-        applyEdits(edits: TextEdit[]): void;
         getViewState(): { readonly selections?: EditorSelection[] };
       }
     | undefined;
@@ -84,7 +85,10 @@ const IDLE: ReviewState = {
   slots: new Map(),
   busy: false,
   conflict: false,
+  undoes: true,
 };
+
+export const UNDO_NEEDS_UPDATE = "Update the Nyte server to undo an agent’s edits.";
 
 const ADDED = "var(--diffs-addition-base)";
 const REMOVED = "var(--diffs-deletion-base)";
@@ -132,6 +136,14 @@ function reviewSheetText(
   return rules.join("\n");
 }
 
+interface ReviewedDocument {
+  /** Runs `work` with the version of the text once the server has all of it. */
+  readonly atVersion: <Answer>(
+    work: (document: { readonly id?: string; readonly document: number }) => Promise<Answer>,
+  ) => Promise<Answer>;
+  readonly scrollToLine: (line: number) => void;
+}
+
 export class ReviewSession {
   private state: ReviewState = IDLE;
   private readonly listeners = new Set<() => void>();
@@ -146,13 +158,13 @@ export class ReviewSession {
 
   private readonly input: ReviewSessionInput;
   private loaded = "";
-  private document: { save: () => Promise<void>; scrollToLine: (line: number) => void } | undefined;
+  private document: ReviewedDocument | undefined;
 
   constructor(input: ReviewSessionInput) {
     this.input = input;
   }
 
-  bind(document: { save: () => Promise<void>; scrollToLine: (line: number) => void }): void {
+  bind(document: ReviewedDocument): void {
     this.document = document;
   }
 
@@ -217,7 +229,7 @@ export class ReviewSession {
     this.input.feed?.requestJump(this.input.path, "first");
   }
 
-  sourceShown(): boolean {
+  private sourceShown(): boolean {
     return this.input.editor() !== undefined;
   }
 
@@ -249,20 +261,7 @@ export class ReviewSession {
   }
 
   undo(index: number): void {
-    void this.act(index, async (hunk, entry, text) => {
-      const editor = this.input.editor();
-
-      if (editor === undefined) return;
-      if (entry.created && entry.base === undefined && hunk.added.join("") === text) {
-        await this.remove();
-
-        return;
-      }
-      const edit = undoEdit(text, hunk);
-
-      editor.applyEdits([{ range: edit.range, newText: edit.text }]);
-      await this.document?.save();
-    });
+    void this.act(index, (hunk, entry) => this.takeOut(entry, hunk));
   }
 
   keepFile(): void {
@@ -271,17 +270,49 @@ export class ReviewSession {
 
   undoFile(): void {
     const entry = this.state.entry;
-    const editor = this.input.editor();
 
-    if (entry === undefined || entry.too_large === true || editor === undefined) return;
-    void this.run(async () => {
-      if (entry.base === undefined) {
-        await this.remove();
+    if (entry === undefined || entry.too_large === true) return;
+    void this.run(() => this.takeOut(entry));
+  }
 
-        return;
-      }
-      replaceContents(editor, entry.base);
-      await this.document?.save();
+  private async takeOut(entry: ReviewFile, hunk?: ReviewHunk): Promise<void> {
+    const { folder, path, connection } = this.input;
+
+    if (!this.state.undoes) throw new Error(UNDO_NEEDS_UPDATE);
+    try {
+      const undone = await this.document?.atVersion(async (document) => {
+        const edit = hunk && agentEdit(entry.base ?? "", this.saved ?? this.currentText(), hunk);
+
+        if (hunk !== undefined && edit === undefined) return this.tellItChanged();
+
+        return connection.call("review.undo", {
+          folder,
+          path,
+          version: entry.version,
+          ...document,
+          ...(edit !== undefined && { edit }),
+        });
+      });
+
+      if (undone?.removed === true) this.input.onRemoved?.();
+      if (undone?.left === undefined) return;
+      toast.add({
+        type: "warning",
+        title: hunk === undefined ? "Some edits are still there" : "The edit is still there",
+        description:
+          "You changed the same lines and haven’t saved that. Save or discard your changes first.",
+      });
+    } catch (cause) {
+      if (!(cause instanceof ServerError && cause.code === "conflict")) throw cause;
+      this.tellItChanged();
+    }
+  }
+
+  private tellItChanged(): void {
+    toast.add({
+      type: "error",
+      title: "The file changed under this edit",
+      description: "Try again on the edit as it is now.",
     });
   }
 
@@ -422,14 +453,6 @@ export class ReviewSession {
     }
   }
 
-  private async remove(): Promise<void> {
-    await this.input.connection.call("files.remove", {
-      folder: this.input.folder,
-      paths: [this.input.path],
-    });
-    this.input.onRemoved?.();
-  }
-
   private async run(work: () => Promise<void>): Promise<void> {
     if (this.state.busy) return;
     this.set({ busy: true });
@@ -448,29 +471,24 @@ export class ReviewSession {
 
   private async act(
     index: number,
-    work: (hunk: ReviewHunk, entry: ReviewFile, text: string) => Promise<void>,
+    work: (hunk: ReviewHunk, entry: ReviewFile) => Promise<void>,
   ): Promise<void> {
     const shown = this.state.hunks[index];
 
     await this.run(async () => {
       const entry = this.state.entry;
-      const text = this.currentText();
       const fresh =
         entry === undefined
           ? []
-          : pendingHunks({ base: entry.base, current: text, saved: this.saved });
+          : pendingHunks({ base: entry.base, current: this.currentText(), saved: this.saved });
       const hunk = shown === undefined ? undefined : fresh.find((found) => sameHunk(found, shown));
 
       if (entry === undefined || hunk === undefined) {
-        toast.add({
-          type: "error",
-          title: "The file changed under this edit",
-          description: "Try again on the edit as it is now.",
-        });
+        this.tellItChanged();
 
         return;
       }
-      await work(hunk, entry, text);
+      await work(hunk, entry);
     });
   }
 
@@ -487,8 +505,10 @@ export class ReviewSession {
       entry === undefined || entry.too_large === true
         ? []
         : pendingHunks({ base: entry.base, current: this.currentText(), saved: this.saved });
+    const undoes = this.input.connection.supports("review.undo");
     const same =
       entry === this.state.entry &&
+      undoes === this.state.undoes &&
       hunks.length === this.state.hunks.length &&
       hunks.every((hunk, index) => {
         const held = this.state.hunks[index];
@@ -496,7 +516,7 @@ export class ReviewSession {
         return held !== undefined && held.start === hunk.start && sameHunk(held, hunk);
       });
 
-    if (!same) this.set({ entry, hunks });
+    if (!same) this.set({ entry, hunks, undoes });
     this.takeJump();
   }
 

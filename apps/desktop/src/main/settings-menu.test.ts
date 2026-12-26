@@ -11,9 +11,15 @@ function items(menu: readonly MenuItemConstructorOptions[]): MenuItemConstructor
 
 test("in the Settings window, ⌘W closes the window and no chat or editor command is in reach", () => {
   for (const platform of ["darwin", "linux"] as const) {
-    const openSettings = vi.fn();
     const all = items(
-      settingsMenuTemplate({ platform, name: "Nyte", openSettings, checkForUpdates: vi.fn() }),
+      settingsMenuTemplate({
+        platform,
+        name: "Nyte",
+        about: vi.fn(),
+        checkForUpdates: vi.fn(),
+        openSettings: vi.fn(),
+        openLink: vi.fn(),
+      }),
     );
     const byKey = (accelerator: string) => all.filter((item) => item.accelerator === accelerator);
 

@@ -63,6 +63,31 @@ test("one read is in flight at a time, and a path the answer omits reads as empt
   );
 });
 
+test("a retry reads a failed patch again and leaves the ones that were read", async () => {
+  const loader = createPatchLoader();
+  const current = source("k1", ["a", "b"]);
+  loader.setSource(current.value);
+  loader.mount("a");
+  await settled();
+  current.reads[0]?.answer([binary("a")]);
+  await settled();
+  loader.mount("b");
+  await settled();
+  current.reads[1]?.fail(new Error("git stopped"));
+  await settled();
+  assert.equal(loader.getSnapshot().fresh.get("b")?.kind, "failed");
+
+  loader.retry();
+  await settled();
+  assert.deepEqual(current.reads.at(-1)?.paths, ["b"]);
+  assert.equal(current.reads.length, 3);
+  assert.equal(loader.getSnapshot().fresh.get("b"), undefined);
+
+  current.reads[2]?.answer([binary("b")]);
+  await settled();
+  assert.equal(loader.getSnapshot().fresh.get("b")?.kind, "binary");
+});
+
 test("mark-all reads in protocol-sized batches and settles even when a batch fails", async () => {
   const loader = createPatchLoader();
   const paths = Array.from({ length: PATCH_READ_MAX + 4 }, (_, index) => `file-${index}`);

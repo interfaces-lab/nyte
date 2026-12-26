@@ -31,15 +31,14 @@ import type { TreeFeed } from "./tree-feed.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
-import { mentionFileAt } from "../lib/use-folder-files.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
 import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
 import type { DeleteTarget } from "../editing/delete-entries.tsx";
-import { addToChat, NO_CHAT } from "../shared/add-to-chat.ts";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
+  addPathToChat,
   ExplorerActionBar,
   joinAbsolutePath,
   parentDirectory,
@@ -49,6 +48,7 @@ import {
 import type { ExplorerPrompt, ExplorerPromptOutcome } from "./explorer-actions.tsx";
 import { baseName } from "./format.ts";
 import { moveEntry } from "./move-entry.ts";
+import { createMoveQuestion, MoveDialog } from "./move-question.tsx";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
 const ROW_HEIGHT = 24;
@@ -268,6 +268,7 @@ export function Explorer({
   const treeStatusTheme = useTreeStatusTheme();
 
   const [drag] = useState(createDragHold);
+  const [moveQuestion] = useState(createMoveQuestion);
   const treeFeed = useRef<TreeFeed | null>(null);
 
   const moved = (from: string, to: string): void => {
@@ -301,9 +302,25 @@ export function Explorer({
         return true;
       },
       onDropComplete: (event) => {
-        void saveDrop(model, event, async (move, entryKind) => {
-          warnMoved(move.from, await moveEntry(connection, folder, { ...move, entryKind }));
-        }).then((moves) => {
+        let plain: ReadonlySet<string> | undefined;
+
+        void saveDrop(
+          model,
+          event,
+          async (move, entryKind) => {
+            const updateImports = plain?.has(move.from) !== true;
+
+            warnMoved(
+              move.from,
+              await moveEntry(connection, folder, { ...move, entryKind }, updateImports),
+            );
+          },
+          async (moves) => {
+            plain = await moveQuestion.ask(connection, folder, moves);
+
+            return plain !== undefined;
+          },
+        ).then((moves) => {
           for (const move of moves) moved(move.from, move.to);
         });
       },
@@ -354,6 +371,7 @@ export function Explorer({
   }>({ signalSeq: 0, prompt: null });
 
   const nextPromptId = useRef(1);
+  const root = useRef<HTMLDivElement>(null);
   const skipMenuFocusReturn = useRef(false);
   const menuRow = useRef<HTMLElement | undefined>(undefined);
   const [entered, setEntered] = useState(false);
@@ -483,18 +501,6 @@ export function Explorer({
     startRename(kind === "file" ? to : `${to}/`, kind);
   };
 
-  const addFileToChat = (path: string, kind: "file" | "folder"): void => {
-    const file = mentionFileAt(joinAbsolutePath(folder, path), kind);
-
-    if (!addToChat({ reference: { kind: "file", file } })) {
-      toast.add({
-        type: "error",
-        title: `Couldn’t add ${baseName(path)} to the chat`,
-        description: NO_CHAT,
-      });
-    }
-  };
-
   const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (
       event.defaultPrevented ||
@@ -585,13 +591,14 @@ export function Explorer({
   };
 
   return (
-    <div {...props(styles.root)}>
+    <div ref={root} {...props(styles.root)}>
       {activePrompt !== null && (
         <ExplorerActionBar
           key={activePrompt.id}
           prompt={activePrompt}
           connection={connection}
           folder={folder}
+          question={moveQuestion}
           onCancel={closePrompt}
           onComplete={handlePromptComplete}
         />
@@ -710,7 +717,7 @@ export function Explorer({
                 icon="bubble"
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
-                  addFileToChat(menuTarget.path, menuTarget.kind);
+                  addPathToChat(fullPaths[0] ?? folder, menuTarget.kind);
                 }}
               >
                 {menuTarget.kind === "file" ? "Add File to Chat" : "Add Folder to Chat"}
@@ -778,6 +785,10 @@ export function Explorer({
         </p>
       )}
 
+      <MoveDialog
+        question={moveQuestion}
+        finalFocus={() => root.current?.querySelector("input") ?? focusedRow(model) ?? true}
+      />
       <DeleteDialog
         handle={deleteDialog}
         connection={connection}

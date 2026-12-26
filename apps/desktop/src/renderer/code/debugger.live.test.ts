@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { open } from "@nyte-ai/sdk/connect";
@@ -239,11 +239,14 @@ describe.skipIf(HOME === "")(
     });
 
     test("a vitest test of packages/sdk", { timeout: 90_000 }, async () => {
+      const path = "packages/sdk/test/server-patch.test.ts";
+      const text = readFileSync(join(REPO, path), "utf8");
+      const start = text.indexOf("const events", text.indexOf('const start = "héllo 👋";'));
       const { pid, stepped, ...seen } = await debugged({
         root: REPO,
-        path: "packages/sdk/test/server-patch.test.ts",
+        path,
         test: "string patches > cuts and appends in UTF-16 code units",
-        at: { path: "packages/sdk/test/server-patch.test.ts", line: 185 },
+        at: { path, line: text.slice(0, start).split("\n").length },
         evaluates: ["start.length", "process.pid"],
       });
 

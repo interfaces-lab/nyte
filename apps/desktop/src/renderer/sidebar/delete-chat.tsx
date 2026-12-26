@@ -56,7 +56,7 @@ export function useDeleteChat({
     dialog: (
       <ConfirmDialog handle={handle} finalFocus={finalFocus}>
         {() => ({
-          title: "Delete Chat",
+          title: "Delete this chat?",
           confirmLabel: ended ? "Delete Chat" : "Stop and Delete",
           description: ended
             ? `This deletes ${deleted}. This can't be undone.`

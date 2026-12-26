@@ -26,13 +26,15 @@ function fakeServer(answers: Record<string, (params: Record<string, unknown>) =>
   };
 
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the git calls the commit bar makes.
-  return { calls, connection: { call } as unknown as Connection };
+  return { calls, connection: { call, supports: () => true } as unknown as Connection };
 }
 
 const settled = {
   onBranchCreated: () => undefined,
   onCommitted: () => undefined,
   options: {},
+  branch: "topic",
+  remote: "origin",
 } as const;
 
 describe("commit bar actions on the new git methods", () => {
@@ -178,7 +180,7 @@ describe("commit bar actions on the new git methods", () => {
       branch: { kind: "detached", label: "abc1234" },
       github: { gh: "missing" },
       conflicted: [],
-      pushesToDefault: undefined,
+      pushBlocker: undefined,
       stagesFirst: false,
     } as const;
 
@@ -208,8 +210,15 @@ describe("commit bar actions on the new git methods", () => {
     default: "origin/main",
   };
 
-  test("a pull request from the default branch is refused before the commit and the push", async () => {
-    const server = fakeServer({ "git.refs": () => onMain });
+  const onTopic = (upstream?: string) => ({
+    branch: "topic",
+    branches: [{ name: "topic", commit: "1", ...(upstream === undefined ? {} : { upstream }) }],
+    remotes: ["origin", "upstream"],
+    default: "origin/main",
+  });
+
+  test("a pull request from a branch that tracks another remote's main commits and pushes nothing", async () => {
+    const server = fakeServer({ "git.refs": () => onTopic("upstream/main") });
 
     const result = await runCommitAction({
       ...settled,
@@ -220,11 +229,85 @@ describe("commit bar actions on the new git methods", () => {
       files: { kind: "all" },
     });
 
-    assert.equal(result.tone, "error");
-    assert.match(result.text, /pushes to main, the default branch/u);
+    assert.match(result.detail ?? "", /topic tracks upstream\/main/u);
     assert.deepEqual(
       server.calls.map((call) => call.method),
       ["git.refs"],
+    );
+  });
+
+  const fork = {
+    branch: "main",
+    branches: [{ name: "main", commit: "1", upstream: "fork/main" }],
+    remotes: ["origin", "fork"],
+    default: "origin/main",
+  };
+
+  const refuses = () => {
+    throw new ServerError("conflict", "main is the default branch of fork.");
+  };
+
+  const fromMain = {
+    ...settled,
+    branch: "main",
+    folder: "/r",
+    action: "commit-pull-request",
+    message: "Close tabs",
+    files: { kind: "all" },
+  } as const;
+
+  test("a push only the server knows to refuse is refused before the commit", async () => {
+    const server = fakeServer({ "git.refs": () => fork, "git.check_push": refuses });
+
+    assert.deepEqual(await runCommitAction({ ...fromMain, connection: server.connection }), {
+      tone: "error",
+      text: "Nothing was committed or pushed.",
+      detail: "main is the default branch of fork.",
+    });
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      ["git.refs", "git.check_push", "git.check_commit"],
+    );
+  });
+
+  test("a push refused after the commit says that the commit was made", async () => {
+    const server = fakeServer({ "git.refs": () => fork, "git.push": refuses });
+
+    assert.deepEqual(await runCommitAction({ ...fromMain, connection: server.connection }), {
+      tone: "error",
+      text: "Committed. Nothing was pushed.",
+      detail: "main is the default branch of fork.",
+    });
+  });
+
+  test("a branch switched while the commit runs isn't pushed", async () => {
+    let switched = false;
+    const server = fakeServer({
+      "git.refs": () => (switched ? onMain : onTopic()),
+      "git.commit": () => {
+        switched = true;
+
+        return { cursor: "1" };
+      },
+    });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "all" },
+    });
+
+    assert.deepEqual(result, {
+      tone: "error",
+      text: "Committed. Nothing was pushed.",
+      detail: "topic is no longer checked out.",
+    });
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      ["git.refs", "git.check_push", "git.commit", "git.refs"],
     );
   });
 
@@ -238,12 +321,12 @@ describe("commit bar actions on the new git methods", () => {
       repository: { owner: "a", name: "b", remote: "origin", url: "https://github.com/a/b" },
     },
     conflicted: [],
-    pushesToDefault: undefined,
+    pushBlocker: undefined,
     stagesFirst: false,
   } as const;
 
   test("the pull request rows are off on the default branch, and committing to it is not", () => {
-    const state = { ...ready, pushesToDefault: "This branch pushes to main." };
+    const state = { ...ready, pushBlocker: "This branch pushes to main." };
 
     assert.equal(commitActionDisabledReason("pull-request", state), "This branch pushes to main.");
     assert.equal(
@@ -312,14 +395,149 @@ describe("commit bar actions on the new git methods", () => {
     });
     assert.deepEqual(
       server.calls.map((call) => call.method),
-      ["git.refs", "git.commit", "git.push", "github.create_pull_request"],
+      [
+        "git.refs",
+        "git.check_push",
+        "git.commit",
+        "git.refs",
+        "git.push",
+        "github.create_pull_request",
+      ],
     );
-    assert.deepEqual(server.calls[3]?.params, { folder: "/r", title: "Close tabs" });
+    assert.equal(server.calls[4]?.params["pull_request"], "topic");
+    assert.deepEqual(server.calls[5]?.params, {
+      folder: "/r",
+      branch: "topic",
+      title: "Close tabs",
+    });
+  });
+
+  const untrusted = {
+    "git.check_commit": () => ({
+      folder: "/r",
+      commit: ["hook pre-commit"],
+      push: ["hook pre-push"],
+      state: "s1",
+    }),
+  };
+
+  const waits = () => {
+    throw new ServerError("conflict", "Trust this folder first.");
+  };
+
+  test("a commit that waits for trust says what would run, and trusts nothing", async () => {
+    const server = fakeServer({ ...untrusted, "git.commit": waits });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-push",
+      message: "Close tabs",
+      files: { kind: "all" },
+    });
+
+    assert.deepEqual(result, {
+      tone: "error",
+      text: "The commit didn’t go through.",
+      detail:
+        "Git would use the hook pre-commit and the hook pre-push here, which the repository sets up. Nyte leaves that off until /r is trusted.",
+      trust: { folder: "/r", runs: ["hook pre-commit", "hook pre-push"], state: "s1" },
+    });
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      ["git.commit", "git.check_commit"],
+    );
+    assert.deepEqual(server.calls[1]?.params, { folder: "/r", stage: ["."], push: true });
+  });
+
+  test("a pull request's check that waits for trust offers it before the commit", async () => {
+    const server = fakeServer({
+      ...untrusted,
+      "git.refs": () => onTopic(),
+      "git.check_push": waits,
+    });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "all" },
+    });
+
+    assert.equal(result.text, "Nothing was committed or pushed.");
+    assert.equal(result.trust?.folder, "/r");
+
+    const onDefault = fakeServer({ ...untrusted, "git.refs": () => onMain });
+
+    const refused = await runCommitAction({
+      ...settled,
+      branch: "main",
+      connection: onDefault.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "all" },
+    });
+
+    assert.equal(refused.trust, undefined);
+    assert.deepEqual(
+      onDefault.calls.map((call) => call.method),
+      ["git.refs"],
+    );
+  });
+
+  test("a trusted commit goes on with the same files, message and pull request", async () => {
+    const server = fakeServer({
+      ...untrusted,
+      "git.refs": () => onTopic(),
+      "git.push": (params) => ({ id: params["id"], outcome: "pushed" }),
+      "github.create_pull_request": () => ({ outcome: "created", number: 7, url: "u" }),
+    });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "all" },
+      trust: { folder: "/r", runs: ["hook pre-commit", "hook pre-push"], state: "s1" },
+    });
+
+    assert.equal(result.tone, "success");
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      [
+        "git.check_commit",
+        "workspace.trust",
+        "git.check_commit",
+        "git.refs",
+        "git.check_push",
+        "git.commit",
+        "git.refs",
+        "git.push",
+        "github.create_pull_request",
+      ],
+    );
+    assert.deepEqual(server.calls[5]?.params, {
+      folder: "/r",
+      message: "Close tabs",
+      stage: ["."],
+      expect: "s1",
+    });
   });
 
   test("a pull request GitHub refuses says what gh said", async () => {
     const server = fakeServer({
-      "git.refs": () => ({ branches: [], remotes: ["origin"] }),
+      "git.refs": () => ({
+        branch: "topic",
+        branches: [{ name: "topic", commit: "1" }],
+        remotes: ["origin"],
+        default: "origin/main",
+      }),
       "git.push": (params) => ({ id: params["id"], outcome: "up_to_date" }),
       "github.create_pull_request": () => {
         throw new ServerError("conflict", "No commits between main and topic");
@@ -340,6 +558,6 @@ describe("commit bar actions on the new git methods", () => {
       text: "Nothing to push. Couldn’t open the pull request.",
       detail: "No commits between main and topic",
     });
-    assert.deepEqual(server.calls.at(-1)?.params, { folder: "/r" });
+    assert.deepEqual(server.calls.at(-1)?.params, { folder: "/r", branch: "topic" });
   });
 });

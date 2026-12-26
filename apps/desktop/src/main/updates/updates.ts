@@ -18,16 +18,19 @@ const UPDATE_INTERVAL_MS = 6 * 60 * 60_000;
 const NIGHTLY_UPDATE_INTERVAL_MS = 60 * 60_000;
 
 export async function registerUpdates({
-  item,
+  items,
   staged,
   activity,
+  mayLeave,
   comeBack,
   publish,
   publishChannel,
 }: {
-  readonly item: MenuItem;
+  readonly items: readonly MenuItem[];
   readonly staged: () => boolean;
   readonly activity: () => Promise<ServerActivity>;
+  /** Resolves to false when the owner would rather stay than lose unsaved text. */
+  readonly mayLeave: () => Promise<boolean>;
   readonly comeBack: (quit: () => void) => boolean;
   readonly publish: (state: UpdateState) => void;
   readonly publishChannel: (channel: UpdateChannel) => void;
@@ -40,10 +43,15 @@ export async function registerUpdates({
   const operations = serial();
 
   const label = (state: UpdateState): void => {
-    item.label = updateLabel(state, staged());
-    item.enabled =
+    const text = updateLabel(state, staged());
+    const enabled =
       staged() ||
       (state.kind !== "checking" && state.kind !== "downloading" && state.kind !== "installing");
+
+    for (const item of items) {
+      item.label = text;
+      item.enabled = enabled;
+    }
   };
 
   const saveChannel = async (next: UpdateChannel): Promise<UpdateChannel> => {
@@ -124,7 +132,8 @@ export async function registerUpdates({
     await prepared;
   };
 
-  const restart = (): boolean =>
+  const restart = async (): Promise<boolean> =>
+    (await mayLeave()) &&
     comeBack(() => {
       const failures: Error[] = [];
       const failed = (error: Error): void => void failures.push(error);

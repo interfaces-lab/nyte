@@ -1,6 +1,6 @@
+import { runIsActive } from "@nyte-ai/sdk/view";
 import { app, powerMonitor } from "electron";
 import type { BrowserWindow } from "electron";
-import { runWorking } from "../server-link.ts";
 import type { ServerSnapshot } from "../server-link.ts";
 import { autoRelaunch } from "./auto-relaunch.ts";
 import { noteQuietLaunch, OPEN_HIDDEN, reopenQuietly } from "./quiet-relaunch.ts";
@@ -28,7 +28,6 @@ export interface RelaunchWatchPorts {
 export interface RelaunchWatch {
   start(): void;
   setUnsaved(window: BrowserWindow, unsaved: boolean): void;
-  unsaved(): boolean;
   forget(window: BrowserWindow): void;
   stop(): void;
 }
@@ -44,7 +43,7 @@ export function relaunchWatch(ports: RelaunchWatchPorts): RelaunchWatch {
     return (
       browsing.length > 0 &&
       (server?.connected !== true ||
-        server.rows.some((row) => browsing.includes(row.id) && runWorking(row)))
+        server.rows.some((row) => browsing.includes(row.id) && runIsActive(row)))
     );
   };
 
@@ -108,7 +107,6 @@ export function relaunchWatch(ports: RelaunchWatchPorts): RelaunchWatch {
       timer.unref();
     },
     setUnsaved: (window, has) => void unsaved.set(window, has),
-    unsaved: () => ports.windows().some((window) => unsaved.get(window) === true),
     forget: (window) => void unsaved.delete(window),
     stop() {
       clearInterval(timer);

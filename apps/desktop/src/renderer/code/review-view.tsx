@@ -11,7 +11,7 @@ import { ReviewFeedContext, useReviewSnapshot } from "./review-feed.ts";
 import type { ReviewFeed, ReviewJump } from "./review-feed.ts";
 import { hunkAtLine, stepReview } from "./review-hunks.ts";
 import type { ReviewSessionInput } from "./review-session.ts";
-import { ReviewSession } from "./review-session.ts";
+import { ReviewSession, UNDO_NEEDS_UPDATE } from "./review-session.ts";
 
 const ReviewNavigatorContext = createContext<((path: string, at: ReviewJump) => void) | null>(null);
 
@@ -118,7 +118,12 @@ export function ReviewAnnotation({
                 aria-label="Comment"
                 onClick={() => session.openComment(hunkIndex)}
               />
-              <Button size="xs" onClick={() => session.undo(hunkIndex)}>
+              <Button
+                size="xs"
+                disabled={!state.undoes}
+                disabledReason={state.undoes ? undefined : UNDO_NEEDS_UPDATE}
+                onClick={() => session.undo(hunkIndex)}
+              >
                 Undo
               </Button>
               <Button size="xs" variant="outline" onClick={() => session.keep(hunkIndex)}>
@@ -150,15 +155,17 @@ export function ReviewAnnotation({
 export function FileReviewBar({
   session,
   path,
+  inSource,
 }: {
   readonly session: ReviewSession;
   readonly path: string;
+  /** Whether the source shows, which is where edits are marked. */
+  readonly inSource: boolean;
 }): ReactElement | null {
   const state = useSyncExternalStore(session.subscribe, session.get);
   const snapshot = useReviewSnapshot();
   const openAt = use(ReviewNavigatorContext);
   const { entry, hunks } = state;
-  const inSource = session.sourceShown();
 
   if (entry === undefined) return null;
   const caret = state.caret ?? 0;
@@ -229,7 +236,12 @@ export function FileReviewBar({
             </Button>
           )}
           {inSource && entry.too_large !== true && (
-            <Button size="sm" disabled={state.busy} onClick={() => session.undoFile()}>
+            <Button
+              size="sm"
+              disabled={state.busy || !state.undoes}
+              disabledReason={state.undoes ? undefined : UNDO_NEEDS_UPDATE}
+              onClick={() => session.undoFile()}
+            >
               Undo File
             </Button>
           )}

@@ -75,8 +75,11 @@ function editing(path = "src/greet.ts") {
         lineCount: 1,
         getLineText: () => LINE,
         normalizeEol: (text: string) => text,
+        offsetAt: ({ line, character }: LspPosition) => line * 100 + character,
+        positionAt: (offset: number) => ({ line: 0, character: offset }),
       },
     }),
+    setSelections: () => undefined,
     getRangeRect: () => new DOMRect(10, 10, 10, 10),
     applyEdits: (edits: unknown) => applied.push(edits),
     focus: () => undefined,
@@ -114,6 +117,8 @@ function editing(path = "src/greet.ts") {
     settle,
     leave: () => render(false),
     popup: () => controller().popupProps.popup,
+    hints: () => controller().popupProps.signature?.help.signatures.map(({ label }) => label),
+    suggested: () => controller().popupProps.completion?.ranked.map(({ item }) => item.label),
     says: () => {
       const popup = controller().popupProps.popup;
 
@@ -133,6 +138,10 @@ function editing(path = "src/greet.ts") {
     },
     rename: async (name: string): Promise<void> => {
       act(() => controller().popupProps.onSubmitRename(name));
+      await settle();
+    },
+    accept: async (): Promise<void> => {
+      act(() => controller().popupProps.onPickCompletion(0));
       await settle();
     },
     cancel: () => act(() => controller().popupProps.onCancelRename()),
@@ -249,6 +258,19 @@ test("suggestions asked for by hand say that they are looked for, and why there 
   expect(view.asked.at(-1)?.signal?.aborted).toBe(true);
 });
 
+test("asking for suggestions leaves the parameter hints open", async () => {
+  const view = editing();
+
+  await view.run("triggerParameterHints");
+  await view.answer({ signatures: [{ label: "greet(name: string)" }] });
+  expect(view.hints()).toEqual(["greet(name: string)"]);
+
+  await view.run("triggerCompletion");
+  await view.answer([{ label: "greeting" }]);
+  expect(view.suggested()).toEqual(["greeting"]);
+  expect(view.hints()).toEqual(["greet(name: string)"]);
+});
+
 test("formatting says that it waits, that nothing changed, and that typing dropped it", async () => {
   const view = editing();
 
@@ -281,4 +303,28 @@ test("a file that goes behind another closes its popup and stops what it looks u
   view.leave();
   expect(view.says()).toBeUndefined();
   expect(search?.signal?.aborted).toBe(true);
+});
+
+test("a suggestion that was resolved for one place is not applied at another", async () => {
+  const view = editing();
+  const item = { label: "greeting" };
+  const earlier = { start: { line: 10, character: 0 }, end: { line: 10, character: 2 } };
+
+  await view.run("triggerCompletion");
+  await view.answer([item]);
+  expect(view.asked.at(-1)?.method).toBe("completionItem/resolve");
+  await view.answer({ ...item, detail: "x", textEdit: { range: earlier, newText: "greeting" } });
+
+  await view.run("triggerCompletion");
+  await view.answer([item]);
+  await view.accept();
+  await view.answer(null);
+  expect(view.applied).toEqual([
+    [
+      {
+        range: { start: { line: 0, character: 13 }, end: { line: 0, character: 15 } },
+        newText: "greeting",
+      },
+    ],
+  ]);
 });

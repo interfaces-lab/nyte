@@ -46,6 +46,8 @@ const compact = "@media (max-width: 640px)";
 
 const SETTLE_MS = 340;
 
+const WHEEL_IDLE_MS = 240;
+
 const FIGURES = [
   {
     tool: "move",
@@ -220,6 +222,7 @@ export function ImageViewerPopup(input: {
   const [error, setError] = useState<string | undefined>(undefined);
   const snapshot = useRef<Doc | undefined>(undefined);
   const straightenFrom = useRef<Crop | undefined>(undefined);
+  const wheelIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const editTween = useRef<() => void>(() => undefined);
   const cameraTween = useRef<() => void>(() => undefined);
 
@@ -231,6 +234,7 @@ export function ImageViewerPopup(input: {
     window.addEventListener("keyup", release);
 
     return () => {
+      clearTimeout(wheelIdle.current);
       editTween.current();
       cameraTween.current();
       window.removeEventListener("keyup", release);
@@ -267,10 +271,32 @@ export function ImageViewerPopup(input: {
   };
 
   const interrupt = (): void => {
+    clearTimeout(wheelIdle.current);
+    wheelIdle.current = undefined;
     editTween.current();
     setShown(undefined);
     straightenFrom.current = undefined;
     recordSnapshot();
+  };
+
+  const startCrop = (): void => {
+    interrupt();
+    snapshot.current = doc;
+  };
+
+  const crop = (edit: Edit): void => {
+    recordSnapshot();
+    setDoc((current) => ({ ...current, edit }));
+  };
+
+  const wheelCrop = (edit: Edit): void => {
+    if (wheelIdle.current === undefined) startCrop();
+    else clearTimeout(wheelIdle.current);
+
+    crop(edit);
+    wheelIdle.current = setTimeout(() => {
+      wheelIdle.current = undefined;
+    }, WHEEL_IDLE_MS);
   };
 
   const showChange = (from: Edit, to: Edit): void => {
@@ -396,6 +422,17 @@ export function ImageViewerPopup(input: {
     if (!input.signal.aborted) setSaving(false);
   };
 
+  const shortcutFor = (key: string): (() => void) | undefined => {
+    const chosen = [...PENS, ...FIGURES].find(
+      (each) => each.key.toLowerCase() === key.toLowerCase(),
+    );
+
+    if (chosen !== undefined) return () => chooseTool(chosen.tool);
+    const next = INKS[Number.parseInt(key, 10) - 1];
+
+    return next === undefined ? undefined : () => chooseInk(next);
+  };
+
   const shortcuts = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!input.marking || event.defaultPrevented || event.nativeEvent.isComposing || saving) return;
 
@@ -414,7 +451,9 @@ export function ImageViewerPopup(input: {
 
     if (command || event.altKey) return;
 
-    if (target instanceof HTMLElement && target.getAttribute("role") === "slider") return;
+    if (target instanceof HTMLElement && target.closest('[role="slider"], [role="listbox"]')) {
+      return;
+    }
 
     if (event.key === " " && !(target instanceof HTMLButtonElement)) {
       event.preventDefault();
@@ -423,23 +462,11 @@ export function ImageViewerPopup(input: {
       return;
     }
 
-    const chosen = [...PENS, ...FIGURES].find(
-      (each) => each.key.toLowerCase() === event.key.toLowerCase(),
-    );
+    const choose = shortcutFor(event.key);
 
-    if (chosen !== undefined) {
-      event.preventDefault();
-      chooseTool(chosen.tool);
-
-      return;
-    }
-
-    const next = INKS[Number.parseInt(event.key, 10) - 1];
-
-    if (next !== undefined) {
-      event.preventDefault();
-      chooseInk(next);
-    }
+    if (choose === undefined) return;
+    event.preventDefault();
+    choose();
   };
 
   useImperativeHandle(input.shortcuts, () => shortcuts);
@@ -474,15 +501,13 @@ export function ImageViewerPopup(input: {
           onErase={(ids) =>
             apply({ ...doc, marks: doc.marks.filter((mark) => !ids.includes(mark.id)) }, false)
           }
-          onCropStart={() => {
-            interrupt();
-            snapshot.current = doc;
+          onCropStart={startCrop}
+          onCrop={crop}
+          onWheelCrop={wheelCrop}
+          onFreeze={(frozen) => {
+            cameraTween.current();
+            setOverride(frozen);
           }}
-          onCrop={(edit) => {
-            recordSnapshot();
-            setDoc((current) => ({ ...current, edit }));
-          }}
-          onFreeze={setOverride}
           onCropEnd={(edit) => {
             const settled = { ...edit, crop: settle(edit.crop, edit.angle, bounds) };
 
@@ -649,7 +674,12 @@ export function ImageViewerPopup(input: {
                     if (chosen !== undefined) chooseAspect(chosen.value);
                   }}
                 >
-                  <SelectTrigger aria-label="Aspect Ratio">
+                  <SelectTrigger
+                    aria-label="Aspect Ratio"
+                    onKeyDown={(event) => {
+                      if (shortcutFor(event.key) !== undefined) event.preventBaseUIHandler();
+                    }}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent align="center">

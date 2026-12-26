@@ -10,6 +10,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { settle } from "../../../test/settle.ts";
 import { setCommitMessage, showGitResult } from "../shared/git-actions.ts";
 import { ChangesPanel, commitPlan } from "./changes-panel.tsx";
+import { DiffDocumentView } from "./diff-document.tsx";
+import { deviceSettings } from "./settings/device.ts";
 import { GitBranchMenu } from "./git-branch-menu.tsx";
 import { createWorkspaceFeed } from "./workspace-feed.ts";
 
@@ -144,14 +146,22 @@ function field(): HTMLTextAreaElement {
 
 const plan = (
   changes: readonly WorkspaceFile[],
-  git: { readonly outside?: readonly WorkspaceFile[]; readonly unlisted?: number } = {},
+  git: {
+    readonly outside?: readonly WorkspaceFile[];
+    readonly unlisted?: number;
+    readonly unlistedStaged?: number;
+  } = {},
   folder = "/repo/src",
 ) =>
   commitPlan({
     folder,
     repository: REPOSITORY,
     changes,
-    git: { outside: git.outside ?? [], unlisted: git.unlisted ?? 0 },
+    git: {
+      outside: git.outside ?? [],
+      unlisted: git.unlisted ?? 0,
+      unlistedStaged: git.unlistedStaged ?? 0,
+    },
   });
 
 test("a commit in a subfolder stages that folder and says which staged files go with it", () => {
@@ -183,6 +193,24 @@ test("files the server left out of its list are counted and committed", () => {
   expect(plan([file("a.ts")], { unlisted: 100 })).toMatchObject({
     label: "Commit All Changes",
     stage: ["src"],
+  });
+});
+
+test("a staged file past the end of the list is the one committed", async () => {
+  expect(plan([file("a.ts")], { unlisted: 100, unlistedStaged: 1 }, "/repo")).toEqual({
+    label: "Commit Staged Changes",
+    stage: undefined,
+    conflicted: [],
+    notes: ["100 more changed files aren’t listed, 1 of them staged."],
+  });
+
+  const server = gitServer();
+  await openChanges(server, { files: [file("a.ts")], more: 100, more_staged: 1 });
+  act(() => setCommitMessage("/repo", "Ship it"));
+  await act(async () => button(/^Commit/u).click());
+  expect(server.calls.find((call) => call.method === "git.commit")?.params).toEqual({
+    folder: "/repo",
+    message: "Ship it",
   });
 });
 
@@ -226,6 +254,52 @@ test("a commit message and a running commit outlive the view, and so does its fa
 
   await act(async () => button("Dismiss").click());
   expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("Trust and Commit trusts the named folder and makes the same commit, or says why not", async () => {
+  let refusal: string | undefined = "Trust this folder first.";
+  let state = "s1";
+  const server = gitServer({
+    "git.check_commit": () => ({ folder: "/repo", commit: ["hook pre-commit"], push: [], state }),
+    "workspace.trust": () => {
+      refusal = "the hook says no";
+
+      return {};
+    },
+    "git.commit": () => {
+      if (refusal !== undefined) throw new ServerError("conflict", refusal);
+
+      return { cursor: "2" };
+    },
+  });
+  await openChanges(server, { files: [file("a.ts")] });
+  act(() => setCommitMessage("/repo", "Ship it"));
+
+  const commit = async (name: string): Promise<void> => {
+    await act(async () => button(name).click());
+    await settle();
+  };
+
+  const trusts = (): number =>
+    server.calls.filter((call) => call.method === "workspace.trust").length;
+
+  await commit("Commit 1 File");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "Git would use the hook pre-commit here, which the repository sets up. Nyte leaves that off until /repo is trusted.",
+  );
+  state = "s2";
+  await commit("Trust and Commit");
+  expect(trusts()).toBe(0);
+  expect(document.body.textContent).toContain("Nothing was committed.");
+  expect(field().value).toBe("Ship it");
+
+  await commit("Commit 1 File");
+  await commit("Trust and Commit");
+  expect(trusts()).toBe(1);
+  expect(document.body.textContent).toContain("the hook says no");
+  expect(() => button("Trust and Commit")).toThrow();
+  expect(field().value).toBe("Ship it");
+  expect(document.activeElement).toBe(field());
 });
 
 test("a commit leaves the caret in the message field", async () => {
@@ -280,10 +354,31 @@ test("a renamed file is unstaged and discarded under both its names", async () =
   await act(async () => button("Discard changes in lib/new.ts").click());
   await act(async () => button("Revert Changes").click());
   await settle();
-  expect(server.calls.slice(-2)).toEqual([
-    { method: "git.unstage", params: both },
-    { method: "git.discard", params: both },
-  ]);
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.discard",
+    params: { ...both, staged: true },
+  });
+});
+
+test("staging a renamed file doesn't name what is at its old path", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [
+      file("new.ts", {
+        status: "renamed",
+        index: "renamed",
+        worktree: "modified",
+        from: "old.ts",
+      }),
+    ],
+  });
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="Stage new.ts"]')?.click(),
+  );
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.stage",
+    params: { folder: "/repo", paths: ["new.ts"] },
+  });
 });
 
 test("a repository inside the folder can't be discarded", async () => {
@@ -327,6 +422,40 @@ test("a repository that can't be read says why, and is followed again", async ()
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(document.body.textContent).not.toContain("index file corrupt");
   expect(document.body.textContent).toContain("later.ts");
+});
+
+test("a diff in a subfolder of the repository is asked for by its path in the repository", async () => {
+  const answer = {
+    patches: [
+      { path: "a.ts", patch: "old mode 1\n" },
+      { path: "src/a.ts", patch: "" },
+    ],
+  };
+  const server = gitServer({ "git.patches": () => answer });
+  const feed = createWorkspaceFeed(server.connection, "/repo/src");
+  unmounts.push(feed.start());
+  await act(async () =>
+    server.watches[0]?.send({ repository: REPOSITORY, files: [file("src/a.ts")] }),
+  );
+  await draw(
+    <DiffDocumentView
+      connection={server.connection}
+      feed={feed}
+      folder="/repo/src"
+      path="a.ts"
+      diffStyle="unified"
+      settings={deviceSettings}
+      onOpenFile={() => undefined}
+    />,
+  );
+
+  expect(server.calls.find((call) => call.method === "git.patches")?.params).toEqual({
+    folder: "/repo/src",
+    old: "HEAD",
+    new: "worktree",
+    paths: ["src/a.ts"],
+  });
+  expect(document.body.textContent).toContain("The file is empty.");
 });
 
 test("a push that fails after its popover closed is told in a toast", async () => {

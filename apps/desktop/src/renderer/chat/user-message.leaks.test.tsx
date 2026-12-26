@@ -67,7 +67,9 @@ function settle(): Promise<void> {
   });
 }
 
-async function editWithImage(): Promise<{ readonly host: HTMLElement; readonly root: Root }> {
+async function editWithImage(
+  during: MessageEditing = editing,
+): Promise<{ readonly host: HTMLElement; readonly root: Root }> {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
 
@@ -77,7 +79,7 @@ async function editWithImage(): Promise<{ readonly host: HTMLElement; readonly r
         content={{ text: "Original message", files: [] }}
         entry="entry_1"
         clipped={false}
-        editing={editing}
+        editing={during}
       />,
     );
   });
@@ -98,13 +100,13 @@ async function editWithImage(): Promise<{ readonly host: HTMLElement; readonly r
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
   });
-  expect(balance.held().map((held) => held.kind)).toContain("object URL");
 
   return { host, root };
 }
 
 test("an image taken out of a message being edited gives its object URL back", async () => {
   const { host, root } = await editWithImage();
+  expect(balance.held().map((held) => held.kind)).toContain("object URL");
 
   act(() =>
     host.querySelector<HTMLButtonElement>('button[aria-label="Remove edit-shot.png"]')?.click(),
@@ -138,5 +140,17 @@ test("a message unmounted in the middle of an edit keeps its images until the ed
   expect(balance.held().map((held) => held.kind)).toContain("object URL");
 
   closeEdit(editOwner(undefined, "entry_1"));
+  expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
+});
+
+test("an image still uploading when its message unmounts is given back once the edit is closed", async () => {
+  const uploaded = Promise.withResolvers<Awaited<ReturnType<MessageEditing["upload"]>>>();
+  const { root } = await editWithImage({ ...editing, upload: () => uploaded.promise });
+
+  act(() => root.unmount());
+  uploaded.resolve({ path: "/srv/late.png", name: "late.png", mime: "image/png", size: 2048 });
+  await settle();
+  closeEdit(editOwner(undefined, "entry_1"));
+
   expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
 });

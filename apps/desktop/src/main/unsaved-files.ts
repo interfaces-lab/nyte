@@ -1,73 +1,80 @@
-import type { Connection } from "@nyte-ai/sdk/connect";
+import { join } from "node:path";
 import { basename } from "@nyte-ai/sdk/view";
+import type { ShellKeptText } from "../shared/bridge-contract.ts";
+import type { KeptFiles } from "./kept-files.ts";
 
-// WARNING: a server that has only just connected may still be getting back the text its windows hold.
-const SETTLED_MS = 10_000;
-
-const ON_ITS_WAY_MS = 500;
-
-const ANSWER_MS = 3000;
-
-export type UnsavedFiles = (claimed: boolean) => Promise<readonly string[] | undefined>;
-
-/**
- * Asks the server, which holds the open documents, for the files with unsaved text. A window goes on
- * believing in one that was saved elsewhere. Answers undefined while the server can't say.
- */
-export function followUnsavedFiles({
-  call,
-  state,
-}: Pick<Connection, "call" | "state">): UnsavedFiles {
-  let openSince = state.get().kind === "open" ? Date.now() : undefined;
-
-  state.subscribe(() => {
-    if (state.get().kind !== "open") openSince = undefined;
-    else openSince ??= Date.now();
-  });
-
-  const ask = async (): Promise<readonly string[] | undefined> => {
-    if (openSince === undefined || Date.now() - openSince < SETTLED_MS) return undefined;
-
-    try {
-      const work = await call("server.work", {}, { signal: AbortSignal.timeout(ANSWER_MS) });
-
-      return work.documents?.map(({ path }) => path);
-    } catch {
-      return undefined;
-    }
-  };
-
-  return async (claimed) => {
-    const files = await ask();
-
-    if (!claimed || files?.length !== 0) return files;
-    await new Promise((resolve) => setTimeout(resolve, ON_ITS_WAY_MS));
-
-    return ask();
-  };
-}
-
-/** What the server says is unsaved, or what the windows claim while it can't say. */
-export async function readUnsaved(
-  claimed: boolean,
-  ask: UnsavedFiles | undefined,
-): Promise<{ readonly unsaved: boolean; readonly files: readonly string[] }> {
-  const files = await ask?.(claimed);
-
-  return { unsaved: files === undefined ? claimed : files.length > 0, files: files ?? [] };
-}
+/** Asks before unsaved text is lost. Resolves to false when the owner would rather not go on. */
+export type MayLose = (question: string) => Promise<boolean>;
 
 const NAMED = 4;
 
-export function lostText(files: readonly string[]): string {
-  if (files.length === 0) {
-    return "Files you changed in Nyte and haven't saved go back to how they were.";
-  }
-  const names = files.slice(0, NAMED).map((path) => basename(path));
+function listFiles(files: readonly string[]): string {
+  const names = files.slice(0, NAMED).map((path) => {
+    const name = basename(path);
+    const alike = files.filter((other) => basename(other) === name).length > 1;
+
+    return alike ? path.split("/").slice(-2).join("/") : name;
+  });
   const more = files.length - names.length;
   const parts = more > 0 ? [...names, `${String(more)} more`] : names;
   const last = parts.at(-1) ?? "";
-  const listed = parts.length === 1 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
 
-  return `Your unsaved changes in ${listed} will be lost.`;
+  return parts.length === 1 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
+}
+
+export function lossQuestion(lost: readonly string[]): string {
+  return `Your unsaved changes${lost.length === 0 ? "" : ` in ${listFiles(lost)}`} will be lost.`;
+}
+
+/** The text that the windows alone have. One that is `silent` may have more. */
+export interface WindowTexts {
+  readonly texts: readonly ShellKeptText[];
+  readonly silent: boolean;
+}
+
+/**
+ * Writes the text that the windows alone have to disk, then does what closes them. Resolves to false
+ * when the owner would rather not, or `act` says so. The windows then still have the text.
+ */
+export async function keepWhile(
+  {
+    windows,
+    files,
+    mayLose,
+  }: {
+    readonly windows: () => Promise<WindowTexts>;
+    readonly files: Pick<KeptFiles, "keep" | "drop" | "sweep">;
+    readonly mayLose: MayLose;
+  },
+  act: () => Promise<boolean>,
+): Promise<boolean> {
+  const ids: string[] = [];
+  const lost = new Set<string>();
+
+  await files.sweep();
+  const { texts, silent } = await windows();
+
+  for (const text of texts) {
+    try {
+      ids.push(await files.keep(text));
+    } catch (cause) {
+      const path = join(text.folder, text.path);
+
+      console.error(`Couldn't keep the unsaved text of ${path}`, cause);
+      lost.add(path);
+    }
+  }
+  const question = [
+    ...(lost.size === 0 ? [] : [lossQuestion([...lost].toSorted())]),
+    ...(silent
+      ? ["A window isn't responding. Unsaved changes that only it has will be lost."]
+      : []),
+  ].join(" ");
+
+  if ((question === "" || (await mayLose(question))) && (await act())) {
+    return true;
+  }
+  for (const id of ids) await files.drop(id);
+
+  return false;
 }

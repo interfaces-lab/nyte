@@ -26,7 +26,7 @@ export function TerminalCloseDialog({
       pending={terminalClose?.kind === "closing"}
       error={terminalClose?.kind === "confirming" ? terminalClose.error : undefined}
       finalFocus={finalFocus}
-      title="Close Terminal"
+      title="Close this terminal?"
       description="This ends this shell session and any processes running in it."
       confirmLabel="Close Terminal"
       onClose={dismissTerminalClose}

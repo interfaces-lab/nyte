@@ -5,7 +5,6 @@ import {
   app,
   BrowserWindow,
   dialog,
-  Menu,
   nativeTheme,
   protocol,
   screen,
@@ -18,31 +17,25 @@ import { PREVIEW_SCHEME } from "../shared/file-preview.ts";
 import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
 import { errorMessage } from "../shared/error-message.ts";
 import type { ServerActivity } from "../shared/update-state.ts";
-import type {
-  ShellAppInfo,
-  ShellMenuCommand,
-  ShellUpdates,
-  ShellUpdateStatus,
-} from "../shared/bridge-contract.ts";
+import type { ShellAppInfo, ShellUpdates, ShellUpdateStatus } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
-import { buildApplicationMenu } from "./app-menu.ts";
 import { surviveClosedPipe } from "./broken-pipe.ts";
 import { guardAppSession } from "./app-permissions.ts";
 import { agentBrowserPages } from "./browser/agent-pages.ts";
 import type { BrowserPages } from "./browser/agent-pages.ts";
-import { codeMenuTemplate } from "./code-menu.ts";
 import { startCodeWindows } from "./code-windows.ts";
 import type { CodeWindows, CodeWindowStart } from "./code-windows.ts";
 import type { Rect } from "./code-window-layout.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
 import { createDefaultApp } from "./default-app.ts";
-import { installStagedCli, mayDropChanges } from "./dialogs.ts";
+import { installStagedCli, mayLoseText } from "./dialogs.ts";
+import { keepUnsavedText } from "./kept-text.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { boundsKeeper } from "./kept-bounds.ts";
 import { frontOrder } from "./front-order.ts";
 import { followDockIcon } from "./dock-icon.ts";
-import { createHostTray } from "./host-tray.ts";
+import { followHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
@@ -56,8 +49,6 @@ import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import { followUnsavedFiles, readUnsaved } from "./unsaved-files.ts";
-import type { UnsavedFiles } from "./unsaved-files.ts";
 import { serverForSettings } from "./settings-server.ts";
 import {
   drifted,
@@ -65,13 +56,11 @@ import {
   replaceRuntime,
   restartServer,
   reviveServer,
-  runServer,
   serverCrashed,
-  stopServerIfSaved,
+  stopKeeping,
 } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { ownServer, startServer } from "./server-startup.ts";
-import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsUpdates } from "./settings-verbs.ts";
 import type { SettingsWindowStart } from "./settings-window.ts";
@@ -89,6 +78,8 @@ import { registerUpdates } from "./updates/updates.ts";
 import { warmSettings } from "./warm-settings.ts";
 import type { WarmSettings } from "./warm-settings.ts";
 import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
+import { startWindowMenus } from "./window-menus.ts";
+import type { WindowMenus } from "./window-menus.ts";
 
 const build = app.isPackaged ? findPackagedBuild(app.getName()) : null;
 
@@ -140,9 +131,9 @@ let codeWindows: CodeWindows | undefined;
 let settingsWindow: WarmSettings | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
-let unsavedFiles: UnsavedFiles | undefined;
 let hostTray: HostTray | undefined;
-let chatToOpen: string | undefined;
+let menus: WindowMenus | undefined;
+let unsent: readonly [channel: string, value: string] | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
 let serverCommand: Promise<ServerCommand> | undefined;
 let stagedBuild: StagedBuild | undefined;
@@ -151,6 +142,7 @@ let serverProcess: Pick<HostProbe, "starting" | "failed"> = { starting: false, f
 
 const updatesReady = Promise.withResolvers<void>();
 const readyWindows = new WeakSet<BrowserWindow>();
+
 const alerts = new Alerts({
   focused: () => BrowserWindow.getFocusedWindow() !== null,
   openChat,
@@ -253,6 +245,9 @@ function createWindow(
     title: code?.title ?? "Nyte",
     backgroundColor: windowBackgroundColor(),
     ...(process.platform === "darwin" ? macOSWindowChrome() : {}),
+    ...(settings && process.platform === "darwin"
+      ? { minimizable: false, maximizable: false, fullscreenable: false }
+      : {}),
     webPreferences: {
       preload: preloadPath,
       sandbox: true,
@@ -332,6 +327,9 @@ function createWindow(
   });
   window.on("focus", () => sendActive(window, true));
   window.on("blur", () => sendActive(window, false));
+  window.on("focus", () => menus?.refresh());
+  window.on("hide", () => menus?.refresh());
+  window.on("closed", () => menus?.refresh());
   window.webContents.on("zoom-changed", zoomChanged);
   window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
     if (!isMainFrame || isSameDocument) return;
@@ -379,14 +377,6 @@ function appWindows(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter(
     (window) => codeWindows?.has(window) !== true && settingsWindow?.has(window) !== true,
   );
-}
-
-function dispatchMenuCommand(command: ShellMenuCommand): void {
-  const focused = BrowserWindow.getFocusedWindow();
-  const target = focused !== null && appWindows().includes(focused) ? focused : appWindows()[0];
-
-  if (target === undefined || target.isDestroyed()) return;
-  target.webContents.send(SHELL_CHANNELS.onMenuCommand, command);
 }
 
 function openNyte(): void {
@@ -461,6 +451,17 @@ function installStaged(staged: StagedBuild, openOptions: readonly string[] = [])
   );
 }
 
+const unsaved = keepUnsavedText({
+  windows: () => BrowserWindow.getAllWindows().filter((each) => settingsWindow?.has(each) !== true),
+  folder: join(app.getPath("userData"), "unsaved-text"),
+});
+
+const mayLeave = () => unsaved.keepWhile((question) => mayLoseText("Restart Nyte", question));
+
+async function installOnceKept(staged: StagedBuild): Promise<void> {
+  if (await mayLeave()) installStaged(staged);
+}
+
 const relaunch = relaunchWatch({
   notePath: quietLaunchPath,
   bundle: appBundle,
@@ -493,7 +494,7 @@ async function checkForUpdates(): Promise<ShellUpdateStatus> {
       noLink: true,
     });
 
-    if (response === 0) installStaged(staged);
+    if (response === 0) await installOnceKept(staged);
 
     return { status: "available", version: staged.version };
   }
@@ -532,7 +533,7 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     restart: async () => {
       await restartToUpdate({
         staged: () => readStagedBuild(stagedJson),
-        installStaged,
+        installStaged: (staged) => void installOnceKept(staged),
         feedReady: () => updates?.state().kind === "ready",
         restartIntoFeed: async () => updates?.relaunch(),
       });
@@ -540,8 +541,6 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     setChannel: async (channel) => updates?.setChannel(channel),
   };
 }
-
-const unsavedText = () => readUnsaved(relaunch.unsaved(), unsavedFiles);
 
 const IDLE: ServerActivity = { runs: 0, jobs: 0 };
 
@@ -561,9 +560,7 @@ function controlledServer(): Promise<ServerCommand> {
 }
 
 const updatingServer = serverUpdate({
-  restart: async () => {
-    await restartServer(await controlledServer());
-  },
+  restart: async (mayLose) => restartServer(await controlledServer(), mayLose),
   changed: (update) => {
     broadcast(SHELL_CHANNELS.onServerUpdateChange, update);
     hostTray?.refresh();
@@ -574,6 +571,7 @@ const settingsServer = serverForSettings({
   command: controlledServer,
   updating: updatingServer,
   mayInterrupt: serverQuestion(() => serverLink?.connection),
+  mayLose: mayLoseText,
   start: async () => {
     await startup;
 
@@ -676,18 +674,29 @@ function revealWindow(window: BrowserWindow): void {
   window.focus();
 }
 
-function openChat(id: string): void {
-  app.focus({ steal: true });
+function sendToNyte(channel: string, value: string): void {
   const window = frontmostReadyWindow();
 
   if (window === undefined) {
-    chatToOpen = id;
+    unsent = [channel, value];
     if (!appWindows().some(servers.showsHere)) createWindow();
 
     return;
   }
   revealWindow(window);
-  window.webContents.send(SHELL_CHANNELS.onNotificationClick, id);
+  window.webContents.send(channel, value);
+}
+
+function openChat(id: string): void {
+  app.focus({ steal: true });
+  sendToNyte(SHELL_CHANNELS.onNotificationClick, id);
+}
+
+function showAbout(): void {
+  const focused = BrowserWindow.getFocusedWindow();
+
+  if (focused === null) sendToNyte(SHELL_CHANNELS.onMenuCommand, "about");
+  else focused.webContents.send(SHELL_CHANNELS.onMenuCommand, "about");
 }
 
 const openWith = createOpenWith({
@@ -719,15 +728,33 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
-async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): Promise<boolean> {
+function hideWindows(): void {
   if (process.platform === "darwin") app.hide();
   else for (const window of BrowserWindow.getAllWindows()) window.hide();
+}
+
+function showWindows(): void {
+  if (process.platform === "darwin") app.show();
+  else for (const window of BrowserWindow.getAllWindows()) window.show();
+}
+
+async function mayQuit(question: string): Promise<boolean> {
+  showWindows();
+  const may = await mayLoseText("Quit Nyte", question);
+
+  if (may) hideWindows();
+
+  return may;
+}
+
+async function stopForQuit(): Promise<boolean> {
+  if (serverCommand === undefined) return true;
 
   try {
     await startup;
     await serverWork;
 
-    return await stop(await controlledServer());
+    return await stopKeeping(await controlledServer(), "stop", mayQuit);
   } catch (cause) {
     dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
 
@@ -736,16 +763,15 @@ async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): 
 }
 
 const quitting = quitWithServer({
-  stopServer: async () => {
+  stopServer: () => {
     updates?.callOff();
-    if (serverCommand === undefined) return true;
-    if (!(await unsavedText()).unsaved && (await stopForQuit(stopServerIfSaved))) return true;
-    if (process.platform === "darwin") app.show();
-    else for (const window of BrowserWindow.getAllWindows()) window.show();
+    hideWindows();
 
-    const { files } = await unsavedText();
-
-    return (await mayDropChanges(files)) && stopForQuit((command) => runServer(command, "stop"));
+    return unsaved.keepWhile(mayQuit, stopForQuit);
+  },
+  failed: (cause) => {
+    showWindows();
+    dialog.showErrorBox("Couldn't quit Nyte", errorMessage(cause));
   },
   installUpdate: async () => updates?.installOnQuit(),
   quit: () => app.quit(),
@@ -786,10 +812,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       if (codeWindows?.has(window) === true || !servers.showsHere(window)) return;
       readyWindows.add(window);
       openWith.ready();
-      if (chatToOpen !== undefined) {
-        window.webContents.send(SHELL_CHANNELS.onNotificationClick, chatToOpen);
-      }
-      chatToOpen = undefined;
+      if (unsent !== undefined) window.webContents.send(...unsent);
+      unsent = undefined;
     },
     onUnsaved: (window, unsaved) => relaunch.setUnsaved(window, unsaved),
     onZoomUpdated: (window, factor) => {
@@ -799,6 +823,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     },
     openSettings,
   });
+  unsaved.handOut();
   unregisterSettingsVerbs = registerSettingsVerbs({
     general,
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
@@ -840,13 +865,14 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   );
 
   serverLink = link;
-  unsavedFiles = followUnsavedFiles(link.connection);
   followSnapshot(link);
+  unsaved.follow(link.connection);
   reviveServer(link.connection, {
     crashed: async () =>
       serverCommand !== undefined && serverCrashed(await serverCommand, socketPath),
     start: () =>
       updatingServer.state().kind !== "restarting" && void keepServer(controlledServer()),
+    quitting: () => quitting.going(),
   });
 
   guardAppSession(session.defaultSession);
@@ -870,75 +896,47 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   else if (quiet === undefined) openStartWindow();
   else if (quiet.window !== undefined) createWindow(undefined, undefined, undefined, quiet.window);
 
-  const menu = buildApplicationMenu({
+  const { updateItems } = (menus = startWindowMenus({
     name: app.getName(),
-    dispatch: dispatchMenuCommand,
-    newWindow: () => {
-      createWindow(BrowserWindow.getFocusedWindow() ?? undefined);
-    },
-    checkForUpdates: () => {
-      void checkForUpdates();
-    },
+    about: showAbout,
+    checkForUpdates: () => void checkForUpdates(),
     openSettings: () => openSettings(),
-    ...(stagedCli === undefined
-      ? {}
-      : { installCli: () => void installStagedCli(homedir(), nyteHome, stagedCli) }),
-  });
-
-  const updateItem = menu.getMenuItemById("check-for-updates");
+    openLink: openExternalLink,
+    app: {
+      dispatch: (command) => sendToNyte(SHELL_CHANNELS.onMenuCommand, command),
+      newWindow: () => void createWindow(BrowserWindow.getFocusedWindow() ?? undefined),
+      ...(stagedCli === undefined
+        ? {}
+        : { installCli: () => void installStagedCli(homedir(), nyteHome, stagedCli) }),
+    },
+    code: { openNyte, zoom: zoomFocused },
+    codeWindows,
+    settingsWindow,
+    windowsInFront,
+  }));
 
   void (async () => {
-    if (updateItem !== null) {
-      updates = await registerUpdates({
-        item: updateItem,
-        staged: () => stagedBuild !== undefined,
-        activity: () => serverActivity(link),
-        comeBack: quitting.comeBack,
-        publish: (state) => broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), state }),
-        publishChannel: (channel) =>
-          broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), channel }),
-      }).catch((cause: unknown) => {
-        console.error("Couldn't set up updates", cause);
+    updates = await registerUpdates({
+      items: updateItems,
+      staged: () => stagedBuild !== undefined,
+      activity: () => serverActivity(link),
+      mayLeave,
+      comeBack: quitting.comeBack,
+      publish: (state) => broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), state }),
+      publishChannel: (channel) =>
+        broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), channel }),
+    }).catch((cause: unknown) => {
+      console.error("Couldn't set up updates", cause);
 
-        return undefined;
-      });
-    }
+      return undefined;
+    });
 
     updatesReady.resolve();
     relaunch.start();
   })();
 
-  const codeMenu = Menu.buildFromTemplate(
-    codeMenuTemplate({
-      name: app.getName(),
-      command: (command) => codeWindows?.command(command),
-      newWindow: () => codeWindows?.newWindow(),
-      openNyte,
-      openSettings: () => openSettings(),
-      zoom: zoomFocused,
-    }),
-  );
-  const settingsMenu = Menu.buildFromTemplate(
-    settingsMenuTemplate({
-      name: app.getName(),
-      openSettings: () => openSettings(),
-      checkForUpdates: () => void checkForUpdates(),
-    }),
-  );
-
-  app.on("browser-window-focus", (_event, window) => {
-    Menu.setApplicationMenu(
-      codeWindows?.has(window) === true
-        ? codeMenu
-        : settingsWindow?.has(window) === true
-          ? settingsMenu
-          : menu,
-    );
-  });
-  Menu.setApplicationMenu(menu);
-
   if (process.platform === "darwin") {
-    hostTray = createHostTray({
+    hostTray = followHostTray(general, {
       link,
       process: () => ({
         ...serverProcess,

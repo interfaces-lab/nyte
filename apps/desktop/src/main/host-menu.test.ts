@@ -45,6 +45,19 @@ test("lists the chats waiting on the person first, then running ones, newest run
   });
 });
 
+test("lists a chat whose run is queued or not responding, as the sidebar does", () => {
+  const rows = [
+    row("queued", { status: "queued", started_at: minutesAgo(1) }),
+    row("unresponsive", { status: "unresponsive", started_at: minutesAgo(2) }),
+    row("failed", { status: "failed", started_at: minutesAgo(3) }),
+  ];
+
+  expect(menuChats(rows, [], NOW).listed.map((chat) => chat.id)).toEqual([
+    "queued",
+    "unresponsive",
+  ]);
+});
+
 test("folds the chats past the listed few into a count", () => {
   const rows = Array.from({ length: LISTED_CHATS + 2 }, (_, index) =>
     row(String(index), { status: "running", started_at: minutesAgo(index) }),

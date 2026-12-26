@@ -101,6 +101,18 @@ test("a file link in a pinned canvas opens the file in the folder's Editor", asy
   expect(workbench.getView(FOLDER).tabs).toContainEqual(
     expect.objectContaining({ kind: "file", path: "/repo/src/sales.ts" }),
   );
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { jsonrpc: "2.0", id: 2, method: "ui/open-link", params: { url: "README.md:12" } },
+        source: frame?.contentWindow ?? null,
+      }),
+    );
+  });
+
+  expect(workbench.getView(FOLDER).tabs).toContainEqual(
+    expect.objectContaining({ kind: "file", path: "/repo/README.md" }),
+  );
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();

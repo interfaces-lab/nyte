@@ -98,5 +98,5 @@ test("a server that is away is named after a moment, with the next try and witho
 test("a server of another age is named, with the way to Settings", async () => {
   await mount({ kind: "open", fit: "update_server", server });
   expect(host.textContent).toContain("The Nyte server is too old for this version of Nyte.");
-  expect(host.querySelector("button")?.textContent).toBe("Open Settings");
+  expect(host.querySelector("button")?.textContent).toBe("Open Settings…");
 });

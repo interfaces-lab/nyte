@@ -121,15 +121,13 @@ function textBox(element: Element, root: Element): Box {
 
 export function pageTokens(root: Element): readonly Token[] {
   const names = new Set(
-    [...document.styleSheets].flatMap((sheet) => {
-      const rules = readRules(sheet);
-
-      return rules.flatMap((rule) =>
-        rule instanceof CSSStyleRule && root.matches(rule.selectorText)
+    [...document.styleSheets]
+      .flatMap(readRules)
+      .flatMap((rule) =>
+        root.matches(rule.selectorText)
           ? [...rule.style].filter((name) => name.startsWith("--"))
           : [],
-      );
-    }),
+      ),
   );
 
   const style = getComputedStyle(root);
@@ -150,6 +148,7 @@ function nearestToken(color: Rgba, tokens: readonly Token[]): TokenMatch | undef
         token.color.r - color.r,
         token.color.g - color.g,
         token.color.b - color.b,
+        (token.color.a - color.a) * 255,
       ),
     }))
     .toSorted((left, right) => left.distance - right.distance)[0];
@@ -223,9 +222,15 @@ function parseColor(value: string): Rgba {
   return { r: pixel[0] ?? 0, g: pixel[1] ?? 0, b: pixel[2] ?? 0, a: (pixel[3] ?? 0) / 255 };
 }
 
-function readRules(sheet: CSSStyleSheet): readonly CSSRule[] {
+function readRules(holder: CSSStyleSheet | CSSGroupingRule): readonly CSSStyleRule[] {
   try {
-    return [...sheet.cssRules];
+    return [...holder.cssRules].flatMap((rule) =>
+      rule instanceof CSSStyleRule
+        ? [rule]
+        : rule instanceof CSSGroupingRule
+          ? readRules(rule)
+          : [],
+    );
   } catch {
     return [];
   }

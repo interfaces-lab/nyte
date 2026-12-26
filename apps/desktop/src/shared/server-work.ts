@@ -1,19 +1,11 @@
 import type { AppWork, AppWorkRun } from "@nyte-ai/sdk/server";
-import { basename } from "@nyte-ai/sdk/view";
 
-export function losesWork({
-  runs,
-  terminals,
-  subagents = [],
-  documents = [],
-  debugging = [],
-}: AppWork): boolean {
+export function losesWork({ runs, terminals, subagents = [], debugging = [] }: AppWork): boolean {
   return (
     runs.some((run) => run.fate === "fails") ||
     terminals.some((terminal) => !terminal.resumes) ||
     subagents.length > 0 ||
-    debugging.length > 0 ||
-    documents.length > 0
+    debugging.length > 0
   );
 }
 
@@ -32,7 +24,7 @@ function countChats(runs: readonly AppWorkRun[]): number {
 }
 
 const GENERIC =
-  "Chats pick up where they left off once it starts again. Commands running in terminals stop.";
+  "Chats pick up where they left off once it starts again. Commands running in terminals stop. Unsaved changes in files that aren't open in a window may be lost.";
 
 function stopped(work: AppWork, providerName: (provider: string) => string): string | undefined {
   const failing = work.runs.filter((run) => run.fate === "fails");
@@ -76,10 +68,8 @@ export function workSentence(
 ): string {
   if (work === undefined) return GENERIC;
   if (!losesWork(work)) return "Chats pick up where they left off once it starts again.";
-  const files = (work.documents ?? []).map(({ path }) => basename(path));
 
   return [
-    files.length > 0 ? `Your unsaved changes in ${series(files)} will be lost.` : undefined,
     stopped(work, providerName),
     work.runs.some((run) => run.fate === "resumes" || run.fate === "waits")
       ? "Other chats pick up where they left off."

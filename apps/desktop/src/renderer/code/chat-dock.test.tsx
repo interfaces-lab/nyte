@@ -335,4 +335,30 @@ test("a new chat in a folder that isn't trusted asks once", async () => {
   await vi.waitFor(() =>
     expect(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).toHaveLength(1),
   );
+  await press(button(document, "Not Now"));
+});
+
+test("a docked chat its lists don't have names no folder and asks for no trust until it is read", async () => {
+  const read = Promise.withResolvers<undefined>();
+  const skill = { name: "lint", description: "", scope: "project", path: "/lint" } as const;
+  const base = snapshot();
+  const moved = { ...base, chat: { ...base.chat, folder: "/work/moved" } };
+  const { host } = await mount(
+    fakeConnection({
+      snapshot: moved,
+      read: read.promise,
+      answer: (method) => (method === "chats.read" ? read.promise.then(() => moved) : undefined),
+      catalog: { trusted: false, context_files: [], skills: [skill] },
+      streams: { "chats.watch": { chats: [] } },
+    }),
+  );
+
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.querySelector("[data-pane-header]")?.textContent).not.toContain("repo");
+
+  read.resolve(undefined);
+  await settle();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("/work/moved");
+  expect(host.querySelector("[data-pane-header]")?.textContent).toContain("moved");
+  await press(button(document, "Not Now"));
 });

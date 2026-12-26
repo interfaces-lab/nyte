@@ -1,7 +1,8 @@
 import type { ChatsObservation } from "@nyte-ai/sdk/server";
-import { fileUrl, observationNotice } from "@nyte-ai/sdk/view";
+import { fileUrl, observationNotice, uncheckedLine } from "@nyte-ai/sdk/view";
 import type { ObservedLine } from "@nyte-ai/sdk/view";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { Marker } from "@nyte-ai/ui/marker";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -10,6 +11,7 @@ import type { ReactElement } from "react";
 import { disclosureStyles } from "../shared/disclosure.stylex.ts";
 import { useFileOpener } from "../shared/open-file-context.ts";
 import type { OpenFile } from "../shared/open-file-context.ts";
+import { transcriptStyles } from "./transcript.stylex.ts";
 
 const styles = create({
   summary: { minWidth: 0, textAlign: "start", overflowWrap: "anywhere" },
@@ -67,15 +69,23 @@ function Finding({
 
 export function TurnObservation({
   observation,
+  latest,
   cwd,
 }: {
   readonly observation: ChatsObservation | undefined;
+  readonly latest: boolean;
   readonly cwd: string | undefined;
 }): ReactElement | null {
   const open = useFileOpener();
   const notice = observationNotice(observation);
 
-  if (notice === undefined) return null;
+  if (notice === undefined) {
+    const unchecked = latest ? uncheckedLine(observation) : undefined;
+
+    return unchecked === undefined ? null : (
+      <Marker {...props(transcriptStyles.statusMarker)}>{unchecked}</Marker>
+    );
+  }
 
   return (
     <Collapsible.Root xstyle={disclosureStyles.root}>

@@ -112,6 +112,8 @@ export function EditorPanel({
   const { bodyRef, explorerShown, showSidebar, toggleSidebar } = useExplorerVisibility({
     shown,
     revealRevision: tabs.revealRevision,
+    revealOpensSidebar: tabs.revealOpensSidebar,
+    onRevealOpened: () => fileActions.sidebarOpened(viewKey),
     sidebarVisible,
     onToggleSidebar,
   });

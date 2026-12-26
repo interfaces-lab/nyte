@@ -31,7 +31,7 @@ const CURRENT = BASE.replace(
 interface Calls {
   readonly keep: unknown[];
   readonly change: unknown[];
-  readonly save: unknown[];
+  readonly undo: unknown[];
 }
 
 function readPath(params: unknown): string | undefined {
@@ -60,10 +60,10 @@ function stubConnection(calls: Calls): Connection {
           version += 1;
 
           return Promise.resolve({ version });
-        case "documents.save":
-          calls.save.push(params);
+        case "review.undo":
+          calls.undo.push(params);
 
-          return Promise.resolve({ cursor: "2", version: "saved" });
+          return Promise.resolve({});
         case "review.keep":
           calls.keep.push(params);
 
@@ -183,7 +183,7 @@ export async function run(): Promise<string> {
   applyAppearance(deviceSettings);
   ensureHighlighterPreloaded(["typescript"]);
 
-  const calls: Calls = { keep: [], change: [], save: [] };
+  const calls: Calls = { keep: [], change: [], undo: [] };
   const added: MessageReference[] = [];
   const stopReceiving = receiveChatExcerpts((excerpt) => {
     if ("reference" in excerpt && excerpt.reference !== undefined) added.push(excerpt.reference);
@@ -274,7 +274,7 @@ export async function run(): Promise<string> {
     );
 
     buttonIn(again, "Undo")?.click();
-    await until(() => calls.save.length > 0, "documents.save after Undo");
+    await until(() => calls.undo.length > 0, "review.undo after Undo");
 
     return JSON.stringify({
       tintedRow: addedRow !== plain && addedRow !== "missing",
@@ -295,7 +295,7 @@ export async function run(): Promise<string> {
       editorUntouched,
       added,
       change: calls.change,
-      save: calls.save.length,
+      undo: calls.undo,
     });
   } finally {
     stopReceiving();

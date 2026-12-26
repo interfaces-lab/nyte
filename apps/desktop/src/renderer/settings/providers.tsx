@@ -24,6 +24,7 @@ import { Switch } from "@nyte-ai/ui/switch";
 import { providerIcon } from "../models/picker-state.ts";
 import type { ModelCatalog, ModelOption, ModelListing, ProviderStatus } from "@nyte-ai/sdk/view";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { openExternal } from "../lib/open-external.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ConnectionMenu, ConnectionRow } from "./connection-list.tsx";
@@ -35,6 +36,7 @@ import {
 } from "../account/login-attempts.ts";
 import type { LoginMethod } from "../account/login-attempts.ts";
 import { AddProviderDialog } from "./add-provider.tsx";
+import { AgentUpdateControl, AgentUpdateDetail, AgentUpdates } from "./agent-updates.tsx";
 import { providerGroups, providerState } from "./provider-state.ts";
 import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
 import { signInStyles } from "../account/sign-in.stylex.ts";
@@ -69,6 +71,13 @@ const popularProviders = [
     description: "Models from multiple providers through one API",
     recommended: false,
   },
+];
+
+const starterProviders: ReadonlySet<string> = new Set(["opencode", "anthropic", "openai"]);
+
+const installableAgents = [
+  { id: "claude-code", name: "Claude Code", url: "https://code.claude.com" },
+  { id: "codex-cli", name: "Codex", url: "https://developers.openai.com/codex" },
 ];
 
 const FILTER_FROM = 12;
@@ -265,6 +274,7 @@ export function ProviderRow({
   models,
   switchedOff = false,
   adding = false,
+  updatable = false,
   onDismiss,
 }: {
   connection: Connection;
@@ -272,6 +282,8 @@ export function ProviderRow({
   models: readonly ModelOption[];
   switchedOff?: boolean;
   adding?: boolean;
+  /** Whether the row itself offers the agent's update. */
+  updatable?: boolean;
   onDismiss?: () => void;
 }): ReactElement {
   const [keyFormOpen, setKeyFormOpen] = useState(
@@ -397,7 +409,7 @@ export function ProviderRow({
       ? "Set up in models.json or the environment"
       : !disconnected
         ? models.length > 0
-          ? modelSummary(models)
+          ? `${modelSummary(models)}${provider.version === undefined ? "" : ` \u00B7 Version ${provider.version}`}`
           : harness
             ? `No models yet. Sign in inside ${provider.name}`
             : undefined
@@ -414,9 +426,10 @@ export function ProviderRow({
                   ? "Sign in to connect"
                   : "Connects through the environment")));
 
+  const update = updatable ? provider.update : undefined;
   const connect = agent ? "Sign In" : "Connect Provider";
   const signInLabel = (name: string): string =>
-    flows.length > 1 ? `Sign In with ${name}` : "Sign In";
+    flows.length > 1 ? `Sign In with ${name}…` : "Sign In…";
   const canSignOut = !disconnected && !unknown && signsInHere && accounts.length > 0;
   const browsable = !disconnected && !unknown && models.length > 0;
 
@@ -502,7 +515,16 @@ export function ProviderRow({
           {badge !== undefined && <span {...props(text.sm, styles.providerBadge)}>{badge}</span>}
         </span>
       }
-      detail={detail}
+      detail={
+        update === undefined ? (
+          detail
+        ) : (
+          <AgentUpdateDetail
+            update={update}
+            before={`${detail ?? ""}. Version ${update.latest} is available`}
+          />
+        )
+      }
       control={
         unknown ? undefined : attempt !== undefined && attempt.method === "browser" ? (
           <Button
@@ -515,6 +537,9 @@ export function ProviderRow({
           </Button>
         ) : disconnected ? (
           <span {...props(styles.controls)}>
+            {update !== undefined && (
+              <AgentUpdateControl connection={connection} agent={provider} update={update} />
+            )}
             {adding && !keyFormOpen && onDismiss !== undefined && (
               <Button variant="ghost" disabled={busy} onClick={onDismiss}>
                 Cancel
@@ -564,7 +589,7 @@ export function ProviderRow({
                   }
                 }}
               >
-                {connect}
+                {browser === undefined ? connect : `${connect}…`}
                 <span {...props(srOnly)}>
                   {agent ? " to " : " "}
                   {provider.name}
@@ -638,14 +663,20 @@ export function ProviderRow({
   );
 }
 
+/**
+ * With `suggest`, a few providers to start with are rows before they are connected. So are Claude Code
+ * and Codex when they aren't installed, once the engine has looked for them.
+ */
 export function ProvidersSettings({
   connection,
   catalog,
   error,
+  suggest = false,
 }: {
   readonly connection: Connection;
   readonly catalog: ModelCatalog | undefined;
   readonly error: string | undefined;
+  readonly suggest?: boolean;
 }): ReactElement | null {
   const [finding, setFinding] = useState(false);
   const [adding, setAdding] = useState<string>();
@@ -655,14 +686,18 @@ export function ProvidersSettings({
       (provider) =>
         runsOwnLoop(provider.kind) && !provider.configured && provider.sign_in.length === 0,
     ) === true;
-  const lookAgain = useEffectEvent((only: "signed out" | "any") => {
-    if (only === "any" || signedOut) {
-      void connection.call("models.refresh", {}).catch(() => undefined);
+  const [looked, setLooked] = useState(false);
+  const lookAgain = useEffectEvent((only: "changeable" | "any") => {
+    if (only === "any" || signedOut || suggest) {
+      void connection.call("models.refresh", {}).then(
+        () => setLooked(true),
+        () => undefined,
+      );
     }
   });
 
   useMountEffect(() => {
-    const onFocus = (): void => lookAgain("signed out");
+    const onFocus = (): void => lookAgain("changeable");
 
     lookAgain("any");
     window.addEventListener("focus", onFocus);
@@ -684,12 +719,19 @@ export function ProvidersSettings({
     catalog.providers,
     popularProviders.map((entry) => entry.id),
   );
-  const addable = [...groups.suggested, ...groups.rest];
+  const starters = suggest ? starterProviders : new Set<string>();
+  const suggestedRows = groups.suggested.filter(({ id }) => starters.has(id));
+  const suggestedToAdd = groups.suggested.filter(({ id }) => !starters.has(id));
+  const addable = [...suggestedToAdd, ...groups.rest];
   const pending = addable.filter(
     (provider) => provider.id === adding || going.includes(provider.id),
   );
   const modelProviders = [...groups.added, ...pending];
 
+  const missing =
+    suggest && looked
+      ? installableAgents.filter(({ id }) => !catalog.providers.some((each) => each.id === id))
+      : [];
   const rows = (providers: typeof catalog.providers): ReactElement => (
     <div {...props(settingsPatterns.group, styles.providerList)}>
       {providers.map((provider) => (
@@ -700,13 +742,28 @@ export function ProvidersSettings({
           models={catalog.models.filter((option) => option.provider === provider.id)}
           switchedOff={catalog.disabled.includes(provider.id)}
           adding={pending.includes(provider)}
+          updatable={suggest}
           onDismiss={() => setAdding(undefined)}
+        />
+      ))}
+      {missing.map((agent) => (
+        <ConnectionRow
+          key={agent.id}
+          glyph={<Icon name={providerIcon(agent.id)} size="lg" />}
+          title={<span {...props(styles.providerTitle)}>{agent.name}</span>}
+          detail="Not found on this Mac"
+          control={
+            <Button variant="outline" pill onClick={() => openExternal(agent.url)}>
+              Install…<span {...props(srOnly)}> {agent.name}</span>
+            </Button>
+          }
         />
       ))}
     </div>
   );
 
   const found = [...groups.harnesses, ...groups.agents];
+  const listed = [...modelProviders, ...found, ...suggestedRows];
 
   return (
     <section {...props(styles.providers)}>
@@ -725,6 +782,14 @@ export function ProvidersSettings({
           ))}
         </section>
       )}
+      {!suggest && (
+        <AgentUpdates
+          connection={connection}
+          agents={catalog.providers.filter(
+            ({ id, update }) => update !== undefined && !catalog.disabled.includes(id),
+          )}
+        />
+      )}
       <section aria-label="Providers" {...props(settingsPatterns.section)}>
         <div {...props(styles.sectionBar)}>
           <div {...props(settingsPatterns.sectionHeader)}>
@@ -740,11 +805,11 @@ export function ProvidersSettings({
             Add Provider…
           </Button>
         </div>
-        {modelProviders.length + found.length > 0 && rows([...modelProviders, ...found])}
+        {listed.length + missing.length > 0 && rows(listed)}
       </section>
       <AddProviderDialog
         open={finding}
-        suggested={groups.suggested}
+        suggested={suggestedToAdd}
         rest={groups.rest}
         describe={(provider) =>
           popularProviders.find((entry) => entry.id === provider.id)?.description

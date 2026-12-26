@@ -34,7 +34,7 @@ export function MessageVersions({
   );
 
   return (
-    <div role="group" aria-label="Message versions" {...props(text.sm, turnStyles.versions)}>
+    <div role="group" aria-label="Message versions" {...props(text.sm, turnStyles.messageControls)}>
       {step(branch.prev, "chevron-left", "Previous Version")}
       <span>{`${String(branch.index)} of ${String(branch.count)}`}</span>
       {step(branch.next, "chevron-right", "Next Version")}

@@ -68,10 +68,11 @@ const SITUATION: KeySituation = {
   editing: false,
   empty: false,
   steerQueued: false,
-  trayOpen: false,
+  answering: false,
   menuOpen: false,
   canStop: false,
   canRecall: false,
+  recalling: false,
   canCycleMode: false,
 };
 
@@ -100,6 +101,24 @@ test.each<{
     situation: QUEUED_EMPTY,
     key: {},
     action: { kind: "steer-queued" },
+  },
+  {
+    name: "Up on an empty draft recalls the prompt before",
+    situation: { empty: true, canRecall: true },
+    key: { key: "ArrowUp" },
+    action: { kind: "recall", direction: "older" },
+  },
+  {
+    name: "Down on a recalled prompt goes on to the newer one",
+    situation: { canRecall: true, recalling: true },
+    key: { key: "ArrowDown" },
+    action: { kind: "recall", direction: "newer" },
+  },
+  {
+    name: "Up in the user's own text moves the caret",
+    situation: { canRecall: true },
+    key: { key: "ArrowUp" },
+    action: PASS,
   },
   {
     name: "Enter with text sends it",
@@ -156,13 +175,19 @@ test.each<{
     action: PASS,
   },
   {
-    name: "Escape closes an open tray before it stops the run",
-    situation: { trayOpen: true, canStop: true },
+    name: "Escape stops answering before it stops the run",
+    situation: { answering: true, canStop: true },
     key: { key: "Escape" },
-    action: { kind: "dismiss-tray" },
+    action: { kind: "stop-answering" },
   },
   {
-    name: "Escape with no tray open stops the run",
+    name: "Escape held down does nothing more",
+    situation: { canStop: true },
+    key: { key: "Escape", repeat: true },
+    action: { kind: "swallow" },
+  },
+  {
+    name: "Escape with no question being answered stops the run",
     situation: { canStop: true },
     key: { key: "Escape" },
     action: { kind: "stop" },

@@ -17,7 +17,16 @@ test("agents' edits draw inline in the editor, and Keep, Undo and a comment reac
     keptPlainAgain: true,
     typedInBox: "put them back",
     editorUntouched: true,
-    save: 1,
+    change: [],
+    undo: [
+      {
+        folder: "/tmp/nyte-review-test",
+        path: "src/edit.ts",
+        version: 9,
+        document: 1,
+        edit: { start: 20, end: 22, at: 20, text: "" },
+      },
+    ],
   });
   expect(result).toHaveProperty("tab", [expect.stringContaining("2 to review")]);
   expect(result).toHaveProperty("keep", [
@@ -41,16 +50,5 @@ test("agents' edits draw inline in the editor, and Keep, Undo and a comment reac
       },
       text: "const line20 = 20;\nconst line21 = 21;",
     },
-  ]);
-  expect(result).toHaveProperty("change", [
-    expect.objectContaining({
-      path: "src/edit.ts",
-      changes: [
-        {
-          range: { start: { line: 20, character: 0 }, end: { line: 20, character: 0 } },
-          text: "const line20 = 20;\nconst line21 = 21;\n",
-        },
-      ],
-    }),
   ]);
 });

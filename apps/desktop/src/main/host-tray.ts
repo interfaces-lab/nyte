@@ -4,6 +4,7 @@ import { app, clipboard, Menu, nativeImage, nativeTheme, Tray } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import { updateLabel } from "../shared/update-label.ts";
 import type { UpdateState } from "../shared/update-state.ts";
+import type { GeneralSettingsStore } from "./general-settings.ts";
 import { menuChats } from "./host-menu.ts";
 import { readHostStatus } from "./host-status.ts";
 import type { HostIssue, HostProbe, HostReading, HostStatus } from "./host-status.ts";
@@ -47,7 +48,30 @@ export interface HostTray {
   refresh(): void;
 }
 
-export function createHostTray(options: HostTrayOptions): HostTray {
+/** The menu bar icon, there while the owner's settings show it. */
+export function followHostTray(
+  general: Pick<GeneralSettingsStore, "get" | "subscribe">,
+  options: HostTrayOptions,
+): HostTray {
+  let shown: ReturnType<typeof createHostTray> | undefined;
+
+  const remove = (): void => {
+    shown?.tray.destroy();
+    shown = undefined;
+  };
+  const follow = (): void => {
+    if (general.get().menuBarIcon === false) remove();
+    else shown ??= createHostTray(options);
+  };
+
+  follow();
+  general.subscribe(follow);
+  app.once("will-quit", remove);
+
+  return { refresh: () => shown?.refresh() };
+}
+
+function createHostTray(options: HostTrayOptions) {
   const icon = nativeImage.createFromPath(resourcePath("trayTemplate.png"));
   icon.setTemplateImage(true);
   const tray = new Tray(icon);
@@ -66,7 +90,6 @@ export function createHostTray(options: HostTrayOptions): HostTray {
   };
 
   const refresh = (): void => {
-    if (tray.isDestroyed()) return;
     const { status } = read();
 
     if (status === named) return;
@@ -94,10 +117,9 @@ export function createHostTray(options: HostTrayOptions): HostTray {
   tray.on("click", show);
   tray.on("right-click", show);
 
-  app.once("will-quit", () => tray.destroy());
   refresh();
 
-  return { refresh };
+  return { refresh, tray };
 }
 
 function items(
@@ -134,7 +156,7 @@ function items(
     })),
     ...(chats.more === 0
       ? []
-      : [{ label: `${String(chats.more)} More…`, click: () => options.openApp() }]),
+      : [{ label: `${String(chats.more)} More`, click: () => options.openApp() }]),
     { type: "separator" },
     {
       label: versions[0],

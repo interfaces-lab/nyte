@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
+import { on, once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,10 +48,15 @@ export async function testRenderer<Result = unknown>(
 ): Promise<Result> {
   const child = await startRenderer();
 
-  child.send({ path: relative(import.meta.dirname, fileURLToPath(entry)), motion });
-  const [{ output, error }] = await once(child, "message");
+  const id = crypto.randomUUID();
+  const replies = on(child, "message");
 
-  if (error !== undefined) throw new Error(error);
+  child.send({ id, path: relative(import.meta.dirname, fileURLToPath(entry)), motion });
+  for await (const [{ id: answered, output, error }] of replies) {
+    if (answered !== id) continue;
+    if (error !== undefined) throw new Error(error);
 
-  return JSON.parse(output);
+    return JSON.parse(output);
+  }
+  throw new Error("Electron answered nothing");
 }

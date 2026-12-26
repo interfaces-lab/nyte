@@ -15,6 +15,7 @@ import { cardSurface } from "../chrome/pane-chrome.tsx";
 import { shellLayoutStyles } from "../chrome/window.stylex.ts";
 import { WindowShell } from "../chrome/window-shell.tsx";
 import { ProvidersSettings } from "../settings/providers.tsx";
+import { useLate } from "../lib/use-late.ts";
 import { shell } from "../theme/schema.stylex.ts";
 import { LookStep } from "./look-step.tsx";
 import { ChatsStep } from "./chats-step.tsx";
@@ -24,11 +25,15 @@ import { Page } from "./page.tsx";
 import type { Slot } from "./page.tsx";
 import { Waiting } from "./waiting.tsx";
 
-type Step = "agents" | "chats" | "look";
+type Step = "providers" | "chats" | "look";
+
+const PROVIDERS_MS = 15_000;
 
 /**
- * First run, in Nyte's own window frame: an agent to connect when none is ready, then the look. Each
- * page is made of the rows Settings uses for the same thing, so what is set here is set there.
+ * First run, in Nyte's own window frame: a provider to connect when none is ready, then the look. Each
+ * page is made of the rows Settings uses for the same thing, so what is set here is set there. The
+ * server lists no provider until its engine has started, so the pages wait for the first one. When
+ * none comes, as on a first run offline, the providers page is left out and never shown empty.
  */
 export function Onboarding({
   connection,
@@ -50,6 +55,7 @@ export function Onboarding({
   );
   const found = useFound(connection);
   const [steps, setSteps] = useState<readonly Step[]>();
+  const providersLate = useLate(PROVIDERS_MS);
   const [at, setAt] = useState(0);
   const [slot, setLocalSlot] = useState<Slot>();
   const [picks, setPicks] = useState<Picks>({ range: 30, off: new Set(), left: new Set() });
@@ -69,9 +75,17 @@ export function Onboarding({
           .flatMap((folder) => folder.sessions)
       : [];
 
-  if (steps === undefined && models.status !== "loading" && found.kind !== "looking") {
+  const listed = (view?.providers.length ?? 0) > 0;
+  const awaitingProviders = models.status === "ready" && !listed && !providersLate;
+
+  if (
+    steps === undefined &&
+    models.status !== "loading" &&
+    !awaitingProviders &&
+    found.kind !== "looking"
+  ) {
     setSteps([
-      ...(ready || models.status === "error" ? [] : (["agents"] as const)),
+      ...(listed && !ready ? (["providers"] as const) : []),
       ...(continuable.length > 0 ? (["chats"] as const) : []),
       "look",
     ]);
@@ -113,7 +127,7 @@ export function Onboarding({
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.defaultPrevented || event.isComposing) return;
     if (event.target instanceof Element && event.target.closest("button, input, [role]")) return;
-    if ((step === "agents" && !ready) || engineAway) return;
+    if ((step === "providers" && !ready) || engineAway) return;
     event.preventDefault();
     next();
   });
@@ -146,12 +160,13 @@ export function Onboarding({
           {steps !== undefined && step !== undefined && (
             <>
               <div key={step} {...props(styles.body)}>
-                {step === "agents" && (
+                {step === "providers" && (
                   <Page
-                    title="Connect an agent"
-                    lead="Sign in to an agent such as Claude Code or Codex, or add a provider's API key, to start a chat."
+                    title="Connect a provider"
+                    lead="Sign in to a provider or add its API key to start a chat. Claude Code and Codex work too."
                   >
                     <ProvidersSettings
+                      suggest
                       connection={connection}
                       catalog={view === undefined ? undefined : toModelCatalog(view)}
                       error={models.status === "error" ? models.message : undefined}
@@ -176,7 +191,7 @@ export function Onboarding({
                         : ""}
                 </Text>
                 <span {...props(styles.actions)}>
-                  {(step === "agents" || (step === "chats" && picked.length > 0)) && (
+                  {(step === "providers" || (step === "chats" && picked.length > 0)) && (
                     <Button disabled={bringing !== undefined} onClick={() => setAt(at + 1)}>
                       Skip
                     </Button>
@@ -190,13 +205,13 @@ export function Onboarding({
                   <Button
                     variant="solid"
                     tone="primary"
-                    disabled={(step === "agents" && !ready) || engineAway || opening}
+                    disabled={(step === "providers" && !ready) || engineAway || opening}
                     disabledReason={
                       engineAway
                         ? "Waiting for the agent engine to start"
                         : opening
                           ? undefined
-                          : "Connect an agent or a provider first"
+                          : "Connect a provider first"
                     }
                     loading={bringing !== undefined}
                     onClick={next}

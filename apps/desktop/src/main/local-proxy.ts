@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
 import { connect as connectNet } from "node:net";
+import { pipeline } from "node:stream";
 import type { Duplex } from "node:stream";
 import { connect as connectTls } from "node:tls";
 import { startingPage } from "../shared/splash.ts";
@@ -229,7 +230,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     const answer = (upRes: IncomingMessage): void => {
       clearTimeout(pageWait);
       res.writeHead(upRes.statusCode ?? 502, upRes.headers);
-      upRes.pipe(res);
+      pipeline(upRes, res, () => undefined);
     };
     const upstream = ((): ClientRequest => {
       if (!toServer) {
@@ -264,10 +265,8 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
     upstream.on("error", () => {
       clearTimeout(pageWait);
-      if (res.destroyed) return;
-      if (res.headersSent) {
-        res.end();
-      } else if (page) {
+      if (res.destroyed || res.headersSent) return;
+      if (page) {
         res.writeHead(503, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",

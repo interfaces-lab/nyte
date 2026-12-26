@@ -6,8 +6,10 @@ import {
 } from "@nyte-ai/ui/diffs";
 import type { SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { IconName } from "@nyte-ai/ui/icon";
+import type { ShellMenuState } from "../../shared/bridge-contract.ts";
+import { CODE_COMMAND_NAMES } from "../../shared/code-command-names.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
-import { primaryModifier } from "../language/hover-doc.tsx";
+import { freeKey, primaryModifier } from "../lib/window-keys.ts";
 import { servedLanguage } from "../language/languages.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { codeHighlighterOptions, editorHighlighterOptions } from "../editing/syntax-themes.ts";
@@ -118,6 +120,8 @@ interface CommandSpecsInput {
   readonly zoomed: boolean;
   readonly sidebarOpen: boolean;
   readonly chatOpen: boolean;
+  readonly terminalOpen?: boolean;
+  readonly problemsOpen?: boolean;
   readonly reviewing?: number;
   /** Undefined against a server that has no `tests.list`. */
   readonly tests?: TestCommands | undefined;
@@ -139,8 +143,7 @@ export function shortcutCommand(
   hasWindows: boolean,
   mac: boolean,
 ): string | null {
-  // WARNING: a terminal and an editor take the keys they read, and prevent what those do here.
-  if (event.isComposing || event.defaultPrevented) return null;
+  if (!freeKey(event)) return null;
 
   if (!event.metaKey && !event.ctrlKey && !event.altKey) {
     const keys = Object.hasOwn(PLAIN_KEYS, event.key) ? PLAIN_KEYS[event.key] : undefined;
@@ -172,6 +175,7 @@ export function shortcutCommand(
   if (event.code === "KeyY" && !event.altKey && !event.shiftKey) return "review-keep";
   if (event.code === "KeyN" && event.altKey && !event.shiftKey) return "review-undo";
   if (event.code === "KeyL" && event.shiftKey && !event.altKey) return "review-comment";
+  if (key === "s" && !event.shiftKey && !event.altKey) return "save";
   if (event.key === ",") return "settings";
   if (key === "n" && event.shiftKey && !event.altKey && hasWindows) return "new-window";
   if (key === "n" && !event.shiftKey && !event.altKey) return "new-file";
@@ -197,17 +201,12 @@ export function shortcutCommand(
   return null;
 }
 
-/** Whether a key goes to the window from a terminal: ⌘ on a Mac, and ⌃ with ⇧ or ⌥ elsewhere. */
-export function passesTerminal(event: KeyboardEvent, mac: boolean): boolean {
-  if (event.ctrlKey && event.code === "Backquote") return true;
-  if (event.ctrlKey && !event.shiftKey && event.key === "Tab") return true;
+/** Whether the window has a use for a key pressed in a terminal, which has no edits to review. */
+export function windowUsesKey(event: KeyboardEvent, mac: boolean): boolean {
   if (event.ctrlKey && event.shiftKey && event.code === "Digit1") return true;
-  if (mac) return event.metaKey;
+  const command = shortcutCommand(event, true, true, mac);
 
-  if (!event.ctrlKey || !(event.shiftKey || event.altKey)) return false;
-  if (event.shiftKey && event.key.toLowerCase() === "v") return true;
-
-  return shortcutCommand(event, true, true, mac) !== null;
+  return command !== null && !command.startsWith("review-");
 }
 
 type SpecTuple = readonly [
@@ -280,7 +279,6 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
   if (currentTab?.kind === "file") {
     push(
       ["save", "Save", "Editor", "checkmark", ["⌘", "S"]],
-      ["save-all", "Save All", "Editor", "checkmark", ["⌥", "⌘", "S"]],
       ["find", "Find…", "Editor", "search", ["⌘", "F"]],
       ["find-replace", "Find and Replace…", "Editor", "search", ["⌥", "⌘", "F"]],
       ["go-to-symbol", "Go to Symbol…", "Navigation", "list", ["⇧", "⌘", "O"]],
@@ -310,6 +308,9 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     push(["open-editable", "Open Editable File", "Editor", "file-text"]);
   }
 
+  if (currentTab !== undefined || input.paneCount > 1) {
+    push(["save-all", "Save All", "Editor", "checkmark", ["⌥", "⌘", "S"]]);
+  }
   if (currentTab !== undefined) {
     push(
       ["close-tab", "Close Tab", "Editor", "x", ["⌘", "W"]],
@@ -407,7 +408,13 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       "panel-left",
       ["⌘", "B"],
     ],
-    ["toggle-terminal", "Toggle Terminal", "Layout", "panel-bottom", ["⌃", "`"]],
+    [
+      "toggle-terminal",
+      input.terminalOpen === true ? "Hide Terminal" : "Show Terminal",
+      "Layout",
+      "panel-bottom",
+      ["⌃", "`"],
+    ],
     [
       "toggle-chat",
       input.chatOpen ? "Hide Chat" : "Show Chat",
@@ -416,7 +423,13 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["⌥", "⌘", "B"],
     ],
     ["new-terminal", "New Terminal", "Layout", "console", ["⌃", "⇧", "`"]],
-    ["toggle-problems", "Toggle Problems", "Layout", "triangle-alert", ["⇧", "⌘", "M"]],
+    [
+      "toggle-problems",
+      input.problemsOpen === true ? "Hide Problems" : "Show Problems",
+      "Layout",
+      "triangle-alert",
+      ["⇧", "⌘", "M"],
+    ],
     ["settings", "Settings…", "Application", "settings", ["⌘", ","]],
     ["restart-onboarding", "Restart Onboarding", "Application", "sparkle"],
   );
@@ -424,6 +437,18 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
   const readOnly = currentTab?.kind === "file" && currentTab.path.startsWith("/");
 
   return (readOnly ? rows.filter(([key]) => !NOT_READING.has(key)) : rows).map(spec);
+}
+
+/** The menu bar offers what the command menu does, under the same names. */
+export function codeMenuState(specs: readonly CommandSpec[]): ShellMenuState {
+  const names = Object.fromEntries(specs.map((spec) => [spec.command, spec.label]));
+
+  return {
+    off: Object.keys(CODE_COMMAND_NAMES).filter(
+      (command) => command !== "command-menu" && !Object.hasOwn(names, command),
+    ),
+    names,
+  };
 }
 
 const LANGUAGE_COMMANDS: Readonly<

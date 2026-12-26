@@ -5,7 +5,7 @@ import { act, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PaneMetrics } from "./geometry.ts";
 import type { PaneActionName } from "./pane-actions.ts";
 import { PaneLayout, PaneWhenFocused, usePane, usePaneActions } from "./pane-layout.tsx";
@@ -299,6 +299,40 @@ test("a separator resizes its split from the keyboard, one step per key", () => 
     separator?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   });
   expect(separator?.getAttribute("aria-valuenow")).toBe("52");
+});
+
+test("a separator beside a pane of fixed width says where it is drawn", () => {
+  const observed: ResizeObserverCallback[] = [];
+
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        observed.push(callback);
+      }
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+  splitFocusedOnB();
+  act(() => {
+    if (current.root.kind !== "split") throw new Error("No split.");
+    dispatch({ kind: "resize", split: current.root.id, sizes: [{ px: 300 }, 1] });
+  });
+  act(() => {
+    for (const callback of observed.splice(0)) {
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the part of an observer's entry the layout reads
+      const entry = { contentRect: new DOMRect(0, 0, 1501, 600) } as ResizeObserverEntry;
+
+      callback([entry], new ResizeObserver(callback));
+    }
+  });
+  vi.unstubAllGlobals();
+
+  const separator = document.querySelector('[role="separator"]');
+
+  expect(separator?.getAttribute("aria-valuenow")).toBe("20");
+  expect(separator?.getAttribute("aria-valuetext")).toBe("20%");
 });
 
 function paneShowing(note: string): string {

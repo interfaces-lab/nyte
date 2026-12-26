@@ -1,9 +1,11 @@
 import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
+import { errorMessage } from "../../shared/error-message.ts";
 import type { MentionFile } from "../lib/use-folder-files.ts";
 import { replyAge, replySegments, workedFor } from "@nyte-ai/sdk/view";
 import type { TextPart } from "@nyte-ai/sdk/view";
@@ -61,7 +63,15 @@ function AnswerActions({
               aria-label="Copy reply"
               onClick={() => {
                 if (readWhole === undefined) confirmation.copy(markdown);
-                else void readWhole().then(confirmation.copy, () => undefined);
+                else {
+                  void readWhole().then(confirmation.copy, (cause: unknown) =>
+                    toast.add({
+                      type: "error",
+                      title: "Couldn't copy the reply",
+                      description: errorMessage(cause),
+                    }),
+                  );
+                }
               }}
             />
           }

@@ -12,6 +12,7 @@ import { getShellBridge } from "./lib/shell-bridge.ts";
 import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import { preferences } from "./sidebar/sidebar-view.ts";
 import { workbench } from "./workbench/store.ts";
+import { typeInComposer } from "./screens/chat-screen-kit.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -52,6 +53,13 @@ const FEEDS: Readonly<Record<string, unknown>> = {
   },
   "settings.watch": { settings: [] },
 };
+
+function chooseLastFolder(folder: string): void {
+  const key = "nyte:composer:folder:v1";
+
+  localStorage.setItem(key, JSON.stringify(folder));
+  window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+}
 
 function panes(contents: readonly unknown[]): unknown {
   const nodes = contents.map((content, at) => ({
@@ -343,6 +351,116 @@ test("a chat the sidebar hasn't loaded keeps its title, its menu and the way to 
   expect(find("button", "Back to parent chat")).toBeDefined();
 });
 
+test.each([
+  { has: "a folder of its own", folder: "/work/own" },
+  { has: "no folder", folder: undefined },
+])("until a chat with $has is read, nothing follows the last folder", async ({ folder }) => {
+  const last = "/work/last";
+  const read = Promise.withResolvers<unknown>();
+  const followed: string[] = [];
+  const follow =
+    (method: string, value: unknown): Answer =>
+    (params) => {
+      if (JSON.stringify(params).includes(last)) followed.push(method);
+
+      return value;
+    };
+  const later = new Promise(() => undefined);
+  const skill = { name: "lint", description: "", scope: "project", path: "/lint" };
+  chooseLastFolder(last);
+
+  const fake = fakeServer([chat("a", "Fix it")], [showing("child")], {
+    "turns.watch": () => read.promise,
+    "catalog.watch": follow("catalog.watch", {
+      trusted: false,
+      context_files: [],
+      skills: [skill],
+    }),
+    "files.watch": follow("files.watch", later),
+    "git.watch": follow("git.watch", later),
+    "workspaces.watch": () => ({
+      workspaces: [{ id: "workspace_last", path: last, name: "last", exists: true, git: false }],
+    }),
+  });
+  await open(fake);
+
+  expect(followed).toEqual([]);
+  expect(JSON.stringify(fake.calls)).not.toContain(last);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(chatPanes()[0]?.textContent).not.toContain("last");
+  expect(document.querySelector('[aria-current="location"]')).toBeNull();
+  expect(find("button", "Host: Studio")).toBeDefined();
+
+  read.resolve({
+    read_through: "1",
+    chat: { id: "chat_child", title: "Map the tokens", held: false, folder },
+    turns: [],
+    runs: [],
+    inbox: [],
+  });
+  await settle();
+  expect(followed).toEqual([]);
+  expect(chatPanes()[0]?.textContent).toContain("Map the tokens");
+
+  if (folder === undefined) {
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    return;
+  }
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(folder);
+  await press('[role="dialog"] button', "Not Now");
+});
+
+test("leaving a chat while a queued message is edited keeps the edit open, and the draft without it", async () => {
+  const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => new Animation());
+
+  mounted.push(() => animate.mockRestore());
+  const queued = { id: "entry_q", delivery: "queue", text: "Then lint" };
+  const run = { id: "run_a", created_at: AT, status: "running" };
+  const fake = fakeServer([chat("a", "Fix it"), chat("b", "Read it")], [showing("a")], {
+    "turns.watch": (params) => ({
+      read_through: "1",
+      chat: { id: params["chat"], title: "", held: false },
+      turns: [],
+      runs: params["chat"] === "chat_a" ? [run] : [],
+      inbox: params["chat"] === "chat_a" ? [queued] : [],
+    }),
+    "inbox.edit": () => ({}),
+  });
+  const field = (): HTMLElement => {
+    const found = chatPanes()[0]?.querySelector<HTMLElement>('[contenteditable="true"]');
+
+    if (found === null || found === undefined) throw new Error("no composer");
+
+    return found;
+  };
+  const write = (text: string): Promise<void> => {
+    const [pane] = chatPanes();
+
+    if (pane === undefined) throw new Error("no chat");
+
+    return typeInComposer(pane, text);
+  };
+
+  await open(fake);
+  await write("My next message");
+  await press("button", "Edit Queued Message");
+  await write("Then lint the tests");
+  act(() => rowNamed("Read it").querySelector<HTMLElement>('[data-slot="row-primary"]')?.click());
+  await settle();
+  expect(field().textContent).toBe("");
+  act(() => rowNamed("Fix it").querySelector<HTMLElement>('[data-slot="row-primary"]')?.click());
+  await settle();
+
+  expect(field().textContent).toBe("Then lint the tests");
+  expect(find("button", "Cancel Editing")).toBeDefined();
+  await press('[data-testid="send-button"]', "");
+  expect(fake.calls.filter(({ method }) => method === "inbox.edit")).toMatchObject([
+    { params: { item: "entry_q", text: "Then lint the tests" } },
+  ]);
+  expect(field().textContent).toBe("My next message");
+});
+
 test("deleting an idle chat names what goes with it, and its row says Deleting until it is gone", async () => {
   const done = Promise.withResolvers<object>();
   const fake = fakeServer([chat("a", "Fix it"), chat("b", "Other")], [showing("b")], {
@@ -469,4 +587,24 @@ test("a split that leaves a pane too narrow is off, from its button and the menu
   expect(chatPanes()).toHaveLength(1);
   await command("split-down");
   expect(chatPanes()).toHaveLength(2);
+});
+
+test("Zoom In goes on from a zoom another window took past 200%", async () => {
+  const set: number[] = [];
+
+  Object.assign(window, {
+    nyteShell: {
+      ...window.nyteShell,
+      getZoom: () => Promise.resolve(2.5),
+      setZoom: (factor: number) => {
+        set.push(factor);
+
+        return Promise.resolve();
+      },
+    },
+  });
+  await open(fakeServer([chat("a", "Fix it")], [showing("a")]));
+  await command("zoom-in");
+  await command("zoom-out");
+  expect(set).toEqual([2.6, 2.4]);
 });

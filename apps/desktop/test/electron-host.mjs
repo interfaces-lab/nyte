@@ -49,11 +49,14 @@ async function run({ path, motion }) {
       ],
     });
     await devtools.sendCommand("Runtime.addBinding", { name: "rendererKey" });
+    await devtools.sendCommand("Runtime.addBinding", { name: "rendererMouse" });
     if (shots) await devtools.sendCommand("Runtime.addBinding", { name: "rendererShot" });
     devtools.on("message", (_event, method, params) => {
       if (method !== "Runtime.bindingCalled") return;
       if (params.name === "rendererShot") void shoot(webContents, params.payload);
-      else void press(webContents, JSON.parse(params.payload));
+      else if (params.name === "rendererMouse") {
+        void devtools.sendCommand("Input.dispatchMouseEvent", JSON.parse(params.payload));
+      } else void press(webContents, JSON.parse(params.payload));
     });
 
     return { output: await webContents.executeJavaScript(`runFixture(${JSON.stringify(path)})`) };
@@ -67,6 +70,9 @@ async function run({ path, motion }) {
 // WARNING: don't await this at the top level. Electron is ready only once this module has loaded.
 void app.whenReady().then(() => {
   process.on("disconnect", () => app.exit());
-  process.on("message", (fixture) => void run(fixture).then((reply) => process.send(reply)));
+  process.on(
+    "message",
+    ({ id, ...fixture }) => void run(fixture).then((reply) => process.send({ id, ...reply })),
+  );
   process.send("ready");
 });

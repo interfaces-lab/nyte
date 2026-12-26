@@ -55,7 +55,7 @@ export function parseMarkdown(text: string): ParsedMarkdown {
     strip: (line) => line,
     column: 0,
     inlines: [],
-    definitions: new Map(collectDefinitions(tree.children)),
+    definitions: new Map(collectDefinitions(tree.children).toReversed()),
   };
 
   const children = tree.children;

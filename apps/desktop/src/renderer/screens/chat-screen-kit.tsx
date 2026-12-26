@@ -53,12 +53,24 @@ export function once<T>(value: T, signal: AbortSignal | undefined): AsyncIterabl
   };
 }
 
+async function* onceAfter<T>(
+  read: Promise<unknown> | undefined,
+  value: T,
+  signal: AbortSignal | undefined,
+): AsyncIterable<T> {
+  if (read !== undefined) await read;
+  yield* once(value, signal);
+}
+
 export function fakeConnection(options: {
   readonly snapshot: ChatsChange;
+  /** Holds the chat's read back until it settles. */
+  readonly read?: Promise<unknown>;
   readonly catalog?: ResourcesCatalog;
   readonly children?: readonly ChatsRow[];
   readonly streams?: Readonly<Record<string, unknown>>;
   readonly answer?: (method: string, params: Record<string, unknown>) => unknown;
+  readonly supports?: (method: string, param?: string) => boolean;
 }): Fake {
   const calls: Fake["calls"] = [];
   const stub = {
@@ -71,13 +83,13 @@ export function fakeConnection(options: {
       subscribe: () => () => undefined,
     },
     outbox: {},
-    supports: () => true,
+    supports: options.supports ?? (() => true),
     wake: () => undefined,
     close: () => undefined,
     watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) => {
       const signal = call?.signal;
 
-      if (method === "turns.watch") return once(options.snapshot, signal);
+      if (method === "turns.watch") return onceAfter(options.read, options.snapshot, signal);
 
       if (method === "catalog.watch" && options.catalog !== undefined) {
         return once(options.catalog, signal);
@@ -181,7 +193,7 @@ function tree(fake: Fake, props: Partial<ChatScreenProps>): ReactElement {
       <ChatStage
         connection={fake.connection}
         chatId={props.chatId ?? CHAT}
-        fallbackFolder={props.fallbackFolder}
+        fallbackFolder={props.rowFolder}
         mac
         screen={{
           modelsView: props.modelsView,
@@ -264,4 +276,24 @@ export function stubUpload(): { readonly urls: string[] } {
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot" }));
 
   return { urls };
+}
+
+export function buttonNamed(host: ParentNode, name: string): HTMLButtonElement {
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (candidate) =>
+      candidate.getAttribute("aria-label") === name ||
+      candidate.title === name ||
+      candidate.textContent === name,
+  );
+
+  if (button === undefined) throw new Error(`no button ${name}`);
+
+  return button;
+}
+
+export async function press(button: HTMLButtonElement): Promise<void> {
+  await act(async () => {
+    button.click();
+  });
+  await settle();
 }

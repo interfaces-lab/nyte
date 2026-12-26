@@ -141,8 +141,8 @@ export function FilesExplorer({
     scope,
     filter,
     revealPath: tabs.revealPath,
-    revealRevision: tabs.revealRevision,
     activePath,
+    onRevealed: () => fileActions.revealed(viewKey),
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes worktree statuses into the imperative Pierre tree

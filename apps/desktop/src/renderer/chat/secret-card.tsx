@@ -7,7 +7,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { openExternal } from "../lib/open-external.ts";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { AskedBy } from "./ask-origin.tsx";
 import { secretCardStyles } from "./secret-card.stylex.ts";
@@ -61,7 +61,8 @@ export function SecretCard({
   const id = useId();
   const label = record.title?.trim() || "Secret";
   const reason = record.msg?.trim() ?? "";
-  const page = record.url === undefined ? null : URL.parse(record.url);
+  const url = record.url === undefined ? null : URL.parse(record.url);
+  const page = url?.protocol === "http:" || url?.protocol === "https:" ? url : null;
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [missing, setMissing] = useState(false);
@@ -149,7 +150,7 @@ export function SecretCard({
                 xstyle={secretCardStyles.page}
                 onClick={(event) => {
                   event.preventDefault();
-                  void getShellBridge().openExternal(page.href);
+                  openExternal(page.href);
                 }}
               >
                 Open {page.host}
@@ -199,7 +200,7 @@ export function SecretCard({
             </TrayStatus>
           )}
           <TrayStatus id={`${id}-note`}>
-            Saved to a private file only the agent's commands can read.
+            Saved to a private file. The model isn't shown it.
           </TrayStatus>
         </div>
         <TrayActions

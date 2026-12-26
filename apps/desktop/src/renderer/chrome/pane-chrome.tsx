@@ -77,9 +77,7 @@ export function PaneActions({
   readonly overTitle?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
-  return (
-    <span {...props(styles.actions, overTitle && styles.actionsOverTitle)}>{children}</span>
-  );
+  return <span {...props(styles.actions, overTitle && styles.actionsOverTitle)}>{children}</span>;
 }
 
 export function PaneAction({

@@ -95,6 +95,34 @@ describe("saveDrop", () => {
   });
 });
 
+test("a drop that isn't allowed saves nothing and puts every row back, unless a listing did", async () => {
+  const model = tree(["src/a.ts", "docs/c/d.md", "lib/"]);
+  const save = vi.fn(async () => undefined);
+  const add = vi.spyOn(toast, "add");
+  const event = dropped(["src/a.ts", "docs/c/"], "lib/");
+  const drop = (allow: () => Promise<boolean>) => {
+    model.move("src/a.ts", "lib/");
+    model.move("docs/c/", "lib/");
+
+    return saveDrop(model, event, save, allow);
+  };
+  const before = listed(tree(["src/a.ts", "docs/c/d.md", "lib/"]));
+
+  add.mockClear();
+  expect(await drop(async () => false)).toEqual([]);
+  expect(listed(model)).toEqual(before);
+
+  await drop(async () => {
+    model.resetPaths(["src/a.ts", "docs/c/d.md", "lib/"]);
+
+    return false;
+  });
+  expect(model.getItem("src/a.ts")).not.toBeNull();
+  expect(model.getItem("lib/a.ts")).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
+});
+
 describe("a held tree feed", () => {
   const delta = (files: readonly string[], removed: readonly string[] = []) => ({
     snapshot: false,

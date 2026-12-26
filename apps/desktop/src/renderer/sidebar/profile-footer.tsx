@@ -12,9 +12,8 @@ import { Row } from "@nyte-ai/ui/row";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { FEEDBACK_URL } from "../../shared/links.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
-
-const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
 
 export type ProfileAccount =
   | {

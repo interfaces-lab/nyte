@@ -4,10 +4,12 @@ import { create } from "@stylexjs/stylex";
 
 const NARROW = "@container answerers (max-width: 480px)";
 
+const NARROW_ALONE = "@container answerers-alone (max-width: 300px)";
+
 export const harnessBarStyles = create({
   row: {
-    containerType: { default: null, ":has([data-scroll-strip])": "inline-size" },
-    containerName: "answerers",
+    containerType: "inline-size",
+    containerName: { default: "answerers-alone", ":has([data-scroll-strip])": "answerers" },
     display: "flex",
     alignItems: "center",
     gap: space.s0_5,
@@ -24,9 +26,9 @@ export const harnessBarStyles = create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    position: { default: null, [NARROW]: "absolute" },
-    maxWidth: { default: 160, [NARROW]: 1 },
-    clipPath: { default: null, [NARROW]: "inset(50%)" },
+    position: { default: null, [NARROW]: "absolute", [NARROW_ALONE]: "absolute" },
+    maxWidth: { default: 160, [NARROW]: 1, [NARROW_ALONE]: 1 },
+    clipPath: { default: null, [NARROW]: "inset(50%)", [NARROW_ALONE]: "inset(50%)" },
   },
   divider: {
     display: "inline-flex",

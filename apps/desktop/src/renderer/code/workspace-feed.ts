@@ -33,6 +33,7 @@ export interface GitReading {
   readonly cursor: string;
   /** Changed files the server left out of its list. */
   readonly unlisted: number;
+  readonly unlistedStaged: number;
   /** The branch has no upstream, and there is a remote to push it to. */
   readonly unpublished: boolean;
 }
@@ -58,6 +59,7 @@ const UNREAD: GitReading = {
   failure: null,
   outside: [],
   unlisted: 0,
+  unlistedStaged: 0,
   unpublished: false,
 };
 
@@ -168,11 +170,15 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     files = first ? addedFiles : mergePaths(files, addedFiles, new Set([...hidden, ...removed]));
     listed = true;
     truncated = event.truncated === true;
-    unreadable = new Set(event.unreadable);
+    const closed = new Set(event.unreadable);
+    const redecorated = closed.symmetricDifference(unreadable).size > 0;
+
+    unreadable = closed;
     preview = undefined;
 
     for (const tree of trees) {
       tree.files({ snapshot: first, files: added, ignored: hidden, removed });
+      if (redecorated) tree.redecorate();
     }
   };
 
@@ -269,6 +275,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
         failure: null,
         outside,
         unlisted: event.more ?? 0,
+        unlistedStaged: event.more_staged ?? 0,
         unpublished: local && remotesFor === branch && git.unpublished,
       };
 

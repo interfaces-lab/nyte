@@ -35,10 +35,13 @@ async function settle(): Promise<void> {
   });
 }
 
-async function render(onAct: (params: Params<"activity.act">) => Promise<void>) {
+async function render(
+  onAct: (params: Params<"activity.act">) => Promise<void>,
+  asked: ActivityRecord = record,
+) {
   const host = document.body.appendChild(document.createElement("div"));
   const view = createRoot(host);
-  act(() => view.render(<SecretCard record={record} onAct={onAct} />));
+  act(() => view.render(<SecretCard record={asked} onAct={onAct} />));
   mounted.push(() => {
     act(() => view.unmount());
     host.remove();
@@ -110,4 +113,15 @@ test("Enter on an empty field marks it invalid, and Enter with a value saves it 
   expect(sent).toEqual([{ id: "sec_1", text: "lin_api_123", days: 1 }]);
   expect(input.disabled).toBe(true);
   expect(toggle.disabled).toBe(true);
+});
+
+test("a page is offered only when a browser can open it", async () => {
+  const web = await render(async () => undefined, {
+    ...record,
+    url: "https://linear.app/settings",
+  });
+  const other = await render(async () => undefined, { ...record, url: "localhost:3000/keys" });
+
+  expect(web.host.textContent).toContain("Open linear.app");
+  expect(other.host.querySelector("a")).toBeNull();
 });

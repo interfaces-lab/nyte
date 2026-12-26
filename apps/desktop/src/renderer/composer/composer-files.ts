@@ -86,14 +86,18 @@ export async function attachComposerFiles(args: {
 
   const reason = failed[0]?.cause instanceof Error ? ` ${failed[0].cause.message}` : "";
 
-  const error =
-    failed.length > 0
-      ? `Couldn’t upload ${failed.map((item) => item.name).join(", ")}.${reason}`
-      : unreachable.length > 0
-        ? `Save ${unreachable.join(", ")} to disk, then attach ${unreachable.length === 1 ? "it" : "them"} again.`
-        : undefined;
+  const errors = [
+    ...(failed.length > 0
+      ? [`Couldn’t upload ${failed.map((item) => item.name).join(", ")}.${reason}`]
+      : []),
+    ...(unreachable.length > 0
+      ? [
+          `Save ${unreachable.join(", ")} to disk, then attach ${unreachable.length === 1 ? "it" : "them"} again.`,
+        ]
+      : []),
+  ];
 
-  return { attachments, error };
+  return { attachments, error: errors.length === 0 ? undefined : errors.join(" ") };
 }
 
 export interface Intake {

@@ -6,10 +6,14 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useState } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { replaceContents } from "./outside-edits.ts";
+import { keepLineBreaks } from "./kept-breaks.ts";
+import { firstLineBreak, readLineBreak, withLineBreak } from "./line-breaks.ts";
+import type { LineBreak } from "./line-breaks.ts";
 import { holdText } from "./kept-text.ts";
 import type { KeptText } from "./kept-text.ts";
-import { rejoinText } from "./rejoin-text.ts";
-import { applyRemoteEdits, documentEdits, editedText, mergeText } from "./remote-edits.ts";
+import { alongWith, rejoinText, serverTexts, takesBase, tellBothStay } from "./rejoin-text.ts";
+import type { UnsavedText } from "./rejoin-text.ts";
+import { applyRemoteEdits, documentEdits, editedText } from "./remote-edits.ts";
 
 type OpenEvent = Events<"documents.open">;
 
@@ -18,6 +22,8 @@ const SAVE_WAIT_MS = 10_000;
 interface DocumentAddress {
   readonly folder: string;
   path: string;
+  /** Names the document wherever its file goes. A server of an earlier version doesn't tell it. */
+  id?: string;
 }
 
 /** A document's stream from the server, started before anything shows it. */
@@ -114,6 +120,8 @@ export function createDocumentSession(input: {
   const listeners = new Set<() => void>();
   const seed = input.opening?.text();
   let latestText = seed ?? "";
+  let lineBreak: LineBreak = "\n";
+  let sameLines = true;
   let version = 0;
   let accepted = latestText;
   let acceptedEdits: DocumentEdit[] = [];
@@ -123,8 +131,17 @@ export function createDocumentSession(input: {
   let failure: Error | undefined;
   let refused = false;
   let link = input.connection.state.get();
+  let server = serverTexts(link);
+  let kept: string | undefined;
+  let unanswered: readonly DocumentEdit[] = [];
+  let refusedAt: string | undefined;
+  let shownAt = address.path;
+  let left: string | undefined;
   let base = seed;
   let rebase: string | undefined;
+  let restores: string | undefined;
+  let owed: UnsavedText | undefined;
+  let disk: string | undefined;
   let unsaved = false;
   let unsent = false;
   let applying = false;
@@ -137,7 +154,18 @@ export function createDocumentSession(input: {
     return current?.getFile() === undefined ? undefined : current;
   };
 
-  const text = (): string => attached()?.getText() ?? latestText;
+  // WARNING: the editor writes every line break of a text as the first one, and the server keeps each. latestText is then the text, not the editor's.
+  const setText = (next: string): void => {
+    latestText = next;
+    lineBreak = firstLineBreak(next) ?? lineBreak;
+    sameLines = lineBreak !== "\r" && readLineBreak(next) !== "mixed";
+  };
+
+  const text = (): string => {
+    const current = sameLines ? attached() : undefined;
+
+    return current === undefined ? latestText : withLineBreak(current.getText(), lineBreak);
+  };
 
   const write = (change: () => void): void => {
     applying = true;
@@ -148,6 +176,8 @@ export function createDocumentSession(input: {
   const notify = (): void => {
     for (const listener of listeners) listener();
   };
+
+  if (seed !== undefined) setText(seed);
 
   const publish = (next: DocumentState): void => {
     if (
@@ -165,30 +195,58 @@ export function createDocumentSession(input: {
   const held = (): string =>
     acceptedEdits.length === 0 ? accepted : editedText(accepted, acceptedEdits);
 
-  const merge = (latest: Pick<OpenEvent, "text" | "version" | "dirty" | "base">): void => {
+  const unsavedText = (): UnsavedText => ({
+    ...(owed ?? { id: address.id, base, disk, held: held(), server, kept }),
+    text: text(),
+  });
+
+  const merge = (latest: OpenEvent): void => {
     const theirs = latest.text ?? "";
+    const sent = unanswered.length === 0 ? undefined : editedText(held(), unanswered);
+
+    if (theirs === sent) owed = undefined;
     const mine = text();
-    const before = held();
+    const from = { ...unsavedText(), ...(theirs === sent && { held: sent }) };
     const clean = latest.dirty !== true;
-    let next: string;
+    const now = input.connection.state.get();
+    const live = owed === undefined && link === now;
+    const joined = rejoinText(
+      from,
+      {
+        id: latest.id,
+        text: theirs,
+        disk: latest.disk,
+        dirty: latest.dirty,
+        restored: latest.restored,
+        version: latest.version,
+        kept: latest.kept,
+      },
+      { server: serverTexts(now), takesBase: takesBase(input.connection), live },
+    );
+    const next = joined.text;
 
-    if (latest.version > version || theirs === before) next = mergeText(before, mine, theirs);
-    else if (base === undefined && (unsaved || mine !== before)) next = mine;
-    else ({ text: next, base: rebase } = rejoinText({ base: base ?? before, text: mine }, latest));
-
+    if (joined.both) tellBothStay(address.path);
+    rebase = joined.base;
+    restores = joined.restores;
     if (clean) base = rebase ?? theirs;
     else base = latest.base ?? base;
     accepted = theirs;
     acceptedEdits = [];
+    unanswered = [];
+    if (latest.id !== undefined) address.id = latest.id;
     version = latest.version;
-    link = input.connection.state.get();
+    disk = latest.conflict === true ? undefined : latest.disk;
+    link = now;
+    server = serverTexts(now);
+    kept = latest.kept;
     unsaved = !clean;
     pending = documentEdits(theirs, next);
     unsent = pending.length > 0;
-    publish({ ...state, dirty: unsaved || pending.length > 0 });
+    owed = unsent && (!live || rebase !== undefined) ? from : undefined;
+    publish({ ...state, dirty: unsaved || unsent });
 
     if (next === mine) return;
-    latestText = next;
+    setText(next);
     const current = attached();
 
     if (current !== undefined) write(() => replaceContents(current, next));
@@ -205,34 +263,49 @@ export function createDocumentSession(input: {
       try {
         if (stale) {
           stale = false;
-          merge(await input.connection.call("documents.read", address));
+          const latest = await input.connection.call("documents.read", address);
+
+          if (latest.path !== undefined && !latest.path.startsWith("../")) {
+            address.path = latest.path;
+          }
+          merge(latest);
           continue;
         }
         const changes = pending;
 
         pending = [];
+        unanswered = changes;
         version = (
           await input.connection.call("documents.change", {
             ...address,
             version,
             origin,
             changes,
-            ...(rebase !== undefined && input.connection.supports("documents.change", "base")
-              ? { base: rebase }
-              : {}),
+            ...alongWith(input.connection, { base: rebase, restores }),
           })
         ).version;
         rebase = undefined;
+        restores = undefined;
+        owed = undefined;
+        unanswered = [];
+        refusedAt = undefined;
         refused = false;
         acceptedEdits.push(...changes);
         unsent = pending.length > 0;
       } catch (cause) {
         stale = true;
-        publish({ ...state, dirty: true });
-
-        if (!(
+        publish({ ...state, dirty: state.dirty || unsent });
+        const moved =
           cause instanceof ServerError &&
-          (cause.code === "conflict" || cause.code === "unknown")
+          cause.code === "not_found" &&
+          unanswered.length > 0 &&
+          refusedAt !== address.path;
+
+        if (moved) refusedAt = address.path;
+        if (!(cause instanceof ServerError && cause.code === "unknown")) unanswered = [];
+        if (!(
+          moved ||
+          (cause instanceof ServerError && (cause.code === "conflict" || cause.code === "unknown"))
         )) {
           failure = new Error(errorMessage(cause));
           if (cause instanceof ServerError && cause.code === "bad_request" && !refused) {
@@ -276,40 +349,66 @@ export function createDocumentSession(input: {
 
   const noteClean = (event: OpenEvent): void => {
     if (event.dirty === true || event.version !== version) return;
+    disk = event.disk;
     base = accepted = held();
     acceptedEdits = [];
   };
 
+  const follow = (event: OpenEvent): void => {
+    // WARNING: a read can have led to the new path already, where the stream then opens and says no path.
+    const path = event.path ?? (event.from === undefined ? address.path : shownAt);
+
+    if (path === shownAt) return;
+    shownAt = path;
+    if (path.startsWith("../")) {
+      left = `${address.path} was moved out of this folder`;
+
+      return;
+    }
+    left = undefined;
+    // WARNING: another document may be at the new path, with versions of its own.
+    if (address.path !== path && event.from !== undefined) stale = true;
+    address.path = path;
+    input.onMoved?.(path);
+  };
+
   const apply = (event: OpenEvent): void => {
+    const whole = event.from === undefined;
+
+    if (event.id !== undefined && !unsent) address.id = event.id;
+    follow(event);
     publish({
-      dirty: event.dirty === true,
+      dirty: event.dirty === true || (whole && !first && state.dirty),
       deleted: event.disk === "absent",
       conflict: event.conflict === true,
       disk: event.disk,
-      unreadable: event.unreadable,
+      unreadable: left ?? event.unreadable,
     });
 
     if (event.dirty === true && event.base !== undefined) input.onBase?.(event.base);
 
-    if (event.path !== undefined && event.path !== address.path && !event.path.startsWith("../")) {
-      address.path = event.path;
-      input.onMoved?.(event.path);
-    }
-
     if (first) {
       first = false;
       link = input.connection.state.get();
+      server = serverTexts(link);
+      kept = event.kept;
+      disk = event.conflict === true ? undefined : event.disk;
       base = event.dirty === true ? event.base : (event.text ?? "");
       version = event.version;
       unsaved = event.dirty === true;
-      if (seed !== undefined) return;
-      latestText = accepted = event.text ?? "";
-      input.onReady(latestText);
+      stale = unsaved && link.kind !== "open";
+      if (seed === undefined) {
+        accepted = event.text ?? "";
+        setText(accepted);
+        input.onReady(latestText);
+      }
+      queue([]);
 
       return;
     }
 
-    if (event.from === undefined && sending === undefined) {
+    // WARNING: a stream can be back before the connection says which server it is with.
+    if (whole && sending === undefined && input.connection.state.get().kind === "open") {
       stale = false;
       merge(event);
       queue([]);
@@ -317,7 +416,13 @@ export function createDocumentSession(input: {
       return;
     }
 
-    if (event.from !== undefined) unsaved = event.dirty === true;
+    if (whole) {
+      stale = true;
+      queue([]);
+
+      return;
+    }
+    unsaved = event.dirty === true;
     if (event.base !== undefined) base = event.base;
 
     if (event.origin === origin) {
@@ -327,7 +432,7 @@ export function createDocumentSession(input: {
       return;
     }
 
-    if (event.from !== undefined && event.version <= version && !stale) {
+    if (event.version <= version && !stale) {
       noteClean(event);
 
       return;
@@ -343,7 +448,13 @@ export function createDocumentSession(input: {
     const edits = event.edits ?? [];
 
     version = event.version;
-    write(() => applyRemoteEdits(current, edits));
+    disk = event.conflict === true ? undefined : event.disk;
+    if (sameLines && edits.every((edit) => (readLineBreak(edit.text) ?? lineBreak) === lineBreak)) {
+      write(() => applyRemoteEdits(current, edits));
+    } else {
+      setText(editedText(text(), edits));
+      write(() => replaceContents(current, latestText));
+    }
     acceptedEdits.push(...edits);
     noteClean(event);
     notify();
@@ -351,13 +462,14 @@ export function createDocumentSession(input: {
   };
 
   const onlyCopy = (): KeptText | undefined =>
-    unsent || (state.dirty && input.connection.state.get().kind !== "open")
-      ? { ...address, base, text: text() }
+    unsent || (state.dirty && link !== input.connection.state.get())
+      ? { ...address, ...unsavedText() }
       : undefined;
 
   return {
     text,
     unsaved: (): boolean => state.dirty || unsent,
+    deleted: (): boolean => state.deleted,
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
 
@@ -366,16 +478,29 @@ export function createDocumentSession(input: {
     edit: (contents: string): void => {
       const from = latestText;
 
-      latestText = contents;
+      setText(contents);
       queue(documentEdits(from, contents));
       notify();
     },
     edited: (changes: readonly EditorChange[]): boolean => {
       if (applying) return false;
+      if (!sameLines) {
+        const kept = keepLineBreaks(latestText, changes, lineBreak);
+
+        setText(kept.text);
+        queue(kept.edits);
+        notify();
+
+        return true;
+      }
       queue(
         changes
-          .toSorted((one, two) => two.start - one.start)
-          .map((change) => ({ range: change.range, text: change.text })),
+          .toSorted((one, two) => one.start - two.start || one.end - two.end)
+          .toReversed()
+          .map((change) => ({
+            range: change.range,
+            text: withLineBreak(change.text, lineBreak),
+          })),
       );
       notify();
 
@@ -396,6 +521,23 @@ export function createDocumentSession(input: {
         "documents.save",
         overwrite ? { ...address, overwrite } : address,
       );
+    },
+    atVersion: async <Answer>(
+      work: (document: { readonly id?: string; readonly document: number }) => Promise<Answer>,
+    ): Promise<Answer> => {
+      await reach();
+      try {
+        return await work({
+          document: version,
+          ...(address.id !== undefined && { id: address.id }),
+        });
+      } catch (cause) {
+        if (cause instanceof ServerError && cause.code === "conflict") {
+          stale = true;
+          queue([]);
+        }
+        throw cause;
+      }
     },
     discard: async (): Promise<void> => {
       await reach();

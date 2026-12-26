@@ -1,5 +1,6 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
 import type { ChatPaneContent, Desk, DeskLayout, DeskOp, DeskTab } from "../layout/desk.ts";
+import { freeKey, primaryModifier } from "../lib/window-keys.ts";
 import { findGroup, firstPane, listGroups, listPanes, visibleGroups } from "../layout/tree.ts";
 import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode } from "../layout/tree.ts";
 
@@ -131,10 +132,9 @@ export function resolveLayoutShortcut(
   >,
   mac: boolean,
 ): Extract<ChatLayoutAction, { readonly kind: "split" }> | undefined {
-  if (event.defaultPrevented || event.isComposing) return undefined;
-  const primary = mac ? event.metaKey : event.ctrlKey;
+  if (!freeKey(event)) return undefined;
 
-  if (event.code === "KeyD" && primary && !event.altKey) {
+  if (event.code === "KeyD" && primaryModifier(event, mac) && !event.altKey) {
     return { kind: "split", edge: event.shiftKey ? "bottom" : "end" };
   }
 

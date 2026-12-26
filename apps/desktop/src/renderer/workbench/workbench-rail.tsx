@@ -10,6 +10,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { useLate } from "../lib/use-late.ts";
 import { useChatStage } from "../shared/published-stage.ts";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { branchReadout, changesRepository, vcsRequestForScope } from "./change-scopes.ts";
@@ -64,13 +65,26 @@ function StatusRow({
 
 function CostRow({
   spend,
+  failed,
   actions,
 }: {
   readonly spend: ChatSpend | undefined;
+  readonly failed: boolean;
   readonly actions: ReactNode;
 }): ReactElement {
+  const late = useLate();
+
   if (spend === undefined || spend.tokens === 0) {
-    return <StatusRow icon="speed-low" label="No usage yet" quiet actions={actions} />;
+    const label =
+      spend !== undefined
+        ? "No usage yet"
+        : failed
+          ? "Couldn't read usage"
+          : late
+            ? "Loading usage…"
+            : "";
+
+    return <StatusRow icon="speed-low" label={label} quiet actions={actions} />;
   }
 
   return (
@@ -129,7 +143,7 @@ function ChatStatusRows({
 
   return (
     <>
-      <CostRow spend={spend} actions={actions} />
+      <CostRow spend={spend} failed={listed.isError} actions={actions} />
       {context !== undefined && percent !== undefined && (
         <div {...props(percent >= CONTEXT_WARNING_PERCENT && intent.warning)}>
           <StatusRow

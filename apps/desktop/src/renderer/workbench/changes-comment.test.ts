@@ -7,6 +7,9 @@ test("a comment on lines dragged in Changes follows them through a refresh and r
   expect(output).toEqual({
     opened: "Youon lines 11–12",
     focused: true,
+    survived: "say why",
+    stagedState: "mixed",
+    staged: ["src/edit.ts true"],
     moved: "Youon lines 41–42",
     words: "say why",
     added: [

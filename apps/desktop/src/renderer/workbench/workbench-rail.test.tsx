@@ -100,19 +100,25 @@ function publish(stage: Partial<ChatStage>): void {
   act(() => published?.render(<Publisher stage={{ ...STARTED, ...stage }} />));
 }
 
-function fakeConnection(git: WorkspaceChange): Connection {
+function fakeConnection(
+  git: WorkspaceChange,
+  usage: () => Promise<ChatsUsageList> = () => Promise.resolve(USAGE),
+): Connection {
   const stub = {
     state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    supports: () => false,
     watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
       once(git, call?.signal),
     call: (method: string) =>
-      Promise.resolve(
-        method === "usage.list"
-          ? USAGE
-          : method === "git.changes"
-            ? { files: [{ id: "a", path: "src/a.ts", status: "modified", added: 12, removed: 3 }] }
-            : { patches: [], commits: [] },
-      ),
+      method === "usage.list"
+        ? usage()
+        : Promise.resolve(
+            method === "git.changes"
+              ? {
+                  files: [{ id: "a", path: "src/a.ts", status: "modified", added: 12, removed: 3 }],
+                }
+              : { patches: [], commits: [] },
+          ),
   };
 
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Stands in for the watches and reads the rail makes.
@@ -201,6 +207,7 @@ test("the rail stands in for the closed panel: what the chat cost, its context, 
     "Changes | 12 added, 3 removed",
     "Editor",
     "Terminal",
+    "Side Chat",
   ]);
   expect(document.querySelector("nav")?.textContent).toContain("On rail-");
 });
@@ -209,7 +216,14 @@ test("a folder that is no repository has no branch or changes rows, and offers C
   publish({});
   await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
 
-  expect(rows()).toEqual(["$0.42", "42% used | 84K / 200K", "Editor", "Changes", "Terminal"]);
+  expect(rows()).toEqual([
+    "$0.42",
+    "42% used | 84K / 200K",
+    "Editor",
+    "Changes",
+    "Terminal",
+    "Side Chat",
+  ]);
 });
 
 test("a subagent's rail adds up its own runs, and a chat that spent nothing says so", async () => {
@@ -226,23 +240,45 @@ test("a subagent's rail adds up its own runs, and a chat that spent nothing says
   act(() => root?.unmount());
   publish({ context: undefined, parent: { chat: "chat_parent", run: "run_parent", call: "c" } });
   await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
-  expect(rows()).toEqual(["No usage yet", "Editor", "Changes", "Terminal"]);
+  expect(rows()).toEqual(["No usage yet", "Editor", "Changes", "Terminal", "Side Chat"]);
+});
+
+test("a chat whose usage can't be read, or hasn't been yet, isn't said to have spent nothing", async () => {
+  publish({ context: undefined });
+  await renderStage(
+    fakeConnection(NO_REPOSITORY, () => Promise.reject(new Error("no usage"))),
+    CHAT,
+  );
+  expect(rows()[0]).toBe("Couldn't read usage");
+
+  act(() => root?.unmount());
+  await renderStage(
+    fakeConnection(NO_REPOSITORY, () => new Promise(() => undefined)),
+    CHAT,
+  );
+  expect(document.querySelector("nav")?.textContent).not.toContain("No usage yet");
 });
 
 test("the rail collapses to the icon rail and back, and the toggle opens the panel in its place", async () => {
   const folder = await renderStage(fakeConnection(REPOSITORY), undefined);
 
-  expect(rows()).toEqual(["main | ↑2 ↓1", "Changes | 12 added, 3 removed", "Editor", "Terminal"]);
+  expect(rows()).toEqual([
+    "main | ↑2 ↓1",
+    "Changes | 12 added, 3 removed",
+    "Editor",
+    "Terminal",
+    "Side Chat",
+  ]);
 
   press("Collapse workbench");
   expect(rows()).toEqual([]);
   expect(
     [...document.querySelectorAll("nav button")].map((button) => button.getAttribute("aria-label")),
-  ).toEqual(["Expand workbench", "Open Editor", "Open Changes", "Open Terminal"]);
+  ).toEqual(["Expand workbench", "Open Editor", "Open Changes", "Open Terminal", "Open Side Chat"]);
 
   press("Expand workbench");
   await settle();
-  expect(rows()).toHaveLength(4);
+  expect(rows()).toHaveLength(5);
 
   act(() => toggleWorkbench(folder));
   expect(document.querySelector('nav[aria-label="Workbench navigation"]')).toBeNull();
@@ -251,12 +287,12 @@ test("the rail collapses to the icon rail and back, and the toggle opens the pan
     [...document.querySelectorAll('nav[aria-label="Open in workbench"] button')].map(
       (button) => button.textContent,
     ),
-  ).toEqual(["Editor", "Changes", "Terminal"]);
+  ).toEqual(["Editor", "Changes", "Terminal", "Side Chat"]);
 
   act(() => document.querySelector<HTMLElement>('[aria-label="Close workbench"]')?.click());
   await settle();
   expect(document.querySelector("[data-nyte-workbench]")).toBeNull();
-  expect(rows()).toHaveLength(4);
+  expect(rows()).toHaveLength(5);
 });
 
 test("the changes row opens Changes on Uncommitted, and the panel takes the rail's place", async () => {

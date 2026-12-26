@@ -375,16 +375,11 @@ export function deriveUsage({
     .toSorted((left, right) => right.amount - left.amount);
 
   const top = models.slice(0, 5);
-
-  const folded =
-    models.length > top.length ||
-    whole.some(
-      (value, bucket) => value > top.reduce((sum, model) => sum + (model.series[bucket] ?? 0), 0),
-    );
+  const folded = models.slice(5);
 
   const series: UsageSeries[] = [
     ...top.map((model, rank) => ({ key: model.key, label: model.model, rank })),
-    ...(folded ? [{ key: "other", label: "Other", rank: undefined }] : []),
+    ...(folded.length > 0 ? [{ key: "other", label: "Other", rank: undefined }] : []),
   ];
 
   const buckets = Array.from({ length: bucketCount }, (_slot, bucket): UsageBucket => {
@@ -393,7 +388,7 @@ export function deriveUsage({
     const last = inBucket.at(-1) ?? first;
     const values = top.map((model) => model.series[bucket] ?? 0);
     const total = whole[bucket] ?? 0;
-    const rest = Math.max(total - values.reduce((sum, value) => sum + value, 0), 0);
+    const rest = folded.reduce((sum, model) => sum + (model.series[bucket] ?? 0), 0);
 
     const previousFirst =
       bucket === 0 ? undefined : days.find((_day, index) => bucketOfIndex(index) === bucket - 1);
@@ -409,7 +404,7 @@ export function deriveUsage({
       tick: tickFor(first, previousFirst, grain, days.length),
       partial: last === to,
       total,
-      values: folded ? [...values, rest] : values,
+      values: folded.length > 0 ? [...values, rest] : values,
     };
   });
 

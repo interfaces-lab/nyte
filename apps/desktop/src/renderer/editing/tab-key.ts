@@ -18,7 +18,7 @@ if (globalThis.window !== undefined) {
   window.addEventListener(
     "keydown",
     (event) => {
-      cameByTab = event.key === "Tab";
+      cameByTab = event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey;
     },
     { capture: true },
   );

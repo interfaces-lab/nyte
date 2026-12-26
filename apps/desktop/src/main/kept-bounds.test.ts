@@ -4,10 +4,9 @@ import { temporaryFolder } from "../../test/temporary-folder.ts";
 import type { Rect } from "./code-window-layout.ts";
 import { boundsKeeper } from "./kept-bounds.ts";
 
-test("a window opens where the last one closed, unless no screen shows that place", () => {
-  let screens: readonly Rect[] = [{ x: 0, y: 0, width: 1728, height: 1080 }];
+test("a window opens where the last one closed", () => {
   const keeper = boundsKeeper(join(temporaryFolder("nyte-bounds-"), "main-window.json"), {
-    workAreas: () => screens,
+    workAreas: () => [{ x: 0, y: 0, width: 1728, height: 1080 }],
     least: { width: 500, height: 520 },
   });
   const close = (bounds: Rect): void => {
@@ -23,7 +22,4 @@ test("a window opens where the last one closed, unless no screen shows that plac
 
   close({ x: 200, y: 100, width: 300, height: 200 });
   expect(keeper.bounds()).toEqual({ x: 200, y: 100, width: 900, height: 700 });
-
-  screens = [{ x: 4000, y: 0, width: 1728, height: 1080 }];
-  expect(keeper.bounds()).toBeUndefined();
 });

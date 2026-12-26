@@ -6,10 +6,14 @@ import { baseName } from "./format.ts";
 
 interface Held {
   readonly unsaved: DocumentHandle["unsaved"];
+  readonly deleted: DocumentHandle["deleted"];
   readonly ask: Pick<DocumentHandle["ask"], "save">;
 }
 
-/** Writes every file of the folder with unsaved text, also those no tab shows. */
+/**
+ * Writes every file of the folder with unsaved text, also those no tab shows. A file that was deleted
+ * stays deleted: only a save of that file alone makes it again.
+ */
 export async function saveAll({
   connection,
   folder,
@@ -24,7 +28,7 @@ export async function saveAll({
     [...opened].map(([slot, document]) => [slot.slice(slot.indexOf("\0") + 1), document]),
   );
   const saves = [...open.values()]
-    .filter((document) => document.unsaved())
+    .filter((document) => document.unsaved() && !document.deleted())
     .map((document) => document.ask.save());
 
   if (connection.supports("documents.states")) {
@@ -32,8 +36,8 @@ export async function saveAll({
       .call("documents.states", { folder })
       .catch(() => ({ documents: [] }));
 
-    for (const { path, dirty } of documents) {
-      if (dirty !== true || open.has(path)) continue;
+    for (const { path, disk, dirty } of documents) {
+      if (dirty !== true || disk === "absent" || open.has(path)) continue;
       saves.push(
         connection.call("documents.save", { folder, path }).then(
           () => undefined,

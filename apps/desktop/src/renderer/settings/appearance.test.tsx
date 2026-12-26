@@ -288,3 +288,16 @@ test("a code theme imported for the mode that isn't on screen says where it went
   await importCodeTheme(file, "dark");
   expect(said).toHaveBeenCalledOnce();
 });
+
+test("a theme file that can't be read says so", async () => {
+  const said = vi.spyOn(toast, "add").mockClear();
+  const file = new File([], "gone.json");
+
+  vi.spyOn(file, "text").mockRejectedValue(new Error("The file could not be read."));
+  await importCodeTheme(file, "light");
+  expect(said).toHaveBeenCalledExactlyOnceWith({
+    type: "error",
+    title: "Couldn't use gone.json",
+    description: "The file could not be read.",
+  });
+});

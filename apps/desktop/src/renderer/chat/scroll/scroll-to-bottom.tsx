@@ -5,7 +5,15 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { transcriptStyles } from "../transcript.stylex.ts";
 
-export function ScrollToBottom({ onClick }: { readonly onClick: () => void }): ReactElement {
+export function ScrollToBottom({
+  unread = false,
+  onClick,
+}: {
+  readonly unread?: boolean;
+  readonly onClick: () => void;
+}): ReactElement {
+  const label = unread ? "Scroll to new messages" : "Scroll to bottom";
+
   return (
     <div
       aria-hidden
@@ -20,7 +28,7 @@ export function ScrollToBottom({ onClick }: { readonly onClick: () => void }): R
               variant="outline"
               pill
               iconOnly
-              aria-label="Scroll to bottom"
+              aria-label={label}
               tabIndex={-1}
               onClick={onClick}
             >
@@ -28,8 +36,9 @@ export function ScrollToBottom({ onClick }: { readonly onClick: () => void }): R
             </Button>
           }
         />
-        <TooltipContent side="top">Scroll to bottom</TooltipContent>
+        <TooltipContent side="top">{label}</TooltipContent>
       </Tooltip>
+      {unread && <span {...props(transcriptStyles.scrollUnread)} />}
     </div>
   );
 }

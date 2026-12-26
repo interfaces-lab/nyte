@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { findGroup } from "../layout/tree.ts";
 import { workbench } from "./store.ts";
 import "../shell/workbench-tabs.ts";
+import { updateFrame } from "./workbench-frame.ts";
 import { WorkbenchStage } from "./workbench-stage.tsx";
 
 declare global {
@@ -168,4 +169,35 @@ test("groups inside the workbench's card stay parted by a ruled separator", () =
   };
 
   expect(extra(inCardStage.groups, inCardStage.panel)).toBeGreaterThan(1);
+});
+
+test("a click on the panel's sash leaves the width a wider window goes back to", () => {
+  const folder = renderStage();
+
+  act(() => {
+    updateFrame(folder, { stage: 1600 });
+    workbench.dispatch(folder, { kind: "set-width", pixels: 5000 });
+  });
+  const sash = document.querySelector<HTMLElement>(
+    '[role="separator"][aria-label="Resize workbench"]',
+  );
+
+  if (sash === null) throw new Error("no sash");
+  sash.setPointerCapture = () => undefined;
+  sash.hasPointerCapture = () => false;
+  const point = (type: string, clientX: number): void =>
+    act(() => {
+      sash.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, clientX, pointerId: 1 }),
+      );
+    });
+
+  point("pointerdown", 100);
+  point("pointerup", 100);
+  expect(workbench.getView(folder).width.pixels).toBe(5000);
+
+  point("pointerdown", 100);
+  point("pointermove", 120);
+  point("pointerup", 120);
+  expect(workbench.getView(folder).width.pixels).toBeLessThan(5000);
 });

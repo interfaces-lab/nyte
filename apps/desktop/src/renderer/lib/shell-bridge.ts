@@ -37,6 +37,11 @@ function createBrowserFallback(): ShellBridge {
     setTheme: () => Promise.resolve(),
     windowReady: () => undefined,
     setUnsaved: () => undefined,
+    onKeptTextAsk: () => () => undefined,
+    keptTexts: () => Promise.resolve([]),
+    dropKeptText: () => Promise.resolve(),
+    setAsideText: () => Promise.resolve(),
+    setMenuState: () => undefined,
     onFullscreenChange: () => () => undefined,
     onActiveChange: () => () => undefined,
     onZoomChange: (listener) => {

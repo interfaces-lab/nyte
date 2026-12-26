@@ -234,7 +234,13 @@ describe("workbench view", () => {
   });
 
   test("⌘⌥B toggles on a Mac and Ctrl+Alt+B elsewhere", () => {
-    const key = { code: "KeyB", isComposing: false, shiftKey: false, altKey: true };
+    const key = {
+      code: "KeyB",
+      isComposing: false,
+      defaultPrevented: false,
+      shiftKey: false,
+      altKey: true,
+    };
 
     assert.equal(togglesWorkbench({ ...key, metaKey: true, ctrlKey: false }, true), true);
     assert.equal(togglesWorkbench({ ...key, metaKey: false, ctrlKey: true }, true), false);

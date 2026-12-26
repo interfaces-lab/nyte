@@ -103,6 +103,7 @@ function fakeConnection(feeds: {
   const watched: string[] = [];
   const stub = {
     state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    supports: () => false,
     async *watch(
       method: string,
       params: { readonly folder?: string },
@@ -238,7 +239,7 @@ test("Add Server sends the new server to mcp.add, its command split into argumen
   const fake = fakeConnection({ servers: [github], catalog });
   await render(fake.connection, "mcp");
 
-  await click(button("Add Server"));
+  await click(button("Add Server…"));
 
   await type(field("Name"), "github");
   expect(
@@ -272,7 +273,7 @@ test("Edit opens the same dialog filled in, and Save replaces the server through
   const fake = fakeConnection({ servers: [github, postgres], catalog });
   await render(fake.connection, "mcp");
 
-  await click(button("Edit postgres", findRow("postgres")));
+  await click(button("Edit… postgres", findRow("postgres")));
 
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit postgres");
   expect(field("Command").value).toBe("postgres-mcp --dsn postgresql://localhost/nyte");
@@ -297,7 +298,7 @@ test("Remove asks first, then removes the server through mcp.remove", async () =
   const fake = fakeConnection({ servers: [github], catalog });
   await render(fake.connection, "mcp");
 
-  await click(button("Edit github", findRow("github")));
+  await click(button("Edit… github", findRow("github")));
   await click(button("Remove…"));
 
   expect(document.body.textContent).toContain("Remove github?");
@@ -374,7 +375,7 @@ test("New Skill writes its SKILL.md only if none is there, then opens it", async
   const fake = fakeConnection({ catalog });
   await render(fake.connection, "skills");
 
-  await click(button("New Skill"));
+  await click(button("New Skill…"));
   await type(field("Name"), "release-notes");
   await type(field("When to use it"), "Write release notes from the commits since the last tag.");
 
@@ -406,7 +407,7 @@ test("a skill that is already there stays open in the dialog and says so", async
   });
   await render(fake.connection, "skills");
 
-  await click(button("New Skill"));
+  await click(button("New Skill…"));
   await type(field("Name"), "nyte-styles");
   await click(button("Create and Open"));
 

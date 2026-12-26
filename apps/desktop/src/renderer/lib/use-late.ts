@@ -1,14 +1,13 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useState } from "react";
 
-const LATE_MS = 1000;
-
-/** Whether the component has been up for a second, which is when a wait is worth showing. */
-export function useLate(): boolean {
-  const [late, setLate] = useState(false);
+/** Whether a wait has gone on for `ms`: since the component is up, unless it began at `since`. */
+export function useLate(ms = 1000, since?: number): boolean {
+  const [end] = useState(() => (since ?? Date.now()) + ms);
+  const [late, setLate] = useState(() => Date.now() >= end);
 
   useMountEffect(() => {
-    const timer = setTimeout(() => setLate(true), LATE_MS);
+    const timer = setTimeout(() => setLate(true), end - Date.now());
 
     return () => clearTimeout(timer);
   });

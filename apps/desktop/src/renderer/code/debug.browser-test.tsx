@@ -10,6 +10,7 @@ import { applyAppearance } from "./appearance.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import { debugMemory } from "./breakpoints.ts";
 import recorded from "./debug-recorded.json" with { type: "json" };
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -217,6 +218,7 @@ function fakeEngine(older: boolean) {
 
   const stub = {
     state: { get: () => now, subscribe: listeners.subscribe },
+    retry: { get: () => undefined, subscribe: () => () => undefined },
     wake: () => {},
     close: () => {},
     outbox: { subscribe: () => () => undefined, get: () => [] },
@@ -312,6 +314,7 @@ const KEYS: Readonly<Record<string, { readonly code: string; readonly keyCode: n
   F10: { code: "F10", keyCode: 121 },
   ";": { code: "Semicolon", keyCode: 186 },
   k: { code: "KeyK", keyCode: 75 },
+  w: { code: "KeyW", keyCode: 87 },
 };
 
 const SHIFT = 8;
@@ -529,6 +532,10 @@ async function openPath(path: string): Promise<void> {
 }
 
 export async function run(): Promise<string> {
+  window.nyteShell = {
+    ...getShellBridge(),
+    platform: navigator.userAgent.includes("Mac") ? "darwin" : "linux",
+  };
   if (window.rendererShot !== undefined) await scenario("light");
 
   return scenario("dark");
@@ -814,6 +821,11 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     await openPath(PRICE);
     (await pointAt(8)).click();
     await until(() => lane("debug").some((held) => held.startsWith("8 Clear")), "a breakpoint");
+    await press("w", PRIMARY);
+    await until(
+      () => document.querySelector(`[role="tab"][title="${PRICE}"]`) === null,
+      "the tab to close",
+    );
     answers.install = () => {
       answers.adapters = recorded.adapters;
 
@@ -825,9 +837,12 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     engine.play("moved", 0);
     await until(() => summary().includes("Stopped"), "the stop in a script");
     await until(() => lane("debug").some((held) => held.includes("stops at line 9")), "it to move");
+    await until(() => lane("debug").some((held) => held.includes("is stopped here")), "the stop");
     const moved = {
       asked: asked("debug.launch").at(-1),
       installs: asked("debug.install").length,
+      tab: document.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("title"),
+      takesTyping: document.activeElement?.closest('[role="tabpanel"]') !== null,
       ...inPanel(),
       lane: lane("debug"),
       stack: stack(),

@@ -17,6 +17,7 @@ function setup({
   const states: UpdateState[] = [];
   const dialogs: MessageBoxOptions[] = [];
   const events: string[] = [];
+  let stays = false;
   let checks = 0;
   let downloads = 0;
 
@@ -50,8 +51,9 @@ function setup({
       events.push("prepare");
       await prepare();
     },
-    restart: () => {
+    restart: async () => {
       if (restartFailure !== undefined) throw restartFailure;
+      if (stays) return false;
       events.push("install");
 
       return true;
@@ -86,6 +88,9 @@ function setup({
     setRestartFailure: (next: Error | undefined) => {
       restartFailure = next;
     },
+    stay: () => {
+      stays = true;
+    },
     setResponse: (next: number) => {
       response = next;
     },
@@ -93,6 +98,16 @@ function setup({
 }
 
 describe("desktop updates", () => {
+  test("an owner who stays, to save text that can't be kept, has the update ready as before", async () => {
+    const harness = setup();
+
+    await harness.controller.check();
+    harness.stay();
+    await harness.controller.relaunch();
+    expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
+    expect(harness.events).toEqual(["prepare"]);
+  });
+
   test("a background check downloads silently, and a failed download is retried by the next check", async () => {
     const harness = setup();
     harness.setDownload(async () => {

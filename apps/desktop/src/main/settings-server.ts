@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { runServer, serverStatus } from "./server-process.ts";
+import { serverStatus, stopKeeping } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import type { ServerInterruption } from "./server-question.ts";
 import type { SettingsServer } from "./settings-verbs.ts";
@@ -10,6 +10,11 @@ export function serverForSettings(ports: {
   readonly updating: Pick<ServerUpdate, "state" | "restart">;
   readonly mayInterrupt: (
     interruption: ServerInterruption,
+    window: BrowserWindow | null,
+  ) => Promise<boolean>;
+  readonly mayLose: (
+    confirm: string,
+    question: string,
     window: BrowserWindow | null,
   ) => Promise<boolean>;
   readonly start: () => Promise<ServerStart | undefined>;
@@ -29,14 +34,16 @@ export function serverForSettings(ports: {
       const interruption = ports.updating.state().kind === "available" ? "update" : "restart";
 
       if (!(await ports.mayInterrupt(interruption, window))) return;
-      await ports.updating.restart();
+      await ports.updating.restart((question) => ports.mayLose("Restart Server", question, window));
       ports.changed();
     },
     stop: async (window) => {
       const command = await ports.command();
 
       if (!(await ports.mayInterrupt("stop", window))) return;
-      await runServer(command, "stop");
+      await stopKeeping(command, "stop", (question) =>
+        ports.mayLose("Stop Server", question, window),
+      );
       ports.changed();
     },
     start: async () => {

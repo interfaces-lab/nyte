@@ -340,6 +340,14 @@ export function createPatchLoader() {
       };
     },
 
+    retry(): void {
+      const read = [...snapshot.fresh].filter(([, entry]) => entry.kind !== "failed");
+
+      if (read.length === snapshot.fresh.size) return;
+      publish({ ...snapshot, fresh: new Map(read) });
+      schedule();
+    },
+
     ensure(paths: readonly string[]): Promise<EnsuredPatches> {
       if (source === undefined) return Promise.resolve(SUPERSEDED);
 

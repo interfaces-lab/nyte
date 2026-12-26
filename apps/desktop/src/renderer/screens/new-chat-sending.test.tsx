@@ -2,10 +2,11 @@
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView } from "@nyte-ai/sdk/server";
+import { toast } from "@nyte-ai/ui/toast";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
 import { NewChatScreen } from "./new-chat-screen.tsx";
 import { settle } from "../../../test/settle.ts";
@@ -61,6 +62,10 @@ function fakeConnection(calls: Call[], creates: PromiseWithResolvers<object>[]):
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
 
+      if (method === "chats.send" && refusals.length > 0) {
+        return Promise.reject(new Error(refusals.shift()));
+      }
+
       if (method !== "chats.create") return Promise.resolve({});
       const create = Promise.withResolvers<object>();
       creates.push(create);
@@ -72,6 +77,8 @@ function fakeConnection(calls: Call[], creates: PromiseWithResolvers<object>[]):
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the calls and watches the new chat screen makes.
   return stub as unknown as Connection;
 }
+
+const refusals: string[] = [];
 
 const mounted: (() => void)[] = [];
 const created: string[] = [];
@@ -258,4 +265,50 @@ test("after a failed start the person can send again, by Enter or Try Again", as
   expect(count(calls, "chats.create")).toBe(3);
   expect(count(calls, "chats.send")).toBe(1);
   expect(created).toHaveLength(1);
+});
+
+test("a chat that couldn't start after its screen was left says so, and the draft keeps the reason", async () => {
+  const told = vi.spyOn(toast, "add");
+  const calls: Call[] = [];
+  const creates: PromiseWithResolvers<object>[] = [];
+  const host = await render(calls, creates);
+
+  await type(host, "Make the build faster.");
+  await clickSend(host);
+  for (const unmount of mounted.splice(0)) unmount();
+
+  const back = await render(calls, creates);
+  await pressEnter(back);
+  expect(count(calls, "chats.create")).toBe(1);
+  for (const unmount of mounted.splice(0)) unmount();
+  await answer(creates[0], "The server is offline.");
+
+  expect(told.mock.calls[0]?.[0]).toMatchObject({
+    title: "Couldn’t start the chat.",
+    description: "The server is offline.",
+  });
+  const later = await render(calls, creates);
+  expect(later.querySelector('[role="alert"]')?.textContent).toContain("The server is offline.");
+  await tryAgain(later);
+  await answer(creates[1]);
+  expect(count(calls, "chats.send")).toBe(1);
+});
+
+test("a first message sent again goes under the same ID, so the server takes it once", async () => {
+  const calls: Call[] = [];
+  const creates: PromiseWithResolvers<object>[] = [];
+  const host = await render(calls, creates);
+  refusals.push("The connection was lost.");
+
+  await type(host, "Make the build faster.");
+  await clickSend(host);
+  await answer(creates[0]);
+  await tryAgain(host);
+  await answer(creates[1]);
+
+  const ids = calls
+    .filter(({ method }) => method === "chats.send")
+    .map(({ params }) => params["id"]);
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
 });

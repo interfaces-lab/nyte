@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { DebugStop } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent, useState, useSyncExternalStore } from "react";
 import { sendToDock } from "./send-to-dock.ts";
@@ -14,7 +15,7 @@ import { Debugger } from "./debugger.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { baseName } from "./format.ts";
 import { testAt } from "./test-runs.ts";
-import type { TestRuns } from "./test-runs.ts";
+import type { TestFile, TestRuns } from "./test-runs.ts";
 
 /** Which commands of the debugger have something to act on. */
 export interface DebugCommands {
@@ -143,9 +144,26 @@ function sayNotDebugged(path: string): void {
   });
 }
 
-async function debugAt(
-  debug: Debugger,
-  runs: TestRuns,
+async function listTests(
+  runs: Pick<TestRuns, "listNow">,
+  path: string,
+): Promise<{ readonly file: TestFile | undefined } | undefined> {
+  try {
+    return { file: await runs.listNow(path) };
+  } catch (cause: unknown) {
+    toast.add({
+      type: "error",
+      title: `Couldn’t list the tests in ${baseName(path)}`,
+      description: errorMessage(cause),
+    });
+
+    return undefined;
+  }
+}
+
+export async function debugAt(
+  debug: Pick<Debugger, "adapter" | "launch">,
+  runs: Pick<TestRuns, "listNow">,
   path: string,
   line: number | undefined,
 ): Promise<void> {
@@ -154,7 +172,10 @@ async function debugAt(
 
     return;
   }
-  const file = await runs.list(path);
+  const listed = await listTests(runs, path);
+
+  if (listed === undefined) return;
+  const { file } = listed;
   const test = line === undefined ? undefined : testAt(file, line);
 
   if (test !== undefined) {
@@ -174,7 +195,10 @@ async function debugTestAt(
   path: string,
   line: number | undefined,
 ): Promise<void> {
-  const test = line === undefined ? undefined : testAt(await runs.list(path), line);
+  const listed = await listTests(runs, path);
+
+  if (listed === undefined) return;
+  const test = line === undefined ? undefined : testAt(listed.file, line);
 
   if (test === undefined) {
     toast.add({

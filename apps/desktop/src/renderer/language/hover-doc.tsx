@@ -46,13 +46,6 @@ const CODE_BLOCK_PREFIX = '<div data-markdown="code-block"';
 const EXTERNAL_LINK_ARROW_SVG =
   '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L8.5 3.5M4.5 3.5h4v4"/></svg>';
 
-export function primaryModifier(
-  event: { readonly metaKey: boolean; readonly ctrlKey: boolean },
-  mac: boolean,
-): boolean {
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-}
-
 export async function loadTargetLines(input: {
   readonly connection: Connection;
   readonly folder: string;
@@ -445,7 +438,7 @@ export function HoverPopupCard({
       anchor={anchor}
       label={hasDiagnostics && contents === "" ? "Diagnostic details" : "Hover documentation"}
       onClose={onClose}
-      onPointerEnter={onHoverEnter}
+      onPointerOver={onHoverEnter}
       onPointerLeave={onHoverLeave}
     >
       {hasDiagnostics && (

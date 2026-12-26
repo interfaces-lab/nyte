@@ -308,7 +308,7 @@ export function WorkbenchPanel({
 
               if (current === undefined) return;
 
-              if (commit) setWidth(current.next);
+              if (commit && current.next !== current.from) setWidth(current.next);
               else paintWidth(view.width.pixels);
             }}
             onStep={step}

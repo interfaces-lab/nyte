@@ -1,7 +1,7 @@
 import { TextDocument } from "@nyte-ai/ui/diffs/edit";
 import { describe, expect, test } from "vitest";
 import { fakeEditor } from "./fake-editor.ts";
-import { applyRemoteEdits, mergeText, simultaneousEdits } from "./remote-edits.ts";
+import { applyRemoteEdits, simultaneousEdits } from "./remote-edits.ts";
 
 const at = (line: number, start: number, end = start) => ({
   start: { line, character: start },
@@ -72,20 +72,4 @@ describe("applyRemoteEdits", () => {
     expect(unordered.document.getText()).toBe("xayb\n");
     expect(unordered.changes).toHaveLength(2);
   });
-});
-
-test.each([
-  ["both edit one line", "a\nb\nc\n", "mine\nb\nc\n", "theirs\nb\nC\n", "mine\nb\nC\n"],
-  ["one deletes what the other keeps", "a\nb\nc\n", "a\nc\n", "a\nb\nc\nd\n", "a\nc\nd\n"],
-  ["the same edit twice", "a\n", "a\nb\n", "a\nb\n", "a\nb\n"],
-  ["no last line break", "a\nb", "a\nb!", "A\nb", "A\nb!"],
-  [
-    "Windows line breaks",
-    "a\r\nb\r\nc\r\n",
-    "A\r\nb\r\nc\r\n",
-    "a\r\nb\r\nC\r\n",
-    "A\r\nb\r\nC\r\n",
-  ],
-])("mergeText: %s", (_name, base, mine, theirs, merged) => {
-  expect(mergeText(base, mine, theirs)).toBe(merged);
 });

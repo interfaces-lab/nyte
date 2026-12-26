@@ -1,12 +1,16 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsChange } from "@nyte-ai/sdk/server";
+import { textView } from "@nyte-ai/sdk/view";
 import { toast } from "@nyte-ai/ui/toast";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { editOwner, openEdit } from "../chat/message-edits.ts";
+import { composerDrafts } from "../composer/drafts.ts";
 import {
   CHAT,
+  buttonNamed,
   fakeConnection,
   mounted,
   pick,
@@ -39,10 +43,6 @@ function editField(host: HTMLElement): HTMLElement | null {
   return host.querySelector<HTMLElement>(
     '[data-sticky-user-message] form [contenteditable="true"]',
   );
-}
-
-function version(host: HTMLElement, name: string): HTMLButtonElement | null {
-  return host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 }
 
 test("a changed edit of a sent message is there after leaving the chat, and Escape can be undone", async () => {
@@ -102,8 +102,8 @@ test("an edited message says which of its versions is shown and moves to the oth
   const host = await render(fake);
 
   expect(host.querySelector('[aria-label="Message versions"]')?.textContent).toBe("2 of 2");
-  expect(version(host, "Next Version")?.disabled).toBe(true);
-  await act(async () => version(host, "Previous Version")?.click());
+  expect(buttonNamed(host, "Next Version").disabled).toBe(true);
+  await act(async () => buttonNamed(host, "Previous Version").click());
   expect(fake.calls.find((call) => call.method === "chats.move")?.params).toEqual({
     chat: CHAT,
     entry: "entry_before",
@@ -158,5 +158,72 @@ test("a sent message shows its images, and an edit sends chats.edit with kept an
     entry: "entry_turn",
     text: "Match this.",
     files: [{ path: kept.path }, { path: shot.path }],
+  });
+});
+
+test("forking from a reply opens the copy", async () => {
+  const answered = {
+    ...turnFor("Fix it.", "1"),
+    answer: { id: "entry_answer", created_at: "2026-12-12T00:00:01Z", text: "Fixed." },
+  };
+  const fake = fakeConnection({ snapshot: snapshot([], [answered]) });
+  const onForked = vi.fn();
+  const host = await render(fake, { onForked });
+  await act(async () => buttonNamed(host, "Fork chat from here").click());
+  await settle();
+
+  const forked = fake.calls.find((call) => call.method === "chats.fork")?.params;
+  expect(forked).toMatchObject({ chat: CHAT, entry: "entry_answer" });
+  expect(onForked).toHaveBeenCalledExactlyOnceWith(forked?.["id"]);
+});
+
+test("an edit kept with a model of its own shows and sends none to a server that can't take it", async () => {
+  const turn = turnFor("Fix it.", "1");
+  const opened = snapshot([], [turn]);
+  const sonnet = { provider: "anthropic", id: "sonnet" };
+  const fake = fakeConnection({
+    snapshot: { ...opened, chat: { ...opened.chat, model: sonnet } },
+    supports: (method, param) => !(method === "chats.edit" && param !== undefined),
+  });
+  const host = await render(fake, {
+    modelsView: {
+      connected: true,
+      providers: [
+        {
+          id: "anthropic",
+          name: "Anthropic",
+          kind: "api",
+          configured: true,
+          sign_in: [],
+          accounts: [],
+          models: [
+            { id: "sonnet", name: "Sonnet" },
+            { id: "opus", name: "Opus" },
+          ],
+        },
+      ],
+      default: {},
+      listings: [],
+      disabled: [],
+    },
+  });
+  const owner = editOwner(CHAT, turn.id);
+  await act(async () => {
+    composerDrafts.update(owner, () => ({ composer: textView("Fix the build."), edit: undefined }));
+    composerDrafts.choose(owner, { model: { ...sonnet, id: "opus" }, thinking: "high" });
+    openEdit(owner, { text: "Fix it.", files: [] });
+  });
+
+  const form = host.querySelector<HTMLFormElement>("[data-sticky-user-message] form");
+  if (form === null) throw new Error("no edit");
+  expect(form.outerHTML).not.toContain("Opus");
+  await submit(form);
+
+  expect(fake.calls.find((call) => call.method === "chats.edit")?.params).toEqual({
+    chat: CHAT,
+    id: expect.any(String),
+    entry: turn.id,
+    text: "Fix the build.",
+    files: [],
   });
 });

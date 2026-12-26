@@ -1,4 +1,4 @@
-import type { CanvasDraftView, CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
+import type { CanvasDraftView, CanvasDrawn, CanvasView, IdChat } from "@nyte-ai/sdk/server";
 import type { CanvasPart } from "@nyte-ai/sdk/view";
 import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -7,8 +7,10 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Suspense, use, useDeferredValue, useState } from "react";
 import type { ReactElement } from "react";
 import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT, readState } from "@nyte-ai/canvas/protocol";
-import { ChatCanvasesContext } from "./canvas-context.ts";
+import type { CanvasState } from "@nyte-ai/canvas/protocol";
+import { ChatCanvasesContext, newestShown, ShownCanvasesContext } from "./canvas-context.ts";
 import type { ChatCanvases, CanvasSave } from "./canvas-context.ts";
+import { useCanvasSettings } from "./canvas-states.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import type { DrawnCanvas as FrameState } from "./canvas-frame.tsx";
 import { PaneAction } from "../chrome/pane-chrome.tsx";
@@ -48,11 +50,12 @@ const styles = create({
 
 export function TranscriptCanvasView({ part }: { readonly part: CanvasPart }): ReactElement | null {
   const view = part.canvas;
+  const below = newestShown(use(ShownCanvasesContext), view?.canvas);
 
-  if (view !== undefined && view.version < view.latest) {
+  if (view !== undefined && below !== undefined && view.version < below) {
     return (
       <p {...props(text.sm, styles.superseded)}>
-        {view.title}: updated to version {view.latest} below
+        {view.title}: updated to version {below} below
       </p>
     );
   }
@@ -106,6 +109,9 @@ function DraftedCanvas({
   const canvases = use(ChatCanvasesContext);
   const [shownDraft, setShownDraft] = useState(draft);
   const kept = useKeptVersion(canvases, view);
+  const settings = useCanvasSettings(
+    canvases === undefined || kept == null ? undefined : { ...kept, chat: canvases.chat },
+  );
 
   if (draft !== undefined && draft !== shownDraft) setShownDraft(draft);
 
@@ -116,7 +122,7 @@ function DraftedCanvas({
     return <p {...props(text.sm, styles.missing)}>This canvas couldn’t be loaded.</p>;
   }
 
-  const frame = kept === undefined ? draftFrame(shownDraft) : keptFrame(kept);
+  const frame = kept === undefined ? draftFrame(shownDraft) : keptFrame(kept, settings);
 
   if (frame === undefined) return null;
 
@@ -138,8 +144,8 @@ function DraftedCanvas({
   );
 }
 
-export function keptFrame(kept: CanvasDrawn): FrameState {
-  const saved = readState(kept.state);
+export function keptFrame(kept: CanvasDrawn, settings: CanvasState | undefined): FrameState {
+  const saved = settings ?? readState(kept.state);
 
   return {
     runtime: kept.runtime,
@@ -209,20 +215,23 @@ function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | nul
           />
         }
       >
-        <DrawnCanvas read={read} save={canvases.save} />
+        <DrawnCanvas chat={canvases.chat} read={read} save={canvases.save} />
       </Suspense>
     </div>
   );
 }
 
 export function DrawnCanvas({
+  chat,
   read,
   save,
 }: {
+  readonly chat: IdChat;
   readonly read: Promise<CanvasDrawn | undefined>;
   readonly save: CanvasSave;
 }): ReactElement {
   const drawn = use(read);
+  const settings = useCanvasSettings(drawn && { ...drawn, chat });
 
   if (drawn === undefined) {
     return <p {...props(text.sm, styles.missing)}>This canvas couldn’t be loaded.</p>;
@@ -230,7 +239,7 @@ export function DrawnCanvas({
 
   return (
     <CanvasFrame
-      state={keptFrame(drawn)}
+      state={keptFrame(drawn, settings)}
       onSave={(state) => save(drawn.canvas, drawn.version, state)}
     />
   );

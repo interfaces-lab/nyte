@@ -6,15 +6,19 @@ import type { WorkspaceGitHub } from "@nyte-ai/sdk/server";
 import {
   actionFailureMessage,
   commitChanges,
-  defaultBranchBlocker,
   hasStagedChanges,
+  offerTrust,
   openPullRequest,
   pullRequestBlocker,
   pullRequestInput,
   pushBranch,
+  pushForPullRequest,
+  refusePullRequestBranch,
+  refusePullRequestPush,
   refusedMessage,
+  trustForCommit,
 } from "@nyte-ai/sdk/view";
-import type { GitActionResult } from "@nyte-ai/sdk/view";
+import type { CommitTrust, GitActionResult } from "@nyte-ai/sdk/view";
 import {
   Menu,
   MenuContent,
@@ -36,7 +40,7 @@ import {
   useGitWork,
 } from "../shared/git-actions.ts";
 import { GitResult, gitResultShows } from "../shared/git-result.tsx";
-import { refreshVcs, useDefaultBranchBlocker } from "./git.ts";
+import { refreshVcs, usePullRequestPushBlocker } from "./git.ts";
 import type { GitStatus } from "./git.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -130,8 +134,8 @@ export interface CommitBarState {
   readonly branch: BranchReadout | undefined;
   readonly github: WorkspaceGitHub | undefined;
   readonly conflicted: readonly string[];
-  /** Why the branch can't have a pull request, when it pushes to the default one. */
-  readonly pushesToDefault: string | undefined;
+  /** Why the branch can't be pushed for a pull request. */
+  readonly pushBlocker: string | undefined;
   /** The server is too old to stage and commit in one step. */
   readonly stagesFirst: boolean;
 }
@@ -160,7 +164,7 @@ export function commitActionDisabledReason(
 
   if (plan.branch) return undefined;
 
-  if (plan.pullRequest && state.pushesToDefault !== undefined) return state.pushesToDefault;
+  if (plan.pullRequest && state.pushBlocker !== undefined) return state.pushBlocker;
 
   if (plan.push && state.branch?.kind === "detached") {
     return "HEAD is detached, so there is no branch";
@@ -237,10 +241,15 @@ interface RunOptions {
 interface CommitRun {
   readonly connection: Connection;
   readonly folder: string | undefined;
+  readonly branch: string | undefined;
+  /** The remote a pull request goes into. */
+  readonly remote: string | undefined;
   readonly action: CommitAction;
   readonly options: RunOptions;
   readonly message: string;
   readonly files: GitCommitFiles;
+  /** The trust the same run waited for, which the user has now given. */
+  readonly trust?: CommitTrust | undefined;
   readonly onBranchCreated: () => void;
   readonly onCommitted: () => void;
 }
@@ -258,11 +267,40 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
 
     if (folder === undefined) throw new Error("Open a folder to read its repository");
 
-    if (plan.pullRequest) {
-      const refs = await connection.call("git.refs", { folder }, { waits: false });
-      const blocker = defaultBranchBlocker(refs);
+    if (plan.pullRequest && run.branch === undefined) {
+      return { tone: "error", text: "HEAD is detached, so there is no branch to push." };
+    }
 
-      if (blocker !== undefined) return { tone: "error", text: blocker };
+    const pullRequest =
+      plan.pullRequest && run.branch !== undefined
+        ? { folder, branch: run.branch, remote: run.remote }
+        : undefined;
+
+    const stage = run.files.kind === "all" ? ["."] : undefined;
+    const commit = { folder, stage, push: plan.push };
+
+    const offer = async (
+      refused: GitActionResult,
+      by: "commit" | "push",
+    ): Promise<GitActionResult> =>
+      plan.commit && run.trust === undefined
+        ? offerTrust(connection, commit, by, refused)
+        : refused;
+
+    if (run.trust !== undefined) {
+      const refused = await trustForCommit(connection, commit, run.trust);
+
+      if (refused !== undefined) return refused;
+    }
+
+    if (pullRequest !== undefined) {
+      const nothing = plan.commit ? { text: "Nothing was committed or pushed." } : {};
+      const branchRefused = await refusePullRequestBranch(connection, pullRequest);
+
+      if (branchRefused !== undefined) return { ...branchRefused, ...nothing };
+      const pushRefused = await refusePullRequestPush(connection, pullRequest);
+
+      if (pushRefused !== undefined) return await offer({ ...pushRefused, ...nothing }, "push");
     }
 
     if (plan.branch && options.skipBranch !== true) {
@@ -287,25 +325,35 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
         connection,
         folder,
         run.message,
-        run.files.kind === "all" ? ["."] : undefined,
+        stage,
+        run.trust?.state,
       );
 
-      if (committed.tone === "error") return settle(committed);
+      if (committed.tone === "error") return settle(await offer(committed, "commit"));
 
       run.onCommitted();
       reported.push(committed.text);
     }
 
     if (plan.push) {
-      const outcome = await pushBranch(connection, folder, `push_${crypto.randomUUID()}`);
+      const id = `push_${crypto.randomUUID()}` as const;
+
+      const outcome =
+        pullRequest === undefined
+          ? await pushBranch(connection, folder, id)
+          : await pushForPullRequest(connection, { ...pullRequest, id });
 
       if (outcome.tone === "error") return settle(outcome);
 
       reported.push(outcome.text);
     }
 
-    if (plan.pullRequest) {
-      return settle(await openPullRequest(connection, folder, pullRequestInput(run.message)));
+    if (pullRequest !== undefined) {
+      const { branch } = pullRequest;
+
+      return settle(
+        await openPullRequest(connection, { folder, branch, ...pullRequestInput(run.message) }),
+      );
     }
 
     return settle({ tone: "success", text: "" });
@@ -349,23 +397,29 @@ export function ChangesCommitBar({
   const connection = browsed.kind === "ready" ? browsed.connection : undefined;
 
   const github = useGitHubStatus(connection, folder, JSON.stringify(branch ?? null));
-  const pushesToDefault = useDefaultBranchBlocker(
+  const remote = github.data?.repository?.remote;
+  const pushBlocker = usePullRequestPushBlocker(
     connection,
     folder,
     JSON.stringify(branch ?? null),
+    remote,
   );
 
   const commitsWithStage = connection === undefined || connection.supports("git.commit", "stage");
   const actions = commitActions(github.data !== undefined);
-  const { message, running: runningAction, result } = useGitWork(folder);
+  const { message, running: runningAction, result, trustAndRun } = useGitWork(folder);
   const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
   const action = actions.includes(chosenAction) ? chosenAction : DEFAULT_COMMIT_ACTION;
   const [branchName, setBranchName] = useState("");
   const [branchPrompt, setBranchPrompt] = useState<CommitAction | undefined>(undefined);
   const branchField = useRef<HTMLInputElement>(null);
+  const messageField = useRef<HTMLTextAreaElement>(null);
   const running = runningAction !== undefined;
   const dirty = snapshot?.files ?? [];
-  const target = commitTargetFor(scope, dirty.some(hasStagedChanges));
+  const target = commitTargetFor(
+    scope,
+    dirty.some(hasStagedChanges) || (snapshot?.more_staged ?? 0) > 0,
+  );
   const more = snapshot?.more ?? 0;
   const conflicted = dirty.filter((file) => file.conflict !== undefined).map((file) => file.path);
   const note = operationNote(snapshot?.repository?.operation, conflicted);
@@ -384,7 +438,7 @@ export function ChangesCommitBar({
     branch,
     github: github.data,
     conflicted,
-    pushesToDefault,
+    pushBlocker,
     stagesFirst: target.kind === "all" && !commitsWithStage,
   };
   const pullRequest = github.data?.pull_request;
@@ -395,16 +449,22 @@ export function ChangesCommitBar({
   const run = async (chosen: CommitAction, options: RunOptions = {}): Promise<void> => {
     if (connection === undefined || folder === undefined) return;
     const plan = commitActionPlan(chosen);
+    const action = plan.commit ? "commit" : plan.push ? "push" : "create";
+    let created = false;
 
-    await runGitAction(folder, plan.commit ? "commit" : plan.push ? "push" : "create", async () =>
+    await runGitAction(folder, action, async (trust) =>
       runCommitAction({
         connection,
         folder,
+        branch: snapshot?.repository?.branch,
+        remote,
         action: chosen,
-        options,
+        options: created ? { ...options, skipBranch: true } : options,
         message,
         files: target,
+        trust,
         onBranchCreated: () => {
+          created = true;
           setBranchPrompt(undefined);
           setBranchName("");
         },
@@ -437,7 +497,7 @@ export function ChangesCommitBar({
   };
 
   const blocked = commitActionPlan(action).pullRequest
-    ? (pullRequestBlocker(github.data) ?? pushesToDefault)
+    ? (pullRequestBlocker(github.data) ?? pushBlocker)
     : undefined;
 
   const showResult = gitResultShows(result);
@@ -457,6 +517,7 @@ export function ChangesCommitBar({
     >
       {note !== undefined && <p {...props(text.sm, styles.note)}>{note}</p>}
       <Textarea
+        ref={messageField}
         rows={1}
         aria-label="Commit message"
         placeholder={`Message (${mac ? "⌘↵" : "Ctrl+Enter"} to commit)`}
@@ -557,6 +618,14 @@ export function ChangesCommitBar({
           result={result}
           onDismiss={() => showGitResult(folder, undefined)}
           onOpenLink={onOpenLink}
+          onTrustAndCommit={
+            trustAndRun === undefined
+              ? undefined
+              : () => {
+                  messageField.current?.focus();
+                  void trustAndRun();
+                }
+          }
         />
       )}
     </form>

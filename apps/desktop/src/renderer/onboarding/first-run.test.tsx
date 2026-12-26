@@ -7,6 +7,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ShellGeneralSettings } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { API_PROVIDERS, SIGNED_OUT_PROVIDERS } from "../../../test/providers.ts";
+import type { Providers } from "../../../test/providers.ts";
 import { settle } from "../../../test/settle.ts";
 import { FirstRun } from "./first-run.tsx";
 
@@ -27,20 +29,35 @@ function provider(change: Partial<ModelsProvider>): ModelsProvider {
   };
 }
 
-function view(providers: readonly ModelsProvider[]): ModelsView {
-  return { connected: true, disabled: [], default: {}, listings: [], providers: [...providers] };
+const NO_PROVIDERS_LISTED: ModelsView = {
+  connected: true,
+  disabled: [],
+  default: {},
+  listings: [],
+  providers: [],
+};
+
+function view(providers: Providers): ModelsView {
+  return { ...NO_PROVIDERS_LISTED, providers: [...providers] };
 }
 
 const brought: ImportsNamed[][] = [];
 
 const refusing = new Set<string>();
 
-function serving(models: ModelsView, sessions: readonly ImportsSession[] = []): Connection {
+function serving(
+  models: ModelsView,
+  sessions: readonly ImportsSession[] = [],
+  published?: Promise<ModelsView>,
+): Connection {
   const stub = {
     supports: () => true,
     state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
     async *watch(method: string, _params: unknown, call?: { readonly signal?: AbortSignal }) {
-      if (method === "models.watch") yield models;
+      if (method === "models.watch") {
+        yield models;
+        if (published !== undefined) yield await published;
+      }
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
     },
     call: (method: string, params: { readonly sessions?: ImportsNamed[] }) => {
@@ -161,10 +178,79 @@ test("with an agent ready, onboarding is the look, made of Settings' own rows, a
   expect(app()).toBe("live");
 });
 
-test("with nothing to chat with, Settings' providers come first, and Skip moves on to the look", async () => {
-  await open(view([provider({ configured: false, models: [] })]));
+const rows = (): string => document.querySelector("[data-onboarding] main")?.textContent ?? "";
 
-  expect(heading()).toBe("Connect an agent");
+test("on a Mac with no agent, the providers page lists three providers to connect and two agents to install", async () => {
+  const opened = vi.fn(() => Promise.resolve());
+
+  Object.assign(window.nyteShell ?? {}, { openExternal: opened });
+  await open(view(API_PROVIDERS));
+
+  expect(heading()).toBe("Connect a provider");
+  const controls = [
+    ...document.querySelectorAll('[data-onboarding] section[aria-label="Providers"] button'),
+  ].map((button) => button.textContent);
+
+  expect(controls).toEqual([
+    "Add Provider…",
+    "Connect Provider OpenCode Zen",
+    "Connect Provider Anthropic",
+    "Connect Provider OpenAI",
+    "Install… Claude Code",
+    "Install… Codex",
+  ]);
+
+  press("Install… Claude Code");
+  expect(opened).toHaveBeenCalledWith("https://code.claude.com");
+});
+
+test("an agent that is signed out and behind is updated from its own row", async () => {
+  await open(
+    view([
+      provider({
+        configured: false,
+        models: [],
+        version: "2.1.4",
+        update: { latest: "2.2.0", command: "claude update", runs: true },
+      }),
+      ...API_PROVIDERS,
+    ]),
+  );
+
+  expect(rows()).toContain("Version 2.2.0 is available");
+  expect(rows()).toContain("Update Claude Code");
+  expect(rows()).not.toContain("Install… Claude Code");
+  expect(rows()).not.toContain("Agent Updates");
+});
+
+test("before the engine has listed providers no page shows, and an agent it then finds skips the providers page", async () => {
+  const published = Promise.withResolvers<ModelsView>();
+
+  await show(serving({ ...NO_PROVIDERS_LISTED, connected: false }, [], published.promise));
+  expect(heading()).toBeUndefined();
+
+  published.resolve(view([provider({}), ...API_PROVIDERS]));
+  await settle();
+  expect(heading()).toBe("Choose a look");
+});
+
+test("when no provider is ever listed, onboarding goes on without a providers page", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  try {
+    await open(NO_PROVIDERS_LISTED);
+    expect(heading()).toBeUndefined();
+
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(heading()).toBe("Choose a look");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("with nothing to chat with, Settings' providers come first, and Skip moves on to the look", async () => {
+  await open(view(SIGNED_OUT_PROVIDERS));
+
+  expect(heading()).toBe("Connect a provider");
   expect(document.querySelector("[data-onboarding]")?.textContent).toContain("Claude Code");
   const go = [...document.querySelectorAll("[data-onboarding] button")].find((one) =>
     one.textContent.startsWith("Continue"),

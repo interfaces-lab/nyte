@@ -14,7 +14,13 @@ import { confirmations } from "../lib/confirmations.ts";
 import { persisted } from "../lib/persisted.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.tsx";
+import {
+  OptionSelect,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitchRow,
+  SwitchRow,
+} from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "../lib/shell-value.ts";
 import { UpdateCard } from "./updates.tsx";
@@ -115,6 +121,14 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
         />
       </SettingsRow>
       {platform === "darwin" && <DefaultAppRow />}
+      {platform === "darwin" && settings?.menuBarIcon !== undefined && (
+        <SettingsSwitchRow
+          title="Show Nyte in the menu bar"
+          description="The server’s status, and the chats that are working or need you"
+          checked={settings.menuBarIcon}
+          onCheckedChange={(menuBarIcon) => change.mutate({ menuBarIcon })}
+        />
+      )}
     </SettingsSection>
   );
 }

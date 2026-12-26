@@ -438,3 +438,104 @@ test("an edit that changed several files is one edit line per file", () => {
   expect(host.querySelector('[aria-label="2 added, 1 removed"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="5 added, 0 removed"]')).not.toBeNull();
 });
+
+test("output that couldn't be read whole says so, and Try Again reads it", async () => {
+  const read = vi
+    .fn<(entry: string) => Promise<ChatsEntry>>()
+    .mockRejectedValueOnce(new Error("away"))
+    .mockResolvedValue({
+      id: "entry_2",
+      number: 2,
+      run: "run_1",
+      created_at: "2026-12-11T16:58:02.000Z",
+      message: { role: "tool", parts: [{ type: "text", text: "the whole output" }] },
+    });
+  const host = mount({ ...LINEAR, input: {}, text: "the whole", clipped: 16 }, read);
+  await act(async () => host.querySelector("button")?.click());
+
+  expect(words(host)).toContain("Couldn't load the rest.");
+  const again = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Try Again",
+  );
+  await act(async () => again?.click());
+
+  expect(words(host)).toContain("the whole output");
+  expect(words(host)).not.toContain("Couldn't load the rest.");
+});
+
+test("a call that wrote more files than the server lists counts the rest, and a deleted one has no link", () => {
+  const host = mount({
+    name: "edit",
+    tool: { kind: "edit" },
+    input: { path: "/repo/a.ts" },
+    outcome: "ok",
+    result: "entry_2",
+    edits: [
+      { path: "/repo/a.ts", status: "modified", added: 1, removed: 1 },
+      { path: "/repo/b.ts", status: "deleted", added: 0, removed: 9 },
+    ],
+    more_edits: 10,
+  });
+
+  expect(words(host)).toMatch(/Edited a\.ts.*Deleted b\.ts.*\+10 more files/u);
+  expect([...host.querySelectorAll("a")].map((link) => link.textContent)).not.toContain("b.ts");
+});
+
+test("a diff that failed to load is read again when the edit opens again", async () => {
+  const [call] = turnParts({
+    steps: [
+      step({
+        name: "edit",
+        tool: { kind: "edit" },
+        input: { path: "/repo/a.ts" },
+        outcome: "ok",
+        result: "entry_2",
+        edits: [
+          { path: "/repo/a.ts", status: "modified", added: 1, removed: 1, old: "old", new: "new" },
+        ],
+      }),
+    ],
+    live: [],
+    answer: undefined,
+    run: "completed",
+  });
+  if (call?.kind !== "tool") throw new Error("The step isn't a tool.");
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const readBlob = vi.fn(() => Promise.reject(new Error("away")));
+  const host = document.body.appendChild(document.createElement("div"));
+  act(() =>
+    rendered(host).render(
+      <TranscriptScopeProvider
+        value={{ chatId: "chat_1", readEntry: () => new Promise(() => {}), readBlob }}
+      >
+        <ToolCallView call={call} cwd="/repo" />
+      </TranscriptScopeProvider>,
+    ),
+  );
+  const toggle = async (): Promise<void> =>
+    act(async () => host.querySelector<HTMLElement>("[aria-expanded]")?.click());
+
+  await toggle();
+  expect(words(host)).toContain("Couldn't load the diff");
+  const once = readBlob.mock.calls.length;
+  await toggle();
+  await toggle();
+  expect(readBlob.mock.calls.length).toBeGreaterThan(once);
+});
+
+test("a command's long flags look like its short ones", () => {
+  const host = mount({
+    name: "shell",
+    tool: { kind: "shell" },
+    input: { command: "pnpm --dir apps/x test -r" },
+    outcome: "ok",
+    result: "entry_2",
+  });
+  act(() => host.querySelector<HTMLElement>("[aria-expanded]")?.click());
+  const look = (text: string): string | undefined =>
+    [...host.querySelectorAll("code span")].find((token) => token.textContent === text)?.className;
+
+  expect(look("--dir")).toBeDefined();
+  expect(look("--dir")).toBe(look("-r"));
+  expect(look("--dir")).not.toBe(look("test"));
+});

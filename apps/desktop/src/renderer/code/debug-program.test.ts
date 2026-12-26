@@ -145,6 +145,43 @@ test("what a program prints without end is kept up to a limit in all, with one l
   program.leave();
 });
 
+test("what was being read as the connection dropped is read again once it is back", async () => {
+  const never = new Promise<never>(() => undefined);
+  let lost = true;
+  const { program, calls, send, turn } = followed([], {
+    "debug.variables": () =>
+      lost ? never : { variables: [{ name: "n", value: "1" }], answer: { state: "complete" } },
+  });
+  const stop: DebugStop = {
+    ...STOP,
+    locals: [{ name: "items", value: "[]", ref: 7 }],
+    frames: [...STOP.frames, { index: 1, function: "main.run", path: "a.go", line: 9 }],
+  };
+  const reads = (): number => calls.filter(({ method }) => method === "debug.variables").length;
+
+  await send({ status: "stopped", stop });
+  program.expand("variables\0items", true);
+  expect(program.get().insides.get(7)?.kind).toBe("loading");
+  turn("away");
+  lost = false;
+  turn("open");
+  await send({ status: "stopped", stop });
+  await vi.waitFor(() => expect(program.get().insides.get(7)?.kind).toBe("listed"));
+
+  lost = true;
+  void program.choose({ thread: 1, frame: 1 });
+  expect(program.get().variables.kind).toBe("loading");
+  turn("away");
+  lost = false;
+  turn("open");
+  const before = reads();
+
+  await send({ status: "stopped", stop });
+  await vi.waitFor(() => expect(program.get().variables.kind).toBe("listed"));
+  expect(reads()).toBe(before + 1);
+  program.leave();
+});
+
 test("all of a value that was cut is read for its field, and not one its adapter cut itself", async () => {
   const long = `"${"x".repeat(600)}"`;
   const { program, send } = followed([], {
@@ -322,7 +359,7 @@ test("every end says how it came, and none that did not stop reads as a success"
     ["Ended, exit code not known, never stopped", "warning"],
     ["Ended in another window", undefined],
     ["Ended, since nothing followed it", undefined],
-    ["Ended with its chat's run", undefined],
+    ["Ended with its chat’s run", undefined],
     ["Ended with the Nyte server", undefined],
     ["Ended with the command that started it", undefined],
     ["Didn’t start", "danger"],

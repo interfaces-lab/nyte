@@ -86,7 +86,7 @@ test("a test file has a control at each test, a run shows how each went at its l
         "25 Run TestLater, skipped, out of date",
       ],
       notes: ["11 TestTotal, out of date: Total(100, 10) = 110\n    want 90"],
-      rows: ["TestTotal: Total(100, 10) = 110, shop/price_test.go:10, out of date"],
+      rows: ["TestTotal: Total(100, 10) = 110, shop/price_test.go:11, out of date"],
     },
     stopped: {
       saved: [

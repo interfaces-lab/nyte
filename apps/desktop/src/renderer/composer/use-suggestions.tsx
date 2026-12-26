@@ -66,7 +66,10 @@ type ComposerSource<T> =
 export type ComposerSuggestionCatalog = ComposerSource<{
   readonly commands: readonly ExtensionsListed[];
   readonly skills: readonly ResourcesSkill[];
-}>;
+}> & {
+  /** Reads the commands again, which an extension can add to at any time. */
+  readonly load?: () => void;
+};
 
 export type ComposerMentionFiles = ComposerSource<readonly MentionFile[]> & {
   readonly load?: () => void;
@@ -653,6 +656,7 @@ export function useComposerSuggestions({
     files,
     onCompletionChange: (completion, document) => {
       if (completion?.kind === "@") mentionFiles.load?.();
+      else if (completion !== undefined && menu === undefined) suggestionCatalog.load?.();
       dispatch({
         kind: "token",
         token:

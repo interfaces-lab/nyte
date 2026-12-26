@@ -1,9 +1,12 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ReviewFile } from "@nyte-ai/sdk/server";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
-import { afterEach, expect, test } from "vitest";
+import { toast } from "@nyte-ai/ui/toast";
+import { afterEach, expect, test, vi } from "vitest";
+import { receiveChatExcerpts } from "../shared/add-to-chat.ts";
 import { AnnotationLines } from "./annotation-lines.ts";
 import { createReviewFeed } from "./review-feed.ts";
 import { ReviewSession } from "./review-session.ts";
@@ -14,10 +17,14 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-async function open(entry: ReviewFile, initial: string, source = true) {
+interface Answers {
+  readonly undoes?: boolean;
+  readonly undo?: () => Promise<object>;
+}
+
+async function open(entry: ReviewFile, initial: string, source = true, answers: Answers = {}) {
   let text = initial;
   const calls: { method: string; params: unknown }[] = [];
-  const saved: string[] = [];
   const scrolled: number[] = [];
   const removed: string[] = [];
   let shown = source;
@@ -27,11 +34,12 @@ async function open(entry: ReviewFile, initial: string, source = true) {
     edit: true,
     file: { name: "a.ts", contents: initial },
   };
-  const connection: Pick<Connection, "call" | "watch"> = {
+  const connection: Pick<Connection, "call" | "watch" | "supports"> = {
+    supports: () => answers.undoes ?? true,
     call: (method: string, params: unknown) => {
       calls.push({ method, params });
 
-      return Promise.resolve({});
+      return answers.undo?.() ?? Promise.resolve({});
     },
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- one view of the folder's entries
     watch: async function* () {
@@ -58,7 +66,6 @@ async function open(entry: ReviewFile, initial: string, source = true) {
             getText: () => text,
             getFile: () => ({ name: "a.ts", contents: text }),
             getViewState: () => ({}),
-            applyEdits: () => undefined,
           }
         : undefined,
     annotations: new AnnotationLines("a.ts", () => ({
@@ -73,11 +80,7 @@ async function open(entry: ReviewFile, initial: string, source = true) {
   });
 
   session.bind({
-    save: () => {
-      saved.push(text);
-
-      return Promise.resolve();
-    },
+    atVersion: (work) => work({ id: "doc", document: 5 }),
     scrollToLine: (line) => scrolled.push(line),
   });
   stops.push(session.start());
@@ -88,8 +91,8 @@ async function open(entry: ReviewFile, initial: string, source = true) {
     type: (next: string) => {
       text = next;
     },
+    text: () => text,
     calls,
-    saved,
     scrolled,
     shown: () => shown,
     removed,
@@ -105,35 +108,94 @@ const ENTRY: ReviewFile = {
   version: 3,
 };
 
-test("Undo refuses a hunk the file no longer holds", async () => {
-  const held = await open(ENTRY, "a\nB\nc\nd\ne\n");
+const AGENT = "a\nAGENT\nc\nd\nALSO\nf\n";
 
-  held.type("a\nBB\nc\nd\ne\n");
+const UNDO = { folder: "/repo", path: "a.ts", version: 3, id: "doc", document: 5 };
+
+test("an undo names the edit by its lines in base, and leaves the text to the server", async () => {
+  const held = await open(ENTRY, AGENT.replace("d\n", "MINE\n"));
+
+  held.session.clean(AGENT);
+  await settle();
   held.session.undo(0);
   await settle();
-  expect(held.saved).toEqual([]);
-});
-
-test("undoing all of a file an agent made removes it", async () => {
-  const made: ReviewFile = { path: "a.ts", created: true, chats: [], version: 1 };
-  const held = await open(made, "new\nfile\n");
-
-  expect(held.session.get().hunks).toHaveLength(1);
-  held.session.undo(0);
+  held.session.undoFile();
   await settle();
   expect(held.calls).toEqual([
-    { method: "files.remove", params: { folder: "/repo", paths: ["a.ts"] } },
+    {
+      method: "review.undo",
+      params: { ...UNDO, edit: { start: 1, end: 2, at: 1, text: "AGENT\n" } },
+    },
+    { method: "review.undo", params: UNDO },
   ]);
-  expect(held.removed).toEqual(["a.ts"]);
-  expect(held.saved).toEqual([]);
+  expect(held.text()).toBe(AGENT.replace("d\n", "MINE\n"));
+  expect(held.removed).toEqual([]);
 });
 
-test("with no chat to take it, the comment stays open", async () => {
+test("the tab of a file that the undo took away goes", async () => {
+  const held = await open(ENTRY, AGENT, true, { undo: () => Promise.resolve({ removed: true }) });
+
+  held.session.undoFile();
+  await settle();
+  expect(held.removed).toEqual(["a.ts"]);
+});
+
+test.each([
+  ["an edit the user typed in stays", { undo: () => Promise.resolve({ left: 1 }) }, "still there"],
+  [
+    "something moved on, and the undo isn't made again",
+    { undo: () => Promise.reject(new ServerError("conflict", "It moved on")) },
+    "changed under this edit",
+  ],
+  ["the edit is no longer there", {}, "changed under this edit"],
+])("an undo says so when %s", async (_name, answers, title) => {
+  const add = vi.spyOn(toast, "add");
+  const held = await open(ENTRY, AGENT, true, answers);
+
+  if (Object.keys(answers).length === 0) held.type(AGENT.replace("AGENT", "OTHER"));
+  held.session.undo(0);
+  await settle();
+  expect(held.calls).toHaveLength(Object.keys(answers).length);
+  expect(add).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: expect.stringContaining(title) }),
+  );
+  expect(held.session.get().busy).toBe(false);
+  add.mockRestore();
+});
+
+test("an older server gets no undo, with the reason, and keeps still work", async () => {
+  const add = vi.spyOn(toast, "add");
+  const held = await open(ENTRY, AGENT, true, { undoes: false });
+
+  expect(held.session.get().undoes).toBe(false);
+  held.session.undo(0);
+  await settle();
+  held.session.undoFile();
+  await settle();
+  expect(held.calls).toEqual([]);
+  expect(add).toHaveBeenCalledTimes(2);
+  expect(add).toHaveBeenLastCalledWith(
+    expect.objectContaining({ description: expect.stringContaining("Update the Nyte server") }),
+  );
+  add.mockRestore();
+
+  held.session.keep(0);
+  await settle();
+  expect(held.calls).toMatchObject([{ method: "review.keep" }]);
+});
+
+test("with no chat to take it, the comment stays open, and the message goes once a chat is there", async () => {
   const held = await open(ENTRY, "a\nB\nc\nd\ne\nf\n");
 
   held.session.openComment(0);
   expect(held.session.sendComment("later")).toBe(false);
   expect(held.session.get().comment).not.toBeNull();
+  const close = vi.spyOn(toast, "close");
+
+  expect(close).not.toHaveBeenCalled();
+  stops.push(receiveChatExcerpts(() => false));
+  expect(close).toHaveBeenCalledTimes(1);
+  close.mockRestore();
 });
 
 test("once a merge took the agent's edit in, it is there to review beside the user's own lines", async () => {

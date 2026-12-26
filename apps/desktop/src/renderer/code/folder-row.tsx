@@ -37,7 +37,7 @@ export function FolderRow({
             </MenuItem>
           )}
           <MenuItem icon="command" meta="⌘K" onClick={() => onCommand("command-menu")}>
-            Command Menu
+            Command Menu…
           </MenuItem>
           <MenuItem icon="settings" meta="⌘," onClick={() => onCommand("settings")}>
             Settings…

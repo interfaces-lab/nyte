@@ -45,7 +45,7 @@ import {
 import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import { listGroups, listPanes, reduceLayout } from "../layout/tree.ts";
 import type { PaneNode } from "../layout/tree.ts";
-import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
+import { ChatScreen } from "../screens/chat-screen.tsx";
 import type { ChatScreenProps } from "../screens/chat-screen.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
 import { useChatStage } from "../shared/published-stage.ts";
@@ -89,7 +89,10 @@ export interface ChatPaneServices {
   readonly onSelectFolder: (draft: string, folder: string | undefined) => void;
   readonly onPickFolder: (draft: string) => void;
   readonly onNewChat: (folder: string | undefined) => void;
+  readonly onStartedChat: (draft: string, chat: IdChat) => void;
+  readonly onShowDraft: (draft: string) => void;
   readonly onOpenChat: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
+  readonly onForked: (chat: IdChat) => void;
   readonly onMarkRead: ChatScreenProps["onMarkRead"];
   readonly onOpenInNewWindow: (pane: PaneNode<ChatPane>) => void;
 }
@@ -304,26 +307,24 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
       <WorkbenchRailSeat taken={focused}>
         <PaneBody dims>
           {content.kind === "chat" ? (
-            <>
-              <QueuedEditRelease key={content.chat} chat={content.chat} />
-              <Activity mode={shown ? "visible" : "hidden"}>
-                <ChatScreen
-                  key={content.chat}
-                  connection={services.connection}
-                  chatId={content.chat}
-                  fallbackFolder={row === undefined ? services.draftFolder(undefined) : row.folder}
-                  modelsView={services.modelsView}
-                  activityRecords={services.activityRecords}
-                  chats={services.chats}
-                  onOpenChat={services.onOpenChat}
-                  onNewChat={services.onNewChat}
-                  disabled={services.disabled}
-                  inputRef={composer}
-                  onMarkRead={services.onMarkRead}
-                  visible={shown}
-                />
-              </Activity>
-            </>
+            <Activity mode={shown ? "visible" : "hidden"}>
+              <ChatScreen
+                key={content.chat}
+                connection={services.connection}
+                chatId={content.chat}
+                rowFolder={row?.folder}
+                modelsView={services.modelsView}
+                activityRecords={services.activityRecords}
+                chats={services.chats}
+                onOpenChat={services.onOpenChat}
+                onForked={services.onForked}
+                onNewChat={services.onNewChat}
+                disabled={services.disabled}
+                inputRef={composer}
+                onMarkRead={services.onMarkRead}
+                visible={shown}
+              />
+            </Activity>
           ) : (
             <NewChatScreen
               key={content.draft}
@@ -336,16 +337,8 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
               inputRef={composer}
               onSelectFolder={(folder) => services.onSelectFolder(content.draft, folder)}
               onPickFolder={() => services.onPickFolder(content.draft)}
-              onCreatedChat={(chatId) =>
-                services.onLayoutAction({
-                  kind: "pane",
-                  action: {
-                    kind: "replace",
-                    pane: pane.id,
-                    content: { kind: "chat", chat: chatId },
-                  },
-                })
-              }
+              onCreatedChat={(chatId) => services.onStartedChat(content.draft, chatId)}
+              onShowDraft={() => services.onShowDraft(content.draft)}
             />
           )}
         </PaneBody>

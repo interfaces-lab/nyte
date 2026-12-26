@@ -64,6 +64,7 @@ interface FileViewRuntime {
   readonly forward: readonly FileLocation[];
   readonly closeQueue: readonly WorkbenchTabId[];
   readonly revealPath: string | null;
+  readonly revealOpensSidebar: boolean;
   readonly revealRevision: number;
 }
 
@@ -75,6 +76,7 @@ interface FileTabs {
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
   readonly revealPath: string | undefined;
+  readonly revealOpensSidebar: boolean;
   readonly revealRevision: number;
 }
 
@@ -84,6 +86,7 @@ const EMPTY_VIEW: FileViewRuntime = {
   forward: [],
   closeQueue: [],
   revealPath: null,
+  revealOpensSidebar: false,
   revealRevision: 0,
 };
 
@@ -223,6 +226,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       canGoBack: current.back.length > 0,
       canGoForward: current.forward.length > 0,
       revealPath: current.revealPath ?? undefined,
+      revealOpensSidebar: current.revealOpensSidebar,
       revealRevision: current.revealRevision,
     };
 
@@ -248,6 +252,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
   };
 
   const setFileState = (key: WorkbenchViewKey, path: string, change: Partial<FileState>): void => {
+    if (!fileTabs(key).some((tab) => tab.path === path)) return;
     const current = fileState(key, path);
     const next = { ...current, ...change };
 
@@ -414,6 +419,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       views.set(key, {
         ...current,
         revealPath: displayPath,
+        revealOpensSidebar: true,
         revealRevision: current.revealRevision + 1,
       });
       const active = getView(key).active;
@@ -424,6 +430,14 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
           ? { kind: "open", tab: { id: crypto.randomUUID(), kind: "editor" }, activate: true }
           : { kind: "activate", id: active.id },
       );
+    },
+    sidebarOpened(key: WorkbenchViewKey): void {
+      views.set(key, { ...getRuntimeView(key), revealOpensSidebar: false });
+      commit(key);
+    },
+    revealed(key: WorkbenchViewKey): void {
+      views.set(key, { ...getRuntimeView(key), revealPath: null });
+      commit(key);
     },
     close(key: WorkbenchViewKey, id: WorkbenchTabId): boolean {
       const tab = tabById(key, id);
@@ -458,8 +472,11 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     toggleSource(key: WorkbenchViewKey, path: string): void {
       setFileState(key, path, { showSource: !fileState(key, path).showSource });
     },
-    setSaving(key: WorkbenchViewKey, path: string, saving: boolean): void {
-      setFileState(key, path, { saving });
+    setSaving(key: WorkbenchViewKey, id: WorkbenchTabId, saving: boolean): void {
+      const tab = tabById(key, id);
+
+      if (tab === undefined) return;
+      setFileState(key, tab.path, { saving });
       advanceCloseQueue(key);
     },
     setDirty(key: WorkbenchViewKey, path: string, dirty: boolean): void {

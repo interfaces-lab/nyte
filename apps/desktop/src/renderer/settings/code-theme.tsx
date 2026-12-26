@@ -88,10 +88,8 @@ function importedWithout(theme: VscodeTheme): VscodeTheme[] {
 }
 
 export async function importCodeTheme(file: File, shown: ColorScheme): Promise<void> {
-  const content = await file.text();
-
   try {
-    const theme = parseThemeFile(content, file.name);
+    const theme = parseThemeFile(await file.text(), file.name);
 
     preferences.importedThemes.set([...importedWithout(theme), theme]);
     preferences.themes.set({

@@ -80,13 +80,24 @@ function documentHandle(input: {
     documentSaves.notify();
   };
 
+  const atVersion: DocumentSession["atVersion"] = async (work) => {
+    const answer = await session.atVersion(work);
+
+    input.onSaved();
+    documentSaves.notify();
+
+    return answer;
+  };
+
   return {
     ask: documentRequests({ connection: input.connection, path: input.path, session, save }),
     edited: session.edited,
     flush: session.flush,
     actions: input.actions,
     save,
+    atVersion,
     unsaved: session.unsaved,
+    deleted: session.deleted,
     editor: input.editor,
     lineCount: (): number =>
       input.editor()?.getEditState()?.document?.lineCount ?? session.text().split("\n").length,

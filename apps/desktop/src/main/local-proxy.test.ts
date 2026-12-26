@@ -288,6 +288,33 @@ describe("startLocalProxy", () => {
     await stalled.letGo;
   });
 
+  it("cuts off a response the server stops sending, whether or not its length was given", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nyte-proxy-"));
+    const socketPath = join(dir, "nyte.sock");
+    const server = createServer((req, res) => {
+      res.writeHead(200, req.url === "/api/sized" ? { "Content-Length": "1000" } : {});
+      res.write("half", () => res.destroy());
+    });
+
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    cleanups.push(
+      () => rmSync(dir, { recursive: true, force: true }),
+      () => new Promise<void>((resolve) => server.close(() => resolve())),
+    );
+    const proxy = await startLocalProxy({ socketPath });
+
+    cleanups.push(() => proxy.close());
+
+    for (const path of ["/api/sized", "/api/chunked"]) {
+      const response = await fetch(proxy.origin + path, {
+        headers: { "x-nyte-shell-token": proxy.token },
+        signal: AbortSignal.timeout(2000),
+      });
+
+      await expect(response.text()).rejects.toThrow("terminated");
+    }
+  });
+
   it("serves pages from the app's own folder and sends only /api to the server", async () => {
     const upstream = await startMockUpstream();
     const folder = join(upstream.dir, "ui");

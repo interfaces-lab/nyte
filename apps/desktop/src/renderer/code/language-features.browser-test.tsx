@@ -9,6 +9,7 @@ import { deviceSettings } from "./settings/device.ts";
 declare global {
   interface Window {
     readonly rendererKey: (payload: string) => void;
+    readonly rendererMouse: (payload: string) => void;
     readonly fixtureFailure?: string;
   }
 }
@@ -67,6 +68,8 @@ function answer(method: string, params: unknown): unknown {
       return at(2, 14, 17) || at(2, 22, 25)
         ? { ranges: [span(2, 14, 17), span(2, 22, 25)], wordPattern: "[a-zA-Z0-9]*" }
         : null;
+    case "textDocument/hover":
+      return at(0, 4, 9) ? { contents: "The running total." } : null;
     case "textDocument/completion":
       return [
         { label: "pick", kind: 3, insertTextFormat: 2, insertText: "pick(${1:a}, ${2:b})$0" },
@@ -189,6 +192,10 @@ function press(key: string, modifiers = 0): Promise<void> {
       ),
     );
   });
+}
+
+function moveMouse(x: number, y: number): void {
+  window.rendererMouse(JSON.stringify({ type: "mouseMoved", x, y }));
 }
 
 async function type(text: string): Promise<void> {
@@ -366,7 +373,29 @@ export async function run(): Promise<string> {
     await until(() => requests.includes("workspace/executeCommand"), "the refactor's command");
     const refactor = requests.slice(requests.indexOf("textDocument/codeAction"));
 
+    const hoverCard = (): Element | null =>
+      document.querySelector('[aria-label="Hover documentation"]');
+    const word = await until(
+      () =>
+        [...shadow.querySelectorAll('[data-line="1"] span')].find(
+          (token) => token.textContent.trim() === "count",
+        ),
+      "the word to hover",
+    );
+    const wordBox = word.getBoundingClientRect();
+
+    moveMouse(wordBox.x + wordBox.width / 2, wordBox.y + wordBox.height / 2);
+    const cardBox = (await until(hoverCard, "the hover card")).getBoundingClientRect();
+
+    moveMouse(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
+    await pause(600);
+    const staysUnderPointer = hoverCard() !== null;
+
+    moveMouse(cardBox.right + 200, cardBox.bottom + 200);
+    await until(() => hoverCard() === null, "the hover card to close");
+
     return JSON.stringify({
+      staysUnderPointer,
       offered,
       refactor,
       commands,

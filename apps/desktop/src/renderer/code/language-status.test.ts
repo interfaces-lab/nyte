@@ -67,13 +67,7 @@ describe("nextStatusPoll", () => {
     const ready = [tsc("ready")];
 
     expect(walk([ready, ready, [tsc("ready", LOADING)], ready, ready, ready, ready])).toEqual([
-      300,
-      600,
-      400,
-      300,
-      600,
-      1000,
-      5000,
+      300, 600, 400, 300, 600, 1000, 5000,
     ]);
   });
 
@@ -83,6 +77,7 @@ describe("nextStatusPoll", () => {
       5000, 5000, 150, 300,
     ]);
     expect(walk([[tsc("failed")]])).toEqual([5000]);
+    expect(walk([[tsc("untrusted")], [tsc("starting")], [tsc("ready")]])).toEqual([1000, 150, 300]);
   });
 
   test("asks rarely after a bound, even while the work goes on", () => {

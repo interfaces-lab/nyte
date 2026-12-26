@@ -8,7 +8,7 @@ import type {
   WorkspaceChanged,
   WorkspaceCommit,
 } from "@nyte-ai/sdk/server";
-import { defaultBranchBlocker } from "@nyte-ai/sdk/view";
+import { pullRequestPushBlocker } from "@nyte-ai/sdk/view";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useConnectionState, useGitFeed } from "@nyte-ai/sdk/react";
@@ -42,14 +42,21 @@ export interface Read<T> {
 
 interface KeyedRead<T> {
   readonly key: string | undefined;
+  readonly lineage: string | undefined;
   readonly data: T | undefined;
   readonly error: Error | null;
   readonly settled: boolean;
 }
 
-export function useRead<T>(key: string | undefined, load: () => Promise<T>): Read<T> {
+/** What was read last stays while a new key is read, unless the key is of another lineage. */
+export function useRead<T>(
+  key: string | undefined,
+  load: () => Promise<T>,
+  lineage?: string,
+): Read<T> {
   const [state, setState] = useState<KeyedRead<T>>({
     key: undefined,
+    lineage: undefined,
     data: undefined,
     error: null,
     settled: false,
@@ -61,13 +68,14 @@ export function useRead<T>(key: string | undefined, load: () => Promise<T>): Rea
     let current = true;
     void load().then(
       (data) => {
-        if (current) setState({ key, data, error: null, settled: true });
+        if (current) setState({ key, lineage, data, error: null, settled: true });
       },
       (cause: unknown) => {
         if (current) {
           setState((previous) => ({
             key,
-            data: previous.data,
+            lineage,
+            data: previous.lineage === lineage ? previous.data : undefined,
             error: cause instanceof Error ? cause : new Error(String(cause)),
             settled: true,
           }));
@@ -82,10 +90,11 @@ export function useRead<T>(key: string | undefined, load: () => Promise<T>): Rea
   }, [key]);
 
   const settled = key !== undefined && state.key === key && state.settled;
+  const data = key === undefined || state.lineage !== lineage ? undefined : state.data;
 
   return {
-    data: key === undefined ? undefined : state.data,
-    isLoading: key !== undefined && !settled && state.data === undefined,
+    data,
+    isLoading: key !== undefined && !settled && data === undefined,
     isPending: key !== undefined && !settled,
     isError: settled && state.error !== null,
     error: settled ? state.error : null,
@@ -175,26 +184,43 @@ export function useVcsChanges(
 ): Read<Result<"git.changes">> {
   const refresh = useRefreshCount(folder);
 
-  const key =
-    !enabled || connection === undefined || folder === undefined || comparison === undefined
+  const lineage =
+    folder === undefined || comparison === undefined
       ? undefined
-      : [
-          folder,
-          comparison.old,
-          comparison.new,
-          ignoreWhitespace ? "w" : "",
-          revision ?? "",
-          String(refresh),
-        ].join("\u0000");
+      : [folder, comparison.old, comparison.new, ignoreWhitespace ? "w" : ""].join("\u0000");
 
-  return useRead(key, async () =>
-    connected(connection).call("git.changes", {
-      folder: folder ?? "",
-      old: comparison?.old ?? "",
-      new: comparison?.new ?? "",
-      ignore_whitespace: ignoreWhitespace,
-    }),
+  const key =
+    !enabled || connection === undefined || lineage === undefined
+      ? undefined
+      : [lineage, revision ?? "", String(refresh)].join("\u0000");
+
+  return useRead(
+    key,
+    async () =>
+      connected(connection).call("git.changes", {
+        folder: folder ?? "",
+        old: comparison?.old ?? "",
+        new: comparison?.new ?? "",
+        ignore_whitespace: ignoreWhitespace,
+      }),
+    lineage,
   );
+}
+
+function useRefs(
+  connection: Connection | undefined,
+  folder: string | undefined,
+  ...what: readonly string[]
+): Result<"git.refs"> | undefined {
+  const key =
+    connection === undefined || folder === undefined ? undefined : [folder, ...what].join("\u0000");
+
+  const { data } = useRead(key, async () => ({
+    folder,
+    refs: await connected(connection).call("git.refs", { folder: folder ?? "" }),
+  }));
+
+  return data?.folder === folder ? data?.refs : undefined;
 }
 
 export function useDefaultBranch(
@@ -203,37 +229,19 @@ export function useDefaultBranch(
   branch: string | undefined,
   enabled: boolean,
 ): string | undefined {
-  const key =
-    !enabled || connection === undefined || folder === undefined
-      ? undefined
-      : `${folder}\u0000${branch ?? ""}`;
-
-  const { data } = useRead(key, async () => ({
-    folder,
-    refs: await connected(connection).call("git.refs", { folder: folder ?? "" }),
-  }));
-
-  return data?.folder === folder ? data?.refs.default : undefined;
+  return useRefs(enabled ? connection : undefined, folder, branch ?? "")?.default;
 }
 
-/** Why the branch can't have a pull request, when pushing it would push to the default branch. */
-export function useDefaultBranchBlocker(
+/** Why the branch can't be pushed for a pull request into `remote`. */
+export function usePullRequestPushBlocker(
   connection: Connection | undefined,
   folder: string | undefined,
   branch: string,
+  remote: string | undefined,
 ): string | undefined {
-  const refresh = useRefreshCount(folder);
-  const key =
-    connection === undefined || folder === undefined
-      ? undefined
-      : [folder, branch, String(refresh)].join("\u0000");
+  const refs = useRefs(connection, folder, branch, String(useRefreshCount(folder)));
 
-  const { data } = useRead(key, async () => ({
-    folder,
-    refs: await connected(connection).call("git.refs", { folder: folder ?? "" }),
-  }));
-
-  return data === undefined || data.folder !== folder ? undefined : defaultBranchBlocker(data.refs);
+  return refs === undefined ? undefined : pullRequestPushBlocker(refs, remote);
 }
 
 export interface LogPage {

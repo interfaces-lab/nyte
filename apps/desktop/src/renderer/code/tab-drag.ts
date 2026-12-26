@@ -220,8 +220,7 @@ export function useWindowTabDrag(input: {
 } {
   const roomAt = (target: DropTarget | null, source?: string): DropTarget | null => {
     if (target?.kind !== "pane" || target.zone === "center") return target;
-    const moves =
-      source !== undefined && findPane(input.layout, source)?.content.tabs.length === 1;
+    const moves = source !== undefined && findPane(input.layout, source)?.content.tabs.length === 1;
 
     return moves || input.fitsBeside(target.paneId, target.zone)
       ? target

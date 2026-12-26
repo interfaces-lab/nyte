@@ -62,6 +62,7 @@ function render(
   rows: readonly ChatsRow[],
   view: "card" | "line" = "card",
   workflows: Subagents["workflows"] = [],
+  since?: string,
 ): string {
   const message = turnParts({
     steps: [step],
@@ -81,6 +82,7 @@ function render(
           workflows,
           open: () => undefined,
           models: MODELS,
+          since,
         }}
       >
         {view === "card" ? (
@@ -147,6 +149,11 @@ test("a background agent whose row hasn't arrived is starting up, not done", () 
 
   expect(offPage).toContain("Done");
   expect(offPage).not.toContain("Starting up");
+
+  const forked = render(started, [], "card", [], "2026-12-11T11:00:00Z");
+
+  expect(forked).toContain("Done");
+  expect(forked).not.toContain("Starting up");
 });
 
 test("a workflow says how it does while its record is there, and no more than Ended after", () => {

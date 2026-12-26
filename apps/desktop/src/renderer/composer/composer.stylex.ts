@@ -134,7 +134,7 @@ export const composerStyles = create({
   },
   layoutCompact: {
     display: "grid",
-    gridTemplateColumns: `${control.heightMd} minmax(64px, 1fr) minmax(0, auto) auto`,
+    gridTemplateColumns: `${control.heightMd} minmax(clamp(64px, 45%, 160px), 1fr) minmax(0, auto) auto`,
     gridTemplateAreas: '"add editor model send"',
     alignItems: "center",
     gap: space.s2,
@@ -206,7 +206,7 @@ export const composerStyles = create({
     "[data-empty='true']::before": {
       width: "100%",
       overflow: "hidden",
-      textOverflow: "clip",
+      textOverflow: "ellipsis",
       whiteSpace: "nowrap",
     },
   },

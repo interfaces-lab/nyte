@@ -99,8 +99,12 @@ export interface ComposerProps {
   readonly onDocumentChange: (document: ComposerDocumentState) => void;
   readonly onSubmit: (payload: ComposerSubmitPayload) => void | Promise<void>;
   readonly onRecall?: (direction: "older" | "newer") => boolean;
+  /** Whether the composer shows a recalled prompt as it was sent. */
+  readonly isRecalling?: () => boolean;
   readonly running?: boolean;
   readonly stopping?: boolean;
+  /** The agent didn't confirm a stop, so the next one ends its processes. */
+  readonly unresponsive?: boolean;
   readonly onStop?: () => void;
   readonly onSteerQueued?: () => void;
   readonly disabled?: boolean;
@@ -129,7 +133,9 @@ export interface ComposerProps {
   readonly inputRef?: Ref<ComposerFocus>;
   readonly answering?: boolean;
   readonly sendWaits?: string;
-  readonly tray?: { readonly open: boolean; readonly close: () => void };
+  readonly onStopAnswering?: () => void;
+  /** What happens to a message sent now, when that isn't what it usually is. */
+  readonly notice?: string | undefined;
   readonly receivesExcerpts?: boolean;
   readonly scope?: ReactNode;
 }
@@ -140,8 +146,10 @@ export function Composer({
   onDocumentChange,
   onSubmit,
   onRecall,
+  isRecalling,
   running = false,
   stopping = false,
+  unresponsive = false,
   onStop,
   onSteerQueued,
   disabled: closed = false,
@@ -167,7 +175,8 @@ export function Composer({
   inputRef,
   answering = false,
   sendWaits: blocked,
-  tray,
+  onStopAnswering,
+  notice,
   receivesExcerpts = false,
   scope,
 }: ComposerProps): ReactElement {
@@ -181,6 +190,7 @@ export function Composer({
   const [focused, setFocused] = useState(false);
   const [references, setReferences] = useState<readonly MessageReference[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [refused, setRefused] = useState<string>();
   const claimed = useRef(false);
   const mac = getShellBridge().platform === "darwin";
   const [picker] = useState(() => ({ editor: () => areaRef.current?.readElement() }));
@@ -256,7 +266,12 @@ export function Composer({
   const followUpCard =
     !newChat &&
     !collapsed &&
-    (expanded || attached || attachmentError !== undefined || editing !== undefined);
+    (expanded ||
+      attached ||
+      attachmentError !== undefined ||
+      notice !== undefined ||
+      editing !== undefined ||
+      answering);
 
   const send = enterBehavior(
     editing?.kind === "queued"
@@ -326,6 +341,8 @@ export function Composer({
   const submit = async (action: SubmitAction): Promise<void> => {
     const area = areaRef.current;
 
+    setRefused(hasSubmission ? sendWaits : undefined);
+
     if (disabled || claimed.current || attachmentBusy || area === null) return;
 
     if (blocked !== undefined) return;
@@ -369,29 +386,43 @@ export function Composer({
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
       steerQueued: onSteerQueued !== undefined,
-      trayOpen: tray?.open === true,
+      answering,
       menuOpen: suggestionMenu.open,
       canStop: running && onStop !== undefined && !stopping,
       canRecall: onRecall !== undefined,
+      recalling: isRecalling?.() === true,
       canCycleMode: false,
     };
   };
 
-  const editingIndicator =
-    editing?.kind !== "queued" || collapsed ? undefined : (
+  const mode = answering
+    ? {
+        says: "Answering the question",
+        leaves: "Stop Answering",
+        leave: onStopAnswering,
+      }
+    : editing?.kind === "queued"
+      ? { says: "Editing queued message", leaves: "Cancel Editing", leave: editing.onCancel }
+      : undefined;
+
+  const modeIndicator =
+    mode === undefined || collapsed ? undefined : (
       <div {...props(text.sm, composerStyles.editingIndicator)}>
         <Icon name="pencil" size="sm" />
         <span role="status" {...props(truncate, composerStyles.queuedText)}>
-          Editing queued message
+          {mode.says}
         </span>
         <Button
           size="xs"
           iconOnly
           icon="x"
-          aria-label="Cancel Editing"
-          title="Cancel Editing (Esc)"
+          aria-label={mode.leaves}
+          title={`${mode.leaves} (Esc)`}
           disabled={submitting}
-          onClick={editing.onCancel}
+          onClick={() => {
+            mode.leave?.();
+            areaRef.current?.focus({ preventScroll: true });
+          }}
         />
       </div>
     );
@@ -487,7 +518,7 @@ export function Composer({
           }}
         />
       )}
-      {editingIndicator}
+      {modeIndicator}
       {!collapsed && attached && (
         <ul
           aria-label="Attachments"
@@ -547,6 +578,8 @@ export function Composer({
                         }
                   }
                 />
+              ) : attachment.upload.mime.startsWith("image/") ? (
+                <BlobImage file={attachment.upload} compact={!messageEdit} />
               ) : (
                 <span {...props(text.sm, composerStyles.attachmentFile)}>
                   <Icon name="file" size="sm" />
@@ -575,6 +608,16 @@ export function Composer({
         <div role="status" {...props(note, composerStyles.attachmentStatus)}>
           <Loader />
           Reading attachments…
+        </div>
+      )}
+      {!collapsed && refused !== undefined && refused === sendWaits && !attachmentBusy && (
+        <div role="status" {...props(note)}>
+          {refused}
+        </div>
+      )}
+      {!collapsed && notice !== undefined && (
+        <div role="status" {...props(note)}>
+          {notice}
         </div>
       )}
       {!collapsed && attachmentError !== undefined && (
@@ -638,7 +681,7 @@ export function Composer({
               if (action.kind === "submit") void submit(action.action);
               else if (action.kind === "steer-queued") onSteerQueued?.();
               else if (action.kind === "cancel-edit") editing?.onCancel();
-              else if (action.kind === "dismiss-tray") tray?.close();
+              else if (action.kind === "stop-answering") onStopAnswering?.();
               else if (action.kind === "stop") onStop?.();
             }}
           />
@@ -711,8 +754,10 @@ export function Composer({
               <Button
                 iconOnly
                 icon="square"
-                aria-label="Stop Response"
-                title="Stop Response (Esc)"
+                aria-label={unresponsive ? "Force Stop" : "Stop Response"}
+                title={
+                  unresponsive ? "Force Stop: ends the agent’s processes" : "Stop Response (Esc)"
+                }
                 data-testid="stop-button"
                 variant="solid"
                 tone="primary"

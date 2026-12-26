@@ -268,7 +268,7 @@ function VariableRow({
         name={name}
         depth={depth}
         title={title}
-        {...(ref === undefined
+        {...(ref === undefined || writing !== undefined
           ? {}
           : { open, onOpenChange: (next: boolean) => program.expand(path, next) })}
         actions={

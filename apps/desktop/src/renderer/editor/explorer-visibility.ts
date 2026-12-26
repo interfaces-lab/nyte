@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { sidePanelWidth } from "../workbench/side-panel.tsx";
 
@@ -7,13 +7,17 @@ const EDITOR_MIN_WIDTH = 700;
 export function useExplorerVisibility({
   shown,
   revealRevision,
+  revealOpensSidebar,
   sidebarVisible,
   onToggleSidebar,
+  onRevealOpened,
 }: {
   readonly shown: boolean;
   readonly revealRevision: number;
+  readonly revealOpensSidebar: boolean;
   readonly sidebarVisible: boolean;
   readonly onToggleSidebar: () => void;
+  readonly onRevealOpened: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const cramped = useCramped(bodyRef);
@@ -38,14 +42,15 @@ export function useExplorerVisibility({
     onToggleSidebar();
   };
 
-  const revealed = useRef(0);
+  const openForReveal = useEffectEvent(() => {
+    onRevealOpened();
+    if (!sidebarVisible) onToggleSidebar();
+  });
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- consumes an explicit Explorer reveal request from the file store
   useEffect(() => {
-    if (!shown || revealRevision === revealed.current) return;
-    revealed.current = revealRevision;
-
-    if (!sidebarVisible) onToggleSidebar();
-  }, [shown, revealRevision, sidebarVisible, onToggleSidebar]);
+    if (shown && revealOpensSidebar) openForReveal();
+  }, [shown, revealOpensSidebar]);
 
   return { bodyRef, explorerShown, showSidebar, toggleSidebar };
 }

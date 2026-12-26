@@ -1,5 +1,5 @@
 import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
-import { runWorking } from "./server-link.ts";
+import { runIsActive } from "@nyte-ai/sdk/view";
 
 export const LISTED_CHATS = 5;
 
@@ -20,7 +20,7 @@ export function menuChats(
   );
 
   const chats = rows
-    .filter((row) => row.parent === undefined && (asking.has(row.id) || runWorking(row)))
+    .filter((row) => row.parent === undefined && (asking.has(row.id) || runIsActive(row)))
     .map((row) => ({
       row,
       asks: asking.has(row.id),

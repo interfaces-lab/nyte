@@ -28,6 +28,7 @@ test("a change tells every listener at once and is written whole, after the one 
       startWith: "nyte",
       installUpdates: true,
       dockIcon: "system",
+      menuBarIcon: true,
       onboarded: true,
     },
     {
@@ -35,6 +36,7 @@ test("a change tells every listener at once and is written whole, after the one 
       startWith: "code",
       installUpdates: true,
       dockIcon: "system",
+      menuBarIcon: true,
       onboarded: true,
     },
   ]);
@@ -43,6 +45,7 @@ test("a change tells every listener at once and is written whole, after the one 
     startWith: "code",
     installUpdates: true,
     dockIcon: "system",
+    menuBarIcon: true,
     onboarded: true,
   });
   release();
@@ -76,6 +79,7 @@ test("updates install on their own until the owner turns that off, and the choic
     startWith: "code",
     installUpdates: false,
     dockIcon: "system",
+    menuBarIcon: true,
     onboarded: true,
   });
 });

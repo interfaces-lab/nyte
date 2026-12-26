@@ -290,7 +290,7 @@ export function SendFailureButton({
     } catch (cause: unknown) {
       toast.add({
         type: "error",
-        title: "Couldn't send the failure",
+        title: "Couldn’t send the failure",
         description: errorMessage(cause),
       });
     }

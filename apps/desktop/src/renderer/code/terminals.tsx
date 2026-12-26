@@ -152,9 +152,7 @@ export function useTerminals({
         pane.content.tabs.some((open) => open.kind === "terminal"),
       );
 
-      return home === undefined
-        ? showTerminals(back, [tab], newId)
-        : insertTab(back, home.id, tab);
+      return home === undefined ? showTerminals(back, [tab], newId) : insertTab(back, home.id, tab);
     });
   };
 

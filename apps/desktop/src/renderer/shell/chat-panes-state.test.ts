@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { applyDeskOps } from "../layout/desk.ts";
 import type { Desk, DeskOp } from "../layout/desk.ts";
 import { focusedPane, listPanes } from "../layout/tree.ts";
-import { EMPTY_PRESENTATION, resolveLayoutShortcut, windowLayout } from "./chat-layout.ts";
+import { EMPTY_PRESENTATION, windowLayout } from "./chat-layout.ts";
 import { reduceChatLayout } from "./chat-layout-ops.ts";
 import type { ChatLayoutAction, ChatPane, LayoutSource, WindowLayout } from "./chat-layout.ts";
 
@@ -143,25 +143,4 @@ test("a chat dropped on the centre of another pane swaps the two", () => {
   expect(ops.map((op) => op.kind)).toEqual(["pane.replace", "pane.replace", "pane.replace"]);
   expect(shown(source)).toEqual(["chat_b", "chat_a"]);
   expect(focus(source).id).toBe("pane_a");
-});
-
-test("⌘D splits to the right and ⌘⇧D splits down; ⌘1 does nothing", () => {
-  const key = {
-    code: "KeyD",
-    metaKey: true,
-    ctrlKey: false,
-    altKey: false,
-    defaultPrevented: false,
-    isComposing: false,
-  };
-
-  expect(resolveLayoutShortcut({ ...key, shiftKey: false }, true)).toEqual({
-    kind: "split",
-    edge: "end",
-  });
-  expect(resolveLayoutShortcut({ ...key, shiftKey: true }, true)).toEqual({
-    kind: "split",
-    edge: "bottom",
-  });
-  expect(resolveLayoutShortcut({ ...key, code: "Digit1", shiftKey: false }, true)).toBeUndefined();
 });

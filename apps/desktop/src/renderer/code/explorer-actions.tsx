@@ -13,9 +13,12 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { mentionFileAt } from "../lib/use-folder-files.ts";
+import { addToChat, NO_CHAT } from "../shared/add-to-chat.ts";
 import { baseName } from "./format.ts";
 import { moveEntry } from "./move-entry.ts";
 import type { MovedEntry } from "./move-entry.ts";
+import type { MoveQuestion } from "./move-question.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
 
 export type ExplorerPrompt =
@@ -70,6 +73,15 @@ export function joinAbsolutePath(folder: string, relative: string): string {
   const clean = stripTrailingSlash(relative);
 
   return clean.length === 0 ? root : `${root}/${clean}`;
+}
+
+export function addPathToChat(path: string, kind: "file" | "folder"): void {
+  if (addToChat({ reference: { kind: "file", file: mentionFileAt(path, kind) } })) return;
+  toast.add({
+    type: "error",
+    title: `Couldn’t add ${baseName(path)} to the chat`,
+    description: NO_CHAT,
+  });
 }
 
 function promptMetadata(prompt: ExplorerPrompt): {
@@ -133,12 +145,14 @@ export function ExplorerActionBar({
   prompt,
   connection,
   folder,
+  question,
   onCancel,
   onComplete,
 }: {
   readonly prompt: ExplorerPrompt;
   readonly connection: Connection;
   readonly folder: string;
+  readonly question: MoveQuestion;
   readonly onCancel: () => void;
   readonly onComplete: (outcome: ExplorerPromptOutcome) => void;
 }): ReactElement {
@@ -217,11 +231,15 @@ export function ExplorerActionBar({
         case "rename": {
           const from = stripTrailingSlash(prompt.sourcePath);
 
-          const moved = await moveEntry(connection, folder, {
-            from,
-            to: targetPath,
-            entryKind: prompt.entryKind,
-          });
+          const move = { from, to: targetPath, entryKind: prompt.entryKind };
+          const plain = await question.ask(connection, folder, [move]);
+
+          if (plain === undefined) {
+            setBusy(false);
+
+            return;
+          }
+          const moved = await moveEntry(connection, folder, move, !plain.has(from));
 
           warnMoved(from, moved);
           onComplete({ kind: "renamed", from, to: targetPath });

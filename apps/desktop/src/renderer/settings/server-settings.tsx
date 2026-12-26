@@ -34,7 +34,6 @@ export function useSettingChanges(
   settings: readonly SettingInfo[],
 ): {
   readonly settings: readonly SettingInfo[];
-  readonly pending: boolean;
   /** Resolves to whether the server took the changes. */
   readonly change: (
     changes: readonly SettingChange[],
@@ -90,7 +89,6 @@ export function useSettingChanges(
 
             return held === undefined ? setting : { ...setting, value: held.value };
           }),
-    pending: saving.size > 0,
     change,
   };
 }

@@ -1,4 +1,4 @@
-import type { Range } from "@nyte-ai/ui/diffs/edit";
+import type { Params } from "@nyte-ai/sdk/server";
 
 export interface ReviewHunk {
   readonly baseStart: number;
@@ -223,13 +223,35 @@ export function pendingHunks(input: {
   }
   const onDisk = diffHunks(base, input.saved);
 
-  return shown.filter((hunk) =>
-    onDisk.some(
-      (agent) =>
-        hunk.baseStart <= agent.baseStart + agent.removed.length &&
-        agent.baseStart <= hunk.baseStart + hunk.removed.length,
-    ),
+  return shown.filter((hunk) => onDisk.some((agent) => touchesBase(hunk, agent)));
+}
+
+function touchesBase(one: ReviewHunk, two: ReviewHunk): boolean {
+  return (
+    one.baseStart <= two.baseStart + two.removed.length &&
+    two.baseStart <= one.baseStart + one.removed.length
   );
+}
+
+/** The agent's edit in the file that `hunk` shows, which can have unsaved lines of the user's too. */
+export function agentEdit(
+  base: string,
+  saved: string,
+  hunk: ReviewHunk,
+): Params<"review.undo">["edit"] {
+  const touched = diffHunks(base, saved).filter((agent) => touchesBase(hunk, agent));
+  const [first, last] = [touched[0], touched.at(-1)];
+
+  if (first === undefined || last === undefined) return undefined;
+
+  return {
+    start: first.baseStart,
+    end: last.baseStart + last.removed.length,
+    at: first.start,
+    text: splitLines(saved)
+      .slice(first.start, last.start + last.added.length)
+      .join(""),
+  };
 }
 
 export function keptBase(base: string | undefined, hunk: ReviewHunk): string {
@@ -238,24 +260,6 @@ export function keptBase(base: string | undefined, hunk: ReviewHunk): string {
   lines.splice(hunk.baseStart, hunk.removed.length, ...hunk.added);
 
   return lines.join("");
-}
-
-export function undoEdit(
-  current: string,
-  hunk: ReviewHunk,
-): { readonly range: Range; readonly text: string } {
-  const lines = splitLines(current);
-  const through = hunk.start + hunk.added.length;
-  const last = lines.length - 1;
-  const end =
-    through <= last || current.endsWith("\n") || lines.length === 0
-      ? { line: through, character: 0 }
-      : { line: last, character: lines[last]?.length ?? 0 };
-
-  return {
-    range: { start: { line: hunk.start, character: 0 }, end },
-    text: hunk.removed.join(""),
-  };
 }
 
 export function sameHunk(left: ReviewHunk, right: ReviewHunk): boolean {

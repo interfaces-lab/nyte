@@ -486,6 +486,11 @@ export class TestRuns {
     return this.ask(path).catch(() => undefined);
   }
 
+  /** Lists the tests of a file again when a later list took the place of the first, as after an edit. */
+  async listNow(path: string): Promise<TestFile | undefined> {
+    return (await this.ask(path)) ?? (await this.ask(path)) ?? this.state.files.get(path);
+  }
+
   /** Lists the tests of a file to run some of them. When they can't be listed, that is what the run came to. */
   async listToRun(asked: AskedTests): Promise<TestFile | undefined> {
     const away = this.connection.state.get().kind === "away";
@@ -493,7 +498,7 @@ export class TestRuns {
     try {
       if (away) throw new Error("the Nyte server is away");
 
-      return (await this.ask(asked.path)) ?? (await this.ask(asked.path));
+      return await this.listNow(asked.path);
     } catch (cause: unknown) {
       this.stop();
       this.publish({

@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import type { LanguageOff } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
 import type { Editor, EditorOptions, EditorType, Marker } from "@nyte-ai/ui/diffs/edit";
@@ -65,6 +66,7 @@ import type { CursorLocation } from "./status-bar.tsx";
 import { cursorFromSelections, focusEditorWithoutScroll, placeOn } from "./document-dom.ts";
 import type { TextPlace } from "./document-dom.ts";
 import { keepDiagnostics } from "../language/diagnostics.ts";
+import { LanguageOffBar } from "../language/language-off.tsx";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import {
   adoptSheet,
@@ -154,6 +156,7 @@ function DocumentSession(
     seed === undefined ? { kind: "loading" } : { kind: "ready" },
   );
   const [reported, setReported] = useState<readonly DiagnosticItem[]>([]);
+  const [off, setOff] = useState<LanguageOff>();
   const { during } = use(RunProblemsContext);
   const diagnosticItems = reported.map((item) => {
     const runs = during(item);
@@ -371,7 +374,10 @@ function DocumentSession(
   };
 
   useMountEffect(() => {
-    review.bind({ save: () => opened.save(false), scrollToLine: (to) => opened.scrollToLine(to) });
+    review.bind({
+      atVersion: opened.atVersion,
+      scrollToLine: (to) => opened.scrollToLine(to),
+    });
     if (seed !== undefined) {
       review.opened(seed);
       debug?.ready(seed);
@@ -387,10 +393,14 @@ function DocumentSession(
       save: () => (unsaved.current ? opened.save(false) : Promise.resolve()),
     });
     const stopDiagnostics = new AbortController();
+    let wasOff = false;
 
     if (!outside) {
       void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found) => {
         setReported(found.items);
+        setOff(found.off);
+        if (wasOff && found.off === undefined) loadSymbolsNow();
+        wasOff = found.off !== undefined;
         latestCallbacks.get().onDiagnostics(found);
       });
     }
@@ -445,43 +455,47 @@ function DocumentSession(
           }}
           onOpenUrl={(url) => openExternal(url)}
         />
-        <FileReviewBar session={review} path={path} />
+        <FileReviewBar session={review} path={path} inSource={false} />
       </div>
     );
   }
 
   return (
-    <DocumentCodeView
-      path={path}
-      line={jump ?? line}
-      place={primed?.place}
-      active={active}
-      readText={session.text}
-      opened={opened}
-      viewer={viewer}
-      container={container}
-      markersRef={markersRef}
-      pendingFocusRef={pendingFocusRef}
-      intellisense={intellisense}
-      mode={mode}
-      codeFontSize={codeFontSize}
-      lineNumbers={lineNumbers}
-      wordWrap={wordWrap}
-      semanticTokens={(signal) =>
-        outside
-          ? Promise.resolve({ types: [], modifiers: [], data: [] })
-          : connection.call("language.tokens", { folder, path }, { signal })
-      }
-      readOnly={outside}
-      review={review}
-      marks={marks}
-      onCursor={input.onCursor}
-      onEdited={() => {
-        unsaved.current = true;
-        scheduleSymbolsReload();
-      }}
-      onUnmount={session.keep}
-    />
+    <div {...props(styles.document)}>
+      {off !== undefined && <LanguageOffBar connection={connection} off={off} />}
+      <DocumentCodeView
+        path={path}
+        languageOff={off !== undefined}
+        line={jump ?? line}
+        place={primed?.place}
+        active={active}
+        readText={session.text}
+        opened={opened}
+        viewer={viewer}
+        container={container}
+        markersRef={markersRef}
+        pendingFocusRef={pendingFocusRef}
+        intellisense={intellisense}
+        mode={mode}
+        codeFontSize={codeFontSize}
+        lineNumbers={lineNumbers}
+        wordWrap={wordWrap}
+        semanticTokens={(signal) =>
+          outside
+            ? Promise.resolve({ types: [], modifiers: [], data: [] })
+            : connection.call("language.tokens", { folder, path }, { signal })
+        }
+        readOnly={outside}
+        review={review}
+        marks={marks}
+        onCursor={input.onCursor}
+        onEdited={() => {
+          unsaved.current = true;
+          scheduleSymbolsReload();
+        }}
+        onUnmount={session.keep}
+      />
+    </div>
   );
 }
 
@@ -502,6 +516,7 @@ function DocumentCodeView({
   lineNumbers,
   wordWrap,
   semanticTokens,
+  languageOff,
   readOnly,
   review,
   marks,
@@ -525,6 +540,7 @@ function DocumentCodeView({
   readonly lineNumbers: boolean;
   readonly wordWrap: boolean;
   readonly semanticTokens: SemanticSource["fetch"];
+  readonly languageOff: boolean;
   readonly readOnly: boolean;
   readonly review: ReviewSession;
   readonly marks: DocumentMarks;
@@ -565,6 +581,11 @@ function DocumentCodeView({
   );
 
   useMountEffect(() => () => semantic.dispose());
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the names are colored once the folder is trusted, with no edit to ask for it
+  useLayoutEffect(() => {
+    if (!languageOff) semantic.refresh(0);
+  }, [languageOff, semantic]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- scrolls once CodeView mounts or when a new line target is requested
   useLayoutEffect(() => {
@@ -753,7 +774,7 @@ function DocumentCodeView({
       <IntellisensePopups {...intellisense.popupProps} />
       {tests !== null && <GutterTests path={path} session={tests} />}
       {debug !== null && <GutterBreakpoints session={debug} />}
-      <FileReviewBar session={review} path={path} />
+      <FileReviewBar session={review} path={path} inSource />
     </div>
   );
 }
