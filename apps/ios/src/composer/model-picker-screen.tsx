@@ -374,7 +374,6 @@ function ModelWheel({
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentInsetAdjustmentBehavior="never"
-          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onLayout={(event) => {

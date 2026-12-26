@@ -3,13 +3,14 @@ import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { StyleProp, ViewInstance, ViewProps, ViewStyle } from "react-native";
 import { HeaderHeightContext } from "expo-router/react-navigation";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
 import { useReduceTransparency } from "./glass.tsx";
 import { dockTranslateY } from "./keyboard-math.ts";
-import { KeyboardDock, useSettledKeyboardHeight } from "./keyboard.tsx";
+import { KeyboardDock } from "./keyboard.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
 type InsetStop = "screen" | "sheet" | "text" | "composer";
@@ -106,9 +107,13 @@ function DockBody({
   children: ReactNode;
 }) {
   const height = useSyncExternalStore(box.subscribe, box.read, box.read);
-  const lift = -dockTranslateY(useSettledKeyboardHeight(), bottomInset, rides);
+  const keyboard = useKeyboardState((state) => state.height);
 
-  return <DockHeight value={height + lift}>{children}</DockHeight>;
+  return (
+    <DockHeight value={height - dockTranslateY(keyboard, bottomInset, rides)}>
+      {children}
+    </DockHeight>
+  );
 }
 
 export function Screen({
@@ -291,28 +296,29 @@ export function OverlayDockSurface({
   const paper = use(PageColor) ?? theme.paper;
   const opaque = useReduceTransparency();
   const { bottom } = useScreenInsets();
-  const content = (
-    <View ref={ref} pointerEvents="box-none" style={{ paddingBottom: bottom }} onLayout={onLayout}>
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          opaque
-            ? { backgroundColor: paper }
-            : {
-                backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1A 45%, ${paper}3B 100%)`,
-              },
-        ]}
-      />
-      {children}
-    </View>
-  );
 
-  return opaque ? (
-    content
-  ) : (
-    <ScrollEdgeView edge="bottom" pointerEvents="box-none">
-      {content}
+  // WARNING: keep one tree for both settings. Another one remounts the composer, which drops the keyboard and its state.
+  return (
+    <ScrollEdgeView edge="bottom" effect={!opaque} pointerEvents="box-none">
+      <View
+        ref={ref}
+        pointerEvents="box-none"
+        style={{ paddingBottom: bottom }}
+        onLayout={onLayout}
+      >
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            opaque
+              ? { backgroundColor: paper }
+              : {
+                  backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1A 45%, ${paper}3B 100%)`,
+                },
+          ]}
+        />
+        {children}
+      </View>
     </ScrollEdgeView>
   );
 }

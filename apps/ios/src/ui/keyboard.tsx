@@ -1,4 +1,4 @@
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
 import { Dimensions, Keyboard } from "react-native";
 import type { KeyboardEvent, StyleProp, ViewProps, ViewStyle } from "react-native";
@@ -77,28 +77,6 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
   });
 
   return <KeyboardHeightContext value={keyboardHeight}>{children}</KeyboardHeightContext>;
-}
-
-function subscribeSettled(listener: () => void): () => void {
-  const subscriptions = [
-    Keyboard.addListener("keyboardDidShow", listener),
-    Keyboard.addListener("keyboardDidHide", listener),
-  ];
-
-  return () => {
-    for (const subscription of subscriptions) subscription.remove();
-  };
-}
-
-function settledHeight(): number {
-  const frame = Keyboard.metrics();
-
-  return frame ? keyboardOverlapFromFrame(Dimensions.get("screen").height, frame) : 0;
-}
-
-/** The keyboard's height at rest. It changes once per show or hide, so a layout can follow it. */
-export function useSettledKeyboardHeight(): number {
-  return useSyncExternalStore(subscribeSettled, settledHeight);
 }
 
 export function useKeyboardHeight(): SharedValue<number> {
