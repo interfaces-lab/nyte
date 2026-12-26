@@ -97,8 +97,6 @@ export function InboxList({
           if (item.kind === "session") {
             const mark = marks(item.row);
             const under = "under" in item ? item.under : undefined;
-            const awayFromFolder =
-              under !== undefined || (grouping === "folders" && item.row.pinned === true);
 
             return (
               <CardSlice first={item.first} last={item.last}>
@@ -115,7 +113,7 @@ export function InboxList({
                   stale={lost !== undefined}
                   last={item.last}
                   listing={
-                    !awayFromFolder
+                    under === undefined && !(grouping === "folders" && item.row.pinned)
                       ? undefined
                       : {
                           folder:

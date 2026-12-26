@@ -7,8 +7,6 @@ export const NO_FOLDER = "No folder";
 
 export const NO_FOLDER_KEY = "none";
 
-export const PINNED = "Pinned";
-
 export const PINNED_KEY = "pinned";
 
 export interface NamedFolder {
@@ -70,43 +68,25 @@ export function folderGroups(
   folders: readonly NamedFolder[],
   marks: ChatMarks,
 ): FolderGroup[] {
-  const pinned: ChatsRow[] = [];
-  const inFolder = new Map<IdWorkspace | undefined, ChatsRow[]>();
+  const grouped = new Map<string, ChatsRow[]>();
 
   for (const row of rows) {
-    if (row.pinned === true) {
-      pinned.push(row);
-      continue;
-    }
+    const key = row.pinned === true ? PINNED_KEY : (chatFolder(row, folders)?.id ?? NO_FOLDER_KEY);
+    const group = grouped.get(key);
 
-    const id = chatFolder(row, folders)?.id;
-    const group = inFolder.get(id);
-
-    if (group === undefined) inFolder.set(id, [row]);
+    if (group === undefined) grouped.set(key, [row]);
     else group.push(row);
   }
 
-  const placed = [...folders, undefined].flatMap((folder): FolderGroup[] => {
-    const group = inFolder.get(folder?.id);
+  return [
+    { key: PINNED_KEY, workspace: undefined, name: "Pinned" },
+    ...folders.map(({ id, name }) => ({ key: id, workspace: id, name })),
+    { key: NO_FOLDER_KEY, workspace: undefined, name: NO_FOLDER },
+  ].flatMap((group) => {
+    const members = grouped.get(group.key);
 
-    return group === undefined
-      ? []
-      : [
-          {
-            key: folder?.id ?? NO_FOLDER_KEY,
-            workspace: folder?.id,
-            name: folder?.name ?? NO_FOLDER,
-            rows: byAttention(group, marks),
-          },
-        ];
+    return members === undefined ? [] : [{ ...group, rows: byAttention(members, marks) }];
   });
-
-  return pinned.length === 0
-    ? placed
-    : [
-        { key: PINNED_KEY, workspace: undefined, name: PINNED, rows: byAttention(pinned, marks) },
-        ...placed,
-      ];
 }
 
 export function inboxItems(

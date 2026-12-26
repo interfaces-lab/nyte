@@ -58,11 +58,12 @@ it("orders a folder by pins, then what needs attention, then time", () => {
   ]);
 });
 
-it("groups chats by folder in the host's order, with the rest last", () => {
+it("groups pinned chats first, then by folder in the host's order, with the rest last", () => {
   const rows = [
     row("loose", 9),
     row("site-a", 8, { folder: "/repo/site/docs" }),
     row("app-a", 1, { folder: "/repo/app" }),
+    row("app-pinned", 2, { folder: "/repo/app", pinned: true }),
     row("elsewhere", 3, { folder: "/tmp/scratch" }),
     row("app-b", 5, { project: "/repo/app", folder: "/repo/site" }),
   ];
@@ -70,29 +71,17 @@ it("groups chats by folder in the host's order, with the rest last", () => {
 
   expect(groups.map((group) => [group.key, group.name, group.rows.map((chat) => chat.id)])).toEqual(
     [
+      ["pinned", "Pinned", ["app-pinned"]],
       ["ws_app", "app", ["app-b", "app-a"]],
       ["ws_site", "site", ["site-a"]],
       [NO_FOLDER_KEY, "No folder", ["loose", "elsewhere"]],
     ],
   );
-  expect(groups.map((group) => group.workspace)).toEqual(["ws_app", "ws_site", undefined]);
-});
-
-it("lifts pinned chats out of their folders into a group above them", () => {
-  const rows = [
-    row("app-a", 9, { folder: "/repo/app" }),
-    row("app-pinned", 1, { folder: "/repo/app", pinned: true }),
-    row("site-pinned", 2, { folder: "/repo/site", pinned: true }),
-  ];
-
-  expect(
-    folderGroups(rows, folders, marking({})).map((group) => [
-      group.name,
-      group.rows.map((chat) => chat.id),
-    ]),
-  ).toEqual([
-    ["Pinned", ["site-pinned", "app-pinned"]],
-    ["app", ["app-a"]],
+  expect(groups.map((group) => group.workspace)).toEqual([
+    undefined,
+    "ws_app",
+    "ws_site",
+    undefined,
   ]);
 });
 
