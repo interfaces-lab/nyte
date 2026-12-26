@@ -20,7 +20,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**"
       ],
       "outputs": [".output/**", "dist/**", "out/**"]
@@ -36,7 +35,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**"
       ],
       "outputs": ["dist/**"]
@@ -52,7 +50,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**"
       ],
       "outputs": [".output/**", "dist/**"]
@@ -66,7 +63,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**"
       ],
       "outputs": [
@@ -88,7 +84,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**"
       ],
       "outputs": ["dist/**"]
@@ -100,7 +95,6 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/vitest.config.ts",
         "!**/e2e/**",
         "!parity/**"
       ],

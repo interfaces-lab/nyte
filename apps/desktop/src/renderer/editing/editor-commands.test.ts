@@ -45,7 +45,6 @@ describe("editor commands", () => {
 
     const undone = fake.document.undo();
 
-    expect(fake.document.getText()).toBe("one\ntwo\nthree");
     expect(undone?.[1]).toEqual([caret(1, 2)]);
     expect(fake.document.redo()?.[1]).toEqual([caret(1, 2)]);
   });

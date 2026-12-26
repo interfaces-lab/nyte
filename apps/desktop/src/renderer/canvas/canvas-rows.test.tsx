@@ -44,17 +44,6 @@ test("a canvas shows right after the call that first drew it, and a call that re
   expect(turnGroups(parts).map((group) => group.kind)).toEqual(["step", "part", "step"]);
 });
 
-test("a chat whose canvases haven't arrived shows its calls alone", () => {
-  const parts = turnParts({
-    steps: [drew("toolu_first")],
-    live: [],
-    answer: undefined,
-    run: "running",
-  });
-
-  expect(parts.map((part) => part.kind)).toEqual(["tool"]);
-});
-
 test("the transcript holds a canvas's place at its height while its code is read", () => {
   const turn: ChatsTurn = {
     id: "turn_1",

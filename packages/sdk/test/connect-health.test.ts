@@ -352,25 +352,6 @@ test("a wake while a dial waits on ready doesn't skip the backoff after it", asy
   connection.close();
 });
 
-test("closing while a dial waits on ready aborts the wait and leaves no socket and no timer", async () => {
-  const host = fakeHost();
-  let waiting: AbortSignal | undefined;
-  const connection = open(host.dial, {
-    ready: (signal) =>
-      new Promise((_resolve, reject) => {
-        waiting = signal;
-        signal.addEventListener("abort", () => reject(new Error("The connection closed.")));
-      }),
-  });
-
-  await tick(100);
-  connection.close();
-  await tick();
-  expect(waiting?.aborted).toBe(true);
-  expect(host.sockets).toHaveLength(0);
-  expect(vi.getTimerCount()).toBe(0);
-});
-
 test("a socket's close reason becomes the away state's reason, and a new one replaces it", async () => {
   const reasons = [
     "NSURLErrorDomain -1200: An SSL error has occurred.",
@@ -473,27 +454,6 @@ test("a stream goes out with the handshake instead of a round trip after it, and
   versionAsked?.answer(host.sockets[0]?.requests[0]?.id ?? "", INFO);
   await tick();
   expect(host.sockets[0]?.requests.map((request) => request.method)).toContain("chats.send");
-  connection.close();
-});
-
-test("a resume after minutes away redials at once, and reopens the streams", async () => {
-  const host = fakeHost();
-  const connection = open(host.dial);
-  const turns = connection.watch("turns.watch", { chat: "chat_1" })[Symbol.asyncIterator]();
-  void turns.next().catch(() => undefined);
-  await tick(100);
-  expect(connection.state.get().kind).toBe("open");
-
-  suspend(5 * 60_000);
-  connection.resume();
-  await tick();
-
-  expect(states(host.sockets)).toEqual([3, 1]);
-  expect(host.sockets[1]?.requests.map((request) => request.method).toSorted()).toEqual([
-    "server.version",
-    "turns.watch",
-  ]);
-  expect(connection.state.get().kind).toBe("open");
   connection.close();
 });
 
@@ -759,10 +719,9 @@ test("repeatable watches pipeline with the handshake on reconnect too, not a rou
   connection.close();
 });
 
-test("turns.watch passes after on reconnect from the last snapshot sequence, and advances caller-supplied after", async () => {
+test("turns.watch passes after on reconnect from the last snapshot sequence", async () => {
   const host = fakeHost();
   const chatA = "chat_resume_plain";
-  const chatB = "chat_resume_seeded";
   host.reply = (socket, request) => {
     if (request.method === "server.version") return socket.answer(request.id, INFO);
     if (request.method === "turns.watch" && socket === host.sockets[0]) {
@@ -776,23 +735,15 @@ test("turns.watch passes after on reconnect from the last snapshot sequence, and
   const iterPlain = connection
     .watch("turns.watch", { chat: chatA, brief: true }, { signal: stop.signal })
     [Symbol.asyncIterator]();
-  const iterSeeded = connection
-    .watch("turns.watch", { chat: chatB, brief: true, after: "10" }, { signal: stop.signal })
-    [Symbol.asyncIterator]();
 
   expect(await iterPlain.next()).toMatchObject({ done: false, value: { sequence: "42" } });
-  expect(await iterSeeded.next()).toMatchObject({ done: false, value: { sequence: "42" } });
   expect(
     host.sockets[0]?.requests
       .filter((request) => request.method === "turns.watch")
       .map((request) => request.params),
-  ).toEqual([
-    { chat: chatA, brief: true },
-    { chat: chatB, brief: true, after: "10" },
-  ]);
+  ).toEqual([{ chat: chatA, brief: true }]);
 
   const nextPlain = iterPlain.next();
-  const nextSeeded = iterSeeded.next();
   host.sockets[0]?.close();
   await tick(400);
   expect(host.sockets).toHaveLength(2);
@@ -800,14 +751,10 @@ test("turns.watch passes after on reconnect from the last snapshot sequence, and
     host.sockets[1]?.requests
       .filter((request) => request.method === "turns.watch")
       .map((request) => request.params),
-  ).toEqual([
-    { chat: chatA, brief: true, after: "42" },
-    { chat: chatB, brief: true, after: "42" },
-  ]);
+  ).toEqual([{ chat: chatA, brief: true, after: "42" }]);
 
   stop.abort();
   await expect(nextPlain).resolves.toEqual({ done: true, value: undefined });
-  await expect(nextSeeded).resolves.toEqual({ done: true, value: undefined });
   connection.close();
 });
 

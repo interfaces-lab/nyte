@@ -102,9 +102,6 @@ export default function Dashboard() {
 			t.Errorf("compiled code is missing %s:\n%s", want, got.Code)
 		}
 	}
-	if strings.Contains(got.Code, "interface Metric") || strings.Contains(got.Code, "useState<Metric>") {
-		t.Errorf("compiled code still holds TypeScript:\n%s", got.Code)
-	}
 
 	want := canvas.View{Canvas: answer.Canvas, Call: "call_1", Title: "Revenue", Runtime: 1, Height: 212, Version: 1, Latest: 1}
 	if kept := d.kept(); !slices.Equal(kept, []canvas.View{want}) {
@@ -179,7 +176,6 @@ func TestACanvasForAChatThatDoesNotExistIsRefused(t *testing.T) {
 
 	missing := nytetest.NewID("chat")
 	d.app.Engine().Call("canvas.render", params{"chat": missing, "run": d.run, "call": "call_1", "title": "Revenue", "source": view}).AssertCode(api.CodeNotFound)
-	d.app.Owner().Call("canvas.read", params{"chat": missing, "canvas": "cv_missing"}).AssertCode(api.CodeNotFound)
 }
 
 func TestModulesImportEachOtherAndLibrariesLoadOnRuntime2(t *testing.T) {

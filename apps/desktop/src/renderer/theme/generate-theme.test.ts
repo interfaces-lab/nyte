@@ -36,11 +36,6 @@ const EXTREMES: Readonly<Record<ThemeMode, readonly string[]>> = {
   dark: ["#ff0000", "#0000ff", "#ffffff", "#5a3a20", "#000000"],
 };
 
-const LANDING_BASES: Readonly<Record<ThemeMode, readonly string[]>> = {
-  light: ["#ff0000", "#c8c8c8"],
-  dark: ["#ff0000", "#ffffff", "#000000"],
-};
-
 const TRANSLUCENT_ROLE_STEPS: Readonly<Record<ThemeMode, readonly Step[]>> = {
   light: [10, 15, 20, 30, 40, 50, 80, 90],
   dark: [80, 90, 100, 110, 120, 130, 135, 140],
@@ -85,7 +80,7 @@ describe("rule (a): the engine only writes ramps", () => {
 describe("rule (b): translucent steps are ink over the base", () => {
   const cases = MODES.flatMap((mode) => [
     [mode, "Nyte", NYTE_INPUTS[mode]] as const,
-    ...LANDING_BASES[mode].map(
+    ...EXTREMES[mode].map(
       (base) => [mode, base, { base, accent: "#3884d2", contrast: 30 }] as const,
     ),
     [mode, "contrast 0", { ...NYTE_INPUTS[mode], contrast: 0 }] as const,

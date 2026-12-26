@@ -12,6 +12,7 @@ import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { followMcp } from "../src/extensions/mcp.ts";
+import { pidErrorCode } from "./agents.ts";
 
 const EDGE_FIXTURE = join(import.meta.dirname, "fixtures", "mcp-edge-server.mjs");
 const POLL = { timeout: 10_000 };
@@ -184,20 +185,6 @@ async function startFakeHttpMcp(
     baseUrl: `http://127.0.0.1:${address.port}`,
     close: () => closeHttpServer(server),
   };
-}
-
-function pidErrorCode(pid: number): string | undefined {
-  try {
-    process.kill(pid, 0);
-
-    return undefined;
-  } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && typeof error.code === "string") {
-      return error.code;
-    }
-
-    throw error;
-  }
 }
 
 function forceKillPid(pid: number): void {

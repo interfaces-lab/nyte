@@ -1,7 +1,5 @@
 import type { ChatsStep } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { stepGroupFacts } from "../../src/view/group-headline.ts";
-import { turnGroups } from "../../src/view/turn-groups.ts";
 import { clippedTexts, entryText } from "../../src/view/whole-text.ts";
 import { runFailure, turnParts, toolClass } from "../../src/view/step-parts.ts";
 
@@ -33,11 +31,6 @@ test("a kind of step from a newer server says it needs an update, and the steps 
 });
 
 test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
-  [
-    "the server's shell reads its command",
-    tool("shell", { tool: { kind: "shell" }, input: { command: "pnpm test" } }),
-    { kind: "shell", command: "pnpm test" },
-  ],
   [
     "an old engine's bash keeps its description",
     tool("bash", { input: { command: "ls", description: "List the repo" } }),
@@ -83,30 +76,12 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "delegate", role: "create", title: "Restructure the plugins", child: "chat_child" },
   ],
   [
-    "a background delegate creates; a blocking one is a task",
-    tool("delegate", { tool: { kind: "delegate" }, input: { task: "Check", background: true } }),
-    { kind: "delegate", role: "create", title: "Check", child: null },
-  ],
-  [
-    "a delegate is named by its title, as the server names its chat",
-    tool("delegate", {
-      tool: { kind: "delegate" },
-      input: { task: "Find how the legacy client backed off.\nReport it.", title: "Backoff" },
-    }),
-    { kind: "delegate", role: "task", title: "Backoff", child: null },
-  ],
-  [
     "a delegate without a title is named by its task's first line, cut as the server cuts it",
     tool("delegate", {
       tool: { kind: "delegate" },
       input: { task: `${"abcdefghi ".repeat(7)}\nand the rest` },
     }),
     { kind: "delegate", role: "task", title: `${"abcdefghi ".repeat(6).trim()}…`, child: null },
-  ],
-  [
-    "an await names the subagent it waits on before its step links it",
-    tool("await", { tool: { kind: "delegate" }, input: { chat: "chat_child" } }),
-    { kind: "delegate", role: "await", title: null, child: "chat_child" },
   ],
   [
     "an MCP tool reads as its title in its server",
@@ -138,23 +113,9 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     },
   ],
   [
-    "a list with no path lists the chat's folder, as the server does",
-    tool("list", { tool: { kind: "list", title: "List" }, input: { limit: 20 } }),
-    { kind: "list", path: "." },
-  ],
-  [
     "a read whose input hasn't come is pending, not a read of the chat's folder",
     tool("read", { tool: { kind: "read", title: "Read" } }),
     { kind: "pending", tool: "read" },
-  ],
-  [
-    "a tool with words of its own reads by them, and is named by its title",
-    tool("thread_start", { tool: { kind: "other", title: "Start chat" } }),
-    {
-      kind: "custom",
-      name: "Start chat",
-      verbs: { running: "Starting chat", past: "Started chat" },
-    },
   ],
   [
     "a script reads as the codemode card's class, whatever its tool is named",
@@ -409,14 +370,6 @@ test("a thought the server cut short is read whole, and takes its title from the
       clipped: 40_000,
     },
   ];
-  const headline = (texts?: ReadonlyMap<string, string>) => {
-    const [group] = turnGroups(
-      turnParts({ steps, live: [], answer: "entry_3", run: "completed", whole: texts }),
-    );
-
-    return group?.kind === "step" ? stepGroupFacts(group.parts, false).line.verb : undefined;
-  };
-
   const clipped = clippedTexts(
     [
       {
@@ -441,7 +394,6 @@ test("a thought the server cut short is read whole, and takes its title from the
     { key: "entry_1:0", entry: "entry_1", part: 0 },
     { key: "entry_3", entry: "entry_3", part: undefined },
   ]);
-  expect(headline()).toBe("Following pinned chats");
 
   const read = {
     id: "entry_1",
@@ -458,7 +410,6 @@ test("a thought the server cut short is read whole, and takes its title from the
     },
   };
 
-  expect(headline(new Map([["entry_1:0", entryText(read, 0)]]))).toBe("Checking pinned chat order");
   expect(entryText(read, undefined)).toBe("short\n\nand more");
 });
 

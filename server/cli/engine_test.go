@@ -52,7 +52,6 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 		}
 	}
 
-	seedDatabase(t, home)
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), binary, append([]string{"server", "run", "--home", home}, args...)...)
 	server.Env = env
 	server.Stdout, server.Stderr = t.Output(), t.Output()

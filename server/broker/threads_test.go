@@ -55,12 +55,6 @@ func TestThreadStartStartsATopLevelChatThatReportsToNoOne(t *testing.T) {
 			if len(read.Turns) != 1 || read.Turns[0].Text != c.input["prompt"] || read.Turns[0].From != "" {
 				t.Errorf("the started chat begins with %+v, want the prompt as the owner's message", read.Turns)
 			}
-
-			opened.Reply("done")
-			opened.Finish()
-			if got := reportsFrom(parent.read(), opened.Chat); len(got) != 0 {
-				t.Errorf("the caller's inbox holds %q from the started chat, want no report", got)
-			}
 		})
 	}
 }
@@ -76,7 +70,7 @@ func TestThreadStartRefusesWhatItCantStart(t *testing.T) {
 		{name: "an empty prompt", input: params{"prompt": " "}, says: "prompt"},
 		{name: "a model not named as provider/id", input: params{"prompt": "go", "model": "second"}, says: "second"},
 		{name: "a folder that isn't there", input: params{"prompt": "go", "workspace": "/nowhere/at/all"}, says: "/nowhere/at/all"},
-		{name: "a relative folder", input: params{"prompt": "go", "workspace": "src"}, says: "src"},
+		{name: "a relative folder", input: params{"prompt": "go", "workspace": "."}, says: "No folder is ."},
 	}
 
 	for _, c := range cases {

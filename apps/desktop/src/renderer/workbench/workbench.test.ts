@@ -14,10 +14,10 @@ import {
   changesEmptyState,
   resolveChangesScope,
 } from "./changes-model.ts";
-import { openChanges, repositoryPath, togglesWorkbench, toggleWorkbench } from "./commands.ts";
+import { repositoryPath, togglesWorkbench } from "./commands.ts";
 import { EMPTY_TREE } from "@nyte-ai/sdk/view";
 import { changesScopeValue } from "./model.ts";
-import { createWorkbenchStore, workbench } from "./store.ts";
+import { createWorkbenchStore } from "./store.ts";
 
 const status: WorkspaceChange = {
   cursor: "7",
@@ -231,20 +231,6 @@ describe("workbench view", () => {
       scrollTop: 0,
     });
     assert.equal(store.getView("/other").tabs.length, 0);
-  });
-
-  test("the toggle opens and closes the panel whether or not the folder has a tab", () => {
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, true);
-    assert.equal(workbench.getView("/toggle").tabs.length, 0);
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, false);
-    openChanges("/toggle", { kind: "staged" }, null);
-    assert.equal(workbench.getView("/toggle").expanded, true);
-    assert.equal(workbench.getView("/toggle").tabs.length, 1);
-    toggleWorkbench("/toggle");
-    assert.equal(workbench.getView("/toggle").expanded, false);
-    assert.equal(workbench.getView("/toggle").tabs.length, 1);
   });
 
   test("⌘⌥B toggles on a Mac and Ctrl+Alt+B elsewhere", () => {

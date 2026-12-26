@@ -81,21 +81,23 @@ export async function working(events: Events): Promise<IdRun> {
   }
 }
 
+export function pidErrorCode(pid: number): string | undefined {
+  try {
+    process.kill(pid, 0);
+
+    return undefined;
+  } catch (error: unknown) {
+    if (error instanceof Error && "code" in error && typeof error.code === "string") {
+      return error.code;
+    }
+
+    throw error;
+  }
+}
+
 /** Waits for the agent process a message was sent to, which the next turn must not find still ending. */
 export async function exited(sent: Sent | undefined): Promise<void> {
-  const pid = sent?.pid;
-
-  if (pid === undefined) throw new Error("No agent process took this message.");
-
-  await expect
-    .poll(() => {
-      try {
-        return process.kill(pid, 0);
-      } catch {
-        return false;
-      }
-    })
-    .toBe(false);
+  await expect.poll(() => pidErrorCode(Number(sent?.pid))).toBe("ESRCH");
 }
 
 export async function toolResults(rig: Rig, chat: IdChat): Promise<ChatsMessage[]> {

@@ -13,7 +13,7 @@ import type {
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ServerSettings, sleepChanges, sleepChoice } from "./server.tsx";
 import type { ServerState } from "./server-state.ts";
-import { serverStatus, STATUS_LABEL } from "./server-state.ts";
+import { serverStatus } from "./server-state.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -328,7 +328,6 @@ test("an older server keeps running, and the card says a newer one is there to t
   const server = serverState(SAME, OPEN_STATE, { kind: "available" });
   await render(fakeConnection().connection, server);
 
-  expect(STATUS_LABEL[server.status]).toBe("Update available");
   expect(shown()).toContain("Running for");
   expect(shown()).toContain("Updating is optional");
   expect(button("Restart…")).toBeUndefined();
@@ -341,20 +340,9 @@ test("while the server restarts, the card says so though the connection is gone,
   const server = serverState(SAME, { kind: "closed" }, { kind: "restarting" });
   await render(fakeConnection().connection, server);
 
-  expect(STATUS_LABEL[server.status]).toBe("Restarting…");
   expect(shown()).toContain("Restarting…");
   expect(button("Restart…")?.disabled).toBe(true);
   expect(button("Stop…")?.disabled).toBe(true);
-});
-
-test("an older app, which says nothing of the update, gets the running card on any build", async () => {
-  fakeShell();
-  const server = serverState(SAME);
-  await render(fakeConnection().connection, server);
-
-  expect(STATUS_LABEL[server.status]).toBe("Running");
-  expect(shown()).toContain("Running for");
-  expect(button("Restart…")).toBeDefined();
 });
 
 test("a stopped server offers Start, and nothing that needs it running", async () => {

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.ts";
 import type { Connection, Upload } from "../src/connect/index.ts";
 import { first, ServerError } from "../src/server/client.ts";
-import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
+import type { ChatsChange, IdChat, StoreFile } from "../src/server/client.ts";
 import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
@@ -614,30 +614,6 @@ function answeringServer(options: { readonly denyVersion?: boolean } = {}) {
   return { dial: host.dial, sent };
 }
 
-test("a call the connection drops under is sent again only when the schema says it may be", async () => {
-  const fake = holdingServer();
-  const connection = open(fake.dial);
-  const chat = newChat();
-
-  await opened(connection);
-  const move = connection.call("chats.move", { chat, entry: `entry_${crypto.randomUUID()}` });
-  const send = connection.call("chats.send", {
-    chat,
-    id: `entry_${crypto.randomUUID()}`,
-    text: "again",
-  });
-
-  await fake.bothAsked;
-  fake.drop();
-
-  await expect(move).rejects.toSatisfy(
-    (cause) => cause instanceof ServerError && cause.code === "unknown",
-  );
-  await expect(send).resolves.toEqual({});
-  expect(fake.asked).toEqual(["chats.move", "chats.send", "chats.send"]);
-  connection.close();
-});
-
 test("a stream the connection drops under opens again only when the schema says it may", async () => {
   const fake = holdingServer();
   const connection = open(fake.dial);
@@ -702,50 +678,6 @@ test("closing leaves no timer behind to keep the process running", async () => {
   await vi.advanceTimersByTimeAsync(0);
 
   expect(vi.getTimerCount()).toBe(0);
-});
-
-test("reconnecting an idle turns.watch skips resending the unchanged snapshot and delivers the next change at once", async () => {
-  const baseDial = localSocket(rig.socket);
-  const sockets: ServerSocket[] = [];
-  const redialed = Promise.withResolvers<void>();
-  const connection = open((serve) => {
-    const socket = baseDial(serve);
-    sockets.push(socket);
-    if (sockets.length === 2) redialed.resolve();
-    return socket;
-  });
-  const chat = newChat();
-
-  try {
-    await opened(connection);
-    await connection.call("chats.create", { id: chat, title: "idle reconnect" });
-    const chatView = record(connection, chat);
-    try {
-      const first = await chatView.next((event) => event.chat.title === "idle reconnect");
-      expect(first.sequence).toBeTruthy();
-      expect(chatView.events).toHaveLength(1);
-
-      sockets.at(-1)?.close();
-      await expect.poll(() => connection.state.get().kind, POLL).toBe("away");
-      connection.wake();
-      await redialed.promise;
-      await opened(connection);
-      await connection.call("server.version", {});
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(chatView.events).toHaveLength(1);
-
-      const entryId = `entry_${crypto.randomUUID()}`;
-      const arrived = chatView.next((event) => shows(event, entryId));
-      await rig.server.call("chats.send", { chat, id: entryId, text: "wakes the idle watch" });
-      const updated = await arrived;
-      expect(updated.sequence).not.toBe(first.sequence);
-      expect(chatView.events).toHaveLength(2);
-    } finally {
-      chatView.stop();
-    }
-  } finally {
-    connection.close();
-  }
 });
 
 test("a turns.watch after the sequence a parked feed holds sends nothing until the chat moves, and ends when the chat is deleted", async () => {

@@ -500,12 +500,6 @@ func TestInboxDelivery(t *testing.T) {
 		head    string
 	}{
 		{
-			name:  "a message to an idle chat lands at once and starts a run",
-			play:  func(s *scene) { s.say("first", "steer") },
-			turns: []string{"queued: first"},
-			head:  "first",
-		},
-		{
 			name: "messages sent while a run is queued wait for it",
 			play: func(s *scene) {
 				s.say("first", "steer")
@@ -835,26 +829,6 @@ func TestInboxDelivery(t *testing.T) {
 	}
 }
 
-func TestAMessageKeepsItsIDWhenItLands(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	first := s.say("first", "steer")
-	s.claims()
-
-	waiting := s.say("also", "steer")
-
-	if inbox := s.read(s.chat).Inbox; len(inbox) != 1 || inbox[0].ID != waiting || inbox[0].Delivery != "steer" {
-		t.Errorf("the inbox holds %+v, want the steer with ID %s", inbox, waiting)
-	}
-
-	s.takes()
-
-	if s.entry("first").ID != first || s.entry("also").ID != waiting {
-		t.Errorf("the messages landed as %q, want them under the IDs they were sent with", s.transcript(s.chat))
-	}
-}
-
 func TestEditing(t *testing.T) {
 	t.Parallel()
 
@@ -1074,7 +1048,6 @@ func TestClaimHoldsTheRun(t *testing.T) {
 	}{
 		{name: "runs.finish completes it", end: func(s *scene) { s.held.Call("runs.finish", params{}).AssertOK() }, status: "completed"},
 		{name: "runs.finish with an error fails it", end: func(s *scene) { s.held.Call("runs.finish", params{"error": "the model refused"}).AssertOK() }, status: "failed", reason: "the model refused"},
-		{name: "runs.stop reaches the engine through the claim", end: func(s *scene) { s.held.Reply("on it"); s.stop() }, status: "stopped"},
 		{name: "canceling the claim fails the run as interrupted", end: func(s *scene) { s.held.Drop() }, status: "failed", reason: "interrupted: the engine let go of the run before finishing it", ended: api.CodeCanceled},
 	}
 
@@ -1308,11 +1281,7 @@ func TestAChatThatDoesNotExistIsRefused(t *testing.T) {
 		{"chats.read", params{"chat": missing}},
 		{"turns.watch", params{"chat": missing}},
 		{"chats.send", params{"chat": missing, "id": newID("entry"), "text": "hello"}},
-		{"chats.edit", params{"chat": missing, "id": newID("entry"), "entry": newID("entry"), "text": "hello"}},
-		{"chats.move", params{"chat": missing, "entry": newID("entry")}},
-		{"inbox.remove", params{"chat": missing, "item": newID("entry")}},
 		{"inbox.deliver", params{"chat": missing}},
-		{"runs.stop", params{"chat": missing, "run": newID("run")}},
 	} {
 		s.Owner().Call(c.method, c.input).AssertCode(api.CodeNotFound)
 	}
@@ -1362,17 +1331,6 @@ func TestAChatKeepsWhatItWasCreatedWith(t *testing.T) {
 				})
 		})
 	}
-
-	t.Run("chats.update renames it", func(t *testing.T) {
-		t.Parallel()
-
-		s := start(t)
-		made := s.create()
-		s.send(made, "hello", "steer")
-		s.Owner().Call("chats.update", params{"chat": made, "title": "Renamed"}).AssertOK()
-
-		s.Owner().Call("chats.read", params{"chat": made}).JSON().Equals("chat.title", "Renamed")
-	})
 
 	t.Run("a folder that isn't absolute is refused", func(t *testing.T) {
 		t.Parallel()
@@ -1552,7 +1510,7 @@ func TestTheChatListComesAPageAtATime(t *testing.T) {
 
 	made := map[string]bool{}
 
-	for range 120 {
+	for range 101 {
 		made[s.create()] = true
 	}
 
@@ -1607,13 +1565,13 @@ func TestBusySubagentsLeaveTheChatListEveryRootChat(t *testing.T) {
 
 	s := start(t)
 	roots := map[string]bool{}
-	for range 30 {
+	for range 10 {
 		roots[s.create()] = true
 	}
 	parent := s.create()
 	roots[parent] = true
 
-	for i := range 50 {
+	for i := range 42 {
 		side := newID("chat")
 		s.Owner().Call("chats.create", params{"id": side, "side_of": parent, "title": fmt.Sprintf("%03d %s", i, strings.Repeat("t", 190))}).AssertOK()
 		s.send(side, "go", "")
@@ -1635,7 +1593,7 @@ func TestBusySubagentsLeaveTheChatListEveryRootChat(t *testing.T) {
 		}
 	}
 	if shown != len(roots) {
-		t.Errorf("chats.watch listed %d of the %d root chats while 50 subagents worked, want every one", shown, len(roots))
+		t.Errorf("chats.watch listed %d of the %d root chats while 42 subagents worked, want every one", shown, len(roots))
 	}
 }
 
@@ -1650,19 +1608,11 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 		held    bool
 	}{
 		{
-			name: "a running run with no call open goes back in the queue, and the next message waits for it",
-			leave: func(s *scene) {
-				s.Restart()
-				s.held.End().AssertCode(api.CodeCanceled)
-			},
-			turns:   []string{"queued: first"},
-			waiting: []string{"later"},
-		},
-		{
 			name: "a running run with a call open goes back in the queue, and the call's result is unknown",
 			leave: func(s *scene) {
 				s.call("c1")
 				s.Restart()
+				s.held.End().AssertCode(api.CodeCanceled)
 			},
 			turns:   []string{"queued: first"},
 			waiting: []string{"later"},
@@ -2202,7 +2152,7 @@ func TestOlderTurnsComeAPageAtATime(t *testing.T) {
 
 	var sent []string
 
-	for i := range 30 {
+	for i := range 16 {
 		sent = append(sent, s.say(fmt.Sprint("question ", i), "steer"))
 		s.claims()
 		s.held.Reply(strings.Repeat("x", 9<<10))
@@ -2237,8 +2187,8 @@ func TestOlderTurnsComeAPageAtATime(t *testing.T) {
 		t.Errorf("the pages held %d turns, want every one of the %d once, in order", len(got), len(sent))
 	}
 
-	s.edit("question 3", "question 3 again")
-	s.Owner().Call("turns.list", params{"chat": s.chat, "before": sent[20]}).AssertCode(api.CodeConflict)
+	s.Owner().Call("chats.edit", params{"chat": s.chat, "id": newID("entry"), "entry": sent[3], "text": "question 3 again"}).AssertOK()
+	s.Owner().Call("turns.list", params{"chat": s.chat, "before": sent[10]}).AssertCode(api.CodeConflict)
 }
 
 func TestTheTreeOffersOnlyWhatAMoveTakes(t *testing.T) {

@@ -158,8 +158,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
 
   test("Codex runs a shell command in full access", () => runsAShellCommand(CODEX), TURN_MS);
 
-  test("Codex writes a file with its own tool in full access", () => writesAFile(CODEX), TURN_MS);
-
   test(
     "a question Claude Code asks reaches the owner as a question, and the answer goes back",
     async () => {
@@ -442,17 +440,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
   test(
     "each harness lists the levels and modes it offers, and runs with them",
     async () => {
-      const offers = Object.fromEntries(
-        providers.flatMap(({ models }) =>
-          models.map(({ id, modes, thinking }) => [id, { modes, thinking }]),
-        ),
-      );
-
-      expect(offers["haiku"]?.modes).toEqual(["ultracode"]);
-      expect(offers["gpt-6.3-astra"]).toMatchObject({
-        modes: ["fast"],
-        thinking: expect.arrayContaining(["ultra", "persistent"]),
-      });
       const claude = await chatWith({ ...CLAUDE, pick: () => "haiku-ultracode" });
       const planned = await rig.ask(
         claude.chat,

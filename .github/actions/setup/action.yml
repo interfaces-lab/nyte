@@ -68,25 +68,25 @@ runs:
         path: ~/.cache/nyte/libghostty-vt
         key: ${{ steps.vt-cache.outputs.cache-primary-key }}
     - id: golangci
-      if: inputs.go == 'true' && inputs.go-lint == 'true'
+      if: inputs.go-lint == 'true'
       shell: bash
       run: |
         version=$(sed -n 's/^golangci-lint = "\(.*\)"$/\1/p' mise.toml)
         [ -n "$version" ] || { echo "::error::mise.toml has no golangci-lint = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - if: inputs.go == 'true' && inputs.go-lint == 'true'
+    - if: inputs.go-lint == 'true'
       uses: golangci/golangci-lint-action@v9
       with:
         version: v${{ steps.golangci.outputs.version }}
         install-only: true
     - id: sqlc
-      if: inputs.go == 'true' && inputs.go-lint == 'true'
+      if: inputs.go-lint == 'true'
       shell: bash
       run: |
         version=$(sed -n 's/^sqlc = "\(.*\)"$/\1/p' mise.toml)
         [ -n "$version" ] || { echo "::error::mise.toml has no sqlc = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - if: inputs.go == 'true' && inputs.go-lint == 'true'
+    - if: inputs.go-lint == 'true'
       uses: sqlc-dev/setup-sqlc@v5
       with:
         sqlc-version: ${{ steps.sqlc.outputs.version }}

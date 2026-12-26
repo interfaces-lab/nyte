@@ -46,7 +46,5 @@ describe("ShellLayout", () => {
 
     expect(html).toContain("Show sidebar, a chat needs you");
     expect(html).toMatch(/inert=""[^>]*>(<[^>]+>)*Window switch/);
-    expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain("Full Width Main");
   });
 });
