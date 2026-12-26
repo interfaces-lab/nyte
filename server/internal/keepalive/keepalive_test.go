@@ -76,17 +76,17 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 
 type pacedConn struct {
 	net.Conn
-	tick *time.Ticker
+	pace time.Duration
 }
 
 func (c *pacedConn) Write(p []byte) (int, error) {
-	<-c.tick.C
+	time.Sleep(c.pace)
 	return c.Conn.Write(p)
 }
 
 type pacedListener struct {
 	net.Listener
-	tick *time.Ticker
+	pace time.Duration
 }
 
 func (l *pacedListener) Accept() (net.Conn, error) {
@@ -94,14 +94,11 @@ func (l *pacedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &pacedConn{Conn: conn, tick: l.tick}, nil
+	return &pacedConn{Conn: conn, pace: l.pace}, nil
 }
 
 func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	t.Parallel()
-
-	tick := time.NewTicker(25 * time.Millisecond)
-	t.Cleanup(tick.Stop)
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -111,7 +108,7 @@ func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	payload := bytes.Repeat([]byte("s"), 128<<10)
 	writeErr := make(chan error, 1)
 	srv := &httptest.Server{
-		Listener: &pacedListener{Listener: ln, tick: tick},
+		Listener: &pacedListener{Listener: ln, pace: 25 * time.Millisecond},
 		Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			session, acceptErr := keepalive.Accept(w, r, nil, keepalive.Limits{
 				Quiet:  15 * time.Millisecond,
