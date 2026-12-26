@@ -18,6 +18,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/ownerenv"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
 	"github.com/interfaces-lab/nyte/server/modules/attachments"
@@ -318,6 +319,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.readMemory = a.memory
 	a.schemaHash = schemaHash
 	a.API = a.registry(opts, st.ID())
+	a.API.Hold(ownerenv.Wait, storeOnly...)
 	serveFile := http.HandlerFunc(a.files.ServeFile)
 	a.Routes = map[string]http.Handler{
 		"GET /api/files":       download(serveFile),
@@ -387,6 +389,15 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 
 		log.Info("storage maintenance", "objects", done.Objects, "indexes", done.Indexes, "uploads", done.Uploads, "freed", done.Bytes)
 	}
+}
+
+// storeOnly are the methods an app's first window reads and those that ask
+// after the server or stop it. They answer from the store and from memory and
+// start no program, so they don't wait for the owner's environment.
+var storeOnly = []string{
+	"server.version", "server.watch", "server.stop",
+	"desks.watch", "desks.create", "desks.change", "chats.watch", "turns.watch",
+	"activity.watch", "models.watch", "settings.watch",
 }
 
 func Manifest() api.Manifest {

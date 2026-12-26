@@ -115,3 +115,18 @@ func TestBuildServerPathOrderingAndNVMFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestALoginShellThatFailsLeavesTheUsualFolders(t *testing.T) {
+	t.Parallel()
+
+	fakeHome := t.TempDir()
+	shell, tools := filepath.Join(fakeHome, "shell"), filepath.Join(fakeHome, ".local", "bin")
+	_, got, _ := runServerWithFakeEngine(t, []fakeFile{
+		{filepath.Join(tools, "node"), []byte("#!/bin/sh\n/usr/bin/env > engine-env.part && /bin/mv engine-env.part engine-env\nexec /bin/sleep 600\n"), 0o755},
+		{shell, []byte("#!/bin/sh\nexit 1\n"), 0o755},
+	}, []string{"HOME=" + fakeHome, "PATH=/usr/bin:/bin", "SHELL=" + shell})
+
+	if !strings.Contains(got["PATH"], ":"+tools) {
+		t.Errorf("PATH = %q, want %s in it when the login shell fails", got["PATH"], tools)
+	}
+}

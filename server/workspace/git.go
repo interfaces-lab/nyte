@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/ownerenv"
 )
 
 var patchFlags = []string{
@@ -25,6 +26,7 @@ var patchFlags = []string{
 }
 
 var userGit = sync.OnceValues(func() (string, error) {
+	_ = ownerenv.Wait(context.Background())
 	found, err := exec.LookPath("git")
 	if err != nil {
 		return "", err

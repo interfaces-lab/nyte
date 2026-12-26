@@ -28,12 +28,14 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/machine"
+	"github.com/interfaces-lab/nyte/server/internal/ownerenv"
 	"github.com/interfaces-lab/nyte/server/internal/power"
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/internal/webui"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale"
+	"github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale/tsnode"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -224,10 +226,17 @@ func (e *env) run(opts *runOptions) error {
 		return err
 	}
 	home, _ := os.UserHomeDir()
-	began := time.Now()
-	resolveShellEnv(ctx, log, home)
-	log.Info("read the login shell's environment", "took", time.Since(began))
 	_ = os.Unsetenv(terminals.TokenVariable)
+	ownerenv.Read(func() {
+		began := time.Now()
+		resolveShellEnv(ctx, log, home)
+		log.Info("read the login shell's environment", "took", time.Since(began))
+	})
+	defer func() {
+		// The shell is ended with the server, not left behind it.
+		stop()
+		_ = ownerenv.Wait(context.Background())
+	}()
 
 	name := machine.Name()
 	hostname := name + "-nyte"
@@ -238,14 +247,14 @@ func (e *env) run(opts *runOptions) error {
 	}
 
 	agents := agentenv.Env{Home: p.home, Bin: p.bin}
-	began = time.Now()
+	began := time.Now()
 	server, err := app.New(ctx, app.Options{
 		Version:     e.version,
 		Build:       build,
 		Database:    p.database,
 		Workspace:   p.workspace,
 		Tailscale:   p.tailscale,
-		Tailnet:     tsnode.Join,
+		Tailnet:     joinTailnet,
 		Attachments: filepath.Join(p.server, "attachments"),
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
@@ -352,7 +361,18 @@ func uiFolder() (string, error) {
 	return filepath.Join(dir, uiSource), nil
 }
 
+// joinTailnet waits for the owner's environment, whose proxy the node may need.
+func joinTailnet(ctx context.Context, config tailnet.Config) (tailnet.Node, error) {
+	if err := ownerenv.Wait(ctx); err != nil {
+		return nil, err
+	}
+	return tsnode.Join(ctx, config)
+}
+
 func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, agents agentenv.Env, trees *tree.Ledger) {
+	if ownerenv.Wait(ctx) != nil {
+		return
+	}
 	pause := time.Second
 	resolve := func() (string, string, error) {
 		self, err := procinfo.Executable()

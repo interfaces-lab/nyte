@@ -520,6 +520,9 @@ type Registry struct {
 
 	manifestOnce sync.Once
 	manifest     Manifest
+
+	ready  func(context.Context) error
+	unheld map[string]bool
 }
 
 func NewRegistry(methods ...Method) *Registry {
@@ -627,6 +630,18 @@ func (r *Registry) Running() map[string]int {
 	return running
 }
 
+// Hold makes every method wait for ready before it runs, but for those named.
+// Call it before the registry serves its first call.
+func (r *Registry) Hold(ready func(context.Context) error, but ...string) {
+	r.ready, r.unheld = ready, map[string]bool{}
+	for _, name := range but {
+		if r.methods[name] == nil {
+			panic(fmt.Sprintf("api: method %q: let through, but not defined", name))
+		}
+		r.unheld[name] = true
+	}
+}
+
 func (r *Registry) Call(ctx context.Context, caller Caller, name string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, *Error) {
 	m, ok := r.methods[name]
 	if !ok {
@@ -636,7 +651,16 @@ func (r *Registry) Call(ctx context.Context, caller Caller, name string, params 
 		params = emptyObject
 	}
 
-	result, err := m.call(ctx, caller, params, emit)
+	var (
+		result jsontext.Value
+		err    error
+	)
+	if r.ready != nil && !r.unheld[name] {
+		err = r.ready(ctx)
+	}
+	if err == nil {
+		result, err = m.call(ctx, caller, params, emit)
+	}
 	if err == nil {
 		return result, nil
 	}

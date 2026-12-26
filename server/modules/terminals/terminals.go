@@ -28,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/machine"
+	"github.com/interfaces-lab/nyte/server/internal/ownerenv"
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
@@ -971,6 +972,9 @@ func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 }
 
 func (t *Terminals) relaunch(ctx context.Context, listed Terminal, resume store.Resume) error {
+	if err := ownerenv.Wait(ctx); err != nil {
+		return err
+	}
 	listed.Command, listed.Resume = "", resume.Argv
 
 	self, err := procinfo.Executable()
