@@ -21,7 +21,7 @@ extern "C" {
 typedef int (*NyteTailscaleSave)(const char *state);
 
 // Starts the node with the identity in state, as save was last given it, or
-// with an empty state, in which case it waits for a login. dir holds files
+// with {}, in which case it waits for a login. dir holds files
 // the node can lose. hostname is the node's name on the tailnet.
 // control_url is the coordination server, empty for Tailscale's own.
 // Returns at once: follow NyteTailscaleWatch for the rest. A node that is

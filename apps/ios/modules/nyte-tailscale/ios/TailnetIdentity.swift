@@ -14,11 +14,27 @@ enum TailnetIdentity {
   ]
 
   static func load(from directory: URL) throws -> String? {
-    if let state = try read() {
-      return state
+    var found: CFTypeRef?
+    let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
+
+    if let data = found as? Data {
+      return String(decoding: data, as: UTF8.self)
+    }
+    // WARNING: a locked Keychain isn't an empty one. Starting without the keys would make this another device.
+    guard status == errSecItemNotFound else {
+      throw failure(status)
     }
 
-    return try adopt(directory.appendingPathComponent("tailscaled.state"))
+    // The file that held the keys before the Keychain did.
+    let file = directory.appendingPathComponent("tailscaled.state")
+    guard FileManager.default.fileExists(atPath: file.path) else {
+      return nil
+    }
+    let state = try String(contentsOf: file, encoding: .utf8)
+    try save(state)
+    try? FileManager.default.removeItem(at: file)
+
+    return state
   }
 
   static func save(_ state: String) throws {
@@ -34,34 +50,6 @@ enum TailnetIdentity {
     guard status == errSecSuccess else {
       throw failure(status)
     }
-  }
-
-  private static func read() throws -> String? {
-    var found: CFTypeRef?
-    let query = item.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
-    let status = SecItemCopyMatching(query as CFDictionary, &found)
-
-    if status == errSecItemNotFound {
-      return nil
-    }
-    // WARNING: a locked Keychain isn't an empty one. Starting without the keys would make this another device.
-    guard status == errSecSuccess, let data = found as? Data else {
-      throw failure(status)
-    }
-
-    return String(decoding: data, as: UTF8.self)
-  }
-
-  /// Takes over the file that held the keys before the Keychain did.
-  private static func adopt(_ file: URL) throws -> String? {
-    guard FileManager.default.fileExists(atPath: file.path) else {
-      return nil
-    }
-    let state = try String(contentsOf: file, encoding: .utf8)
-    try save(state)
-    try? FileManager.default.removeItem(at: file)
-
-    return state
   }
 
   private static func failure(_ status: OSStatus) -> TailnetError {

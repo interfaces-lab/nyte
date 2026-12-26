@@ -43,8 +43,8 @@ func chooseLog() logger.Logf {
 
 //export NyteTailscaleStart
 func NyteTailscaleStart(dir, state, hostname, controlURL *C.char, save C.nyte_save) *C.char {
-	kept, err := newKeptState(C.GoString(state), saveWith(save))
-	if err != nil {
+	kept := &keptState{save: saveWith(save)}
+	if err := kept.LoadFromJSON([]byte(C.GoString(state))); err != nil {
 		return failure(err)
 	}
 

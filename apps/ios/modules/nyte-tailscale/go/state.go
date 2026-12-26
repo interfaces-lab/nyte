@@ -32,15 +32,6 @@ type keptState struct {
 	save    func(state string) error
 }
 
-func newKeptState(state string, save func(string) error) (*keptState, error) {
-	kept := &keptState{save: save}
-	if state == "" {
-		return kept, nil
-	}
-
-	return kept, kept.LoadFromJSON([]byte(state))
-}
-
 func (s *keptState) WriteState(id ipn.StateKey, value []byte) error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
