@@ -96,11 +96,13 @@ func (s *scene) plays(chat string) []action {
 		s.t.Helper()
 		s.Server().Costs()
 		do()
+		s.observed()
 		did = append(did, action{chat + " " + name, s.Server().Costs()})
 	}
 	ends := func() {
 		s.held.Reply("done")
 		s.held.Finish()
+		s.observed()
 	}
 
 	costs("send", func() { s.say("go on", "") })
@@ -140,8 +142,21 @@ func (s *scene) plays(chat string) []action {
 	s.send(side, "what is it doing?", "")
 	costs("side claim", s.claims)
 	s.held.Finish()
+	s.observed()
 
 	return did
+}
+
+// observed waits until the folders of the runs that ended have been looked at,
+// which is part of what the end of a run costs.
+func (s *scene) observed() {
+	for {
+		left, changed := s.Server().Observing()
+		if left == 0 {
+			return
+		}
+		<-changed
+	}
 }
 
 func (s *scene) in(folder string) string {
@@ -164,7 +179,7 @@ var limits = map[string]store.Costs{
 	"new append":      {Statements: 5, Commits: 1},
 	"new result":      {Statements: 5, Commits: 1},
 	"new take":        {Statements: 11, Commits: 1, Read: 8 << 10},
-	"new finish":      {Statements: 11, Commits: 1},
+	"new finish":      {Statements: 15, Commits: 1, Snapshots: 1},
 	"new open":        {Statements: 10, Snapshots: 1, Read: 8 << 10},
 	"new list":        {Statements: 3, Snapshots: 1},
 	"new fork":        {Statements: 18, Commits: 1, Read: 16 << 10, ReadHeld: 16 << 10},
@@ -179,7 +194,7 @@ var limits = map[string]store.Costs{
 	"long append":      {Statements: 5, Commits: 1},
 	"long result":      {Statements: 5, Commits: 1},
 	"long take":        {Statements: 11, Commits: 1, Read: 8 << 10},
-	"long finish":      {Statements: 11, Commits: 1},
+	"long finish":      {Statements: 15, Commits: 1, Snapshots: 1},
 	"long open":        {Statements: 9, Snapshots: 1, Read: 400 << 10},
 	"long list":        {Statements: 3, Snapshots: 1},
 	"long fork":        {Statements: 4818, Commits: 1, Read: 16 << 20, ReadHeld: 16 << 20},
