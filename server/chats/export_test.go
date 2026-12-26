@@ -13,7 +13,7 @@ type heldHalt struct {
 	release chan struct{}
 }
 
-var heldClaims sync.Map
+var heldClaims, pathReads sync.Map
 
 type heldClaim struct{ at, release chan struct{} }
 
@@ -23,6 +23,11 @@ func init() {
 			h := held.(*heldClaim)
 			close(h.at)
 			<-h.release
+		}
+	}
+	pathRead = func(chat id.Chat) {
+		if meanwhile, ok := pathReads.LoadAndDelete(chat); ok {
+			meanwhile.(func())()
 		}
 	}
 	halting = func(c *Chats, run id.Run) {
@@ -53,6 +58,10 @@ func HoldClaim(chat id.Chat) (held <-chan struct{}, release func()) {
 		close(h.release)
 	})
 }
+
+// AfterPathRead runs meanwhile once, between the next read of a path that a
+// move or fork of the chat makes and its write.
+func AfterPathRead(chat id.Chat, meanwhile func()) { pathReads.Store(chat, meanwhile) }
 
 func (c *Chats) Running(run id.Run, call string) *ToolCall {
 	c.mu.Lock()

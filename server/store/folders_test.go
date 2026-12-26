@@ -97,7 +97,8 @@ func TestFolderCountsAreThoseAFreshQueryGives(t *testing.T) {
 			return err
 		}},
 		{name: "a fork", write: func(tx *store.Tx) error {
-			return errors.Join(store.InsertChat(ctx, tx, fork), store.CopyPath(ctx, tx, root.ID, message, fork.ID))
+			original, _, err := store.ReadOriginal[benchMessage](ctx, tx, root.ID, message)
+			return errors.Join(err, store.InsertChat(ctx, tx, fork), store.CopyPath(ctx, tx, original, fork.ID))
 		}},
 		{name: "a side chat", held: true, write: insert(&side)},
 		{name: "a subagent", held: true, write: func(tx *store.Tx) error {
