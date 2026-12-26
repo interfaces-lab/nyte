@@ -1,0 +1,448 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/home.elyx" as home
+import "components/text.elyx" as txt
+import "components/device.elyx" as device
+import "components/glass.elyx" as glass
+import "icons/sf/chevron-down.png" as chevronDown
+import "components/glass-button.elyx" as wide
+import "components/form.elyx" as form
+import "icons/sf/chevron-right.png" as chevronRight
+import "components/grouped-list.elyx" as grouped
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/nav-back.png" as backGlyph
+import "icons/sf/home-chevron-folded.png" as chevronFolded
+import "icons/sf/home-pin-header.png" as pinHeaderGlyph
+import "icons/sf/home-swipe-pin.png" as swipePinGlyph
+import "icons/sf/home-swipe-unarchive.png" as swipeUnarchiveGlyph
+import "icons/sf/home-status-finished.png" as finishedGlyph
+import "icons/sf/home-status-needs-you.png" as needsYouGlyph
+import "icons/sf/home-banner-warning.png" as warningGlyph
+import "icons/sf/home-button-compose.png" as composeGlyph
+
+export moreCard = frame : form.formCard {
+  left: 0px,
+  top: 200px,
+  corner-radius: geo.radii.grouped-card,
+
+  @with-variant(form.formRowPlain)
+  first {
+    body {
+      texts {
+        label {
+          fill[0].color: color.role.link,
+          contents: "Show more"
+        }
+      }
+
+      trail {
+        chevron {
+          display: .none
+        }
+      }
+    }
+  }
+}
+
+export bannerCard = frame : form.formCard {
+  meta: {code: "apps/ios/src/ui/status-line.tsx#StatusLine"},
+  left: 0px,
+  top: 300px,
+  corner-radius: geo.radii.grouped-card,
+
+  first {
+    tile {
+      fill[0].color: .transparent,
+
+      glyph {
+        width: 28px,
+        height: 21px,
+        contents: warningGlyph
+      }
+    }
+
+    body {
+      trail {
+        chevron {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Can’t reach MacBook Pro"
+        }
+
+        detail {
+          display: .visible,
+          contents: "Saved 4m ago"
+        }
+      }
+    }
+  }
+}
+
+@variants(swipeUnarchive)
+export swipePin = frame {
+  meta: {code: "apps/ios/src/ui/swipe-actions.tsx#SwipeActions"},
+  left: 470px,
+  top: 0px,
+  width: home.box.swipe-action,
+  height: geo.sizes.grouped-row,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.tight
+    }
+  },
+  fill: color.tile.orange,
+  children: [glyph, label],
+
+  glyph = asset {
+    width: 22px,
+    height: 26px,
+    contents: swipePinGlyph
+  }
+
+  label = text : txt.meta {
+    contents: "Pin",
+    fill[0].color: color.role.label
+  }
+}
+
+export swipeUnarchive = frame : swipePin {
+  left: 470px,
+  top: 200px,
+  fill[0].color: color.tile.indigo,
+
+  label {
+    fill[0].color: color.role.link-ink,
+    contents: "Unarchive"
+  }
+
+  glyph {
+    width: 28px,
+    contents: swipeUnarchiveGlyph
+  }
+}
+
+export scrim = frame {
+  left: 970px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: color.control.sheet-scrim
+}
+
+export liftedCard = frame : grouped.folderCard {
+  left: 0px,
+  top: 400px,
+  overrides: [remove(grouped.folderCard.second)],
+  shadow[0].drop-shadow.blur-radius: 48px,
+  shadow[0].drop-shadow.color: color.role.menu-shadow,
+  shadow[0].drop-shadow.offset: [0px, 16px],
+
+  first {
+    body {
+      border[0].visible: .false
+    }
+  }
+}
+
+@variants(waitingCard)
+export noticeCard = frame : panels.toastCard {
+  left: 0px,
+  top: 500px,
+  padding-right: geo.space.gutter,
+  filter[1].radius: 20px,
+  overrides: [
+    insert(chevron, after = panels.toastCard.texts),
+    remove(panels.toastCard.dismiss)
+  ],
+
+  glyph {
+    width: 22px,
+    height: 22px,
+    contents: finishedGlyph
+  }
+
+  texts {
+    reason {
+      contents: "Done"
+    }
+
+    title {
+      contents: "Port sidebar status to SwiftUI"
+    }
+  }
+
+  chevron = asset {
+    width: 11px,
+    height: 14px,
+    contents: chevronRight
+  }
+}
+
+waitingCard = frame : noticeCard {
+  left: 0px,
+  top: 600px,
+
+  glyph {
+    width: 23px,
+    height: 20px,
+    contents: needsYouGlyph
+  }
+
+  texts {
+    reason {
+      display: .none
+    }
+
+    title {
+      contents: "Add webhook retries needs you"
+    }
+  }
+}
+
+export pageBar = frame {
+  left: 0px,
+  top: 700px,
+  width: geo.device.width,
+  height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [44px, 1fr, 44px],
+      column-gap: geo.space.control,
+      justify-items: .center,
+      align-items: .center
+    }
+  },
+  padding: [0px, geo.space.gutter],
+  children: [back, title, action],
+
+  back = frame : glass.toolbarCircle {
+    glyph {
+      width: 15px,
+      height: 20px,
+      contents: backGlyph
+    }
+  }
+
+  title = text : txt.title {
+    contents: "nyte"
+  }
+
+  action = frame : glass.prominentDisc {
+    width: geo.sizes.target,
+    height: geo.sizes.target,
+
+    glyph {
+      width: 25px,
+      height: 25px
+    }
+  }
+}
+
+export listPage = frame {
+  left: 1470px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [home.box.page-top, 0px, 0px],
+  children: [statusBar, bar, homeIndicator],
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  bar = frame : pageBar {
+    left: 0px,
+    top: geo.device.safe-top,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+@variants(sectionHeaderFolded, sectionHeaderPinned)
+export sectionHeader = frame {
+  left: 470px,
+  top: 300px,
+  width: geo.device.width,
+  height: home.box.section-header,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  padding: [0px, geo.space.sheet, 0px, geo.space.turn],
+  children: [lead, fold],
+
+  lead = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [pin, name],
+
+    pin = asset {
+      width: 15px,
+      height: 17px,
+      display: .none,
+      contents: pinHeaderGlyph
+    }
+
+    name = text : txt.folderLabel {
+      contents: "nyte"
+    }
+  }
+
+  fold = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: chevron,
+
+    chevron = asset {
+      width: 14px,
+      height: 9px,
+      contents: chevronDown
+    }
+  }
+}
+
+sectionHeaderFolded = frame : sectionHeader {
+  left: 470px,
+  top: 360px,
+
+  fold {
+    chevron {
+      width: 10px,
+      height: 13px,
+      contents: chevronFolded
+    }
+  }
+}
+
+sectionHeaderPinned = frame : sectionHeader {
+  left: 470px,
+  top: 420px,
+
+  fold {
+    display: .hidden
+  }
+
+  lead {
+    name {
+      contents: "Pinned"
+    }
+
+    pin {
+      display: .visible
+    }
+  }
+}
+
+@variants(compactRowMore)
+export compactRow = frame {
+  meta: {code: "apps/ios/src/inbox/home-sidebar.tsx#SidebarRow"},
+  left: 0px,
+  top: 800px,
+  width: geo.sizes.form-width,
+  layout: {grid: {columns: 1fr, justify-items: .stretch, align-items: .center}},
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: body,
+
+  body = frame {
+    min-height: home.box.compact-row,
+    layout: {
+      grid: {
+        columns: [1fr, .auto],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .center,
+        align-content: .center
+      }
+    },
+    border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+    padding: [geo.space.control, geo.space.gutter, geo.space.control, 0px],
+    children: [texts, time],
+
+    texts = frame {
+      layout: {stack: {direction: .column, item-gap: 1px}},
+      children: [title, status],
+
+      title = text : txt.listTitle {
+        contents: "Tighten pricing page copy"
+      }
+
+      status = text : txt.meta {
+        display: .none,
+        contents: "Working",
+        fill[0].color: color.role.secondary-label
+      }
+    }
+
+    time = text : txt.stamp {
+      contents: "1d"
+    }
+  }
+}
+
+compactRowMore = frame : compactRow {
+  left: 0px,
+  top: 880px,
+
+  body {
+    texts {
+      title {
+        fill[0].color: color.role.link,
+        contents: "Show 2 more"
+      }
+    }
+
+    border[0].visible: .false,
+
+    time {
+      display: .none
+    }
+  }
+}
+
+export compactCard = frame {
+  left: 0px,
+  top: 960px,
+  width: geo.sizes.form-width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
+export newButton = frame : wide.prominentGlassButton {
+  left: 0px,
+  top: 1040px,
+  width: .auto,
+  height: geo.sizes.target,
+  padding-left: geo.sizes.chip-padding,
+  padding-right: geo.sizes.chip-padding,
+  layout.stack.item-gap: geo.space.control,
+  overrides: [insert(glyph, after = .nil)],
+
+  label {
+    contents: "New"
+  }
+
+  glyph = asset {
+    width: 22px,
+    height: 22px,
+    contents: composeGlyph
+  }
+}

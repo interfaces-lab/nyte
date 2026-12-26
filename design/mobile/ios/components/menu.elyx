@@ -4,7 +4,6 @@ import "components/text.elyx" as txt
 import "icons/sf/menu-checkmark.png" as checkmark
 import "icons/sf/menu-network.png" as network
 
-// One action in a pull-down menu. iOS 26 puts the symbol before the label.
 @variants(menuDetailRow)
 export menuRow = frame {
   left: 0px,
@@ -52,7 +51,6 @@ export menuRow = frame {
   }
 }
 
-// A row with a second line, such as the connection's state.
 menuDetailRow = frame : menuRow {
   left: 0px,
   top: 60px,
@@ -80,7 +78,6 @@ menuDetailRow = frame : menuRow {
   }
 }
 
-// A section's title, above its rows.
 export menuTitle = frame {
   left: 0px,
   top: 140px,
@@ -95,7 +92,6 @@ export menuTitle = frame {
   }
 }
 
-// The rule between a menu's sections.
 export menuDivider = frame {
   left: 0px,
   top: 200px,
@@ -111,8 +107,6 @@ export menuDivider = frame {
   }
 }
 
-// The menu's glass panel. It grows from the button that opens it and does
-// not dim the screen.
 export menuPanel = frame {
   left: 300px,
   top: 0px,

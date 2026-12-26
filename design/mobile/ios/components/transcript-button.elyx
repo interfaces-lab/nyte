@@ -10,7 +10,6 @@ import "icons/sf/transcript-button-arrow-down.png" as downGlyph
 import "icons/sf/transcript-pill-agents.png" as agentsGlyph
 import "icons/sf/transcript-pill-chevron.png" as pillChevron
 
-// `Loader`: a quarter arc turning on a faint ring, once every 0.8 s.
 export spinner = asset {
   meta: {code: "apps/ios/src/ui/loader.tsx#Loader"},
   left: 0px,
@@ -21,8 +20,7 @@ export spinner = asset {
   contents: loader
 }
 
-// `Button` at size md: 44pt high, 15pt label.
-@variants(solidButton, ghostButton)
+@variants(solidButton, ghostButton, pageButton)
 export outlineButton = frame {
   meta: {code: "apps/ios/src/ui/button.tsx#Button"},
   left: 0px,
@@ -35,18 +33,10 @@ export outlineButton = frame {
       item-gap: geo.space.control
     }
   },
-  fill: color.role.grouped-card,
-  border: color.role.quiet-rule,
+  fill: color.role.grouped-page,
   corner-radius: geo.radii.capsule,
   padding: [0px, geo.space.sheet],
-  children: [busy, glyph, label],
-
-  busy = asset : spinner {
-    width: 16px,
-    height: 16px,
-    display: .none,
-    fill[0].color: color.role.label
-  }
+  children: [glyph, label],
 
   glyph = asset {
     width: 14px,
@@ -60,19 +50,13 @@ export outlineButton = frame {
   }
 }
 
-// The card's main action, in the strongest ink.
 export solidButton = frame : outlineButton {
   left: 200px,
   top: 0px,
-  border[0].visible: .false,
-  fill[0].color: chat.surface.strong,
-
-  busy {
-    fill[0].color: chat.ink.on-strong
-  }
+  fill[0].color: color.role.accent,
 
   label {
-    fill[0].color: chat.ink.on-strong,
+    fill[0].color: color.role.link-ink,
     contents: "Send Answer",
     font-style: "Semibold"
   }
@@ -81,7 +65,6 @@ export solidButton = frame : outlineButton {
 export ghostButton = frame : outlineButton {
   left: 400px,
   top: 0px,
-  border[0].visible: .false,
   fill[0].visible: .false,
 
   label {
@@ -89,7 +72,16 @@ export ghostButton = frame : outlineButton {
   }
 }
 
-// `GlassButton`: 36pt of glass in a 44pt target, body semibold.
+export pageButton = frame : outlineButton {
+  left: 600px,
+  top: 76px,
+  fill[0].color: color.role.grouped-card,
+
+  label {
+    contents: "Compact chat"
+  }
+}
+
 @variants(largerPill, menuPill, discPill)
 export glassPill = frame {
   meta: {code: "apps/ios/src/ui/glass-button.tsx#GlassButton"},
@@ -109,7 +101,7 @@ export glassPill = frame {
         item-gap: geo.space.control
       }
     },
-    fill: chat.surface.glass-button,
+    fill: color.role.glass-tint,
     border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
     shadow: [
       {
@@ -135,17 +127,7 @@ export glassPill = frame {
         }
       }
     ],
-    filter: [
-      {
-        type: .glass,
-        depth: 0.25,
-        refraction: 0.7,
-        dispersion: 0,
-        light-angle: -45deg,
-        light-intensity: 0.9
-      },
-      {type: .background-blur, radius: 6px}
-    ],
+    filter: {type: .background-blur, radius: 20px, saturation: 1.6},
     corner-radius: geo.radii.capsule,
     padding: [0px, geo.sizes.chip-padding],
     children: [glyph, label],
@@ -162,7 +144,6 @@ export glassPill = frame {
   }
 }
 
-// `size="target"`: 44pt of glass, as on the Activity sheet.
 export largerPill = frame : glassPill {
   left: 200px,
   top: 108px,
@@ -172,7 +153,6 @@ export largerPill = frame : glassPill {
   }
 }
 
-// A `GlassButton` that opens a menu: 15pt medium and a chevron.
 export menuPill = frame : glassPill {
   left: 400px,
   top: 108px,
@@ -204,7 +184,6 @@ export menuPill = frame : glassPill {
   }
 }
 
-// `iconOnly`: a 36pt glass disc in a 44pt target.
 export discPill = frame : glassPill {
   left: 600px,
   top: 0px,

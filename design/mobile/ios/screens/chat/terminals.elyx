@@ -15,7 +15,6 @@ import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
 import "components/composer-row.elyx" as row
 import "components/composer-terminal.elyx" as term
-import "icons/sf/composer-bubble-left-fill-20-secondary-semibold.png" as iBubbleLeftFill20SecondarySemibold
 import "components/composer-empty.elyx" as empty
 import "icons/sf/composer-xmark-20-white.png" as iXmark20White
 import "components/composer-menu.elyx" as sys
@@ -26,9 +25,7 @@ import "icons/sf/composer-text-bubble-14-label.png" as iTextBubble14Label
 import "components/composer-sheet.elyx" as sheets
 import "icons/sf/composer-plus-16-label-n.png" as iPlus16LabelN
 
-// Jobs the agent left running, counted over the composer.
 export terminalsPill = frame : chatkit.chatScreen {
-  doc: "Hidden when no job runs.",
   meta: {
     code: "apps/ios/src/chat/terminals-pill.tsx#TerminalsPill",
     surface: "ios-chat/Terminals pill"
@@ -90,9 +87,7 @@ export terminalsPill = frame : chatkit.chatScreen {
   }
 }
 
-// The menu of the Terminals pill.
-export backgroundTerminalsMenu = frame : chatkit.chatScreen {
-  doc: "Pressing a job stops it at once. Stop All shows from two jobs up.",
+export backgroundTerminalsMenu = frame : terminalsPill {
   meta: {
     code: "apps/ios/src/chat/terminals-pill.tsx#TerminalsPill",
     surface: "ios-chat/Background terminals menu"
@@ -100,58 +95,6 @@ export backgroundTerminalsMenu = frame : chatkit.chatScreen {
   left: 702px,
   top: 0px,
   overrides: [insert(terminalsMenu, after = chatkit.chatScreen.homeIndicator)],
-
-  dock {
-    overrides: [insert(pills, after = .nil)]
-  }
-
-  transcript {
-    overrides: [
-      insert(time, after = .nil),
-      insert(ask, after = time),
-      insert(answer, after = ask)
-    ]
-  }
-
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
-
-  ask = frame : rows.userMessage {
-    bubble {
-      words {
-        contents: "Start the dev server and watch the tests."
-      }
-    }
-  }
-
-  answer = frame : rows.replyText {
-    words {
-      contents: "Both run in the background. The server is at localhost:5173."
-    }
-  }
-
-  pills = frame : rows.dockBar {
-    overrides: [insert(terminals, after = .nil)],
-
-    terminals = frame : buttons.menuPill {
-      connections[0].target: ::backgroundTerminalsMenu,
-
-      glass {
-        glyph {
-          width: 20px,
-          height: 15px,
-          contents: pillTerminalIcon
-        }
-
-        label {
-          contents: "2 terminals"
-        }
-      }
-    }
-  }
 
   terminalsMenu = frame : panels.chatMenu {
     left: 16px,
@@ -186,8 +129,6 @@ export backgroundTerminalsMenu = frame : chatkit.chatScreen {
 
       slot {
         glyph {
-          width: 19px,
-          height: 19px,
           contents: menuStopIcon
         }
       }
@@ -212,8 +153,6 @@ export backgroundTerminalsMenu = frame : chatkit.chatScreen {
 
       slot {
         glyph {
-          width: 19px,
-          height: 19px,
           contents: menuStopIcon
         }
       }
@@ -284,7 +223,6 @@ export backgroundTerminalsMenu = frame : chatkit.chatScreen {
 }
 
 backgroundTerminalsCantStop = frame : chatkit.chatScreen {
-  doc: "A command in the agent's own terminal, while its run goes. Nyte can't stop it, so the row shows its note and can't be pressed.",
   left: 1404px,
   top: 0px,
   overrides: [insert(terminalsMenu, after = chatkit.chatScreen.homeIndicator)],
@@ -400,6 +338,7 @@ backgroundTerminalsCantStop = frame : chatkit.chatScreen {
 
     show = frame : menu.menuRow {
       width: 100%,
+      connections[0].target: ::terminals,
       layout.grid.align-content: .center,
 
       slot {
@@ -419,9 +358,7 @@ backgroundTerminalsCantStop = frame : chatkit.chatScreen {
   }
 }
 
-// The shells and jobs of a chat or a folder.
 export terminals = frame : term.listPage {
-  doc: "Running first, then newest first. A folder's list is titled nyte Terminals. A long press on the finished agent job opens a menu with no items.",
   meta: {surface: "ios-chat/Terminals"},
   left: 0px,
   top: 1134px,
@@ -436,237 +373,94 @@ export terminals = frame : term.listPage {
   }
 
   body {
-    overrides: [insert(dev, after = term.listPage.body.b)],
-
-    b {
-      connections[0].target: ::terminal,
-      connections[1].target: ::terminalRowMenu,
-      connections[1].label: "Hold",
-      meta: {
-        actions: "terminals.row terminals.row-hold",
-        surface: "ios-chat/Terminals"
-      }
-    }
-
-    a {
-      connections[0].target: ::terminalAgentJob
-    }
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
+    card {
+      b {
+        connections[0].target: ::terminal,
+        connections[1].target: ::terminalRowMenu,
+        connections[1].label: "Hold",
+        meta: {
+          actions: "terminals.row terminals.row-hold",
+          surface: "ios-chat/Terminals"
         }
       }
-    }
 
-    d {
-      body {
-        texts {
-          detail {
-            contents: "Exited when it was stopped"
-          }
-        }
-      }
-    }
-  }
-
-  dev = frame : row.terminalRow {
-    body {
-      texts {
-        line {
-          age {
-            contents: "28m"
-          }
-
-          name {
-            contents: "pnpm dev"
-          }
-        }
+      a {
+        connections[0].target: ::terminalAgentJob
       }
     }
   }
 }
 
 terminalsSwipeStop = frame : term.listPage {
-  doc: "Swiping a running one left. A swipe past half the row stops it.",
   meta: {surface: "ios-chat/Terminals"},
   left: 702px,
   top: 1134px,
-  overrides: [
-    insert(strip, after = ph.phone.nav),
-    insert(pulled, after = strip)
-  ],
 
   body {
-    overrides: [insert(dev, after = term.listPage.body.b)],
+    card {
+      overrides: [insert(swiped, after = term.listPage.body.card.a)],
 
-    b {
-      display: .hidden
-    }
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
-    }
-
-    d {
-      body {
-        texts {
-          detail {
-            contents: "Exited when it was stopped"
-          }
-        }
+      b {
+        display: .none
       }
     }
   }
 
-  dev = frame : row.terminalRow {
-    body {
-      texts {
-        line {
-          age {
-            contents: "28m"
-          }
+  swiped = frame : row.swipedRow {
+    width: 100%,
 
-          name {
-            contents: "pnpm dev"
-          }
-        }
-      }
-    }
-  }
-
-  strip = frame : row.swipeStrip {
-    meta: {actions: "terminals.swipe-stop", surface: "ios-chat/Terminals"},
-    left: 322px,
-    top: 226px
-  }
-
-  pulled = frame : row.terminalRow {
-    left: -80px,
-    top: 226px,
-    fill[0].color: ship.role.paper,
-
-    body {
-      texts {
-        detail {
-          subrange[0].range: [0, 4],
-          subrange[0].fill[0].color: ship.role.secondary-label,
-          contents: "Idle"
-        }
-
-        line {
-          age {
-            contents: "12m"
-          }
-
-          name {
-            contents: "Shell"
-          }
-        }
-      }
-    }
-
-    slot {
-      glyph {
-        contents: iBubbleLeftFill20SecondarySemibold
-      }
+    strip {
+      meta: {actions: "terminals.swipe-stop", surface: "ios-chat/Terminals"}
     }
   }
 }
 
 terminalsSwipeClose = frame : term.listPage {
-  doc: "Swiping an exited shell. Finished agent jobs have no swipe.",
   meta: {surface: "ios-chat/Terminals"},
   left: 1404px,
   top: 1134px,
-  overrides: [
-    insert(strip, after = ph.phone.nav),
-    insert(pulled, after = strip)
-  ],
 
   body {
-    overrides: [insert(dev, after = term.listPage.body.b)],
+    card {
+      overrides: [insert(swiped, after = term.listPage.body.card.c)],
 
-    d {
-      display: .hidden
-    }
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
+      d {
+        display: .none
       }
     }
   }
 
-  dev = frame : row.terminalRow {
-    body {
-      texts {
-        line {
-          age {
-            contents: "28m"
+  swiped = frame : row.swipedRow {
+    width: 100%,
+
+    pulled {
+      body {
+        texts {
+          detail {
+            subrange[0].range: [0, 26],
+            contents: "Exited when it was stopped"
           }
 
-          name {
-            contents: "pnpm dev"
+          line {
+            age {
+              contents: "3h"
+            }
           }
         }
+
+        border[0].visible: .false
       }
     }
-  }
 
-  strip = frame : row.swipeStrip {
-    meta: {actions: "terminals.swipe-close", surface: "ios-chat/Terminals"},
-    left: 322px,
-    top: 406px,
+    strip {
+      meta: {actions: "terminals.swipe-close", surface: "ios-chat/Terminals"},
 
-    glyph {
-      width: 20px,
-      height: 20px,
-      contents: iXmark20White
-    }
-
-    label {
-      contents: "Close"
-    }
-  }
-
-  pulled = frame : row.terminalRow {
-    left: -80px,
-    top: 406px,
-    fill[0].color: ship.role.paper,
-
-    body {
-      texts {
-        detail {
-          subrange[0].range: [0, 26],
-          subrange[0].fill[0].color: ship.role.secondary-label,
-          contents: "Exited when it was stopped"
-        }
-
-        line {
-          age {
-            contents: "3h"
-          }
-
-          name {
-            contents: "Shell"
-          }
-        }
-      }
-
-      border[0].visible: .false
-    }
-
-    slot {
       glyph {
-        contents: iBubbleLeftFill20SecondarySemibold
+        contents: iXmark20White
+      }
+
+      label {
+        contents: "Close"
       }
     }
   }
@@ -679,28 +473,8 @@ noTerminals = frame : term.listPage {
   overrides: [insert(state, after = ph.phone.nav)],
 
   body {
-    a {
+    card {
       display: .none
-    }
-
-    b {
-      display: .none
-    }
-
-    c {
-      display: .none
-    }
-
-    d {
-      display: .none
-    }
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
     }
   }
 
@@ -715,9 +489,7 @@ noTerminals = frame : term.listPage {
   }
 }
 
-// A long press on a terminal.
 export terminalRowMenu = frame : term.listPage {
-  doc: "A running shell. Closing asks nothing.",
   meta: {surface: "ios-chat/Terminal row menu"},
   left: 2808px,
   top: 1134px,
@@ -727,57 +499,19 @@ export terminalRowMenu = frame : term.listPage {
     insert(panel, after = raised)
   ],
 
-  body {
-    overrides: [insert(dev, after = term.listPage.body.b)],
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
-    }
-
-    d {
-      body {
-        texts {
-          detail {
-            contents: "Exited when it was stopped"
-          }
-        }
-      }
-    }
-  }
-
-  dev = frame : row.terminalRow {
-    body {
-      texts {
-        line {
-          age {
-            contents: "28m"
-          }
-
-          name {
-            contents: "pnpm dev"
-          }
-        }
-      }
-    }
-  }
-
   scrim = frame : sys.scrim {
     left: 0px,
     top: 0px
   }
 
   raised = frame : term.liftedRow {
-    left: 8px,
-    top: 226px
+    left: 16px,
+    top: 214px
   }
 
   panel = frame : sys.panel {
     left: 16px,
-    top: 300px,
+    top: 282px,
     overrides: [insert(stop, after = .nil), insert(close, after = stop)],
 
     stop = frame : sys.item {
@@ -799,7 +533,6 @@ export terminalRowMenu = frame : term.listPage {
 }
 
 terminalRowMenuExited = frame : term.listPage {
-  doc: "An exited shell.",
   meta: {surface: "ios-chat/Terminal row menu"},
   left: 3510px,
   top: 1134px,
@@ -809,52 +542,14 @@ terminalRowMenuExited = frame : term.listPage {
     insert(panel, after = raised)
   ],
 
-  body {
-    overrides: [insert(dev, after = term.listPage.body.b)],
-
-    place {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
-    }
-
-    d {
-      body {
-        texts {
-          detail {
-            contents: "Exited when it was stopped"
-          }
-        }
-      }
-    }
-  }
-
-  dev = frame : row.terminalRow {
-    body {
-      texts {
-        line {
-          age {
-            contents: "28m"
-          }
-
-          name {
-            contents: "pnpm dev"
-          }
-        }
-      }
-    }
-  }
-
   scrim = frame : sys.scrim {
     left: 0px,
     top: 0px
   }
 
   raised = frame : term.liftedRow {
-    left: 8px,
-    top: 406px,
+    left: 16px,
+    top: 394px,
 
     body {
       texts {
@@ -874,7 +569,7 @@ terminalRowMenuExited = frame : term.listPage {
 
   panel = frame : sys.panel {
     left: 16px,
-    top: 480px,
+    top: 462px,
     overrides: [insert(rerun, after = .nil), insert(close, after = rerun)],
 
     rerun = frame : sys.item {
@@ -903,9 +598,7 @@ terminalRowMenuExited = frame : term.listPage {
   }
 }
 
-// One terminal, watched or typed into from the phone.
 export terminal = frame : term.terminalPage {
-  doc: "Sized for the Mac: 80 columns shrunk to fit. A hardware keyboard's keys go to the terminal once the phone takes over.",
   meta: {actions: "terminal.hardware-keys", surface: "ios-chat/Terminal"},
   left: 0px,
   top: 2268px,
@@ -923,7 +616,6 @@ export terminal = frame : term.terminalPage {
     card {
       connections[0].target: ::terminalTextSheet,
       connections[0].label: "Hold",
-      doc: "Read only until taken over. Pinching zooms up to 3 times, and a long press opens the text.",
       meta: {
         actions: "terminal.copy-text terminal.zoom",
         surface: "ios-chat/Terminal"
@@ -940,7 +632,6 @@ export terminal = frame : term.terminalPage {
 }
 
 export terminalTyping = frame : term.typingPage {
-  doc: "Sized for this phone. A tap shows the keyboard, and dragging scrolls back. The label says phone on iPad too.",
   meta: {surface: "ios-chat/Terminal"},
   left: 702px,
   top: 2268px,
@@ -967,7 +658,6 @@ export terminalTyping = frame : term.typingPage {
 }
 
 export terminalAgentJob = frame : term.terminalPage {
-  doc: "An agent's job, read only. The watch has run again and waits, so there is no prompt.",
   meta: {surface: "ios-chat/Terminal"},
   left: 1404px,
   top: 2268px,
@@ -985,8 +675,6 @@ export terminalAgentJob = frame : term.terminalPage {
         meta: {actions: "terminal.stop-job", surface: "ios-chat/Terminal"},
 
         glyph {
-          width: 14px,
-          height: 14px,
           contents: iStopFill14Error
         }
       }
@@ -1014,7 +702,6 @@ export terminalAgentJob = frame : term.terminalPage {
 }
 
 export terminalExited = frame : term.terminalPage {
-  doc: "Rerun shows nothing when it fails. An agent's finished job has no Rerun and no options.",
   meta: {surface: "ios-chat/Terminal"},
   left: 2106px,
   top: 2268px,
@@ -1053,8 +740,6 @@ export terminalExited = frame : term.terminalPage {
       meta: {actions: "terminal.rerun", surface: "ios-chat/Terminal"},
 
       glyph {
-        width: 14px,
-        height: 14px,
         display: .visible,
         contents: iArrowClockwise14White
       }
@@ -1064,8 +749,6 @@ export terminalExited = frame : term.terminalPage {
       meta: {actions: "terminal.send-output", surface: "ios-chat/Terminal"},
 
       glyph {
-        width: 14px,
-        height: 14px,
         contents: iTextBubble14Label,
         display: .visible
       }
@@ -1078,7 +761,6 @@ export terminalExited = frame : term.terminalPage {
 }
 
 export terminalOptionsMenu = frame : term.terminalPage {
-  doc: "A running shell. Closing asks nothing and goes back to the list.",
   meta: {surface: "ios-chat/Terminal options menu"},
   left: 2808px,
   top: 2268px,
@@ -1107,9 +789,7 @@ export terminalOptionsMenu = frame : term.terminalPage {
   }
 }
 
-// The keys a phone keyboard lacks.
 export terminalKeyBar = frame : term.typingPage {
-  doc: "Above the keyboard while typing. The row scrolls sideways.",
   meta: {surface: "ios-chat/Terminal key bar"},
   left: 0px,
   top: 3402px,
@@ -1169,7 +849,6 @@ export terminalKeyBar = frame : term.typingPage {
 }
 
 terminalKeyBarScrolled = frame : term.typingPage {
-  doc: "Scrolled to the end. Paste does nothing when the clipboard is empty.",
   meta: {surface: "ios-chat/Terminal key bar"},
   left: 702px,
   top: 3402px,
@@ -1195,9 +874,7 @@ terminalKeyBarScrolled = frame : term.typingPage {
   }
 }
 
-// The terminal's text, to select and copy.
 export terminalTextSheet = frame : term.terminalPage {
-  doc: "Opens scrolled to the end.",
   meta: {
     actions: "terminal-text.select",
     surface: "ios-chat/Terminal text sheet"
@@ -1261,63 +938,53 @@ export terminalTextSheet = frame : term.terminalPage {
       connections[0].target: ::terminal
     }
 
-    output = text : ct.cell {
-      meta: {
-        actions: "terminal-text.link",
-        surface: "ios-chat/Terminal text sheet"
-      },
-      left: 17px,
-      top: 80px,
-      width: 352px,
-      contents: " ✓ src/webhooks/retry.test.ts (6 tests) 41ms\n ✓ src/webhooks/queue.test.ts (11 tests) 88ms\n ✓ src/store/deliveries.test.ts (9 tests) 120ms\n\n Test Files  3 passed (3)\n      Tests  26 passed (26)\n   Duration  1.42s\n\n Report  https://ci.example.com/runs/4182\n\n~/nyte $ ",
-      fill[0].color: ship.system.ink,
-      subrange[0].fill[0].color: ship.system.tint,
-      subrange[0].range: [223, 255],
-      subrange[0].underline: .single
+    output = frame {
+      left: 16px,
+      top: 68px,
+      width: 354px,
+      height: 192px,
+      overflow: .clip,
+      children: page,
+
+      page = frame : row.listCard {
+        left: 0px,
+        bottom: 0px,
+        width: 100%,
+        padding-top: geo.space.slot,
+        padding-left: geo.space.slot,
+        padding-bottom: geo.space.slot,
+        padding-right: geo.space.slot,
+        overrides: [insert(words, after = .nil)],
+
+        words = text : ct.cell {
+          meta: {
+            actions: "terminal-text.link",
+            surface: "ios-chat/Terminal text sheet"
+          },
+          width: 100%,
+          contents: "~/nyte $ pnpm test\n\n> nyte@0.4.0 test\n> vitest run\n\n ✓ src/webhooks/retry.test.ts (6 tests) 41ms\n ✓ src/webhooks/queue.test.ts (11 tests) 88ms\n ✓ src/store/deliveries.test.ts (9 tests) 120ms\n\n Test Files  3 passed (3)\n      Tests  26 passed (26)\n   Duration  1.42s\n\n Report  https://ci.example.com/runs/4182\n\n~/nyte $ ",
+          fill[0].color: ship.role.label,
+          subrange[0].fill[0].color: ship.role.link,
+          subrange[0].range: [275, 307],
+          subrange[0].underline: .single
+        }
+      }
     }
   }
 }
 
-// The way from a folder's page to its terminals.
 export folderTerminalsRow = frame : row.folderPage {
-  doc: "On a folder's page, above its chats. The rest of the page belongs to the home surfaces.",
   meta: {surface: "ios-chat/Folder terminals row"},
   left: 2106px,
   top: 3402px,
 
   body {
-    line {
-      connections[0].target: ::terminals,
-      meta: {
-        actions: "folder-terminals.open",
-        surface: "ios-chat/Folder terminals row"
-      },
-
-      body {
-        texts {
-          detail {
-            contents: "3 running · 2 exited"
-          }
-        }
-      }
-    }
-
-    summary {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
-    }
-
-    one {
-      body {
-        texts {
-          line {
-            name {
-              contents: "Add webhook retries"
-            }
-          }
+    tools {
+      line {
+        connections[0].target: ::terminals,
+        meta: {
+          actions: "folder-terminals.open",
+          surface: "ios-chat/Folder terminals row"
         }
       }
     }
@@ -1325,7 +992,6 @@ export folderTerminalsRow = frame : row.folderPage {
 }
 
 folderTerminalsMenu = frame : row.folderPage {
-  doc: "A long press.",
   meta: {surface: "ios-chat/Folder terminals row"},
   left: 2808px,
   top: 3402px,
@@ -1335,66 +1001,26 @@ folderTerminalsMenu = frame : row.folderPage {
     insert(panel, after = raised)
   ],
 
-  body {
-    line {
-      body {
-        texts {
-          detail {
-            contents: "3 running · 2 exited"
-          }
-        }
-      }
-    }
-
-    summary {
-      spot {
-        path {
-          contents: "/Users/sam/Developer/nyte"
-        }
-      }
-    }
-
-    one {
-      body {
-        texts {
-          line {
-            name {
-              contents: "Add webhook retries"
-            }
-          }
-        }
-      }
-    }
-  }
-
   scrim = frame : sys.scrim {
     left: 0px,
     top: 0px
   }
 
   raised = frame : row.folderRow {
-    left: 8px,
-    top: 158px,
-    width: 386px,
+    left: 16px,
+    top: 154px,
+    width: 370px,
     corner-radius: geo.radii.card,
     corner-smoothing: 0.6,
-    fill[0].color: ship.role.paper,
+    fill[0].color: color.role.grouped-card,
     shadow[0].drop-shadow.blur-radius: 28px,
     shadow[0].drop-shadow.color: ship.role.shadow,
-    shadow[0].drop-shadow.offset: [0px, 8px],
-
-    body {
-      texts {
-        detail {
-          contents: "3 running · 2 exited"
-        }
-      }
-    }
+    shadow[0].drop-shadow.offset: [0px, 8px]
   }
 
   panel = frame : sys.panel {
-    left: 24px,
-    top: 230px,
+    left: 16px,
+    top: 222px,
     overrides: [insert(start, after = .nil)],
 
     start = frame : sys.item {

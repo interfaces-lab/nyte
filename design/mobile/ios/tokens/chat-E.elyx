@@ -1,0 +1,12 @@
+export sample = tokens {
+  bar-quiet: #3884d266
+}
+
+export system = tokens {
+  page: .white
+}
+
+// Cell size once 80 columns are zoomed to fit the card's inner width.
+export terminal = tokens {
+  fit-size: 7.15
+}

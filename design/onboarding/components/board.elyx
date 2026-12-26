@@ -1,0 +1,42 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+
+// A question about an option, its answer, and where the answer comes from.
+export point = frame {
+  left: 0px,
+  top: 0px,
+  width: 640px,
+  height: 220px,
+  border: {color: theme.look.stroke-tertiary, sides: .top},
+  children: [question, answer, source],
+
+  question = text : parts.body {
+    left: 0px,
+    top: 20px,
+    contents: "For it",
+    font-size: 17,
+    font-style: "Medium",
+    line-height: 1.4,
+    fill[0].color: theme.look.content-tertiary
+  }
+
+  answer = text : parts.body {
+    left: 0px,
+    top: 50px,
+    width: 640px,
+    contents: "What was found, in a sentence or two.",
+    font-size: 22,
+    line-height: 1.45
+  }
+
+  source = text : parts.body {
+    left: 0px,
+    top: .auto,
+    bottom: 12px,
+    width: 640px,
+    contents: "example.com",
+    font-size: 15,
+    line-height: 1.4,
+    fill[0].color: theme.look.content-tertiary
+  }
+}

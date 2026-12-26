@@ -1,0 +1,621 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/controls.tsx" as controls
+import "components/app/app-linear-light.tsx" as linear-light-code
+import "components/app/app-linear-dark.tsx" as linear-dark-code
+import "components/app/app-vercel-light.tsx" as vercel-light-code
+import "components/app/app-vercel-dark.tsx" as vercel-dark-code
+import "components/app/app-nyte-light.tsx" as nyte-light-code
+import "components/app/app-nyte-dark.tsx" as nyte-dark-code
+import "components/app/app-claude-light.tsx" as claude-light-code
+import "components/app/app-claude-dark.tsx" as claude-dark-code
+import "components/app/app-vesper-light.tsx" as vesper-light-code
+import "components/app/app-vesper-dark.tsx" as vesper-dark-code
+
+file {
+  draw-connections: .true
+}
+
+@with-context(appearance="dark")
+export showroom = frame : parts.nyteWindow {
+  doc: "Every look at once, each the real window with your chats already in it. Pick one.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Pick a window",
+  connections[0].target: showroomChosen,
+  overrides: [
+    insert(stage, after = parts.nyteWindow.lights),
+    insert(fade, after = stage),
+    insert(title, after = fade),
+    insert(hint, after = title),
+    insert(open, after = hint)
+  ],
+
+  stage = frame {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px,
+    fill: #0d0d0d,
+    children: [
+      vercelDark,
+      linearLight,
+      nyteLight,
+      claudeDark,
+      vercelLight,
+      linearDark,
+      vesperLight,
+      nyteDark,
+      claudeLight,
+      vesperDark
+    ],
+
+    vercelDark = frame {
+      left: -609px,
+      top: 190px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : vercel-dark-code.AppVercelDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    linearLight = frame {
+      left: -518px,
+      top: 557px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : linear-light-code.AppLinearLight {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    nyteLight = frame {
+      left: -69px,
+      top: -78px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : nyte-light-code.AppNyteLight {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    claudeDark = frame {
+      left: 23px,
+      top: 289px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: .white, width: 6px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : claude-dark-code.AppClaudeDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    vercelLight = frame {
+      left: 114px,
+      top: 656px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : vercel-light-code.AppVercelLight {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    linearDark = frame {
+      left: 488px,
+      top: -278px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : linear-dark-code.AppLinearDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    vesperLight = frame {
+      left: 580px,
+      top: 88px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : vesper-light-code.AppVesperLight {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    nyteDark = frame {
+      left: 671px,
+      top: 455px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : nyte-dark-code.AppNyteDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    claudeLight = frame {
+      left: 1120px,
+      top: -179px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : claude-light-code.AppClaudeLight {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+
+    vesperDark = frame {
+      left: 1212px,
+      top: 187px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.4269, 0.1064, 0, -0.1064, 0.4269, 0],
+      border: {color: #ffffff24, width: 2px, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 40px),
+          blur-radius: 90px
+        }
+      },
+      corner-radius: 18px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : vesper-dark-code.AppVesperDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px
+      }
+    }
+  }
+
+  fade = frame {
+    left: 0px,
+    top: 470px,
+    width: 1280px,
+    height: 330px,
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [stop(0%, #0d0d0d00), stop(58%, #0d0d0df2), stop(100%, #0d0d0d)]
+      }
+    }
+  }
+
+  title = text : parts.heading {
+    left: 64px,
+    top: 692px,
+    contents: "Pick your window"
+  }
+
+  hint = text : parts.body {
+    left: 64px,
+    top: 730px,
+    contents: "Your 54 chats are already in it.",
+    fill[0].color: theme.look.content-secondary
+  }
+
+  open = frame : controls.Button {
+    props: {
+      label: "Open in Claude, Dark",
+      look: "claude",
+      size: "xl",
+      tone: "primary",
+      variant: "solid"
+    },
+    top: 700px,
+    right: 64px
+  }
+}
+
+@with-context(appearance="dark")
+export showroomChosen = frame : parts.nyteWindow {
+  doc: "The one that was picked comes forward. The arrow keys walk through the rest.",
+  left: 1640px,
+  top: 0px,
+  connections[0].label: "System",
+  connections[0].target: showroomSystem,
+  overrides: [
+    insert(stage, after = parts.nyteWindow.lights),
+    insert(bar, after = stage)
+  ],
+
+  stage = frame {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px,
+    fill: #0d0d0d,
+    children: [before, after, chosen],
+
+    before = frame {
+      left: -572px,
+      top: 84px,
+      width: 794px,
+      height: 496px,
+      opacity: 0.4,
+      border: {color: #ffffff24, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 24px),
+          blur-radius: 60px
+        }
+      },
+      corner-radius: 10px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : nyte-dark-code.AppNyteDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px,
+        transform: [0.62, 0, 0, 0, 0.62, 0]
+      }
+    }
+
+    after = frame {
+      left: 1058px,
+      top: 84px,
+      width: 794px,
+      height: 496px,
+      opacity: 0.4,
+      border: {color: #ffffff24, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 24px),
+          blur-radius: 60px
+        }
+      },
+      corner-radius: 10px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : vesper-dark-code.AppVesperDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px,
+        transform: [0.62, 0, 0, 0, 0.62, 0]
+      }
+    }
+
+    chosen = frame {
+      left: 210px,
+      top: 64px,
+      width: 860px,
+      height: 538px,
+      border: {color: #ffffff24, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 24px),
+          blur-radius: 60px
+        }
+      },
+      corner-radius: 10px,
+      overflow: .clip,
+      children: drawn,
+
+      drawn = frame : claude-dark-code.AppClaudeDark {
+        left: 0px,
+        top: 0px,
+        width: 1280px,
+        height: 800px,
+        transform: [0.672, 0, 0, 0, 0.672, 0]
+      }
+    }
+  }
+
+  bar = frame {
+    left: 64px,
+    top: 692px,
+    width: 1152px,
+    height: 60px,
+    children: [name, hint, dots, on, mode, open],
+
+    name = text : parts.heading {
+      left: 0px,
+      top: 0px,
+      contents: "Claude"
+    }
+
+    hint = text : parts.body {
+      left: 0px,
+      top: 36px,
+      contents: "54 chats from Claude Code and Codex. Choose which…",
+      fill[0].color: theme.look.content-tertiary
+    }
+
+    dots = frame : parts.themeDots {
+      left: 420px,
+      top: 8px
+    }
+
+    on = frame : parts.ring {
+      left: 530px,
+      top: 4px
+    }
+
+    mode = frame : parts.modesDark {
+      left: 628px,
+      top: 8px
+    }
+
+    open = frame : controls.Button {
+      props: {
+        label: "Open Nyte",
+        look: "claude",
+        size: "xl",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 4px,
+      right: 0px
+    }
+  }
+}
+
+@with-context(appearance="dark")
+export showroomSystem = frame : parts.nyteWindow {
+  doc: "System shows both halves, since the Mac decides which one you see.",
+  left: 3280px,
+  top: 0px,
+  overrides: [
+    insert(stage, after = parts.nyteWindow.lights),
+    insert(bar, after = stage)
+  ],
+
+  stage = frame {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px,
+    fill: #0d0d0d,
+    children: chosen,
+
+    chosen = frame {
+      left: 210px,
+      top: 64px,
+      width: 860px,
+      height: 538px,
+      border: {color: #ffffff24, position: .outside},
+      shadow: {
+        drop-shadow: {
+          color: #00000080,
+          offset: point(0px, 24px),
+          blur-radius: 60px
+        }
+      },
+      corner-radius: 10px,
+      overflow: .clip,
+      children: [light, dark],
+
+      light = frame {
+        left: 0px,
+        top: 0px,
+        width: 430px,
+        height: 538px,
+        overflow: .clip,
+        children: drawn,
+
+        drawn = frame : claude-light-code.AppClaudeLight {
+          left: 0px,
+          top: 0px,
+          width: 1280px,
+          height: 800px,
+          transform: [0.672, 0, 0, 0, 0.672, 0]
+        }
+      }
+
+      dark = frame {
+        left: 430px,
+        top: 0px,
+        width: 430px,
+        height: 538px,
+        overflow: .clip,
+        children: drawn,
+
+        drawn = frame : claude-dark-code.AppClaudeDark {
+          left: -430px,
+          top: 0px,
+          width: 1280px,
+          height: 800px,
+          transform: [0.672, 0, 0, 0, 0.672, 0]
+        }
+      }
+    }
+  }
+
+  bar = frame {
+    left: 64px,
+    top: 692px,
+    width: 1152px,
+    height: 60px,
+    children: [name, hint, dots, on, mode, open],
+
+    name = text : parts.heading {
+      left: 0px,
+      top: 0px,
+      contents: "Claude, following macOS"
+    }
+
+    hint = text : parts.body {
+      left: 0px,
+      top: 36px,
+      contents: "54 chats from Claude Code and Codex. Choose which…",
+      fill[0].color: theme.look.content-tertiary
+    }
+
+    dots = frame : parts.themeDots {
+      left: 420px,
+      top: 8px
+    }
+
+    on = frame : parts.ring {
+      left: 530px,
+      top: 4px
+    }
+
+    mode = frame : parts.modes {
+      left: 628px,
+      top: 8px
+    }
+
+    open = frame : controls.Button {
+      props: {
+        label: "Open Nyte",
+        look: "claude",
+        size: "xl",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 4px,
+      right: 0px
+    }
+  }
+}

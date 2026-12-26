@@ -1,0 +1,345 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/home.elyx" as home
+import "components/grouped-list.elyx" as grouped
+import "components/home-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
+import "components/keyboard.elyx" as keys
+import "screens/home.elyx" as homeBoards
+import "screens/pairing.elyx" as pairingBoards
+import "screens/archived.elyx" as archivedBoards
+import "icons/transcript-lock.svg" as lockPicture
+import "icons/sf/home-compose.png" as composeGlyph
+
+@variants(errorToast)
+export connectionBanner = frame : homeBoards.home {
+  meta: {
+    code: "apps/ios/src/ui/status-line.tsx#StatusLine",
+    surface: "ios-home/Home"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(banner, after = homeBoards.home.topBarSpace)],
+
+  nyteCard {
+    second {
+      body {
+        trail {
+          working {
+            display: .none
+          }
+        }
+
+        texts {
+          detail {
+            contents: "Last seen working · 4m"
+          }
+        }
+      }
+    }
+
+    third {
+      body {
+        trail {
+          working {
+            display: .none
+          }
+        }
+
+        texts {
+          detail {
+            contents: "Last seen working · 4m"
+          }
+        }
+      }
+    }
+  }
+
+  banner = frame {
+    doc: "Redesign: a card at the top of the list, where the app draws a full-width strip under the status bar.",
+    layout: {stack: {}},
+    padding: [geo.space.slot, 0px, 0px],
+    children: card,
+
+    card = frame : kit.bannerCard {}
+  }
+}
+
+chatNotice = frame : homeBoards.home {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-tabs.tsx#InboxTabsFrame",
+    surface: "ios-home/Chat notice"
+  },
+  left: 702px,
+  top: 0px,
+  overrides: [insert(notice, after = homeBoards.home.homeIndicator)],
+
+  nyteCard {
+    @with-variant(grouped.finishedGroupedRow)
+    second {
+      body {
+        trail {
+          time {
+            contents: "now"
+          }
+        }
+
+        texts {
+          title {
+            contents: "Port sidebar status to SwiftUI",
+            font-style: "Semibold"
+          }
+        }
+      }
+
+      tile {
+        unread {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  notice = frame : kit.noticeCard {
+    meta: {
+      actions: "chat-notice.open chat-notice.dismiss",
+      surface: "ios-home/Chat notice"
+    },
+    left: geo.space.gutter,
+    top: home.box.page-top,
+    ignore-stack: .true
+  }
+}
+
+waitingBanner = frame : archivedBoards.archivedPage {
+  meta: {
+    code: "apps/ios/src/inbox/waiting-alert.tsx#WaitingAlert",
+    surface: "ios-home/Waiting banner"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(notice, after = kit.listPage.homeIndicator)],
+
+  notice = frame : kit.waitingCard {
+    meta: {
+      actions: "waiting-banner.open waiting-banner.dismiss",
+      surface: "ios-home/Waiting banner"
+    },
+    left: geo.space.gutter,
+    top: 70px,
+    ignore-stack: .true
+  }
+}
+
+errorToast = frame : connectionBanner {
+  meta: {
+    code: "apps/ios/src/ui/toast.tsx#Toaster",
+    surface: "ios-home/Error toast"
+  },
+  left: 2106px,
+  top: 0px,
+  overrides: [insert(toast, after = homeBoards.home.homeIndicator)],
+
+  toast = frame : panels.toastCard {
+    meta: {actions: "toast.tap toast.swipe", surface: "ios-home/Error toast"},
+    left: geo.space.gutter,
+    bottom: 102px,
+    ignore-stack: .true,
+    filter[1].radius: 20px,
+
+    dismiss {
+      meta: {actions: "toast.dismiss", surface: "ios-home/Error toast"}
+    }
+
+    texts {
+      title {
+        contents: "Couldn't archive"
+      }
+
+      reason {
+        contents: "MacBook Pro isn’t connected."
+      }
+    }
+  }
+}
+
+offlineSignIn = frame : homeBoards.home {
+  meta: {
+    code: "apps/ios/src/ui/offline-empty-state.tsx#OfflineEmptyState",
+    surface: "ios-home/Offline empty state"
+  },
+  left: 2808px,
+  top: 0px,
+  overrides: [insert(empty, after = homeBoards.home.siteCard)],
+
+  controls {
+    trailing {
+      newChat {
+        fill[0].color: color.role.glass-tint,
+        border[0].visible: .true,
+
+        glyph {
+          contents: composeGlyph
+        }
+      }
+    }
+  }
+
+  nyteHeader {
+    display: .none
+  }
+
+  nyteCard {
+    display: .none
+  }
+
+  storeHeader {
+    display: .none
+  }
+
+  storeCard {
+    display: .none
+  }
+
+  siteHeader {
+    display: .none
+  }
+
+  siteCard {
+    display: .none
+  }
+
+  empty = frame : panels.offlineState {
+    left: 0px,
+    top: 250px,
+    ignore-stack: .true,
+
+    action {
+      button {
+        connections[0].target: pairingBoards.tailscaleSignIn,
+        meta: {
+          actions: "offline.sign-in",
+          surface: "ios-home/Offline empty state"
+        }
+      }
+
+      display: .visible
+    }
+
+    picture {
+      width: 216px,
+      height: 144px,
+      contents: lockPicture
+    }
+
+    detail {
+      contents: "Sign in with the Tailscale account used on MacBook Pro. No separate VPN app is needed."
+    }
+
+    title {
+      contents: "Connect through Nyte"
+    }
+  }
+}
+
+renameChat = frame : homeBoards.home {
+  meta: {
+    code: "apps/ios/src/inbox/session-actions.ts#useSessionActions",
+    surface: "ios-home/Rename Chat"
+  },
+  left: 0px,
+  top: 1134px,
+  overrides: [
+    insert(cover, after = homeBoards.home.homeIndicator),
+    insert(prompt, after = cover),
+    insert(keyboard, after = prompt)
+  ],
+
+  cover = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  prompt = frame : panels.promptPanel {
+    left: 51px,
+    top: 210px,
+    ignore-stack: .true,
+
+    field {
+      meta: {actions: "rename-chat.title", surface: "ios-home/Rename Chat"},
+
+      value {
+        contents: "Fix flaky auth test on CI"
+      }
+    }
+
+    buttons {
+      cancel {
+        meta: {actions: "rename-chat.cancel", surface: "ios-home/Rename Chat"}
+      }
+
+      confirm {
+        meta: {actions: "rename-chat.confirm", surface: "ios-home/Rename Chat"}
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        fill[0].color: color.control.key-dark,
+
+        cap {
+          fill[0].color: color.role.label,
+          contents: "return"
+        }
+      }
+    }
+  }
+}
+
+deleteChat = frame : homeBoards.home {
+  meta: {
+    code: "apps/ios/src/inbox/session-actions.ts#useSessionActions",
+    surface: "ios-home/Delete chat"
+  },
+  left: 702px,
+  top: 1134px,
+  overrides: [
+    insert(cover, after = homeBoards.home.homeIndicator),
+    insert(alert, after = cover)
+  ],
+
+  cover = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 340px,
+    ignore-stack: .true,
+
+    buttons {
+      cancel {
+        meta: {actions: "delete-chat.cancel", surface: "ios-home/Delete chat"}
+      }
+
+      confirm {
+        meta: {actions: "delete-chat.confirm", surface: "ios-home/Delete chat"}
+      }
+    }
+
+    texts {
+      title {
+        contents: "Delete “Fix flaky auth test on CI”?"
+      }
+    }
+  }
+}

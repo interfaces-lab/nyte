@@ -8,18 +8,18 @@
     <path d="M110 96V103L130 113V106M114 112L126 118" fill="none"/>
     <path d="M26 72L83 43.5V77.5L26 106Z"/>
     <path d="M26 99.5L83 71L151 109L98 135.5Z"/>
-    <g stroke="#3c5f85">
+    <g stroke="#1a6ab6">
       <g transform="translate(79 38)">
         <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
-        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#1a6ab6" opacity="0.1"/>
       </g>
       <g transform="translate(61 47)">
         <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
-        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#1a6ab6" opacity="0.1"/>
       </g>
       <g transform="translate(43 56)">
         <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
-        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#1a6ab6" opacity="0.1"/>
       </g>
       <path d="M51 69L86 86.5M51 75L73 86M47 46L42 35M39 51L28 45M55 43L56 34" fill="none"/>
     </g>

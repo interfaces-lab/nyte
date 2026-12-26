@@ -106,7 +106,7 @@ States: empty (placeholder "Add a follow-up", Send disabled with reason "Write a
 | composer.model | {model name} {effort} · {modes} | button | chevron-down | click | Opens [Model picker] | models/picker.tsx:255 |
 | composer.cancel-queued-edit | Cancel Editing (title "Cancel Editing (Esc)") | icon-button | x | click or Escape | Leaves the queued message as it was and restores the previous draft | composer/composer.tsx:387 |
 | composer.save-queued-edit | Send Message (title "Update (Enter) · Queue Instead (⌘Enter)" or "Update (Enter) · Steer Instead (⌘Enter)") | icon-button | arrow-up | click, Enter or Meta+Enter | Saves the queued message, with the delivery the key names | composer/key-bindings.ts:174 |
-| composer.dismiss-question | Message | shortcut | none | Escape while answering | Dismisses [Question card] | composer/key-bindings.ts:95 |
+| composer.dismiss-question | Message | shortcut | none | Escape while answering | Dismisses [Question card], unless one of several questions has an answer | composer/key-bindings.ts:95 |
 
 The titles use "Ctrl+" in place of "⌘" off macOS.
 
@@ -398,8 +398,9 @@ States: single ("Question"), several ("{n} of {n} questions" with one numbered s
 | question.next | Next | button | none | click | Shows the next question | chat/question-card.tsx:191 |
 | question.submit | Submit | button | none | click | Sends all answers, then the card closes | chat/question-card.tsx:191 |
 | question.submit-key | Submit, Next | shortcut | none | Meta+Enter, Ctrl+Enter | Next question, or sends. Does nothing on the last question while a choice has focus | chat/question-card.tsx:59 |
+| question.send-answered | Submit Answered | button | none | click | Replaces Dismiss once one of several questions has an answer. Sends those and leaves the rest unanswered. Hidden on the last question once all are answered | chat/question-card.tsx:172 |
 | question.dismiss | Dismiss | button | none | click | Closes the card without an answer | chat/question-card.tsx:172 |
-| question.dismiss-key | Dismiss | shortcut | none | Escape | Same as Dismiss. The button does not announce it | chat/question-card.tsx:62 |
+| question.dismiss-key | Dismiss | shortcut | none | Escape | Same as Dismiss, and does nothing while Dismiss is replaced. The button does not announce it | chat/question-card.tsx:62 |
 | question.open-asker | Asked by {chat title} | link | none | click | Opens the subagent's chat. Reads "Asked by this chat" without a link for the chat's own question | chat/ask-origin.tsx:41 |
 
 ## Approval card

@@ -1,0 +1,7 @@
+export box = tokens {
+  page-top: 118,
+  section-gap: 28,
+  section-header: 40,
+  compact-row: 44,
+  swipe-action: 80
+}

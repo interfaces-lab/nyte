@@ -1,0 +1,707 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/pairing.elyx" as pair
+import "components/text.elyx" as txt
+import "components/glass.elyx" as glass
+import "components/glass-button.elyx" as wide
+import "components/form.elyx" as form
+import "components/sheet.elyx" as sheet
+import "components/keyboard.elyx" as keys
+import "components/pairing-kit.elyx" as kit
+import "screens/welcome.elyx" as welcomeScreen
+import "icons/sf/pairing-web-lock.png" as webLockGlyph
+import "icons/sf/pairing-web-reload.png" as webReloadGlyph
+
+@variants(scannerCameraOff)
+scanner = frame {
+  meta: {
+    code: "apps/ios/src/computers/scan-screen.tsx#ScanScreen",
+    surface: "ios-home/Pairing scanner"
+  },
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: {
+    linear-gradient: {
+      angle: 180deg,
+      stops: [stop(0%, pair.night.feed-top), stop(100%, pair.night.feed-bottom)]
+    }
+  },
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 42px],
+  children: [top, spacer, controls, feed, statusBar, homeIndicator],
+
+  top = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [16px, 20px, 0px],
+    children: close,
+
+    close = frame : kit.nightDisc {
+      meta: {actions: "scanner.close", surface: "ios-home/Pairing scanner"}
+    }
+  }
+
+  spacer = frame {
+    width: 100%,
+    height: 100%
+  }
+
+  controls = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: geo.space.gutter
+      }
+    },
+    padding: [0px, geo.space.gutter, 4px],
+    children: [status, paste],
+
+    status = frame {
+      min-height: geo.sizes.target,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, geo.space.gutter],
+      children: hint,
+
+      hint = text : txt.content {
+        contents: "Point at the pairing code on your Mac",
+        align: .center,
+        fill[0].color: pair.night.label
+      }
+    }
+
+    paste = frame : kit.nightChip {
+      meta: {actions: "scanner.paste", surface: "ios-home/Pairing scanner"},
+      connections[0].target: pasteLink
+    }
+  }
+
+  feed = frame {
+    meta: {actions: "scanner.read-code", surface: "ios-home/Pairing scanner"},
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    connections: {target: pairConfirm},
+    children: reticle,
+
+    reticle = frame : kit.reticle {}
+  }
+
+  statusBar = frame : kit.nightStatusBar {
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : kit.nightHomeIndicator {
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+scannerCameraOff = frame : scanner {
+  left: 702px,
+  top: 0px,
+  fill[0].color: pair.night.paper,
+  overrides: [
+    insert(notice, after = scanner.spacer),
+    remove(scanner.controls),
+    remove(scanner.feed)
+  ],
+
+  notice = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.glyph-label
+      }
+    },
+    padding: [0px, geo.space.gutter],
+    children: [title, actions],
+
+    title = text : txt.title {
+      width: 100%,
+      contents: "Camera access is off",
+      align: .center,
+      fill[0].color: pair.night.label
+    }
+
+    actions = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.slot
+        }
+      },
+      padding: [geo.space.slot, 0px, 0px],
+      children: [allow, pasteLink],
+
+      allow = frame : wide.prominentGlassButton {
+        meta: {
+          actions: "scanner.allow-camera",
+          surface: "ios-home/Pairing scanner"
+        },
+        width: 100%,
+
+        label {
+          contents: "Allow Camera"
+        }
+      }
+
+      pasteLink = frame : kit.nightGlassButton {
+        meta: {
+          actions: "scanner.paste-fallback",
+          surface: "ios-home/Pairing scanner"
+        },
+        width: 100%
+      }
+    }
+  }
+}
+
+pasteLink = frame : kit.sheetScreen {
+  meta: {
+    code: "apps/ios/src/computers/host-form-screen.tsx#PasteLinkForm",
+    surface: "ios-home/Paste Pairing Link"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(keyboard, after = kit.sheetScreen.statusBar)],
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      close {
+        meta: {
+          actions: "paste-link.close",
+          surface: "ios-home/Paste Pairing Link"
+        }
+      }
+
+      title {
+        contents: "Paste Pairing Link"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.gutter
+      }
+    },
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [linkCard, pair],
+
+    linkCard = frame : form.formCard {
+      width: 100%,
+      overrides: [insert(route, after = form.formCard.first)],
+
+      @with-variant(form.formRowPlain)
+      first {
+        meta: {
+          actions: "paste-link.field",
+          surface: "ios-home/Paste Pairing Link"
+        },
+        width: 100%,
+
+        body {
+          border[0].visible: .true,
+
+          trail {
+            display: .none
+          }
+
+          texts {
+            overrides: [insert(caret, after = form.formRow.body.texts.detail)],
+            layout.stack.justify-content: .end,
+            layout.stack.align-items: .center,
+            layout.stack.item-gap: 1px,
+
+            label {
+              contents: "nyte://pair?address=https%3A%2F%2Fmacbook-pro.tail1f2e.ts.net&server=mbp-7c41&name=MacBook%20Pro&token=q7Jr2mXw9LkT"
+            }
+
+            layout.stack.direction: .row,
+            overflow: .clip
+          }
+        }
+      }
+
+      caret = frame {
+        width: 2px,
+        height: 22px,
+        fill: color.role.accent,
+        corner-radius: 1px
+      }
+
+      route = frame : form.formRowPlain {
+        meta: {
+          actions: "paste-link.route",
+          surface: "ios-home/Paste Pairing Link"
+        },
+        width: 100%,
+
+        body {
+          border[0].visible: .false,
+
+          trail {
+            chevron {
+              display: .none
+            }
+
+            value {
+              contents: "Built-in Tailscale"
+            }
+
+            updown {
+              display: .visible
+            }
+          }
+
+          texts {
+            label {
+              contents: "Connect Through"
+            }
+          }
+        }
+      }
+    }
+
+    pair = frame : wide.prominentGlassButton {
+      meta: {actions: "paste-link.pair", surface: "ios-home/Paste Pairing Link"},
+      width: 100%,
+      connections[0].target: pairConfirm,
+
+      label {
+        contents: "Pair"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true,
+
+    row4 {
+      search {
+        cap {
+          contents: "go"
+        }
+      }
+    }
+  }
+}
+
+pairConfirm = frame : welcomeScreen.welcome {
+  meta: {
+    code: "apps/ios/src/computers/pairing-code-screen.tsx#PairingCodeScreen",
+    surface: "ios-home/Pair with host"
+  },
+  left: 0px,
+  top: 1134px,
+  overrides: [
+    insert(scrim, after = welcomeScreen.welcome.homeIndicator),
+    insert(pairSheet, after = scrim)
+  ],
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    fill: color.control.sheet-scrim
+  }
+
+  pairSheet = frame : kit.partialSheet {
+    meta: {actions: "deep-link.pair", surface: "ios-home/Deep links"},
+    left: pair.sizes.sheet-inset,
+    bottom: pair.sizes.sheet-inset,
+    height: pair.sizes.sheet-low,
+    ignore-stack: .true,
+    overrides: [
+      insert(confirm, after = sheet.sheetPanel.bar),
+      insert(room, after = confirm),
+      insert(progress, after = room)
+    ],
+
+    bar {
+      close {
+        meta: {actions: "pair.close", surface: "ios-home/Pair with host"}
+      }
+
+      title {
+        contents: "Pair with MacBook Pro"
+      }
+    }
+
+    confirm = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .center,
+          item-gap: geo.space.glyph-label
+        }
+      },
+      padding: [geo.space.control, geo.space.turn, 0px],
+      children: [code, headline, note],
+
+      code = text : txt.screenTitle {
+        contents: "482916",
+        font-size: pair.scale.code,
+        font-style: "Bold",
+        letter-spacing: 14%
+      }
+
+      headline = text : txt.title {
+        contents: "Confirm this code on your Mac"
+      }
+
+      note = text : txt.content {
+        width: 100%,
+        contents: "Pair only if MacBook Pro shows the same code.",
+        align: .center,
+        fill[0].color: color.role.secondary-label
+      }
+    }
+
+    room = frame {
+      width: 100%,
+      height: 100%
+    }
+
+    progress = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      padding: [geo.space.sheet, geo.space.gutter, 0px],
+      children: [card, address],
+
+      card = frame : form.formCard {
+        width: 100%,
+        overrides: [insert(waiting, after = .nil), remove(form.formCard.first)],
+
+        waiting = frame : kit.statusRow {
+          width: 100%
+        }
+      }
+
+      address = frame : form.formFooter {
+        width: 100%,
+        padding-top: geo.space.control,
+
+        footer {
+          contents: "macbook-pro.tail1f2e.ts.net"
+        }
+      }
+    }
+  }
+}
+
+@variants(pairSignIn, pairClosed)
+pairUnreachable = frame : welcomeScreen.welcome {
+  meta: {
+    code: "apps/ios/src/computers/pairing-code-screen.tsx#PairingCodeScreen",
+    surface: "ios-home/Pair with host"
+  },
+  left: 702px,
+  top: 1134px,
+  overrides: [
+    insert(scrim, after = welcomeScreen.welcome.homeIndicator),
+    insert(pairSheet, after = scrim)
+  ],
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    fill: color.control.sheet-scrim
+  }
+
+  pairSheet = frame : kit.partialSheet {
+    left: pair.sizes.sheet-inset,
+    bottom: pair.sizes.sheet-inset,
+    height: pair.sizes.sheet-low,
+    ignore-stack: .true,
+    overrides: [
+      insert(problem, after = sheet.sheetPanel.bar),
+      insert(room, after = problem),
+      insert(action, after = room)
+    ],
+
+    bar {
+      title {
+        contents: "Pair with MacBook Pro"
+      }
+    }
+
+    problem = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .center,
+          item-gap: geo.space.glyph-label
+        }
+      },
+      padding: [geo.space.control, geo.space.turn, 0px],
+      children: [title, body],
+
+      title = text : txt.title {
+        width: 100%,
+        contents: "Can’t reach MacBook Pro",
+        align: .center
+      }
+
+      body = text : txt.content {
+        width: 100%,
+        contents: "The server didn't answer. Check that MacBook Pro is awake with Remote Access on, and that this iPhone is on the same tailnet.",
+        align: .center,
+        fill[0].color: color.role.secondary-label
+      }
+    }
+
+    room = frame {
+      width: 100%,
+      height: 100%
+    }
+
+    action = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      padding: [geo.space.sheet, geo.space.gutter, 0px],
+      children: retry,
+
+      retry = frame : wide.prominentGlassButton {
+        meta: {actions: "pair.try-again", surface: "ios-home/Pair with host"},
+        width: 100%,
+
+        label {
+          contents: "Try Again"
+        }
+      }
+    }
+  }
+}
+
+pairSignIn = frame : pairUnreachable {
+  left: 1404px,
+  top: 1134px,
+
+  pairSheet {
+    action {
+      retry {
+        connections[0].target: tailscaleSignIn,
+        meta: {actions: "pair.sign-in", surface: "ios-home/Pair with host"},
+
+        label {
+          contents: "Sign In to Tailscale"
+        }
+      }
+    }
+
+    problem {
+      body {
+        contents: "Nyte reaches MacBook Pro over your tailnet. Sign in with the Tailscale account MacBook Pro uses."
+      }
+
+      title {
+        contents: "Sign in to Tailscale"
+      }
+    }
+  }
+}
+
+pairClosed = frame : pairUnreachable {
+  left: 2106px,
+  top: 1134px,
+
+  pairSheet {
+    action {
+      retry {
+        connections[0].target: scanner,
+        meta: {
+          actions: "pair.scan-new-code",
+          surface: "ios-home/Pair with host"
+        },
+
+        label {
+          contents: "Scan a New Code"
+        }
+      }
+    }
+
+    problem {
+      body {
+        contents: "The code on MacBook Pro expired, or another device paired first. Show a new code on MacBook Pro and scan it."
+      }
+
+      title {
+        contents: "Pairing closed"
+      }
+    }
+  }
+}
+
+tailscaleSignIn = frame : kit.sheetScreen {
+  meta: {
+    code: "apps/ios/modules/nyte-tailscale/ios/TailnetSignIn.swift#TailnetSignIn",
+    surface: "ios-home/Tailscale sign-in"
+  },
+  left: 2808px,
+  top: 1134px,
+
+  panel {
+    overrides: [
+      insert(webBar, after = .nil),
+      insert(page, after = webBar),
+      remove(sheet.sheetPanel.bar)
+    ],
+    fill[0].color: color.role.paper
+  }
+
+  webBar = frame {
+    width: 100%,
+    height: 60px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+    padding: [geo.space.gutter, geo.space.gutter, 0px],
+    children: [cancel, address],
+
+    cancel = frame : glass.toolbarCircle {
+      width: .auto,
+      padding-left: geo.sizes.chip-padding,
+      padding-right: geo.sizes.chip-padding,
+      overrides: [insert(label, after = .nil), remove(glass.glassDisc.glyph)],
+
+      label = text : txt.buttonLabel {
+        contents: "Cancel"
+      }
+    }
+
+    address = frame {
+      width: 100%,
+      height: geo.sizes.target,
+      layout: {
+        stack: {
+          justify-content: .space-between,
+          align-items: .center,
+          item-gap: geo.space.glyph-label
+        }
+      },
+      fill: color.control.field-fill,
+      corner-radius: geo.radii.capsule,
+      padding: [0px, geo.space.gutter],
+      children: [site, reload],
+
+      site = frame {
+        layout: {stack: {align-items: .center, item-gap: geo.space.tight}},
+        children: [lock, host],
+
+        lock = asset {
+          width: 11px,
+          height: 13px,
+          contents: webLockGlyph
+        }
+
+        host = text : txt.content {
+          contents: "login.tailscale.com"
+        }
+      }
+
+      reload = asset {
+        width: 17px,
+        height: 19px,
+        contents: webReloadGlyph
+      }
+    }
+  }
+
+  page = frame {
+    meta: {
+      actions: "tailscale-sign-in.page",
+      surface: "ios-home/Tailscale sign-in"
+    },
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.slot
+      }
+    },
+    padding: [geo.space.empty, geo.space.section, 0px],
+    children: [heading, google, microsoft, github],
+
+    heading = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [0px, 0px, geo.space.slot],
+      children: line,
+
+      line = text : txt.screenTitle {
+        width: 100%,
+        contents: "Log in to Tailscale",
+        align: .center
+      }
+    }
+
+    google = frame {
+      width: 100%,
+      height: geo.sizes.screen-button,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      border: pair.system.web-rule,
+      corner-radius: geo.radii.card,
+      children: label,
+
+      label = text : txt.buttonLabel {
+        contents: "Sign in with Google"
+      }
+    }
+
+    microsoft = frame {
+      width: 100%,
+      height: geo.sizes.screen-button,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      border: pair.system.web-rule,
+      corner-radius: geo.radii.card,
+      children: label,
+
+      label = text : txt.buttonLabel {
+        contents: "Sign in with Microsoft"
+      }
+    }
+
+    github = frame {
+      width: 100%,
+      height: geo.sizes.screen-button,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      border: pair.system.web-rule,
+      corner-radius: geo.radii.card,
+      children: label,
+
+      label = text : txt.buttonLabel {
+        contents: "Sign in with GitHub"
+      }
+    }
+  }
+}

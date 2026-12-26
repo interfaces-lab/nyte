@@ -5,8 +5,6 @@ import "components/glass.elyx" as glass
 import "icons/sf/nav-close.png" as closeGlyph
 import "icons/sf/nav-back.png" as backGlyph
 
-// A sheet's navigation bar: a glass back button on pushed pages, the title,
-// and a glass close button.
 @variants(sheetBarPushed)
 export sheetBar = frame {
   left: 0px,
@@ -48,7 +46,6 @@ export sheetBar = frame {
   }
 }
 
-// A page pushed inside the sheet: back instead of an empty slot.
 sheetBarPushed = frame : sheetBar {
   left: 0px,
   top: 100px,
@@ -62,8 +59,6 @@ sheetBarPushed = frame : sheetBar {
   }
 }
 
-// The sheet's panel. iOS 26 lifts a large sheet off the screen behind it,
-// which shows dimmed above the sheet's top edge.
 export sheetPanel = frame {
   left: 0px,
   top: 200px,

@@ -1,0 +1,121 @@
+import "components/window.elyx" as parts
+import "components/app/shipped-agents.tsx" as agents-code
+import "components/app/shipped-chats.tsx" as chats-code
+import "components/app/shipped-chats-narrowed.tsx" as narrowed-code
+import "components/app/shipped-look-frame.tsx" as look-code
+import "components/app/app-start-nyte.tsx" as start-code
+
+file {
+  draw-connections: .true
+}
+
+export shippedAgents = frame : parts.nyteWindow {
+  doc: "As built. Shown first, and only when no agent or provider is ready.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Continue",
+  connections[0].target: shippedChats,
+  overrides: [insert(drawn, after = parts.nyteWindow.lights)],
+
+  drawn = frame : agents-code.ShippedAgents {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+}
+
+export shippedChats = frame : parts.nyteWindow {
+  doc: "As built. The rows are the ones Settings uses.",
+  left: 1640px,
+  top: 0px,
+  connections[0].label: "14 Days",
+  connections[0].target: shippedChatsNarrowed,
+  overrides: [insert(drawn, after = parts.nyteWindow.lights)],
+
+  drawn = frame : chats-code.ShippedChats {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+}
+
+@with-context(appearance="dark")
+export shippedChatsNarrowed = frame : parts.nyteWindow {
+  doc: "Two weeks, without dotfiles, on a Mac in dark.",
+  left: 3280px,
+  top: 0px,
+  connections[0].label: "Bring In",
+  connections[0].target: shippedLook,
+  overrides: [insert(drawn, after = parts.nyteWindow.lights)],
+
+  drawn = frame : narrowed-code.ShippedChatsNarrowed {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+}
+
+export shippedLook = frame : parts.nyteWindow {
+  doc: "As built. The preview is the app itself, shrunk into place, and Open Nyte grows it to the window.",
+  left: 4920px,
+  top: 0px,
+  overrides: [
+    insert(drawn, after = parts.nyteWindow.lights),
+    insert(preview, after = drawn)
+  ],
+
+  drawn = frame : look-code.ShippedLookFrame {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  preview = frame {
+    left: 596px,
+    top: 181px,
+    width: 644px,
+    height: 402px,
+    corner-radius: 12px,
+    overflow: .clip,
+    children: [app, light1, light2, light3],
+
+    app = frame : start-code.AppStartNyte {
+      left: 0px,
+      top: 0px,
+      width: 1280px,
+      height: 800px,
+      transform: [0.503, 0, 0, 0, 0.503, 0]
+    }
+
+    light1 = frame {
+      left: 8.5px,
+      top: 8.5px,
+      width: 8px,
+      height: 8px,
+      fill: #e3e2df,
+      corner-radius: 4px
+    }
+
+    light2 = frame {
+      left: 20.1px,
+      top: 8.5px,
+      width: 8px,
+      height: 8px,
+      fill: #e3e2df,
+      corner-radius: 4px
+    }
+
+    light3 = frame {
+      left: 31.6px,
+      top: 8.5px,
+      width: 8px,
+      height: 8px,
+      fill: #e3e2df,
+      corner-radius: 4px
+    }
+  }
+}

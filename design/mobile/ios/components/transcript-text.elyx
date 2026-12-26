@@ -5,7 +5,6 @@ import "tokens/type.elyx" as typo
 import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 
-// NDS `Text size="base" tone="secondary"`: notes, markers and status lines.
 export note = text : txt.meta {
   left: 0px,
   top: 0px,
@@ -13,7 +12,6 @@ export note = text : txt.meta {
   fill[0].color: color.role.secondary-label
 }
 
-// `textStyles.code`: 13pt Menlo.
 export code = text {
   left: 0px,
   top: 82px,
@@ -25,7 +23,6 @@ export code = text {
   line-height: chat.scale.menlo-leading
 }
 
-// `textStyles.cardButton`: 15pt medium.
 export cardButton = text {
   left: 0px,
   top: 164px,
@@ -38,7 +35,6 @@ export cardButton = text {
   letter-spacing: typo.tracking.content
 }
 
-// `typeScale.sheetTitle`: a first-level heading in a reply, 22pt semibold.
 export heading = text {
   left: 0px,
   top: 248px,
@@ -48,18 +44,5 @@ export heading = text {
   font-family: typo.family.sans,
   font-style: "Semibold",
   line-height: chat.scale.heading-leading,
-  letter-spacing: -1%
-}
-
-// `typeScale.readingSection`: a second-level heading in a reply, 20pt semibold.
-export section = text {
-  left: 0px,
-  top: 340px,
-  fill: color.role.label,
-  contents: "What changed",
-  font-size: chat.scale.section,
-  font-family: typo.family.sans,
-  font-style: "Semibold",
-  line-height: chat.scale.section-leading,
   letter-spacing: -1%
 }

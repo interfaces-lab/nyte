@@ -1,0 +1,646 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/pairing.elyx" as pair
+import "components/text.elyx" as txt
+import "components/glass.elyx" as glass
+import "components/glass-button.elyx" as wide
+import "components/device.elyx" as device
+import "components/sheet.elyx" as sheet
+import "icons/sf/nav-back.png" as backGlyph
+import "components/form.elyx" as form
+import "components/app-mark.elyx" as mark
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/pairing-xmark-white.png" as xmarkWhite
+import "icons/sf/pairing-clipboard-white.png" as clipboardWhite
+import "icons/sf/pairing-spinner.png" as spinnerGlyph
+import "icons/sf/pairing-hand-accent.png" as handGlyph
+import "icons/sf/pairing-lock-white.png" as lockGlyph
+import "icons/sf/pairing-flashlight-white.png" as flashlightGlyph
+import "icons/sf/pairing-camera-white.png" as cameraGlyph
+
+@variants(nightChip)
+export nightDisc = frame : glass.toolbarCircle {
+  left: 0px,
+  top: 0px,
+  width: 36px,
+  height: 36px,
+  border[0].color: pair.night.glass-rim,
+  fill[0].color: pair.night.glass-button,
+  shadow[0].drop-shadow.color: pair.night.glass-shadow,
+  shadow[1].inner-shadow.color: pair.night.glass-highlight,
+
+  glyph {
+    width: 18px,
+    height: 17px,
+    contents: xmarkWhite
+  }
+}
+
+export nightChip = frame : nightDisc {
+  left: 0px,
+  top: 80px,
+  width: .auto,
+  padding-left: geo.sizes.chip-padding,
+  padding-right: geo.sizes.chip-padding,
+  layout.stack.item-gap: geo.space.control,
+  overrides: [insert(label, after = glass.glassDisc.glyph)],
+
+  glyph {
+    width: 18px,
+    height: 20px,
+    contents: clipboardWhite
+  }
+
+  label = text : txt.buttonLabel {
+    contents: "Paste Link",
+    fill[0].color: pair.night.label
+  }
+}
+
+export nightGlassButton = frame : wide.glassButton {
+  left: 0px,
+  top: 160px,
+  border[0].color: pair.night.glass-rim,
+  fill[0].color: pair.night.glass-button,
+  shadow[0].drop-shadow.color: pair.night.glass-shadow,
+  shadow[1].inner-shadow.color: pair.night.glass-highlight,
+
+  label {
+    fill[0].color: pair.night.label
+  }
+}
+
+export reticleCorner = frame {
+  left: 0px,
+  top: 250px,
+  width: pair.sizes.reticle-corner,
+  height: pair.sizes.reticle-corner,
+  border: {
+    color: pair.night.reticle,
+    width: pair.sizes.reticle-stroke,
+    sides: [.top, .left]
+  },
+  corner-radius: [pair.radii.reticle, 0px, 0px, 0px]
+}
+
+export reticle = frame {
+  meta: {code: "apps/ios/src/computers/scan-camera.tsx#CameraFeed"},
+  left: 0px,
+  top: 330px,
+  width: pair.sizes.reticle,
+  height: pair.sizes.reticle,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .space-between,
+      align-items: .stretch
+    }
+  },
+  children: [upper, lower],
+
+  upper = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    children: [start, end],
+
+    start = frame : reticleCorner {}
+
+    end = frame : reticleCorner {
+      corner-radius: [0px, pair.radii.reticle, 0px, 0px],
+      border[0].sides: [.top, .right]
+    }
+  }
+
+  lower = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    children: [start, end],
+
+    start = frame : reticleCorner {
+      corner-radius: [0px, 0px, 0px, pair.radii.reticle],
+      border[0].sides: [.bottom, .left]
+    }
+
+    end = frame : reticleCorner {
+      corner-radius: [0px, 0px, pair.radii.reticle, 0px],
+      border[0].sides: [.bottom, .right]
+    }
+  }
+}
+
+export nightStatusBar = frame : device.statusBar {
+  top: 620px,
+
+  timeSlot {
+    time {
+      fill[0].color: pair.system.ink
+    }
+  }
+
+  levelsSlot {
+    cellularGlyph {
+      fill[0].color: pair.system.ink
+    }
+
+    wifiGlyph {
+      fill[0].color: pair.system.ink
+    }
+
+    batteryGlyph {
+      fill[0].color: pair.system.ink
+    }
+  }
+}
+
+export nightHomeIndicator = frame : device.homeIndicator {
+  top: 710px,
+
+  bar {
+    fill[0].color: pair.system.ink
+  }
+}
+
+export statusRow = frame : form.formRow {
+  left: 520px,
+  top: 0px,
+
+  tile {
+    fill[0].color: .transparent,
+
+    glyph {
+      width: pair.sizes.spinner,
+      height: pair.sizes.spinner,
+      contents: spinnerGlyph
+    }
+  }
+
+  body {
+    texts {
+      label {
+        fill[0].color: color.role.secondary-label,
+        contents: "Waiting for MacBook Pro…"
+      }
+    }
+
+    border[0].visible: .false,
+
+    trail {
+      display: .none
+    }
+  }
+}
+
+export sheetScreen = frame {
+  left: 1100px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: [color.role.grouped-page, color.control.sheet-scrim],
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 0px],
+  children: [panel, statusBar, homeIndicator],
+
+  panel = frame : sheet.sheetPanel {}
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+export partialSheet = frame : sheet.sheetPanel {
+  left: 520px,
+  top: 100px,
+  width: pair.sizes.partial-sheet,
+  height: .auto,
+  corner-radius: [
+    geo.radii.sheet,
+    geo.radii.sheet,
+    pair.radii.sheet-bottom,
+    pair.radii.sheet-bottom
+  ],
+  padding-bottom: geo.space.turn,
+  overrides: [insert(grabber, after = sheet.sheetPanel.bar)],
+
+  bar {
+    width: 100%
+  }
+
+  grabber = frame {
+    left: 175px,
+    top: 5px,
+    width: pair.sizes.grabber-width,
+    height: pair.sizes.grabber-height,
+    ignore-stack: .true,
+    fill: color.control.grabber,
+    corner-radius: geo.radii.capsule
+  }
+}
+
+export keyCommandRow = frame {
+  left: 520px,
+  top: 240px,
+  width: geo.sizes.menu-width,
+  min-height: geo.sizes.menu-row,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  padding: [0px, geo.space.sheet],
+  children: [title, keys],
+
+  title = text : txt.body {
+    contents: "New Agent"
+  }
+
+  keys = text : txt.body {
+    contents: "⌘ N",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+@variants(activityHeadlineWorking)
+export activityHeadline = frame {
+  meta: {code: "apps/ios/src/activity/live-activity.tsx#Headline"},
+  left: 520px,
+  top: 330px,
+  width: 338px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  children: [lead, trailing],
+
+  lead = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [hand, moon, label],
+
+    hand = asset {
+      width: 15px,
+      height: pair.sizes.activity-glyph,
+      contents: handGlyph
+    }
+
+    moon = asset : mark.workingMoon {
+      width: pair.sizes.activity-glyph,
+      height: pair.sizes.activity-glyph,
+      display: .none
+    }
+
+    label = text : txt.folderLabel {
+      contents: "1 needs you",
+      fill[0].color: color.tile.blue
+    }
+  }
+
+  trailing = text : txt.meta {
+    contents: "+2 working",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+export activityHeadlineWorking = frame : activityHeadline {
+  left: 520px,
+  top: 390px,
+
+  lead {
+    hand {
+      display: .none
+    }
+
+    label {
+      contents: "3 working"
+    }
+
+    moon {
+      display: .visible
+    }
+  }
+
+  trailing {
+    contents: "+1 more"
+  }
+}
+
+export activityOnly = frame {
+  meta: {code: "apps/ios/src/activity/live-activity.tsx#ChatRows"},
+  left: 520px,
+  top: 450px,
+  width: 338px,
+  layout: {stack: {align-items: .end, item-gap: geo.space.slot}},
+  children: [texts, moons],
+
+  texts = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch, item-gap: 2px}},
+    children: [title, detail],
+
+    title = text : txt.title {
+      width: 100%,
+      contents: "Add a fulfilled_at column"
+    }
+
+    detail = text : txt.meta {
+      width: 100%,
+      contents: "Needs your answer",
+      fill[0].color: color.role.secondary-label
+    }
+  }
+
+  moons = asset : mark.nyteMark {
+    width: pair.sizes.activity-mark,
+    height: pair.sizes.activity-mark,
+    fill[0].color: color.tile.blue
+  }
+}
+
+export activityRow = frame {
+  left: 520px,
+  top: 570px,
+  width: 338px,
+  layout: {
+    stack: {
+      justify-content: .space-between,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  children: [title, clock],
+
+  title = text : txt.folderLabel {
+    contents: "Port sidebar status to SwiftUI",
+    fill[0].color: color.role.label
+  }
+
+  clock = text : txt.meta {
+    contents: "4:10",
+    font-style: "Semibold",
+    fill[0].color: color.tile.blue
+  }
+}
+
+export activityCard = frame {
+  meta: {code: "apps/ios/src/activity/live-activity.tsx#WorkActivity"},
+  left: 520px,
+  top: 630px,
+  width: geo.sizes.form-width,
+  layout: {stack: {direction: .column, align-items: .stretch, item-gap: 10px}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.form-card,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: geo.space.gutter,
+  children: headline,
+
+  headline = frame : activityHeadline {
+    width: 100%
+  }
+}
+
+export lockControl = frame {
+  left: 520px,
+  top: 720px,
+  width: pair.sizes.lock-control,
+  height: pair.sizes.lock-control,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: pair.system.control,
+  filter: {type: .background-blur, radius: 20px},
+  corner-radius: geo.radii.capsule,
+  children: glyph,
+
+  glyph = asset {
+    width: 12px,
+    height: 22px,
+    contents: flashlightGlyph
+  }
+}
+
+export lockScreen = frame {
+  left: 1802px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: {
+    linear-gradient: {
+      angle: 180deg,
+      stops: [
+        stop(0%, color.mark.plate-top),
+        stop(100%, color.mark.plate-bottom)
+      ]
+    }
+  },
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [statusBar, face, activities, flashlight, camera, homeIndicator],
+
+  statusBar = frame : nightStatusBar {
+    top: 0px,
+
+    timeSlot {
+      time {
+        display: .hidden
+      }
+    }
+  }
+
+  face = frame {
+    left: 0px,
+    top: 72px,
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [padlock, date, clock],
+
+    padlock = asset {
+      width: 14px,
+      height: 17px,
+      contents: lockGlyph
+    }
+
+    date = text : txt.title {
+      contents: "Tuesday, June 9",
+      font-size: pair.scale.lock-date,
+      fill[0].color: pair.system.quiet-ink
+    }
+
+    clock = text : txt.screenTitle {
+      contents: "9:41",
+      font-size: pair.scale.lock-clock,
+      line-height: 1,
+      letter-spacing: -2%,
+      fill[0].color: pair.system.ink
+    }
+  }
+
+  activities = frame {
+    left: 0px,
+    bottom: 120px,
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: geo.space.control
+      }
+    }
+  }
+
+  flashlight = frame : lockControl {
+    left: 46px,
+    bottom: 50px
+  }
+
+  camera = frame : lockControl {
+    right: 46px,
+    bottom: 50px,
+
+    glyph {
+      width: 24px,
+      height: 18px,
+      contents: cameraGlyph
+    }
+  }
+
+  homeIndicator = frame : nightHomeIndicator {
+    bottom: 0px
+  }
+}
+
+export appIcon = frame {
+  left: 520px,
+  top: 810px,
+  width: pair.sizes.app-icon,
+  height: pair.sizes.app-icon,
+  fill: pair.system.app-icon,
+  corner-radius: pair.radii.app-icon,
+  corner-smoothing: 0.6
+}
+
+export homeScreen = frame {
+  left: 2504px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: {
+    linear-gradient: {
+      angle: 180deg,
+      stops: [
+        stop(0%, color.mark.plate-top),
+        stop(100%, color.mark.plate-bottom)
+      ]
+    }
+  },
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [apps, dock, statusBar],
+
+  apps = frame {
+    left: 0px,
+    top: 86px,
+    width: 100%,
+    layout: {
+      grid: {
+        columns: [64px, 64px, 64px, 64px],
+        column-gap: pair.sizes.app-gap,
+        row-gap: pair.sizes.app-row-gap,
+        justify-content: .center
+      }
+    },
+    children: [a1, a2, a3, a4, b1, b2, b3, b4, c1, c2, c3, c4],
+
+    a1 = frame : appIcon {}
+
+    a2 = frame : appIcon {}
+
+    a3 = frame : appIcon {}
+
+    a4 = frame : appIcon {}
+
+    b1 = frame : appIcon {}
+
+    b2 = frame : appIcon {}
+
+    b3 = frame : appIcon {}
+
+    b4 = frame : appIcon {}
+
+    c1 = frame : appIcon {}
+
+    c2 = frame : appIcon {}
+
+    c3 = frame : appIcon {}
+
+    c4 = frame : appIcon {}
+  }
+
+  dock = frame {
+    left: 12px,
+    bottom: 12px,
+    width: pair.sizes.dock,
+    layout: {stack: {justify-content: .center, item-gap: pair.sizes.app-gap}},
+    fill: pair.system.app-icon,
+    filter: {type: .background-blur, radius: 20px},
+    corner-radius: pair.radii.dock,
+    corner-smoothing: 0.6,
+    padding: [geo.space.gutter, 0px],
+    children: [d1, d2, d3, d4],
+
+    d1 = frame : appIcon {}
+
+    d2 = frame : appIcon {}
+
+    d3 = frame : appIcon {}
+
+    d4 = frame : appIcon {}
+  }
+
+  statusBar = frame : nightStatusBar {
+    top: 0px
+  }
+}
+
+export stateScreen = frame {
+  left: 3206px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {
+    stack: {direction: .column, justify-content: .center, align-items: .center}
+  },
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [state, statusBar, back, homeIndicator],
+
+  state = frame : panels.unavailable {}
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  back = frame : glass.toolbarCircle {
+    left: geo.space.gutter,
+    top: geo.device.safe-top,
+    ignore-stack: .true,
+
+    glyph {
+      width: 15px,
+      height: 20px,
+      contents: backGlyph
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}

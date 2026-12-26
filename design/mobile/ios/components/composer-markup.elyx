@@ -1,3 +1,4 @@
+import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
 import "tokens/composer-size.elyx" as dim
@@ -5,11 +6,8 @@ import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
 import "components/composer-phone.elyx" as ph
 import "components/composer-photo.elyx" as photo
-import "icons/sf/composer-checkmark-17-label-semibold-n.png" as iCheckmark17LabelSemiboldN
 import "icons/sf/composer-plus-14-dlabel.png" as iPlus14Dlabel
 
-// Markup's photo, points and controls. Always dark.
-// `Marker`: a numbered point on the photo.
 @with-context(appearance="dark")
 export marker = frame {
   meta: {code: "apps/ios/src/annotate/markup-marker.tsx#Marker"},
@@ -30,7 +28,6 @@ export marker = frame {
   }
 }
 
-// `SelectionRing`.
 @with-context(appearance="dark")
 export ring = frame {
   left: 60px,
@@ -41,7 +38,6 @@ export ring = frame {
   corner-radius: geo.radii.capsule
 }
 
-// `InkSwatches`: one ink. The chosen one has a ring.
 @with-context(appearance="dark")
 export swatch = frame {
   left: 140px,
@@ -61,7 +57,7 @@ export swatch = frame {
   }
 }
 
-// A point in the row of chips.
+@variants(pointChipChosen)
 @with-context(appearance="dark")
 export pointChip = frame {
   left: 0px,
@@ -71,7 +67,7 @@ export pointChip = frame {
   fill: ship.role.button-fill,
   border: {color: ship.markup.none, width: 2px},
   corner-radius: geo.radii.capsule,
-  padding: [0px, geo.space.gutter],
+  padding: [0px, geo.sizes.chip-padding],
   children: [badge, label],
 
   badge = frame {
@@ -94,7 +90,14 @@ export pointChip = frame {
   }
 }
 
-// `MarkupControls`: inks, points, then the hint.
+@with-context(appearance="dark")
+export pointChipChosen = frame : pointChip {
+  left: 140px,
+  top: 80px,
+  border[0].color: ship.role.selected-accent,
+  fill[0].color: color.role.glass-prominent-tint
+}
+
 @with-context(appearance="dark")
 export controls = frame {
   meta: {code: "apps/ios/src/annotate/markup-controls.tsx"},
@@ -153,9 +156,9 @@ export controls = frame {
     children: add,
 
     add = frame : part.buttonOutline {
+      fill[0].color: ship.role.button-fill,
+
       glyph {
-        width: 14px,
-        height: 14px,
         contents: iPlus14Dlabel,
         display: .visible
       }
@@ -179,8 +182,6 @@ export controls = frame {
   }
 }
 
-// The editor. Save has no tint of its own, so it takes the bar's light ink. The
-// other states change what is on the photo and the last row.
 @with-context(appearance="dark")
 export editor = frame : ph.phoneDark {
   left: 480px,
@@ -193,15 +194,7 @@ export editor = frame : ph.phoneDark {
     }
   }
 
-  save = frame : part.barProminent {
-    fill[0].color: ship.role.label,
-
-    glyph {
-      width: 19px,
-      height: 18px,
-      contents: iCheckmark17LabelSemiboldN
-    }
-  }
+  save = frame : part.barProminent {}
 
   stage = frame {
     left: 16px,

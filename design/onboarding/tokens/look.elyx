@@ -1,0 +1,29 @@
+import "./linear-light.elyx" as linear-light
+import "./linear-dark.elyx" as linear-dark
+import "./vercel-light.elyx" as vercel-light
+import "./vercel-dark.elyx" as vercel-dark
+import "./nyte-dark.elyx" as nyte-dark
+import "./claude-light.elyx" as claude-light
+import "./claude-dark.elyx" as claude-dark
+import "./vesper-light.elyx" as vesper-light
+import "./vesper-dark.elyx" as vesper-dark
+
+// Written by kit/looks.mjs from the app's own themes. These are Nyte's light colours.
+@variants(linear-light.colors, linear-dark.colors, vercel-light.colors, vercel-dark.colors, nyte-dark.colors, claude-light.colors, claude-dark.colors, vesper-light.colors, vesper-dark.colors)
+export look = tokens {
+  content-primary: #2c2c2b,
+  content-secondary: #494846,
+  content-tertiary: #66635e,
+  content-quaternary: #83807b,
+  stroke-secondary: #1b150030,
+  stroke-tertiary: #1b12001c,
+  stroke-quaternary: #2a1c0012,
+  fill-primary: #1b150030,
+  fill-secondary: #2a1c0012,
+  fill-tertiary: #3b14000d,
+  bg-base: #ffffff,
+  bg-muted: #f9f8f7,
+  bg-elevated: #ffffff,
+  bg-chrome: #f0efed,
+  accent: #3884d2
+}

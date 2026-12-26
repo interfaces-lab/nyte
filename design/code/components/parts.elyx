@@ -1,0 +1,259 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typo
+import "components/source.tsx" as source
+
+// Interface text at the app's base size.
+export body = text {
+  left: 0px,
+  top: 0px,
+  fill: color.role.content-primary,
+  contents: "Body",
+  font-size: typo.font-size.text-base,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-base,
+  font-features: .tabular-figures
+}
+
+export strong = text : body {
+  left: 0px,
+  top: 40px,
+  contents: "Strong",
+  font-style: "Medium"
+}
+
+export quiet = text : body {
+  left: 0px,
+  top: 80px,
+  contents: "Quiet",
+  fill[0].color: color.role.content-tertiary
+}
+
+export small = text {
+  left: 0px,
+  top: 120px,
+  fill: color.role.content-secondary,
+  contents: "Small",
+  font-size: typo.font-size.text-sm,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-sm,
+  font-features: .tabular-figures
+}
+
+export smallQuiet = text : small {
+  left: 0px,
+  top: 160px,
+  contents: "Small quiet",
+  fill[0].color: color.role.content-tertiary
+}
+
+export error = text : small {
+  left: 0px,
+  top: 200px,
+  contents: "Choose a file.",
+  fill[0].color: color.intent-danger.content-accent
+}
+
+export mono = text {
+  left: 0px,
+  top: 240px,
+  fill: color.role.content-primary,
+  contents: "items []Item",
+  font-size: typo.font-size.text-code,
+  font-family: typo.family.mono,
+  font-style: "Regular",
+  line-height: typo.leading.text-code
+}
+
+// Dialog.Popup, made wide enough for a patch. It hangs from the top, so it grows downward and its fields stay put.
+export dialog = frame {
+  left: 300px,
+  top: 0px,
+  width: 720px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s4}
+  },
+  fill: color.role.popup-material,
+  border: {color: color.role.stroke-quaternary, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: #00000009,
+        offset: point(0px, 0px),
+        blur-radius: 6px,
+        spread: 8px
+      }
+    },
+    {
+      drop-shadow: {
+        color: #0000000a,
+        offset: point(0px, 24px),
+        blur-radius: 16px,
+        spread: 6px
+      }
+    }
+  ],
+  corner-radius: geo.radius.card,
+  padding: geo.space.s4,
+  children: head,
+
+  head = frame {
+    layout: {
+      stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s1}
+    },
+    children: [title, about],
+
+    title = text {
+      width: 100%,
+      fill: color.role.content-primary,
+      contents: "Change Parameters",
+      font-size: typo.font-size.text-lg,
+      font-family: typo.family.sans,
+      font-style: "Medium",
+      line-height: typo.leading.text-lg
+    }
+
+    about = text : body {
+      width: 100%,
+      contents: "Total in shop/price.go",
+      fill[0].color: color.role.content-secondary
+    }
+  }
+}
+
+// A field: its label, the control, and what is wrong with the answer, in one unit.
+export field = frame {
+  left: 300px,
+  top: 200px,
+  width: 688px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s1}
+  },
+  children: label,
+
+  label = text : small {
+    width: 100%,
+    contents: "To file"
+  }
+}
+
+// One parameter: a Row with its actions always shown, so the order can be changed without hovering.
+export parameterRow = frame {
+  left: 300px,
+  top: 280px,
+  width: 688px,
+  height: 28px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s2}},
+  border: {color: color.role.stroke-quaternary, sides: .bottom},
+  children: [declared, actions],
+
+  declared = text : mono {
+    width: 100%,
+    contents: "discount int"
+  }
+
+  actions = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.size.target-gap}},
+    children: [up, down, remove],
+
+    up = frame : nds.IconButton {
+      props: {icon: "arrow-up", label: "Move discount up", size: "xs"}
+    }
+
+    down = frame : nds.IconButton {
+      props: {icon: "arrow-down", label: "Move discount down", size: "xs"}
+    }
+
+    remove = frame : nds.IconButton {
+      props: {icon: "x", label: "Remove discount", size: "xs"}
+    }
+  }
+}
+
+// A file's part of an edit: the file and where the edit lands, then its patch.
+export filePatch = frame {
+  left: 300px,
+  top: 360px,
+  width: 686px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  children: [head, patch],
+
+  head = frame {
+    height: 28px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+    fill: color.role.bg-muted-translucent,
+    border: {color: color.role.stroke-quaternary, sides: .bottom},
+    padding: [0px, geo.space.s2-5],
+    children: [mark, name, folder, lands],
+
+    mark = frame : nds.FileIcon {
+      props: {path: "price.go"}
+    }
+
+    name = text : strong {
+      contents: "price.go"
+    }
+
+    folder = text : smallQuiet {
+      width: 100%,
+      contents: "shop"
+    }
+
+    lands = text : smallQuiet {
+      contents: "Written to disk"
+    }
+  }
+
+  patch = frame : source.Patch {
+    props: {patch: "@@ -1 +1 @@\n-before\n+after"},
+    width: 100%
+  }
+}
+
+// The dialog's buttons at their own widths, at its end.
+export footer = frame {
+  left: 300px,
+  top: 480px,
+  width: 688px,
+  height: 28px,
+  layout: {
+    stack: {justify-content: .end, align-items: .center, item-gap: geo.space.s2}
+  },
+  children: [cancel, go],
+
+  cancel = frame : nds.Button {
+    props: {label: "Cancel", variant: "outline"}
+  }
+
+  go = frame : nds.Button {
+    props: {label: "Preview Changes", variant: "solid"}
+  }
+}
+
+// A parameter to be taken away. It stays, last, until the change is made, so it can come back.
+export removedRow = frame : parameterRow {
+  left: 300px,
+  top: 320px,
+
+  actions {
+    overrides: [
+      insert(restore, after = .nil),
+      remove(parameterRow.actions.remove),
+      remove(parameterRow.actions.down),
+      remove(parameterRow.actions.up)
+    ]
+  }
+
+  declared {
+    fill[0].color: color.role.content-tertiary,
+    contents: "label string",
+    strikethrough: .single
+  }
+
+  restore = frame : nds.Button {
+    props: {label: "Restore", size: "xs"}
+  }
+}

@@ -4,8 +4,6 @@ import "tokens/composer-color.elyx" as ship
 import "tokens/composer-size.elyx" as dim
 import "components/composer-text.elyx" as ct
 
-// The system alert on iOS 26, which `Alert.alert` presents.
-// A button in an alert.
 @variants(preferredButton, destructiveButton)
 export button = frame {
   left: 0px,
@@ -23,11 +21,10 @@ export button = frame {
   }
 }
 
-// `isPreferred`: filled with the tint.
 export preferredButton = frame : button {
   left: 160px,
   top: 0px,
-  fill[0].color: ship.system.tint,
+  fill[0].color: color.role.accent,
 
   label {
     fill[0].color: ship.role.ink-on-solid,
@@ -36,7 +33,6 @@ export preferredButton = frame : button {
   }
 }
 
-// `style: "destructive"`.
 export destructiveButton = frame : button {
   left: 320px,
   top: 0px,
@@ -47,7 +43,6 @@ export destructiveButton = frame : button {
   }
 }
 
-// The alert over a dimmed screen. Two short buttons sit side by side.
 @variants(alertStacked)
 export alert = frame {
   left: 0px,
@@ -73,7 +68,7 @@ export alert = frame {
     filter: {type: .background-blur, radius: 30px, saturation: 1.8},
     corner-radius: dim.radii.alert,
     corner-smoothing: 0.6,
-    padding: 14px,
+    padding: geo.sizes.chip-padding,
     children: [words, actions],
 
     words = frame {
@@ -107,7 +102,6 @@ export alert = frame {
   }
 }
 
-// Buttons too long for half the width stack, with Cancel last.
 export alertStacked = frame : alert {
   left: 500px,
   top: 100px,

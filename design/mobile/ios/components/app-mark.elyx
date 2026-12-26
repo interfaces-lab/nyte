@@ -2,8 +2,8 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "icons/app-mark-moons.svg" as moons
 import "icons/nyte-mark.svg" as monoMoons
+import "icons/working-moon.svg" as workingMoonGlyph
 
-// The app icon plate with the four moons.
 export appMark = frame {
   meta: {code: "apps/ios/src/computers/nyte-mark.tsx#AppMark"},
   left: 0px,
@@ -38,7 +38,6 @@ export appMark = frame {
   }
 }
 
-// The four moons alone, in one ink.
 export nyteMark = asset {
   meta: {code: "apps/ios/src/computers/nyte-mark.tsx#NyteMark"},
   left: 160px,
@@ -47,4 +46,15 @@ export nyteMark = asset {
   height: geo.sizes.nyte-mark,
   fill: color.role.label,
   contents: monoMoons
+}
+
+// An agent is working. The mark above names Nyte. See design/brand/screens/signs.elyx.
+export workingMoon = asset {
+  meta: {code: "apps/ios/src/activity/live-activity.tsx#Moon"},
+  left: 280px,
+  top: 0px,
+  width: geo.sizes.nyte-mark,
+  height: geo.sizes.nyte-mark,
+  fill: color.tile.blue,
+  contents: workingMoonGlyph
 }

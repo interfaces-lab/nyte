@@ -1,0 +1,1762 @@
+import "components/parts.elyx" as parts
+import "components/signs.tsx" as signs
+
+export whichSign = frame : parts.page {
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(header, after = .nil),
+    insert(fourSigns, after = header),
+    insert(choosing, after = fourSigns)
+  ],
+
+  header = frame : parts.pageHeader {
+    title {
+      contents: "The mark and the moon"
+    }
+
+    summary {
+      contents: "The mark says this is Nyte. The moon says an agent is working. Each sign has one meaning, so none stands in for another."
+    }
+  }
+
+  fourSigns = frame : parts.section {
+    overrides: [insert(signRow, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "Four signs"
+      }
+    }
+
+    signRow = frame : parts.row {
+      overrides: [
+        insert(markCard, after = .nil),
+        insert(moonCard, after = markCard),
+        insert(ringCard, after = moonCard),
+        insert(darkCard, after = ringCard)
+      ],
+
+      markCard = frame : parts.signCard {
+        show {
+          overrides: [insert(markCardSign0, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "The mark"
+          }
+
+          says {
+            contents: "“This is Nyte.”"
+          }
+
+          uses {
+            contents: "Names, opens or signs for Nyte: the app icon, the menu bar, the window while it opens, a link to Nyte."
+          }
+
+          source {
+            contents: "NYTE_MARK_PATH, NyteAppIcon"
+          }
+        }
+
+        markCardSign0 = frame : signs.Mark {
+          width: 64px,
+          height: 64px
+        }
+      }
+
+      moonCard = frame : parts.signCard {
+        show {
+          overrides: [insert(moonCardSign0, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "The working moon"
+          }
+
+          says {
+            contents: "“An agent is working.”"
+          }
+
+          uses {
+            contents: "An agent’s turn while it runs or retries: chats, subagents, tool calls, the Live Activity."
+          }
+
+          source {
+            contents: "Spinner"
+          }
+        }
+
+        moonCardSign0 = frame : signs.PixelMoon {
+          width: 64px,
+          height: 64px
+        }
+      }
+
+      ringCard = frame : parts.signCard {
+        show {
+          overrides: [insert(ringCardSign0, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "The ring"
+          }
+
+          says {
+            contents: "“The app is waiting.”"
+          }
+
+          uses {
+            contents: "Anything else that takes time: files, pages, the network, shell jobs, a restart."
+          }
+
+          source {
+            contents: "Loader"
+          }
+        }
+
+        ringCardSign0 = frame : signs.Ring {
+          width: 48px,
+          height: 48px
+        }
+      }
+
+      darkCard = frame : parts.signCard {
+        show {
+          overrides: [insert(darkCardSign0, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "The moon icon"
+          }
+
+          says {
+            contents: "“Dark appearance.”"
+          }
+
+          uses {
+            contents: "A choice between light and dark, beside the sun. Nothing else."
+          }
+
+          source {
+            contents: "Icon name=\"moon\""
+          }
+        }
+
+        darkCardSign0 = frame : signs.Glyph {
+          props: {name: "moon", size: "lg"}
+        }
+      }
+    }
+  }
+
+  choosing = frame : parts.section {
+    overrides: [insert(choosingList, after = parts.section.words)],
+
+    words {
+      heading {
+        contents: "Which one to draw"
+      }
+
+      note {
+        contents: "Take the first question that is true."
+      }
+    }
+
+    choosingList = frame : parts.list {
+      overrides: [
+        insert(asksNyte, after = .nil),
+        insert(asksWorking, after = asksNyte),
+        insert(asksWaiting, after = asksWorking),
+        insert(asksLoading, after = asksWaiting),
+        insert(asksDark, after = asksLoading),
+        insert(asksNone, after = asksDark)
+      ],
+
+      asksNyte = frame : parts.choice {
+        question {
+          contents: "Does it name Nyte, open it, or show it opening?"
+        }
+
+        sign {
+          overrides: [insert(asksNyteSign, after = .nil)]
+        }
+
+        answer {
+          contents: "The mark. The app icon where there is room for a tile."
+        }
+
+        asksNyteSign = frame : signs.Mark {
+          width: 20px,
+          height: 20px
+        }
+      }
+
+      asksWorking = frame : parts.choice {
+        question {
+          contents: "Is an agent’s turn running or retrying?"
+        }
+
+        sign {
+          overrides: [insert(asksWorkingSign, after = .nil)]
+        }
+
+        answer {
+          contents: "The working moon"
+        }
+
+        asksWorkingSign = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      asksWaiting = frame : parts.choice {
+        question {
+          contents: "Is an agent waiting for the owner?"
+        }
+
+        sign {
+          overrides: [insert(asksWaitingSign, after = .nil)]
+        }
+
+        answer {
+          contents: "The question bubble. An agent that waits isn’t working."
+        }
+
+        asksWaitingSign = frame : signs.Glyph {
+          props: {ink: "warning", name: "bubble-question"}
+        }
+      }
+
+      asksLoading = frame : parts.choice {
+        question {
+          contents: "Is anything else loading or running?"
+        }
+
+        sign {
+          overrides: [insert(asksLoadingSign, after = .nil)]
+        }
+
+        answer {
+          contents: "The ring"
+        }
+
+        asksLoadingSign = frame : signs.Ring {
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      asksDark = frame : parts.choice {
+        question {
+          contents: "Does it choose dark appearance?"
+        }
+
+        sign {
+          overrides: [insert(asksDarkSign, after = .nil)]
+        }
+
+        answer {
+          contents: "The moon icon"
+        }
+
+        asksDarkSign = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+      }
+
+      asksNone = frame : parts.choice {
+        question {
+          contents: "None of these?"
+        }
+
+        answer {
+          contents: "No moon and no mark. Night is the name, not a decoration."
+        }
+      }
+    }
+  }
+}
+
+export howToDraw = frame : parts.page {
+  left: 1360px,
+  top: 0px,
+  overrides: [
+    insert(header, after = .nil),
+    insert(markForms, after = header),
+    insert(markOpening, after = markForms),
+    insert(moonPhases, after = markOpening),
+    insert(markRules, after = moonPhases),
+    insert(moonRules, after = markRules)
+  ],
+
+  header = frame : parts.pageHeader {
+    title {
+      contents: "How to draw them"
+    }
+
+    summary {
+      contents: "Both are drawn from the code that ships them: packages/ui/src/nyte-mark.ts and spinner-frames.ts."
+    }
+  }
+
+  markForms = frame : parts.section {
+    overrides: [insert(markFormRow, after = parts.section.words)],
+
+    words {
+      heading {
+        contents: "The mark"
+      }
+
+      note {
+        contents: "Four crescents, two small on the left and two large on the right. One shape in every form."
+      }
+    }
+
+    markFormRow = frame : parts.row {
+      overrides: [
+        insert(iconNight, after = .nil),
+        insert(iconDay, after = iconNight),
+        insert(inkLight, after = iconDay),
+        insert(inkDark, after = inkLight)
+      ],
+
+      iconNight = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(iconNightSign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "App icon, dark. Also every static icon: Finder, Windows, iOS, the website."
+        }
+
+        iconNightSign0 = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 72px,
+          height: 72px
+        }
+      }
+
+      iconDay = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(iconDaySign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "App icon, light. Settings and the menu bar’s menu follow the appearance, and the Dock has a setting."
+        }
+
+        iconDaySign0 = frame : signs.AppIcon {
+          props: {look: "day"},
+          width: 72px,
+          height: 72px
+        }
+      }
+
+      inkLight = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(inkLightSign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "One ink on light: the text colour around it"
+        }
+
+        inkLightSign0 = frame : signs.Mark {
+          width: 56px,
+          height: 56px
+        }
+      }
+
+      inkDark = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(inkDarkSign0, after = .nil)],
+          fill[0].color: #0c1020,
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "One ink on dark. No gradient outside the app icon."
+        }
+
+        inkDarkSign0 = frame : signs.Mark {
+          props: {ink: "white"},
+          width: 56px,
+          height: 56px
+        }
+      }
+    }
+  }
+
+  markOpening = frame : parts.section {
+    overrides: [insert(openingRow, after = parts.section.words)],
+
+    words {
+      heading {
+        contents: "The mark, opening"
+      }
+
+      note {
+        contents: "The moons light in turn, clockwise from the upper left, 1.6 s a round. It moves only while Nyte opens."
+      }
+    }
+
+    openingRow = frame : parts.row {
+      overrides: [
+        insert(lead1, after = .nil),
+        insert(lead2, after = lead1),
+        insert(lead3, after = lead2),
+        insert(lead4, after = lead3)
+      ],
+
+      lead1 = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(lead1Sign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "0 ms"
+        }
+
+        lead1Sign0 = frame : signs.Mark {
+          props: {ink: "secondary", leading: 1},
+          width: 56px,
+          height: 56px
+        }
+      }
+
+      lead2 = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(lead2Sign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "400 ms"
+        }
+
+        lead2Sign0 = frame : signs.Mark {
+          props: {ink: "secondary", leading: 2},
+          width: 56px,
+          height: 56px
+        }
+      }
+
+      lead3 = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(lead3Sign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "800 ms"
+        }
+
+        lead3Sign0 = frame : signs.Mark {
+          props: {ink: "secondary", leading: 3},
+          width: 56px,
+          height: 56px
+        }
+      }
+
+      lead4 = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(lead4Sign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "1,200 ms, then again"
+        }
+
+        lead4Sign0 = frame : signs.Mark {
+          props: {ink: "secondary", leading: 4},
+          width: 56px,
+          height: 56px
+        }
+      }
+    }
+  }
+
+  moonPhases = frame : parts.section {
+    overrides: [
+      insert(phases, after = parts.section.words),
+      insert(moonFormRow, after = phases)
+    ],
+
+    words {
+      heading {
+        contents: "The working moon"
+      }
+
+      note {
+        contents: "A 5 by 5 dithered disc. 16 phases in 1.6 s, stepped and never eased. Every moon on screen is in the same phase."
+      }
+    }
+
+    phases = frame : parts.captioned {
+      width: 944px,
+
+      show {
+        overrides: [
+          insert(phasesSign0, after = .nil),
+          insert(phasesSign1, after = phasesSign0),
+          insert(phasesSign2, after = phasesSign1),
+          insert(phasesSign3, after = phasesSign2),
+          insert(phasesSign4, after = phasesSign3),
+          insert(phasesSign5, after = phasesSign4),
+          insert(phasesSign6, after = phasesSign5),
+          insert(phasesSign7, after = phasesSign6),
+          insert(phasesSign8, after = phasesSign7),
+          insert(phasesSign9, after = phasesSign8),
+          insert(phasesSign10, after = phasesSign9),
+          insert(phasesSign11, after = phasesSign10),
+          insert(phasesSign12, after = phasesSign11),
+          insert(phasesSign13, after = phasesSign12),
+          insert(phasesSign14, after = phasesSign13),
+          insert(phasesSign15, after = phasesSign14)
+        ],
+        layout.stack.item-gap: 22px
+      }
+
+      caption {
+        contents: "One turn. Under reduced motion it stands on the seventh."
+      }
+
+      phasesSign0 = frame : signs.PixelMoon {
+        props: {frame: 0},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign1 = frame : signs.PixelMoon {
+        props: {frame: 1},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign2 = frame : signs.PixelMoon {
+        props: {frame: 2},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign3 = frame : signs.PixelMoon {
+        props: {frame: 3},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign4 = frame : signs.PixelMoon {
+        props: {frame: 4},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign5 = frame : signs.PixelMoon {
+        props: {frame: 5},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign6 = frame : signs.PixelMoon {
+        props: {frame: 6},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign7 = frame : signs.PixelMoon {
+        props: {frame: 7},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign8 = frame : signs.PixelMoon {
+        props: {frame: 8},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign9 = frame : signs.PixelMoon {
+        props: {frame: 9},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign10 = frame : signs.PixelMoon {
+        props: {frame: 10},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign11 = frame : signs.PixelMoon {
+        props: {frame: 11},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign12 = frame : signs.PixelMoon {
+        props: {frame: 12},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign13 = frame : signs.PixelMoon {
+        props: {frame: 13},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign14 = frame : signs.PixelMoon {
+        props: {frame: 14},
+        width: 32px,
+        height: 32px
+      }
+
+      phasesSign15 = frame : signs.PixelMoon {
+        props: {frame: 15},
+        width: 32px,
+        height: 32px
+      }
+    }
+
+    moonFormRow = frame : parts.row {
+      overrides: [
+        insert(moonSizes, after = .nil),
+        insert(moonWorking, after = moonSizes),
+        insert(moonRetrying, after = moonWorking),
+        insert(moonActivity, after = moonRetrying)
+      ],
+
+      moonSizes = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [
+            insert(moonSizesSign0, after = .nil),
+            insert(moonSizesSign1, after = moonSizesSign0),
+            insert(moonSizesSign2, after = moonSizesSign1),
+            insert(moonSizesSign3, after = moonSizesSign2),
+            insert(moonSizesSign4, after = moonSizesSign3),
+            insert(moonSizesSign5, after = moonSizesSign4)
+          ],
+          layout.stack.item-gap: 10px
+        }
+
+        caption {
+          contents: "12, 14, 16, 20, 24 and 32 px. 16 beside a default icon."
+        }
+
+        moonSizesSign0 = frame : signs.PixelMoon {
+          width: 12px,
+          height: 12px
+        }
+
+        moonSizesSign1 = frame : signs.PixelMoon {
+          width: 14px,
+          height: 14px
+        }
+
+        moonSizesSign2 = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+
+        moonSizesSign3 = frame : signs.PixelMoon {
+          width: 20px,
+          height: 20px
+        }
+
+        moonSizesSign4 = frame : signs.PixelMoon {
+          width: 24px,
+          height: 24px
+        }
+
+        moonSizesSign5 = frame : signs.PixelMoon {
+          width: 32px,
+          height: 32px
+        }
+      }
+
+      moonWorking = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(moonWorkingSign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "Working: the secondary text colour"
+        }
+
+        moonWorkingSign0 = frame : signs.PixelMoon {
+          width: 32px,
+          height: 32px
+        }
+      }
+
+      moonRetrying = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(moonRetryingSign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "Retrying: the warning colour"
+        }
+
+        moonRetryingSign0 = frame : signs.PixelMoon {
+          props: {ink: "warning"},
+          width: 32px,
+          height: 32px
+        }
+      }
+
+      moonActivity = frame : parts.captioned {
+        width: 224px,
+
+        show {
+          overrides: [insert(moonActivitySign0, after = .nil)],
+          layout.stack.item-gap: 16px
+        }
+
+        caption {
+          contents: "Live Activity: blue. It stands still there."
+        }
+
+        moonActivitySign0 = frame : signs.PixelMoon {
+          props: {ink: "activity"},
+          width: 32px,
+          height: 32px
+        }
+      }
+    }
+  }
+
+  markRules = frame : parts.section {
+    overrides: [insert(markRuleRow, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "Rules for the mark"
+      }
+    }
+
+    markRuleRow = frame : parts.row {
+      overrides: [
+        insert(markDo, after = .nil),
+        insert(markDont, after = markDo)
+      ],
+
+      markDo = frame : parts.rules {
+        heading {
+          contents: "Do"
+        }
+
+        lines {
+          contents: "•  Take the path from nyte-mark.ts, or the icon from NyteAppIcon.\n•  Draw it in one ink, the colour of the text beside it.\n•  Keep it at 16 px or larger, so the cuts stay open.\n•  Write “Nyte” beside it, or as its label, wherever it is a control."
+        }
+      }
+
+      markDont = frame : parts.rules {
+        heading {
+          contents: "Don’t"
+        }
+
+        lines {
+          contents: "•  Don’t use it for progress or an agent’s state.\n•  Don’t split it. One crescent alone isn’t the mark.\n•  Don’t rotate, outline, dither or recolour its moons one by one.\n•  Don’t set the app icon inside another tile."
+        }
+      }
+    }
+  }
+
+  moonRules = frame : parts.section {
+    overrides: [insert(moonRuleRow, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "Rules for the working moon"
+      }
+    }
+
+    moonRuleRow = frame : parts.row {
+      overrides: [
+        insert(moonDo, after = .nil),
+        insert(moonDont, after = moonDo)
+      ],
+
+      moonDo = frame : parts.rules {
+        heading {
+          contents: "Do"
+        }
+
+        lines {
+          contents: "•  Use Spinner. Don’t draw another moon.\n•  Remove it as soon as the turn ends, fails or waits.\n•  Pass a label when no text beside it says the agent is working.\n•  In the terminal, use the braille moon in constants.ts."
+        }
+      }
+
+      moonDont = frame : parts.rules {
+        heading {
+          contents: "Don’t"
+        }
+
+        lines {
+          contents: "•  Don’t use it as Nyte’s logo or as an icon that stands still in a menu.\n•  Don’t smooth it into a crescent. The pixels tell it apart from the mark and the moon icon.\n•  Don’t use it for files, pages, the network or shell jobs.\n•  Don’t put it in a button. Set loading on the button."
+        }
+      }
+    }
+  }
+}
+
+export whereUsed = frame : parts.page {
+  left: 2720px,
+  top: 0px,
+  overrides: [
+    insert(header, after = .nil),
+    insert(toChange, after = header),
+    insert(toDecide, after = toChange),
+    insert(usesMark, after = toDecide),
+    insert(usesMoon, after = usesMark),
+    insert(usesDark, after = usesMoon)
+  ],
+
+  header = frame : parts.pageHeader {
+    title {
+      contents: "Where each one is used"
+    }
+
+    summary {
+      contents: "Every place that draws a sign today, by what it means. The first list draws the wrong sign."
+    }
+  }
+
+  toChange = frame : parts.section {
+    overrides: [insert(toChangeList, after = parts.section.words)],
+
+    words {
+      heading {
+        contents: "To change"
+      }
+
+      note {
+        contents: "What it draws now, then what it should draw."
+      }
+    }
+
+    toChangeList = frame : parts.list {
+      overrides: [
+        insert(fixSwitch, after = .nil),
+        insert(fixOpen, after = fixSwitch),
+        insert(fixCommand, after = fixOpen),
+        insert(fixAbout, after = fixCommand),
+        insert(fixGlyph, after = fixAbout),
+        insert(fixToast, after = fixGlyph),
+        insert(fixActivity, after = fixToast),
+        insert(fixTerminal, after = fixActivity)
+      ],
+
+      fixSwitch = frame : parts.fix {
+        now {
+          overrides: [insert(fixSwitchNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixSwitchNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "Window switch, Nyte and Nyte Code"
+          }
+
+          why {
+            contents: "The moon icon stands for Nyte."
+          }
+        }
+
+        source {
+          contents: "desktop shell/window-switch.tsx"
+        }
+
+        fixSwitchNow = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+
+        fixSwitchNext = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      fixOpen = frame : parts.fix {
+        now {
+          overrides: [insert(fixOpenNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixOpenNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "“Open in Nyte” on Nyte Code’s chat"
+          }
+
+          why {
+            contents: "The moon icon stands for Nyte."
+          }
+        }
+
+        source {
+          contents: "desktop code/chat-dock.tsx"
+        }
+
+        fixOpenNow = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+
+        fixOpenNext = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      fixCommand = frame : parts.fix {
+        now {
+          overrides: [insert(fixCommandNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixCommandNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "“Switch to Nyte” in Nyte Code’s commands"
+          }
+
+          why {
+            contents: "The moon icon stands for Nyte."
+          }
+        }
+
+        source {
+          contents: "desktop code/app-commands.ts"
+        }
+
+        fixCommandNow = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+
+        fixCommandNext = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      fixAbout = frame : parts.fix {
+        now {
+          overrides: [insert(fixAboutNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixAboutNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "About Nyte"
+          }
+
+          why {
+            contents: "The one dialog about the app shows a dark mode icon."
+          }
+        }
+
+        source {
+          contents: "desktop shell/about-dialog.tsx"
+        }
+
+        fixAboutNow = frame : signs.Glyph {
+          props: {name: "moon", size: "lg"}
+        }
+
+        fixAboutNext = frame : signs.AppIcon {
+          props: {look: "day"},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      fixGlyph = frame : parts.fix {
+        now {
+          overrides: [insert(fixGlyphNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixGlyphNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "The nyte icon in @nyte-ai/ui, on the website’s /next page"
+          }
+
+          why {
+            contents: "It is a working moon that never moves."
+          }
+        }
+
+        source {
+          contents: "ui glyphs/nyte.ts"
+        }
+
+        fixGlyphNow = frame : signs.Glyph {
+          props: {name: "nyte"}
+        }
+
+        fixGlyphNext = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      fixToast = frame : parts.fix {
+        now {
+          overrides: [insert(fixToastNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixToastNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "“Restarting the server…”, and every loading toast"
+          }
+
+          why {
+            contents: "No agent is working."
+          }
+        }
+
+        source {
+          contents: "ui toast.tsx"
+        }
+
+        fixToastNow = frame : signs.PixelMoon {
+          props: {ink: "primary"},
+          width: 16px,
+          height: 16px
+        }
+
+        fixToastNext = frame : signs.Ring {
+          props: {ink: "primary"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      fixActivity = frame : parts.fix {
+        now {
+          overrides: [insert(fixActivityNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixActivityNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "Live Activity when one chat needs you"
+          }
+
+          why {
+            contents: "The agent has stopped for an answer. The hand in the headline says so; the large sign is Nyte’s."
+          }
+        }
+
+        source {
+          contents: "ios activity/live-activity.tsx"
+        }
+
+        fixActivityNow = frame : signs.PixelMoon {
+          props: {ink: "activity"},
+          width: 28px,
+          height: 28px
+        }
+
+        fixActivityNext = frame : signs.Mark {
+          props: {ink: "activity"},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      fixTerminal = frame : parts.fix {
+        now {
+          overrides: [insert(fixTerminalNow, after = .nil)]
+        }
+
+        next {
+          overrides: [insert(fixTerminalNext, after = .nil)]
+        }
+
+        words {
+          name {
+            contents: "Terminal welcome while Nyte opens"
+          }
+
+          why {
+            contents: "The mark beside it already moves. No agent is working yet."
+          }
+        }
+
+        source {
+          contents: "tui chrome/welcome.tsx"
+        }
+
+        fixTerminalNow = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+
+        fixTerminalNext = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 20px,
+          height: 20px
+        }
+      }
+    }
+  }
+
+  toDecide = frame : parts.section {
+    overrides: [insert(toDecideList, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "To decide"
+      }
+    }
+
+    toDecideList = frame : parts.list {
+      overrides: [
+        insert(restartShade, after = .nil),
+        insert(phoneChats, after = restartShade)
+      ],
+
+      restartShade = frame : parts.place {
+        sign {
+          overrides: [insert(restartShadeSign, after = .nil)]
+        }
+
+        name {
+          contents: "Shade over the window as the server restarts"
+        }
+
+        detail {
+          contents: "It covers more as running chats pause, so it is the working moon at the size of the window. It should have the moon’s pixels. The uncommitted version draws a smooth circle."
+        }
+
+        source {
+          contents: "desktop update/moon.ts"
+        }
+
+        restartShadeSign = frame : signs.PixelMoon {
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      phoneChats = frame : parts.place {
+        sign {
+          overrides: [insert(phoneChatsSign, after = .nil)]
+        }
+
+        name {
+          contents: "iPhone, a working chat"
+        }
+
+        detail {
+          contents: "Apple’s progress symbol, while the lock screen shows the moon for the same chat"
+        }
+
+        source {
+          contents: "ios ui/run-state.ts"
+        }
+
+        phoneChatsSign = frame : signs.Glyph {
+          props: {name: "more-horizontal"}
+        }
+      }
+    }
+  }
+
+  usesMark = frame : parts.section {
+    overrides: [insert(usesMarkList, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "The mark"
+      }
+    }
+
+    usesMarkList = frame : parts.list {
+      overrides: [
+        insert(useIcon, after = .nil),
+        insert(useSettings, after = useIcon),
+        insert(useMenuBar, after = useSettings),
+        insert(useSplash, after = useMenuBar),
+        insert(useCommand, after = useSplash),
+        insert(useWelcome, after = useCommand),
+        insert(useOffline, after = useWelcome),
+        insert(useTerminal, after = useOffline),
+        insert(useSite, after = useTerminal),
+        insert(useFavicon, after = useSite),
+        insert(useDesign, after = useFavicon)
+      ],
+
+      useIcon = frame : parts.place {
+        sign {
+          overrides: [insert(useIconSign, after = .nil)]
+        }
+
+        name {
+          contents: "App icon"
+        }
+
+        detail {
+          contents: "Dock, Finder, Windows, the iOS home screen"
+        }
+
+        source {
+          contents: "desktop build/icon.icon, icon-ios.png"
+        }
+
+        useIconSign = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useSettings = frame : parts.place {
+        sign {
+          overrides: [insert(useSettingsSign, after = .nil)]
+        }
+
+        name {
+          contents: "Settings"
+        }
+
+        detail {
+          contents: "Server in the sidebar, the server’s card, Updates"
+        }
+
+        source {
+          contents: "desktop settings/app-icon.tsx"
+        }
+
+        useSettingsSign = frame : signs.AppIcon {
+          props: {look: "day"},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useMenuBar = frame : parts.place {
+        sign {
+          overrides: [insert(useMenuBarSign, after = .nil)]
+        }
+
+        name {
+          contents: "Menu bar"
+        }
+
+        detail {
+          contents: "18 px in one ink. Its menu opens with the app icon."
+        }
+
+        source {
+          contents: "desktop main/host-tray.ts"
+        }
+
+        useMenuBarSign = frame : signs.Mark {
+          width: 18px,
+          height: 18px
+        }
+      }
+
+      useSplash = frame : parts.place {
+        sign {
+          overrides: [insert(useSplashSign, after = .nil)]
+        }
+
+        name {
+          contents: "Window while Nyte opens"
+        }
+
+        detail {
+          contents: "56 px, moving"
+        }
+
+        source {
+          contents: "desktop shared/splash.ts"
+        }
+
+        useSplashSign = frame : signs.Mark {
+          props: {ink: "secondary", leading: 2},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useCommand = frame : parts.place {
+        sign {
+          overrides: [insert(useCommandSign, after = .nil)]
+        }
+
+        name {
+          contents: "Command palette"
+        }
+
+        detail {
+          contents: "18 px, at the end of the footer"
+        }
+
+        source {
+          contents: "ui command.tsx"
+        }
+
+        useCommandSign = frame : signs.Mark {
+          props: {ink: "tertiary"},
+          width: 18px,
+          height: 18px
+        }
+      }
+
+      useWelcome = frame : parts.place {
+        sign {
+          overrides: [insert(useWelcomeSign, after = .nil)]
+        }
+
+        name {
+          contents: "iPhone, first screen"
+        }
+
+        detail {
+          contents: "64 px"
+        }
+
+        source {
+          contents: "ios computers/welcome-screen.tsx"
+        }
+
+        useWelcomeSign = frame : signs.Mark {
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useOffline = frame : parts.place {
+        sign {
+          overrides: [insert(useOfflineSign, after = .nil)]
+        }
+
+        name {
+          contents: "iPhone, computer offline"
+        }
+
+        detail {
+          contents: "22 px, on the drawing of the computer"
+        }
+
+        source {
+          contents: "ios ui/offline-empty-state.tsx"
+        }
+
+        useOfflineSign = frame : signs.Mark {
+          props: {ink: "secondary"},
+          width: 22px,
+          height: 22px
+        }
+      }
+
+      useTerminal = frame : parts.place {
+        sign {
+          overrides: [insert(useTerminalSign, after = .nil)]
+        }
+
+        name {
+          contents: "Terminal welcome"
+        }
+
+        detail {
+          contents: "In braille dots, moving"
+        }
+
+        source {
+          contents: "tui lib/mark.ts"
+        }
+
+        useTerminalSign = frame : signs.Mark {
+          props: {ink: "secondary", leading: 1},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useSite = frame : parts.place {
+        sign {
+          overrides: [insert(useSiteSign, after = .nil)]
+        }
+
+        name {
+          contents: "Website"
+        }
+
+        detail {
+          contents: "The hero, the Nyte tile, the download card and share images"
+        }
+
+        source {
+          contents: "web components/brand/mark.tsx"
+        }
+
+        useSiteSign = frame : signs.Mark {
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useFavicon = frame : parts.place {
+        sign {
+          overrides: [insert(useFaviconSign, after = .nil)]
+        }
+
+        name {
+          contents: "Website, as the icon"
+        }
+
+        detail {
+          contents: "Browser tab, home screen, the install guide"
+        }
+
+        source {
+          contents: "web public/icon.svg, app-icon.png"
+        }
+
+        useFaviconSign = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 28px,
+          height: 28px
+        }
+      }
+
+      useDesign = frame : parts.place {
+        sign {
+          overrides: [insert(useDesignSign, after = .nil)]
+        }
+
+        name {
+          contents: "Design site"
+        }
+
+        detail {
+          contents: "20 px in the header, 32 px on its front page"
+        }
+
+        source {
+          contents: "web design-site/mark.tsx"
+        }
+
+        useDesignSign = frame : signs.Mark {
+          width: 20px,
+          height: 20px
+        }
+      }
+    }
+  }
+
+  usesMoon = frame : parts.section {
+    overrides: [insert(usesMoonList, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "The working moon"
+      }
+    }
+
+    usesMoonList = frame : parts.list {
+      overrides: [
+        insert(useRows, after = .nil),
+        insert(useRetry, after = useRows),
+        insert(useTools, after = useRetry),
+        insert(useSide, after = useTools),
+        insert(useLive, after = useSide),
+        insert(useStatus, after = useLive)
+      ],
+
+      useRows = frame : parts.place {
+        sign {
+          overrides: [insert(useRowsSign, after = .nil)]
+        }
+
+        name {
+          contents: "Chats and subagents"
+        }
+
+        detail {
+          contents: "Sidebar rows, search, the status filter, side chat tabs, the task list, subagent cards"
+        }
+
+        source {
+          contents: "desktop shared/task-mark.tsx"
+        }
+
+        useRowsSign = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      useRetry = frame : parts.place {
+        sign {
+          overrides: [insert(useRetrySign, after = .nil)]
+        }
+
+        name {
+          contents: "The same places, retrying"
+        }
+
+        detail {
+          contents: "In the warning colour"
+        }
+
+        source {
+          contents: "desktop shared/task-mark.tsx"
+        }
+
+        useRetrySign = frame : signs.PixelMoon {
+          props: {ink: "warning"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      useTools = frame : parts.place {
+        sign {
+          overrides: [insert(useToolsSign, after = .nil)]
+        }
+
+        name {
+          contents: "Tool calls"
+        }
+
+        detail {
+          contents: "In place of the tool’s icon while it runs"
+        }
+
+        source {
+          contents: "desktop chat/tools/tool-card.tsx"
+        }
+
+        useToolsSign = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      useSide = frame : parts.place {
+        sign {
+          overrides: [insert(useSideSign, after = .nil)]
+        }
+
+        name {
+          contents: "Side chat"
+        }
+
+        detail {
+          contents: "While it starts"
+        }
+
+        source {
+          contents: "desktop side-chat/side-chat-panel.tsx"
+        }
+
+        useSideSign = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      useLive = frame : parts.place {
+        sign {
+          overrides: [insert(useLiveSign, after = .nil)]
+        }
+
+        name {
+          contents: "Live Activity and Dynamic Island"
+        }
+
+        detail {
+          contents: "While agents work. Standing still."
+        }
+
+        source {
+          contents: "ios activity/live-activity.tsx"
+        }
+
+        useLiveSign = frame : signs.PixelMoon {
+          props: {ink: "activity"},
+          width: 16px,
+          height: 16px
+        }
+      }
+
+      useStatus = frame : parts.place {
+        sign {
+          overrides: [insert(useStatusSign, after = .nil)]
+        }
+
+        name {
+          contents: "Terminal, a turn’s status"
+        }
+
+        detail {
+          contents: "In braille dots, 7 phases"
+        }
+
+        source {
+          contents: "tui transcript/status.tsx"
+        }
+
+        useStatusSign = frame : signs.PixelMoon {
+          width: 16px,
+          height: 16px
+        }
+      }
+    }
+  }
+
+  usesDark = frame : parts.section {
+    overrides: [insert(usesDarkList, after = parts.section.words)],
+
+    words {
+      note {
+        display: .none
+      }
+
+      heading {
+        contents: "The moon icon"
+      }
+    }
+
+    usesDarkList = frame : parts.list {
+      overrides: [
+        insert(usePage, after = .nil),
+        insert(useTheme, after = usePage)
+      ],
+
+      usePage = frame : parts.place {
+        sign {
+          overrides: [insert(usePageSign, after = .nil)]
+        }
+
+        name {
+          contents: "Browser, page appearance"
+        }
+
+        detail {
+          contents: "“Dark”, beside light and system"
+        }
+
+        source {
+          contents: "desktop browser/browser-device-menu.tsx"
+        }
+
+        usePageSign = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+      }
+
+      useTheme = frame : parts.place {
+        sign {
+          overrides: [insert(useThemeSign, after = .nil)]
+        }
+
+        name {
+          contents: "Website theme"
+        }
+
+        detail {
+          contents: "“Dark”, and the button while the page is dark"
+        }
+
+        source {
+          contents: "web site-nav/theme-toggle.tsx"
+        }
+
+        useThemeSign = frame : signs.Glyph {
+          props: {name: "moon"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,328 @@
+import "tokens/space.elyx" as geo
+import "components/home-kit.elyx" as kit
+import "components/grouped-list.elyx" as grouped
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/home-empty-retry.png" as retryGlyph
+import "screens/home.elyx" as homeBoards
+
+@variants(archivedSwipe, archivedFailed)
+export archivedPage = frame : kit.listPage {
+  meta: {
+    actions: "archived.shortcut-new-agent archived.shortcut-palette",
+    code: "apps/ios/src/inbox/inbox-screen.tsx#InboxScreen",
+    surface: "ios-home/Archived chats"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(content, after = .nil)],
+
+  bar {
+    back {
+      connections[0].target: homeBoards.home,
+      meta: {actions: "archived.back", surface: "ios-home/Archived chats"}
+    }
+
+    action {
+      display: .hidden
+    }
+
+    title {
+      contents: "Archived Chats"
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [
+      nyteHeader,
+      nyteCard,
+      storeHeader,
+      storeCard,
+      siteHeader,
+      siteCard,
+      more
+    ],
+
+    nyteHeader = frame : grouped.folderHeader {
+      height: geo.sizes.target,
+      padding-top: geo.space.tight,
+
+      add {
+        display: .none
+      }
+
+      collapse {
+        display: .none
+      }
+    }
+
+    nyteCard = frame : grouped.folderCard {
+      overrides: [insert(third, after = grouped.folderCard.second)],
+
+      second {
+        body {
+          border[0].visible: .true,
+
+          trail {
+            time {
+              contents: "Dec 15"
+            }
+          }
+
+          texts {
+            title {
+              contents: "Rename computers to hosts"
+            }
+          }
+        }
+
+        @with-variant(grouped.codexTile)
+        tile {}
+      }
+
+      @with-variant(grouped.finishedGroupedRow)
+      first {
+        meta: {
+          actions: "archived.open-chat",
+          surface: "ios-home/Archived chats"
+        },
+
+        body {
+          trail {
+            time {
+              contents: "2d"
+            }
+          }
+
+          texts {
+            title {
+              contents: "Draw the pairing QR code"
+            }
+          }
+        }
+      }
+
+      third = frame : grouped.failedGroupedRow {
+        body {
+          border[0].visible: .false,
+
+          texts {
+            title {
+              contents: "Try SQLite for saved chats"
+            }
+
+            detail {
+              contents: "Failed"
+            }
+          }
+
+          trail {
+            time {
+              contents: "Dec 11"
+            }
+          }
+        }
+      }
+    }
+
+    storeHeader = frame : grouped.folderHeader {
+      height: geo.sizes.target,
+
+      add {
+        display: .none
+      }
+
+      collapse {
+        display: .none
+      }
+
+      name {
+        contents: "nyte-store"
+      }
+    }
+
+    storeCard = frame : grouped.folderCard {
+      second {
+        body {
+          trail {
+            time {
+              contents: "Nov 30"
+            }
+          }
+
+          texts {
+            title {
+              contents: "Add Apple Pay to checkout"
+            }
+          }
+        }
+
+        @with-variant(grouped.codexTile)
+        tile {}
+      }
+
+      @with-variant(grouped.finishedGroupedRow)
+      first {
+        body {
+          trail {
+            time {
+              contents: "Dec 8"
+            }
+          }
+
+          texts {
+            title {
+              contents: "Seed the product catalog"
+            }
+          }
+        }
+      }
+    }
+
+    siteHeader = frame : grouped.folderHeader {
+      height: geo.sizes.target,
+
+      add {
+        display: .none
+      }
+
+      collapse {
+        display: .none
+      }
+
+      name {
+        contents: "website"
+      }
+    }
+
+    siteCard = frame : grouped.folderCard {
+      overrides: [remove(grouped.folderCard.first)],
+
+      second {
+        body {
+          trail {
+            time {
+              contents: "Nov 21"
+            }
+          }
+
+          texts {
+            title {
+              contents: "Launch page for the beta"
+            }
+          }
+        }
+      }
+    }
+
+    more = frame {
+      layout: {stack: {}},
+      padding: [geo.space.gutter, 0px, 0px],
+      children: card,
+
+      card = frame : kit.moreCard {
+        meta: {
+          actions: "archived.show-more",
+          surface: "ios-home/Archived chats"
+        }
+      }
+    }
+  }
+}
+
+archivedSwipe = frame : archivedPage {
+  meta: {
+    code: "apps/ios/src/inbox/session-row.tsx#SessionRow",
+    surface: "ios-home/Chat row"
+  },
+  left: 702px,
+  top: 0px,
+
+  content {
+    storeCard {
+      overrides: [
+        insert(swiped, after = .nil),
+        remove(grouped.folderCard.first)
+      ]
+    }
+  }
+
+  swiped = frame {
+    width: 100%,
+    height: geo.sizes.grouped-row,
+    overflow: .clip,
+    children: [row, action],
+
+    row = frame : grouped.finishedGroupedRow {
+      left: -80px,
+      top: 0px,
+
+      body {
+        texts {
+          title {
+            contents: "Seed the product catalog"
+          }
+        }
+
+        trail {
+          time {
+            contents: "Dec 8"
+          }
+        }
+      }
+    }
+
+    action = frame : kit.swipeUnarchive {
+      meta: {actions: "chat-row.swipe-archive", surface: "ios-home/Chat row"},
+      top: 0px,
+      right: 0px
+    }
+  }
+}
+
+archivedFailed = frame : archivedPage {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-empty.tsx#InboxEmpty",
+    surface: "ios-home/Archived chats"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(failed, after = archivedPage.content)],
+
+  content {
+    display: .none
+  }
+
+  failed = frame : panels.unavailable {
+    left: geo.space.gutter,
+    top: 320px,
+    ignore-stack: .true,
+
+    action {
+      button {
+        meta: {actions: "archived.retry", surface: "ios-home/Archived chats"},
+
+        label {
+          contents: "Try again"
+        }
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        width: 53px,
+        height: 52px,
+        contents: retryGlyph
+      }
+    }
+
+    description {
+      display: .none
+    }
+
+    title {
+      contents: "Couldn’t load chats"
+    }
+  }
+}

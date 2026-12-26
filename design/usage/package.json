@@ -1,0 +1,8 @@
+{
+  "name": "nyte-usage-design",
+  "private": true,
+  "type": "module",
+  "elyx": {
+    "root": "./components/root.tsx#RenderRoot"
+  }
+}

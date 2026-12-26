@@ -1,0 +1,196 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/controls.tsx" as controls
+import "components/sentence.tsx" as prose
+import "components/app/app-start-claude.tsx" as start-code
+
+file {
+  draw-connections: .true
+}
+
+@with-context(appearance="dark")
+export atRest = frame : parts.nyteWindow {
+  doc: "Two short lines, already true, so Return is enough. The blurred words are what a click on the pill beside them brings into focus.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Click 54 chats",
+  connections[0].target: sharpening,
+  overrides: [
+    insert(page, after = parts.nyteWindow.lights),
+    insert(note, after = page),
+    insert(actions, after = note)
+  ],
+
+  page = frame : prose.Sentence {
+    left: 120px,
+    top: 184px
+  }
+
+  note = text : parts.body {
+    left: 120px,
+    top: 735px,
+    contents: "Read on this Mac. The originals stay where they are.",
+    fill[0].color: theme.look.content-tertiary
+  }
+
+  actions = frame {
+    top: 724px,
+    right: 120px,
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [skip, enter],
+
+    skip = frame : controls.Button {
+      props: {label: "Open Without Chats", size: "xl", variant: "ghost"}
+    }
+
+    enter = frame : controls.Button {
+      props: {label: "Open Nyte", size: "xl", tone: "primary", variant: "solid"}
+    }
+  }
+}
+
+@with-context(appearance="dark")
+export sharpening = frame : atRest {
+  doc: "Halfway. The words sharpen in reading order over 300 ms while the next line moves down. With reduced motion they fade in together.",
+  left: 1640px,
+  top: 0px,
+  connections[0].label: "300 ms",
+  connections[0].target: chatsOpen,
+
+  page {
+    props: {open: "chats", reveal: 0.5}
+  }
+}
+
+@with-context(appearance="dark")
+export chatsOpen = frame : atRest {
+  doc: "The rest of the sentence, all of it changeable. Clicking 54 chats again puts it away.",
+  left: 3280px,
+  top: 0px,
+  connections[0].label: "Click 30 days",
+  connections[0].target: pickingDays,
+
+  page {
+    props: {open: "chats"}
+  }
+}
+
+@with-context(appearance="dark")
+export pickingDays = frame : atRest {
+  doc: "A pill with other values opens into them, in the line. The count follows.",
+  left: 4920px,
+  top: 0px,
+  connections[0].label: "Click 2 more",
+  connections[0].target: pickingFolders,
+
+  page {
+    props: {choosingDays: .true, days: 14, open: "chats"}
+  }
+}
+
+@with-context(appearance="dark")
+export pickingFolders = frame : atRest {
+  doc: "The three busiest folders are named first, and the rest open from the last pill. A click leaves a folder out, and another brings it back.",
+  left: 6560px,
+  top: 0px,
+  connections[0].label: "Click Nyte",
+  connections[0].target: pickingLook,
+
+  page {
+    props: {allFolders: .true, days: 14, open: "chats", without: "dotfiles"}
+  }
+}
+
+@with-context(look="claude")
+export pickingLook = frame : atRest {
+  doc: "The second line opens the same way, and the first closes. The window changes with each pick.",
+  left: 8200px,
+  top: 0px,
+  connections[0].label: "Open Nyte",
+  connections[0].target: opened,
+
+  actions {
+    enter {
+      props: {
+        label: "Open Nyte",
+        look: "claude",
+        size: "xl",
+        tone: "primary",
+        variant: "solid"
+      }
+    }
+
+    skip {
+      props: {
+        label: "Open Without Chats",
+        look: "claude",
+        size: "xl",
+        variant: "ghost"
+      }
+    }
+  }
+
+  page {
+    props: {
+      days: 14,
+      look: "claude",
+      mode: "light",
+      open: "look",
+      without: "dotfiles"
+    }
+  }
+}
+
+@with-context(look="claude")
+export opened = frame : parts.nyteWindow {
+  doc: "Nyte, with the chats that came in.",
+  left: 9840px,
+  top: 0px,
+  overrides: [insert(drawn, after = parts.nyteWindow.lights)],
+
+  drawn = frame : start-code.AppStartClaude {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+}
+
+export inLight = frame : atRest {
+  doc: "The same two lines on a Mac in light.",
+  left: 0px,
+  top: 1160px,
+  connections[0]: .nil
+}
+
+@with-context(appearance="dark")
+export noAgent = frame : atRest {
+  doc: "No agent on this Mac. All the ways to connect one are in focus, since Nyte needs one first.",
+  left: 1640px,
+  top: 1160px,
+  connections[0]: .nil,
+
+  actions {
+    enter {
+      props: {
+        disabled: .true,
+        label: "Open Nyte",
+        size: "xl",
+        tone: "primary",
+        variant: "solid"
+      }
+    }
+
+    skip {
+      display: .none
+    }
+  }
+
+  page {
+    props: {agent: .false}
+  }
+
+  note {
+    contents: "Nyte runs each agent with your own sign-in."
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "nyte-brand-design",
+  "private": true,
+  "type": "module",
+  "elyx": {
+    "root": "./components/root.tsx#RenderRoot"
+  }
+}

@@ -1,26 +1,23 @@
 import "tokens/composer-color-dark.elyx" as dark-values
 
-// The roles in apps/ios/src/ui/theme.ts as they ship, light. `color.elyx` holds
-// the redesign's values, which differ for the link and the accent.
+// `paper` is theme.ts `groupedPage`; `chat-paper` is its `paper`.
 @variants(dark-values.roleDark)
 export role = tokens {
-  paper: .white,
+  paper: #f1f1ef,
+  chat-paper: .white,
   elevated: .white,
-  opaque-card: #f9f8f7,
-  translucent-card: #3b14000d,
+  opaque-card: #f1f1ef,
   button-fill: #2b1c0012,
   chip-on-fill: .white,
-  human-bubble: #f0efed,
   label: #2c2c2b,
   secondary-label: #494846,
   tertiary-label: #66635e,
   ink-on-solid: .white,
-  link: #3c5f85,
-  selected-accent: #3c5f85,
+  link: #1a6ab6,
+  selected-accent: #3884d2,
   error-ink: #a63536,
   success-ink: #116d3e,
-  merge-action: #5f4996,
-  strong-action: #09090b,
+  strong-action: #3884d2,
   ink-on-strong: .white,
   divider: #2b1c0012,
   quiet-rule: #1b12001c,
@@ -32,34 +29,26 @@ export role = tokens {
   removed-line: #ce2c311a,
   hunk-header: #0c64c114,
   glass-tint: #f5f5f794,
-  glass-button-tint: #f3f3f599,
   glass-rim: #0000001f,
   glass-highlight: #ffffffe6,
-  shadow-ring: #14141414,
   shadow: #0000001f,
-  chip-shadow: #09090b24,
   tray-band: #ffffffe0,
   tray-band-clear: #ffffff00
 }
 
-// What iOS draws around the app: status bar, menus, alerts and sheets.
 @variants(dark-values.systemDark)
 export system = tokens {
   ink: .black,
   fill: #7676801f,
-  segment: .white,
-  segment-shadow: #0000001f,
   alert: #ffffffeb,
-  tint: #007aff,
   destructive: #ff3b30,
   disabled-ink: #3c3c434d,
   grabber: #3c3c434d,
   scrim: #00000033,
-  peek-scrim: #252525b3,
-  key-latched: #007aff
+  peek-scrim: #252525b3
 }
 
-// `markupInks` in apps/ios/src/ui/theme.ts.
+// apps/ios/src/ui/theme.ts#markupInks
 export markup = tokens {
   red: #ff453a,
   yellow: #ffd60a,
@@ -69,20 +58,17 @@ export markup = tokens {
   none: #ffffff00
 }
 
-// The terminal's own colors, the same in both appearances.
 export terminal = tokens {
   background: .black,
   text: .white,
   blue: #81a2be
 }
 
-// Dark roles for a dark panel inside a light screen, where a context can't reach.
 export dark = tokens {
   paper: #1b1b1b,
   elevated: #202020,
   button-fill: #fffff315,
   label: #f0efed,
-  accent: #63afff,
-  glass-button-tint: #1c1c1e88,
+  glass-tint: #1c1c1e88,
   glass-rim: #ffffff24
 }

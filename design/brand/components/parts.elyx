@@ -1,0 +1,281 @@
+import "@nds/components/board.elyx" as sheet
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typo
+import "components/signs.tsx" as signs
+
+// The page every brand board is laid out on.
+export page = frame : sheet.boardPage {
+  left: 0px,
+  top: 0px,
+  width: 1040px
+}
+
+export pageHeader = frame : sheet.boardHeader {
+  left: 1200px,
+  top: 0px,
+  width: 944px,
+
+  summary {
+    width: 680px
+  }
+}
+
+// A section of a board: its heading, one line under it, then what it holds.
+export section = frame {
+  left: 1200px,
+  top: 140px,
+  width: 944px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s3}
+  },
+  children: words,
+
+  words = frame {
+    layout: {stack: {direction: .column, item-gap: geo.space.s1}},
+    children: [heading, note],
+
+    heading = text : sheet.bodyStrong {
+      contents: "Section",
+      font-size: typo.font-size.text-lg,
+      line-height: typo.leading.text-lg
+    }
+
+    note = text : sheet.body {
+      width: 680px,
+      contents: "What this section holds."
+    }
+  }
+}
+
+// Rows under each other, each with a line over it.
+export list = frame {
+  left: 1200px,
+  top: 200px,
+  width: 944px,
+  layout: {stack: {direction: .column, align-items: .stretch}}
+}
+
+// Items side by side.
+export row = frame {
+  left: 1200px,
+  top: 240px,
+  width: 944px,
+  layout: {stack: {align-items: .stretch, item-gap: geo.space.s4}}
+}
+
+// Where a sign is shown large. Its child is the sign.
+export stage = frame {
+  left: 1200px,
+  top: 300px,
+  width: 100%,
+  height: 136px,
+  layout: {
+    stack: {
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.s4
+    }
+  },
+  fill: color.role.bg-muted,
+  corner-radius: geo.radius.card
+}
+
+// One sign: how it looks, what it says, and where it goes.
+export signCard = frame {
+  left: 1200px,
+  top: 460px,
+  width: 224px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s3}
+  },
+  children: [show, words],
+
+  show = frame : stage {}
+
+  words = frame {
+    width: 100%,
+    layout: {
+      stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s1}
+    },
+    children: [name, says, uses, source],
+
+    name = text : sheet.bodyStrong {
+      width: 100%,
+      contents: "The mark"
+    }
+
+    says = text : sheet.body {
+      width: 100%,
+      contents: "“This is Nyte.”",
+      fill[0].color: color.role.content-primary
+    }
+
+    uses = text : sheet.body {
+      width: 100%,
+      contents: "Where it goes."
+    }
+
+    source = text : sheet.body {
+      width: 100%,
+      contents: "Drawn by",
+      font-size: typo.font-size.text-sm,
+      line-height: typo.leading.text-sm,
+      fill[0].color: color.role.content-tertiary
+    }
+  }
+}
+
+// A question and the sign that answers it.
+export choice = frame {
+  left: 1500px,
+  top: 460px,
+  width: 944px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s4}},
+  border: {color: color.role.stroke-quaternary, sides: .top},
+  padding: [geo.space.s3, 0px],
+  children: [question, sign, answer],
+
+  question = text : sheet.body {
+    width: 440px,
+    contents: "Question",
+    fill[0].color: color.role.content-primary
+  }
+
+  sign = frame {
+    width: 24px,
+    height: 24px,
+    layout: {stack: {justify-content: .center, align-items: .center}}
+  }
+
+  answer = text : sheet.body {
+    width: 448px,
+    contents: "Answer"
+  }
+}
+
+// A sign with a caption under it.
+export captioned = frame {
+  left: 1500px,
+  top: 540px,
+  width: 224px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s2}
+  },
+  children: [show, caption],
+
+  show = frame : stage {}
+
+  caption = text : sheet.body {
+    width: 100%,
+    contents: "Caption"
+  }
+}
+
+// One place that draws a sign: the sign at the size it has there, the place, and what draws it.
+export place = frame {
+  left: 1500px,
+  top: 760px,
+  width: 944px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s4}},
+  border: {color: color.role.stroke-quaternary, sides: .top},
+  padding: [geo.space.s2, 0px],
+  children: [sign, name, detail, source],
+
+  sign = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}}
+  }
+
+  name = text : sheet.body {
+    width: 248px,
+    contents: "Place",
+    fill[0].color: color.role.content-primary
+  }
+
+  detail = text : sheet.body {
+    width: 336px,
+    contents: "How it is drawn there"
+  }
+
+  source = text : sheet.body {
+    width: 280px,
+    contents: "file.tsx",
+    font-size: typo.font-size.text-sm,
+    line-height: typo.leading.text-sm,
+    fill[0].color: color.role.content-tertiary
+  }
+}
+
+// A place that draws the wrong sign: what it draws now, and what it should.
+export fix = frame {
+  left: 1500px,
+  top: 860px,
+  width: 944px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s4}},
+  border: {color: color.role.stroke-quaternary, sides: .top},
+  padding: [geo.space.s3, 0px],
+  children: [now, arrow, next, words, source],
+
+  now = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}}
+  }
+
+  arrow = frame : signs.Glyph {
+    props: {ink: "tertiary", name: "arrow-right", size: "xs"}
+  }
+
+  next = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}}
+  }
+
+  words = frame {
+    width: 508px,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [name, why],
+
+    name = text : sheet.body {
+      width: 100%,
+      contents: "Place",
+      fill[0].color: color.role.content-primary
+    }
+
+    why = text : sheet.body {
+      width: 100%,
+      contents: "Why"
+    }
+  }
+
+  source = text : sheet.body {
+    width: 280px,
+    contents: "file.tsx",
+    font-size: typo.font-size.text-sm,
+    line-height: typo.leading.text-sm,
+    fill[0].color: color.role.content-tertiary
+  }
+}
+
+// Rules under a heading, half a page wide.
+export rules = frame {
+  left: 1500px,
+  top: 960px,
+  width: 464px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s2}
+  },
+  children: [heading, lines],
+
+  heading = text : sheet.bodyStrong {
+    contents: "Do"
+  }
+
+  lines = text : sheet.body {
+    width: 100%,
+    contents: "•  Rule."
+  }
+}

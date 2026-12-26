@@ -1,26 +1,21 @@
-import "tokens/space.elyx" as geo
+import "tokens/color.elyx" as color
 import "tokens/composer-color.elyx" as ship
-import "components/composer-parts.elyx" as part
 import "components/composer-row.elyx" as row
 import "components/composer-phone.elyx" as ph
 import "components/composer-diff.elyx" as diff
 import "components/composer-changes.elyx" as chg
 import "icons/sf/composer-doc-fill-20-success-semibold.png" as iDocFill20SuccessSemibold
-import "components/composer-empty.elyx" as empty
 import "components/composer-menu.elyx" as sys
 import "icons/sf/composer-arrow-triangle-pull-16-label-n.png" as iArrowTrianglePull16LabelN
+import "components/composer-empty.elyx" as empty
 import "icons/sf/composer-arrow-up-right-square-16-label-n.png" as iArrowUpRightSquare16LabelN
 import "icons/sf/composer-arrow-uturn-backward-16-red-n.png" as iArrowUturnBackward16RedN
-import "icons/sf/composer-doc-on-doc-16-label-n.png" as iDocOnDoc16LabelN
-import "icons/sf/composer-eye-16-label-n.png" as iEye16LabelN
 import "icons/sf/composer-trash-16-red-n.png" as iTrash16RedN
 import "components/composer-alert.elyx" as alert
 import "screens/chat/chat.elyx" as chatBoards
 import "screens/chat/viewers.elyx" as viewersBoards
 
-// What the agent, or anyone, changed in the chat's folder.
 export changedFiles = frame : chg.page {
-  doc: "Up to three files open with their diffs. Pulling down reloads the list.",
   meta: {actions: "changes.refresh", surface: "ios-chat/Changed files"},
   left: 0px,
   top: 0px,
@@ -40,39 +35,7 @@ export changedFiles = frame : chg.page {
   }
 
   body {
-    overrides: [
-      insert(a, after = chg.page.body.header),
-      insert(h, after = a),
-      insert(l1, after = h),
-      insert(l2, after = l1),
-      insert(l3, after = l2),
-      insert(l4, after = l3),
-      insert(l5, after = l4),
-      insert(l6, after = l5),
-      insert(l7, after = l6),
-      insert(b, after = l7),
-      insert(h2, after = b),
-      insert(m1, after = h2),
-      insert(m2, after = m1),
-      insert(m3, after = m2),
-      insert(m4, after = m3),
-      insert(m5, after = m4),
-      insert(m6, after = m5),
-      insert(m7, after = m6),
-      insert(m8, after = m7),
-      insert(m9, after = m8),
-      insert(m10, after = m9),
-      insert(m11, after = m10),
-      insert(m12, after = m11),
-      insert(m13, after = m12),
-      insert(m14, after = m13),
-      insert(m15, after = m14),
-      insert(m16, after = m15),
-      insert(m17, after = m16),
-      insert(m18, after = m17),
-      insert(m19, after = m18),
-      insert(m20, after = m19)
-    ],
+    overrides: [insert(a, after = chg.page.body.header), insert(b, after = a)],
 
     header {
       tabs {
@@ -95,354 +58,355 @@ export changedFiles = frame : chg.page {
     }
   }
 
-  a = frame : row.fileRow {
-    meta: {
-      actions: "changes.file changes.file-hold",
-      surface: "ios-chat/Changed files"
-    },
-    connections[0].label: "Hold",
-    connections[0].target: ::fileMenu,
+  a = frame : chg.fileCardOpen {
+    overrides: [
+      insert(h, after = chg.fileCard.file),
+      insert(l1, after = h),
+      insert(l2, after = l1),
+      insert(l3, after = l2),
+      insert(l4, after = l3),
+      insert(l5, after = l4),
+      insert(l6, after = l5),
+      insert(l7, after = l6)
+    ],
 
-    body {
-      trail {
-        chevron {
-          transform: [0, -1, 12, 1, 0, 0]
-        }
+    file {
+      connections[0].target: ::fileMenu,
+      connections[0].label: "Hold",
+      meta: {
+        actions: "changes.file changes.file-hold",
+        surface: "ios-chat/Changed files"
+      }
+    }
+
+    h = frame : diff.hunk {}
+
+    l1 = frame : diff.context {
+      number {
+        contents: "10"
+      }
+
+      code {
+        contents: "export async function deliver(job) {"
+      }
+    }
+
+    l2 = frame : diff.removed {
+      number {
+        contents: "11"
+      }
+
+      code {
+        contents: "  await post(job.url, job.body);"
+      }
+    }
+
+    l3 = frame : diff.added {
+      number {
+        contents: "11"
+      }
+
+      code {
+        contents: "  for (let n = 0; n < TRIES; n += 1) {"
+      }
+    }
+
+    l4 = frame : diff.added {
+      number {
+        contents: "12"
+      }
+
+      code {
+        contents: "    if (await post(job)) return;"
+      }
+    }
+
+    l5 = frame : diff.added {
+      number {
+        contents: "13"
+      }
+
+      code {
+        contents: "    await sleep(WAITS[n]);"
+      }
+    }
+
+    l6 = frame : diff.added {
+      number {
+        contents: "14"
+      }
+
+      code {
+        contents: "  }"
+      }
+    }
+
+    l7 = frame : diff.context {
+      number {
+        contents: "15"
+      }
+
+      code {
+        contents: "}"
       }
     }
   }
 
-  h = frame : diff.hunk {}
+  b = frame : chg.newFile {
+    overrides: [
+      insert(h, after = chg.fileCard.file),
+      insert(m1, after = h),
+      insert(m2, after = m1),
+      insert(m3, after = m2),
+      insert(m4, after = m3),
+      insert(m5, after = m4),
+      insert(m6, after = m5),
+      insert(m7, after = m6),
+      insert(m8, after = m7),
+      insert(m9, after = m8),
+      insert(m10, after = m9),
+      insert(m11, after = m10),
+      insert(m12, after = m11),
+      insert(m13, after = m12),
+      insert(m14, after = m13),
+      insert(m15, after = m14),
+      insert(m16, after = m15),
+      insert(m17, after = m16),
+      insert(m18, after = m17),
+      insert(m19, after = m18),
+      insert(m20, after = m19)
+    ],
 
-  l1 = frame : diff.context {
-    number {
-      contents: "10"
-    }
-
-    code {
-      contents: "export async function deliver(job) {"
-    }
-  }
-
-  l2 = frame : diff.removed {
-    number {
-      contents: "11"
-    }
-
-    code {
-      contents: "  await post(job.url, job.body);"
-    }
-  }
-
-  l3 = frame : diff.added {
-    number {
-      contents: "11"
-    }
-
-    code {
-      contents: "  for (let n = 0; n < TRIES; n += 1) {"
-    }
-  }
-
-  l4 = frame : diff.added {
-    number {
-      contents: "12"
-    }
-
-    code {
-      contents: "    if (await post(job)) return;"
-    }
-  }
-
-  l5 = frame : diff.added {
-    number {
-      contents: "13"
-    }
-
-    code {
-      contents: "    await sleep(WAITS[n]);"
-    }
-  }
-
-  l6 = frame : diff.added {
-    number {
-      contents: "14"
-    }
-
-    code {
-      contents: "  }"
-    }
-  }
-
-  l7 = frame : diff.context {
-    number {
-      contents: "15"
-    }
-
-    code {
-      contents: "}"
-    }
-  }
-
-  b = frame : row.fileRow {
-    body {
-      texts {
-        detail {
-          subrange[0].range: [15, 18],
-          subrange[0].fill[0].color: ship.role.success-ink,
-          contents: "src/webhooks · New"
-        }
-
-        line {
-          stat {
-            removed {
-              display: .none
-            }
-
-            added {
-              contents: "+24"
-            }
+    file {
+      body {
+        trail {
+          chevron {
+            transform: [0, -1, 12, 1, 0, 0]
           }
-
-          name {
-            contents: "retry.test.ts"
-          }
-        }
-      }
-
-      trail {
-        chevron {
-          transform: [0, -1, 12, 1, 0, 0]
         }
       }
     }
 
-    slot {
-      glyph {
-        width: 20px,
-        height: 20px,
-        contents: iDocFill20SuccessSemibold
+    h = frame : diff.hunk {
+      code {
+        contents: "@@ -0,0 +1,24 @@"
       }
     }
-  }
 
-  h2 = frame : diff.hunk {
-    code {
-      contents: "@@ -0,0 +1,24 @@"
-    }
-  }
+    m1 = frame : diff.added {
+      number {
+        contents: "1"
+      }
 
-  m1 = frame : diff.added {
-    number {
-      contents: "1"
+      code {
+        contents: "import { deliver } from \"./retry\";"
+      }
     }
 
-    code {
-      contents: "import { deliver } from \"./retry\";"
-    }
-  }
+    m2 = frame : diff.added {
+      number {
+        contents: "2"
+      }
 
-  m2 = frame : diff.added {
-    number {
-      contents: "2"
-    }
-
-    code {
-      contents: ""
-    }
-  }
-
-  m3 = frame : diff.added {
-    number {
-      contents: "3"
+      code {
+        contents: ""
+      }
     }
 
-    code {
-      contents: "test(\"stops after five tries\", async () => {"
-    }
-  }
+    m3 = frame : diff.added {
+      number {
+        contents: "3"
+      }
 
-  m4 = frame : diff.added {
-    number {
-      contents: "4"
-    }
-
-    code {
-      contents: "  const post = failing();"
-    }
-  }
-
-  m5 = frame : diff.added {
-    number {
-      contents: "5"
+      code {
+        contents: "test(\"stops after five\", async () => {"
+      }
     }
 
-    code {
-      contents: "  await deliver(job, post);"
-    }
-  }
+    m4 = frame : diff.added {
+      number {
+        contents: "4"
+      }
 
-  m6 = frame : diff.added {
-    number {
-      contents: "6"
-    }
-
-    code {
-      contents: "  expect(post.calls).toBe(5);"
-    }
-  }
-
-  m7 = frame : diff.added {
-    number {
-      contents: "7"
+      code {
+        contents: "  const post = failing();"
+      }
     }
 
-    code {
-      contents: "  expect(job.state).toBe(\"failed\");"
-    }
-  }
+    m5 = frame : diff.added {
+      number {
+        contents: "5"
+      }
 
-  m8 = frame : diff.added {
-    number {
-      contents: "8"
-    }
-
-    code {
-      contents: "});"
-    }
-  }
-
-  m9 = frame : diff.added {
-    number {
-      contents: "9"
+      code {
+        contents: "  await deliver(job, post);"
+      }
     }
 
-    code {
-      contents: ""
-    }
-  }
+    m6 = frame : diff.added {
+      number {
+        contents: "6"
+      }
 
-  m10 = frame : diff.added {
-    number {
-      contents: "10"
-    }
-
-    code {
-      contents: "test(\"waits longer each time\", async () => {"
-    }
-  }
-
-  m11 = frame : diff.added {
-    number {
-      contents: "11"
+      code {
+        contents: "  expect(post.calls).toBe(5);"
+      }
     }
 
-    code {
-      contents: "  const post = failing();"
-    }
-  }
+    m7 = frame : diff.added {
+      number {
+        contents: "7"
+      }
 
-  m12 = frame : diff.added {
-    number {
-      contents: "12"
-    }
-
-    code {
-      contents: "  await deliver(job, post);"
-    }
-  }
-
-  m13 = frame : diff.added {
-    number {
-      contents: "13"
+      code {
+        contents: "  expect(job.state).toBe(\"failed\");"
+      }
     }
 
-    code {
-      contents: "  expect(waits[0]).toBe(1);"
-    }
-  }
+    m8 = frame : diff.added {
+      number {
+        contents: "8"
+      }
 
-  m14 = frame : diff.added {
-    number {
-      contents: "14"
-    }
-
-    code {
-      contents: "  expect(waits[1]).toBe(5);"
-    }
-  }
-
-  m15 = frame : diff.added {
-    number {
-      contents: "15"
+      code {
+        contents: "});"
+      }
     }
 
-    code {
-      contents: "});"
-    }
-  }
+    m9 = frame : diff.added {
+      number {
+        contents: "9"
+      }
 
-  m16 = frame : diff.added {
-    number {
-      contents: "16"
-    }
-
-    code {
-      contents: ""
-    }
-  }
-
-  m17 = frame : diff.added {
-    number {
-      contents: "17"
+      code {
+        contents: ""
+      }
     }
 
-    code {
-      contents: "test(\"stops once a try lands\", async () => {"
-    }
-  }
+    m10 = frame : diff.added {
+      number {
+        contents: "10"
+      }
 
-  m18 = frame : diff.added {
-    number {
-      contents: "18"
-    }
-
-    code {
-      contents: "  const post = failing(2);"
-    }
-  }
-
-  m19 = frame : diff.added {
-    number {
-      contents: "19"
+      code {
+        contents: "test(\"waits longer\", async () => {"
+      }
     }
 
-    code {
-      contents: "  await deliver(job, post);"
-    }
-  }
+    m11 = frame : diff.added {
+      number {
+        contents: "11"
+      }
 
-  m20 = frame : diff.added {
-    number {
-      contents: "20"
+      code {
+        contents: "  const post = failing();"
+      }
     }
 
-    code {
-      contents: "  expect(post.calls).toBe(3);"
+    m12 = frame : diff.added {
+      number {
+        contents: "12"
+      }
+
+      code {
+        contents: "  await deliver(job, post);"
+      }
+    }
+
+    m13 = frame : diff.added {
+      number {
+        contents: "13"
+      }
+
+      code {
+        contents: "  expect(waits[0]).toBe(1);"
+      }
+    }
+
+    m14 = frame : diff.added {
+      number {
+        contents: "14"
+      }
+
+      code {
+        contents: "  expect(waits[1]).toBe(5);"
+      }
+    }
+
+    m15 = frame : diff.added {
+      number {
+        contents: "15"
+      }
+
+      code {
+        contents: "});"
+      }
+    }
+
+    m16 = frame : diff.added {
+      number {
+        contents: "16"
+      }
+
+      code {
+        contents: ""
+      }
+    }
+
+    m17 = frame : diff.added {
+      number {
+        contents: "17"
+      }
+
+      code {
+        contents: "test(\"stops on success\", async () => {"
+      }
+    }
+
+    m18 = frame : diff.added {
+      number {
+        contents: "18"
+      }
+
+      code {
+        contents: "  const post = failing(2);"
+      }
+    }
+
+    m19 = frame : diff.added {
+      number {
+        contents: "19"
+      }
+
+      code {
+        contents: "  await deliver(job, post);"
+      }
+    }
+
+    m20 = frame : diff.added {
+      number {
+        contents: "20"
+      }
+
+      code {
+        contents: "  expect(post.calls).toBe(3);"
+      }
     }
   }
 }
 
 longDiff = frame : chg.page {
-  doc: "Scrolled to the end of a long diff. The file row stays pinned under the bar. The diff stops after 400 rows, counting the hunk header, and a button shows the rest.",
   meta: {surface: "ios-chat/Changed files"},
   left: 702px,
   top: 0px,
 
   body {
+    overrides: [insert(a, after = .nil), remove(chg.page.body.header)]
+  }
+
+  a = frame : chg.fileCardOpen {
     overrides: [
-      insert(a, after = .nil),
-      insert(l1, after = a),
+      insert(l1, after = chg.fileCard.file),
       insert(l2, after = l1),
       insert(l3, after = l2),
       insert(l4, after = l3),
@@ -472,553 +436,513 @@ longDiff = frame : chg.page {
       insert(l28, after = l27),
       insert(l29, after = l28),
       insert(l30, after = l29),
-      insert(l31, after = l30),
-      insert(l32, after = l31),
-      insert(l33, after = l32),
-      insert(more, after = l33),
-      remove(chg.page.body.header)
-    ]
-  }
+      insert(more, after = l30)
+    ],
 
-  a = frame : row.fileRow {
-    body {
-      texts {
-        detail {
-          subrange[0].range: [12, 15],
-          subrange[0].fill[0].color: ship.role.success-ink,
-          contents: "src/store · New"
-        }
-
-        line {
-          stat {
-            removed {
-              display: .none
-            }
-
-            added {
-              contents: "+423"
-            }
+    file {
+      body {
+        texts {
+          detail {
+            subrange[0].range: [12, 15],
+            subrange[0].fill[0].color: ship.role.success-ink,
+            contents: "src/store · New"
           }
 
-          name {
-            contents: "schema.sql"
+          line {
+            stat {
+              removed {
+                display: .none
+              }
+
+              added {
+                contents: "+423"
+              }
+            }
+
+            name {
+              contents: "schema.sql"
+            }
           }
         }
       }
 
-      trail {
-        chevron {
-          transform: [0, -1, 12, 1, 0, 0]
+      slot {
+        glyph {
+          contents: iDocFill20SuccessSemibold
         }
       }
     }
 
-    slot {
-      glyph {
-        width: 20px,
-        height: 20px,
-        contents: iDocFill20SuccessSemibold
+    l1 = frame : diff.added {
+      number {
+        contents: "370"
+      }
+
+      code {
+        contents: "create index events_by_endpoint"
       }
     }
-  }
 
-  l1 = frame : diff.added {
-    number {
-      contents: "367"
-    }
-
-    code {
-      contents: "  created_at integer not null"
-    }
-  }
-
-  l2 = frame : diff.added {
-    number {
-      contents: "368"
-    }
-
-    code {
-      contents: ");"
-    }
-  }
-
-  l3 = frame : diff.added {
-    number {
-      contents: "369"
-    }
-
-    code {
-      contents: ""
-    }
-  }
+    l2 = frame : diff.added {
+      number {
+        contents: "371"
+      }
 
-  l4 = frame : diff.added {
-    number {
-      contents: "370"
+      code {
+        contents: "  on events (endpoint_id, created_at);"
+      }
     }
 
-    code {
-      contents: "create index events_by_endpoint"
-    }
-  }
-
-  l5 = frame : diff.added {
-    number {
-      contents: "371"
-    }
-
-    code {
-      contents: "  on events (endpoint_id, created_at);"
-    }
-  }
+    l3 = frame : diff.added {
+      number {
+        contents: "372"
+      }
 
-  l6 = frame : diff.added {
-    number {
-      contents: "372"
+      code {
+        contents: ""
+      }
     }
 
-    code {
-      contents: ""
-    }
-  }
-
-  l7 = frame : diff.added {
-    number {
-      contents: "373"
-    }
+    l4 = frame : diff.added {
+      number {
+        contents: "373"
+      }
 
-    code {
-      contents: "create table deliveries ("
+      code {
+        contents: "create table deliveries ("
+      }
     }
-  }
 
-  l8 = frame : diff.added {
-    number {
-      contents: "374"
-    }
+    l5 = frame : diff.added {
+      number {
+        contents: "374"
+      }
 
-    code {
-      contents: "  id text primary key,"
+      code {
+        contents: "  id text primary key,"
+      }
     }
-  }
 
-  l9 = frame : diff.added {
-    number {
-      contents: "375"
-    }
+    l6 = frame : diff.added {
+      number {
+        contents: "375"
+      }
 
-    code {
-      contents: "  event_id text not null,"
+      code {
+        contents: "  event_id text not null,"
+      }
     }
-  }
 
-  l10 = frame : diff.added {
-    number {
-      contents: "376"
-    }
+    l7 = frame : diff.added {
+      number {
+        contents: "376"
+      }
 
-    code {
-      contents: "  url text not null,"
+      code {
+        contents: "  url text not null,"
+      }
     }
-  }
 
-  l11 = frame : diff.added {
-    number {
-      contents: "377"
-    }
+    l8 = frame : diff.added {
+      number {
+        contents: "377"
+      }
 
-    code {
-      contents: "  tries integer not null default 0,"
+      code {
+        contents: "  tries integer not null default 0,"
+      }
     }
-  }
 
-  l12 = frame : diff.added {
-    number {
-      contents: "378"
-    }
+    l9 = frame : diff.added {
+      number {
+        contents: "378"
+      }
 
-    code {
-      contents: "  next_at integer,"
+      code {
+        contents: "  next_at integer,"
+      }
     }
-  }
 
-  l13 = frame : diff.added {
-    number {
-      contents: "379"
-    }
+    l10 = frame : diff.added {
+      number {
+        contents: "379"
+      }
 
-    code {
-      contents: "  status text not null default 'waiting',"
+      code {
+        contents: "  status text not null default 'due',"
+      }
     }
-  }
 
-  l14 = frame : diff.added {
-    number {
-      contents: "380"
-    }
+    l11 = frame : diff.added {
+      number {
+        contents: "380"
+      }
 
-    code {
-      contents: "  failed_at integer,"
+      code {
+        contents: "  failed_at integer,"
+      }
     }
-  }
 
-  l15 = frame : diff.added {
-    number {
-      contents: "381"
-    }
+    l12 = frame : diff.added {
+      number {
+        contents: "381"
+      }
 
-    code {
-      contents: "  created_at integer not null,"
+      code {
+        contents: "  created_at integer not null,"
+      }
     }
-  }
 
-  l16 = frame : diff.added {
-    number {
-      contents: "382"
-    }
+    l13 = frame : diff.added {
+      number {
+        contents: "382"
+      }
 
-    code {
-      contents: "  foreign key (event_id) references events"
+      code {
+        contents: "  unique (event_id, url)"
+      }
     }
-  }
 
-  l17 = frame : diff.added {
-    number {
-      contents: "383"
-    }
+    l14 = frame : diff.added {
+      number {
+        contents: "383"
+      }
 
-    code {
-      contents: ");"
+      code {
+        contents: ");"
+      }
     }
-  }
 
-  l18 = frame : diff.added {
-    number {
-      contents: "384"
-    }
+    l15 = frame : diff.added {
+      number {
+        contents: "384"
+      }
 
-    code {
-      contents: ""
+      code {
+        contents: ""
+      }
     }
-  }
 
-  l19 = frame : diff.added {
-    number {
-      contents: "385"
-    }
+    l16 = frame : diff.added {
+      number {
+        contents: "385"
+      }
 
-    code {
-      contents: "create index deliveries_due"
+      code {
+        contents: "create index deliveries_due"
+      }
     }
-  }
 
-  l20 = frame : diff.added {
-    number {
-      contents: "386"
-    }
+    l17 = frame : diff.added {
+      number {
+        contents: "386"
+      }
 
-    code {
-      contents: "  on deliveries (status, next_at);"
+      code {
+        contents: "  on deliveries (status, next_at);"
+      }
     }
-  }
 
-  l21 = frame : diff.added {
-    number {
-      contents: "387"
-    }
+    l18 = frame : diff.added {
+      number {
+        contents: "387"
+      }
 
-    code {
-      contents: ""
+      code {
+        contents: ""
+      }
     }
-  }
 
-  l22 = frame : diff.added {
-    number {
-      contents: "388"
-    }
+    l19 = frame : diff.added {
+      number {
+        contents: "388"
+      }
 
-    code {
-      contents: "create table tries ("
+      code {
+        contents: "create table tries ("
+      }
     }
-  }
 
-  l23 = frame : diff.added {
-    number {
-      contents: "389"
-    }
+    l20 = frame : diff.added {
+      number {
+        contents: "389"
+      }
 
-    code {
-      contents: "  id text primary key,"
+      code {
+        contents: "  id text primary key,"
+      }
     }
-  }
 
-  l24 = frame : diff.added {
-    number {
-      contents: "390"
-    }
+    l21 = frame : diff.added {
+      number {
+        contents: "390"
+      }
 
-    code {
-      contents: "  delivery_id text not null,"
+      code {
+        contents: "  delivery_id text not null,"
+      }
     }
-  }
 
-  l25 = frame : diff.added {
-    number {
-      contents: "391"
-    }
+    l22 = frame : diff.added {
+      number {
+        contents: "391"
+      }
 
-    code {
-      contents: "  number integer not null,"
+      code {
+        contents: "  number integer not null,"
+      }
     }
-  }
 
-  l26 = frame : diff.added {
-    number {
-      contents: "392"
-    }
+    l23 = frame : diff.added {
+      number {
+        contents: "392"
+      }
 
-    code {
-      contents: "  started_at integer not null,"
+      code {
+        contents: "  started_at integer not null,"
+      }
     }
-  }
 
-  l27 = frame : diff.added {
-    number {
-      contents: "393"
-    }
+    l24 = frame : diff.added {
+      number {
+        contents: "393"
+      }
 
-    code {
-      contents: "  waited integer not null default 0,"
+      code {
+        contents: "  waited integer not null default 0,"
+      }
     }
-  }
 
-  l28 = frame : diff.added {
-    number {
-      contents: "394"
-    }
+    l25 = frame : diff.added {
+      number {
+        contents: "394"
+      }
 
-    code {
-      contents: "  code integer,"
+      code {
+        contents: "  code integer,"
+      }
     }
-  }
 
-  l29 = frame : diff.added {
-    number {
-      contents: "395"
-    }
+    l26 = frame : diff.added {
+      number {
+        contents: "395"
+      }
 
-    code {
-      contents: "  error text,"
+      code {
+        contents: "  error text,"
+      }
     }
-  }
 
-  l30 = frame : diff.added {
-    number {
-      contents: "396"
-    }
+    l27 = frame : diff.added {
+      number {
+        contents: "396"
+      }
 
-    code {
-      contents: "  unique (delivery_id, number)"
+      code {
+        contents: "  unique (delivery_id, number)"
+      }
     }
-  }
 
-  l31 = frame : diff.added {
-    number {
-      contents: "397"
-    }
+    l28 = frame : diff.added {
+      number {
+        contents: "397"
+      }
 
-    code {
-      contents: ");"
+      code {
+        contents: ");"
+      }
     }
-  }
 
-  l32 = frame : diff.added {
-    number {
-      contents: "398"
-    }
+    l29 = frame : diff.added {
+      number {
+        contents: "398"
+      }
 
-    code {
-      contents: ""
+      code {
+        contents: ""
+      }
     }
-  }
 
-  l33 = frame : diff.added {
-    number {
-      contents: "399"
-    }
+    l30 = frame : diff.added {
+      number {
+        contents: "399"
+      }
 
-    code {
-      contents: "create index tries_by_delivery"
+      code {
+        contents: "create index tries_by_delivery"
+      }
     }
-  }
 
-  more = frame {
-    width: 100%,
-    layout: {stack: {justify-content: .center}},
-    padding: [geo.space.control, 0px],
-    children: show,
+    more = frame : chg.showMore {
+      width: 100%,
 
-    show = frame : part.buttonOutline {
-      meta: {actions: "changes.show-more", surface: "ios-chat/Changed files"}
+      show {
+        meta: {actions: "changes.show-more", surface: "ios-chat/Changed files"}
+      }
     }
   }
 }
 
 export allChanges = frame : chg.page {
-  doc: "All Changes, grouped as Git holds them.",
   meta: {surface: "ios-chat/Changed files"},
   left: 1404px,
   top: 0px,
 
   body {
     overrides: [
-      insert(g1, after = chg.page.body.header),
-      insert(a, after = g1),
-      insert(g2, after = a),
-      insert(b, after = g2),
-      insert(c, after = b),
-      insert(g3, after = c),
-      insert(d, after = g3)
+      insert(staged, after = chg.page.body.header),
+      insert(unstaged, after = staged),
+      insert(untracked, after = unstaged)
     ],
 
     header {
-      overrides: [insert(chosen, after = .nil)],
-
-      tabs {
-        display: .none
+      note {
+        caption {
+          contents: "Every file changed on MacBook Pro since the last commit."
+        }
       }
 
-      caption {
-        contents: "Every file changed on MacBook Pro since the last commit."
+      @with-variant(chg.tabsAll)
+      tabs {}
+    }
+  }
+
+  staged = frame : chg.fileGroup {
+    heading {
+      title {
+        contents: "Staged"
+      }
+
+      count {
+        contents: "1"
       }
     }
-  }
 
-  chosen = frame : chg.tabsAll {}
-
-  g1 = frame : row.groupHeading {
-    title {
-      contents: "Staged"
+    files {
+      overrides: [insert(a, after = .nil)]
     }
 
-    count {
-      contents: "1"
-    }
-  }
-
-  a = frame : row.fileRow {
-    body {
-      border[0].visible: .false
-    }
-  }
-
-  g2 = frame : row.groupHeading {}
-
-  b = frame : row.fileRow {
-    body {
-      texts {
-        line {
-          name {
-            contents: "deliveries.ts"
-          }
-
-          stat {
-            added {
-              contents: "+12"
-            }
-
-            removed {
-              contents: "−6"
-            }
-          }
-        }
-
-        detail {
-          contents: "src/store"
-        }
+    a = frame : row.fileRow {
+      body {
+        border[0].visible: .false
       }
     }
   }
 
-  c = frame : row.fileRow {
-    body {
-      border[0].visible: .false,
+  unstaged = frame : chg.fileGroup {
+    files {
+      overrides: [insert(b, after = .nil), insert(c, after = b)]
+    }
 
-      texts {
-        line {
-          stat {
-            removed {
-              display: .none
+    b = frame : row.fileRow {
+      body {
+        texts {
+          line {
+            name {
+              contents: "deliveries.ts"
             }
 
-            added {
-              contents: "+3"
+            stat {
+              added {
+                contents: "+12"
+              }
+
+              removed {
+                contents: "−6"
+              }
             }
           }
 
-          name {
-            contents: "README.md"
+          detail {
+            contents: "src/store"
           }
         }
+      }
+    }
 
-        detail {
-          display: .none
+    c = frame : row.fileRow {
+      body {
+        border[0].visible: .false,
+
+        texts {
+          line {
+            stat {
+              removed {
+                display: .none
+              }
+
+              added {
+                contents: "+3"
+              }
+            }
+
+            name {
+              contents: "README.md"
+            }
+          }
+
+          detail {
+            display: .none
+          }
         }
       }
     }
   }
 
-  g3 = frame : row.groupHeading {
-    title {
-      contents: "Untracked"
-    }
-
-    count {
-      contents: "1"
-    }
-  }
-
-  d = frame : row.fileRow {
-    body {
-      texts {
-        detail {
-          subrange[0].range: [15, 18],
-          subrange[0].fill[0].color: ship.role.success-ink,
-          contents: "src/webhooks · New"
-        }
-
-        line {
-          stat {
-            removed {
-              display: .none
-            }
-
-            added {
-              contents: "+24"
-            }
-          }
-
-          name {
-            contents: "retry.test.ts"
-          }
-        }
+  untracked = frame : chg.fileGroup {
+    heading {
+      title {
+        contents: "Untracked"
       }
 
-      border[0].visible: .false
+      count {
+        contents: "1"
+      }
     }
 
-    slot {
-      glyph {
-        width: 20px,
-        height: 20px,
-        contents: iDocFill20SuccessSemibold
+    files {
+      overrides: [insert(d, after = .nil)]
+    }
+
+    d = frame : row.fileRow {
+      body {
+        texts {
+          detail {
+            subrange[0].range: [15, 18],
+            subrange[0].fill[0].color: ship.role.success-ink,
+            contents: "src/webhooks · New"
+          }
+
+          line {
+            stat {
+              removed {
+                display: .none
+              }
+
+              added {
+                contents: "+24"
+              }
+            }
+
+            name {
+              contents: "retry.test.ts"
+            }
+          }
+        }
+
+        border[0].visible: .false
+      }
+
+      slot {
+        glyph {
+          contents: iDocFill20SuccessSemibold
+        }
       }
     }
   }
 }
 
 noAgentChanges = frame : chg.page {
-  doc: "The agent changed nothing.",
   meta: {surface: "ios-chat/Changed files"},
   left: 2106px,
   top: 0px,
@@ -1038,6 +962,7 @@ noAgentChanges = frame : chg.page {
   }
 
   state = frame : empty.unavailable {
+    width: 100%,
     padding-top: 200px,
 
     glyph {
@@ -1061,7 +986,6 @@ noAgentChanges = frame : chg.page {
 }
 
 changedFilesFailed = frame : chg.page {
-  doc: "The load failed. While offline the reason is MacBook Pro isn’t connected. and there is no Reload.",
   meta: {surface: "ios-chat/Changed files"},
   left: 2808px,
   top: 0px,
@@ -1071,6 +995,7 @@ changedFilesFailed = frame : chg.page {
   }
 
   state = frame : empty.unavailable {
+    width: 100%,
     padding-top: 180px,
     overrides: [insert(reload, after = empty.unavailable.words)],
 
@@ -1093,21 +1018,21 @@ changedFilesFailed = frame : chg.page {
     }
 
     reload = frame : empty.plain {
-      meta: {actions: "changes.reload", surface: "ios-chat/Changed files"}
+      meta: {actions: "changes.reload", surface: "ios-chat/Changed files"},
+      border[0].visible: .false,
+      fill[0].color: color.role.grouped-card
     }
   }
 }
 
-// The pull request for the chat's branch.
 export changesMenu = frame : chg.pageFiles {
-  doc: "The branch can go to GitHub.",
   meta: {surface: "ios-chat/Changes menu"},
   left: 0px,
   top: 1134px,
   overrides: [insert(panel, after = ph.phone.nav)],
 
   panel = frame : sys.panel {
-    left: 126px,
+    left: 89px,
     top: 112px,
     overrides: [insert(create, after = .nil)],
 
@@ -1135,14 +1060,13 @@ export changesMenu = frame : chg.pageFiles {
 }
 
 changesMenuOpenRequest = frame : chg.pageFiles {
-  doc: "The branch has an open pull request. This opens it in the browser.",
   meta: {surface: "ios-chat/Changes menu"},
   left: 702px,
   top: 1134px,
   overrides: [insert(panel, after = ph.phone.nav)],
 
   panel = frame : sys.panel {
-    left: 126px,
+    left: 89px,
     top: 112px,
     overrides: [insert(open-it, after = .nil)],
 
@@ -1167,19 +1091,17 @@ changesMenuOpenRequest = frame : chg.pageFiles {
 }
 
 changesMenuBlocked = frame : chg.pageFiles {
-  doc: "It can't be opened, and the line says why.",
   meta: {surface: "ios-chat/Changes menu"},
   left: 1404px,
   top: 1134px,
   overrides: [insert(panel, after = ph.phone.nav)],
 
   panel = frame : sys.panel {
-    left: 126px,
+    left: 89px,
     top: 112px,
     overrides: [insert(create, after = .nil)],
 
     create = frame : sys.disabledDetailItem {
-      doc: "Also: Sign in to the GitHub CLI to open pull requests. This repository has no GitHub remote. HEAD is detached, so there is no branch. This branch has no commits yet.",
       meta: {
         actions: "changes-menu.create-pr-disabled",
         surface: "ios-chat/Changes menu"
@@ -1194,9 +1116,7 @@ changesMenuBlocked = frame : chg.pageFiles {
   }
 }
 
-// A long press on a changed file.
 export fileMenu = frame : chg.pageFiles {
-  doc: "Agent Edits: look at the file or copy its absolute path. Until the folder is known there is no menu.",
   meta: {surface: "ios-chat/File menu"},
   left: 2106px,
   top: 1134px,
@@ -1213,55 +1133,25 @@ export fileMenu = frame : chg.pageFiles {
 
   raised = frame : chg.lifted {
     left: 8px,
-    top: 220px
+    top: 224px
   }
 
-  panel = frame : sys.panel {
+  panel = frame : chg.fileActions {
     left: 16px,
-    top: 294px,
-    overrides: [insert(look, after = .nil), insert(copy, after = look)],
+    top: 298px,
 
-    look = frame : sys.item {
-      meta: {actions: "file-menu.quick-look", surface: "ios-chat/File menu"},
+    look {
       connections[0].target: viewersBoards.quickLook,
-
-      slot {
-        glyph {
-          width: 25px,
-          height: 17px,
-          contents: iEye16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Quick Look"
-        }
-      }
+      meta: {actions: "file-menu.quick-look", surface: "ios-chat/File menu"}
     }
 
-    copy = frame : sys.item {
-      meta: {actions: "file-menu.copy-path", surface: "ios-chat/File menu"},
-
-      slot {
-        glyph {
-          width: 20px,
-          height: 23px,
-          contents: iDocOnDoc16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Copy Path"
-        }
-      }
+    copy {
+      meta: {actions: "file-menu.copy-path", surface: "ios-chat/File menu"}
     }
   }
 }
 
-fileMenuDiscardable = frame : chg.pageFiles {
-  doc: "On Mac and All Changes can also undo a file. The menu says Discard, the alert Revert.",
+fileMenuDiscardable = frame : chg.pageFilesMac {
   meta: {surface: "ios-chat/File menu"},
   left: 2808px,
   top: 1134px,
@@ -1271,22 +1161,6 @@ fileMenuDiscardable = frame : chg.pageFiles {
     insert(panel, after = raised)
   ],
 
-  body {
-    header {
-      overrides: [insert(chosen, after = .nil)],
-
-      tabs {
-        display: .none
-      }
-
-      caption {
-        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
-      }
-    }
-  }
-
-  chosen = frame : chg.tabsMac {}
-
   scrim = frame : sys.scrim {
     left: 0px,
     top: 0px
@@ -1294,49 +1168,13 @@ fileMenuDiscardable = frame : chg.pageFiles {
 
   raised = frame : chg.lifted {
     left: 8px,
-    top: 220px
+    top: 224px
   }
 
-  panel = frame : sys.panel {
+  panel = frame : chg.fileActions {
     left: 16px,
-    top: 294px,
-    overrides: [
-      insert(look, after = .nil),
-      insert(copy, after = look),
-      insert(discard, after = copy)
-    ],
-
-    look = frame : sys.item {
-      slot {
-        glyph {
-          width: 25px,
-          height: 17px,
-          contents: iEye16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Quick Look"
-        }
-      }
-    }
-
-    copy = frame : sys.item {
-      slot {
-        glyph {
-          width: 20px,
-          height: 23px,
-          contents: iDocOnDoc16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Copy Path"
-        }
-      }
-    }
+    top: 298px,
+    overrides: [insert(discard, after = chg.fileActions.copy)],
 
     discard = frame : sys.destructiveItem {
       meta: {actions: "file-menu.discard", surface: "ios-chat/File menu"},
@@ -1358,8 +1196,7 @@ fileMenuDiscardable = frame : chg.pageFiles {
   }
 }
 
-fileMenuNewFile = frame : chg.pageFiles {
-  doc: "A new or untracked file is deleted instead.",
+fileMenuNewFile = frame : chg.pageFilesMac {
   meta: {surface: "ios-chat/File menu"},
   left: 3510px,
   top: 1134px,
@@ -1369,106 +1206,24 @@ fileMenuNewFile = frame : chg.pageFiles {
     insert(panel, after = raised)
   ],
 
-  body {
-    header {
-      overrides: [insert(chosen, after = .nil)],
-
-      tabs {
-        display: .none
-      }
-
-      caption {
-        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
-      }
-    }
-  }
-
-  chosen = frame : chg.tabsMac {}
-
   scrim = frame : sys.scrim {
     left: 0px,
     top: 0px
   }
 
-  raised = frame : chg.lifted {
+  raised = frame : chg.newFile {
     left: 8px,
-    top: 280px,
-
-    body {
-      texts {
-        detail {
-          subrange[0].range: [15, 18],
-          subrange[0].fill[0].color: ship.role.success-ink,
-          contents: "src/webhooks · New"
-        }
-
-        line {
-          stat {
-            removed {
-              display: .none
-            }
-
-            added {
-              contents: "+24"
-            }
-          }
-
-          name {
-            contents: "retry.test.ts"
-          }
-        }
-      }
-    }
-
-    slot {
-      glyph {
-        width: 20px,
-        height: 20px,
-        contents: iDocFill20SuccessSemibold
-      }
-    }
+    top: 296px,
+    width: 386px,
+    shadow[0].drop-shadow.blur-radius: 28px,
+    shadow[0].drop-shadow.color: color.role.menu-shadow,
+    shadow[0].drop-shadow.offset: [0px, 8px]
   }
 
-  panel = frame : sys.panel {
+  panel = frame : chg.fileActions {
     left: 16px,
-    top: 354px,
-    overrides: [
-      insert(look, after = .nil),
-      insert(copy, after = look),
-      insert(remove-file, after = copy)
-    ],
-
-    look = frame : sys.item {
-      slot {
-        glyph {
-          width: 25px,
-          height: 17px,
-          contents: iEye16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Quick Look"
-        }
-      }
-    }
-
-    copy = frame : sys.item {
-      slot {
-        glyph {
-          width: 20px,
-          height: 23px,
-          contents: iDocOnDoc16LabelN
-        }
-      }
-
-      texts {
-        label {
-          contents: "Copy Path"
-        }
-      }
-    }
+    top: 370px,
+    overrides: [insert(remove-file, after = chg.fileActions.copy)],
 
     remove-file = frame : sys.destructiveItem {
       meta: {actions: "file-menu.delete", surface: "ios-chat/File menu"},
@@ -1491,29 +1246,11 @@ fileMenuNewFile = frame : chg.pageFiles {
   }
 }
 
-// Undoing a file's changes, asked once.
-export discardFileAlert = frame : chg.pageFiles {
-  doc: "From Discard Changes. A failure shows a toast that starts Couldn’t discard.",
+export discardFileAlert = frame : chg.pageFilesMac {
   meta: {surface: "ios-chat/Discard file alert"},
   left: 0px,
   top: 2268px,
   overrides: [insert(over, after = ph.phone.nav)],
-
-  body {
-    header {
-      overrides: [insert(chosen, after = .nil)],
-
-      tabs {
-        display: .none
-      }
-
-      caption {
-        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
-      }
-    }
-  }
-
-  chosen = frame : chg.tabsMac {}
 
   over = frame : alert.alertStacked {
     left: 0px,
@@ -1561,28 +1298,11 @@ export discardFileAlert = frame : chg.pageFiles {
   }
 }
 
-export deleteFileAlert = frame : chg.pageFiles {
-  doc: "From Delete File. A staged new file reads is new since the last commit in place of is untracked.",
+export deleteFileAlert = frame : chg.pageFilesMac {
   meta: {surface: "ios-chat/Discard file alert"},
   left: 702px,
   top: 2268px,
   overrides: [insert(over, after = ph.phone.nav)],
-
-  body {
-    header {
-      overrides: [insert(chosen, after = .nil)],
-
-      tabs {
-        display: .none
-      }
-
-      caption {
-        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
-      }
-    }
-  }
-
-  chosen = frame : chg.tabsMac {}
 
   over = frame : alert.alert {
     left: 0px,
@@ -1618,7 +1338,6 @@ export deleteFileAlert = frame : chg.pageFiles {
 }
 
 export askToMergeAlert = frame : chg.pageFiles {
-  doc: "Confirming sends the agent a message and opens the chat.",
   meta: {surface: "ios-chat/Ask to merge alert"},
   left: 1404px,
   top: 2268px,
@@ -1711,9 +1430,7 @@ export createPullRequestAlert = frame : chg.pageFiles {
   }
 }
 
-// What came of creating a pull request.
 export pullRequestResultAlert = frame : chg.pageFiles {
-  doc: "If the branch already had one, the title reads A pull request is already open for this branch: with its number and title. A failure shows a toast instead.",
   meta: {surface: "ios-chat/Pull request result alert"},
   left: 2808px,
   top: 2268px,

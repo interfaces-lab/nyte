@@ -1,0 +1,23 @@
+import "./look.elyx" as base
+
+// Written by kit/looks.mjs.
+@context(look=vercel, appearance=dark)
+file {}
+
+export colors = tokens : base.look {
+  content-primary: #ebebeb,
+  content-secondary: #b7b7b7,
+  content-tertiary: #9b9b9b,
+  content-quaternary: #777777,
+  stroke-secondary: #f9f9f92c,
+  stroke-tertiary: #ffffff1c,
+  stroke-quaternary: #ffffff10,
+  fill-primary: #ffffff1c,
+  fill-secondary: #ffffff10,
+  fill-tertiary: #ffffff0b,
+  bg-base: #0a0a0a,
+  bg-muted: #0f0f0f,
+  bg-elevated: #0f0f0f,
+  bg-chrome: #060606,
+  accent: #006efe
+}

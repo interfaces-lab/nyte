@@ -1,0 +1,2036 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/glass.elyx" as glass
+import "components/grouped-list.elyx" as grouped
+import "components/home-kit.elyx" as kit
+import "components/transcript-panels.elyx" as panels
+import "components/transcript-button.elyx" as buttons
+import "screens/home.elyx" as homeBoards
+import "icons/sf/pin-small.png" as pinGlyph
+import "icons/sf/bar-filter-on.png" as filterOnGlyph
+import "icons/sf/home-empty-eye.png" as eyeGlyph
+import "icons/sf/transcript-pill-needs-you.png" as pillGlyph
+
+// Redesign of Home with the eye on: every folder in one list, ordered by need.
+needRow = frame : grouped.groupedRow {
+  left: -900px,
+  top: 0px,
+
+  body {
+    texts {
+      detail {
+        width: 246px,
+        max-height: 36px
+      }
+
+      title {
+        width: 246px,
+        max-height: 24px
+      }
+    }
+
+    trail {
+      layout.stack.direction: .row,
+      layout.stack.align-items: .center,
+      layout.stack.item-gap: geo.space.tight,
+      overrides: [insert(pin, after = grouped.groupedRow.body.trail.badge)],
+
+      working {
+        display: .none
+      }
+    }
+  }
+
+  pin = asset {
+    width: 12px,
+    height: 14px,
+    display: .none,
+    contents: pinGlyph
+  }
+}
+
+moreRow = frame {
+  left: -900px,
+  top: 120px,
+  width: geo.sizes.form-width,
+  height: geo.sizes.target,
+  layout: {stack: {align-items: .center}},
+  padding: [0px, geo.space.gutter, 0px, 60px],
+  children: label,
+
+  label = text : txt.listTitle {
+    contents: "Show 6 more",
+    fill[0].color: color.role.link
+  }
+}
+
+needHead = frame {
+  left: -900px,
+  top: 220px,
+  width: geo.device.width,
+  height: geo.sizes.target,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  padding: [geo.space.tight, geo.space.turn, 0px],
+  children: [name, count],
+
+  name = text : txt.folderLabel {
+    contents: "Needs You"
+  }
+
+  count = text : txt.folderLabel {
+    contents: "3",
+    font-style: "Regular",
+    font-features: .tabular-figures,
+    fill[0].color: color.role.tertiary-label
+  }
+}
+
+needCard = frame {
+  left: -900px,
+  top: 320px,
+  width: geo.sizes.form-width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
+needPage = frame : homeBoards.home {
+  left: -900px,
+  top: 420px,
+  overrides: [
+    remove(homeBoards.home.siteHeader),
+    remove(homeBoards.home.siteCard),
+    remove(homeBoards.home.storeHeader),
+    remove(homeBoards.home.storeCard),
+    remove(homeBoards.home.nyteCard),
+    remove(homeBoards.home.nyteHeader)
+  ],
+
+  controls {
+    trailing {
+      @with-variant(glass.glassGroupActive)
+      actions {}
+    }
+  }
+}
+
+export busy = frame : needPage {
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(needs, after = homeBoards.home.topBarSpace),
+    insert(failed, after = needs),
+    insert(finished, after = failed),
+    insert(working, after = finished)
+  ],
+
+  needs = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Needs You"
+      }
+
+      count {
+        contents: "3"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2)
+      ],
+
+      r1 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+
+          unread {
+            display: .visible
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Backfill existing orders too?"
+            }
+
+            title {
+              contents: "Add a fulfilled_at column",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "3m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Approve: git push origin v0.4.6"
+            }
+
+            title {
+              contents: "Ship 0.4.6",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "8m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Needs a secret: STRIPE_SECRET_KEY"
+            }
+
+            title {
+              contents: "Rotate the Stripe keys"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "21m"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  failed = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Failed"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Tests failed: 2 of 48"
+            }
+
+            title {
+              contents: "Fix flaky auth test on CI",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "14m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  finished = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Finished"
+      }
+
+      count {
+        contents: "2"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil), insert(r2, after = r1)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "website"
+            }
+
+            title {
+              contents: "Tighten pricing page copy",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "nyte"
+            }
+
+            title {
+              contents: "Draft App Store notes",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "32m"
+            }
+
+            pin {
+              display: .visible
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "3"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2)
+      ],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Editing sidebar-status.swift"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+          }
+
+          trail {
+            time {
+              contents: "1m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Running vitest"
+            }
+
+            title {
+              contents: "Add webhook retries"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Working in the background"
+            }
+
+            title {
+              contents: "Move logs to the new bucket"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "18m"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export changedWhileOpen = frame : needPage {
+  doc: "Rows hold their place while the list is open. A chat that starts needing you changes where it is, and the pill sorts again.",
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(needs, after = homeBoards.home.topBarSpace),
+    insert(failed, after = needs),
+    insert(finished, after = failed),
+    insert(working, after = finished),
+    insert(again, after = homeBoards.home.scrollEdge)
+  ],
+
+  topBarSpace {
+    height: 0px
+  }
+
+  needs = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: card,
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil), insert(r2, after = r1)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Approve: git push origin v0.4.6"
+            }
+
+            title {
+              contents: "Ship 0.4.6",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "8m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Needs a secret: STRIPE_SECRET_KEY"
+            }
+
+            title {
+              contents: "Rotate the Stripe keys"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "21m"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  failed = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Failed"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Tests failed: 2 of 48"
+            }
+
+            title {
+              contents: "Fix flaky auth test on CI",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "14m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  finished = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Finished"
+      }
+
+      count {
+        contents: "2"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil), insert(r2, after = r1)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "website"
+            }
+
+            title {
+              contents: "Tighten pricing page copy",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "nyte"
+            }
+
+            title {
+              contents: "Draft App Store notes",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "32m"
+            }
+
+            pin {
+              display: .visible
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "4"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2),
+        insert(r4, after = r3)
+      ],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Working in the background"
+            }
+
+            title {
+              contents: "Move logs to the new bucket"
+            }
+          }
+
+          trail {
+            time {
+              contents: "18m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Keep the old animation as well?"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "now"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Running vitest"
+            }
+
+            title {
+              contents: "Add webhook retries"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+      }
+
+      r4 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.warning-ink,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Retrying"
+            }
+
+            title {
+              contents: "Index the docs for search"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "2m"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  again = frame : buttons.menuPill {
+    right: 16px,
+    top: 114px,
+    ignore-stack: .true,
+
+    glass {
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: pillGlyph
+      }
+
+      chevron {
+        display: .none
+      }
+
+      label {
+        contents: "1 more needs you"
+      }
+    }
+  }
+}
+
+export nothingWaiting = frame : needPage {
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(finished, after = homeBoards.home.topBarSpace),
+    insert(working, after = finished)
+  ],
+
+  finished = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Finished"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "website"
+            }
+
+            title {
+              contents: "Tighten pricing page copy",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "4"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2),
+        insert(r4, after = r3)
+      ],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Editing sidebar-status.swift"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+          }
+
+          trail {
+            time {
+              contents: "1m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Running vitest"
+            }
+
+            title {
+              contents: "Add webhook retries"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.warning-ink,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Retrying"
+            }
+
+            title {
+              contents: "Index the docs for search"
+            }
+          }
+
+          trail {
+            time {
+              contents: "2m"
+            }
+          }
+        }
+      }
+
+      r4 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Working in the background"
+            }
+
+            title {
+              contents: "Move logs to the new bucket"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "18m"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export oneFolder = frame : needPage {
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(needs, after = homeBoards.home.topBarSpace),
+    insert(failed, after = needs),
+    insert(working, after = failed)
+  ],
+
+  controls {
+    trailing {
+      @with-variant(glass.glassGroupActive)
+      actions {
+        filter {
+          glyph {
+            contents: filterOnGlyph
+          }
+        }
+      }
+    }
+  }
+
+  needs = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Needs You"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              contents: "Approve: git push origin v0.4.6"
+            }
+
+            title {
+              contents: "Ship 0.4.6",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "8m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  failed = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Failed"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              contents: "Tests failed: 2 of 48"
+            }
+
+            title {
+              contents: "Fix flaky auth test on CI",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "14m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              contents: "Editing sidebar-status.swift"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "1m"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export offline = frame : needPage {
+  left: 2808px,
+  top: 0px,
+  overrides: [
+    insert(banner, after = homeBoards.home.topBarSpace),
+    insert(needs, after = banner),
+    insert(failed, after = needs),
+    insert(working, after = failed)
+  ],
+
+  needs = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Needs You"
+      }
+
+      count {
+        contents: "3"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2)
+      ],
+
+      r1 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+
+          unread {
+            display: .visible
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Backfill existing orders too?"
+            }
+
+            title {
+              contents: "Add a fulfilled_at column",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "3m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Approve: git push origin v0.4.6"
+            }
+
+            title {
+              contents: "Ship 0.4.6",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "8m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Needs a secret: STRIPE_SECRET_KEY"
+            }
+
+            title {
+              contents: "Rotate the Stripe keys"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "21m"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  failed = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Failed"
+      }
+
+      count {
+        contents: "1"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Tests failed: 2 of 48"
+            }
+
+            title {
+              contents: "Fix flaky auth test on CI",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "14m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "2"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil), insert(r2, after = r1)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Last seen working · 4m"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+          }
+
+          trail {
+            time {
+              contents: "4m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Last seen working · 4m"
+            }
+
+            title {
+              contents: "Add webhook retries"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "4m"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  banner = frame {
+    layout: {stack: {}},
+    padding: [geo.space.control, 0px, geo.space.tight],
+    children: card,
+
+    card = frame : kit.bannerCard {}
+  }
+}
+
+export quiet = frame : needPage {
+  left: 3510px,
+  top: 0px,
+  overrides: [insert(empty, after = homeBoards.home.scrollEdge)],
+
+  empty = frame : panels.unavailable {
+    left: geo.space.gutter,
+    top: 300px,
+    ignore-stack: .true,
+
+    action {
+      button {
+        fill[0].color: color.role.grouped-card,
+
+        label {
+          fill[0].color: color.role.label,
+          contents: "Show all chats"
+        }
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        height: 37px,
+        contents: eyeGlyph
+      }
+    }
+
+    title {
+      contents: "Nothing needs you"
+    }
+
+    description {
+      contents: "Chats that wait for you, fail, finish or are working show here."
+    }
+  }
+}
+
+export crowded = frame : needPage {
+  left: 0px,
+  top: 1134px,
+  height: 1370px,
+  overrides: [
+    insert(needs, after = homeBoards.home.topBarSpace),
+    insert(failed, after = needs),
+    insert(finished, after = failed),
+    insert(working, after = finished)
+  ],
+
+  needs = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Needs You"
+      }
+
+      count {
+        contents: "6"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2),
+        insert(r4, after = r3),
+        insert(r5, after = r4),
+        insert(r6, after = r5)
+      ],
+
+      r1 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+
+          unread {
+            display: .visible
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · Backfill existing orders too?"
+            }
+
+            title {
+              contents: "Add a fulfilled_at column",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "3m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Approve: git push origin v0.4.6"
+            }
+
+            title {
+              contents: "Ship 0.4.6",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "8m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Needs a secret: STRIPE_SECRET_KEY"
+            }
+
+            title {
+              contents: "Rotate the Stripe keys"
+            }
+          }
+
+          trail {
+            time {
+              contents: "21m"
+            }
+          }
+        }
+      }
+
+      r4 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+
+          unread {
+            display: .visible
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Which languages first: the three we already sell in, or…"
+            }
+
+            title {
+              contents: "Localize the settings page",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "34m"
+            }
+          }
+        }
+      }
+
+      r5 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 13],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store · A subagent needs you"
+            }
+
+            title {
+              contents: "Review the billing rewrite"
+            }
+          }
+
+          trail {
+            time {
+              contents: "40m"
+            }
+          }
+        }
+      }
+
+      r6 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.label,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Sign in to Datadog"
+            }
+
+            title {
+              contents: "Pull usage from Datadog"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "1h"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  failed = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Failed"
+      }
+
+      count {
+        contents: "2"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [insert(r1, after = .nil), insert(r2, after = r1)],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Tests failed: 2 of 48"
+            }
+
+            title {
+              contents: "Fix flaky auth test on CI",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "14m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.error-ink,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Claude is at its 5-hour limit"
+            }
+
+            title {
+              contents: "Nightly dependency bump",
+              font-style: "Semibold"
+            }
+          }
+
+          border[0].visible: .false,
+
+          trail {
+            time {
+              contents: "1h"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  finished = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Finished"
+      }
+
+      count {
+        contents: "9"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2),
+        insert(more, after = r3)
+      ],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "website"
+            }
+
+            title {
+              contents: "Tighten pricing page copy",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "6m"
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "nyte"
+            }
+
+            title {
+              contents: "Draft App Store notes",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "32m"
+            }
+
+            pin {
+              display: .visible
+            }
+          }
+        }
+
+        tile {
+          unread {
+            display: .visible
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+
+          unread {
+            display: .visible
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.tertiary-label,
+              contents: "nyte-store"
+            }
+
+            title {
+              contents: "Trim the onboarding emails",
+              font-style: "Semibold"
+            }
+          }
+
+          trail {
+            time {
+              contents: "1h"
+            }
+          }
+        }
+      }
+
+      more = frame : moreRow {
+        label {
+          contents: "Show 6 more"
+        }
+      }
+    }
+  }
+
+  working = frame {
+    layout: {stack: {direction: .column, align-items: .center}},
+    children: [head, card],
+
+    head = frame : needHead {
+      name {
+        contents: "Working"
+      }
+
+      count {
+        contents: "12"
+      }
+    }
+
+    card = frame : needCard {
+      overrides: [
+        insert(r1, after = .nil),
+        insert(r2, after = r1),
+        insert(r3, after = r2),
+        insert(more, after = r3)
+      ],
+
+      r1 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 7],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "nyte · Editing sidebar-status.swift"
+            }
+
+            title {
+              contents: "Port sidebar status to SwiftUI"
+            }
+          }
+
+          trail {
+            time {
+              contents: "1m"
+            }
+          }
+        }
+      }
+
+      r2 = frame : needRow {
+        tile {
+          fill[0].color: color.agent.codex-plate,
+
+          mark {
+            contents: grouped.codexMark
+          }
+        }
+
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.warning-ink,
+              subrange[0].range: [0, 10],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "website · Retrying"
+            }
+
+            title {
+              contents: "Index the docs for search"
+            }
+          }
+
+          trail {
+            time {
+              contents: "2m"
+            }
+          }
+        }
+      }
+
+      r3 = frame : needRow {
+        body {
+          texts {
+            detail {
+              fill[0].color: color.role.secondary-label,
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.tertiary-label,
+              contents: "infra · Working in the background"
+            }
+
+            title {
+              contents: "Move logs to the new bucket"
+            }
+          }
+
+          trail {
+            time {
+              contents: "18m"
+            }
+          }
+        }
+      }
+
+      more = frame : moreRow {
+        label {
+          contents: "Show 9 more"
+        }
+      }
+    }
+  }
+}

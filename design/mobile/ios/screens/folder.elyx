@@ -1,0 +1,459 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/home.elyx" as home
+import "components/home-kit.elyx" as kit
+import "components/form.elyx" as form
+import "components/grouped-list.elyx" as grouped
+import "components/transcript-panels.elyx" as panels
+import "components/menu.elyx" as menu
+import "icons/sf/folder-link.png" as folderGlyph
+import "icons/sf/menu-terminal.png" as terminalGlyph
+import "icons/sf/menu-plus.png" as plusGlyph
+import "icons/sf/home-empty-folder.png" as emptyGlyph
+import "screens/home.elyx" as homeBoards
+import "screens/spending.elyx" as spendingBoards
+
+@variants(folderTerminalsMenu, folderSwipePin, folderEmpty)
+export folderPage = frame : kit.listPage {
+  meta: {
+    actions: "folder.shortcut-new-agent folder.shortcut-palette",
+    code: "apps/ios/src/inbox/projects-screen.tsx#ProjectScreen",
+    surface: "ios-home/Folder"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(content, after = .nil)],
+
+  bar {
+    back {
+      connections[0].target: homeBoards.home,
+      meta: {actions: "folder.back", surface: "ios-home/Folder"}
+    }
+
+    action {
+      meta: {actions: "folder.new-chat", surface: "ios-home/Folder"}
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: home.box.section-gap
+      }
+    },
+    children: [place, chats],
+
+    place = frame : form.formCard {
+      corner-radius: geo.radii.grouped-card,
+      overrides: [insert(terminals, after = form.formCard.first)],
+
+      first {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+
+        body {
+          border[0].visible: .true,
+
+          trail {
+            chevron {
+              display: .none
+            }
+          }
+
+          texts {
+            label {
+              contents: "nyte"
+            }
+
+            detail {
+              contents: "/Users/sam/Developer/nyte",
+              display: .visible
+            }
+          }
+
+          padding-right: geo.space.turn
+        }
+
+        padding-left: geo.space.turn
+      }
+
+      terminals = frame : form.formRow {
+        meta: {actions: "folder.terminals", surface: "ios-home/Folder"},
+        padding-left: geo.space.turn,
+
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 23px,
+            height: 18px,
+            contents: terminalGlyph
+          }
+        }
+
+        body {
+          border[0].visible: .false,
+
+          texts {
+            label {
+              contents: "Terminals"
+            }
+
+            detail {
+              contents: "1 running · 2 exited",
+              display: .visible
+            }
+          }
+
+          padding-right: geo.space.turn
+        }
+      }
+    }
+
+    chats = frame {
+      layout: {stack: {direction: .column}},
+      children: [chatsTitle, chatsCard, more],
+
+      chatsTitle = frame : form.formTitle {
+        title {
+          contents: "Chats"
+        }
+      }
+
+      chatsCard = frame : grouped.folderCard {
+        overrides: [
+          insert(third, after = grouped.folderCard.second),
+          insert(fourth, after = third),
+          insert(fifth, after = fourth),
+          insert(sixth, after = fifth)
+        ],
+
+        @with-variant(grouped.groupedRow)
+        second {
+          body {
+            border[0].visible: .true
+          }
+        }
+
+        @with-variant(grouped.needsYouGroupedRow)
+        first {
+          meta: {actions: "folder.open-chat", surface: "ios-home/Folder"}
+        }
+
+        third = frame : grouped.groupedRow {
+          body {
+            trail {
+              time {
+                contents: "6m"
+              }
+            }
+
+            texts {
+              detail {
+                contents: "Running vitest"
+              }
+
+              title {
+                contents: "Add webhook retries"
+              }
+            }
+          }
+
+          @with-variant(grouped.codexTile)
+          tile {}
+        }
+
+        fourth = frame : grouped.finishedGroupedRow {
+          body {
+            texts {
+              title {
+                contents: "Move settings into a sheet"
+              }
+            }
+
+            trail {
+              time {
+                contents: "Dec 12"
+              }
+            }
+          }
+        }
+
+        fifth = frame : grouped.finishedGroupedRow {
+          body {
+            trail {
+              time {
+                contents: "Dec 9"
+              }
+            }
+
+            texts {
+              title {
+                contents: "Cache the pnpm store in CI"
+              }
+            }
+          }
+
+          @with-variant(grouped.codexTile)
+          tile {}
+        }
+
+        sixth = frame : grouped.finishedGroupedRow {
+          body {
+            border[0].visible: .false,
+
+            texts {
+              title {
+                contents: "Polish chat row swipe actions"
+              }
+            }
+
+            trail {
+              time {
+                contents: "Dec 5"
+              }
+            }
+          }
+        }
+      }
+
+      more = frame {
+        layout: {stack: {}},
+        padding: [geo.space.gutter, 0px, 0px],
+        children: card,
+
+        card = frame : kit.moreCard {
+          meta: {actions: "folder.show-more", surface: "ios-home/Folder"}
+        }
+      }
+    }
+  }
+}
+
+folderTerminalsMenu = frame : folderPage {
+  meta: {
+    code: "apps/ios/src/terminal/folder-terminals-row.tsx#FolderTerminalsRow",
+    surface: "ios-home/Folder"
+  },
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(cover, after = kit.listPage.homeIndicator),
+    insert(lifted, after = cover),
+    insert(rowMenu, after = lifted)
+  ],
+
+  cover = frame : kit.scrim {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  lifted = frame : form.formCard {
+    left: geo.space.gutter,
+    top: 178px,
+    ignore-stack: .true,
+    corner-radius: geo.radii.grouped-card,
+    shadow[0].drop-shadow.blur-radius: 48px,
+    shadow[0].drop-shadow.color: color.role.menu-shadow,
+    shadow[0].drop-shadow.offset: [0px, 16px],
+
+    first {
+      tile {
+        fill[0].color: .transparent,
+
+        glyph {
+          width: 23px,
+          height: 18px,
+          contents: terminalGlyph
+        }
+      }
+
+      body {
+        texts {
+          detail {
+            contents: "1 running · 2 exited",
+            display: .visible
+          }
+
+          label {
+            contents: "Terminals"
+          }
+        }
+
+        padding-right: geo.space.turn
+      }
+
+      padding-left: geo.space.turn
+    }
+  }
+
+  rowMenu = frame : panels.chatMenu {
+    left: geo.space.gutter,
+    top: 246px,
+    ignore-stack: .true,
+    overrides: [insert(newTerminal, after = .nil)],
+
+    newTerminal = frame : menu.menuRow {
+      meta: {actions: "folder.new-terminal", surface: "ios-home/Folder"},
+
+      slot {
+        glyph {
+          width: 17px,
+          contents: plusGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "New Terminal"
+        }
+      }
+    }
+  }
+}
+
+folderSwipePin = frame : folderPage {
+  meta: {
+    code: "apps/ios/src/inbox/session-row.tsx#SessionRow",
+    surface: "ios-home/Chat row"
+  },
+  left: 1404px,
+  top: 0px,
+
+  content {
+    chats {
+      chatsCard {
+        overrides: [
+          insert(swiped, after = folderPage.content.chats.chatsCard.third),
+          remove(folderPage.content.chats.chatsCard.fourth)
+        ]
+      }
+    }
+  }
+
+  swiped = frame {
+    width: 100%,
+    height: geo.sizes.grouped-row,
+    overflow: .clip,
+    children: [action, row],
+
+    action = frame : kit.swipePin {
+      meta: {actions: "chat-row.swipe-pin", surface: "ios-home/Chat row"},
+      left: 0px,
+      top: 0px
+    }
+
+    row = frame : grouped.finishedGroupedRow {
+      left: home.box.swipe-action,
+      top: 0px,
+
+      body {
+        texts {
+          title {
+            contents: "Move settings into a sheet"
+          }
+        }
+
+        trail {
+          time {
+            contents: "Dec 12"
+          }
+        }
+      }
+    }
+  }
+}
+
+folderEmpty = frame : folderPage {
+  meta: {
+    code: "apps/ios/src/inbox/inbox-empty.tsx#InboxEmpty",
+    surface: "ios-home/Folder"
+  },
+  left: 2106px,
+  top: 0px,
+  overrides: [insert(empty, after = folderPage.content)],
+
+  content {
+    place {
+      terminals {
+        body {
+          texts {
+            detail {
+              display: .none
+            }
+          }
+        }
+      }
+
+      first {
+        body {
+          texts {
+            label {
+              contents: "dotfiles"
+            }
+
+            detail {
+              contents: "/Users/sam/dotfiles"
+            }
+          }
+        }
+      }
+    }
+
+    chats {
+      display: .none
+    }
+  }
+
+  bar {
+    title {
+      contents: "dotfiles"
+    }
+  }
+
+  empty = frame : panels.unavailable {
+    left: geo.space.gutter,
+    top: 400px,
+    ignore-stack: .true,
+
+    action {
+      button {
+        fill[0].color: color.role.grouped-card,
+        connections[0].target: spendingBoards.spending,
+
+        label {
+          fill[0].color: color.role.label,
+          contents: "Show all folders"
+        }
+
+        meta: {actions: "folder.show-all-folders", surface: "ios-home/Folder"}
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        height: 45px,
+        contents: emptyGlyph
+      }
+    }
+
+    description {
+      display: .none
+    }
+
+    title {
+      contents: "No chats in dotfiles"
+    }
+  }
+}

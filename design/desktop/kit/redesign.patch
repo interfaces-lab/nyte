@@ -1,0 +1,3885 @@
+--- a/apps/desktop/src/renderer/app.tsx
++++ b/apps/desktop/src/renderer/app.tsx
+@@ -55,10 +55,12 @@
+ import type { WindowLayoutStore } from "./shell/window-layout.ts";
+ import { useWindowCommands } from "./shell/use-window-commands.ts";
+ import { ChatSearch } from "./sidebar/chat-search.tsx";
++import { NavigationBar } from "./shell/navigation-bar.tsx";
+ import { Sidebar } from "./sidebar/sidebar.tsx";
+ import { MoonPhase } from "./update/moon-phase.tsx";
+ import { UpdateToasts } from "./update/update-toasts.tsx";
+ import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
++import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+ import { chatBeside, nextNeedingYou } from "./sidebar/chat-steps.ts";
+ import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
+ import { usePersisted } from "./lib/persisted.ts";
+@@ -523,6 +525,99 @@
+     },
+   };
+ 
++  const codeSwitch =
++    window.nyteCode === undefined ? undefined : (
++      <WindowSwitch
++        here="nyte"
++        mac={mac}
++        onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder))}
++      />
++    );
++
++  /** The sidebar, or its chats alone while a bar's list filters them. */
++  const sidebar = (query?: string): ReactElement => (
++    <nav aria-label="Sessions and workspaces" {...props(styles.sidebar)}>
++      <Sidebar
++        listOnly={query !== undefined}
++        chats={
++          query === undefined || query.trim() === ""
++            ? chats
++            : chats.filter((row) =>
++                chatDisplayTitle(row).toLowerCase().includes(query.trim().toLowerCase()),
++              )
++        }
++        drafts={drafts}
++        selectedChatId={selectedChatId}
++        activeDraftId={activeDraftId}
++        blockedChatIds={blocked.blockedChatIds}
++        askByChatId={blocked.askByChatId}
++        jobChatIds={jobChatIds}
++        settleAfter={
++          settingsFeed.status === "ready" ? settleAfter(settingsFeed.data.settings) : undefined
++        }
++        more={chatsFeed.status === "ready" && chatsFeed.data.more === true}
++        onLoadMore={() => watchLimit.loadMore(chatsFeed)}
++        archivedChats={archivedChats}
++        workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
++        openFolder={
++          activeDraftId === undefined
++            ? (activeChat?.project ?? workbenchFolder ?? draftFolder)
++            : draftFolder
++        }
++        mac={mac}
++        customizeActive={customize !== undefined}
++        onNewChat={startNewChat}
++        onOpenSearch={() => setSearchOpen(true)}
++        onOpenCustomize={openCustomize}
++        onOpenSettings={() => openSettings()}
++        onOpenFolder={() => fire(pickFolder())}
++        onNewChatInFolder={(folder) => {
++          setDraftFolder(folder ?? undefined);
++          startNewChat();
++        }}
++        onMarkRead={(chatIds) => {
++          for (const chat of chatIds) fire(connection.call("chats.mark_read", { chat }));
++        }}
++        onRemoveWorkspace={async (workspace) =>
++          (await connection.call("workspaces.remove", { workspace })).kind
++        }
++        onUpdateWorkspace={(workspace, change) =>
++          void connection
++            .call("workspaces.update", { workspace, ...change })
++            .catch((cause: unknown) =>
++              toast.add({
++                type: "error",
++                title: "Couldn't change the folder.",
++                description: errorMessage(cause),
++              }),
++            )
++        }
++        onSelectChat={selectChat}
++        onWarmChat={warmChat}
++        onSelectDraft={showDraft}
++        onDeleteDraft={deleteDraft}
++        onPinChat={chatActions.onPinChat}
++        onArchiveChat={archiveChat}
++        onSettleChat={settles ? settleChat : undefined}
++        onDeleteChat={(chatId) => {
++          composerDrafts.forget(`chat:${chatId}`);
++          void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
++            toast.add({
++              type: "error",
++              title: "Couldn't delete the chat.",
++              description: errorMessage(cause),
++            }),
++          );
++        }}
++        onRenameChat={chatActions.onRenameChat}
++        onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
++        onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
++        account={identity.account}
++        machineName={identity.machineName}
++      />
++    </nav>
++  );
++
+   return (
+     <ManageProviders value={() => openSettings("providers")}>
+       <ShellLayout
+@@ -533,95 +628,33 @@
+         onToggleSidebar={() => setSidebarOpen((open) => !open)}
+         mac={mac}
+         attention={blocked.blockedChatIds.size > 0}
+-        codeSwitch={
+-          window.nyteCode === undefined ? undefined : (
+-            <WindowSwitch
+-              here="nyte"
+-              mac={mac}
+-              onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder))}
+-            />
+-          )
+-        }
++        codeSwitch={codeSwitch}
+         banner={<ConnectionBanner connection={connection} />}
+         about={aboutInfo}
+         onCloseAbout={() => setAboutInfo(undefined)}
+-        sidebar={
+-          <nav aria-label="Sessions and workspaces" {...props(styles.sidebar)}>
+-            <Sidebar
+-              chats={chats}
+-              drafts={drafts}
+-              selectedChatId={selectedChatId}
+-              activeDraftId={activeDraftId}
+-              blockedChatIds={blocked.blockedChatIds}
+-              askByChatId={blocked.askByChatId}
+-              jobChatIds={jobChatIds}
+-              settleAfter={
+-                settingsFeed.status === "ready"
+-                  ? settleAfter(settingsFeed.data.settings)
+-                  : undefined
+-              }
+-              more={chatsFeed.status === "ready" && chatsFeed.data.more === true}
+-              onLoadMore={() => watchLimit.loadMore(chatsFeed)}
+-              archivedChats={archivedChats}
+-              workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
+-              openFolder={
+-                activeDraftId === undefined
+-                  ? (activeChat?.project ?? workbenchFolder ?? draftFolder)
+-                  : draftFolder
+-              }
+-              mac={mac}
+-              customizeActive={customize !== undefined}
+-              onNewChat={startNewChat}
+-              onOpenSearch={() => setSearchOpen(true)}
+-              onOpenCustomize={openCustomize}
+-              onOpenSettings={() => openSettings()}
+-              onOpenFolder={() => fire(pickFolder())}
+-              onNewChatInFolder={(folder) => {
+-                setDraftFolder(folder ?? undefined);
+-                startNewChat();
+-              }}
+-              onMarkRead={(chatIds) => {
+-                for (const chat of chatIds) fire(connection.call("chats.mark_read", { chat }));
+-              }}
+-              onRemoveWorkspace={async (workspace) =>
+-                (await connection.call("workspaces.remove", { workspace })).kind
+-              }
+-              onUpdateWorkspace={(workspace, change) =>
+-                void connection
+-                  .call("workspaces.update", { workspace, ...change })
+-                  .catch((cause: unknown) =>
+-                    toast.add({
+-                      type: "error",
+-                      title: "Couldn't change the folder.",
+-                      description: errorMessage(cause),
+-                    }),
+-                  )
+-              }
+-              onSelectChat={selectChat}
+-              onWarmChat={warmChat}
+-              onSelectDraft={showDraft}
+-              onDeleteDraft={deleteDraft}
+-              onPinChat={chatActions.onPinChat}
+-              onArchiveChat={archiveChat}
+-              onSettleChat={settles ? settleChat : undefined}
+-              onDeleteChat={(chatId) => {
+-                composerDrafts.forget(`chat:${chatId}`);
+-                void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
+-                  toast.add({
+-                    type: "error",
+-                    title: "Couldn't delete the chat.",
+-                    description: errorMessage(cause),
+-                  }),
+-                );
+-              }}
+-              onRenameChat={chatActions.onRenameChat}
+-              onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
+-              onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
+-              account={identity.account}
+-              machineName={identity.machineName}
+-            />
+-          </nav>
+-        }
++        sidebar={sidebar()}
++        bar={(edge) => (
++          <NavigationBar
++            key={edge}
++            edge={edge}
++            open={sidebarOpen}
++            chats={chats}
++            folder={activeChat?.project ?? workbenchFolder ?? draftFolder}
++            blockedChatIds={blocked.blockedChatIds}
++            selectedChatId={selectedChatId}
++            windowSwitch={codeSwitch}
++            account={identity.account}
++            mac={mac}
++            renderList={sidebar}
++            onSelectChat={openChat}
++            onNewChat={startNewChat}
++            onOpenCustomize={openCustomize}
++            onOpenSettings={() => openSettings()}
++            onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
++            onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
++            onHide={() => setSidebarOpen(false)}
++          />
++        )}
+       >
+         <div {...props(styles.screen)}>
+           {customize !== undefined ? (
+--- /dev/null
++++ b/apps/desktop/src/renderer/chrome/edge-float.ts
+@@ -0,0 +1,70 @@
++import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
++import { useRef, useState } from "react";
++import type { RefObject } from "react";
++
++const REACH = 8;
++
++/** How far past what floats the pointer may go before it leaves. */
++const SLACK = 32;
++
++export type Float = "in" | "out" | undefined;
++
++const DISTANCE = {
++  above: (event: PointerEvent) => event.clientY,
++  left: (event: PointerEvent) => event.clientX,
++  right: (event: PointerEvent) => window.innerWidth - event.clientX,
++} as const;
++
++/** Floats a hidden sidebar or bar in while the pointer is at its edge. The element carries its `data-state`. */
++export function useEdgeFloat(
++  edge: keyof typeof DISTANCE,
++  open: boolean,
++): {
++  readonly ref: RefObject<HTMLElement | null>;
++  readonly float: Float;
++  readonly state: "open" | "hidden" | "floating";
++  readonly settle: () => void;
++} {
++  const ref = useRef<HTMLElement>(null);
++  const [float, setFloat] = useState<Float>();
++
++  if (open && float !== undefined) setFloat(undefined);
++
++  useMountEffect(() => {
++    const root = document.documentElement;
++
++    const follow = (event: PointerEvent): void => {
++      const element = ref.current;
++      if (element === null || element.dataset["state"] === "open") return;
++
++      const at = DISTANCE[edge](event);
++      const extent = edge === "above" ? element.offsetHeight : element.offsetWidth;
++      const near =
++        at < REACH ||
++        (element.dataset["state"] === "floating" &&
++          event.type === "pointermove" &&
++          (at < extent + SLACK ||
++            (event.target instanceof Element &&
++              event.target.closest("[data-base-ui-portal]") !== null)));
++
++      setFloat((current) => (near ? "in" : current === undefined ? undefined : "out"));
++    };
++
++    window.addEventListener("pointermove", follow);
++    root.addEventListener("pointerleave", follow);
++
++    return () => {
++      window.removeEventListener("pointermove", follow);
++      root.removeEventListener("pointerleave", follow);
++    };
++  });
++
++  return {
++    ref,
++    float,
++    state: open ? "open" : float === undefined ? "hidden" : "floating",
++    settle: () => {
++      if (float === "out") setFloat(undefined);
++    },
++  };
++}
+--- a/apps/desktop/src/renderer/chrome/pane-chrome.stylex.ts
++++ b/apps/desktop/src/renderer/chrome/pane-chrome.stylex.ts
+@@ -45,6 +45,9 @@
+     transitionDuration: sidebar.resizeDuration,
+     transitionTimingFunction: sidebar.resizeEasing,
+   },
++  headerTrail: {
++    paddingInlineEnd: `max(calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2), ${shell.trailClear})`,
++  },
+   title: {
+     display: "flex",
+     alignItems: "center",
+--- a/apps/desktop/src/renderer/chrome/pane-chrome.tsx
++++ b/apps/desktop/src/renderer/chrome/pane-chrome.tsx
+@@ -22,10 +22,13 @@
+ 
+ export function PaneHeader({
+   edge = "inner",
++  trail = false,
+   rule = false,
+   children,
+ }: {
+   readonly edge?: "inner" | "top" | "lead";
++  /** In the window's trailing top corner. */
++  readonly trail?: boolean;
+   readonly rule?: boolean;
+   readonly children: ReactNode;
+ }): ReactElement {
+@@ -37,6 +40,7 @@
+         rule && hairline.blockEnd,
+         edge !== "inner" && styles.headerTop,
+         edge === "lead" && styles.headerLead,
++        trail && styles.headerTrail,
+       )}
+     >
+       {children}
+--- /dev/null
++++ b/apps/desktop/src/renderer/chrome/sidebar-position.ts
+@@ -0,0 +1,25 @@
++import { Type } from "typebox";
++import type { Static } from "typebox";
++import { persisted, usePersisted } from "../lib/persisted.ts";
++
++const Position = Type.Enum(["above", "left", "right", "below"]);
++
++export type SidebarPosition = Static<typeof Position>;
++
++const LEFT: SidebarPosition = "left";
++
++/** The window edge the sidebar lives on. Above and Below turn it into a bar. */
++export const sidebarPosition = persisted("nyte.desktop.sidebar-position.v1", Position, LEFT);
++
++export function useSidebarPosition(): SidebarPosition {
++  return usePersisted(sidebarPosition);
++}
++
++export function isBar(position: SidebarPosition): position is "above" | "below" {
++  return position === "above" || position === "below";
++}
++
++/** The workbench opens across from the sidebar. */
++export function useWorkbenchSide(): "left" | "right" {
++  return useSidebarPosition() === "right" ? "left" : "right";
++}
+--- a/apps/desktop/src/renderer/chrome/titlebar.stylex.ts
++++ b/apps/desktop/src/renderer/chrome/titlebar.stylex.ts
+@@ -5,31 +5,46 @@
+ 
+ const START_PAST_TRAFFIC_LIGHTS = `max(${shell.trafficLightInset}, 10px)`;
+ 
+-const START_BESIDE_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s1})`;
++/** Where a control in the window's trailing corner ends. */
++const END = `calc(${shell.cardInset} + ${space.s1_5})`;
+ 
+-const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
++const START_BESIDE_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightSm} + ${space.s1})`;
+ 
++const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightSm} + ${space.s4})`;
++
+ export const titlebarStyles = create({
+   head: {
+     position: "absolute",
+     zIndex: layer.chrome,
+     insetBlockStart: shell.cardInset,
+-    insetInlineStart: START_PAST_TRAFFIC_LIGHTS,
+     display: "flex",
+     alignItems: "center",
+     height: shell.headerHeight,
+   },
++  headStart: { insetInlineStart: START_PAST_TRAFFIC_LIGHTS },
++  headEnd: { insetInlineEnd: END },
++  /** The first header clears the traffic lights and the toggle beside them. */
+   leadClear: { "--nyte-shell-lead-clear": `calc(${START_PAST_HEAD} - ${shell.cardInset})` },
++  /** The first header clears the traffic lights alone. */
++  lightsClear: {
++    "--nyte-shell-lead-clear": `max(0px, calc(${shell.trafficLightInset} - ${shell.cardInset}))`,
++  },
++  /** The last header clears the toggle of a right sidebar. */
++  trailClear: {
++    "--nyte-shell-trail-clear": `calc(${END} - ${shell.cardInset} + ${control.heightSm} + ${space.s1})`,
++  },
+   control: {
+     position: "relative",
+     display: "inline-flex",
+     flexShrink: 0,
+     WebkitAppRegion: "no-drag",
+   },
++  positionIcon: { display: "inline-flex" },
++  positionIconAbove: { transform: "scaleY(-1)" },
+   attention: {
+     position: "absolute",
+-    insetBlockStart: space.s0_5,
+-    insetInlineEnd: space.s0_5,
++    insetBlockStart: 0,
++    insetInlineEnd: 0,
+     width: space.s2,
+     height: space.s2,
+     borderRadius: radius.pill,
+@@ -55,9 +70,15 @@
+     boxSizing: "border-box",
+     width,
+     height: shell.headerHeight,
++  }),
++  sidebarControlsLeft: {
+     paddingInlineStart: START_BESIDE_HEAD,
+     paddingInlineEnd: sidebar.gutter,
+-  }),
++  },
++  sidebarControlsRight: {
++    paddingInlineStart: sidebar.gutter,
++    paddingInlineEnd: `calc(${END} + ${control.heightSm} + ${space.s2})`,
++  },
+   sidebarControlsHidden: {
+     visibility: "hidden",
+     transitionProperty: "visibility",
+--- a/apps/desktop/src/renderer/chrome/titlebar.tsx
++++ b/apps/desktop/src/renderer/chrome/titlebar.tsx
+@@ -5,14 +5,34 @@
+ import { Children } from "react";
+ import type { ReactElement, ReactNode } from "react";
+ import { useWindowActive } from "../lib/window-active.ts";
++import type { SidebarPosition } from "./sidebar-position.ts";
+ import { titlebarStyles as styles } from "./titlebar.stylex.ts";
+ 
++/** The icon of a bar or sidebar, on the edge it lives on. */
++export function PositionIcon({
++  position,
++  visible,
++}: {
++  readonly position: SidebarPosition;
++  readonly visible: boolean;
++}): ReactElement {
++  const side = position === "left" || position === "right" ? position : "bottom";
++
++  return (
++    <span {...props(styles.positionIcon, position === "above" && styles.positionIconAbove)}>
++      <PanelToggleIcon side={side} visible={visible} size="sm" />
++    </span>
++  );
++}
++
+ export function WindowHead({
++  position = "left",
+   sidebarOpen,
+   mac,
+   onToggleSidebar,
+   attention = false,
+ }: {
++  readonly position?: SidebarPosition;
+   readonly sidebarOpen: boolean;
+   readonly mac: boolean;
+   readonly onToggleSidebar: () => void;
+@@ -20,15 +40,23 @@
+ }): ReactElement {
+   const active = useWindowActive();
+   const marked = attention && !sidebarOpen;
+-  const action = `${sidebarOpen ? "Hide" : "Show"} sidebar`;
++  const what = position === "above" || position === "below" ? "Bar" : "Sidebar";
++  const action = `${sidebarOpen ? "Hide" : "Show"} ${what.toLowerCase()}`;
+ 
+   return (
+-    <div {...props(styles.head, !active && styles.windowInactive)}>
++    <div
++      {...props(
++        styles.head,
++        position === "right" ? styles.headEnd : styles.headStart,
++        !active && styles.windowInactive,
++      )}
++    >
+       <span {...props(styles.control)}>
+         <Tooltip>
+           <TooltipTrigger
+             render={
+               <Toggle
++                size="sm"
+                 iconOnly
+                 indicator="glyph"
+                 aria-label={marked ? `${action}, a chat needs you` : action}
+@@ -36,12 +64,12 @@
+                 pressed={sidebarOpen}
+                 onPressedChange={onToggleSidebar}
+               >
+-                <PanelToggleIcon side="left" visible={sidebarOpen} />
++                <PositionIcon position={position} visible={sidebarOpen} />
+               </Toggle>
+             }
+           />
+           <TooltipContent shortcut={[mac ? "⌘" : "Ctrl", "B"]}>
+-            {sidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
++            {`${sidebarOpen ? "Hide" : "Show"} ${what}`}
+           </TooltipContent>
+         </Tooltip>
+         {marked && <span aria-hidden {...props(styles.attention)} />}
+@@ -51,10 +79,12 @@
+ }
+ 
+ export function SidebarHead({
++  side = "left",
+   open,
+   width,
+   children,
+ }: {
++  readonly side?: "left" | "right";
+   readonly open: boolean;
+   readonly width: number;
+   readonly children?: ReactNode;
+@@ -63,7 +93,11 @@
+     <div {...props(styles.sidebarHead)}>
+       <div
+         inert={open ? undefined : true}
+-        {...props(styles.sidebarControls(width), !open && styles.sidebarControlsHidden)}
++        {...props(
++          styles.sidebarControls(width),
++          side === "left" ? styles.sidebarControlsLeft : styles.sidebarControlsRight,
++          !open && styles.sidebarControlsHidden,
++        )}
+       >
+         {Children.map(children, (child) => (
+           <span {...props(styles.control)}>{child}</span>
+--- a/apps/desktop/src/renderer/chrome/window.stylex.ts
++++ b/apps/desktop/src/renderer/chrome/window.stylex.ts
+@@ -11,6 +11,9 @@
+     backgroundColor: role.windowWash,
+     backgroundImage: `linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial})`,
+   },
++  shellMirrored: { flexDirection: "row-reverse" },
++  shellStacked: { flexDirection: "column" },
++  shellStackedUp: { flexDirection: "column-reverse" },
+   shellInactive: {
+     "--nyte-shell-edge-light": "0.5",
+     backgroundImage: `linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial}), linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial})`,
+@@ -50,9 +53,10 @@
+   },
+   resizeHandle: {
+     insetBlock: `0 ${shell.cardInset}`,
+-    insetInlineEnd: `calc(${sidebar.handleWidth} / -2)`,
+     width: sidebar.handleWidth,
+   },
++  resizeHandleLeft: { insetInlineEnd: `calc(${sidebar.handleWidth} / -2)` },
++  resizeHandleRight: { insetInlineStart: `calc(${sidebar.handleWidth} / -2)` },
+   column: {
+     display: "flex",
+     flexDirection: "column",
+@@ -67,13 +71,15 @@
+     flex: 1,
+     minWidth: 0,
+     minHeight: 0,
+-    marginBlockStart: shell.cardInset,
+-    marginBlockEnd: shell.cardInset,
+-    marginInlineEnd: shell.cardInset,
+-    transitionProperty: "margin-inline-start",
++    margin: shell.cardInset,
++    transitionProperty: "margin",
+     transitionDuration: sidebar.resizeDuration,
+     transitionTimingFunction: sidebar.resizeEasing,
+   },
+-  mainSidebarHidden: { marginInlineStart: shell.cardInset },
++  /** Whatever is open on an edge already stands off the cards. */
++  mainBesideLeft: { marginInlineStart: 0 },
++  mainBesideRight: { marginInlineEnd: 0 },
++  mainBesideAbove: { marginBlockStart: 0 },
++  mainBesideBelow: { marginBlockEnd: 0 },
+   mainClip: { overflow: "clip" },
+ });
+--- a/apps/desktop/src/renderer/code/git-branch-menu.tsx
++++ b/apps/desktop/src/renderer/code/git-branch-menu.tsx
+@@ -22,6 +22,8 @@
+   readonly folder: string;
+   readonly repository: WorkspaceRepository;
+   readonly side?: "top" | "bottom";
++  /** Names the branch alone, where the counts are said beside it. */
++  readonly plain?: boolean;
+   readonly onBranchChanged?: () => void;
+ }
+ 
+@@ -44,6 +46,7 @@
+   folder,
+   repository,
+   side = "top",
++  plain = false,
+   onBranchChanged,
+ }: GitBranchMenuProps): ReactElement {
+   const [open, setOpen] = useState(false);
+@@ -171,7 +174,7 @@
+       <Popover.Trigger
+         render={
+           <Button
+-            size="xs"
++            size={plain ? "sm" : "xs"}
+             variant="ghost"
+             icon="git-branch"
+             loading={activeAction === "checkout" || activeAction === "push"}
+@@ -181,8 +184,13 @@
+                 : `${label} — Switch branch`
+             }
+           >
+-            <bdi {...props(styles.triggerText, truncate)}>{label}</bdi>
+-            {syncSummary.length > 0 && <span {...props(styles.syncCount)}>{syncSummary}</span>}
++            <bdi {...props(styles.triggerText, truncate, plain && [text.sm, styles.mono])}>
++              {label}
++            </bdi>
++            {plain && <Icon name="chevron-down" size="2xs" />}
++            {!plain && syncSummary.length > 0 && (
++              <span {...props(styles.syncCount)}>{syncSummary}</span>
++            )}
+           </Button>
+         }
+       />
+@@ -294,6 +302,7 @@
+   triggerText: {
+     maxWidth: 160,
+   },
++  mono: { fontFamily: type.fontMono },
+   syncCount: {
+     color: role.contentTertiary,
+     fontVariantNumeric: "tabular-nums",
+--- a/apps/desktop/src/renderer/layout/pane-layout.tsx
++++ b/apps/desktop/src/renderer/layout/pane-layout.tsx
+@@ -37,6 +37,7 @@
+   readonly activeTab: string;
+   readonly topEdge: boolean;
+   readonly topStart: boolean;
++  readonly topEnd: boolean;
+   readonly actions: readonly PaneActionName[];
+ }
+ 
+@@ -282,6 +283,7 @@
+               groups={shownGroups.size}
+               topEdge={top.includes(group.id)}
+               topStart={top[0] === group.id}
++              topEnd={top.at(-1) === group.id}
+               actions={availablePaneActions(layout, pane.id, limits).join(" ")}
+               look={paneStyle}
+               layered={shownGroups.size >= LAYER_FROM}
+@@ -335,6 +337,7 @@
+   readonly groups: number;
+   readonly topEdge: boolean;
+   readonly topStart: boolean;
++  readonly topEnd: boolean;
+   readonly actions: string;
+   readonly look: PaneLook;
+   readonly layered: boolean;
+@@ -356,6 +359,7 @@
+   groups,
+   topEdge,
+   topStart,
++  topEnd,
+   actions,
+   look,
+   layered,
+@@ -378,6 +382,7 @@
+     activeTab,
+     topEdge,
+     topStart,
++    topEnd,
+     actions: actions === "" ? NO_ACTIONS : readActions(actions),
+   };
+ 
+--- /dev/null
++++ b/apps/desktop/src/renderer/shared/ask-to-fix.ts
+@@ -0,0 +1,9 @@
++import { toast } from "@nyte-ai/ui/toast";
++import { addToChat, NO_CHAT } from "./add-to-chat.ts";
++
++/** Puts what went wrong in the chat's message, for the person to send. */
++export function askToFix(body: string): void {
++  if (!addToChat({ reference: { kind: "clipboard", body } })) {
++    toast.add({ type: "error", title: "Couldn’t add it to the chat", description: NO_CHAT });
++  }
++}
+--- a/apps/desktop/src/renderer/shell/chat-panes.tsx
++++ b/apps/desktop/src/renderer/shell/chat-panes.tsx
+@@ -9,13 +9,13 @@
+ import { basename, chatDisplayTitle } from "@nyte-ai/sdk/view";
+ import { Button } from "@nyte-ai/ui/button";
+ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
+-import { SplitPreviewIcon } from "@nyte-ai/ui/icon";
++import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+ import { layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+ import { text } from "@nyte-ai/ui/styles/text.stylex";
+ import { role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
+ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+-import { create, props } from "@stylexjs/stylex";
++import { create, props, when } from "@stylexjs/stylex";
+ import {
+   Activity,
+   createContext,
+@@ -45,6 +45,7 @@
+ import type { ChatScreenProps } from "../screens/chat-screen.tsx";
+ import { NewChatScreen } from "../screens/new-chat-screen.tsx";
+ import { useChatStage } from "../shared/published-stage.ts";
++import { useWorkbenchSide } from "../chrome/sidebar-position.ts";
+ import { WorkbenchRailSeat } from "../workbench/workbench-stage.tsx";
+ import { WorkbenchToggle } from "../workbench/workbench-toggle.tsx";
+ import { acceptChatDrops, useChatDrag } from "../layout/chat-drag.ts";
+@@ -59,6 +60,7 @@
+   PaneHeader,
+   PaneTitle,
+ } from "../chrome/pane-chrome.tsx";
++import { paneHost } from "../chrome/pane-marker.stylex.ts";
+ import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES, paneMenu } from "./chat-layout.ts";
+ import type { ChatLayout, ChatLayoutAction, ChatPane } from "./chat-layout.ts";
+ import { PaneMenuItems, RenameTitle } from "./pane-menu.tsx";
+@@ -98,6 +100,15 @@
+ 
+ const styles = create({
+   control: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
++  startToggle: {
++    "--nyte-content-secondary": {
++      default: null,
++      [when.ancestor(":not([data-focused])", paneHost)]: role.contentTertiary,
++    },
++    display: "inline-flex",
++    flexShrink: 0,
++    WebkitAppRegion: "no-drag",
++  },
+   renameSlot: {
+     display: "flex",
+     flex: "0 1 auto",
+@@ -315,13 +326,53 @@
+   );
+ }
+ 
+-const SPLITS = [
+-  { side: "right", action: "pane.split.right", label: "Split Right", shift: false },
+-  { side: "down", action: "pane.split.down", label: "Split Down", shift: true },
+-] as const;
++/** What a pane can do that isn't used all day. One fixed order, so an item never moves. */
++function PaneOptions({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactElement {
++  const state = usePane();
++  const actions = usePaneActions();
++  const { mac, onOpenInNewWindow } = useServices();
+ 
+-function splitShortcut(mac: boolean, shift: boolean): string[] {
+-  return mac ? [...(shift ? ["⇧"] : []), "⌘", "D"] : ["Ctrl", ...(shift ? ["Shift"] : []), "D"];
++  return (
++    <Menu>
++      <MenuTrigger
++        render={<Button size="sm" iconOnly icon="more-horizontal" aria-label="Pane options" />}
++      />
++      <MenuContent align="end">
++        {!state.zoomed && (
++          <>
++            <MenuItem
++              icon="split-right"
++              meta={mac ? "⌘D" : "Ctrl+D"}
++              disabled={!actions.can("pane.split.right")}
++              onClick={() => actions.dispatch("pane.split.right")}
++            >
++              Split Right
++            </MenuItem>
++            <MenuItem
++              icon="split-down"
++              meta={mac ? "⇧⌘D" : "Ctrl+Shift+D"}
++              disabled={!actions.can("pane.split.down")}
++              onClick={() => actions.dispatch("pane.split.down")}
++            >
++              Split Down
++            </MenuItem>
++            <MenuSeparator inset />
++            <MenuItem icon="new-window" onClick={() => onOpenInNewWindow(pane)}>
++              Open in New Window
++            </MenuItem>
++          </>
++        )}
++        {actions.can("pane.zoom") && (
++          <MenuItem
++            icon={state.zoomed ? "minimize" : "expand"}
++            onClick={() => actions.dispatch("pane.zoom")}
++          >
++            {state.zoomed ? "Restore Pane" : "Maximize Pane"}
++          </MenuItem>
++        )}
++      </MenuContent>
++    </Menu>
++  );
+ }
+ 
+ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactElement {
+@@ -337,13 +388,21 @@
+   const parent = chat === undefined ? undefined : services.findParent(chat);
+   const title = paneTitle(pane.content, services.rowFor);
+   const menu = paneMenu(row, services.blockedChatIds);
++  const side = useWorkbenchSide();
++  const toggle = folder !== undefined && (
++    <WorkbenchToggle folder={folder} mac={mac} primary={state.focused} />
++  );
+ 
+   const name = (
+     <PaneTitle label={title} detail={folder === undefined ? undefined : basename(folder)} />
+   );
+ 
+   return (
+-    <PaneHeader edge={state.topStart ? "lead" : state.topEdge ? "top" : "inner"}>
++    <PaneHeader
++      edge={state.topStart ? "lead" : state.topEdge ? "top" : "inner"}
++      trail={state.topEnd}
++    >
++      {side === "left" && <span {...props(styles.startToggle)}>{toggle}</span>}
+       {parent !== undefined && (
+         <span {...props(styles.control)}>
+           <Button
+@@ -381,40 +440,11 @@
+         </ContextMenu>
+       )}
+       <PaneActions>
+-        {!state.zoomed && (
+-          <>
+-            {SPLITS.map((split) => (
+-              <PaneAction
+-                key={split.side}
+-                label={split.label}
+-                shortcut={splitShortcut(mac, split.shift)}
+-                keys={`${mac ? "Meta" : "Control"}${split.shift ? "+Shift" : ""}+D`}
+-                disabled={!actions.can(split.action)}
+-                onClick={() => actions.dispatch(split.action)}
+-              >
+-                <SplitPreviewIcon side={split.side} size="sm" />
+-              </PaneAction>
+-            ))}
+-            <PaneAction
+-              label="Open in New Window"
+-              icon="new-window"
+-              onClick={() => services.onOpenInNewWindow(pane)}
+-            />
+-          </>
+-        )}
+-        {actions.can("pane.zoom") && (
+-          <PaneAction
+-            label={state.zoomed ? "Restore Pane" : "Maximize Pane"}
+-            icon={state.zoomed ? "minimize" : "expand"}
+-            onClick={() => actions.dispatch("pane.zoom")}
+-          />
+-        )}
++        <PaneOptions pane={pane} />
+         {actions.can("pane.close") && (
+           <PaneAction label="Close Pane" icon="x" onClick={() => actions.dispatch("pane.close")} />
+         )}
+-        {folder !== undefined && (
+-          <WorkbenchToggle folder={folder} mac={mac} primary={state.focused} />
+-        )}
++        {side === "right" && toggle}
+       </PaneActions>
+     </PaneHeader>
+   );
+--- a/apps/desktop/src/renderer/shell/layout.tsx
++++ b/apps/desktop/src/renderer/shell/layout.tsx
+@@ -14,6 +14,8 @@
+ import { cardSurface } from "../chrome/pane-chrome.tsx";
+ import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
+ import { SidebarHead, WindowHead } from "../chrome/titlebar.tsx";
++import { isBar, useSidebarPosition } from "../chrome/sidebar-position.ts";
++import type { SidebarPosition } from "../chrome/sidebar-position.ts";
+ import { WindowShell } from "../chrome/window-shell.tsx";
+ 
+ export const SIDEBAR_DEFAULT_WIDTH = 250;
+@@ -47,12 +49,34 @@
+   readonly attention?: boolean;
+   readonly cards?: boolean;
+   readonly sidebar: ReactNode;
++  /** Takes the sidebar's place above or below. */
++  readonly bar?: (edge: "above" | "below") => ReactNode;
+   readonly banner?: ReactNode;
+   readonly about?: ShellAppInfo;
+   readonly onCloseAbout: () => void;
+   readonly children: ReactNode;
+ }
+ 
++const beside = {
++  above: styles.mainBesideAbove,
++  left: styles.mainBesideLeft,
++  right: styles.mainBesideRight,
++  below: styles.mainBesideBelow,
++} as const;
++
++/** What the headers in the window's top corners make room for. */
++function clearance(position: SidebarPosition, open: boolean) {
++  switch (position) {
++    case "right":
++      return [titlebarStyles.lightsClear, !open && titlebarStyles.trailClear];
++    case "below":
++      return open ? titlebarStyles.lightsClear : titlebarStyles.leadClear;
++    case "above":
++    case "left":
++      return !open && titlebarStyles.leadClear;
++  }
++}
++
+ /**
+  * The head comes last in the tree, after every drag strip it lies over. Where app regions overlap,
+  * Electron takes the later one, so a strip after the head would drag the window from its buttons.
+@@ -67,6 +91,7 @@
+   attention = false,
+   cards = false,
+   sidebar,
++  bar,
+   banner,
+   about,
+   onCloseAbout,
+@@ -75,63 +100,84 @@
+   const [dragWidth, setDragWidth] = useState<number | undefined>();
+   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
+   const active = useWindowActive();
++  const position = useSidebarPosition();
++  const side = position === "right" ? "right" : "left";
++  const outward = side === "left" ? 1 : -1;
+ 
+   return (
+     <TooltipProvider>
+       <ToastProvider>
+-        <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
++        <WindowShell
++          xstyle={[
++            styles.shell,
++            position === "right" && styles.shellMirrored,
++            position === "above" && styles.shellStacked,
++            position === "below" && styles.shellStackedUp,
++            clearance(position, sidebarOpen),
++          ]}
++        >
+           <div aria-hidden {...props(styles.dragBand)} />
+-          <div
+-            {...props(
+-              styles.sidebarSeat,
+-              sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
+-              dragWidth !== undefined && styles.sidebarSeatDragging,
+-              !active && titlebarStyles.windowInactive,
+-            )}
+-          >
+-            <SidebarHead open={sidebarOpen} width={width}>
+-              {codeSwitch}
+-            </SidebarHead>
+-            <div {...props(styles.railSeat)}>
+-              <div {...props(styles.railClip)}>
+-                <SidebarRail open={sidebarOpen} width={width}>
+-                  {sidebar}
+-                </SidebarRail>
+-              </div>
+-              {sidebarOpen && (
+-                <ResizeHandle
+-                  orientation="vertical"
+-                  label="Resize sidebar"
+-                  rule="none"
+-                  value={{ now: width, min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH }}
+-                  xstyle={styles.resizeHandle}
+-                  onDrag={(delta) => setDragWidth(clampSidebarWidth(sidebarWidth + delta))}
+-                  onDragEnd={(commit, delta) => {
+-                    setDragWidth(undefined);
+-
+-                    if (commit) onSidebarWidthChange(clampSidebarWidth(sidebarWidth + delta));
+-                  }}
+-                  onStep={(step) =>
+-                    onSidebarWidthChange(
+-                      clampSidebarWidth(
+-                        step.kind === "start"
+-                          ? SIDEBAR_MIN_WIDTH
+-                          : step.kind === "end"
+-                            ? SIDEBAR_MAX_WIDTH
+-                            : width + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
+-                      ),
+-                    )
+-                  }
+-                  onReset={() => onSidebarWidthChange(SIDEBAR_DEFAULT_WIDTH)}
+-                />
++          {isBar(position) && bar?.(position)}
++          {!isBar(position) && (
++            <div
++              {...props(
++                styles.sidebarSeat,
++                sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
++                dragWidth !== undefined && styles.sidebarSeatDragging,
++                !active && titlebarStyles.windowInactive,
+               )}
++            >
++              <SidebarHead side={side} open={sidebarOpen} width={width}>
++                {codeSwitch}
++              </SidebarHead>
++              <div {...props(styles.railSeat)}>
++                <div {...props(styles.railClip)}>
++                  <SidebarRail key={side} side={side} open={sidebarOpen} width={width}>
++                    {sidebar}
++                  </SidebarRail>
++                </div>
++                {sidebarOpen && (
++                  <ResizeHandle
++                    orientation="vertical"
++                    label="Resize sidebar"
++                    rule="none"
++                    value={{ now: width, min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH }}
++                    xstyle={[
++                      styles.resizeHandle,
++                      side === "left" ? styles.resizeHandleLeft : styles.resizeHandleRight,
++                    ]}
++                    onDrag={(delta) =>
++                      setDragWidth(clampSidebarWidth(sidebarWidth + outward * delta))
++                    }
++                    onDragEnd={(commit, delta) => {
++                      setDragWidth(undefined);
++
++                      if (commit)
++                        onSidebarWidthChange(clampSidebarWidth(sidebarWidth + outward * delta));
++                    }}
++                    onStep={(step) =>
++                      onSidebarWidthChange(
++                        clampSidebarWidth(
++                          step.kind === "start"
++                            ? SIDEBAR_MIN_WIDTH
++                            : step.kind === "end"
++                              ? SIDEBAR_MAX_WIDTH
++                              : width +
++                                outward * step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
++                        ),
++                      )
++                    }
++                    onReset={() => onSidebarWidthChange(SIDEBAR_DEFAULT_WIDTH)}
++                  />
++                )}
++              </div>
+             </div>
+-          </div>
++          )}
+           <div {...props(styles.column)}>
+             <main
+               {...props(
+                 styles.main,
+-                !sidebarOpen && styles.mainSidebarHidden,
++                sidebarOpen && beside[position],
+                 !cards && [cardSurface, styles.mainClip],
+               )}
+             >
+@@ -139,12 +185,15 @@
+               {children}
+             </main>
+           </div>
+-          <WindowHead
+-            sidebarOpen={sidebarOpen}
+-            mac={mac}
+-            onToggleSidebar={onToggleSidebar}
+-            attention={attention}
+-          />
++          {(!isBar(position) || !sidebarOpen) && (
++            <WindowHead
++              position={position}
++              sidebarOpen={sidebarOpen}
++              mac={mac}
++              onToggleSidebar={onToggleSidebar}
++              attention={attention}
++            />
++          )}
+           <ToastStack />
+           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
+         </WindowShell>
+--- /dev/null
++++ b/apps/desktop/src/renderer/shell/navigation-bar.tsx
+@@ -0,0 +1,313 @@
++import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
++import { basename, chatDisplayTitle, taskStateForChat } from "@nyte-ai/sdk/view";
++import { Button } from "@nyte-ai/ui/button";
++import { Icon } from "@nyte-ai/ui/icon";
++import { Input } from "@nyte-ai/ui/input";
++import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
++import { Popover } from "@nyte-ai/ui/popover";
++import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
++import { layer, space } from "@nyte-ai/ui/styles/schema.stylex";
++import { truncate } from "@nyte-ai/ui/styles/text.stylex";
++import { role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
++import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
++import { create, props } from "@stylexjs/stylex";
++import { motion } from "motion/react";
++import { useState } from "react";
++import type { ReactElement, ReactNode } from "react";
++import { useEdgeFloat } from "../chrome/edge-float.ts";
++import { tabStripStyles } from "../chrome/tab-strip.stylex.ts";
++import { PositionIcon } from "../chrome/titlebar.tsx";
++import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
++import { TaskMark } from "../shared/task-mark.tsx";
++import { FEEDBACK_URL, githubItem } from "../sidebar/profile-footer.tsx";
++import type { ProfileAccount } from "../sidebar/profile-footer.tsx";
++import { shell } from "../theme/schema.stylex.ts";
++
++const TAB_MIN = 140;
++
++const TAB_MAX = 200;
++
++const TAB_GAP = 2;
++
++const styles = create({
++  bar: {
++    display: "flex",
++    alignItems: "center",
++    gap: space.s1,
++    boxSizing: "border-box",
++    flexShrink: 0,
++    minWidth: 0,
++    height: `calc(${shell.headerHeight} + 2 * ${shell.cardInset})`,
++    paddingInline: 14,
++    WebkitAppRegion: "drag",
++  },
++  above: { paddingInlineStart: `max(${shell.trafficLightInset}, 14px)` },
++  /** Lies over the pane headers, and lines up with where the bar is when it is open. */
++  floating: {
++    position: "absolute",
++    // Over the window head, whose toggle it hides.
++    zIndex: layer.sash,
++    insetBlockStart: shell.cardInset,
++    insetInline: shell.cardInset,
++    height: shell.headerHeight,
++    paddingInlineStart: `calc(max(${shell.trafficLightInset}, 14px) - ${shell.cardInset})`,
++    paddingInlineEnd: space.s1_5,
++    borderRadius: shell.cardRadius,
++    backgroundColor: role.bgChrome,
++    "--nyte-hairline-elevation": shadow.shadowXl,
++  },
++  hidden: { visibility: "hidden" },
++  noDrag: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
++  folder: { marginInlineEnd: space.s1 },
++  tabs: {
++    display: "flex",
++    alignItems: "center",
++    gap: TAB_GAP,
++    flex: 1,
++    minWidth: 0,
++    paddingInlineEnd: space.s4,
++  },
++  slot: (width: number) => ({ display: "flex", flexShrink: 0, width, WebkitAppRegion: "no-drag" }),
++  list: {
++    display: "flex",
++    flexDirection: "column",
++    width: 300,
++    height: `min(420px, var(--available-height))`,
++    padding: 0,
++    overflowY: "clip",
++  },
++  filter: {
++    display: "grid",
++    flexShrink: 0,
++    paddingInline: 10,
++    paddingBlockStart: 10,
++    paddingBlockEnd: space.s1,
++  },
++});
++
++/** How many chats fit beside New Chat, and how wide each is. */
++function fitTabs(room: number, count: number): { readonly shown: number; readonly width: number } {
++  if (count === 0) return { shown: 0, width: 0 };
++  const shown = Math.max(1, Math.min(count, Math.floor((room + TAB_GAP) / (TAB_MIN + TAB_GAP))));
++
++  return { shown, width: Math.min(TAB_MAX, Math.floor((room + TAB_GAP) / shown) - TAB_GAP) };
++}
++
++function ChatTab({
++  row,
++  blocked,
++  active,
++  width,
++  onSelect,
++}: {
++  readonly row: ChatsRow;
++  readonly blocked: ReadonlySet<IdChat>;
++  readonly active: boolean;
++  readonly width: number;
++  readonly onSelect: (chat: IdChat) => void;
++}): ReactElement {
++  const mark = taskStateForChat(row, blocked);
++  const unread = row.unread === true;
++  const title = chatDisplayTitle(row);
++
++  return (
++    <div {...props(styles.slot(width))}>
++      <div {...props(tabStripStyles.tab, active && [tabStripStyles.tabActive, hairline.ring])}>
++        <button
++          type="button"
++          title={title}
++          aria-current={active ? "page" : undefined}
++          {...props(tabStripStyles.tabButton, tabStripStyles.tabButtonUnclosable)}
++          onClick={() => onSelect(row.id)}
++        >
++          {(mark !== "done" || unread) && (
++            <span {...props(tabStripStyles.glyph)}>
++              <TaskMark state={mark} unread={unread} />
++            </span>
++          )}
++          <span {...props(truncate, tabStripStyles.label, unread && tabStripStyles.labelUnread)}>
++            {title}
++          </span>
++        </button>
++      </div>
++    </div>
++  );
++}
++
++export function NavigationBar({
++  edge,
++  open,
++  chats,
++  folder,
++  blockedChatIds,
++  selectedChatId,
++  windowSwitch,
++  account,
++  mac,
++  renderList,
++  onSelectChat,
++  onNewChat,
++  onOpenCustomize,
++  onOpenSettings,
++  onCheckForUpdates,
++  onOpenExternal,
++  onHide,
++}: {
++  readonly edge: "above" | "below";
++  readonly open: boolean;
++  readonly chats: readonly ChatsRow[];
++  readonly folder: string | undefined;
++  readonly blockedChatIds: ReadonlySet<IdChat>;
++  readonly selectedChatId: IdChat | undefined;
++  readonly windowSwitch: ReactNode;
++  readonly account: ProfileAccount | undefined;
++  readonly mac: boolean;
++  readonly renderList: (query: string) => ReactNode;
++  readonly onSelectChat: (chat: IdChat) => void;
++  readonly onNewChat: () => void;
++  readonly onOpenCustomize: () => void;
++  readonly onOpenSettings: () => void;
++  readonly onCheckForUpdates: () => void;
++  readonly onOpenExternal: (url: string) => void;
++  readonly onHide: () => void;
++}): ReactElement | null {
++  const { ref, float, state, settle } = useEdgeFloat("above", open);
++  const [room, setRoom] = useState(0);
++  const [query, setQuery] = useState("");
++  // Below would cover the composer, and that edge of the screen may be the Dock's.
++  const peeks = edge === "above";
++
++  const mine = chats.filter(
++    (row) => row.folder === folder && row.parent === undefined && row.archived !== true,
++  );
++  const { shown, width } = fitTabs(room, mine.length);
++  const waiting = mine
++    .slice(shown)
++    .some((row) => row.unread === true || blockedChatIds.has(row.id));
++
++  const watchRoom = (tabs: HTMLElement | null): (() => void) | undefined => {
++    if (tabs === null) return undefined;
++    // What is left after New Chat and the gap to drag the window by.
++    const update = (): void => setRoom(tabs.clientWidth - 24 - 4 - 16);
++    update();
++    const observer = new ResizeObserver(update);
++    observer.observe(tabs);
++
++    return () => observer.disconnect();
++  };
++
++  if (!open && !peeks) return null;
++
++  const side = edge === "above" ? "bottom" : "top";
++
++  return (
++    <motion.nav
++      ref={ref}
++      aria-label="Chats"
++      data-state={state}
++      data-nyte-bar={edge}
++      inert={state === "hidden" ? true : undefined}
++      {...props(
++        styles.bar,
++        edge === "above" && styles.above,
++        state !== "open" && [hairline.floatingRing, styles.floating],
++        state === "hidden" && styles.hidden,
++      )}
++      initial={false}
++      animate={{ y: open || float === "in" ? 0 : -50 }}
++      transition={{ duration: float === undefined ? 0 : 0.18 }}
++      onAnimationComplete={settle}
++    >
++      <Popover.Root onOpenChange={(next) => next || setQuery("")}>
++        <span {...props(titlebarStyles.control, styles.folder)}>
++          <Popover.Trigger
++            render={
++              <Button size="sm" icon="folder">
++                {folder === undefined ? "Chats" : basename(folder)}
++                <Icon name="chevron-down" size="2xs" />
++              </Button>
++            }
++          />
++          {waiting && <span aria-hidden {...props(titlebarStyles.attention)} />}
++        </span>
++        <Popover.Portal>
++          <Popover.Positioner side={side} align="start" sideOffset={4}>
++            <Popover.Popup aria-label="Chats" xstyle={styles.list}>
++              <div {...props(styles.filter)}>
++                <Input
++                  size="sm"
++                  icon="search"
++                  placeholder="Filter chats…"
++                  aria-label="Filter chats"
++                  value={query}
++                  onValueChange={setQuery}
++                />
++              </div>
++              {renderList(query)}
++            </Popover.Popup>
++          </Popover.Positioner>
++        </Popover.Portal>
++      </Popover.Root>
++      <div ref={watchRoom} {...props(styles.tabs)}>
++        {mine.slice(0, shown).map((row) => (
++          <ChatTab
++            key={row.id}
++            row={row}
++            blocked={blockedChatIds}
++            active={row.id === selectedChatId}
++            width={width}
++            onSelect={onSelectChat}
++          />
++        ))}
++        <span {...props(styles.noDrag)}>
++          <Tooltip>
++            <TooltipTrigger
++              render={
++                <Button
++                  size="sm"
++                  iconOnly
++                  icon="new-chat"
++                  aria-label="New Chat"
++                  onClick={onNewChat}
++                />
++              }
++            />
++            <TooltipContent shortcut={mac ? ["⌘", "N"] : ["Ctrl", "N"]}>New Chat</TooltipContent>
++          </Tooltip>
++        </span>
++      </div>
++      <span {...props(styles.noDrag)}>
++        <Menu>
++          <MenuTrigger
++            render={<Button size="sm" iconOnly icon="more-horizontal" aria-label="More" />}
++          />
++          <MenuContent side={side} align="end">
++            <MenuItem icon="customize" onClick={onOpenCustomize}>
++              Customize
++            </MenuItem>
++            <MenuItem icon="settings" meta={mac ? "⌘," : "Ctrl+,"} onClick={onOpenSettings}>
++              Settings…
++            </MenuItem>
++            <MenuSeparator inset />
++            <MenuItem icon="arrow-down" onClick={onCheckForUpdates}>
++              Check for Updates…
++            </MenuItem>
++            {account !== undefined && githubItem(account, onOpenExternal)}
++            <MenuItem icon="bubble-heart" onClick={() => onOpenExternal(FEEDBACK_URL)}>
++              Give Feedback
++            </MenuItem>
++            <MenuSeparator inset />
++            <MenuItem
++              leading={<PositionIcon position={edge} visible />}
++              meta={mac ? "⌘B" : "Ctrl+B"}
++              onClick={onHide}
++            >
++              Hide Bar
++            </MenuItem>
++          </MenuContent>
++        </Menu>
++      </span>
++      <span {...props(styles.noDrag)}>{windowSwitch}</span>
++    </motion.nav>
++  );
++}
+--- a/apps/desktop/src/renderer/shell/window-switch.tsx
++++ b/apps/desktop/src/renderer/shell/window-switch.tsx
+@@ -1,3 +1,4 @@
++import { Icon } from "@nyte-ai/ui/icon";
+ import type { IconName } from "@nyte-ai/ui/icon";
+ import { Toggle } from "@nyte-ai/ui/toggle";
+ import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
+@@ -41,10 +42,11 @@
+                 value={half.value}
+                 size="xs"
+                 iconOnly
+-                icon={half.icon}
+                 aria-label={half.label}
+                 aria-keyshortcuts={`Control+Shift+${half.key}`}
+-              />
++              >
++                <Icon name={half.icon} size="sm" />
++              </Toggle>
+             }
+           />
+           <TooltipContent shortcut={mac ? ["⌃", "⇧", half.key] : ["Ctrl", "Shift", half.key]}>
+--- a/apps/desktop/src/renderer/sidebar/profile-footer.tsx
++++ b/apps/desktop/src/renderer/sidebar/profile-footer.tsx
+@@ -14,7 +14,7 @@
+ import type { ReactElement } from "react";
+ import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
+ 
+-const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
++export const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
+ 
+ export type ProfileAccount =
+   | {
+@@ -25,6 +25,29 @@
+   | { readonly kind: "signed_out" }
+   | { readonly kind: "cli_missing" };
+ 
++/** What the account's menu offers for GitHub. */
++export function githubItem(
++  account: ProfileAccount,
++  onOpenExternal: (url: string) => void,
++  quiet = false,
++): ReactElement {
++  const item = (label: string, url: string) => (
++    <MenuItem
++      icon="github"
++      {...(quiet ? { variant: "quiet" } : {})}
++      onClick={() => onOpenExternal(url)}
++    >
++      {label}
++    </MenuItem>
++  );
++
++  return account.kind === "signed_in"
++    ? item(account.login, `https://github.com/${account.login}`)
++    : account.kind === "signed_out"
++      ? item("Sign In to GitHub…", "https://cli.github.com/manual/gh_auth_login")
++      : item("Install GitHub CLI", "https://cli.github.com");
++}
++
+ function GitHubGroup({
+   account,
+   onOpenExternal,
+@@ -32,20 +55,10 @@
+   readonly account: ProfileAccount;
+   readonly onOpenExternal: (url: string) => void;
+ }): ReactElement {
+-  const item = (label: string, url: string) => (
+-    <MenuItem icon="github" variant="quiet" onClick={() => onOpenExternal(url)}>
+-      {label}
+-    </MenuItem>
+-  );
+-
+   return (
+     <MenuGroup>
+       <MenuGroupLabel>GitHub</MenuGroupLabel>
+-      {account.kind === "signed_in"
+-        ? item(account.login, `https://github.com/${account.login}`)
+-        : account.kind === "signed_out"
+-          ? item("Sign In to GitHub…", "https://cli.github.com/manual/gh_auth_login")
+-          : item("Install GitHub CLI", "https://cli.github.com")}
++      {githubItem(account, onOpenExternal, true)}
+     </MenuGroup>
+   );
+ }
+--- a/apps/desktop/src/renderer/sidebar/rail.tsx
++++ b/apps/desktop/src/renderer/sidebar/rail.tsx
+@@ -1,11 +1,10 @@
+ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+ import { layer } from "@nyte-ai/ui/styles/schema.stylex";
+ import { role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
+-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+ import { create, props } from "@stylexjs/stylex";
+ import { motion } from "motion/react";
+-import { useRef, useState } from "react";
+ import type { ReactElement, ReactNode } from "react";
++import { useEdgeFloat } from "../chrome/edge-float.ts";
+ import { shell, sidebar } from "../theme/schema.stylex.ts";
+ 
+ const OMEGA = (2 * Math.PI) / 0.18;
+@@ -18,7 +17,6 @@
+   rail: (width: number) => ({
+     position: "absolute",
+     insetBlock: 0,
+-    insetInlineStart: 0,
+     display: "flex",
+     flexDirection: "column",
+     width,
+@@ -26,6 +24,10 @@
+     containerType: "inline-size",
+     containerName: "nyte-sidebar",
+   }),
++  left: { insetInlineStart: 0 },
++  right: { insetInlineEnd: 0 },
++  floatingLeft: { insetInlineStart: shell.cardInset },
++  floatingRight: { insetInlineEnd: shell.cardInset },
+   hidden: {
+     visibility: "hidden",
+     transitionProperty: "visibility",
+@@ -35,7 +37,6 @@
+   floating: {
+     zIndex: layer.chrome,
+     insetBlock: `0 ${shell.cardInset}`,
+-    insetInlineStart: shell.cardInset,
+     overflow: "clip",
+     borderRadius: shell.cardRadius,
+     backgroundColor: role.bgChrome,
+@@ -45,69 +46,44 @@
+ });
+ 
+ export function SidebarRail({
++  side = "left",
+   open,
+   width,
+   children,
+ }: {
++  readonly side?: "left" | "right";
+   readonly open: boolean;
+   readonly width: number;
+   readonly children: ReactNode;
+ }): ReactElement {
+-  const rail = useRef<HTMLElement>(null);
+-  const [float, setFloat] = useState<"in" | "out">();
++  const { ref, float, state, settle } = useEdgeFloat(side, open);
+ 
+-  if (open && float !== undefined) setFloat(undefined);
+-
+-  const state = open ? "open" : float === undefined ? "hidden" : "floating";
+-
+-  useMountEffect(() => {
+-    const root = document.documentElement;
+-
+-    const follow = (event: PointerEvent): void => {
+-      const element = rail.current;
+-      if (element === null || element.dataset.state === "open") return;
+-
+-      const near =
+-        event.clientX < 8 ||
+-        (element.dataset.state === "floating" &&
+-          event.type === "pointermove" &&
+-          (event.clientX < element.offsetLeft + element.offsetWidth + 24 ||
+-            (event.target instanceof Element &&
+-              event.target.closest("[data-base-ui-portal]") !== null)));
+-
+-      setFloat((current) => (near ? "in" : current === undefined ? undefined : "out"));
+-    };
+-
+-    window.addEventListener("pointermove", follow);
+-    root.addEventListener("pointerleave", follow);
+-
+-    return () => {
+-      window.removeEventListener("pointermove", follow);
+-      root.removeEventListener("pointerleave", follow);
+-    };
+-  });
+-
+   return (
+     <motion.aside
+-      ref={rail}
++      ref={ref}
+       data-state={state}
+       aria-hidden={state === "hidden"}
+       inert={state === "hidden" ? true : undefined}
+       {...props(
+         styles.rail(width),
+         state === "hidden" && styles.hidden,
+-        state === "floating" && [hairline.floatingRing, styles.floating],
++        styles[side],
++        state === "floating" && [
++          hairline.floatingRing,
++          styles.floating,
++          side === "left" ? styles.floatingLeft : styles.floatingRight,
++        ],
+       )}
+       initial={false}
+-      animate={{ x: open || float === "in" ? 0 : -(width + FLOAT_CLEARANCE) }}
++      animate={{
++        x: open || float === "in" ? 0 : (side === "left" ? -1 : 1) * (width + FLOAT_CLEARANCE),
++      }}
+       transition={
+         float === undefined
+           ? { duration: 0, delay: open ? 0 : SIDEBAR_RESIZE_SECONDS }
+           : { ...FLOAT_SPRING, delay: float === "out" ? 0.12 : 0 }
+       }
+-      onAnimationComplete={() => {
+-        if (float === "out") setFloat(undefined);
+-      }}
++      onAnimationComplete={settle}
+     >
+       {children}
+     </motion.aside>
+--- a/apps/desktop/src/renderer/sidebar/sidebar.tsx
++++ b/apps/desktop/src/renderer/sidebar/sidebar.tsx
+@@ -58,6 +58,8 @@
+ }
+ 
+ export interface SidebarProps {
++  /** The chats without the actions above them and the account below. */
++  readonly listOnly?: boolean;
+   readonly chats: readonly ChatsRow[];
+   readonly drafts?: readonly SidebarDraft[];
+   readonly selectedChatId?: IdChat;
+@@ -529,6 +531,7 @@
+ }
+ 
+ export function Sidebar({
++  listOnly = false,
+   chats,
+   drafts = [],
+   selectedChatId,
+@@ -674,27 +677,31 @@
+       }}
+     >
+       <div {...props(styles.column)}>
+-        <SidebarActions
+-          mac={mac}
+-          customizeActive={customizeActive}
+-          onNewChat={onNewChat}
+-          onOpenSearch={onOpenSearch}
+-          onOpenCustomize={onOpenCustomize}
+-          {...(onOpenSettings === undefined ? {} : { onOpenSettings })}
+-        />
++        {!listOnly && (
++          <SidebarActions
++            mac={mac}
++            customizeActive={customizeActive}
++            onNewChat={onNewChat}
++            onOpenSearch={onOpenSearch}
++            onOpenCustomize={onOpenCustomize}
++            {...(onOpenSettings === undefined ? {} : { onOpenSettings })}
++          />
++        )}
+ 
+         <ScrollArea gutter="none" xstyle={styles.scroll}>
+           <PinnedSection />
+           <ChatsSection onOpenFolder={onOpenFolder} />
+         </ScrollArea>
+         {byStatus && <SettledSection />}
+-        <ProfileFooter
+-          account={account}
+-          machineName={machineName}
+-          mac={mac}
+-          onCheckForUpdates={onCheckForUpdates}
+-          onOpenExternal={onOpenExternal}
+-        />
++        {!listOnly && (
++          <ProfileFooter
++            account={account}
++            machineName={machineName}
++            mac={mac}
++            onCheckForUpdates={onCheckForUpdates}
++            onOpenExternal={onOpenExternal}
++          />
++        )}
+       </div>
+     </ChatListContext>
+   );
+--- a/apps/desktop/src/renderer/theme/schema.stylex.ts
++++ b/apps/desktop/src/renderer/theme/schema.stylex.ts
+@@ -16,6 +16,7 @@
+   trafficLightInset: "var(--nyte-titlebar-traffic-light-inset)",
+   cardInset: "var(--nyte-shell-card-inset)",
+   leadClear: "var(--nyte-shell-lead-clear, 0px)",
++  trailClear: "var(--nyte-shell-trail-clear, 0px)",
+   regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
+   cardRadius: "var(--nyte-shell-card-radius)",
+   cardEdge: edge(1),
+--- a/apps/desktop/src/renderer/workbench/base-kinds.ts
++++ b/apps/desktop/src/renderer/workbench/base-kinds.ts
+@@ -25,7 +25,7 @@
+ export const CHANGES = defineTabKind({
+   kind: "changes",
+   label: "Changes",
+-  icon: "git-branch",
++  icon: "diff",
+   read({ id, state }) {
+     if (!Value.Check(ScopeState, state)) return undefined;
+     const { scope } = state;
+--- a/apps/desktop/src/renderer/workbench/change-scopes.ts
++++ b/apps/desktop/src/renderer/workbench/change-scopes.ts
+@@ -138,6 +138,12 @@
+   };
+ }
+ 
++export function commitScope(
++  commit: WorkspaceCommit,
++): Extract<WorkbenchChangesScope, { readonly kind: "commit" }> {
++  return { kind: "commit", oid: commit.id, base: commit.parents[0] ?? EMPTY_TREE };
++}
++
+ export function commitScopeOptions(
+   commits: readonly WorkspaceCommit[],
+   readByOid: ReadonlyMap<string, ChangeScopeRead>,
+--- a/apps/desktop/src/renderer/workbench/changes-commit-bar.tsx
++++ b/apps/desktop/src/renderer/workbench/changes-commit-bar.tsx
+@@ -1,8 +1,8 @@
+ import { create, props } from "@stylexjs/stylex";
+-import { Fragment, useRef, useState } from "react";
+-import type { ReactElement } from "react";
++import { useState } from "react";
++import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+ import type { Connection } from "@nyte-ai/sdk/connect";
+-import type { WorkspaceGitHub } from "@nyte-ai/sdk/server";
++import type { WorkspaceGitHub, WorkspaceRepository } from "@nyte-ai/sdk/server";
+ import {
+   actionFailureMessage,
+   openPullRequest,
+@@ -12,22 +12,18 @@
+   refusedMessage,
+ } from "@nyte-ai/sdk/view";
+ import type { GitActionResult } from "@nyte-ai/sdk/view";
+-import {
+-  Menu,
+-  MenuContent,
+-  MenuRadioGroup,
+-  MenuRadioItem,
+-  MenuSeparator,
+-  MenuTrigger,
+-} from "@nyte-ai/ui/menu";
+-import { Button, ButtonLink, SplitButton } from "@nyte-ai/ui/button";
+-import { Input } from "@nyte-ai/ui/input";
+-import { openExternal } from "../lib/open-external.ts";
+-import { dirtyPaths, refreshVcs } from "./git.ts";
++import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@nyte-ai/ui/menu";
++import { Button, SplitButton } from "@nyte-ai/ui/button";
++import { Icon } from "@nyte-ai/ui/icon";
++import { Textarea } from "@nyte-ai/ui/input";
++import { GitBranchMenu } from "../code/git-branch-menu.tsx";
++import { getShellBridge } from "../lib/shell-bridge.ts";
++import { askToFix } from "../shared/ask-to-fix.ts";
++import { dirtyPaths, refreshVcs, useDefaultBranch } from "./git.ts";
+ import { intent } from "@nyte-ai/ui/surface-theme";
+ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+-import { text } from "@nyte-ai/ui/styles/text.stylex";
++import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
++import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+ import { role } from "@nyte-ai/ui/styles/vars.stylex";
+ import type { BranchReadout } from "./change-scopes.ts";
+ import { ChangesPullRequest } from "./changes-pull-request.tsx";
+@@ -41,199 +37,141 @@
+ } from "./changes-view-options.ts";
+ import type { CommitAction } from "./changes-view-options.ts";
+ 
+-interface CommitActionPlan {
+-  readonly branch: boolean;
+-  readonly commit: boolean;
+-  readonly push: boolean;
+-  readonly pullRequest: boolean;
+-}
++const LABELS: Readonly<Record<CommitAction, string>> = {
++  commit: "Commit",
++  "commit-push": "Commit and Push",
++  "commit-pull-request": "Commit and Create Pull Request",
++};
+ 
+-function commitActionPlan(action: CommitAction): CommitActionPlan {
+-  const steps = { branch: false, commit: false, push: false, pullRequest: false };
+-
+-  switch (action) {
+-    case "branch-commit":
+-      return { ...steps, branch: true, commit: true };
+-    case "branch-commit-push":
+-      return { ...steps, branch: true, commit: true, push: true };
+-    case "branch":
+-      return { ...steps, branch: true };
+-    case "commit":
+-      return { ...steps, commit: true };
+-    case "commit-push":
+-      return { ...steps, commit: true, push: true };
+-    case "commit-pull-request":
+-      return { ...steps, commit: true, push: true, pullRequest: true };
+-    case "push":
+-      return { ...steps, push: true };
+-    case "pull-request":
+-      return { ...steps, push: true, pullRequest: true };
+-  }
+-}
+-
+-function commitActions(pullRequests: boolean): readonly CommitAction[] {
+-  return pullRequests
+-    ? COMMIT_ACTIONS
+-    : COMMIT_ACTIONS.filter((action) => !commitActionPlan(action).pullRequest);
+-}
+-
+-function commitActionGroup(action: CommitAction): "branch" | "commit" | "push" {
+-  const plan = commitActionPlan(action);
+-
+-  if (plan.branch) return "branch";
+-
+-  return plan.commit ? "commit" : "push";
+-}
+-
+-function commitActionLabel(action: CommitAction): string {
+-  switch (action) {
+-    case "branch-commit":
+-      return "Create Branch and Commit Changes…";
+-    case "branch-commit-push":
+-      return "Create Branch, Commit and Push…";
+-    case "branch":
+-      return "Create Branch…";
+-    case "commit":
+-      return "Commit Changes";
+-    case "commit-push":
+-      return "Commit and Push Changes";
+-    case "commit-pull-request":
+-      return "Commit and Create Pull Request";
+-    case "push":
+-      return "Push Branch";
+-    case "pull-request":
+-      return "Create Pull Request";
+-  }
+-}
+-
+ export function readsWorkingTree(scope: WorkbenchChangesScope): boolean {
+   return scope.kind === "uncommitted" || scope.kind === "staged" || scope.kind === "unstaged";
+ }
+ 
+-export interface CommitBarState {
+-  readonly scope: WorkbenchChangesScope;
+-  readonly fileCount: number;
+-  readonly message: string;
+-  readonly branch: BranchReadout | undefined;
+-  readonly github: WorkspaceGitHub | undefined;
++/** A commit and a turn are read only, so they have nothing to commit, push or merge. */
++export function showsBranch(scope: WorkbenchChangesScope): boolean {
++  return readsWorkingTree(scope) || scope.kind === "branch";
+ }
+ 
++/** Why an action can't run, when it isn't the message that is missing. */
+ export function commitActionDisabledReason(
+-  action: CommitAction,
+-  state: CommitBarState,
++  action: CommitAction | "push" | "pull-request",
++  branch: BranchReadout | undefined,
++  github: WorkspaceGitHub | undefined,
+ ): string | undefined {
+-  const plan = commitActionPlan(action);
++  const opens = action === "commit-pull-request" || action === "pull-request";
++  const blocker = opens ? pullRequestBlocker(github) : undefined;
+ 
+-  if (plan.pullRequest && !readsWorkingTree(state.scope)) {
+-    return "Pull requests apply to the working tree";
+-  }
+-
+-  const blocker = plan.pullRequest ? pullRequestBlocker(state.github) : undefined;
+-
+   if (blocker !== undefined) return blocker;
+ 
+-  if (plan.branch) return undefined;
+-
+-  if (plan.push && state.branch?.kind === "detached") {
+-    return "HEAD is detached, so there is no branch";
+-  }
+-
+-  if (plan.push && !plan.commit && state.branch?.kind === "unborn") {
+-    return "This branch has no commits yet";
+-  }
+-
+-  return undefined;
++  return action !== "commit" && branch?.kind === "detached"
++    ? "HEAD is detached, so there is no branch"
++    : undefined;
+ }
+ 
+-function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
+-  return (
+-    (commitActionPlan(action).commit && (state.fileCount === 0 || state.message.trim() === "")) ||
+-    commitActionDisabledReason(action, state) !== undefined
+-  );
+-}
+-
+ type GitCommitFiles = { readonly kind: "staged" } | { readonly kind: "all" };
+ 
+-function commitTargetFor(scope: WorkbenchChangesScope): GitCommitFiles {
+-  return scope.kind === "staged" ? { kind: "staged" } : { kind: "all" };
+-}
+-
+ const styles = create({
+   bar: {
+     display: "flex",
+     flexDirection: "column",
+-    gap: space.s1_5,
++    gap: space.s2,
+     flexShrink: 0,
+-    padding: space.s2,
++    padding: space.s3,
+   },
+-  actions: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0 },
+-  branchField: { flex: 1 },
+-  primary: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+-  result: {
++  row: {
+     display: "flex",
++    alignItems: "center",
++    gap: space.s2,
++    minWidth: 0,
++    minHeight: control.heightSm,
++  },
++  /** The button's own padding would push its icon off the line the rows below share. */
++  branch: { display: "flex", minWidth: 0, marginInlineStart: `calc(${space.s1} * -1)` },
++  sync: { flexShrink: 0, marginInlineStart: "auto", color: role.contentTertiary },
++  end: { justifyContent: "flex-end" },
++  box: {
++    display: "flex",
+     flexDirection: "column",
+-    gap: space.s0_5,
+-    color: role.contentSecondary,
++    borderRadius: radius.card,
++    backgroundColor: role.bgElevated,
++  },
++  message: {
++    width: "auto",
++    marginBlock: "10px 8px",
++    marginInline: space.s3,
++  },
++  actions: {
++    display: "flex",
++    alignItems: "center",
++    justifyContent: "flex-end",
++    gap: space.s1_5,
++    paddingBlockEnd: space.s2,
++    paddingInline: space.s2,
++  },
++  keys: { color: role.contentTertiary },
++  result: {
++    display: "flex",
++    gap: space.s2,
++    paddingBlock: 10,
++    paddingInline: space.s3,
+     textWrap: "pretty",
+   },
+-  blocked: { margin: 0 },
+-  resultActions: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
++  glyph: {
++    display: "inline-flex",
++    flexShrink: 0,
++    alignItems: "center",
++    width: glyph.sm,
++    height: "1lh",
++    color: role.contentAccent,
++  },
++  said: { flex: 1, minWidth: 0 },
++  detail: { color: role.contentSecondary },
+ });
+ 
+-interface RunOptions {
+-  readonly branchName?: string;
+-  readonly setUpstream?: boolean;
+-  readonly skipBranch?: boolean;
+-  readonly skipCommit?: boolean;
++/** How this branch stands against the one it tracks. */
++function syncLabel(branch: BranchReadout): string {
++  if (branch.kind === "detached") return "Detached";
++
++  if (branch.kind === "unborn") return "No commits yet";
++
++  const { upstream, ahead, behind } = branch;
++
++  if (upstream === null) return "Not pushed";
++
++  const commits = (count: number): string =>
++    `${String(count)} ${count === 1 ? "commit" : "commits"}`;
++
++  if (ahead > 0 && behind > 0) return `${String(ahead)} to push, ${String(behind)} to pull`;
++
++  if (ahead > 0) return `${commits(ahead)} to push`;
++
++  return behind > 0 ? `${commits(behind)} to pull` : "Up to date";
+ }
+ 
+ interface CommitRun {
+   readonly connection: Connection;
+-  readonly folder: string | undefined;
+-  readonly action: CommitAction;
+-  readonly options: RunOptions;
++  readonly folder: string;
++  readonly action: CommitAction | "push" | "pull-request";
+   readonly message: string;
+   readonly files: GitCommitFiles;
+-  readonly onBranchCreated: () => void;
+   readonly onCommitted: () => void;
+ }
+ 
++/** Commits, pushes and opens a pull request, as far as the action goes. What went through is said first. */
+ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> {
+-  const { options, connection } = run;
+-  const plan = commitActionPlan(run.action);
+-  const reported: string[] = [];
++  const { connection, folder, action } = run;
++  let committed = false;
+ 
+   const settle = (outcome: GitActionResult): GitActionResult =>
+-    reported.length === 0 ? outcome : { ...outcome, text: `${reported.join(" ")} ${outcome.text}` };
++    committed ? { ...outcome, text: `Committed. ${outcome.text}`.trim() } : outcome;
+ 
+   try {
+-    const folder = run.folder;
+-
+-    if (folder === undefined) throw new Error("Open a folder to read its repository");
+-
+-    if (plan.branch && options.skipBranch !== true) {
+-      const name = options.branchName ?? "";
+-
++    if (action !== "push" && action !== "pull-request") {
+       try {
+-        await connection.call("git.branch", { folder, name });
+-      } catch (cause) {
+-        const refused = refusedMessage(cause, `Creating ${name}`);
+-
+-        if (refused === undefined) throw cause;
+-
+-        return settle(refused);
+-      }
+-
+-      run.onBranchCreated();
+-      reported.push(`Created branch ${name} and switched to it.`);
+-    }
+-
+-    if (plan.commit && options.skipCommit !== true) {
+-      try {
+         if (run.files.kind === "all") {
+           const paths = await dirtyPaths(connection, folder);
+ 
+-          if (paths.length === 0) return settle({ tone: "error", text: "Nothing to commit." });
++          if (paths.length === 0) return { tone: "error", text: "Nothing to commit." };
+           await connection.call("git.stage", { folder, paths });
+         }
+ 
+@@ -243,99 +181,128 @@
+ 
+         if (refused === undefined) throw cause;
+ 
+-        return settle(refused);
++        return refused;
+       }
+ 
+       run.onCommitted();
+-      reported.push("Committed.");
++      committed = true;
+     }
+ 
+-    if (plan.push) {
+-      const outcome = await pushBranch(connection, folder, `push_${crypto.randomUUID()}`);
++    if (action !== "commit") {
++      const pushed = await pushBranch(connection, folder, `push_${crypto.randomUUID()}`);
+ 
+-      if (outcome.tone === "error") return settle(outcome);
+-
+-      reported.push(outcome.text);
++      if (pushed.tone === "error") return settle(pushed);
+     }
+ 
+-    if (plan.pullRequest) {
+-      return settle(await openPullRequest(connection, folder, pullRequestInput(run.message)));
+-    }
+-
+-    return settle({ tone: "success", text: "" });
++    return action === "commit-pull-request" || action === "pull-request"
++      ? settle(await openPullRequest(connection, folder, pullRequestInput(run.message)))
++      : { tone: "success", text: "" };
+   } catch (cause) {
+     return settle(actionFailureMessage(cause));
+   } finally {
+-    refreshVcs(run.folder);
++    refreshVcs(folder);
+   }
+ }
+ 
+-function primaryLabel(
+-  action: CommitAction,
+-  folder: string | undefined,
+-  keepEllipsis: boolean,
+-): string {
+-  const label = commitActionLabel(action);
+-  const bare = label.replace(/…$/u, "");
+-  const named = folder === undefined ? bare : `${bare} in ${folder}`;
+-
+-  return keepEllipsis && label !== bare ? `${named}…` : named;
++/** What went wrong, and what to do about it. */
++function Failure({
++  result,
++  onPushAgain,
++}: {
++  readonly result: GitActionResult;
++  readonly onPushAgain: (() => void) | undefined;
++}): ReactElement {
++  return (
++    <div role="alert" {...props(styles.box, hairline.ring)}>
++      <div {...props(text.base, styles.result)}>
++        <span {...props(intent.danger, styles.glyph)}>
++          <Icon name="circle-x" size="sm" />
++        </span>
++        <span {...props(styles.said)}>
++          {result.text.trim()}
++          {result.detail !== undefined && result.detail !== "" && (
++            <span {...props(styles.detail)}>{` ${result.detail}`}</span>
++          )}
++        </span>
++      </div>
++      <div {...props(styles.actions)}>
++        {onPushAgain !== undefined && (
++          <Button size="sm" variant="outline" onClick={onPushAgain}>
++            Push Again
++          </Button>
++        )}
++        <Button
++          size="sm"
++          variant="solid"
++          onClick={() => askToFix([result.text, result.detail].filter(Boolean).join("\n\n"))}
++        >
++          Ask Agent to Fix
++        </Button>
++      </div>
++    </div>
++  );
+ }
+ 
+-interface ChangesCommitBarProps {
+-  readonly scope: WorkbenchChangesScope;
+-  readonly branch: BranchReadout | undefined;
+-  readonly fileCount: number;
+-  readonly onOpenLink?: (url: string) => void;
+-}
+-
++/**
++ * The branch, its pull request, and the one thing to do next, always in that order. A part with nothing to say is
++ * absent.
++ */
+ export function ChangesCommitBar({
+   scope,
++  repository,
+   branch,
+   fileCount,
+-  onOpenLink = openExternal,
+-}: ChangesCommitBarProps): ReactElement {
++  onOpenLink,
++}: {
++  readonly scope: WorkbenchChangesScope;
++  readonly repository: WorkspaceRepository;
++  readonly branch: BranchReadout;
++  readonly fileCount: number;
++  readonly onOpenLink: (url: string) => void;
++}): ReactElement | null {
+   const browsed = useWorkbenchWorkspace();
++  const connection = browsed.kind === "ready" ? browsed.connection : undefined;
+   const folder = browsed.kind === "ready" ? browsed.workspace.path : undefined;
+-
+-  const github = useGitHubStatus(
+-    browsed.kind === "ready" ? browsed.connection : undefined,
++  const github = useGitHubStatus(connection, folder, JSON.stringify(branch)).data;
++  const main = useDefaultBranch(
++    connection,
+     folder,
+-    JSON.stringify(branch ?? null),
++    repository.branch,
++    repository.head !== undefined,
+   );
+ 
+-  const actions = commitActions(github.data !== undefined);
++  const actions = COMMIT_ACTIONS.filter(
++    (action) =>
++      action !== "commit-pull-request" ||
++      (github !== undefined && github.pull_request === undefined),
++  );
+   const [message, setMessage] = useState("");
+-  const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
+-  const action = actions.includes(chosenAction) ? chosenAction : DEFAULT_COMMIT_ACTION;
+-  const [branchName, setBranchName] = useState("");
+-  const [branchPrompt, setBranchPrompt] = useState<CommitAction | undefined>(undefined);
+-  const branchField = useRef<HTMLInputElement>(null);
++  const [chosen, setChosen] = useState<CommitAction>(storedCommitAction.get);
++  const action = actions.includes(chosen) ? chosen : DEFAULT_COMMIT_ACTION;
+   const [running, setRunning] = useState(false);
+   const [result, setResult] = useState<GitActionResult | undefined>(undefined);
++  const mac = getShellBridge().platform === "darwin";
+ 
+-  const state: CommitBarState = { scope, fileCount, message, branch, github: github.data };
+-  const pullRequest = github.data?.pull_request;
++  if (connection === undefined || folder === undefined) return null;
+ 
+-  const primaryDisabled =
+-    commitActionDisabled(action, state) || (branchPrompt !== undefined && branchName.trim() === "");
++  const pullRequest = github?.pull_request;
++  const merged = pullRequest?.state === "merged";
++  const failed = result?.tone === "error" ? result : undefined;
++  const writes = readsWorkingTree(scope) && fileCount > 0;
++  const unpushed = branch.kind === "attached" && (branch.upstream === null || branch.ahead > 0);
++  const onMain = main === undefined || main === repository.branch;
+ 
+-  const run = async (chosen: CommitAction, options: RunOptions = {}): Promise<void> => {
+-    if (running || browsed.kind !== "ready") return;
++  const run = async (next: CommitRun["action"]): Promise<void> => {
++    if (running) return;
+     setRunning(true);
+     setResult(undefined);
+ 
+     const outcome = await runCommitAction({
+-      connection: browsed.connection,
++      connection,
+       folder,
+-      action: chosen,
+-      options,
++      action: next,
+       message,
+-      files: commitTargetFor(scope),
+-      onBranchCreated: () => {
+-        setBranchPrompt(undefined);
+-        setBranchName("");
+-      },
++      files: scope.kind === "staged" ? { kind: "staged" } : { kind: "all" },
+       onCommitted: () => setMessage(""),
+     });
+ 
+@@ -343,166 +310,179 @@
+     setRunning(false);
+   };
+ 
+-  const start = (chosen: CommitAction): void => {
+-    if (running || commitActionDisabled(chosen, state)) return;
+-    setAction(chosen);
+-    storedCommitAction.set(chosen);
+-    setResult(undefined);
++  const ready =
++    message.trim() !== "" && commitActionDisabledReason(action, branch, github) === undefined;
+ 
+-    if (commitActionPlan(chosen).branch) {
+-      setBranchPrompt(chosen);
++  const pressKey = (event: KeyboardEvent): void => {
++    if (event.key !== "Enter" || !(mac ? event.metaKey : event.ctrlKey)) return;
++    event.preventDefault();
+ 
+-      return;
+-    }
+-
+-    setBranchPrompt(undefined);
+-    void run(chosen);
++    if (ready) void run(action);
+   };
+ 
+-  const confirmBranch = (): void => {
+-    const pending = branchPrompt;
++  const next = (): ReactNode => {
++    // The message is kept, so a commit that failed can be tried again below what went wrong.
++    if (failed !== undefined && !writes) return null;
+ 
+-    if (running || primaryDisabled || pending === undefined) return;
+-    void run(pending, { branchName: branchName.trim() });
+-  };
++    if (writes) {
++      return (
++        <form
++          {...props(styles.box, hairline.ring)}
++          onSubmit={(event) => {
++            event.preventDefault();
+ 
+-  const blocked = commitActionPlan(action).pullRequest
+-    ? pullRequestBlocker(github.data)
+-    : undefined;
+-
+-  const successText = result?.tone === "success" ? result.text.trim() : "";
+-  const showResult = result !== undefined && (result.tone === "error" || successText !== "");
+-
+-  return (
+-    <form
+-      {...props(styles.bar, hairline.blockEnd)}
+-      onSubmit={(event) => {
+-        event.preventDefault();
+-
+-        if (running || primaryDisabled) return;
+-
+-        if (branchPrompt === undefined) start(action);
+-        else confirmBranch();
+-      }}
+-    >
+-      <Input
+-        type="text"
+-        aria-label="Commit message"
+-        placeholder="Commit message"
+-        autoComplete="off"
+-        spellCheck
+-        value={message}
+-        readOnly={running}
+-        onValueChange={setMessage}
+-      />
+-      {branchPrompt !== undefined && (
+-        <div {...props(styles.actions)}>
+-          <Input
+-            ref={branchField}
+-            autoFocus
+-            type="text"
+-            aria-label="New branch name"
+-            placeholder="fix/tab-close"
++            if (ready) void run(action);
++          }}
++        >
++          <Textarea
++            variant="bare"
++            focusRing={false}
++            aria-label="Commit message"
++            placeholder="Describe this commit"
+             autoComplete="off"
+-            spellCheck={false}
+-            value={branchName}
++            spellCheck
++            rows={1}
++            value={message}
+             readOnly={running}
+-            xstyle={styles.branchField}
+-            onValueChange={setBranchName}
+-            onKeyDown={(event) => {
+-              if (!running && event.key === "Escape") setBranchPrompt(undefined);
+-            }}
++            xstyle={styles.message}
++            // One line until there is more to say. Textarea has no size for that yet.
++            style={{ minHeight: "1lh" }}
++            onChange={(event) => setMessage(event.currentTarget.value)}
++            onKeyDown={pressKey}
+           />
+-          <Button loading={running} onClick={() => setBranchPrompt(undefined)}>
+-            Cancel
+-          </Button>
+-        </div>
+-      )}
+-      <SplitButton.Root>
+-        <SplitButton.Main
+-          type="submit"
+-          variant="solid"
+-          disabled={primaryDisabled}
+-          disabledReason={commitActionDisabledReason(action, state)}
+-          loading={running}
+-          xstyle={styles.primary}
+-        >
+-          {primaryLabel(
+-            action,
+-            browsed.kind === "ready" && !browsed.isChatFolder ? browsed.workspace.name : undefined,
+-            branchPrompt === undefined,
+-          )}
+-        </SplitButton.Main>
+-        <Menu>
+-          <MenuTrigger
+-            render={
+-              <SplitButton.MenuTrigger
++          <div {...props(styles.actions)}>
++            {ready && <span {...props(text.sm, styles.keys)}>{mac ? "⌘↵" : "Ctrl+Enter"}</span>}
++            <SplitButton.Root>
++              <SplitButton.Main
++                type="submit"
++                size="sm"
+                 variant="solid"
+-                aria-label="More commit actions"
++                disabled={!ready}
++                disabledReason={commitActionDisabledReason(action, branch, github)}
+                 loading={running}
+-              />
+-            }
+-          />
+-          <MenuContent align="end" finalFocus={() => branchField.current ?? true}>
+-            <MenuRadioGroup value={action}>
+-              {actions.map((candidate, index) => {
+-                const previous = actions[index - 1];
++              >
++                {LABELS[action]}
++              </SplitButton.Main>
++              <Menu>
++                <MenuTrigger
++                  render={
++                    <SplitButton.MenuTrigger
++                      size="sm"
++                      variant="solid"
++                      aria-label="More commit actions"
++                      loading={running}
++                    />
++                  }
++                />
++                <MenuContent align="end">
++                  <MenuRadioGroup
++                    value={action}
++                    onValueChange={(value: CommitAction) => {
++                      setChosen(value);
++                      storedCommitAction.set(value);
++                    }}
++                  >
++                    {actions.map((candidate) => (
++                      <MenuRadioItem
++                        key={candidate}
++                        value={candidate}
++                        layout="plain"
++                        disabled={
++                          commitActionDisabledReason(candidate, branch, github) !== undefined
++                        }
++                      >
++                        {LABELS[candidate]}
++                      </MenuRadioItem>
++                    ))}
++                  </MenuRadioGroup>
++                </MenuContent>
++              </Menu>
++            </SplitButton.Root>
++          </div>
++        </form>
++      );
++    }
+ 
+-                return (
+-                  <Fragment key={candidate}>
+-                    {previous !== undefined &&
+-                      commitActionGroup(previous) !== commitActionGroup(candidate) && (
+-                        <MenuSeparator />
+-                      )}
+-                    <MenuRadioItem
+-                      value={candidate}
+-                      layout="plain"
+-                      disabled={commitActionDisabled(candidate, state)}
+-                      onClick={() => start(candidate)}
+-                    >
+-                      {commitActionLabel(candidate)}
+-                    </MenuRadioItem>
+-                  </Fragment>
+-                );
+-              })}
+-            </MenuRadioGroup>
+-          </MenuContent>
+-        </Menu>
+-      </SplitButton.Root>
+-      {blocked !== undefined && !showResult && (
+-        <p {...props(text.sm, styles.result, styles.blocked)}>{blocked}</p>
+-      )}
++    if (merged && main !== undefined && !onMain) {
++      return (
++        <div {...props(styles.row, styles.end)}>
++          <Button
++            size="sm"
++            variant="solid"
++            loading={running}
++            onClick={() => {
++              setRunning(true);
++              void connection
++                .call("git.checkout", { folder, branch: main })
++                .then(
++                  () => setResult(undefined),
++                  (cause: unknown) => setResult(actionFailureMessage(cause)),
++                )
++                .finally(() => {
++                  setRunning(false);
++                  refreshVcs(folder);
++                });
++            }}
++          >
++            {`Switch to ${main}`}
++          </Button>
++        </div>
++      );
++    }
++
++    const opens = pullRequest === undefined && github?.gh === "ready" && !onMain;
++
++    return unpushed || (opens && branch.kind === "attached") ? (
++      <div {...props(styles.row, styles.end)}>
++        {unpushed && (
++          <Button
++            size="sm"
++            variant={opens ? "outline" : "solid"}
++            loading={running}
++            onClick={() => void run("push")}
++          >
++            Push
++          </Button>
++        )}
++        {opens && (
++          <Button
++            size="sm"
++            variant="solid"
++            loading={running}
++            onClick={() => void run("pull-request")}
++          >
++            Create Pull Request
++          </Button>
++        )}
++      </div>
++    ) : null;
++  };
++
++  return (
++    <div {...props(styles.bar, hairline.blockEnd)}>
++      <div {...props(styles.row)}>
++        <span {...props(styles.branch)}>
++          <GitBranchMenu
++            plain
++            side="bottom"
++            connection={connection}
++            folder={folder}
++            repository={repository}
++            onBranchChanged={() => refreshVcs(folder)}
++          />
++        </span>
++        {!merged && <span {...props(text.sm, truncate, styles.sync)}>{syncLabel(branch)}</span>}
++      </div>
+       {pullRequest !== undefined && (
+         <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
+       )}
+-      {showResult && (
+-        <div
+-          role={result.tone === "error" ? "alert" : "status"}
+-          {...props(text.sm, result.tone === "error" && intent.danger, styles.result)}
+-        >
+-          <span>{result.text.trim()}</span>
+-          {result.detail !== undefined && result.detail !== "" && (
+-            <span {...props(text.xs)}>{result.detail}</span>
+-          )}
+-          {result.url !== undefined && (
+-            <span {...props(styles.resultActions)}>
+-              <ButtonLink
+-                href={result.url}
+-                target="_blank"
+-                rel="noreferrer"
+-                variant="ghost"
+-                onClick={(event) => {
+-                  event.preventDefault();
+-
+-                  if (result.url !== undefined) onOpenLink(result.url);
+-                }}
+-              >
+-                {result.url}
+-              </ButtonLink>
+-            </span>
+-          )}
+-        </div>
++      {failed !== undefined && (
++        <Failure
++          result={failed}
++          onPushAgain={!writes && unpushed ? () => void run("push") : undefined}
++        />
+       )}
+-    </form>
++      {next()}
++    </div>
+   );
+ }
+--- a/apps/desktop/src/renderer/workbench/changes-pull-request.tsx
++++ b/apps/desktop/src/renderer/workbench/changes-pull-request.tsx
+@@ -1,30 +1,22 @@
+ import { create, props } from "@stylexjs/stylex";
++import { useState } from "react";
+ import type { ReactElement } from "react";
+ import type {
+   WorkspaceCheck as GitHubCheck,
+   WorkspacePullRequest as GitHubPullRequest,
+ } from "@nyte-ai/sdk/server";
+-import { ButtonLink } from "@nyte-ai/ui/button";
+-import { Collapsible } from "@nyte-ai/ui/collapsible";
++import { Button } from "@nyte-ai/ui/button";
+ import { Icon } from "@nyte-ai/ui/icon";
+ import type { IconName } from "@nyte-ai/ui/icon";
+-import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
+-import { button, control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
++import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
++import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+-import { role } from "@nyte-ai/ui/styles/vars.stylex";
+-import { intent } from "@nyte-ai/ui/surface-theme";
++import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
++import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
++import { askToFix } from "../shared/ask-to-fix.ts";
+ 
+ type CheckState = GitHubCheck["state"];
+ 
+-const SUMMARY_ORDER: readonly CheckState[] = ["failed", "pending", "passed", "skipped"];
+-
+-const CHECK_LABELS = {
+-  failed: "failing",
+-  pending: "pending",
+-  passed: "passed",
+-  skipped: "skipped",
+-} as const satisfies Record<CheckState, string>;
+-
+ const CHECK_GLYPHS = {
+   failed: { icon: "circle-x", tone: intent.danger, label: "Failed" },
+   pending: { icon: "clock", tone: intent.warning, label: "Pending" },
+@@ -39,136 +31,205 @@
+   }
+ >;
+ 
+-function pullRequestIcon(pullRequest: GitHubPullRequest): IconName {
+-  switch (pullRequest.state) {
+-    case "open":
+-      return pullRequest.draft ? "draft" : "pull-request";
+-    case "merged":
+-      return "merged";
+-    case "closed":
+-      return "pull-request-closed";
+-  }
+-}
+-
+-function pullRequestState(pullRequest: GitHubPullRequest): string {
+-  switch (pullRequest.state) {
+-    case "open":
+-      return pullRequest.draft ? "Draft" : "Open";
+-    case "merged":
+-      return "Merged";
+-    case "closed":
+-      return "Closed";
+-  }
+-}
+-
+-function checksSummary(checks: readonly GitHubCheck[]): string {
+-  if (checks.length === 0) return "No checks";
+-
+-  if (checks.every((check) => check.state === "passed")) {
+-    return checks.length === 1 ? "1 check passed" : `All ${String(checks.length)} checks passed`;
+-  }
+-
+-  return SUMMARY_ORDER.flatMap((state) => {
+-    const count = checks.filter((check) => check.state === state).length;
+-
+-    return count === 0 ? [] : [`${String(count)} ${CHECK_LABELS[state]}`];
+-  }).join(", ");
+-}
+-
+-function rollupState(checks: readonly GitHubCheck[]): CheckState {
+-  return SUMMARY_ORDER.find((state) => checks.some((check) => check.state === state)) ?? "skipped";
+-}
+-
+ const styles = create({
+-  root: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
+-  header: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
++  row: {
++    display: "flex",
++    alignItems: "center",
++    gap: space.s2,
++    minWidth: 0,
++    minHeight: control.heightSm,
++  },
+   glyph: {
+     display: "inline-flex",
+     flexShrink: 0,
+     justifyContent: "center",
+-    width: glyph.md,
+-    color: role.contentSecondary,
++    width: glyph.sm,
++    color: role.contentAccent,
+   },
+-  title: { flexShrink: 1, minWidth: 0 },
+-  meta: { flexShrink: 0, color: role.contentTertiary },
+-  trigger: {
++  quiet: { color: role.contentTertiary },
++  title: { flexShrink: 1, minWidth: 0, fontWeight: type.weightMedium },
++  number: { flexShrink: 0, color: role.contentTertiary, fontFamily: type.fontMono },
++  end: { flexShrink: 0, marginInlineStart: "auto" },
++  state: { color: role.contentAccent },
++  box: {
+     display: "flex",
+-    alignItems: "center",
+-    gap: space.s1_5,
+-    minWidth: 0,
+-    paddingBlock: space.s0_5,
+-    borderRadius: radius.control,
+-    color: role.contentSecondary,
+-    textAlign: "start",
++    flexDirection: "column",
++    borderRadius: radius.card,
++    backgroundColor: role.bgElevated,
+   },
+-  summary: { flexGrow: 1, minWidth: 0 },
+-  chevron: { color: role.contentQuaternary },
+   checks: {
+     display: "flex",
+     flexDirection: "column",
+     margin: 0,
+-    paddingBlock: 0,
+-    paddingInlineStart: space.s5,
++    padding: space.s1,
+     listStyle: "none",
+   },
+   check: {
+     display: "flex",
+     alignItems: "center",
+-    gap: button.gapXs,
++    gap: space.s2,
+     minWidth: 0,
+-    minHeight: control.heightSm,
++    minHeight: control.heightMd,
++    paddingInline: space.s2,
+   },
++  name: { flex: 1, minWidth: 0 },
++  /** Its words start where the names above do. */
++  rest: { marginInlineStart: `calc(${space.s1_5} * -1)` },
++  footer: {
++    display: "flex",
++    alignItems: "center",
++    gap: space.s2,
++    padding: space.s2,
++    paddingInlineStart: space.s3,
++  },
++  note: { flex: 1, minWidth: 0, color: role.contentTertiary },
+ });
+ 
++const count = (checks: readonly GitHubCheck[], state: CheckState): number =>
++  checks.filter((check) => check.state === state).length;
++
++function pullRequestIcon(pullRequest: GitHubPullRequest): IconName {
++  switch (pullRequest.state) {
++    case "open":
++      return pullRequest.draft === true ? "draft" : "pull-request";
++    case "merged":
++      return "merged";
++    case "closed":
++      return "pull-request-closed";
++  }
++}
++
++/** What the checks come to, worst first. */
++function checksSummary(checks: readonly GitHubCheck[]): {
++  readonly state: CheckState;
++  readonly label: string;
++} {
++  const [failed, pending, passed] = [
++    count(checks, "failed"),
++    count(checks, "pending"),
++    count(checks, "passed"),
++  ];
++
++  if (failed > 0) return { state: "failed", label: `${String(failed)} failing` };
++
++  if (pending > 0) return { state: "pending", label: `${String(pending)} pending` };
++
++  return passed > 0
++    ? { state: "passed", label: `${String(passed)} passed` }
++    : { state: "skipped", label: "Skipped" };
++}
++
+ function CheckGlyph({ state }: { readonly state: CheckState }): ReactElement {
+-  const glyph = CHECK_GLYPHS[state];
++  const { icon, tone, label } = CHECK_GLYPHS[state];
+ 
+   return (
+-    <span {...props(glyph.tone, styles.glyph)}>
+-      <Icon name={glyph.icon} size="xs" label={glyph.label} />
++    <span {...props(tone, styles.glyph, tone === null && styles.quiet)}>
++      <Icon name={icon} size="sm" label={label} />
+     </span>
+   );
+ }
+ 
+-function Check({
++function CheckRow({
+   check,
+   onOpenLink,
+ }: {
+   readonly check: GitHubCheck;
+   readonly onOpenLink: (url: string) => void;
+ }): ReactElement {
+-  const { url } = check;
++  const { name, url } = check;
+ 
+-  const content = (
+-    <>
++  return (
++    <li {...props(text.base, styles.check)}>
+       <CheckGlyph state={check.state} />
+-      <span {...props(truncate)}>{check.name}</span>
+-    </>
++      <span {...props(truncate, styles.name)}>
++        {url === undefined ? (
++          name
++        ) : (
++          <a
++            href={url}
++            target="_blank"
++            rel="noreferrer"
++            onClick={(event) => {
++              event.preventDefault();
++              onOpenLink(url);
++            }}
++          >
++            {name}
++          </a>
++        )}
++      </span>
++    </li>
+   );
++}
+ 
++function Checks({
++  pullRequest,
++  onOpenLink,
++}: {
++  readonly pullRequest: GitHubPullRequest;
++  readonly onOpenLink: (url: string) => void;
++}): ReactElement {
++  const [showRest, setShowRest] = useState(false);
++  const { checks } = pullRequest;
++  const failed = checks.filter((check) => check.state === "failed");
++  const open = checks.filter((check) => check.state === "failed" || check.state === "pending");
++  const rest = checks.filter((check) => !open.includes(check));
++
++  const summary = [
++    [count(checks, "passed"), "passed"],
++    [count(checks, "skipped"), "skipped"],
++  ]
++    .filter(([amount]) => amount !== 0)
++    .map(([amount, word]) => `${String(amount)} ${String(word)}`)
++    .join(", ");
++
+   return (
+-    <li {...props(text.sm, styles.check)}>
+-      {url === undefined ? (
+-        content
+-      ) : (
+-        <ButtonLink
+-          href={url}
+-          target="_blank"
+-          rel="noreferrer"
+-          variant="ghost"
+-          size="xs"
+-          onClick={(event) => {
+-            event.preventDefault();
+-            onOpenLink(url);
+-          }}
+-        >
+-          {content}
+-        </ButtonLink>
++    <div {...props(styles.box, hairline.ring)}>
++      <ul aria-label="Checks" {...props(styles.checks, failed.length > 0 && hairline.blockEnd)}>
++        {[...open, ...(showRest || open.length === 0 ? rest : [])].map((check, index) => (
++          <CheckRow
++            key={`${check.name}\u0000${String(index)}`}
++            check={check}
++            onOpenLink={onOpenLink}
++          />
++        ))}
++        {!showRest && open.length > 0 && rest.length > 0 && (
++          <li {...props(styles.check)}>
++            <span {...props(styles.glyph)} />
++            <Button size="sm" xstyle={styles.rest} onClick={() => setShowRest(true)}>
++              {summary}
++              <Icon name="chevron-right" size="2xs" />
++            </Button>
++          </li>
++        )}
++      </ul>
++      {failed.length > 0 && (
++        <div {...props(styles.footer)}>
++          <span {...props(text.sm, truncate, styles.note)}>Adds the names and links</span>
++          <Button
++            size="sm"
++            variant="solid"
++            onClick={() =>
++              askToFix(
++                [
++                  `These checks fail on pull request #${String(pullRequest.number)}. Fix them.`,
++                  "",
++                  ...failed.map(({ name, url }) =>
++                    url === undefined ? `- ${name}` : `- ${name}: ${url}`,
++                  ),
++                ].join("\n"),
++              )
++            }
++          >
++            Ask Agent to Fix {String(failed.length)}
++          </Button>
++        </div>
+       )}
+-    </li>
++    </div>
+   );
+ }
+ 
++/** One row, so the commit box under it stays in reach. The checks open below the row. */
+ export function ChangesPullRequest({
+   pullRequest,
+   onOpenLink,
+@@ -176,56 +237,58 @@
+   readonly pullRequest: GitHubPullRequest;
+   readonly onOpenLink: (url: string) => void;
+ }): ReactElement {
+-  const { checks } = pullRequest;
++  const [open, setOpen] = useState(false);
++  const { checks, state } = pullRequest;
+   const summary = checksSummary(checks);
++  const tone =
++    state === "merged"
++      ? surfaceTheme.purple
++      : state === "closed"
++        ? intent.danger
++        : pullRequest.draft === true
++          ? null
++          : intent.success;
+ 
+   return (
+-    <section aria-label="Pull request" {...props(styles.root)}>
+-      <div {...props(text.sm, styles.header)}>
+-        <span {...props(styles.glyph)}>
++    <>
++      <section aria-label="Pull request" {...props(text.base, styles.row)}>
++        <span {...props(tone, styles.glyph, tone === null && styles.quiet)}>
+           <Icon name={pullRequestIcon(pullRequest)} size="sm" />
+         </span>
+-        <ButtonLink
++        <a
+           href={pullRequest.url}
+           target="_blank"
+           rel="noreferrer"
+-          variant="ghost"
+-          size="xs"
+           title={pullRequest.title}
+-          xstyle={styles.title}
++          {...props(truncate, styles.title)}
+           onClick={(event) => {
+             event.preventDefault();
+             onOpenLink(pullRequest.url);
+           }}
+         >
+-          <span {...props(truncate)}>
+-            #{String(pullRequest.number)} {pullRequest.title}
++          {pullRequest.title}
++        </a>
++        <span {...props(text.sm, styles.number)}>#{String(pullRequest.number)}</span>
++        {state === "open" ? (
++          checks.length > 0 && (
++            <Button
++              size="sm"
++              aria-expanded={open}
++              xstyle={styles.end}
++              onClick={() => setOpen(!open)}
++            >
++              <CheckGlyph state={summary.state} />
++              {summary.label}
++              <Icon name={open ? "chevron-down" : "chevron-right"} size="2xs" />
++            </Button>
++          )
++        ) : (
++          <span {...props(text.sm, tone, styles.end, styles.state)}>
++            {state === "merged" ? "Merged" : "Closed"}
+           </span>
+-        </ButtonLink>
+-        <span {...props(text.xs, styles.meta)}>{pullRequestState(pullRequest)}</span>
+-      </div>
+-      {checks.length === 0 ? (
+-        <span {...props(text.sm, styles.trigger)}>{summary}</span>
+-      ) : (
+-        <Collapsible.Root>
+-          <Collapsible.Trigger variant="plain" xstyle={[text.sm, styles.trigger, focus.ringInset]}>
+-            <CheckGlyph state={rollupState(checks)} />
+-            <span {...props(styles.summary)}>{summary}</span>
+-            <Collapsible.Chevron xstyle={styles.chevron} />
+-          </Collapsible.Trigger>
+-          <Collapsible.Panel hiddenUntilFound={false}>
+-            <ul aria-label="Checks" {...props(styles.checks)}>
+-              {checks.map((check, index) => (
+-                <Check
+-                  key={`${check.name}\u0000${String(index)}`}
+-                  check={check}
+-                  onOpenLink={onOpenLink}
+-                />
+-              ))}
+-            </ul>
+-          </Collapsible.Panel>
+-        </Collapsible.Root>
+-      )}
+-    </section>
++        )}
++      </section>
++      {open && state === "open" && <Checks pullRequest={pullRequest} onOpenLink={onOpenLink} />}
++    </>
+   );
+ }
+--- a/apps/desktop/src/renderer/workbench/changes-stack.tsx
++++ b/apps/desktop/src/renderer/workbench/changes-stack.tsx
+@@ -17,6 +17,7 @@
+ import type { ReactElement, Ref } from "react";
+ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
+ import { Collapsible } from "@nyte-ai/ui/collapsible";
++import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+ import { Button } from "@nyte-ai/ui/button";
+ import type { DiffFilesLoader } from "./diff-expansion.ts";
+ import {
+@@ -583,21 +584,32 @@
+           </span>
+         )}
+       </Collapsible.Trigger>
+-      {view.commentable && !collapsed && (
+-        <Button
+-          iconOnly
+-          icon="bubble"
+-          aria-label={`Comment on ${path}`}
+-          onClick={() => headers.get()?.onComment(id)}
+-        />
+-      )}
+-      {view.revertable && (
+-        <Button
+-          iconOnly
+-          icon="refresh"
+-          aria-label={`Revert ${path}`}
+-          onClick={() => headers.get()?.onRevertPath?.(path)}
+-        />
++      {(view.revertable || (view.commentable && !collapsed)) && (
++        <Menu>
++          <MenuTrigger
++            render={
++              <Button
++                size="sm"
++                iconOnly
++                icon="more-horizontal"
++                aria-label={`Options for ${path}`}
++              />
++            }
++          />
++          <MenuContent align="end">
++            {view.commentable && !collapsed && (
++              <MenuItem layout="plain" onClick={() => headers.get()?.onComment(id)}>
++                Comment on File
++              </MenuItem>
++            )}
++            {view.commentable && !collapsed && view.revertable && <MenuSeparator inset />}
++            {view.revertable && (
++              <MenuItem layout="plain" onClick={() => headers.get()?.onRevertPath?.(path)}>
++                Revert File…
++              </MenuItem>
++            )}
++          </MenuContent>
++        </Menu>
+       )}
+       <ReviewCheckbox
+         state={viewed}
+--- a/apps/desktop/src/renderer/workbench/changes-toolbar.tsx
++++ b/apps/desktop/src/renderer/workbench/changes-toolbar.tsx
+@@ -10,6 +10,11 @@
+   MenuRadioGroup,
+   MenuRadioItem,
+   MenuSeparator,
++  MenuFilterProvider,
++  MenuGroup,
++  MenuGroupLabel,
++  MenuInput,
++  MenuList,
+   MenuSub,
+   MenuSubContent,
+   MenuSubTrigger,
+@@ -17,28 +22,29 @@
+ } from "@nyte-ai/ui/menu";
+ import type { IconName } from "@nyte-ai/ui/icon";
+ import { Button } from "@nyte-ai/ui/button";
++import { ScrollArea } from "@nyte-ai/ui/scroll-area";
++import { formatTimeAgo } from "@nyte-ai/sdk/view";
+ import { Toggle } from "@nyte-ai/ui/toggle";
+ import { useDefaultBranch, useVcsChanges, useVcsLog } from "./git.ts";
+ import type { GitStatus } from "./git.ts";
+ import type { GitComparison } from "@nyte-ai/sdk/view";
+ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+-import { menu, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
++import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+ import { workbenchStyles } from "./workbench.stylex.ts";
+ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+ import { ChangeStats } from "../shared/change-stats.tsx";
+-import { ChangesCommitBar, readsWorkingTree } from "./changes-commit-bar.tsx";
++import { ChangesCommitBar, showsBranch } from "./changes-commit-bar.tsx";
+ import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
+ import { changeRows, changeTotals } from "./changes-model.ts";
+ import {
+   branchScopeOption,
+-  commitScopeOptions,
++  commitScope,
+   visibleTurnOptions,
+   workingTreeScopeOptions,
+ } from "./change-scopes.ts";
+ import type {
+   BranchReadout,
+-  ChangeScopeRead,
+   ChangesRepository,
+   ChangeScopeStats,
+   ChangesScopeOption,
+@@ -47,6 +53,7 @@
+ import type { ChangesViewOptions } from "./changes-view-options.ts";
+ import { changesScopeValue } from "./model.ts";
+ import type { WorkbenchChangesScope } from "./model.ts";
++import { openExternal } from "../lib/open-external.ts";
+ import { getShellBridge } from "../lib/shell-bridge.ts";
+ 
+ const COMMIT_PAGE_SIZE = 20;
+@@ -109,6 +116,18 @@
+     whiteSpace: "nowrap",
+     fontVariantNumeric: "tabular-nums",
+   },
++  quiet: { color: role.contentTertiary },
++  hash: { flexShrink: 0, color: role.contentTertiary, fontFamily: type.fontMono },
++  hashColumn: { width: 56 },
++  commit: { display: "flex", alignItems: "baseline", gap: space.s2, minWidth: 0 },
++  subject: { flex: 1, minWidth: 0 },
++  found: { color: role.contentSecondary },
++  match: { color: role.contentPrimary, fontWeight: type.weightMedium },
++  none: { display: "flex", flexDirection: "column", gap: space.s0_5, padding: space.s1 },
++  search: { display: "flex", alignItems: "center", gap: space.s1_5, paddingInlineStart: space.s1 },
++  searchIcon: { display: "inline-flex", color: role.contentTertiary },
++  scopeList: { marginInline: `calc(${menu.padding} * -1)` },
++  scopeScroll: { flex: "1 1 auto", paddingInline: menu.padding },
+   scopeDetail: {
+     maxWidth: 160,
+     color: role.contentSecondary,
+@@ -117,28 +136,13 @@
+   },
+   scopeChevron: { display: "inline-flex", flexShrink: 0, color: role.contentQuaternary },
+   scopeMenu: {
+-    maxHeight: `min(${menu.maxHeight}, var(--available-height))`,
++    display: "flex",
++    flexDirection: "column",
++    width: "min(420px, var(--available-width))",
++    maxWidth: "min(420px, var(--available-width))",
++    maxHeight: "min(456px, var(--available-height))",
++    overflowY: "clip",
+   },
+-  branch: {
+-    display: "inline-flex",
+-    alignItems: "center",
+-    gap: space.s1,
+-    minWidth: 0,
+-    paddingInline: space.s1_5,
+-    color: role.contentSecondary,
+-  },
+-  branchTag: {
+-    flexShrink: 0,
+-    paddingInline: space.s1,
+-    borderRadius: radius.indicator,
+-    backgroundColor: role.bgMutedTranslucent,
+-  },
+-  folderBadge: {
+-    borderRadius: radius.pill,
+-    backgroundColor: role.fillTertiary,
+-    color: role.contentPrimary,
+-  },
+-  branchCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
+   spacer: { flex: 1, minWidth: 0 },
+ });
+ 
+@@ -252,122 +256,99 @@
+   );
+ }
+ 
++/** The words of a subject, with what was searched for standing out. */
++function Subject({
++  subject,
++  query,
++}: {
++  readonly subject: string;
++  readonly query: string;
++}): ReactElement {
++  const at = query === "" ? -1 : subject.toLowerCase().indexOf(query);
++
++  if (at === -1) return <span {...props(truncate, styles.subject)}>{subject}</span>;
++
++  return (
++    <span {...props(truncate, styles.subject, styles.found)}>
++      {subject.slice(0, at)}
++      <span {...props(styles.match)}>{subject.slice(at, at + query.length)}</span>
++      {subject.slice(at + query.length)}
++    </span>
++  );
++}
++
+ function CommitScopeItems({
+-  repository,
+   head,
+-  readByOid,
+-  cursor,
+-  page,
++  branch,
++  query,
+ }: {
+-  readonly repository: ChangesRepository | undefined;
+   readonly head: string | undefined;
+-  readonly readByOid: ReadonlyMap<string, ChangeScopeRead>;
+-  readonly cursor: number | undefined;
+-  readonly page: number;
++  readonly branch: string | undefined;
++  readonly query: string;
+ }): ReactElement {
+-  const [showNextPage, setShowNextPage] = useState(false);
++  const [limit, setLimit] = useState(COMMIT_PAGE_SIZE);
+   const browsed = useWorkbenchWorkspace();
++  const sought = query.trim().toLowerCase();
++  const now = Date.now();
+ 
+   const log = useVcsLog(
+     browsed.kind === "ready" ? browsed.connection : undefined,
+     browsed.kind === "ready" ? browsed.workspace.path : undefined,
+-    { limit: COMMIT_PAGE_SIZE, skip: cursor ?? 0 },
++    { limit, skip: 0 },
+     head,
+-    repository !== undefined,
++    true,
+   );
+ 
+-  const commits = log.data?.items ?? [];
+-  const next = log.data?.next ?? null;
+-  const hasMore = next !== null && page < MAX_COMMIT_PAGES;
++  const read = log.data?.items ?? [];
++  const commits = read.filter(
++    (commit) => commit.subject.toLowerCase().includes(sought) || commit.id.startsWith(sought),
++  );
++  const more = (log.data?.next ?? null) !== null && limit < COMMIT_PAGE_SIZE * MAX_COMMIT_PAGES;
+ 
+   return (
+-    <>
+-      {page === 1 && commits.length === 0 && (
++    <MenuGroup>
++      {sought !== "" && commits.length === 0 && !log.isPending ? (
++        <div role="status" {...props(text.base, styles.none)}>
++          <span>No commits match</span>
++          <span {...props(text.sm, styles.quiet)}>
++            {`Searched ${String(read.length)}${branch === undefined ? "" : ` on ${branch}`}`}
++          </span>
++        </div>
++      ) : (
++        <MenuGroupLabel>
++          {sought === ""
++            ? "Commits"
++            : `${String(commits.length)} ${commits.length === 1 ? "commit" : "commits"}`}
++        </MenuGroupLabel>
++      )}
++      {read.length === 0 && (
+         <MenuItem disabled>{log.isPending ? "Reading history…" : "No commits yet"}</MenuItem>
+       )}
+-      {commitScopeOptions(commits, readByOid).map((option) => (
+-        <ScopeRadioItem key={changesScopeValue(option.scope)} option={option} />
++      {commits.map((commit) => (
++        <MenuRadioItem
++          key={commit.id}
++          layout="plain"
++          value={changesScopeValue(commitScope(commit))}
++          label={commit.subject}
++          title={`${commit.subject} · ${commit.author}`}
++          meta={formatTimeAgo(commit.time * 1000, now)}
++        >
++          <span {...props(styles.commit)}>
++            <span {...props(text.sm, styles.hash, styles.hashColumn)}>{commit.id.slice(0, 7)}</span>
++            <Subject subject={commit.subject} query={sought} />
++          </span>
++        </MenuRadioItem>
+       ))}
+-      {hasMore &&
+-        (showNextPage ? (
+-          <CommitScopeItems
+-            repository={repository}
+-            head={head}
+-            readByOid={readByOid}
+-            cursor={next}
+-            page={page + 1}
+-          />
+-        ) : (
+-          <MenuItem icon="clock" closeOnClick={false} onClick={() => setShowNextPage(true)}>
+-            Load Older Commits
+-          </MenuItem>
+-        ))}
+-    </>
+-  );
+-}
+-
+-function branchDescription(branch: BranchReadout): string {
+-  switch (branch.kind) {
+-    case "detached":
+-      return `Detached at ${branch.label}`;
+-    case "unborn":
+-      return `On branch ${branch.label}, no commits yet`;
+-    case "attached": {
+-      const parts = [`On branch ${branch.label}`];
+-
+-      if (branch.upstream !== null) parts.push(`tracking ${branch.upstream}`);
+-
+-      if (branch.ahead > 0) parts.push(`${String(branch.ahead)} ahead`);
+-
+-      if (branch.behind > 0) parts.push(`${String(branch.behind)} behind`);
+-
+-      return parts.join(", ");
+-    }
+-
+-    default: {
+-      const _exhaustive: never = branch;
+-
+-      return _exhaustive;
+-    }
+-  }
+-}
+-
+-function BranchReadoutChip({
+-  branch,
+-  folder,
+-}: {
+-  readonly branch: BranchReadout;
+-  readonly folder: string | undefined;
+-}): ReactElement {
+-  const description =
+-    folder === undefined ? branchDescription(branch) : `In ${folder}: ${branchDescription(branch)}`;
+-
+-  return (
+-    <span
+-      aria-label={description}
+-      title={description}
+-      {...props(text.sm, styles.branch, folder !== undefined && styles.folderBadge)}
+-    >
+-      <Icon
+-        name={folder !== undefined ? "folder" : branch.kind === "detached" ? "git" : "git-branch"}
+-        size="xs"
+-      />
+-      <span {...props(truncate, styles.shrink)}>
+-        {folder === undefined ? branch.label : `${folder} · ${branch.label}`}
+-      </span>
+-      {branch.kind === "detached" && <span {...props(text.xs, styles.branchTag)}>detached</span>}
+-      {branch.kind === "unborn" && <span {...props(text.xs, styles.branchTag)}>no commits</span>}
+-      {branch.kind === "attached" && branch.ahead > 0 && (
+-        <span aria-hidden="true" {...props(styles.branchCount)}>
+-          ↑{String(branch.ahead)}
+-        </span>
++      {more && (
++        <MenuItem
++          icon="clock"
++          closeOnClick={false}
++          onClick={() => setLimit(limit + COMMIT_PAGE_SIZE)}
++        >
++          Load Older Commits
++        </MenuItem>
+       )}
+-      {branch.kind === "attached" && branch.behind > 0 && (
+-        <span aria-hidden="true" {...props(styles.branchCount)}>
+-          ↓{String(branch.behind)}
+-        </span>
+-      )}
+-    </span>
++    </MenuGroup>
+   );
+ }
+ 
+@@ -416,9 +397,11 @@
+   onFilterFiles,
+   allFilesCollapsed,
+   onToggleCollapseAll,
+-  onOpenLink,
++  onOpenLink = openExternal,
+ }: ChangesToolbarProps): ReactElement {
+   const [showAllTurns, setShowAllTurns] = useState(false);
++  const [query, setQuery] = useState("");
++  const searching = query.trim() !== "";
+   const browsed = useWorkbenchWorkspace();
+   const mac = getShellBridge().platform === "darwin";
+   const scopeKey = changesScopeValue(scope);
+@@ -438,13 +421,6 @@
+     checkedOut,
+   );
+ 
+-  const commitReads: ReadonlyMap<string, ChangeScopeRead> =
+-    scope.kind === "commit" && scopeStats !== undefined
+-      ? new Map([
+-          [scope.oid, { kind: "ready", stats: scopeStats, fileCount: scopeFileCount } as const],
+-        ])
+-      : new Map();
+-
+   const selectScope = (value: string): void => {
+     for (const candidate of [
+       ...workingTreeScopeOptions(snapshot).map((option) => option.scope),
+@@ -469,92 +445,102 @@
+   return (
+     <>
+       <div {...props(workbenchStyles.toolbar, hairline.blockEnd)}>
+-        <Menu>
+-          <MenuTrigger
+-            render={
+-              <Button
+-                icon={scopeIcon(scope)}
+-                data-change-stats-control=""
+-                xstyle={styles.scopeTriggerLayout}
+-              >
+-                <span {...props(truncate, styles.shrink)}>{scopeLabel}</span>
+-                <ScopeMeta key={scopeKey} stats={scopeStats} fileCount={scopeFileCount} />
+-                <span {...props(styles.scopeChevron)}>
+-                  <Icon name="chevron-down" size="2xs" />
+-                </span>
+-              </Button>
+-            }
+-          />
+-          <MenuContent
+-            alignOffset={-4}
+-            xstyle={styles.scopeMenu}
+-            footer={
+-              hasEmptyTurns ? (
+-                <MenuCheckboxItem
+-                  checked={showAllTurns}
+-                  closeOnClick={false}
+-                  onCheckedChange={setShowAllTurns}
++        <MenuFilterProvider filter={null} autoHighlight value={query} onValueChange={setQuery}>
++          <Menu onOpenChange={(next) => next || setQuery("")}>
++            <MenuTrigger
++              render={
++                <Button
++                  size="sm"
++                  icon={scopeIcon(scope)}
++                  data-change-stats-control=""
++                  xstyle={styles.scopeTriggerLayout}
+                 >
+-                  Show All Turns
+-                </MenuCheckboxItem>
+-              ) : undefined
+-            }
+-          >
+-            <MenuRadioGroup value={scopeKey} onValueChange={selectScope}>
+-              {workingTreeScopeOptions(snapshot).map((option) => (
+-                <ScopeRadioItem key={changesScopeValue(option.scope)} option={option} />
+-              ))}
+-              {branchOption !== undefined && <ScopeRadioItem option={branchOption} />}
+-              {repository !== undefined && (
+-                <MenuSub>
+-                  <MenuSubTrigger
+-                    icon="git"
+-                    value={scope.kind === "commit" ? scopeLabel : undefined}
++                  <span {...props(truncate, styles.shrink)}>
++                    {scope.kind === "commit" ? "Commit" : scopeLabel}
++                  </span>
++                  {scope.kind === "commit" && (
++                    <span {...props(text.sm, styles.hash)}>{scopeLabel}</span>
++                  )}
++                  {(scopeFileCount ?? 0) > 0 && (
++                    <span {...props(text.sm, styles.scopeCount, styles.quiet)}>
++                      {`${String(scopeFileCount)} ${scopeFileCount === 1 ? "file" : "files"}`}
++                    </span>
++                  )}
++                  {scopeStats !== undefined && (scopeStats.added > 0 || scopeStats.removed > 0) && (
++                    <ChangeStats key={scopeKey} {...scopeStats} />
++                  )}
++                  <span {...props(styles.scopeChevron)}>
++                    <Icon name="chevron-down" size="2xs" />
++                  </span>
++                </Button>
++              }
++            />
++            <MenuContent
++              aria-label="Changes to show"
++              xstyle={styles.scopeMenu}
++              footer={
++                hasEmptyTurns && !searching ? (
++                  <MenuCheckboxItem
++                    checked={showAllTurns}
++                    closeOnClick={false}
++                    onCheckedChange={setShowAllTurns}
+                   >
+-                    Commits
+-                  </MenuSubTrigger>
+-                  <MenuSubContent xstyle={styles.scopeMenu}>
+-                    <MenuRadioGroup value={scopeKey} onValueChange={selectScope}>
++                    Show All Turns
++                  </MenuCheckboxItem>
++                ) : undefined
++              }
++            >
++              <div {...props(styles.search)}>
++                <span aria-hidden {...props(styles.searchIcon)}>
++                  <Icon name="search" size="sm" />
++                </span>
++                <MenuInput aria-label="Search commits" placeholder="Search commits" />
++              </div>
++              <MenuSeparator />
++              <MenuList xstyle={styles.scopeList}>
++                <ScrollArea gutter="none" xstyle={styles.scopeScroll}>
++                  <MenuRadioGroup value={scopeKey} onValueChange={selectScope}>
++                    {!searching && (
++                      <>
++                        {workingTreeScopeOptions(snapshot).map((option) => (
++                          <ScopeRadioItem key={changesScopeValue(option.scope)} option={option} />
++                        ))}
++                        <MenuSeparator />
++                        {branchOption !== undefined && <ScopeRadioItem option={branchOption} />}
++                        {sessionOption !== undefined && (
++                          <SessionScopeItem option={sessionOption} comparison={threadComparison} />
++                        )}
++                        {visibleTurns.map((option) => (
++                          <TurnScopeItem key={option.scope.turnId} option={option} />
++                        ))}
++                        {repository !== undefined && <MenuSeparator />}
++                      </>
++                    )}
++                    {repository !== undefined && (
+                       <CommitScopeItems
+-                        repository={repository}
+                         head={snapshot?.repository?.head}
+-                        readByOid={commitReads}
+-                        cursor={undefined}
+-                        page={1}
++                        branch={checkedOut}
++                        query={query}
+                       />
+-                    </MenuRadioGroup>
+-                  </MenuSubContent>
+-                </MenuSub>
+-              )}
+-              {(sessionOption !== undefined || visibleTurns.length > 0) && <MenuSeparator />}
+-              {sessionOption !== undefined && (
+-                <SessionScopeItem option={sessionOption} comparison={threadComparison} />
+-              )}
+-              {visibleTurns.map((option) => (
+-                <TurnScopeItem key={option.scope.turnId} option={option} />
+-              ))}
+-            </MenuRadioGroup>
+-          </MenuContent>
+-        </Menu>
+-        {branch !== undefined && (
+-          <BranchReadoutChip
+-            branch={branch}
+-            folder={
+-              browsed.kind === "ready" && !browsed.isChatFolder ? browsed.workspace.name : undefined
+-            }
+-          />
+-        )}
++                    )}
++                  </MenuRadioGroup>
++                </ScrollArea>
++              </MenuList>
++            </MenuContent>
++          </Menu>
++        </MenuFilterProvider>
+         <span {...props(styles.spacer)} />
+-        <Button
+-          iconOnly
+-          icon="refresh"
+-          aria-label="Refresh changes"
+-          loading={refreshing}
+-          onClick={onRefresh}
+-        />
+         <Menu>
+           <MenuTrigger
+-            render={<Button iconOnly icon="more-horizontal" aria-label="More changes options" />}
++            render={
++              <Button
++                size="sm"
++                iconOnly
++                icon="more-horizontal"
++                aria-label="More changes options"
++                loading={refreshing}
++              />
++            }
+           />
+           <MenuContent align="end">
+             <MenuSub>
+@@ -617,18 +603,21 @@
+           </MenuContent>
+         </Menu>
+         <Toggle
++          size="sm"
+           iconOnly
+           indicator="glyph"
+           aria-label={fileTreeVisible ? "Hide file tree" : "Show file tree"}
+           pressed={fileTreeVisible}
+           onPressedChange={onToggleFileTree}
+         >
+-          <PanelToggleIcon side="right" visible={fileTreeVisible} />
++          <PanelToggleIcon side="right" visible={fileTreeVisible} size="sm" />
+         </Toggle>
+       </div>
+-      {repository !== undefined && readsWorkingTree(scope) && (
++      {snapshot?.repository !== undefined && branch !== undefined && showsBranch(scope) && (
+         <ChangesCommitBar
++          key={snapshot.repository.root}
+           scope={scope}
++          repository={snapshot.repository}
+           branch={branch}
+           fileCount={scopeFileCount ?? 0}
+           onOpenLink={onOpenLink}
+--- a/apps/desktop/src/renderer/workbench/changes-view-options.ts
++++ b/apps/desktop/src/renderer/workbench/changes-view-options.ts
+@@ -78,16 +78,7 @@
+   return { ...DEFAULT_CHANGES_VIEW_OPTIONS, ...scopes[scopeId]?.options };
+ }
+ 
+-export const COMMIT_ACTIONS = [
+-  "branch-commit",
+-  "branch-commit-push",
+-  "branch",
+-  "commit",
+-  "commit-push",
+-  "commit-pull-request",
+-  "push",
+-  "pull-request",
+-] as const;
++export const COMMIT_ACTIONS = ["commit", "commit-push", "commit-pull-request"] as const;
+ 
+ export type CommitAction = (typeof COMMIT_ACTIONS)[number];
+ 
+--- a/apps/desktop/src/renderer/workbench/workbench-panel.tsx
++++ b/apps/desktop/src/renderer/workbench/workbench-panel.tsx
+@@ -39,6 +39,7 @@
+   PaneBody,
+   PaneHeader,
+ } from "../chrome/pane-chrome.tsx";
++import { useWorkbenchSide } from "../chrome/sidebar-position.ts";
+ import { closeGroup, slotLabel } from "./slot-actions.ts";
+ import { SlotMenuItems } from "./slot-menu.tsx";
+ import { holdTabs, TabPanel, useTabNames } from "./tab-views.ts";
+@@ -88,7 +89,7 @@
+                         slot === pane.activeTab && workbenchStyles.groupTabActive,
+                       ]}
+                     >
+-                      <Icon name={describeKind(kind).icon} size="md" />
++                      <Icon name={describeKind(kind).icon} size="sm" />
+                       <span {...props(workbenchStyles.groupTabLabel)}>{label(slot)}</span>
+                     </Tabs.Tab>
+                   }
+@@ -181,6 +182,10 @@
+   const viewKey: WorkbenchViewKey = folder;
+   const view = useWorkbenchViewState(viewKey);
+   const frame = useWorkbenchFrame(viewKey);
++  const side = useWorkbenchSide();
++  const mirrored = card && side === "left";
++  /** Which way a drag makes the panel wider. */
++  const wider = mirrored ? 1 : -1;
+   const panelRef = useRef<HTMLElement | null>(null);
+   const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);
+   const stage = stageWidth > 0 ? stageWidth : 2 * WORKBENCH_CENTER_WIDTH_MIN;
+@@ -218,7 +223,7 @@
+         ? bounds.min
+         : input.kind === "end"
+           ? bounds.max
+-          : panelWidth - input.direction * stage * (input.large ? LARGE_STEP : STEP);
++          : panelWidth + wider * input.direction * stage * (input.large ? LARGE_STEP : STEP);
+ 
+     setWidth(clampWorkbenchWidthToBounds(width, bounds));
+   };
+@@ -267,7 +272,11 @@
+           workbenchStyles.panel,
+           covering ? workbenchStyles.panelCover : workbenchStyles.panelOpen,
+           card
+-            ? [cardSurface, !covering && workbenchStyles.panelCardBeside]
++            ? [
++                cardSurface,
++                !covering &&
++                  (mirrored ? workbenchStyles.panelCardBefore : workbenchStyles.panelCardBeside),
++              ]
+             : !covering && hairline.inlineStartAfter,
+           workbenchStyles.panelWidth(view.width.pixels),
+           workbenchStyles.chatMin(frame.chatMin),
+@@ -281,7 +290,13 @@
+             valueText={`${String(separator.now)}%`}
+             title="Drag to resize. Double-click to reset."
+             rule={card ? "none" : "hover"}
+-            xstyle={card ? workbenchStyles.panelSashCard : workbenchStyles.panelSash}
++            xstyle={
++              !card
++                ? workbenchStyles.panelSash
++                : mirrored
++                  ? workbenchStyles.panelSashCardEnd
++                  : workbenchStyles.panelSashCard
++            }
+             onDragStart={() => {
+               drag.current = { from: panelWidth, next: panelWidth };
+             }}
+@@ -289,7 +304,7 @@
+               const current = drag.current;
+ 
+               if (current === undefined) return;
+-              current.next = clampWorkbenchWidthToBounds(current.from - delta, bounds);
++              current.next = clampWorkbenchWidthToBounds(current.from + wider * delta, bounds);
+               paintWidth(current.next);
+             }}
+             onDragEnd={(commit) => {
+@@ -307,7 +322,7 @@
+           />
+         )}
+         <div {...props(workbenchStyles.panelClip, card && workbenchStyles.panelClipCard)}>
+-          <PaneHeader edge={covering ? "lead" : "top"}>
++          <PaneHeader edge={covering || mirrored ? "lead" : "top"} trail={covering}>
+             <WorkbenchTabStrip viewKey={viewKey} chat={chat} />
+             <PaneActions>
+               <WorkbenchPanelActions folder={folder} />
+--- a/apps/desktop/src/renderer/workbench/workbench-rail.tsx
++++ b/apps/desktop/src/renderer/workbench/workbench-rail.tsx
+@@ -11,6 +11,7 @@
+ import { intent } from "@nyte-ai/ui/surface-theme";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+ import { useChatStage } from "../shared/published-stage.ts";
++import { useWorkbenchSide } from "../chrome/sidebar-position.ts";
+ import { ChangeStats } from "../shared/change-stats.tsx";
+ import { branchReadout, changesRepository, vcsRequestForScope } from "./change-scopes.ts";
+ import type { BranchReadout, ChangesRepository } from "./change-scopes.ts";
+@@ -69,6 +70,8 @@
+   readonly spend: ChatSpend | undefined;
+   readonly actions: ReactNode;
+ }): ReactElement {
++  const side = useWorkbenchSide() === "left" ? "right" : "left";
++
+   if (spend === undefined || spend.tokens === 0) {
+     return <StatusRow icon="speed-low" label="No usage yet" quiet actions={actions} />;
+   }
+@@ -92,7 +95,7 @@
+         </Row.Primary>
+         <Row.Actions xstyle={workbenchStyles.railActions}>{actions}</Row.Actions>
+       </Row>
+-      <TooltipContent side="left" align="start">
++      <TooltipContent side={side} align="start">
+         {spendBreakdown(spend)}
+       </TooltipContent>
+     </Tooltip>
+@@ -273,6 +276,7 @@
+   readonly chat: IdChat | undefined;
+ }): ReactElement {
+   const status = useVcsSnapshot(connection, folder, true).data;
++  const side = useWorkbenchSide();
+   const repository = changesRepository(status);
+   const readout = branchReadout(status);
+ 
+@@ -284,7 +288,7 @@
+       xstyle={workbenchStyles.chevronLayout}
+       onClick={() => toggleRailCompact(folder)}
+     >
+-      <DoubleChevron />
++      <DoubleChevron back={side === "left"} />
+     </Button>
+   );
+ 
+@@ -330,14 +334,22 @@
+ }
+ 
+ function CompactRail({ folder }: { readonly folder: WorkbenchViewKey }): ReactElement {
++  const side = useWorkbenchSide();
++
+   return (
+     <nav aria-label="Workbench navigation" {...props(workbenchStyles.iconRail)}>
+-      <Button iconOnly aria-label="Expand workbench" onClick={() => toggleRailCompact(folder)}>
+-        <DoubleChevron back />
++      <Button
++        size="sm"
++        iconOnly
++        aria-label="Expand workbench"
++        onClick={() => toggleRailCompact(folder)}
++      >
++        <DoubleChevron back={side === "right"} />
+       </Button>
+       <span aria-hidden="true" {...props(workbenchStyles.iconRailDivider)} />
+       {launchKinds().map((kind) => (
+         <Button
++          size="sm"
+           iconOnly
+           key={kind}
+           icon={describeKind(kind).icon}
+--- a/apps/desktop/src/renderer/workbench/workbench-stage.tsx
++++ b/apps/desktop/src/renderer/workbench/workbench-stage.tsx
+@@ -5,6 +5,7 @@
+ import type { Connection } from "@nyte-ai/sdk/connect";
+ import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+ import { CARD_GAP } from "../chrome/pane-chrome.tsx";
++import { useWorkbenchSide } from "../chrome/sidebar-position.ts";
+ import { toggleWorkbench, togglesWorkbench } from "./commands.ts";
+ import { useWorkbenchViewState } from "./store.ts";
+ import { pressTabKey } from "./tab-views.ts";
+@@ -21,7 +22,10 @@
+     minHeight: 0,
+     containerType: "inline-size",
+   },
++  mirrored: { flexDirection: "row-reverse" },
+   chat: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
++  /** The workbench has the corner under the traffic lights. */
++  chatInside: { "--nyte-shell-lead-clear": "0px" },
+   chatCovered: {
+     flex: "0 0 0",
+     width: 0,
+@@ -50,6 +54,7 @@
+   const rail = use(ClosedRailContext);
+   const [tight, setTight] = useState(false);
+   const seated = taken && rail !== undefined;
++  const mirrored = useWorkbenchSide() === "left";
+ 
+   const watchRoom = (seat: HTMLElement | null): (() => void) | undefined => {
+     if (seat === null) return undefined;
+@@ -68,7 +73,7 @@
+   };
+ 
+   return (
+-    <div ref={seated ? watchRoom : undefined} {...props(styles.seat)}>
++    <div ref={seated ? watchRoom : undefined} {...props(styles.seat, mirrored && styles.mirrored)}>
+       {children}
+       {seated && (
+         <WorkbenchRail
+@@ -105,6 +110,8 @@
+   const view = useWorkbenchViewState(key);
+   const frame = useWorkbenchFrame(key);
+   const covered = folder !== undefined && coversChat(view, frame);
++  const side = useWorkbenchSide();
++  const mirrored = card && side === "left";
+ 
+   const closedRail: ClosedRail | undefined =
+     card && folder !== undefined && !view.expanded
+@@ -130,12 +137,16 @@
+   };
+ 
+   return (
+-    <div ref={observeStage} {...props(styles.stage)}>
++    <div ref={observeStage} {...props(styles.stage, mirrored && styles.mirrored)}>
+       <div
+         data-nyte-stage-chat=""
+         inert={covered || undefined}
+         aria-hidden={covered || undefined}
+-        {...props(styles.chat, covered && styles.chatCovered)}
++        {...props(
++          styles.chat,
++          mirrored && view.expanded && styles.chatInside,
++          covered && styles.chatCovered,
++        )}
+       >
+         <ClosedRailContext value={closedRail}>{children}</ClosedRailContext>
+       </div>
+--- a/apps/desktop/src/renderer/workbench/workbench-tab-strip.tsx
++++ b/apps/desktop/src/renderer/workbench/workbench-tab-strip.tsx
+@@ -431,7 +431,7 @@
+             >
+               <span {...props(styles.content)}>
+                 <span {...props(styles.tabIcon)}>
+-                  <Icon name="bubble" size="md" />
++                  <Icon name="bubble" size="sm" />
+                 </span>
+                 Chat
+               </span>
+@@ -525,7 +525,7 @@
+                   >
+                     <span {...props(styles.content)}>
+                       <span {...props(styles.tabIcon)}>
+-                        <Icon name={describeKind(tab.kind).icon} size="md" />
++                        <Icon name={describeKind(tab.kind).icon} size="sm" />
+                       </span>
+                       <span {...props(styles.label)}>{label}</span>
+                       <TabMark tab={shownTab} chat={chat} />
+--- a/apps/desktop/src/renderer/workbench/workbench-toggle.tsx
++++ b/apps/desktop/src/renderer/workbench/workbench-toggle.tsx
+@@ -3,6 +3,7 @@
+ import { Toggle } from "@nyte-ai/ui/toggle";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+ import type { ReactElement } from "react";
++import { useWorkbenchSide } from "../chrome/sidebar-position.ts";
+ import { toggleWorkbench } from "./commands.ts";
+ import { useWorkbenchViewState, workbench } from "./store.ts";
+ 
+@@ -16,6 +17,7 @@
+   readonly primary: boolean;
+ }): ReactElement {
+   const open = useWorkbenchViewState(folder).expanded;
++  const side = useWorkbenchSide();
+ 
+   return (
+     <Tooltip>
+@@ -31,7 +33,7 @@
+             pressed={open}
+             onPressedChange={() => toggleWorkbench(folder)}
+           >
+-            <PanelToggleIcon side="right" visible={open} size="sm" />
++            <PanelToggleIcon side={side} visible={open} size="sm" />
+           </Toggle>
+         }
+       />
+--- a/apps/desktop/src/renderer/workbench/workbench.stylex.ts
++++ b/apps/desktop/src/renderer/workbench/workbench.stylex.ts
+@@ -136,8 +136,14 @@
+     insetInlineStart: `calc(-1 * ${shell.cardInset})`,
+     width: shell.cardInset,
+   },
++  panelSashCardEnd: {
++    insetBlock: 0,
++    insetInlineEnd: `calc(-1 * ${shell.cardInset})`,
++    width: shell.cardInset,
++  },
+   panelCover: { flex: 1, minWidth: 0 },
+   panelCardBeside: { marginInlineStart: shell.cardInset },
++  panelCardBefore: { marginInlineEnd: shell.cardInset },
+   panelClip: { display: "flex", flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 },
+   panelClipCard: { overflow: "clip", borderRadius: shell.cardRadius },
+   groupTabs: { display: "flex", flex: 1, minWidth: 0, overflowX: "clip" },

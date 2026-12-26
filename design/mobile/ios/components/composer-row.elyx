@@ -2,31 +2,31 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
 import "tokens/composer-size.elyx" as dim
+import "components/menu.elyx" as menu
 import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
+import "icons/sf/composer-stop-fill-20-white.png" as iStopFill20White
 import "components/composer-phone.elyx" as ph
+import "components/grouped-list.elyx" as grouped
 import "icons/sf/composer-completion-file.png" as fileIcon
 import "icons/sf/composer-apple-terminal-20-secondary-semibold.png" as iAppleTerminal20SecondarySemibold
 import "icons/sf/composer-camera-20-label-semibold.png" as iCamera20LabelSemibold
-import "icons/sf/composer-checkmark-circle-20-success-semibold.png" as iCheckmarkCircle20SuccessSemibold
 import "icons/sf/composer-chevron-right-12-tertiary-semibold.png" as iChevronRight12TertiarySemibold
 import "icons/sf/composer-doc-fill-20-secondary-semibold.png" as iDocFill20SecondarySemibold
 import "icons/sf/composer-doc-richtext-fill-56-gray-light-n.png" as iDocRichtextFill56GrayLightN
-import "icons/sf/composer-folder-fill-18-link-semibold.png" as iFolderFill18LinkSemibold
+import "icons/sf/chatE-folder.png" as folderMark
+import "icons/sf/composer-bubble-left-fill-20-secondary-semibold.png" as iBubbleLeftFill20SecondarySemibold
+import "icons/sf/chatE-status-working.png" as workingMark
 import "icons/sf/composer-paperclip-20-label-semibold.png" as iPaperclip20LabelSemibold
 import "icons/sf/composer-photo-on-rectangle-20-label-semibold.png" as iPhotoOnRectangle20LabelSemibold
 import "icons/sf/composer-photo-on-rectangle-angled-20-label.png" as iPhotoOnRectangleAngled20Label
-import "icons/sf/composer-progress-indicator-20-link-semibold.png" as iProgressIndicator20LinkSemibold
-import "icons/sf/composer-stop-fill-20-white.png" as iStopFill20White
 
-// `Row` in apps/ios/src/ui/row.tsx, for the lists the chat surfaces show.
-// `size="double"`: a glyph, a title with its meta, and a line below.
 @variants(terminalRow)
 export fileRow = frame {
   meta: {code: "apps/ios/src/changes/file-row.tsx#FileRow"},
   left: 0px,
   top: 0px,
-  width: geo.device.width,
+  width: 100%,
   layout: {
     grid: {
       columns: [28px, 1fr],
@@ -120,7 +120,6 @@ export fileRow = frame {
   }
 }
 
-// A terminal: its state, command, and age.
 export terminalRow = frame : fileRow {
   meta: {code: "apps/ios/src/terminal/terminals-screen.tsx#TerminalRow"},
   left: 0px,
@@ -130,15 +129,11 @@ export terminalRow = frame : fileRow {
     glyph {
       width: 20px,
       height: 20px,
-      contents: iProgressIndicator20LinkSemibold
+      contents: workingMark
     }
   }
 
   body {
-    trail {
-      display: .none
-    }
-
     texts {
       line {
         overrides: [insert(age, after = fileRow.body.texts.line.name)],
@@ -166,13 +161,12 @@ export terminalRow = frame : fileRow {
   }
 }
 
-// A group's title and count in All Changes.
 export groupHeading = frame {
   left: 0px,
   top: 200px,
   width: geo.device.width,
   layout: {stack: {justify-content: .space-between, align-items: .center}},
-  padding: [geo.space.slot, geo.space.gutter, geo.space.tight],
+  padding: [geo.space.control, geo.space.gutter],
   children: [title, count],
 
   title = text : ct.meta {
@@ -184,7 +178,6 @@ export groupHeading = frame {
   }
 }
 
-// `size="line"`: a suggestion, its detail on the same line.
 export suggestionRow = frame {
   meta: {code: "apps/ios/src/composer/suggestion-menu.tsx#SuggestionMenu"},
   left: 0px,
@@ -222,7 +215,7 @@ export suggestionRow = frame {
   }
 }
 
-// `lane="circle"`: a choice in the attachment menu.
+// Redesign: a 24pt slot with no fill, not the app's 44pt `circle` lane.
 export choiceRow = frame {
   meta: {code: "apps/ios/src/composer/attachment-surface.tsx#AttachmentSurface"},
   left: 0px,
@@ -231,21 +224,20 @@ export choiceRow = frame {
   height: geo.sizes.target,
   layout: {
     grid: {
-      columns: [44px, 1fr, 16px],
+      columns: [24px, 1fr, 16px],
       column-gap: geo.space.slot,
       justify-items: .stretch,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [0px, geo.space.gutter],
-  children: [circle, label, busy],
+  children: [circle, label],
 
   circle = frame {
-    width: 44px,
-    height: 44px,
+    width: 24px,
+    height: 24px,
     layout: {stack: {justify-content: .center, align-items: .center}},
-    fill: ship.role.translucent-card,
-    corner-radius: geo.radii.capsule,
     children: glyph,
 
     glyph = asset {
@@ -258,40 +250,18 @@ export choiceRow = frame {
   label = text : ct.label {
     contents: "Camera"
   }
-
-  busy = asset : part.loader {
-    display: .hidden
-  }
 }
 
-// `PhotoAccessRequestCard`: what holding + shows without photos.
 export accessCard = frame {
   meta: {code: "apps/ios/src/composer/hold-tray.tsx#PhotoAccessRequestCard"},
   left: 0px,
   top: 420px,
   width: dim.sizes.capsule,
   layout: {stack: {direction: .column, item-gap: geo.space.control}},
-  fill: ship.role.elevated,
-  shadow: [
-    {
-      drop-shadow: {
-        color: ship.role.shadow-ring,
-        offset: point(0px, 0px),
-        blur-radius: 0px,
-        spread: 0.5px
-      }
-    },
-    {
-      drop-shadow: {
-        color: ship.role.shadow,
-        offset: point(0px, 8px),
-        blur-radius: 28px
-      }
-    }
-  ],
-  corner-radius: geo.radii.card,
+  fill: ship.role.opaque-card,
+  corner-radius: geo.radii.grouped-card,
   corner-smoothing: 0.6,
-  padding: geo.space.slot,
+  padding: geo.space.gutter,
   children: [header, words, actions],
 
   header = frame {
@@ -321,39 +291,27 @@ export accessCard = frame {
 
     main = frame : part.buttonSolidMedium {}
 
-    album = frame : part.buttonOutlineMedium {}
+    album = frame : part.buttonOutlineMedium {
+      border[0].visible: .false,
+      fill[0].color: ship.role.elevated
+    }
   }
 }
 
-// `AttachmentSurface`, as a menu.
-export choiceMenu = frame {
+export choiceMenu = frame : menu.menuPanel {
   left: 460px,
   top: 0px,
   width: 220px,
-  layout: {stack: {direction: .column, align-items: .stretch}},
-  fill: ship.role.glass-tint,
-  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
-  shadow: [
-    {
-      drop-shadow: {
-        color: ship.role.shadow,
-        offset: point(0px, 8px),
-        blur-radius: 28px
-      }
-    },
-    {
-      inner-shadow: {
-        color: ship.role.glass-highlight,
-        offset: point(0px, 1px),
-        blur-radius: 1.5px
-      }
-    }
-  ],
-  filter: {type: .background-blur, radius: 24px, saturation: 1.8},
   corner-radius: dim.radii.attach-menu,
-  corner-smoothing: 0.6,
-  padding: [geo.space.control, 0px],
-  children: [camera, photos, files],
+  padding-top: geo.space.control,
+  padding-bottom: geo.space.control,
+  overrides: [
+    insert(camera, after = .nil),
+    insert(photos, after = camera),
+    insert(files, after = photos),
+    remove(menu.menuPanel.second),
+    remove(menu.menuPanel.first)
+  ],
 
   camera = frame : choiceRow {}
 
@@ -386,7 +344,6 @@ export choiceMenu = frame {
   }
 }
 
-// A file in the system's picker.
 export pickerFile = frame {
   left: 460px,
   top: 200px,
@@ -411,31 +368,42 @@ export pickerFile = frame {
   }
 }
 
-// Where a list of terminals, or a folder's page, is.
 export location = frame {
   left: 460px,
   top: 340px,
+  width: 100%,
   layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  padding: [0px, geo.space.control, geo.space.control],
   children: [glyph, path],
 
   glyph = asset {
     width: 18px,
     height: 18px,
-    contents: iFolderFill18LinkSemibold
+    contents: folderMark
   }
 
   path = text : ct.meta {
-    contents: "~/Developer/nyte"
+    contents: "/Users/sam/Developer/nyte"
   }
 }
 
-// `SwipeActions`: the strip a row uncovers.
+export listCard = frame {
+  left: 460px,
+  top: 620px,
+  width: 370px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
 export swipeStrip = frame {
   meta: {code: "apps/ios/src/ui/swipe-actions.tsx#SwipeActions"},
   left: 460px,
   top: 400px,
   width: 80px,
-  height: 60px,
+  height: dim.sizes.row-double,
   layout: {
     stack: {
       direction: .column,
@@ -444,7 +412,7 @@ export swipeStrip = frame {
       item-gap: geo.space.tight
     }
   },
-  fill: color.tile.red,
+  fill: color.role.error-ink,
   children: [glyph, label],
 
   glyph = asset {
@@ -459,18 +427,16 @@ export swipeStrip = frame {
   }
 }
 
-// `FolderTerminalsRow`.
 export folderRow = frame : fileRow {
   meta: {
     code: "apps/ios/src/terminal/folder-terminals-row.tsx#FolderTerminalsRow"
   },
   left: 460px,
   top: 500px,
-  padding-left: geo.space.turn,
+  layout.grid.columns: [32px, 1fr],
 
   body {
     border[0].visible: .false,
-    min-height: 58px,
 
     texts {
       line {
@@ -484,14 +450,14 @@ export folderRow = frame : fileRow {
       }
 
       detail {
-        contents: "2 running · 2 exited"
+        contents: "3 running · 2 exited"
       }
     }
-
-    padding-right: geo.space.turn
   }
 
   slot {
+    width: geo.sizes.agent-tile,
+
     glyph {
       width: 20px,
       height: 20px,
@@ -500,7 +466,51 @@ export folderRow = frame : fileRow {
   }
 }
 
-// A folder's page, for the row that sits on it.
+export swipedRow = frame {
+  left: 460px,
+  top: 700px,
+  width: 370px,
+  height: dim.sizes.row-double,
+  children: [strip, pulled],
+
+  strip = frame : swipeStrip {
+    top: 0px,
+    right: 0px
+  }
+
+  pulled = frame : terminalRow {
+    left: -80px,
+    top: 0px,
+    fill[0].color: color.role.grouped-card,
+
+    body {
+      texts {
+        detail {
+          subrange[0].range: [0, 4],
+          subrange[0].fill[0].color: ship.role.secondary-label,
+          contents: "Idle"
+        }
+
+        line {
+          age {
+            contents: "12m"
+          }
+
+          name {
+            contents: "Shell"
+          }
+        }
+      }
+    }
+
+    slot {
+      glyph {
+        contents: iBubbleLeftFill20SecondarySemibold
+      }
+    }
+  }
+}
+
 export folderPage = frame : ph.phone {
   left: 940px,
   top: 0px,
@@ -523,83 +533,50 @@ export folderPage = frame : ph.phone {
     top: dim.sizes.nav-bottom,
     width: geo.device.width,
     layout: {stack: {direction: .column, align-items: .stretch}},
-    children: [summary, line, one, two],
+    padding: [geo.space.slot, geo.space.gutter, 0px],
+    children: [spot, tools, gap, chats],
 
-    summary = frame {
+    spot = frame : location {}
+
+    tools = frame : listCard {
+      overrides: [insert(line, after = .nil)],
+
+      line = frame : folderRow {}
+    }
+
+    gap = frame {
       width: 100%,
-      layout: {stack: {direction: .column, item-gap: geo.space.slot}},
-      padding: [geo.space.control, geo.space.turn, geo.space.gutter],
-      children: spot,
-
-      spot = frame : location {}
+      height: geo.space.turn
     }
 
-    line = frame : folderRow {}
+    chats = frame : grouped.folderCard {
+      width: 100%,
 
-    one = frame : terminalRow {
-      padding-left: geo.space.turn,
+      first {
+        width: 100%,
 
-      body {
-        texts {
-          detail {
-            subrange[0].range: [0, 16],
-            contents: "Editing retry.ts"
-          }
-
-          line {
-            name {
-              contents: "Webhook retries"
+        body {
+          texts {
+            title {
+              contents: "Add webhook retries"
             }
 
-            age {
-              contents: "1m"
+            detail {
+              contents: "Editing retry.ts"
             }
           }
         }
-
-        padding-right: geo.space.turn
       }
 
-      slot {
-        glyph {
-          width: 20px,
-          height: 20px,
-          contents: iProgressIndicator20LinkSemibold
-        }
-      }
-    }
+      second {
+        width: 100%,
 
-    two = frame : terminalRow {
-      padding-left: geo.space.turn,
-
-      body {
-        texts {
-          detail {
-            subrange[0].range: [0, 4],
-            subrange[0].fill[0].color: ship.role.success-ink,
-            contents: "Done"
-          }
-
-          line {
-            name {
+        body {
+          texts {
+            title {
               contents: "Add a fulfilled_at column"
             }
-
-            age {
-              contents: "5h"
-            }
           }
-        }
-
-        border[0].visible: .false,
-        padding-right: geo.space.turn
-      }
-
-      slot {
-        glyph {
-          width: 20px,
-          height: 20px,
-          contents: iCheckmarkCircle20SuccessSemibold
         }
       }
     }

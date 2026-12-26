@@ -1,0 +1,565 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/settings.elyx" as own
+import "components/text.elyx" as txt
+import "components/form.elyx" as form
+import "components/glass.elyx" as glass
+import "icons/sf/square-and-pencil-white.png" as composeWhite
+import "icons/sf/nav-back.png" as backGlyph
+import "icons/sf/settings-swipe-pencil.png" as swipePencil
+import "icons/sf/settings-swipe-trash.png" as swipeTrash
+import "icons/sf/settings-row-pencil.png" as rowPencil
+import "icons/sf/settings-fix-key.png" as fixKey
+
+@variants(segmentSelected)
+export segment = frame {
+  left: 0px,
+  top: 0px,
+  width: 120px,
+  height: 32px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  corner-radius: geo.radii.capsule,
+  children: label,
+
+  label = text : txt.content {
+    contents: "30 days",
+    font-style: "Medium"
+  }
+}
+
+export segmentSelected = frame : segment {
+  left: 160px,
+  top: 0px,
+  fill[0].color: color.control.knob,
+  shadow[0].drop-shadow.blur-radius: 6px,
+  shadow[0].drop-shadow.color: color.control.knob-shadow,
+  shadow[0].drop-shadow.offset: [0px, 2px],
+
+  label {
+    contents: "7 days",
+    font-style: "Semibold"
+  }
+}
+
+@variants(segmentedPair)
+export segmented = frame {
+  left: 0px,
+  top: 60px,
+  width: geo.sizes.form-width,
+  height: own.sizes.segmented,
+  layout: {
+    grid: {
+      columns: [1fr, 1fr, 1fr],
+      rows: 1fr,
+      justify-items: .stretch,
+      align-items: .stretch
+    }
+  },
+  fill: color.control.field-fill,
+  corner-radius: geo.radii.capsule,
+  padding: own.sizes.segment-inset,
+  children: [first, second, third],
+
+  first = frame : segmentSelected {
+    width: .auto,
+    height: .auto
+  }
+
+  second = frame : segment {
+    width: .auto,
+    height: .auto
+  }
+
+  third = frame : segment {
+    width: .auto,
+    height: .auto,
+
+    label {
+      contents: "90 days"
+    }
+  }
+}
+
+export segmentedPair = frame : segmented {
+  left: 0px,
+  top: 120px,
+  layout.grid.columns: [1fr, 1fr],
+
+  third {
+    display: .none
+  }
+
+  first {
+    label {
+      contents: "Folders"
+    }
+  }
+
+  second {
+    label {
+      contents: "Chats"
+    }
+  }
+}
+
+export swipeAction = frame {
+  left: 0px,
+  top: 180px,
+  width: own.sizes.swipe-action,
+  height: geo.sizes.target,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: color.tile.gray,
+  corner-radius: geo.radii.capsule,
+  children: glyph,
+
+  glyph = asset {
+    width: 18px,
+    height: 17px,
+    contents: swipePencil
+  }
+}
+
+@variants(swipeRowLeading)
+export swipeRow = frame {
+  left: 0px,
+  top: 250px,
+  width: geo.sizes.form-width,
+  layout: {stack: {justify-content: .end, align-items: .center}},
+  overflow: .clip,
+  children: [row, actions],
+
+  row = frame : form.formRow {}
+
+  actions = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    padding: [0px, geo.space.control],
+    children: [first, second],
+
+    first = frame : swipeAction {}
+
+    second = frame : swipeAction {
+      fill[0].color: color.tile.red,
+
+      glyph {
+        width: 20px,
+        height: 22px,
+        contents: swipeTrash
+      }
+    }
+  }
+}
+
+export swipeRowLeading = frame : swipeRow {
+  left: 0px,
+  top: 330px,
+  layout.stack.justify-content: .start,
+  overrides: [move(swipeRow.actions, after = .nil)]
+}
+
+export formRowValue = frame : form.formRowPlain {
+  left: 0px,
+  top: 410px,
+
+  body {
+    trail {
+      chevron {
+        display: .none
+      }
+
+      value {
+        contents: "macbook-pro.tail4c2e.ts.net"
+      }
+    }
+
+    texts {
+      label {
+        contents: "Address"
+      }
+    }
+  }
+}
+
+export formRowButton = frame : form.formRowAction {
+  left: 0px,
+  top: 490px,
+
+  tile {
+    fill[0].color: .transparent,
+
+    glyph {
+      width: 18px,
+      height: 17px,
+      contents: rowPencil
+    }
+  }
+
+  body {
+    texts {
+      label {
+        contents: "Rename"
+      }
+    }
+  }
+}
+
+@variants(formRowDanger)
+export formRowLink = frame : form.formRowPlain {
+  left: 420px,
+  top: 400px,
+
+  body {
+    texts {
+      label {
+        fill[0].color: color.role.link,
+        contents: "Sign In to Tailscale"
+      }
+    }
+
+    trail {
+      chevron {
+        display: .none
+      }
+    }
+  }
+}
+
+export formRowDanger = frame : formRowLink {
+  left: 420px,
+  top: 480px,
+
+  body {
+    texts {
+      label {
+        fill[0].color: color.role.error-ink,
+        contents: "Remove Token"
+      }
+    }
+  }
+}
+
+export formRowChoice = frame : form.formRowPlain {
+  left: 420px,
+  top: 560px,
+
+  body {
+    trail {
+      chevron {
+        display: .none
+      }
+
+      value {
+        contents: "Europe"
+      }
+
+      updown {
+        display: .visible
+      }
+    }
+
+    texts {
+      label {
+        contents: "Region"
+      }
+    }
+  }
+}
+
+export formRowCentered = frame {
+  left: 0px,
+  top: 570px,
+  width: geo.sizes.form-width,
+  min-height: geo.sizes.form-row,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  padding: [geo.space.control, geo.space.gutter],
+  children: label,
+
+  label = text : txt.body {
+    contents: "Sign Out…",
+    fill[0].color: color.role.error-ink
+  }
+}
+
+@variants(inputRowBare)
+export inputRow = frame {
+  left: 0px,
+  top: 650px,
+  width: geo.sizes.form-width,
+  layout: {stack: {}},
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: body,
+
+  body = frame {
+    width: 100%,
+    min-height: geo.sizes.form-row,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .center,
+        item-gap: geo.space.control
+      }
+    },
+    border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+    padding: [geo.space.control, geo.space.gutter, geo.space.control, 0px],
+    children: [label, field],
+
+    label = text : txt.body {
+      contents: "Keep run snapshots for (days)"
+    }
+
+    field = frame {
+      layout: {stack: {align-items: .center, item-gap: 1px}},
+      children: [value, caret],
+
+      value = text : txt.body {
+        contents: "30"
+      }
+
+      caret = frame {
+        width: own.sizes.caret-width,
+        height: own.sizes.caret-height,
+        fill: color.role.accent,
+        corner-radius: 1px
+      }
+    }
+  }
+}
+
+export inputRowBare = frame : inputRow {
+  left: 0px,
+  top: 730px,
+
+  body {
+    label {
+      display: .none
+    }
+
+    field {
+      value {
+        contents: "MacBook Pro"
+      }
+    }
+
+    layout.stack.justify-content: .start
+  }
+}
+
+export fixRow = frame {
+  left: 0px,
+  top: 810px,
+  width: geo.sizes.form-width,
+  layout: {
+    grid: {
+      columns: [29px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [slot, body],
+
+  slot = frame {
+    width: geo.sizes.settings-tile,
+    layout: {stack: {justify-content: .center}},
+    padding: [geo.space.slot, 0px, 0px],
+    children: glyph,
+
+    glyph = asset {
+      width: 21px,
+      height: 22px,
+      contents: fixKey
+    }
+  }
+
+  body = frame {
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.tight
+      }
+    },
+    border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+    padding: [geo.space.slot, geo.space.gutter, geo.space.slot, 0px],
+    children: [title, detail],
+
+    title = text : txt.body {
+      width: 100%,
+      contents: "Sign in to Tailscale",
+      font-style: "Medium"
+    }
+
+    detail = text : txt.body {
+      width: 100%,
+      contents: "Use the Tailscale account MacBook Pro uses. Nyte connects as soon as you have signed in.",
+      fill[0].color: color.role.secondary-label
+    }
+  }
+}
+
+export usageBar = frame {
+  left: 420px,
+  top: 0px,
+  height: own.sizes.chart,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .end,
+      align-items: .center,
+      item-gap: geo.space.tight
+    }
+  },
+  children: [column, day],
+
+  column = frame {
+    width: own.sizes.chart-bar,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    corner-radius: [geo.space.tight, geo.space.tight, 0px, 0px],
+    overflow: .clip,
+    children: [third, second, first],
+
+    third = frame {
+      width: 100%,
+      height: 6px,
+      fill: color.tile.teal
+    }
+
+    second = frame {
+      width: 100%,
+      height: 22px,
+      fill: color.tile.purple
+    }
+
+    first = frame {
+      width: 100%,
+      height: 44px,
+      fill: color.role.accent
+    }
+  }
+
+  day = text : txt.meta {
+    contents: "Mon",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+export legendRow = frame {
+  left: 420px,
+  top: 180px,
+  width: geo.sizes.form-width,
+  layout: {
+    grid: {
+      columns: [8px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [dot, body],
+
+  dot = frame {
+    width: own.sizes.legend-dot,
+    height: own.sizes.legend-dot,
+    fill: color.role.accent,
+    corner-radius: geo.radii.capsule
+  }
+
+  body = frame {
+    min-height: own.sizes.legend-row,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .center,
+        item-gap: geo.space.slot
+      }
+    },
+    border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+    padding: [geo.space.tight, geo.space.gutter, geo.space.tight, 0px],
+    children: [name, trail],
+
+    name = text : txt.body {
+      contents: "claude-opus-4-5"
+    }
+
+    trail = frame {
+      layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
+      children: [share, amount],
+
+      share = text : txt.meta {
+        contents: "58%",
+        fill[0].color: color.role.secondary-label
+      }
+
+      amount = text : txt.body {
+        contents: "$27.96"
+      }
+    }
+  }
+}
+
+export titleWithNote = frame {
+  left: 420px,
+  top: 260px,
+  width: geo.sizes.form-width,
+  layout: {stack: {justify-content: .space-between, align-items: .end}},
+  padding: [0px, geo.space.gutter, 6px],
+  children: [title, note],
+
+  title = text : txt.content {
+    contents: "Models",
+    fill[0].color: color.role.secondary-label
+  }
+
+  note = text : txt.meta {
+    contents: "Estimated cost",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+export pageBar = frame {
+  left: 420px,
+  top: 320px,
+  width: geo.device.width,
+  height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [44px, 1fr, 44px],
+      column-gap: geo.space.control,
+      justify-items: .center,
+      align-items: .center
+    }
+  },
+  padding: [0px, geo.space.gutter],
+  children: [back, title, action],
+
+  back = frame : glass.toolbarCircle {
+    glyph {
+      width: 15px,
+      height: 20px,
+      contents: backGlyph
+    }
+  }
+
+  title = text : txt.title {
+    contents: "Spending"
+  }
+
+  action = frame : glass.prominentDisc {
+    width: geo.sizes.target,
+    height: geo.sizes.target,
+
+    glyph {
+      width: 25px,
+      height: 25px,
+      contents: composeWhite
+    }
+  }
+}
+
+export scrim = frame {
+  left: 900px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: color.control.sheet-scrim
+}

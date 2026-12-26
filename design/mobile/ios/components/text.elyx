@@ -3,7 +3,6 @@ use "fonts/SFNS.ttf"
 import "tokens/color.elyx" as color
 import "tokens/type.elyx" as typo
 
-// The title of a full-screen step such as Welcome: 28pt semibold.
 export screenTitle = text {
   left: 0px,
   top: 240px,
@@ -16,7 +15,6 @@ export screenTitle = text {
   letter-spacing: typo.tracking.screen-title
 }
 
-// `textStyles.title`: 17pt semibold.
 export title = text {
   left: 0px,
   top: 0px,
@@ -29,7 +27,6 @@ export title = text {
   letter-spacing: typo.tracking.title
 }
 
-// `textStyles.body`: 17pt regular.
 export body = text {
   left: 0px,
   top: 60px,
@@ -42,7 +39,6 @@ export body = text {
   letter-spacing: typo.tracking.body
 }
 
-// `textStyles.content`: 15pt regular.
 export content = text {
   left: 0px,
   top: 120px,
@@ -55,7 +51,6 @@ export content = text {
   letter-spacing: typo.tracking.content
 }
 
-// SwiftUI `.body` semibold, the label of a glass button.
 export buttonLabel = text {
   left: 0px,
   top: 180px,
@@ -68,7 +63,6 @@ export buttonLabel = text {
   letter-spacing: typo.tracking.body
 }
 
-// `textStyles.listTitle`: a chat row's title, 17pt regular.
 export listTitle = text {
   left: 0px,
   top: 300px,
@@ -81,7 +75,6 @@ export listTitle = text {
   letter-spacing: typo.tracking.body
 }
 
-// `textStyles.rowTitle`: a section name in the chat list, 17pt medium.
 export rowTitle = text {
   left: 0px,
   top: 360px,
@@ -94,20 +87,6 @@ export rowTitle = text {
   letter-spacing: typo.tracking.body
 }
 
-// `textStyles.sectionLabel`: a section's count, 13pt medium.
-export sectionLabel = text {
-  left: 0px,
-  top: 420px,
-  fill: color.role.secondary-label,
-  contents: "3",
-  font-size: typo.size.section-label,
-  font-family: typo.family.sans,
-  font-style: "Medium",
-  line-height: typo.leading.section-label,
-  letter-spacing: typo.tracking.section-label
-}
-
-// NDS `Text size="base"`: a row's status line, 13pt regular.
 export meta = text {
   left: 0px,
   top: 480px,
@@ -120,7 +99,6 @@ export meta = text {
   letter-spacing: typo.tracking.meta
 }
 
-// NDS `Text size="sm"`: a row's time, 12pt regular.
 export stamp = text {
   left: 0px,
   top: 540px,
@@ -133,7 +111,6 @@ export stamp = text {
   letter-spacing: typo.tracking.stamp
 }
 
-// `textStyles.hostName`: the host in the chat list's toolbar, 16pt semibold.
 export hostName = text {
   left: 0px,
   top: 600px,
@@ -146,7 +123,6 @@ export hostName = text {
   letter-spacing: typo.tracking.host-name
 }
 
-// A folder's name above its card in the grouped chat list, 15pt semibold.
 export folderLabel = text {
   left: 0px,
   top: 660px,
@@ -159,7 +135,6 @@ export folderLabel = text {
   letter-spacing: typo.tracking.content
 }
 
-// A status capsule's label, 12pt medium.
 export badgeLabel = text {
   left: 0px,
   top: 720px,

@@ -1,14 +1,16 @@
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
+import "tokens/transcript.elyx" as page
 import "components/device.elyx" as device
 import "components/glass.elyx" as glass
+import "components/grouped-list.elyx" as grouped
 import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
+import "components/transcript-rows.elyx" as rows
 import "icons/sf/composer-arrow-uturn-backward-17-dlabel-semibold-n.png" as iArrowUturnBackward17DlabelSemiboldN
 import "icons/sf/composer-ellipsis-19-label-semibold-n.png" as iEllipsis19LabelSemiboldN
 import "icons/sf/composer-xmark-17-dlabel-semibold-n.png" as iXmark17DlabelSemiboldN
 
-// The phone the chat surfaces sit on: white paper, a native navigation bar.
 @variants(phoneDark)
 export phone = frame {
   left: 0px,
@@ -84,11 +86,11 @@ export phone = frame {
   }
 }
 
-// The same phone where the app forces dark.
 @with-context(appearance="dark")
 export phoneDark = frame : phone {
   left: 780px,
   top: 0px,
+  fill[0].color: ship.role.chat-paper,
 
   statusBar {
     timeSlot {
@@ -147,11 +149,11 @@ export phoneDark = frame : phone {
   }
 }
 
-// A chat, for what sits over it. The chat's own surfaces are drawn elsewhere.
 @variants(chatTyping)
 export chat = frame : phone {
   left: 1560px,
   top: 0px,
+  fill[0].color: ship.role.chat-paper,
   overrides: [insert(transcript, after = .nil)],
 
   nav {
@@ -167,58 +169,46 @@ export chat = frame : phone {
   capsule = frame : glass.glassDisc {
     width: .auto,
     height: geo.sizes.target,
-    padding-left: geo.sizes.chip-padding,
+    padding-left: 10px,
     padding-right: geo.sizes.chip-padding,
     fill[0].color: ship.role.glass-tint,
-    overrides: [insert(name, after = .nil), remove(glass.glassDisc.glyph)],
+    layout.stack.item-gap: geo.space.control,
+    layout.stack.justify-content: .start,
+    overrides: [
+      insert(tile, after = .nil),
+      insert(name, after = tile),
+      remove(glass.glassDisc.glyph)
+    ],
+
+    tile = frame : grouped.agentTile {
+      width: geo.sizes.agent-tile-small,
+      height: geo.sizes.agent-tile-small,
+      corner-radius: geo.radii.agent-tile-small,
+
+      mark {
+        width: geo.sizes.agent-mark-small,
+        height: geo.sizes.agent-mark-small
+      }
+    }
 
     name = text : ct.hostName {
-      contents: "Webhook retries"
+      contents: "Add webhook retries"
     }
   }
 
   transcript = frame {
     left: 0px,
-    top: 128px,
+    top: page.box.header,
     width: geo.device.width,
-    layout: {
-      stack: {
-        direction: .column,
-        align-items: .stretch,
-        item-gap: geo.space.turn
-      }
-    },
-    padding: [0px, geo.space.gutter],
+    layout: {stack: {direction: .column, align-items: .stretch}},
     children: [ask, reply],
 
-    ask = frame {
-      width: 100%,
-      layout: {stack: {justify-content: .end}},
-      children: bubble,
+    ask = frame : rows.userMessage {}
 
-      bubble = frame {
-        max-width: 300px,
-        layout: {stack: {}},
-        fill: ship.role.human-bubble,
-        corner-radius: geo.radii.bubble,
-        corner-smoothing: 0.6,
-        padding: [10px, geo.sizes.chip-padding],
-        children: words,
-
-        words = text : ct.label {
-          contents: "Retry failed webhooks with backoff"
-        }
-      }
-    }
-
-    reply = text : ct.label {
-      width: 100%,
-      contents: "Failed deliveries now go back on the queue with a delay that doubles each time, up to six tries. After the sixth, the delivery is marked dead and shows in the log."
-    }
+    reply = frame : rows.replyText {}
   }
 }
 
-// The same chat with the keyboard up.
 export chatTyping = frame : chat {
   left: 2340px,
   top: 0px,
@@ -231,5 +221,17 @@ export chatTyping = frame : chat {
   keyboard = frame : part.keyboard {
     left: 0px,
     top: 538px
+  }
+}
+
+export newAgent = frame : phone {
+  left: 3120px,
+  top: 0px,
+  fill[0].color: ship.role.chat-paper,
+
+  nav {
+    trail {
+      display: .hidden
+    }
   }
 }

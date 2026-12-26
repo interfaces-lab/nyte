@@ -1,0 +1,274 @@
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "components/parts.elyx" as parts
+import "components/wide-field.tsx" as wide
+import "components/window.elyx" as window
+import "tokens/sample.elyx" as sample
+
+// The usual state: a plan is there for the parameters as they stand.
+changeParameters = frame {
+  doc: "Changing a function's parameters, previewed. Nothing is changed until Change 3 Files.",
+  left: 0px,
+  top: 0px,
+  width: 1160px,
+  height: 728px,
+  corner-radius: 10px,
+  overflow: .clip,
+  children: [behind, scrim, form],
+
+  behind = frame : window.goWindow {}
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 1160px,
+    height: 728px,
+    fill: color.role.bg-scrim
+  }
+
+  form = frame : parts.dialog {
+    left: 220px,
+    top: 48px,
+    overrides: [
+      insert(parameters, after = parts.dialog.head),
+      insert(changes, after = parameters),
+      insert(buttons, after = changes)
+    ],
+
+    parameters = frame {
+      doc: "Buttons, not a drag, so pointer, keyboard and VoiceOver do the same thing. ⌥↑ and ⌥↓ move the focused row, ⌫ removes it. gopls can't add a parameter or change results, so neither is offered.",
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.s1
+        }
+      },
+      children: [name, list],
+
+      name = text : parts.small {
+        contents: "Parameters"
+      }
+
+      list = frame {
+        layout: {stack: {direction: .column, align-items: .stretch}},
+        children: [discount, items, label],
+
+        discount = frame : parts.parameterRow {
+          actions {
+            up {
+              props: {
+                disabled: .true,
+                icon: "arrow-up",
+                label: "Move discount up",
+                size: "xs"
+              }
+            }
+          }
+        }
+
+        items = frame : parts.parameterRow {
+          actions {
+            up {
+              props: {icon: "arrow-up", label: "Move items up", size: "xs"}
+            }
+
+            down {
+              props: {
+                disabled: .true,
+                icon: "arrow-down",
+                label: "Move items down",
+                size: "xs"
+              }
+            }
+
+            remove {
+              props: {icon: "x", label: "Remove items", size: "xs"}
+            }
+          }
+
+          declared {
+            contents: "items []Item"
+          }
+        }
+
+        label = frame : parts.removedRow {}
+      }
+    }
+
+    changes = frame {
+      doc: "↩ previews: it finds every use of Total first. Moving or removing a parameter after that marks this Out of date and brings Preview Changes back. The function's own file comes first.",
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.s1-5
+        }
+      },
+      children: [head, files],
+
+      head = frame {
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [count, reach],
+
+        count = text : parts.strong {
+          contents: "Changes in 3 files"
+        }
+
+        reach = text : parts.smallQuiet {
+          contents: "Complete: 3 files mention Total"
+        }
+      }
+
+      files = frame {
+        height: 366px,
+        layout: {stack: {direction: .column, align-items: .stretch}},
+        fill: color.role.bg-base,
+        border: color.role.stroke-quaternary,
+        corner-radius: geo.radius.control,
+        overflow: .scroll,
+        children: [price, cart, priceTest],
+
+        price = frame : parts.filePatch {
+          head {
+            lands {
+              doc: "An open file changes in its tab, and ⌘Z undoes it there. A closed one is written to disk, and nothing here undoes that, so each file says which it is.",
+              contents: "Changes in its tab, unsaved"
+            }
+          }
+
+          patch {
+            props: {
+              patch: "@@ -8,7 +8,7 @@\n }\n \n // Total is the price of items, with a discount on all but the first.\n-func Total(items []Item, discount int, label string) int {\n+func Total(discount int, items []Item) int {\n \tsum := 0\n \tfor i, item := range items {\n \t\tline := item.Cents"
+            }
+          }
+        }
+
+        cart = frame : parts.filePatch {
+          head {
+            mark {
+              props: {path: "cart.go"}
+            }
+
+            name {
+              contents: "cart.go"
+            }
+          }
+
+          patch {
+            props: {
+              patch: "@@ -11,6 +11,6 @@\n \n // Due is what the cart comes to.\n func (c Cart) Due() int {\n-\treturn Total(c.Items, c.Discount, \"cart\")\n+\treturn Total(c.Discount, c.Items)\n }"
+            }
+          }
+        }
+
+        priceTest = frame : parts.filePatch {
+          head {
+            mark {
+              props: {path: "price_test.go"}
+            }
+
+            name {
+              contents: "price_test.go"
+            }
+          }
+
+          patch {
+            props: {
+              patch: "@@ -7,7 +7,7 @@\n \n func TestTotal(t *testing.T) {\n \titems := []Item{{\"tea\", 450}, {\"cup\", 1200}, {\"spoon\", 300}}\n-\tif got := Total(items, 10, \"test\"); got != 1800 {\n+\tif got := Total(10, items); got != 1800 {\n \t\tt.Errorf(\"Total = %d, want 1800\", got)\n \t}\n }"
+            }
+          }
+        }
+      }
+    }
+
+    buttons = frame : parts.footer {
+      go {
+        doc: "⌘↩, not ↩, so Return pressed twice never applies a patch nobody has read. If a file changed since the preview, nothing is applied and the form says so.",
+        props: {label: "Change 3 Files", variant: "solid"}
+      }
+    }
+  }
+}
+
+@with-context(appearance="dark")
+changeParametersDark = frame : changeParameters {
+  doc: "The same in dark.",
+  left: 1880px,
+  top: 0px
+}
+
+// An answer the change needs was not given.
+moveFileMissing = frame {
+  doc: "Moving a declaration, with no file given. A type takes its methods along.",
+  left: 0px,
+  top: 1120px,
+  width: 1160px,
+  height: 728px,
+  corner-radius: 10px,
+  overflow: .clip,
+  children: [behind, scrim, form],
+
+  behind = frame : window.goWindow {
+    editor {
+      file {
+        props: {current: 5, text: sample.go.price}
+      }
+    }
+
+    status {
+      place {
+        props: {label: "Ln 5, Col 6", size: "xs"}
+      }
+    }
+  }
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 1160px,
+    height: 728px,
+    fill: color.role.bg-scrim
+  }
+
+  form = frame : parts.dialog {
+    doc: "The same width and top edge as with a preview, so the field stays where it is when the patch opens under it.",
+    left: 220px,
+    top: 48px,
+    overrides: [
+      insert(destination, after = parts.dialog.head),
+      insert(buttons, after = destination)
+    ],
+
+    head {
+      title {
+        contents: "Move to File"
+      }
+
+      about {
+        contents: "Item in shop/price.go"
+      }
+    }
+
+    destination = frame : parts.field {
+      doc: "Typing lists the folder's Go files, nearest first. A path that is not there yet makes the file. Each thing the change asks for is one field like this.",
+      overrides: [
+        insert(path, after = parts.field.label),
+        insert(wrong, after = path)
+      ],
+
+      path = frame : wide.WideField {
+        pseudo-states: [.focus, .invalid],
+        width: 100%
+      }
+
+      wrong = text : parts.error {
+        doc: "What gopls refuses shows here too, in its words, such as \"destination file must be a go file\".",
+        width: 100%,
+        contents: "Choose a file."
+      }
+    }
+
+    buttons = frame : parts.footer {}
+  }
+}

@@ -263,6 +263,7 @@ States: single-choice (radio), multiple-choice ("Choose any that apply."), free-
 | question.option | {option label}, {option description} | select | checkmark.circle.fill when chosen | click | Selects it; multiple-choice toggles it | apps/ios/src/answers/question-choices.tsx:44 |
 | question.own-answer | Your own answer to {header}, placeholder "Answer in your own words" | field | none | type | Used as the answer; only in subagent chats | apps/ios/src/answers/question-choices.tsx:87 |
 | question.own-answer-submit | Keyboard Send or Next key | shortcut | none | Return | Next question, or sends the answers | apps/ios/src/answers/question-choices.tsx:98 |
+| question.send-answered | Send Answered | button | none | click | Replaces Dismiss once one of several questions has an answer. Sends those and leaves the rest unanswered. Hidden on the last question once all are answered | apps/ios/src/answers/question-card.tsx:59 |
 | question.dismiss | Dismiss | button | none | click | Closes the question without an answer; no confirmation | apps/ios/src/answers/question-card.tsx:59 |
 | question.back | Back | button | none | click | Previous question | apps/ios/src/answers/question-card.tsx:69 |
 | question.next | Next | button | none | click | Next question | apps/ios/src/answers/question-card.tsx:78 |
@@ -473,7 +474,7 @@ States: fanned (up to 4 tiles), selected (ring and checkmark badge), full (unsel
 ## Model picker
 
 Source: `apps/ios/src/composer/model-picker-screen.tsx#ModelPickerScreen`
-Opens from: the model chip in [Chat composer]; Model… in [Chat options menu]. A form sheet at half or full height, titled "Model"
+Opens from: the model chip in [Chat composer]; Model… in [Chat options menu]. A form sheet at half height, titled "Model"
 States: loading ("Loading models…"), failed ("Couldn't load models"), no-models ("No models available", "Enable a model on your Mac, then come back."), wheel (rows fade away from the centre), all-hidden ("Every model is hidden. Show some in Settings › Models."), no-match ("No models match that."), saving (spinner on the row, others disabled), save-failed (red message on top), offline ("Can't change the model. {reason}", rows disabled), no-effort-choice (chosen row is not a button), start (choice kept for the next new chat), chat (applies to the chat and becomes the default)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
@@ -483,7 +484,6 @@ States: loading ("Loading models…"), failed ("Couldn't load models"), no-model
 | model-picker.scroll | Model wheel | gesture | none | scroll | Moves through models; nothing is chosen by scrolling | apps/ios/src/composer/model-picker-screen.tsx:343 |
 | model-picker.model | {model name}, label "{model name}, {provider}" | row | none | click | Becomes the chosen row and centres; the sheet stays open | apps/ios/src/composer/model-picker-screen.tsx:498 |
 | model-picker.effort | {model name} with effort chip, label "{model name}, chosen, effort {level}" | row | effort dots, chevron.right | click | Slides to [Effort page] | apps/ios/src/composer/model-picker-screen.tsx:468 |
-| model-picker.resize | Sheet grabber | gesture | system grabber | swipe | Half or full height; down closes | apps/ios/src/app/_layout.tsx:135 |
 
 ## Effort page
 

@@ -1,8 +1,6 @@
-// Light values the transcript takes from `themes.light` in apps/ios/src/ui/theme.ts that
-// tokens/color.elyx has no role for. The shipped `link` is quieter than `role.link`.
 export ink = tokens {
-  link: #3c5f85,
-  on-strong: .white,
+  link: #1a6ab6,
+  info: #3c5f85,
   danger-glass: #a63536,
   destructive: #ff3b30,
   code-keyword: #4e3684,
@@ -12,30 +10,22 @@ export ink = tokens {
 }
 
 export surface = tokens {
-  bubble: #f0efed,
-  quiet: #f9f8f7,
-  button: #2b1c0012,
-  strong: #09090b,
-  elevated: .white,
-  selected: #3c5f85,
-  glass-button: #f3f3f599,
-  glass-prominent: #3c5f8538,
+  page: .white,
+  block: #f1f1ef,
+  well: .white,
+  bubble: #f1f1ef,
   glass-danger: #d1001024,
   alert-field: #7878801f,
   alert-button: #78788029,
-  alert-scrim: #00000033,
-  safari-bar: #f7f7f7,
-  code-rule: #2c2c2b33
+  alert-scrim: #00000033
 }
 
-// `themes.dark`, which the photo viewer and the full-screen canvas force.
+// apps/ios/src/ui/theme.ts themes.dark
 export night = tokens {
   paper: #1b1b1b,
   elevated: #202020,
   label: #f0efed,
   secondary-label: #bcbab6,
-  divider: #fffff315,
-  button: #fffff315,
   glass-button: #1c1c1e88,
   glass-rim: #ffffff2e,
   glass-highlight: #ffffff33,
@@ -43,7 +33,7 @@ export night = tokens {
   system: .white
 }
 
-// The gradient behind the header, `paper` at each stop of `ChatContent`.
+// apps/ios/src/chat/chat-screen.tsx, apps/ios/src/ui/layout.tsx
 export edge = tokens {
   top-start: #ffffffe6,
   top-middle: #ffffffba,
@@ -53,7 +43,6 @@ export edge = tokens {
   bottom-end: #ffffff3b
 }
 
-// Colors of the sample photos and the sample canvas.
 export sample = tokens {
   dawn-top: #6f8fb8,
   dawn-middle: #e9b98f,
@@ -64,12 +53,10 @@ export sample = tokens {
   ridge-front: #2a3547,
   sea-top: #a9d3e0,
   sea-low: #2f7f94,
-  sand: #ecd9b0,
-  bar: #417ebf,
-  bar-quiet: #417ebf66
+  sand: #ecd9b0
 }
 
-// Sizes from `sizes`, `iconSizes`, `cards` and `transcript` in the app, in points.
+// apps/ios/src/ui/theme.ts, apps/ios/src/chat/transcript-sizes.ts
 export box = tokens {
   header: 116,
   entry: 354,
@@ -77,13 +64,7 @@ export box = tokens {
   timestamp: 36,
   photo: 180,
   pill: 36,
-  marker: 44,
   sheet-line: 36,
-  chevron: 12,
-  chip: 14,
-  status: 16,
-  activity: 18,
-  row: 20,
   card-inset: 10,
   option-inline: 14
 }
@@ -92,7 +73,6 @@ export corner = tokens {
   option: 16,
   composer: 28,
   alert: 34,
-  sheet: 38,
   sheet-bottom: 54,
   screen: 62
 }
@@ -102,16 +82,13 @@ export opacity = tokens {
   disabled: 0.4
 }
 
-// Type roles `tokens/type.elyx` lacks: `sheetTitle`, `readingSection`, `code` and `mono`.
+// apps/ios/src/ui/theme.ts typeScale
 export scale = tokens {
   heading: 22,
-  section: 20,
   code: 13,
   mono: 15,
   menlo-leading: 1.385,
-  mono-leading: 1.4,
   heading-leading: 1.273,
-  section-leading: 1.3
 }
 
 export face = tokens {

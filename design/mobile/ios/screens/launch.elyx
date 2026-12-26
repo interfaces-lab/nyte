@@ -1,0 +1,122 @@
+import "tokens/pairing.elyx" as pair
+import "components/pairing-kit.elyx" as kit
+import "icons/sf/pairing-spinner.png" as spinnerGlyph
+import "screens/home.elyx" as homeBoards
+import "icons/sf/pairing-unavailable-alert.png" as alertGlyph
+
+savedConnectionsUnavailable = frame : kit.stateScreen {
+  meta: {
+    code: "apps/ios/src/app/_layout.tsx#Gate",
+    surface: "ios-home/Saved connections unavailable"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [remove(kit.stateScreen.back)],
+
+  state {
+    action {
+      button {
+        meta: {
+          actions: "saved-connections.try-again",
+          surface: "ios-home/Saved connections unavailable"
+        },
+
+        label {
+          contents: "Try Again"
+        }
+      }
+    }
+
+    glyphSlot {
+      glyph {
+        contents: alertGlyph
+      }
+    }
+
+    description {
+      contents: "Make sure your device is unlocked, then try again."
+    }
+
+    title {
+      contents: "Can’t open saved connections"
+    }
+  }
+}
+
+export hostLinkOpening = frame : kit.stateScreen {
+  meta: {
+    code: "apps/ios/src/activity/host-link.tsx#HostLinkScreen",
+    surface: "ios-home/Host link"
+  },
+  left: 702px,
+  top: 0px,
+  overrides: [insert(spinner, after = .nil), remove(kit.stateScreen.state)],
+
+  spinner = asset {
+    meta: {
+      actions: "deep-link.host deep-link.host-chat deep-link.host-new",
+      surface: "ios-home/Deep links"
+    },
+    width: pair.sizes.spinner,
+    height: pair.sizes.spinner,
+    contents: spinnerGlyph
+  }
+}
+
+hostLinkUnknown = frame : kit.stateScreen {
+  meta: {
+    code: "apps/ios/src/activity/host-link.tsx#HostLinkScreen",
+    surface: "ios-home/Host link"
+  },
+  left: 1404px,
+  top: 0px,
+
+  state {
+    action {
+      button {
+        connections[0].target: homeBoards.home,
+        meta: {
+          actions: "host-link.back-to-inbox",
+          surface: "ios-home/Host link"
+        }
+      }
+    }
+
+    description {
+      contents: "This link opens a Mac this iPhone isn’t connected to. Connect to it, then try again."
+    }
+
+    title {
+      contents: "Mac not found"
+    }
+  }
+}
+
+notFound = frame : kit.stateScreen {
+  meta: {
+    code: "apps/ios/src/ui/not-found.tsx#NotFound",
+    surface: "ios-home/Not found"
+  },
+  left: 2106px,
+  top: 0px,
+
+  state {
+    action {
+      button {
+        connections[0].target: homeBoards.home,
+        meta: {
+          actions: "not-found.back-to-inbox",
+          surface: "ios-home/Not found"
+        }
+      }
+    }
+
+    description {
+      contents: "This page doesn’t exist in Nyte."
+    }
+
+    title {
+      contents: "Page not found"
+    }
+  }
+}

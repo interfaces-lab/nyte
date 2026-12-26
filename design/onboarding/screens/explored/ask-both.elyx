@@ -1,0 +1,293 @@
+import "tokens/look.elyx" as theme
+import "components/window.elyx" as parts
+import "components/controls.tsx" as controls
+import "components/app/app-both.tsx" as both-code
+import "components/app/app-kept.tsx" as kept-code
+
+file {
+  draw-connections: .true
+}
+
+@with-context(appearance="dark")
+export askBoth = frame : parts.nyteWindow {
+  doc: "The first screen is the first question. It goes to every agent found on this Mac.",
+  left: 0px,
+  top: 0px,
+  connections[0].label: "Ask Both",
+  connections[0].target: askBothAnswers,
+  overrides: [
+    insert(title, after = parts.nyteWindow.lights),
+    insert(hint, after = title),
+    insert(ask, after = hint),
+    insert(agents, after = ask),
+    insert(later, after = agents)
+  ],
+
+  title = text : parts.heading {
+    left: 258px,
+    top: 226px,
+    contents: "What are you stuck on?",
+    font-size: 44,
+    line-height: 1.2,
+    letter-spacing: -2.6%
+  }
+
+  hint = text : parts.body {
+    left: 262px,
+    top: 290px,
+    contents: "Claude Code and Codex both answer. Keep the one you like.",
+    font-size: 15,
+    fill[0].color: theme.look.content-secondary
+  }
+
+  ask = frame {
+    left: 260px,
+    top: 352px,
+    width: 760px,
+    height: 148px,
+    fill: theme.look.bg-muted,
+    border: theme.look.stroke-tertiary,
+    corner-radius: 22px,
+    children: [prompt, caret, folder, send],
+
+    prompt = text : parts.body {
+      left: 24px,
+      top: 22px,
+      contents: "Why does the socket reconnect in a loop after sleep?",
+      font-size: 20,
+      line-height: 1.4
+    }
+
+    caret = frame {
+      left: 524px,
+      top: 24px,
+      width: 2px,
+      height: 25px,
+      fill: theme.look.accent
+    }
+
+    folder = frame {
+      left: 20px,
+      bottom: 17px,
+      height: 30px,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      fill: theme.look.fill-secondary,
+      corner-radius: 15px,
+      padding: [0px, 12px],
+      children: [glyph, name],
+
+      glyph = frame : controls.Icon {
+        props: {name: "folder", size: "sm"}
+      }
+
+      name = text : parts.body {
+        contents: "nyte",
+        font-style: "Medium"
+      }
+    }
+
+    send = frame : controls.Button {
+      props: {label: "Ask Both", size: "lg", tone: "primary", variant: "solid"},
+      right: 16px,
+      bottom: 16px
+    }
+  }
+
+  agents = frame {
+    left: 262px,
+    top: 518px,
+    layout: {stack: {item-gap: 8px}},
+    children: [claude, codex],
+
+    claude = frame {
+      height: 30px,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      fill: theme.look.fill-secondary,
+      corner-radius: 15px,
+      padding: [0px, 12px],
+      children: [glyph, name],
+
+      glyph = frame : controls.Icon {
+        props: {name: "provider-claude-code", size: "sm"}
+      }
+
+      name = text : parts.body {
+        contents: "Claude Code",
+        font-style: "Medium"
+      }
+    }
+
+    codex = frame {
+      height: 30px,
+      layout: {stack: {align-items: .center, item-gap: 7px}},
+      fill: theme.look.fill-secondary,
+      corner-radius: 15px,
+      padding: [0px, 12px],
+      children: [glyph, name],
+
+      glyph = frame : controls.Icon {
+        props: {name: "provider-openai-codex", size: "sm"}
+      }
+
+      name = text : parts.body {
+        contents: "Codex",
+        font-style: "Medium"
+      }
+    }
+  }
+
+  later = text : parts.body {
+    top: 525px,
+    right: 260px,
+    contents: "Uses your own plans. Your 54 chats and the look can wait.",
+    fill[0].color: theme.look.content-tertiary
+  }
+}
+
+@with-context(appearance="dark")
+export askBothAnswers = frame : parts.nyteWindow {
+  doc: "Both answers, in the app’s own split panes. What a multiplexer is for, in one question.",
+  left: 1640px,
+  top: 0px,
+  connections[0].label: "Keep This One",
+  connections[0].target: askBothKept,
+  overrides: [
+    insert(app, after = parts.nyteWindow.lights),
+    insert(claude, after = app),
+    insert(codex, after = claude)
+  ],
+
+  app = frame : both-code.AppBoth {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  claude = frame {
+    left: 266px,
+    top: 670px,
+    width: 435px,
+    height: 44px,
+    fill: theme.look.bg-elevated,
+    border: theme.look.stroke-tertiary,
+    corner-radius: 14px,
+    children: [glyph, name, keep],
+
+    glyph = frame : controls.Icon {
+      props: {name: "provider-claude-code", size: "md"},
+      left: 14px,
+      top: 14px
+    }
+
+    name = text : parts.body {
+      left: 40px,
+      top: 13px,
+      contents: "Claude Code",
+      font-style: "SemiBold"
+    }
+
+    keep = frame : controls.Button {
+      props: {label: "Keep This One", variant: "outline"},
+      top: 8px,
+      right: 8px
+    }
+  }
+
+  codex = frame {
+    left: 781px,
+    top: 670px,
+    width: 475px,
+    height: 44px,
+    fill: theme.look.bg-elevated,
+    border: theme.look.stroke-tertiary,
+    corner-radius: 14px,
+    children: [glyph, name, keep],
+
+    glyph = frame : controls.Icon {
+      props: {name: "provider-openai-codex", size: "md"},
+      left: 14px,
+      top: 14px
+    }
+
+    name = text : parts.body {
+      left: 40px,
+      top: 13px,
+      contents: "Codex",
+      font-style: "SemiBold"
+    }
+
+    keep = frame : controls.Button {
+      props: {label: "Keep This One", variant: "outline"},
+      top: 8px,
+      right: 8px
+    }
+  }
+}
+
+@with-context(appearance="dark")
+export askBothKept = frame : parts.nyteWindow {
+  doc: "One is kept, and only now does Nyte offer the rest of the month.",
+  left: 3280px,
+  top: 0px,
+  overrides: [
+    insert(app, after = parts.nyteWindow.lights),
+    insert(offer, after = app)
+  ],
+
+  app = frame : kept-code.AppKept {
+    left: 0px,
+    top: 0px,
+    width: 1280px,
+    height: 800px
+  }
+
+  offer = frame {
+    left: 944px,
+    top: 590px,
+    width: 312px,
+    height: 100px,
+    fill: theme.look.bg-elevated,
+    border: theme.look.stroke-tertiary,
+    shadow: {
+      drop-shadow: {
+        color: #00000066,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    corner-radius: 14px,
+    children: [title, hint, later, bring],
+
+    title = text : parts.body {
+      left: 16px,
+      top: 14px,
+      contents: "54 more chats are on this Mac",
+      font-style: "SemiBold"
+    }
+
+    hint = text : parts.body {
+      left: 16px,
+      top: 34px,
+      contents: "From Claude Code and Codex, last 30 days.",
+      fill[0].color: theme.look.content-secondary
+    }
+
+    later = frame : controls.Button {
+      props: {label: "Not Now", size: "sm"},
+      left: 10px,
+      top: 64px
+    }
+
+    bring = frame : controls.Button {
+      props: {
+        label: "Bring Them In",
+        size: "sm",
+        tone: "primary",
+        variant: "solid"
+      },
+      top: 64px,
+      right: 14px
+    }
+  }
+}

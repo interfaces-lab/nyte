@@ -1,0 +1,152 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "components/parts.elyx" as parts
+import "components/source.tsx" as source
+import "tokens/sample.elyx" as sample
+
+// Nyte Code on a Go file, as in the Tests and Debug screenshots: 1160 by 728, with the sidebar closed.
+// The shipped boards only have a TypeScript project, and TypeScript offers none of what these screens draw.
+export goWindow = frame {
+  left: 0px,
+  top: 0px,
+  width: 1160px,
+  height: 728px,
+  fill: color.role.bg-chrome,
+  corner-radius: 10px,
+  overflow: .clip,
+  children: [editor, status],
+
+  editor = frame {
+    left: 8px,
+    top: 8px,
+    width: 1144px,
+    height: 692px,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    fill: color.role.bg-base,
+    border: color.role.stroke-quaternary,
+    corner-radius: 10px,
+    overflow: .clip,
+    children: [tabs, crumbs, file],
+
+    tabs = frame {
+      height: 34px,
+      layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+      padding: [0px, geo.space.s2-5, 0px, geo.space.s1],
+      children: [sidebar, tab, room, splitRight, splitDown, terminal, chat],
+
+      sidebar = frame : nds.IconButton {
+        props: {icon: "panel-left", label: "Show Sidebar", size: "sm"}
+      }
+
+      tab = frame {
+        height: 24px,
+        layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+        fill: color.role.fill-secondary,
+        corner-radius: geo.radius.control,
+        padding: [0px, geo.space.s2-5],
+        children: [mark, name],
+
+        mark = frame : nds.FileIcon {
+          props: {path: "price.go"}
+        }
+
+        name = text : parts.body {
+          contents: "price.go"
+        }
+      }
+
+      room = frame {
+        width: 100%,
+        height: 1px
+      }
+
+      splitRight = frame : nds.IconButton {
+        props: {icon: "split-right", label: "Split Right", size: "sm"}
+      }
+
+      splitDown = frame : nds.IconButton {
+        props: {icon: "split-down", label: "Split Down", size: "sm"}
+      }
+
+      terminal = frame : nds.IconButton {
+        props: {icon: "panel-bottom", label: "Terminal", size: "sm"}
+      }
+
+      chat = frame : nds.IconButton {
+        props: {icon: "panel-right", label: "Chat", size: "sm"}
+      }
+    }
+
+    crumbs = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+      border: {color: color.role.stroke-quaternary, sides: .bottom},
+      padding: [0px, geo.space.s4],
+      children: [folder, into, mark, name],
+
+      folder = text : parts.body {
+        contents: "shop"
+      }
+
+      into = frame : nds.Icon {
+        props: {name: "chevron-right", size: "2xs"}
+      }
+
+      mark = frame : nds.FileIcon {
+        props: {path: "price.go"}
+      }
+
+      name = text : parts.body {
+        contents: "price.go"
+      }
+    }
+
+    file = frame : source.Code {
+      props: {current: 11, text: sample.go.price},
+      width: 100%
+    }
+  }
+
+  status = frame {
+    left: 8px,
+    top: 700px,
+    width: 1144px,
+    height: 28px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+    children: [errors, warnings, tests, debug, console, room, place, language],
+
+    errors = frame : nds.Button {
+      props: {icon: "circle-x", label: "0", size: "xs"}
+    }
+
+    warnings = frame : nds.Button {
+      props: {icon: "triangle-alert", label: "0", size: "xs"}
+    }
+
+    tests = frame : nds.Button {
+      props: {icon: "test-tube", label: "Tests", size: "xs"}
+    }
+
+    debug = frame : nds.Button {
+      props: {icon: "bug", label: "Debug", size: "xs"}
+    }
+
+    console = frame : nds.Button {
+      props: {icon: "console", label: "Terminal", size: "xs"}
+    }
+
+    room = frame {
+      width: 100%,
+      height: 1px
+    }
+
+    place = frame : nds.Button {
+      props: {label: "Ln 11, Col 6", size: "xs"}
+    }
+
+    language = frame : nds.Button {
+      props: {label: "Go", size: "xs"}
+    }
+  }
+}

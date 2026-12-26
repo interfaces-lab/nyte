@@ -4,40 +4,51 @@ import "icons/sf/tile-general.png" as generalGlyph
 import "components/palette.elyx" as palette
 import "components/keyboard.elyx" as keys
 import "screens/home.elyx" as homeScreen
+import "screens/settings.elyx" as settingsBoards
+import "screens/pairing.elyx" as pairingBoards
+import "icons/sf/tile-host.png" as hostGlyph
+import "icons/sf/tile-add.png" as addGlyph
 import "icons/sf/tile-chats.png" as chatsGlyph
+import "screens/archived.elyx" as archivedBoards
 import "icons/sf/tile-active.png" as activeGlyph
 import "icons/sf/tile-folder.png" as folderGlyph
+import "icons/sf/tile-archived.png" as archivedGlyph
+import "icons/sf/tile-qrcode.png" as qrcodeGlyph
+import "icons/sf/home-palette-more.png" as moreGlyph
+import "icons/sf/home-field-clear.png" as clearGlyph
 
-// Pulling the chat list down: the search field grows out of the space above
-// the first folder. Releasing past the threshold opens the command panel.
 homePull = frame : homeScreen.home {
-  doc: "Pulling the list down. Past 88pt the field fills and a light tap confirms; release opens the command panel.",
+  meta: {
+    code: "apps/ios/src/inbox/inbox-screen.tsx#InboxScreen",
+    surface: "ios-home/Home"
+  },
   left: 0px,
   top: 0px,
   overrides: [insert(pullField, after = homeScreen.home.topBarSpace)],
 
   pullField = frame {
+    meta: {actions: "home.search", surface: "ios-home/Home"},
     width: 100%,
     height: 76px,
     opacity: 0.7,
     layout: {stack: {justify-content: .center, align-items: .center}},
-    padding: [geo.space.slot, geo.space.gutter, geo.space.tight],
+    padding: [28px, geo.space.gutter, geo.space.tight],
+    connections: {target: commandPanel},
     children: field,
 
     field = frame : palette.paletteField {
       width: 100%,
-      border[0].color: color.role.glass-rim,
-      border[0].position: .outside,
-      border[0].width: 0.5px,
-      fill[0].color: color.role.glass-button-tint
+      fill[0].color: color.role.grouped-card
     }
   }
 }
 
-// The command panel, open. The field has focus, so the keyboard is up.
 commandPanel = frame : homeScreen.home {
-  doc: "Command panel with an empty query: quick actions, active chats, then views, folders and hosts. Fling the grabber up to close.",
-  meta: {code: "apps/ios/src/inbox/command-palette.tsx#CommandPalette"},
+  meta: {
+    actions: "palette.shortcut-previous palette.shortcut-next palette.shortcut-run palette.shortcut-escape palette.shortcut-back palette.shortcut-toggle palette.shortcut-new-agent",
+    code: "apps/ios/src/inbox/command-palette.tsx#CommandPalette",
+    surface: "ios-home/Command palette"
+  },
   left: 702px,
   top: 0px,
   overrides: [
@@ -47,11 +58,14 @@ commandPanel = frame : homeScreen.home {
   ],
 
   topBar {
-    doc: "Fades out while the panel is open, so its controls don't peek above the panel's top edge.",
     display: .hidden
   }
 
   scrim = frame {
+    meta: {
+      actions: "palette.backdrop palette.cancel",
+      surface: "ios-home/Command palette"
+    },
     left: 0px,
     top: 0px,
     width: 100%,
@@ -63,7 +77,7 @@ commandPanel = frame : homeScreen.home {
   panel = frame : palette.palettePanel {
     left: geo.space.gutter,
     top: 68px,
-    height: 446px,
+    height: 436px,
     ignore-stack: .true,
     overrides: [
       insert(quickTitle, after = palette.palettePanel.fieldRow),
@@ -74,20 +88,31 @@ commandPanel = frame : homeScreen.home {
       insert(sidebar, after = migration),
       insert(webhooks, after = sidebar),
       insert(viewsTitle, after = webhooks),
-      insert(allChats, after = viewsTitle),
-      insert(activeChats, after = allChats),
-      insert(foldersTitle, after = activeChats),
-      insert(inNyte, after = foldersTitle)
+      insert(activeChats, after = viewsTitle),
+      insert(archivedChats, after = activeChats)
     ],
+
+    grabberRow {
+      meta: {actions: "palette.fling-up", surface: "ios-home/Command palette"}
+    }
+
+    fieldRow {
+      field {
+        meta: {actions: "palette.search", surface: "ios-home/Command palette"}
+      }
+    }
 
     quickTitle = frame : palette.paletteHeader {}
 
     newAgent = frame : palette.paletteRow {
-      doc: "Highlighted: Return runs it.",
+      meta: {actions: "palette.new-agent", surface: "ios-home/Command palette"},
       fill[0].color: color.control.field-fill
     }
 
     openSettings = frame : palette.paletteRow {
+      meta: {actions: "palette.settings", surface: "ios-home/Command palette"},
+      connections[0].target: settingsBoards.settings,
+
       tile {
         fill[0].color: color.tile.gray,
 
@@ -108,12 +133,14 @@ commandPanel = frame : homeScreen.home {
     }
 
     migration = frame : palette.paletteChat {
+      meta: {actions: "palette.chat", surface: "ios-home/Command palette"},
+
       agent {
         fill[0].color: color.agent.codex-plate,
 
         mark {
           fill[0].color: color.agent.codex-ink,
-          contents: homeScreen.grouped.codexMark
+          contents: archivedBoards.grouped.codexMark
         }
       }
     }
@@ -135,7 +162,7 @@ commandPanel = frame : homeScreen.home {
 
         mark {
           fill[0].color: color.agent.codex-ink,
-          contents: homeScreen.grouped.codexMark
+          contents: archivedBoards.grouped.codexMark
         }
       }
 
@@ -155,23 +182,13 @@ commandPanel = frame : homeScreen.home {
       }
     }
 
-    allChats = frame : palette.paletteRow {
-      tile {
-        fill[0].color: color.tile.indigo,
-
-        glyph {
-          width: 21px,
-          height: 18px,
-          contents: chatsGlyph
-        }
-      }
-
-      label {
-        contents: "All chats"
-      }
-    }
-
     activeChats = frame : palette.paletteRow {
+      meta: {
+        actions: "palette.view-active",
+        surface: "ios-home/Command palette"
+      },
+      connections[0].target: homeScreen.homeActive,
+
       tile {
         fill[0].color: color.tile.indigo,
 
@@ -187,6 +204,222 @@ commandPanel = frame : homeScreen.home {
       }
     }
 
+    archivedChats = frame : palette.paletteRow {
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          height: 17px,
+          contents: archivedGlyph
+        }
+      }
+
+      label {
+        contents: "Archived chats"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+commandPanelQuery = frame : homeScreen.homeActive {
+  meta: {
+    code: "apps/ios/src/inbox/command-palette.tsx#CommandPalette",
+    surface: "ios-home/Command palette"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = homeScreen.home.homeIndicator),
+    insert(panel, after = scrim),
+    insert(keyboard, after = panel)
+  ],
+
+  topBar {
+    display: .hidden
+  }
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    fill: color.control.sheet-scrim
+  }
+
+  panel = frame : palette.palettePanel {
+    left: geo.space.gutter,
+    top: 68px,
+    ignore-stack: .true,
+    overrides: [
+      insert(chatsTitle, after = palette.palettePanel.fieldRow),
+      insert(found, after = chatsTitle),
+      insert(more, after = found),
+      insert(viewsTitle, after = more),
+      insert(allChats, after = viewsTitle),
+      insert(archivedChats, after = allChats)
+    ],
+
+    fieldRow {
+      field {
+        placeholder {
+          fill[0].color: color.role.label,
+          contents: "chat"
+        }
+
+        mic {
+          meta: {actions: "palette.clear", surface: "ios-home/Command palette"},
+          width: 19px,
+          height: 19px,
+          contents: clearGlyph
+        }
+      }
+    }
+
+    chatsTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Chats"
+      }
+    }
+
+    found = frame : palette.paletteChat {
+      fill[0].color: color.control.field-fill,
+
+      label {
+        subrange[0].range: [7, 11],
+        subrange[0].font-style: "Semibold",
+        contents: "Polish chat row swipe actions"
+      }
+
+      detail {
+        contents: ""
+      }
+    }
+
+    more = frame : palette.paletteRow {
+      meta: {actions: "palette.more-chats", surface: "ios-home/Command palette"},
+
+      tile {
+        fill[0].color: .transparent,
+
+        glyph {
+          width: 24px,
+          height: 24px,
+          contents: moreGlyph
+        }
+      }
+
+      label {
+        contents: "Load more chats"
+      }
+    }
+
+    viewsTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Chat views"
+      }
+    }
+
+    allChats = frame : palette.paletteRow {
+      meta: {actions: "palette.view-all", surface: "ios-home/Command palette"},
+      connections[0].target: homeScreen.home,
+
+      label {
+        subrange[0].range: [4, 8],
+        subrange[0].font-style: "Semibold",
+        contents: "All chats"
+      }
+
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          width: 21px,
+          height: 18px,
+          contents: chatsGlyph
+        }
+      }
+    }
+
+    archivedChats = frame : palette.paletteRow {
+      meta: {
+        actions: "palette.view-archived",
+        surface: "ios-home/Command palette"
+      },
+      connections[0].target: archivedBoards.archivedPage,
+
+      label {
+        subrange[0].range: [9, 13],
+        subrange[0].font-style: "Semibold",
+        contents: "Archived chats"
+      }
+
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          height: 17px,
+          contents: archivedGlyph
+        }
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+commandPanelEnd = frame : homeScreen.home {
+  meta: {
+    code: "apps/ios/src/inbox/palette-commands.ts#paletteCommands",
+    surface: "ios-home/Command palette"
+  },
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = homeScreen.home.homeIndicator),
+    insert(panel, after = scrim),
+    insert(keyboard, after = panel)
+  ],
+
+  topBar {
+    display: .hidden
+  }
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    fill: color.control.sheet-scrim
+  }
+
+  panel = frame : palette.palettePanel {
+    left: geo.space.gutter,
+    top: 68px,
+    ignore-stack: .true,
+    overrides: [
+      insert(foldersTitle, after = palette.palettePanel.fieldRow),
+      insert(inNyte, after = foldersTitle),
+      insert(inStore, after = inNyte),
+      insert(inSite, after = inStore),
+      insert(hostsTitle, after = inSite),
+      insert(toStudio, after = hostsTitle),
+      insert(toStaging, after = toStudio),
+      insert(scan, after = toStaging),
+      insert(addHost, after = scan)
+    ],
+
     foldersTitle = frame : palette.paletteHeader {
       title {
         contents: "Start in folder"
@@ -194,6 +427,11 @@ commandPanel = frame : homeScreen.home {
     }
 
     inNyte = frame : palette.paletteRow {
+      meta: {
+        actions: "palette.start-in-folder",
+        surface: "ios-home/Command palette"
+      },
+
       tile {
         glyph {
           width: 21px,
@@ -204,6 +442,111 @@ commandPanel = frame : homeScreen.home {
 
       label {
         contents: "New agent in nyte"
+      }
+    }
+
+    inStore = frame : palette.paletteRow {
+      tile {
+        glyph {
+          width: 21px,
+          height: 17px,
+          contents: folderGlyph
+        }
+      }
+
+      label {
+        contents: "New agent in nyte-store"
+      }
+    }
+
+    inSite = frame : palette.paletteRow {
+      tile {
+        glyph {
+          width: 21px,
+          height: 17px,
+          contents: folderGlyph
+        }
+      }
+
+      label {
+        contents: "New agent in website"
+      }
+    }
+
+    hostsTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Hosts"
+      }
+    }
+
+    toStudio = frame : palette.paletteRow {
+      meta: {
+        actions: "palette.switch-host",
+        surface: "ios-home/Command palette"
+      },
+      connections[0].target: homeScreen.home,
+
+      tile {
+        glyph {
+          width: 20px,
+          height: 17px,
+          contents: hostGlyph
+        }
+      }
+
+      label {
+        contents: "Switch to Mac Studio"
+      }
+    }
+
+    toStaging = frame : palette.paletteRow {
+      tile {
+        glyph {
+          width: 20px,
+          height: 17px,
+          contents: hostGlyph
+        }
+      }
+
+      label {
+        contents: "Switch to staging-1"
+      }
+    }
+
+    scan = frame : palette.paletteRow {
+      meta: {actions: "palette.scan", surface: "ios-home/Command palette"},
+      connections[0].target: pairingBoards.scanner,
+
+      tile {
+        fill[0].color: color.tile.teal,
+
+        glyph {
+          height: 18px,
+          contents: qrcodeGlyph
+        }
+      }
+
+      label {
+        contents: "Scan Pairing Code"
+      }
+    }
+
+    addHost = frame : palette.paletteRow {
+      meta: {actions: "palette.add-host", surface: "ios-home/Command palette"},
+      connections[0].target: pairingBoards.pasteLink,
+
+      tile {
+        fill[0].color: color.tile.green,
+
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: addGlyph
+        }
+      }
+
+      label {
+        contents: "Add Host by Address"
       }
     }
   }

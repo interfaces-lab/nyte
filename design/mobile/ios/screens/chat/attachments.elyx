@@ -1,6 +1,7 @@
 import "components/composer-phone.elyx" as ph
 import "tokens/space.elyx" as geo
 import "tokens/composer-color.elyx" as ship
+import "tokens/transcript.elyx" as chat
 import "components/composer-text.elyx" as ct
 import "tokens/composer-size.elyx" as dim
 import "components/composer-parts.elyx" as part
@@ -19,9 +20,7 @@ import "icons/sf/composer-photo-48-gray-light-n.png" as iPhoto48GrayLightN
 import "screens/chat/composer.elyx" as composerBoards
 import "screens/chat/viewers.elyx" as viewersBoards
 
-// Camera, Photos and Files, grown out of the composer.
 export attachmentMenu = frame : ph.chat {
-  doc: "Grows out of the plus button and takes the composer's place. A tap outside folds it back.",
   meta: {
     actions: "attach-menu.close attach-menu.escape",
     surface: "ios-chat/Attachment menu"
@@ -53,7 +52,6 @@ export attachmentMenu = frame : ph.chat {
 }
 
 attachmentMenuPaste = frame : ph.chat {
-  doc: "The clipboard holds something to attach. If it is gone by the tap, the composer shows There's nothing to attach on the clipboard.",
   meta: {surface: "ios-chat/Attachment menu"},
   left: 702px,
   top: 0px,
@@ -81,9 +79,7 @@ attachmentMenuPaste = frame : ph.chat {
   }
 }
 
-// Recent photos, fanned out of a held plus button.
 export recentPhotosTray = frame : ph.chat {
-  doc: "Holding + for 280 ms fans out up to four photos. Dragging onto one and letting go attaches it, and the tray stays open. A swipe down or a tap above closes it.",
   meta: {
     actions: "hold-tray.close hold-tray.swipe",
     surface: "ios-chat/Recent photos tray"
@@ -98,7 +94,6 @@ export recentPhotosTray = frame : ph.chat {
   ],
 
   band = frame : cap.trayBand {
-    left: 0px,
     top: 546px
   }
 
@@ -126,7 +121,6 @@ export recentPhotosTray = frame : ph.chat {
       }
 
       pic = frame : photo.screenshot {
-        left: 0px,
         top: 0px,
         width: 100%,
         height: 130%
@@ -146,7 +140,6 @@ export recentPhotosTray = frame : ph.chat {
 
       pic = frame : photo.sea {
         left: 0px,
-        top: 0px,
         width: 100%,
         height: 100%
       }
@@ -167,7 +160,6 @@ export recentPhotosTray = frame : ph.chat {
 
       pic = frame : photo.plant {
         left: 0px,
-        top: 0px,
         width: 100%,
         height: 100%
       }
@@ -175,7 +167,6 @@ export recentPhotosTray = frame : ph.chat {
   }
 
   dock = frame : cap.dockTray {
-    left: 0px,
     bottom: 34px,
 
     rest {
@@ -193,7 +184,6 @@ export recentPhotosTray = frame : ph.chat {
 }
 
 trayNotAsked = frame : ph.chat {
-  doc: "Photo access not asked for yet.",
   meta: {surface: "ios-chat/Recent photos tray"},
   left: 2106px,
   top: 0px,
@@ -204,14 +194,13 @@ trayNotAsked = frame : ph.chat {
   ],
 
   band = frame : cap.trayBand {
-    left: 0px,
     top: 518px,
     height: 270px
   }
 
-  access = frame : row.accessCard {
+  access = frame : photo.accessBlock {
     left: 16px,
-    top: 628px,
+    top: 614px,
 
     actions {
       album {
@@ -233,13 +222,11 @@ trayNotAsked = frame : ph.chat {
   }
 
   dock = frame : cap.dockTray {
-    left: 0px,
     bottom: 34px
   }
 }
 
 trayDenied = frame : ph.chat {
-  doc: "Access refused.",
   meta: {surface: "ios-chat/Recent photos tray"},
   left: 2808px,
   top: 0px,
@@ -250,12 +237,11 @@ trayDenied = frame : ph.chat {
   ],
 
   band = frame : cap.trayBand {
-    left: 0px,
     top: 518px,
     height: 270px
   }
 
-  access = frame : row.accessCard {
+  access = frame : photo.accessBlock {
     left: 16px,
     top: 614px,
 
@@ -272,25 +258,23 @@ trayDenied = frame : ph.chat {
       }
     }
 
+    words {
+      contents: "Enable Photos in Settings to preview and attach recent shots from here."
+    }
+
     header {
       title {
         contents: "Photo access is off"
       }
     }
-
-    words {
-      contents: "Enable Photos in Settings to preview and attach recent shots from here."
-    }
   }
 
   dock = frame : cap.dockTray {
-    left: 0px,
     bottom: 34px
   }
 }
 
 trayNoPhotos = frame : ph.chat {
-  doc: "Access is given but nothing is shared.",
   meta: {surface: "ios-chat/Recent photos tray"},
   left: 3510px,
   top: 0px,
@@ -301,12 +285,11 @@ trayNoPhotos = frame : ph.chat {
   ],
 
   band = frame : cap.trayBand {
-    left: 0px,
     top: 518px,
     height: 270px
   }
 
-  access = frame : row.accessCard {
+  access = frame : photo.accessBlock {
     left: 16px,
     top: 614px,
 
@@ -323,26 +306,23 @@ trayNoPhotos = frame : ph.chat {
       }
     }
 
+    words {
+      contents: "Choose photos to share with Nyte or open the photo album."
+    }
+
     header {
       title {
         contents: "No recent photos"
       }
     }
-
-    words {
-      contents: "Choose photos to share with Nyte or open the photo album."
-    }
   }
 
   dock = frame : cap.dockTray {
-    left: 0px,
     bottom: 34px
   }
 }
 
-// Recent photos, picked without leaving the chat.
 export photosPanel = frame : ph.chat {
-  doc: "The newest 24 photos and videos. A tap attaches one; holding it for 400 ms opens it.",
   meta: {surface: "ios-chat/Photos panel"},
   left: 0px,
   top: 1134px,
@@ -384,7 +364,6 @@ export photosPanel = frame : ph.chat {
 }
 
 photosPanelChosen = frame : ph.chat {
-  doc: "Two chosen, numbered in order. At ten attachments the other cells stop responding but look the same.",
   meta: {surface: "ios-chat/Photos panel"},
   left: 702px,
   top: 1134px,
@@ -397,6 +376,7 @@ photosPanelChosen = frame : ph.chat {
 
     controls {
       trail {
+        @with-variant(part.glassPillProminent)
         done {
           label {
             contents: "Done · 2"
@@ -432,7 +412,6 @@ photosPanelChosen = frame : ph.chat {
 
         pic = frame : photo.lamp {
           left: 0px,
-          top: 0px,
           width: 100%,
           height: 100%
         }
@@ -442,7 +421,6 @@ photosPanelChosen = frame : ph.chat {
 }
 
 photosPanelLimited = frame : ph.chat {
-  doc: "Only some photos are shared. The … button closes the panel and opens the system's photo sharing picker. At ten attachments it is enabled but does nothing.",
   meta: {surface: "ios-chat/Photos panel"},
   left: 1404px,
   top: 1134px,
@@ -463,7 +441,7 @@ photosPanelLimited = frame : ph.chat {
       left: 0px,
       top: 0px,
       width: 378px,
-      layout: {stack: {item-gap: 0.4px}},
+      layout: {stack: {item-gap: 0.5px}},
       children: [a, b, c],
 
       a = frame : photo.cell {}
@@ -475,7 +453,6 @@ photosPanelLimited = frame : ph.chat {
 
         pic = frame : photo.plant {
           left: 0px,
-          top: 0px,
           width: 100%,
           height: 100%
         }
@@ -488,7 +465,6 @@ photosPanelLimited = frame : ph.chat {
 
         pic = frame : photo.lamp {
           left: 0px,
-          top: 0px,
           width: 100%,
           height: 100%
         }
@@ -508,7 +484,6 @@ photosPanelLimited = frame : ph.chat {
 }
 
 photosPanelNotAsked = frame : ph.chat {
-  doc: "Photo access not asked for yet.",
   meta: {surface: "ios-chat/Photos panel"},
   left: 2106px,
   top: 1134px,
@@ -526,7 +501,6 @@ photosPanelNotAsked = frame : ph.chat {
     }
 
     state = frame : empty.unavailable {
-      left: 0px,
       top: 168px,
       width: 378px,
 
@@ -565,7 +539,6 @@ photosPanelNotAsked = frame : ph.chat {
 }
 
 photosPanelDenied = frame : ph.chat {
-  doc: "Access refused. Open Settings goes to Nyte's page in iOS Settings.",
   meta: {surface: "ios-chat/Photos panel"},
   left: 2808px,
   top: 1134px,
@@ -583,7 +556,6 @@ photosPanelDenied = frame : ph.chat {
     }
 
     state = frame : empty.unavailable {
-      left: 0px,
       top: 190px,
       width: 378px,
 
@@ -623,9 +595,7 @@ photosPanelDenied = frame : ph.chat {
   }
 }
 
-// A photo at full size, with one action.
 export photoPeek = frame : ph.chat {
-  doc: "Held open from a cell. A tap anywhere, or a drag down, shrinks it back.",
   meta: {
     actions: "photo-peek.dismiss-tap photo-peek.dismiss-drag",
     surface: "ios-chat/Photo peek"
@@ -648,7 +618,6 @@ export photoPeek = frame : ph.chat {
 
   peek = frame : photo.peek {
     left: 0px,
-    top: 0px,
 
     action {
       connections[0].target: ::photosPanel,
@@ -658,7 +627,6 @@ export photoPeek = frame : ph.chat {
 }
 
 photoPeekChosen = frame : ph.chat {
-  doc: "The photo is already attached.",
   meta: {surface: "ios-chat/Photo peek"},
   left: 702px,
   top: 2268px,
@@ -677,7 +645,6 @@ photoPeekChosen = frame : ph.chat {
 
   peek = frame : photo.peek {
     left: 0px,
-    top: 0px,
 
     action {
       meta: {actions: "photo-peek.remove", surface: "ios-chat/Photo peek"},
@@ -685,8 +652,6 @@ photoPeekChosen = frame : ph.chat {
       width: 220px,
 
       glyph {
-        width: 21px,
-        height: 21px,
         contents: iMinusCircle17LabelMediumN
       }
 
@@ -697,9 +662,7 @@ photoPeekChosen = frame : ph.chat {
   }
 }
 
-// The camera, inside the attachment surface. Always dark.
 export cameraPanel = frame : ph.chat {
-  doc: "Live. The shutter takes one photo, closes the panel and stages it. It is disabled while the camera starts and while it takes the photo, and looks the same.",
   meta: {surface: "ios-chat/Camera panel"},
   left: 1404px,
   top: 2268px,
@@ -724,7 +687,6 @@ export cameraPanel = frame : ph.chat {
 }
 
 cameraCaptureFailed = frame : ph.chat {
-  doc: "Taking the photo failed. Try again takes another.",
   meta: {surface: "ios-chat/Camera panel"},
   left: 2106px,
   top: 2268px,
@@ -765,7 +727,6 @@ cameraCaptureFailed = frame : ph.chat {
 }
 
 cameraAccessOff = frame : ph.chat {
-  doc: "Camera access refused.",
   meta: {surface: "ios-chat/Camera panel"},
   left: 2808px,
   top: 2268px,
@@ -785,7 +746,6 @@ cameraAccessOff = frame : ph.chat {
     }
 
     state = frame : empty.unavailable {
-      left: 0px,
       top: 190px,
       width: 378px,
 
@@ -801,7 +761,6 @@ cameraAccessOff = frame : ph.chat {
       }
 
       action {
-        fill[0].color: ship.dark.accent,
         meta: {actions: "camera.settings", surface: "ios-chat/Camera panel"},
 
         label {
@@ -816,9 +775,7 @@ cameraAccessOff = frame : ph.chat {
   }
 }
 
-// The system's document picker.
 export filesPicker = frame : ph.chat {
-  doc: "iOS draws this sheet; the board only stands for it. Several files can be picked while there is room for more than one.",
   meta: {surface: "ios-chat/Files picker"},
   left: 3510px,
   top: 2268px,
@@ -826,12 +783,23 @@ export filesPicker = frame : ph.chat {
 
   card = frame : sheets.sheetFull {
     left: 0px,
-    top: 0px,
 
     panel {
       overrides: [insert(items, after = sheets.sheet.panel.bar)],
 
       bar {
+        overrides: [
+          move(sheets.sheet.panel.bar.trail, after = .nil),
+          move(
+            sheets.sheet.panel.bar.lead,
+            after = sheets.sheet.panel.bar.title
+          )
+        ],
+
+        lead {
+          layout.stack.justify-content: .end
+        }
+
         title {
           contents: "Recents"
         }
@@ -840,9 +808,19 @@ export filesPicker = frame : ph.chat {
 
     items = frame {
       left: 16px,
-      top: 84px,
+      top: 76px,
       width: 370px,
-      layout: {stack: {item-gap: 20px, wrap: .true, line-gap: 24px}},
+      layout: {
+        stack: {
+          item-gap: geo.space.tight,
+          wrap: .true,
+          line-gap: geo.space.turn
+        }
+      },
+      fill: ship.role.elevated,
+      corner-radius: geo.radii.grouped-card,
+      corner-smoothing: 0.6,
+      padding: [geo.space.sheet, geo.space.gutter],
       children: [a, b, c, d, e],
 
       a = frame : row.pickerFile {
@@ -852,8 +830,6 @@ export filesPicker = frame : ph.chat {
 
       b = frame : row.pickerFile {
         glyph {
-          width: 60px,
-          height: 69px,
           contents: iDocTextFill56GrayLightN
         }
 
@@ -900,7 +876,6 @@ export filesPicker = frame : ph.chat {
 
       e = frame : row.pickerFile {
         glyph {
-          width: 60px,
           height: 72px,
           contents: iDocZipper56GrayLightN
         }
@@ -917,9 +892,7 @@ export filesPicker = frame : ph.chat {
   }
 }
 
-// What the next message carries, at the top of the composer.
 export stagedAttachments = frame : ph.chat {
-  doc: "Photos first, then files. Rows wrap at the capsule's width.",
   meta: {
     actions: "staged.file-remove-a11y",
     surface: "ios-chat/Staged attachments"
@@ -929,7 +902,6 @@ export stagedAttachments = frame : ph.chat {
   overrides: [insert(dock, after = ph.phone.homeIndicator)],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 34px,
 
     open {
@@ -982,7 +954,6 @@ export stagedAttachments = frame : ph.chat {
 
         pic = frame : photo.plant {
           left: 0px,
-          top: 0px,
           width: 100%,
           height: 100%
         }
@@ -1003,14 +974,12 @@ export stagedAttachments = frame : ph.chat {
 }
 
 stagedPreparing = frame : ph.chat {
-  doc: "A photo being prepared and a video being exported. The cross drops either one.",
   meta: {surface: "ios-chat/Staged attachments"},
   left: 702px,
   top: 3402px,
   overrides: [insert(dock, after = ph.phone.homeIndicator)],
 
   dock = frame : cap.dock {
-    left: 0px,
     bottom: 34px,
 
     open {
@@ -1030,7 +999,7 @@ stagedPreparing = frame : ph.chat {
         trailing {
           disc {
             glyph {
-              opacity: 0.4
+              opacity: chat.opacity.disabled
             }
           }
         }

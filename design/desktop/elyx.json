@@ -1,9 +1,8 @@
 {
-  "code": {
-    "include": ["components"]
-  },
+  "name": "nyte-desktop",
   "files": {
-    "include": [".", "kit/out/kit.js", "kit/out/kit.css", "kit/out/tokens.css"],
-    "exclude": ["kit/node_modules"]
-  }
+    "include": [".", "kit/out"],
+    "exclude": ["kit/node_modules", "kit/out/app", "kit/out/shipped"]
+  },
+  "code": { "include": ["components"] }
 }

@@ -1,0 +1,4 @@
+// The canvas behind the boards: the app's chrome, dark.
+export canvas = tokens {
+  bg: #151515
+}

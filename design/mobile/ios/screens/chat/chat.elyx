@@ -4,15 +4,12 @@ import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
 import "components/transcript-text.elyx" as wording
-import "icons/sf/transcript-button-stop.png" as buttonStopIcon
 import "components/transcript-chat.elyx" as chatkit
 import "components/glass.elyx" as glass
 import "components/transcript-rows.elyx" as rows
-import "icons/sf/transcript-status-working.png" as statusWorkingIcon
 import "components/transcript-panels.elyx" as panels
 import "icons/transcript-lock.svg" as lockPicture
-import "icons/sf/transcript-button-arrow-down-link.png" as buttonArrowDownLinkIcon
-import "icons/sf/transcript-button-parent.png" as buttonParentIcon
+import "icons/sf/chatA-button-arrow-down-white.png" as buttonArrowDownWhiteIcon
 import "components/transcript-canvas.elyx" as canvas
 import "icons/sf/transcript-system-back.png" as systemBackIcon
 import "icons/sf/transcript-system-forward.png" as systemForwardIcon
@@ -23,9 +20,7 @@ import "icons/sf/transcript-system-share.png" as systemShareIcon
 import "screens/chat/transcript.elyx" as transcriptBoards
 import "screens/chat/menus.elyx" as menusBoards
 
-// A chat: the transcript under a glass header, and the composer in the dock.
 export chatLoaded = frame : chatkit.chatScreen {
-  doc: "A chat with its reply.",
   meta: {
     actions: "chat.back-swipe chat.back-key",
     code: "apps/ios/src/chat/chat-screen.tsx#ChatScreen",
@@ -60,19 +55,11 @@ export chatLoaded = frame : chatkit.chatScreen {
     }
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
-  answer = frame : rows.replyText {
-    words {
-      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
-    }
-  }
+  answer = frame : rows.replyText {}
 
   changes = frame : rows.changesStrip {
     padding-top: 12px
@@ -108,18 +95,18 @@ export chatLoaded = frame : chatkit.chatScreen {
 }
 
 scrolledAway = frame : chatLoaded {
-  doc: "Scrolled up: Jump to latest shows over the composer.",
   left: 702px,
   top: 0px,
   overrides: [insert(jump, after = chatkit.chatScreen.homeIndicator)],
 
   transcript {
-    top: 0px,
-    bottom: .nil,
     overrides: [
       insert(older, after = chatLoaded.time),
-      insert(cause, after = older)
-    ]
+      insert(cause, after = older),
+      remove(chatLoaded.changes)
+    ],
+    top: 0px,
+    bottom: .nil
   }
 
   older = frame : rows.userMessage {
@@ -132,7 +119,7 @@ scrolledAway = frame : chatLoaded {
 
   cause = frame : rows.replyText {
     words {
-      contents: "The sender drops an event after one failed request, and nothing tries it again."
+      contents: "The sender drops an event after one failed request. Nothing retries it, and the log keeps only the status code."
     }
   }
 
@@ -144,7 +131,6 @@ scrolledAway = frame : chatLoaded {
 }
 
 scrolledAwayFromAsk = frame : chatLoaded {
-  doc: "Scrolled up while an ask card waits at the end: the button says so.",
   left: 1404px,
   top: 0px,
   overrides: [insert(answerButton, after = chatkit.chatScreen.homeIndicator)],
@@ -180,34 +166,35 @@ scrolledAwayFromAsk = frame : chatLoaded {
 
   cause = frame : rows.replyText {
     words {
-      contents: "The sender drops an event after one failed request, and nothing tries it again."
+      contents: "The sender drops an event after one failed request. Nothing retries it, and the log keeps only the status code."
     }
   }
 
   answerButton = frame : buttons.glassPill {
     meta: {actions: "chat.answer-question", surface: "ios-chat/Chat screen"},
-    left: 121px,
+    left: 107.5px,
     top: 732px,
 
     glass {
-      fill[0].color: chat.surface.glass-prominent,
+      fill[0].color: color.role.accent,
 
       label {
-        fill[0].color: chat.ink.link,
+        fill[0].color: color.role.link-ink,
         contents: "Answer question"
       }
+
+      border[0].visible: .false,
 
       glyph {
         width: 18px,
         height: 19px,
-        contents: buttonArrowDownLinkIcon
+        contents: buttonArrowDownWhiteIcon
       }
     }
   }
 }
 
 tailscaleSignIn = frame : chatkit.chatScreen {
-  doc: "Tailscale needs a sign-in before the host can be reached.",
   left: 2106px,
   top: 0px,
   overrides: [
@@ -246,7 +233,6 @@ tailscaleSignIn = frame : chatkit.chatScreen {
 }
 
 startTailscale = frame : tailscaleSignIn {
-  doc: "Tailscale stopped inside Nyte.",
   left: 2808px,
   top: 0px,
 
@@ -275,7 +261,6 @@ startTailscale = frame : tailscaleSignIn {
 }
 
 export subagentChat = frame : chatkit.chatScreen {
-  doc: "A subagent’s chat: the Subagent bar replaces the composer.",
   left: 3510px,
   top: 0px,
 
@@ -296,11 +281,14 @@ export subagentChat = frame : chatkit.chatScreen {
 
   transcript {
     overrides: [
-      insert(brief, after = .nil),
+      insert(time, after = .nil),
+      insert(brief, after = time),
       insert(answer, after = brief),
       insert(work, after = answer)
     ]
   }
+
+  time = frame : rows.timestamp {}
 
   brief = frame : rows.parentMessage {}
 
@@ -319,62 +307,21 @@ export subagentChat = frame : chatkit.chatScreen {
     }
   }
 
-  agentBar = frame : rows.dockBar {
-    overrides: [
-      insert(status, after = .nil),
-      insert(stop, after = status),
-      insert(parent, after = stop)
-    ],
-
-    status = frame : rows.barStatus {
-      body {
-        subrange[0].range: [0, 7],
-        subrange[0].fill[0].color: chat.ink.link,
-        width: 94px,
-        contents: "Working · 2m 14s"
-      }
-
-      glyph {
-        contents: statusWorkingIcon
-      }
-    }
-
-    stop = frame : buttons.glassPill {
-      glass {
-        glyph {
-          width: 18px,
-          height: 17px,
-          contents: buttonStopIcon
-        }
-
-        label {
-          contents: "Stop"
-        }
-      }
-    }
-
-    parent = frame : buttons.glassPill {
-      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
+  agentBar = frame : rows.subagentBar {
+    parent {
       connections[0].target: ::chatLoaded,
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"}
+    }
 
-      glass {
-        glyph {
-          width: 17px,
-          height: 16px,
-          contents: buttonParentIcon
-        }
-
-        label {
-          contents: "Open Parent"
-        }
+    status {
+      body {
+        width: 94px
       }
     }
   }
 }
 
-// What failed and why, over the composer.
 export errorToast = frame : chatkit.chatScreen {
-  doc: "Goes after 4 seconds, or on a tap, a pull down or the × button.",
   meta: {
     code: "apps/ios/src/ui/toast.tsx#Toaster",
     surface: "ios-chat/Error toast"
@@ -402,19 +349,11 @@ export errorToast = frame : chatkit.chatScreen {
     ]
   }
 
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
+  time = frame : rows.timestamp {}
 
   ask = frame : rows.userMessage {}
 
-  answer = frame : rows.replyText {
-    words {
-      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
-    }
-  }
+  answer = frame : rows.replyText {}
 
   changes = frame : rows.changesStrip {
     padding-top: 12px
@@ -423,7 +362,7 @@ export errorToast = frame : chatkit.chatScreen {
   failure = frame : panels.toastCard {
     meta: {actions: "toast.dismiss", surface: "ios-chat/Error toast"},
     left: 16px,
-    top: 714px,
+    top: 716px,
 
     dismiss {
       meta: {actions: "toast.close", surface: "ios-chat/Error toast"}
@@ -441,9 +380,7 @@ export errorToast = frame : chatkit.chatScreen {
   }
 }
 
-// A link that leads nowhere in the app.
 export chatNotFound = frame : chatkit.chatScreen {
-  doc: "A chat, or its changed files.",
   meta: {
     code: "apps/ios/src/ui/not-found.tsx#NotFound",
     surface: "ios-chat/Not found"
@@ -487,9 +424,7 @@ export chatNotFound = frame : chatkit.chatScreen {
   }
 }
 
-// A page the host serves on its own localhost, in Safari’s view.
 export forwardedPage = frame : chatkit.chatScreen {
-  doc: "Traffic goes through Nyte’s connection to the host. Done ends it.",
   meta: {
     code: "apps/ios/src/computers/forwarded-page.ts#openForwardedPage",
     surface: "ios-chat/Forwarded page"

@@ -1,0 +1,740 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/type.elyx" as typo
+import "components/text.elyx" as txt
+import "components/device.elyx" as device
+import "components/form.elyx" as form
+import "components/settings-kit.elyx" as kit
+import "icons/sf/folder-link.png" as folderGlyph
+import "icons/sf/settings-swap.png" as swapGlyph
+import "screens/home.elyx" as homeBoards
+import "screens/folder.elyx" as folderBoards
+
+@variants(spendingChats, spendingSaved)
+export spending = frame {
+  meta: {
+    actions: "spending.shortcut-palette",
+    code: "apps/ios/src/inbox/projects-screen.tsx#SpendingScreen",
+    surface: "ios-home/Spending"
+  },
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 0px],
+  children: [topBarSpace, content, statusBar, topBar, homeIndicator],
+
+  topBarSpace = frame {
+    width: 100%,
+    height: geo.sizes.target
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: geo.space.gutter
+      }
+    },
+    padding: [geo.space.slot, geo.space.gutter, 0px],
+    children: [range, notice, totals, models, split, rows],
+
+    range = frame : kit.segmented {
+      meta: {actions: "spending.range", surface: "ios-home/Spending"}
+    }
+
+    notice = frame {
+      meta: {actions: "spending.retry", surface: "ios-home/Spending"},
+      width: geo.sizes.form-width,
+      min-height: geo.sizes.target,
+      display: .none,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [0px, geo.space.gutter],
+      children: [reason, retry],
+
+      reason = text : txt.meta {
+        contents: "Showing saved usage.",
+        fill[0].color: color.role.secondary-label
+      }
+
+      retry = text : txt.content {
+        contents: "Retry",
+        fill[0].color: color.role.link
+      }
+    }
+
+    totals = frame {
+      width: geo.sizes.form-width,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.slot
+        }
+      },
+      fill: color.role.grouped-card,
+      corner-radius: geo.radii.grouped-card,
+      corner-smoothing: 0.6,
+      padding: geo.space.gutter,
+      children: [measure, chart],
+
+      measure = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [metric, period],
+
+        metric = frame {
+          meta: {
+            actions: "spending.toggle-measure",
+            surface: "ios-home/Spending"
+          },
+          layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+          children: [amount, swap],
+
+          amount = text : txt.screenTitle {
+            contents: "$48.20"
+          }
+
+          swap = asset {
+            width: 22px,
+            height: 18px,
+            contents: swapGlyph
+          }
+        }
+
+        period = text : txt.meta {
+          contents: "61.4M tokens · Jun 3 – Jun 9",
+          fill[0].color: color.role.secondary-label
+        }
+      }
+
+      chart = frame {
+        meta: {actions: "spending.bar", surface: "ios-home/Spending"},
+        width: 100%,
+        layout: {
+          grid: {
+            columns: [1fr, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr],
+            justify-items: .center,
+            align-items: .end
+          }
+        },
+        children: [wed, thu, fri, sat, sun, mon, today],
+
+        wed = frame : kit.usageBar {
+          column {
+            first {
+              height: 48px
+            }
+
+            second {
+              height: 25px
+            }
+
+            third {
+              height: 10px
+            }
+          }
+
+          day {
+            contents: "Wed"
+          }
+        }
+
+        thu = frame : kit.usageBar {
+          column {
+            first {
+              height: 58px
+            }
+
+            second {
+              height: 32px
+            }
+
+            third {
+              height: 11px
+            }
+          }
+
+          day {
+            contents: "Thu"
+          }
+        }
+
+        fri = frame : kit.usageBar {
+          column {
+            first {
+              height: 63px
+            }
+
+            second {
+              height: 35px
+            }
+
+            third {
+              height: 12px
+            }
+          }
+
+          day {
+            contents: "Fri"
+          }
+        }
+
+        sat = frame : kit.usageBar {
+          column {
+            first {
+              height: 15px
+            }
+
+            second {
+              height: 7px
+            }
+
+            third {
+              display: .none
+            }
+          }
+
+          day {
+            contents: "Sat"
+          }
+        }
+
+        sun = frame : kit.usageBar {
+          column {
+            first {
+              height: 21px
+            }
+
+            second {
+              height: 11px
+            }
+
+            third {
+              height: 4px
+            }
+          }
+
+          day {
+            contents: "Sun"
+          }
+        }
+
+        mon = frame : kit.usageBar {
+          column {
+            first {
+              height: 62px
+            }
+
+            second {
+              height: 34px
+            }
+
+            third {
+              height: 11px
+            }
+          }
+
+          day {
+            contents: "Mon"
+          }
+        }
+
+        today = frame : kit.usageBar {
+          column {
+            first {
+              height: 48px
+            }
+
+            second {
+              height: 26px
+            }
+
+            third {
+              height: 8px
+            }
+          }
+
+          day {
+            contents: "Today"
+          }
+        }
+      }
+    }
+
+    models = frame {
+      layout: {stack: {direction: .column}},
+      children: [modelsTitle, modelsCard],
+
+      modelsTitle = frame : kit.titleWithNote {}
+
+      modelsCard = frame : form.formCard {
+        corner-radius: geo.radii.grouped-card,
+        overrides: [
+          insert(opus, after = .nil),
+          insert(codex, after = opus),
+          insert(sonnet, after = codex),
+          remove(form.formCard.first)
+        ],
+
+        opus = frame : kit.legendRow {}
+
+        codex = frame : kit.legendRow {
+          dot {
+            fill[0].color: color.tile.purple
+          }
+
+          body {
+            name {
+              contents: "gpt-5.2-codex"
+            }
+
+            trail {
+              share {
+                contents: "31%"
+              }
+
+              amount {
+                contents: "$14.94"
+              }
+            }
+          }
+        }
+
+        sonnet = frame : kit.legendRow {
+          dot {
+            fill[0].color: color.tile.teal
+          }
+
+          body {
+            border[0].visible: .false,
+
+            name {
+              contents: "claude-sonnet-4-5"
+            }
+
+            trail {
+              share {
+                contents: "11%"
+              }
+
+              amount {
+                contents: "$5.30"
+              }
+            }
+          }
+        }
+      }
+    }
+
+    split = frame : kit.segmentedPair {
+      meta: {actions: "spending.split", surface: "ios-home/Spending"}
+    }
+
+    rows = frame : form.formCard {
+      corner-radius: geo.radii.grouped-card,
+      overrides: [
+        insert(nyte, after = .nil),
+        insert(store, after = nyte),
+        insert(site, after = store),
+        insert(other, after = site),
+        remove(form.formCard.first)
+      ],
+
+      nyte = frame : form.formRow {
+        meta: {actions: "spending.open-folder", surface: "ios-home/Spending"},
+        connections[0].target: folderBoards.folderPage,
+
+        body {
+          trail {
+            value {
+              fill[0].color: color.role.label,
+              contents: "$26.40",
+              font-size: typo.size.content,
+              line-height: typo.leading.content,
+              letter-spacing: typo.tracking.content
+            }
+          }
+
+          texts {
+            detail {
+              subrange[0].range: [0, 9],
+              subrange[0].fill[0].color: color.role.needs-you,
+              contents: "Needs you · ~/Developer",
+              display: .visible
+            }
+
+            label {
+              contents: "nyte"
+            }
+          }
+        }
+
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+      }
+
+      store = frame : form.formRow {
+        meta: {actions: "spending.open-folder", surface: "ios-home/Spending"},
+        connections[0].target: folderBoards.folderPage,
+
+        body {
+          trail {
+            value {
+              fill[0].color: color.role.label,
+              contents: "$13.15",
+              font-size: typo.size.content,
+              line-height: typo.leading.content,
+              letter-spacing: typo.tracking.content
+            }
+          }
+
+          texts {
+            detail {
+              subrange[0].range: [0, 8],
+              subrange[0].fill[0].color: color.role.error-ink,
+              contents: "1 failed · ~/Developer",
+              display: .visible
+            }
+
+            label {
+              contents: "nyte-store"
+            }
+          }
+        }
+
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+      }
+
+      site = frame : form.formRow {
+        meta: {actions: "spending.open-folder", surface: "ios-home/Spending"},
+        connections[0].target: folderBoards.folderPage,
+
+        body {
+          trail {
+            value {
+              fill[0].color: color.role.label,
+              contents: "$6.05",
+              font-size: typo.size.content,
+              line-height: typo.leading.content,
+              letter-spacing: typo.tracking.content
+            }
+          }
+
+          texts {
+            detail {
+              contents: "~/Developer",
+              display: .visible
+            }
+
+            label {
+              contents: "website"
+            }
+          }
+        }
+
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderGlyph
+          }
+        }
+      }
+
+      other = frame : form.formRow {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            display: .none
+          }
+        }
+
+        body {
+          trail {
+            value {
+              fill[0].color: color.role.label,
+              contents: "$2.60",
+              font-size: typo.size.content,
+              line-height: typo.leading.content,
+              letter-spacing: typo.tracking.content
+            }
+
+            chevron {
+              display: .hidden
+            }
+          }
+
+          border[0].visible: .false,
+
+          texts {
+            label {
+              contents: "Other folders"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  topBar = frame : kit.pageBar {
+    left: 0px,
+    top: geo.device.safe-top,
+    ignore-stack: .true,
+
+    back {
+      connections[0].target: homeBoards.home,
+      meta: {actions: "spending.back", surface: "ios-home/Spending"}
+    }
+
+    action {
+      meta: {
+        actions: "spending.new-chat spending.shortcut-new-agent",
+        surface: "ios-home/Spending"
+      }
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+spendingChats = frame : spending {
+  left: 702px,
+  top: 0px,
+
+  content {
+    overrides: [insert(chatRows, after = spending.content.rows)],
+
+    rows {
+      display: .none
+    }
+
+    split {
+      @with-variant(kit.segmentSelected)
+      second {}
+
+      @with-variant(kit.segment)
+      first {}
+    }
+
+    totals {
+      chart {
+        today {
+          opacity: 0.35
+        }
+
+        mon {
+          opacity: 0.35
+        }
+
+        sun {
+          opacity: 0.35
+        }
+
+        sat {
+          opacity: 0.35
+        }
+
+        thu {
+          opacity: 0.35
+        }
+
+        wed {
+          opacity: 0.35
+        }
+      }
+
+      measure {
+        period {
+          contents: "12.6M tokens · Jun 5"
+        }
+
+        metric {
+          amount {
+            contents: "$9.80"
+          }
+        }
+      }
+    }
+
+    models {
+      modelsCard {
+        sonnet {
+          body {
+            trail {
+              amount {
+                contents: "$1.08"
+              }
+            }
+          }
+        }
+
+        codex {
+          body {
+            trail {
+              amount {
+                contents: "$3.04"
+              }
+            }
+          }
+        }
+
+        opus {
+          body {
+            trail {
+              amount {
+                contents: "$5.68"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  chatRows = frame : form.formCard {
+    corner-radius: geo.radii.grouped-card,
+    overrides: [
+      insert(column, after = .nil),
+      insert(sidebar, after = column),
+      insert(webhooks, after = sidebar),
+      insert(flaky, after = webhooks),
+      remove(form.formCard.first)
+    ],
+
+    column = frame : form.formRowPlain {
+      meta: {actions: "spending.open-chat", surface: "ios-home/Spending"},
+
+      body {
+        trail {
+          value {
+            fill[0].color: color.role.label,
+            contents: "$3.62",
+            font-size: typo.size.content,
+            line-height: typo.leading.content,
+            letter-spacing: typo.tracking.content
+          }
+        }
+
+        texts {
+          label {
+            contents: "Add a fulfilled_at column"
+          }
+        }
+      }
+    }
+
+    sidebar = frame : form.formRowPlain {
+      meta: {actions: "spending.open-chat", surface: "ios-home/Spending"},
+
+      body {
+        trail {
+          value {
+            fill[0].color: color.role.label,
+            contents: "$2.95",
+            font-size: typo.size.content,
+            line-height: typo.leading.content,
+            letter-spacing: typo.tracking.content
+          }
+        }
+
+        texts {
+          label {
+            contents: "Port sidebar status to SwiftUI"
+          }
+        }
+      }
+    }
+
+    webhooks = frame : form.formRowPlain {
+      meta: {actions: "spending.open-chat", surface: "ios-home/Spending"},
+
+      body {
+        trail {
+          value {
+            fill[0].color: color.role.label,
+            contents: "$1.98",
+            font-size: typo.size.content,
+            line-height: typo.leading.content,
+            letter-spacing: typo.tracking.content
+          }
+        }
+
+        texts {
+          label {
+            contents: "Add webhook retries"
+          }
+        }
+      }
+    }
+
+    flaky = frame : form.formRowPlain {
+      meta: {actions: "spending.open-chat", surface: "ios-home/Spending"},
+
+      body {
+        trail {
+          value {
+            fill[0].color: color.role.label,
+            contents: "$1.25",
+            font-size: typo.size.content,
+            line-height: typo.leading.content,
+            letter-spacing: typo.tracking.content
+          }
+        }
+
+        border[0].visible: .false,
+
+        texts {
+          label {
+            contents: "Fix flaky auth test on CI"
+          }
+        }
+      }
+    }
+  }
+}
+
+spendingSaved = frame : spending {
+  left: 1404px,
+  top: 0px,
+
+  content {
+    notice {
+      display: .visible
+    }
+  }
+}

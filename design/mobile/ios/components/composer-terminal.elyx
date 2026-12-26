@@ -6,18 +6,16 @@ import "components/composer-text.elyx" as ct
 import "components/composer-parts.elyx" as part
 import "components/composer-phone.elyx" as ph
 import "components/composer-row.elyx" as row
-import "icons/sf/composer-arrow-down-17-blue-n.png" as iArrowDown17BlueN
-import "icons/sf/composer-arrow-left-17-blue-n.png" as iArrowLeft17BlueN
-import "icons/sf/composer-arrow-right-17-blue-n.png" as iArrowRight17BlueN
-import "icons/sf/composer-arrow-up-17-blue-n.png" as iArrowUp17BlueN
 import "icons/sf/composer-bubble-left-fill-20-secondary-semibold.png" as iBubbleLeftFill20SecondarySemibold
-import "icons/sf/composer-keyboard-chevron-compact-down-17-blue-n.png" as iKeyboardChevronCompactDown17BlueN
+import "tokens/chat-E.elyx" as mine
+import "icons/sf/chatE-key-down.png" as keyDownMark
+import "icons/sf/chatE-key-left.png" as keyLeftMark
+import "icons/sf/chatE-key-right.png" as keyRightMark
+import "icons/sf/chatE-key-up.png" as keyUpMark
+import "icons/sf/chatE-key-hide.png" as keyHideMark
 import "icons/sf/composer-plus-19-label-medium-n.png" as iPlus19LabelMediumN
 import "icons/sf/composer-xmark-circle-fill-20-error-semibold.png" as iXmarkCircleFill20ErrorSemibold
 
-// The terminal's canvas and the keys above the keyboard.
-// Sized for another device: 80 columns shrunk to fit.
-@variants(canvasTyping)
 export canvas = frame {
   meta: {
     code: "apps/ios/modules/nyte-terminal/ios/TerminalView.swift#TerminalView"
@@ -27,62 +25,56 @@ export canvas = frame {
   width: 370px,
   height: 400px,
   fill: ship.terminal.background,
-  corner-radius: geo.radii.code,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
   overflow: .clip,
   children: output,
 
   output = text : ct.cell {
-    left: 0px,
-    top: 0px,
+    left: geo.space.slot,
+    top: geo.space.slot,
     contents: "~/nyte $ pnpm test\n\n> nyte@0.4.0 test\n> vitest run\n\n ✓ src/webhooks/retry.test.ts (6 tests) 41ms\n ✓ src/webhooks/queue.test.ts (11 tests) 88ms\n ✓ src/store/deliveries.test.ts (9 tests) 120ms\n\n Test Files  3 passed (3)\n      Tests  26 passed (26)\n   Duration  1.42s\n\n~/nyte $ ",
-    font-size: 7.6,
+    font-size: mine.terminal.fit-size,
     subrange[0].fill[0].color: ship.terminal.blue,
     subrange[0].range: [0, 6]
   }
 }
 
-// Sized for this phone: 11.5pt cells, 52 columns.
-export canvasTyping = frame : canvas {
-  left: 420px,
-  top: 0px,
-  height: 260px,
-
-  output {
-    font-size: dim.size.terminal
-  }
-}
-
-// A key: `UIButton.Configuration.gray()`, medium, at least 44pt.
 @variants(keyLatched)
 export key = frame {
   left: 0px,
   top: 440px,
-  height: 44px,
-  min-width: 44px,
+  height: geo.sizes.target,
+  min-width: geo.sizes.target,
   layout: {stack: {justify-content: .center, align-items: .center}},
-  fill: ship.system.fill,
-  corner-radius: 8px,
+  fill: color.control.key,
+  shadow: {
+    drop-shadow: {
+      color: color.control.key-shadow,
+      offset: point(0px, 1px),
+      blur-radius: 0px
+    }
+  },
+  corner-radius: geo.radii.key,
   padding: [0px, geo.space.slot],
   children: [label, glyph],
 
   label = text : ct.label {
-    contents: "esc",
-    fill[0].color: ship.system.tint
+    contents: "esc"
   }
 
   glyph = asset {
     width: 20px,
     height: 16px,
     display: .none,
-    contents: iArrowLeft17BlueN
+    contents: keyLeftMark
   }
 }
 
-// Control held for the next key: `.filled()`.
 export keyLatched = frame : key {
   left: 80px,
   top: 440px,
-  fill[0].color: ship.system.key-latched,
+  fill[0].color: color.role.accent,
 
   label {
     fill[0].color: ship.role.ink-on-solid,
@@ -90,7 +82,6 @@ export keyLatched = frame : key {
   }
 }
 
-// Terminals: the page its menus sit on. Running first, then newest first.
 export listPage = frame : ph.phone {
   left: 860px,
   top: 0px,
@@ -116,117 +107,130 @@ export listPage = frame : ph.phone {
 
   body = frame {
     left: 0px,
-    top: 132px,
+    top: dim.sizes.nav-bottom,
     width: geo.device.width,
     layout: {stack: {direction: .column, align-items: .stretch}},
-    children: [place, a, b, c, d],
+    padding: [geo.space.slot, geo.space.gutter, 0px],
+    children: [spot, card],
 
-    place = frame {
-      width: 100%,
-      layout: {stack: {}},
-      padding: [0px, geo.space.gutter, geo.space.gutter],
-      children: spot,
+    spot = frame : row.location {}
 
-      spot = frame : row.location {}
-    }
+    card = frame : row.listCard {
+      overrides: [
+        insert(a, after = .nil),
+        insert(b, after = a),
+        insert(dev, after = b),
+        insert(c, after = dev),
+        insert(d, after = c)
+      ],
 
-    a = frame : row.terminalRow {}
+      a = frame : row.terminalRow {}
 
-    b = frame : row.terminalRow {
-      body {
-        texts {
-          detail {
-            subrange[0].range: [0, 4],
-            subrange[0].fill[0].color: ship.role.secondary-label,
-            contents: "Idle"
-          }
-
-          line {
-            name {
-              contents: "Shell"
+      b = frame : row.terminalRow {
+        body {
+          texts {
+            detail {
+              subrange[0].range: [0, 4],
+              subrange[0].fill[0].color: ship.role.secondary-label,
+              contents: "Idle"
             }
 
-            age {
-              contents: "12m"
+            line {
+              name {
+                contents: "Shell"
+              }
+
+              age {
+                contents: "12m"
+              }
+            }
+          }
+        }
+
+        slot {
+          glyph {
+            contents: iBubbleLeftFill20SecondarySemibold
+          }
+        }
+      }
+
+      dev = frame : row.terminalRow {
+        body {
+          texts {
+            line {
+              name {
+                contents: "pnpm dev"
+              }
+
+              age {
+                contents: "28m"
+              }
             }
           }
         }
       }
 
-      slot {
-        glyph {
-          width: 20px,
-          height: 20px,
-          contents: iBubbleLeftFill20SecondarySemibold
-        }
-      }
-    }
-
-    c = frame : row.terminalRow {
-      body {
-        texts {
-          detail {
-            subrange[0].range: [0, 18],
-            subrange[0].fill[0].color: ship.role.error-ink,
-            contents: "Exited with code 1 · Agent job"
-          }
-
-          line {
-            name {
-              contents: "pnpm check"
+      c = frame : row.terminalRow {
+        body {
+          texts {
+            detail {
+              subrange[0].range: [0, 18],
+              subrange[0].fill[0].color: ship.role.error-ink,
+              contents: "Exited with code 1 · Agent job"
             }
 
-            age {
-              contents: "1h"
-            }
-          }
-        }
-      }
+            line {
+              name {
+                contents: "pnpm check"
+              }
 
-      slot {
-        glyph {
-          width: 20px,
-          height: 20px,
-          contents: iXmarkCircleFill20ErrorSemibold
-        }
-      }
-    }
-
-    d = frame : row.terminalRow {
-      body {
-        texts {
-          detail {
-            subrange[0].range: [0, 26],
-            subrange[0].fill[0].color: ship.role.secondary-label,
-            contents: "Exited when it was stopped · web"
-          }
-
-          line {
-            name {
-              contents: "Shell"
-            }
-
-            age {
-              contents: "3h"
+              age {
+                contents: "1h"
+              }
             }
           }
         }
 
-        border[0].visible: .false
+        slot {
+          glyph {
+            contents: iXmarkCircleFill20ErrorSemibold
+          }
+        }
       }
 
-      slot {
-        glyph {
-          width: 20px,
-          height: 20px,
-          contents: iBubbleLeftFill20SecondarySemibold
+      d = frame : row.terminalRow {
+        body {
+          texts {
+            detail {
+              subrange[0].range: [0, 26],
+              subrange[0].fill[0].color: ship.role.secondary-label,
+              contents: "Exited when it was stopped"
+            }
+
+            line {
+              name {
+                contents: "Shell"
+              }
+
+              age {
+                contents: "3h"
+              }
+            }
+          }
+
+          border[0].visible: .false
+        }
+
+        slot {
+          glyph {
+            contents: iBubbleLeftFill20SecondarySemibold
+          }
         }
       }
     }
   }
 }
 
-// One terminal: a line about its size or its end, over the canvas.
 export terminalPage = frame : ph.phone {
   left: 1340px,
   top: 0px,
@@ -274,7 +278,6 @@ export terminalPage = frame : ph.phone {
   }
 }
 
-// `TerminalKeyBar`, scrolled to its start.
 export keyBar = frame {
   meta: {
     code: "apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift#TerminalKeyBar"
@@ -322,7 +325,7 @@ export keyBar = frame {
         width: 17px,
         height: 19px,
         display: .visible,
-        contents: iArrowUp17BlueN
+        contents: keyUpMark
       }
 
       label {
@@ -335,7 +338,7 @@ export keyBar = frame {
         width: 17px,
         height: 19px,
         display: .visible,
-        contents: iArrowDown17BlueN
+        contents: keyDownMark
       }
 
       label {
@@ -348,7 +351,7 @@ export keyBar = frame {
         width: 20px,
         height: 16px,
         display: .visible,
-        contents: iArrowRight17BlueN
+        contents: keyRightMark
       }
 
       label {
@@ -367,7 +370,7 @@ export keyBar = frame {
         width: 25px,
         height: 21px,
         display: .visible,
-        contents: iKeyboardChevronCompactDown17BlueN
+        contents: keyHideMark
       }
 
       label {
@@ -377,7 +380,6 @@ export keyBar = frame {
   }
 }
 
-// The terminal while typing: this phone's size, the keyboard and its keys.
 export typingPage = frame : terminalPage {
   left: 1820px,
   top: 0px,
@@ -409,6 +411,8 @@ export typingPage = frame : terminalPage {
   }
 
   back = frame : part.buttonOutlineMedium {
+    fill[0].color: color.role.grouped-card,
+
     label {
       contents: "Sized for this phone · Give back"
     }
@@ -425,14 +429,13 @@ export typingPage = frame : terminalPage {
   }
 }
 
-// A terminal's row lifted off the list while its menu is open.
 export liftedRow = frame : row.terminalRow {
   left: 860px,
   top: 960px,
-  width: 386px,
+  width: 370px,
   corner-radius: geo.radii.card,
   corner-smoothing: 0.6,
-  fill[0].color: ship.role.paper,
+  fill[0].color: color.role.grouped-card,
   shadow[0].drop-shadow.blur-radius: 28px,
   shadow[0].drop-shadow.color: ship.role.shadow,
   shadow[0].drop-shadow.offset: [0px, 8px],

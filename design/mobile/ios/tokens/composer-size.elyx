@@ -1,5 +1,4 @@
-// Sizes from apps/ios/src/composer/composer-geometry.ts and the components
-// around it, in points.
+// apps/ios/src/composer/composer-geometry.ts
 export sizes = tokens {
   capsule: 370,
   capsule-inset: 6,
@@ -9,7 +8,7 @@ export sizes = tokens {
   thumb-gap: 10,
   file-chip: 188,
   remove: 22,
-  grid-cell: 125.7,
+  grid-cell: 125.666,
   tray-tile: 80,
   panel: 378,
   wheel-row: 46,
@@ -35,7 +34,6 @@ export radii = tokens {
   alert: 34
 }
 
-// Sizes `type.elyx` has no name for, from `typeScale` in theme.ts.
 export size = tokens {
   chip-label: 14,
   effort-value: 28,
