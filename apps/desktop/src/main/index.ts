@@ -49,7 +49,6 @@ import { retireOldInstalls } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle, LocalProxyOptions } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
-import { stageRuntime } from "./native/runtime.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { quitWithServer } from "./quit-with-server.ts";
@@ -70,7 +69,7 @@ import {
   stopServerIfSaved,
 } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
-import { startServer } from "./server-startup.ts";
+import { ownServer, startServer } from "./server-startup.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsUpdates } from "./settings-verbs.ts";
@@ -588,7 +587,7 @@ const settingsServer = serverForSettings({
   start: async () => {
     await startup;
 
-    return keepServer();
+    return keepServer(controlledServer());
   },
   changed: () => hostTray?.refresh(),
 });
@@ -636,23 +635,13 @@ async function settleCli(staged: string, started: ServerStart): Promise<void> {
 }
 
 async function startOwnServer(staged: Promise<string>): Promise<void> {
-  const runtime = staged.then((nyte) =>
-    stageRuntime({ executable: process.execPath, staged: nyte }),
-  );
-  const command = Promise.all([staged, runtime]).then(([nyte, { node }]): ServerCommand => ({
-    nyte,
-    nyteHome,
-    node,
-  }));
+  const { command, runtimeRuns } = ownServer(staged, nyteHome);
 
   serverCommand = command;
   const started = await startServer({
     start: () => keepServer(command),
     oldHostRetired: replacesOldInstalls ? retireOldInstalls(command) : Promise.resolve(false),
-    runtimeRuns: runtime.then(
-      ({ runs }) => runs,
-      () => true,
-    ),
+    runtimeRuns,
     restartOnOwnRuntime: async () => {
       const own = { ...(await command), node: process.execPath };
 
@@ -766,9 +755,7 @@ const quitting = quitWithServer({
 
     const { files } = await unsavedText();
 
-    return (
-      (await mayDropChanges(files)) && stopForQuit((command) => runServer(command, "stop"))
-    );
+    return (await mayDropChanges(files)) && stopForQuit((command) => runServer(command, "stop"));
   },
   installUpdate: async () => updates?.installOnQuit(),
   quit: () => app.quit(),
@@ -863,7 +850,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   reviveServer(link.connection, {
     crashed: async () =>
       serverCommand !== undefined && serverCrashed(await serverCommand, socketPath),
-    start: () => updatingServer.state().kind !== "restarting" && void keepServer(),
+    start: () =>
+      updatingServer.state().kind !== "restarting" && void keepServer(controlledServer()),
   });
 
   guardAppSession(session.defaultSession);

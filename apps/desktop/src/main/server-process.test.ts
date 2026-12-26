@@ -58,6 +58,7 @@ describe("ensureServer", () => {
     const nyte = await fakeNyte({ state: "stopped", this_build: "aaa" });
 
     await writeFile(join(nyte.command.nyteHome, "exit"), "1");
+    await writeFile(join(nyte.command.nyteHome, "stderr"), "✗ work would be lost\n");
     await expect(ensureServer(nyte.command)).resolves.toEqual({
       kind: "failed",
       message: "work would be lost",
