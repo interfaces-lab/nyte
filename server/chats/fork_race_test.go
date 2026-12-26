@@ -22,11 +22,7 @@ func (s *scene) after(method string, input params, meanwhile func()) *nytetest.R
 
 	var chat id.Chat
 	parsed(s.t, &chat, s.chat)
-	read, goOn := make(chan struct{}), make(chan struct{})
-	chats.AfterPathRead(chat, func() {
-		close(read)
-		<-goOn
-	})
+	read, goOn := chats.HoldPath(chat)
 	input["chat"] = s.chat
 	asked := s.Owner().Dial().Watch(method, input)
 	select {
@@ -35,7 +31,7 @@ func (s *scene) after(method string, input params, meanwhile func()) *nytetest.R
 		s.t.Fatalf("%s never read the path", method)
 	}
 	func() {
-		defer close(goOn)
+		defer goOn()
 		meanwhile()
 	}()
 

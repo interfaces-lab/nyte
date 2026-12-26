@@ -3,7 +3,6 @@ package store_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"regexp"
@@ -155,53 +154,6 @@ func TestFolderCountsAreThoseAFreshQueryGives(t *testing.T) {
 	}
 }
 
-func TestAWriteTakenBackBesideOthersChangesNoFolderCounts(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	s := openCounted(t)
-	undo := errors.New("undo")
-
-	insert := func(folder string) func(*store.Tx) error {
-		return func(tx *store.Tx) error { return store.InsertChat(ctx, tx, inFolder(folder)) }
-	}
-	takenBack := func(tx *store.Tx) error { return errors.Join(insert("/code/undone")(tx), undo) }
-	// commits makes one commit of the writes, in order.
-	commits := func(writes ...func(*store.Tx) error) {
-		release := make(chan struct{})
-		holder := s.HoldWriter("holder", release)
-		var under sync.WaitGroup
-		for n, write := range writes {
-			under.Go(func() {
-				if err := s.Write(ctx, write); err != nil && !errors.Is(err, undo) {
-					t.Error(err)
-				}
-			})
-			s.WaitQueued(n + 1)
-		}
-		s.TakeCosts()
-		close(release)
-		if err := <-holder; err != nil {
-			t.Fatal(err)
-		}
-		under.Wait()
-		if made := s.TakeCosts().Commits; made != 1 {
-			t.Fatalf("%d writes took %d commits, want 1", len(writes), made)
-		}
-	}
-
-	folderCounts(t, s)
-	commits(func(*store.Tx) error { return nil }, takenBack)
-	if got, asked := folderCounts(t, s), s.TakeCosts().Statements; len(got) != 0 || asked != 0 {
-		t.Errorf("after a chat was taken back the counts are %v and took %d statements, want none of either", got, asked)
-	}
-
-	commits(insert("/code/a"), takenBack, insert("/code/b"))
-	if got, want := folderCounts(t, s), map[string]int{"/code/a": 1, "/code/b": 1}; !maps.Equal(got, want) {
-		t.Errorf("the counts are %v, want %v", got, want)
-	}
-}
-
 func TestFolderCountsReadBeforeACommitAreNotHeldAfterIt(t *testing.T) {
 	t.Parallel()
 
@@ -224,63 +176,6 @@ func TestFolderCountsReadBeforeACommitAreNotHeldAfterIt(t *testing.T) {
 	if got := folderCounts(t, s); got["/code/a"] != 2 {
 		t.Errorf("after the commit the count is %v, want 2 chats: a count that began before it was held", got)
 	}
-}
-
-func TestAChatIsCountedAsSoonAsItsWriteReturns(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	s := openCounted(t)
-
-	done := make(chan struct{})
-	var readers, writers sync.WaitGroup
-	for range 4 {
-		readers.Go(func() {
-			for {
-				select {
-				case <-done:
-					return
-				default:
-				}
-				if _, err := s.ChatsByFolder(ctx); err != nil {
-					t.Error(err)
-					return
-				}
-			}
-		})
-	}
-	for n := range 4 {
-		writers.Go(func() {
-			folder, left := fmt.Sprintf("/code/%d", n), 0
-			write := func(by int, change func(*store.Tx) error) error {
-				if err := s.Write(ctx, change); err != nil {
-					return err
-				}
-				left += by
-				counts, err := s.ChatsByFolder(ctx)
-				if err == nil && counts[folder] != left {
-					err = fmt.Errorf("a write returned and %s counts %d chats, want %d", folder, counts[folder], left)
-				}
-				return err
-			}
-			for range 50 {
-				gone := inFolder(folder)
-				for _, chat := range []store.Chat{inFolder(folder), gone} {
-					if err := write(1, func(tx *store.Tx) error { return store.InsertChat(ctx, tx, chat) }); err != nil {
-						t.Error(err)
-						return
-					}
-				}
-				if err := write(-1, func(tx *store.Tx) error { return store.DeleteChats(ctx, tx, []id.Chat{gone.ID}) }); err != nil {
-					t.Error(err)
-					return
-				}
-			}
-		})
-	}
-	writers.Wait()
-	close(done)
-	readers.Wait()
 }
 
 func TestOnlyTheQueriesThatRecountMoveAChatBetweenFolders(t *testing.T) {

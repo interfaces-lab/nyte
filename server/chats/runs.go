@@ -325,8 +325,6 @@ func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegatePa
 	return c.serveClaim(ctx, taken, work, emit)
 }
 
-var readingAhead = func(id.Chat) {}
-
 // readAhead reads the history of the run next finds, so that the write that
 // claims the run, which every other write waits for, reads only what the chat
 // gained since. next queries first: that is what pins the snapshot, which an
@@ -341,7 +339,7 @@ func (c *Chats) readAhead(ctx context.Context, next func(store.Reader) (store.Ru
 		return err
 	})
 	if len(read) > 0 {
-		readingAhead(read[0].Chat)
+		pathRead(read[0].Chat)
 	}
 	return read, err
 }

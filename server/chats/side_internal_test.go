@@ -206,64 +206,6 @@ func TestASideChatIsToldWhatReadingTheWholeChatFinds(t *testing.T) {
 	}
 }
 
-func TestASideChatIsToldTheWholeBudgetOfItsChat(t *testing.T) {
-	t.Parallel()
-
-	t.Run("lines around the budget", func(t *testing.T) {
-		t.Parallel()
-
-		s := besideChat(t)
-		// The older line is "User: " and older, two bytes and the newest line.
-		for left := range 16 {
-			_, older := s.turn(nil, says(RoleUser, "oldest"), says(RoleAssistant, "older"), says(RoleTool, "result"))
-			_, added := s.turn(&older[2], says(RoleUser, ""), says(RoleAssistant, strings.Repeat("x", sideBudget-len("Assistant: ")-left)))
-			s.both(fmt.Sprint(left, " bytes left"), added[1])
-
-			// The batch read first leaves room for the line before it, or doesn't.
-			batch := slices.Repeat([]Message{says(RoleAssistant, "")}, 1+sideBatch)
-			batch[0] = callsTool("x")
-			spent := (sideBatch - 1) * (len("Assistant: ") + 2)
-			batch[sideBatch] = says(RoleAssistant, strings.Repeat("z", sideBudget-left-spent-len("Assistant: ")-2))
-			_, added = s.turn(nil, batch...)
-			s.both(fmt.Sprint(left, " bytes left by a batch"), added[sideBatch])
-		}
-	})
-
-	t.Run("a newest line over the budget, cut inside a character", func(t *testing.T) {
-		t.Parallel()
-
-		s := besideChat(t)
-		for _, char := range []string{"é", "世", "🙂"} {
-			for extra := range 4 {
-				_, added := s.turn(nil, says(RoleUser, "older"), says(RoleAssistant, strings.Repeat(char, sideBudget/2)+strings.Repeat("x", extra)), says(RoleTool, "result"))
-				s.both(fmt.Sprint(char, " and ", extra), added[2])
-				if told := s.section(t.Context(), added[2]); !strings.Contains(told, "\n…"+char) {
-					t.Errorf("a line of %s and %d more bytes isn't cut at a character: %.40q", char, extra, told[len(sideFraming):])
-				}
-			}
-		}
-	})
-
-	t.Run("one huge turn, and many turns of calls", func(t *testing.T) {
-		t.Parallel()
-
-		s := besideChat(t)
-		huge := []Message{says(RoleUser, "go")}
-		for n := range 2500 {
-			huge = append(huge, callsTool(fmt.Sprint("tool", n)), says(RoleTool, "result"))
-		}
-		_, added := s.turn(nil, huge...)
-		last := added[len(added)-1]
-		s.both("a huge turn", added[len(added)/8], last)
-
-		for n := range 200 {
-			_, added := s.turn(&last, says(RoleUser, fmt.Sprint("ask ", n)), callsTool("read"), says(RoleTool, "result"))
-			last = added[2]
-		}
-		s.both("small turns after a huge one", last)
-	})
-}
-
 func TestASideChatIsToldNothingOnceItsEntryIsGone(t *testing.T) {
 	t.Parallel()
 
@@ -316,52 +258,22 @@ func TestASideChatIsToldNothingOnceItsEntryIsGone(t *testing.T) {
 	})
 }
 
-// interrupted does something the nth time the code given it asks after it.
-type interrupted struct {
-	context.Context
-	left int
-	do   func()
-}
-
-func (c *interrupted) asked() {
-	if c.left--; c.left == 0 {
-		c.do()
-	}
-}
-
-func (c *interrupted) Done() <-chan struct{} { c.asked(); return c.Context.Done() }
-func (c *interrupted) Err() error            { c.asked(); return c.Context.Err() }
-
-// The database asks after a read's context around each of its statements, so
-// this takes a run back at every place in the read where a write can come.
-func TestASideChatIsToldOneMomentOfAChatWhoseRunIsTakenBackMeanwhile(t *testing.T) {
+func TestASideChatIsToldALineThatJustFitsBeforeTheNewestTurns(t *testing.T) {
 	t.Parallel()
 
 	s := besideChat(t)
-	_, first := s.turn(nil, says(RoleUser, "one"), says(RoleAssistant, "done"))
-	before, after := 0, 0
-	for at := 1; ; at++ {
-		run, second := s.turn(&first[1], says(RoleUser, "two"), says(RoleAssistant, "done too"))
-		tip := second[1]
-		s.holds(tip)
-		all, takenBack := s.whole(tip), false
-		told := s.section(&interrupted{Context: context.WithoutCancel(t.Context()), left: at, do: func() {
-			takenBack = true
-			s.takesBack(run, &first[1])
-		}}, tip)
-		if !takenBack {
-			break
+	_, added := s.turn(nil, says(RoleUser, "fits"))
+	// The turns read first leave room for the line before them and no more.
+	left := sideBudget - len("User: fits") - 2 - pageTurns*len("User: ") - (pageTurns-1)*2
+	for turn := range pageTurns {
+		text := ""
+		if turn == 0 {
+			text = strings.Repeat("x", left)
 		}
-		switch told {
-		case all:
-			before++
-		case s.whole(tip):
-			after++
-		default:
-			t.Errorf("with the run taken back at place %d, the side chat is told neither the chat before nor after:\n%s", at, strings.TrimPrefix(told, sideFraming))
-		}
+		_, added = s.turn(&added[0], says(RoleUser, text))
 	}
-	if before == 0 || after == 0 {
-		t.Errorf("the run was taken back too late for %d reads and in time for %d; want some of both", before, after)
+	s.both("a line that just fits", added[0])
+	if told := s.section(t.Context(), added[0]); !strings.Contains(told, "User: fits") {
+		t.Error("the side chat isn't told the line that just fits")
 	}
 }

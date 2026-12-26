@@ -17,7 +17,6 @@ import (
 
 const (
 	sideBudget = 24_000
-	sideBatch  = 128
 
 	sideFraming = "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace. " +
 		"Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task. " +
@@ -94,20 +93,17 @@ func (c *Chats) sideSection(ctx context.Context, side store.Side) (resources.Sec
 						speakers = append(speakers, entry.ID)
 					}
 				}
-				for len(speakers) > 0 && size <= sideBudget+2 {
-					at := max(0, len(speakers)-sideBatch)
-					nodes, err := store.EntriesByID[Message](ctx, from, side.Chat, speakers[at:])
-					if err != nil {
-						return err
-					}
-					var said []string
-					for _, node := range nodes {
-						for _, line := range sideLines(node.Body) {
-							said, size = append(said, line), size+len(line)+2
-						}
-					}
-					lines, speakers = append(said, lines...), speakers[:at]
+				nodes, err := store.EntriesByID[Message](ctx, from, side.Chat, speakers)
+				if err != nil {
+					return err
 				}
+				var said []string
+				for _, node := range nodes {
+					for _, line := range sideLines(node.Body) {
+						said, size = append(said, line), size+len(line)+2
+					}
+				}
+				lines = append(said, lines...)
 			}
 			return nil
 		})

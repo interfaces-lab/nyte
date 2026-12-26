@@ -266,38 +266,26 @@ func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[
 }
 
 func (c *Chats) move(ctx context.Context, _ api.Owner, p entryParams) (api.None, error) {
-	// The path to an entry of an idle chat never changes, so it is read before
-	// the write, which every other write waits for.
-	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		if err := movable(ctx, from, p); err != nil {
-			return err
-		}
-		path, err := store.Path[Message](ctx, from, p.Chat, p.Entry)
-		if err != nil {
-			return err
-		}
-		if _, open := calls(path); len(open) > 0 {
-			return apiErrf(api.CodeConflict, "entry %s leaves tool call %q without its result; move to an entry after the results", p.Entry, open[0].ID)
-		}
-		return nil
-	}); err != nil {
+	// The path to an entry never changes, so it is read before the write, which
+	// every other write waits for.
+	path, err := store.Path[Message](ctx, c.store, p.Chat, p.Entry)
+	if err != nil {
 		return api.None{}, err
+	}
+	if _, open := calls(path); len(open) > 0 {
+		return api.None{}, apiErrf(api.CodeConflict, "entry %s leaves tool call %q without its result; move to an entry after the results", p.Entry, open[0].ID)
 	}
 	pathRead(p.Chat)
 
 	return c.write(ctx, func(tx *store.Tx) error {
-		if err := movable(ctx, tx, p); err != nil {
+		if _, err := requireEntry(ctx, tx, p.Chat, p.Entry); err != nil {
+			return err
+		}
+		if err := requireIdle(ctx, tx, p.Chat, "move to another entry"); err != nil {
 			return err
 		}
 		return store.MoveHead(ctx, tx, p.Chat, p.Entry)
 	})
-}
-
-func movable(ctx context.Context, from store.Reader, p entryParams) error {
-	if _, err := requireEntry(ctx, from, p.Chat, p.Entry); err != nil {
-		return err
-	}
-	return requireIdle(ctx, from, p.Chat, "move to another entry")
 }
 
 func resent(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry, text string, paths []string) (bool, error) {

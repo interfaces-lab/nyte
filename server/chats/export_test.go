@@ -13,21 +13,16 @@ type heldHalt struct {
 	release chan struct{}
 }
 
-var heldClaims, pathReads sync.Map
+var heldPaths sync.Map
 
-type heldClaim struct{ at, release chan struct{} }
+type heldPath struct{ at, release chan struct{} }
 
 func init() {
-	readingAhead = func(chat id.Chat) {
-		if held, ok := heldClaims.LoadAndDelete(chat); ok {
-			h := held.(*heldClaim)
+	pathRead = func(chat id.Chat) {
+		if held, ok := heldPaths.LoadAndDelete(chat); ok {
+			h := held.(*heldPath)
 			close(h.at)
 			<-h.release
-		}
-	}
-	pathRead = func(chat id.Chat) {
-		if meanwhile, ok := pathReads.LoadAndDelete(chat); ok {
-			meanwhile.(func())()
 		}
 	}
 	halting = func(c *Chats, run id.Run) {
@@ -48,20 +43,16 @@ func HoldHalt(run id.Run) (held <-chan *Chats, release func()) {
 	})
 }
 
-// HoldClaim holds the next claim that reads the chat's history ahead, between
-// that and its write.
-func HoldClaim(chat id.Chat) (held <-chan struct{}, release func()) {
-	h := &heldClaim{at: make(chan struct{}), release: make(chan struct{})}
-	heldClaims.Store(chat, h)
+// HoldPath holds the next claim, move or fork of the chat between its read of
+// the path and its write.
+func HoldPath(chat id.Chat) (held <-chan struct{}, release func()) {
+	h := &heldPath{at: make(chan struct{}), release: make(chan struct{})}
+	heldPaths.Store(chat, h)
 	return h.at, sync.OnceFunc(func() {
-		heldClaims.Delete(chat)
+		heldPaths.Delete(chat)
 		close(h.release)
 	})
 }
-
-// AfterPathRead runs meanwhile once, between the next read of a path that a
-// move or fork of the chat makes and its write.
-func AfterPathRead(chat id.Chat, meanwhile func()) { pathReads.Store(chat, meanwhile) }
 
 func (c *Chats) Running(run id.Run, call string) *ToolCall {
 	c.mu.Lock()

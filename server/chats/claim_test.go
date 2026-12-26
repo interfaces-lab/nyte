@@ -21,7 +21,7 @@ func (s *scene) holdsClaim(chat, method string, ask params) (claim *nytetest.Str
 	if err := named.UnmarshalText([]byte(chat)); err != nil {
 		s.t.Fatal(err)
 	}
-	held, release := chats.HoldClaim(named)
+	held, release := chats.HoldPath(named)
 	s.t.Cleanup(release)
 	claim = s.engine.Watch(method, ask)
 	<-held

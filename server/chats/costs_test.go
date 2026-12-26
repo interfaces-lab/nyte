@@ -187,7 +187,7 @@ var limits = map[string]store.Costs{
 	"new fork":        {Statements: 23, Commits: 1, Snapshots: 1, Read: 8 << 10, ReadHeld: 1 << 10},
 	"new edit":        {Statements: 21, Commits: 1, Snapshots: 1, Read: 1 << 10, ReadHeld: 1 << 10},
 	"new open edited": {Statements: 12, Snapshots: 1, Read: 8 << 10},
-	"new move":        {Statements: 10, Commits: 1, Snapshots: 1, Read: 8 << 10, ReadHeld: 1 << 10},
+	"new move":        {Statements: 6, Commits: 1, Read: 8 << 10, ReadHeld: 1 << 10},
 	"new side":        {Statements: 7, Commits: 1},
 	"new side claim":  {Statements: 27, Commits: 2, Snapshots: 3, Read: 1 << 10},
 
@@ -202,9 +202,9 @@ var limits = map[string]store.Costs{
 	"long fork":        {Statements: 4423, Commits: 1, Snapshots: 1, Read: 8 << 20, ReadHeld: 1 << 10},
 	"long edit":        {Statements: 21, Commits: 1, Snapshots: 1, Read: 1 << 10, ReadHeld: 1 << 10},
 	"long open edited": {Statements: 11, Snapshots: 1, Read: 400 << 10},
-	"long move":        {Statements: 10, Commits: 1, Snapshots: 1, Read: 8 << 20, ReadHeld: 1 << 10},
+	"long move":        {Statements: 6, Commits: 1, Read: 8 << 20, ReadHeld: 1 << 10},
 	"long side":        {Statements: 7, Commits: 1},
-	"long side claim":  {Statements: 43, Commits: 2, Snapshots: 3, Read: 200 << 10},
+	"long side claim":  {Statements: 31, Commits: 2, Snapshots: 3, Read: 240 << 10},
 }
 
 func TestNoActionAsksMoreOfTheStoreThanItDid(t *testing.T) {

@@ -18,8 +18,8 @@ type forkParams struct {
 	Entry *id.Entry `json:"entry,omitzero"`
 }
 
-// pathRead lets a test act between a move or fork's read of a path and its
-// write.
+// pathRead lets a test act between a read of a chat's path and the write it is
+// for.
 var pathRead = func(id.Chat) {}
 
 func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, error) {
