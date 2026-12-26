@@ -247,10 +247,12 @@ async function edit(script: Script, line: string): Promise<void> {
 
 async function ask(script: Script, line: string): Promise<void> {
   const [question = "", ...labels] = line.split("|").map((field) => field.trim());
-  const actions = labels.map((label) => ({ id: label, label }));
-  const answer = await script.turn.ask(question, actions.length > 0 ? actions : undefined);
+  const options = labels.map((label) => ({ label }));
+  const answer = await (options.length > 0
+    ? script.turn.askQuestions([{ question, options }])
+    : script.turn.ask(question));
 
-  await say(script, `You answered: ${answer.action ?? answer.text ?? ""}`);
+  await say(script, `You answered: ${answer.answers?.[0]?.join(", ") ?? answer.text ?? ""}`);
 }
 
 async function pause(script: Script, seconds: string): Promise<void> {

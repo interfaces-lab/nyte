@@ -20,6 +20,7 @@ export const CLIENT = { clientName: "Nyte", settings: {} };
 const refreshes = new Map<string, Promise<unknown>>();
 
 export function oauthStore(server: Server, name: string, url: string): McpOAuthServerStore {
+  let refreshing = false;
   const key = `oauth:${name}:${createHash("sha256").update(url).digest("hex").slice(0, 16)}`;
   const read = async () => {
     const blob = await server.call("blobs.read", { name: BLOB });
@@ -34,6 +35,8 @@ export function oauthStore(server: Server, name: string, url: string): McpOAuthS
       for (let attempt = 1; ; attempt += 1) {
         const { held, version } = await read();
 
+        // WARNING: the server was signed out of or removed while the provider answered.
+        if (refreshing && held[key] === undefined) return;
         try {
           await server.call("blobs.write", {
             name: BLOB,
@@ -50,7 +53,16 @@ export function oauthStore(server: Server, name: string, url: string): McpOAuthS
       }
     },
     withRefreshLock(fn) {
-      const run = (refreshes.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+      const refresh = async () => {
+        refreshing = true;
+
+        try {
+          return await fn();
+        } finally {
+          refreshing = false;
+        }
+      };
+      const run = (refreshes.get(key) ?? Promise.resolve()).catch(() => undefined).then(refresh);
       refreshes.set(key, run);
       return run;
     },

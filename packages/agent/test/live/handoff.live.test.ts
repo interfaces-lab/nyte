@@ -59,15 +59,18 @@ async function toolSteps(started: Rig, chat: IdChat): Promise<ChatsStep[]> {
   return (steps ?? []).filter((step) => step.kind === "tool");
 }
 
-test.runIf(live).each(MODELS.map(({ provider }) => provider))(
+test.runIf(live).for(MODELS.map(({ provider }) => provider))(
   "%s hands work to the next harness, gets its report, and links the subagent",
-  async (provider) => {
+  { timeout: TURN_MS },
+  async (provider, context) => {
     const models = signedIn();
     const at = models.findIndex((each) => each.provider === provider);
     const model = models[at];
     const child = models[(at + 1) % models.length];
 
-    if (rig === undefined || model === undefined || child === undefined) return;
+    if (rig === undefined || model === undefined || child === undefined) {
+      return context.skip(`${provider} isn't signed in here.`);
+    }
     const said = word();
     const { chat, events } = await rig.newChat({ model, folder: tempFolder() });
     const input = { task: `Reply with exactly ${said} and nothing else.`, model: child };
@@ -88,17 +91,17 @@ test.runIf(live).each(MODELS.map(({ provider }) => provider))(
       { child: chats[0]?.id, outcome: "ok" },
     ]);
   },
-  TURN_MS,
 );
 
 test.runIf(live)(
   "one chat goes through every harness and back, each told what the others said, and the first goes on in its own session",
-  async () => {
-    if (rig === undefined) return;
+  async (context) => {
     const models = signedIn();
     const [first] = models;
 
-    if (first === undefined) return;
+    if (rig === undefined || first === undefined) {
+      return context.skip("No harness is signed in here.");
+    }
     const { chat, events } = await rig.newChat({ model: first, folder: tempFolder() });
     const words: string[] = [];
     const engine = dial(rig.test.engineSocket);

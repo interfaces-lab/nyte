@@ -5,6 +5,7 @@ import { extensionHost } from "@nyte-ai/sdk/server";
 import { ACP_AGENTS } from "./acp/agents.ts";
 import { acpHarness } from "./acp/harness.ts";
 import { apiEngine } from "./api/engine.ts";
+import { agentUpdatesExtension } from "./extensions/agent-updates.ts";
 import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
 import { codeExtension } from "./extensions/code.ts";
@@ -43,12 +44,14 @@ async function main(): Promise<void> {
   const nyteHomeDir = process.env["NYTE_HOME"] ?? path.join(os.homedir(), ".nyte");
   const isTestMode = process.env["NYTE_TEST"] === "1";
   const api = apiEngine({ link, home: nyteHomeDir });
-  const externalEngines: ProviderEngine[] = isTestMode
-    ? []
-    : [
-        harnessEngine({ link }),
-        harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
-      ];
+  const harnesses = isTestMode ? undefined : harnessEngine({ link });
+  const externalEngines: ProviderEngine[] =
+    harnesses === undefined
+      ? []
+      : [
+          harnesses,
+          harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
+        ];
   const providers = createProviders({
     engines: [api, ...externalEngines],
     scripted: isTestMode
@@ -77,6 +80,9 @@ async function main(): Promise<void> {
     secretsExtension(),
     questionExtension(),
     webExtension(),
+    ...(harnesses === undefined
+      ? []
+      : [agentUpdatesExtension((on) => harnesses.updateAutomatically(on))]),
   ]);
 
   try {

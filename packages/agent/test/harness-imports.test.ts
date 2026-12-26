@@ -379,3 +379,22 @@ test("a rollout of today's Codex reads from the items it completed, not the mode
     { role: "assistant", parts: ["It builds now."] },
   ]);
 });
+
+test("an older rollout with one completed item among the model's records still reads from the records", async () => {
+  const file = path.join(home, "rollout.jsonl");
+  const [meta, ...rest] = codexRecords;
+
+  writeFileSync(
+    file,
+    lines([
+      meta,
+      ...rest,
+      completed("2026-01-02T03:04:10.000Z", { type: "Plan", id: "p1", text: "1. Add a README" }),
+    ]),
+  );
+  const read = await readCodexRollout(file, FOLDER);
+
+  writeFileSync(file, lines(codexRecords));
+  expect(shape(read.said)).toEqual(shape((await readCodexRollout(file, FOLDER)).said));
+  expect(shape(read.said)[0]).toEqual({ role: "user", parts: ["Add a README"] });
+});

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type {
   ActivityAct,
   ActivityAction,
+  ActivityQuestion,
   ChatsLiveKind,
   ChatsOutcome,
   IdChat,
@@ -15,9 +16,11 @@ import type { AgentPrompt } from "../agents/prompt.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import type { AgentWriter } from "../agents/writer.ts";
 import type { Listed, SignIn } from "../providers/provider.ts";
-import { records } from "../read.ts";
+import { nonEmpty, records } from "../read.ts";
+import type { Json } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { JobReport } from "../turn.ts";
+import type { AgentCli } from "./installation.ts";
 
 export type HarnessDetectionResult =
   | {
@@ -91,11 +94,22 @@ export interface SessionModel {
   readonly modes: readonly ModelsMode[];
 }
 
+/** What the owner thinks of the folder. Told only to a harness that heeds it. */
+export interface FolderTrust {
+  /** The agent mustn't be made to trust the folder. */
+  readonly untrusted: boolean;
+  /** The folders the agent has to take for untrusted, whatever it has on file. */
+  readonly distrust: readonly string[];
+}
+
 export interface SessionOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
   readonly resume?: string;
   readonly ephemeral?: boolean;
+  readonly trust?: FolderTrust | undefined;
+  /** Finds what starts a program without the folder choosing it. Without it the program is looked for on the PATH. */
+  readonly find?: (name: string) => Promise<readonly string[] | undefined>;
   readonly model: SessionModel;
   readonly tools?: Pick<AgentTools, "url" | "token">;
   readonly signal?: AbortSignal;
@@ -106,6 +120,7 @@ export interface SessionOptions {
 export interface TurnSink {
   readonly writer: AgentWriter;
   ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
+  askQuestions(questions: ActivityQuestion[]): Promise<ActivityAct>;
   retrying(attempt: number, delayMs: number, reason: string): void;
   progress(item: string, kind: ChatsLiveKind, text: string): void;
   reportJob(id: string, report: JobReport): void;
@@ -137,6 +152,10 @@ export interface Harness {
   readonly id: string;
   readonly name: string;
   readonly maxToolWaitS?: number;
+  /** Its command, when Nyte knows how that is installed and updated. */
+  readonly cli?: AgentCli;
+  /** Whether it is told of a folder the owner doesn't trust, and starts again once that changes. */
+  readonly heedsTrust?: boolean;
   detect(options: DetectOptions): Promise<HarnessDetectionResult>;
   open(options: SessionOptions): Promise<HarnessSession>;
   signIn?(request: SignIn, env: NodeJS.ProcessEnv): Promise<void>;
@@ -172,18 +191,14 @@ export async function promptUser(
   sink: TurnSink,
   text: string,
   options: readonly string[],
-  allowMultiple = false,
 ): Promise<string | undefined> {
   const actions: ActivityAction[] = options.map((label, index) => ({
     id: `option_${index}`,
     label,
   }));
-  const showActions = !allowMultiple && actions.length > 0;
-  const promptText =
-    !showActions && options.length > 0 ? `${text}\n\nChoose any of: ${options.join(", ")}` : text;
   const response = await sink.ask(
-    promptText,
-    showActions ? [...actions, { id: "dismiss", label: "Dismiss" }] : undefined,
+    text,
+    actions.length > 0 ? [...actions, { id: "dismiss", label: "Dismiss" }] : undefined,
   );
 
   if (response.dismiss === true || response.action === "dismiss") return undefined;
@@ -193,6 +208,41 @@ export async function promptUser(
     response.text ??
     response.action ??
     ""
+  );
+}
+
+/** An agent's own question as the owner's clients show it. */
+export function agentQuestion(text: string, asked: Json, multiple: boolean): ActivityQuestion {
+  const header = nonEmpty(asked["header"]);
+  const options = records(asked["options"]).flatMap((option) => {
+    const label = nonEmpty(option["label"]);
+    const description = nonEmpty(option["description"]);
+
+    return label === undefined
+      ? []
+      : [{ label, ...(description === undefined ? {} : { description }) }];
+  });
+
+  return {
+    question: text,
+    ...(header === undefined ? {} : { header }),
+    ...(options.length === 0 ? {} : { options }),
+    ...(multiple ? { multiple: true } : {}),
+  };
+}
+
+/** What the owner answered to each question, or nothing once they dismissed them. */
+export async function askQuestions(
+  sink: TurnSink,
+  questions: ActivityQuestion[],
+): Promise<readonly (readonly string[])[] | undefined> {
+  if (questions.length === 0) return [];
+  const { action, answers, dismiss, text = "" } = await sink.askQuestions(questions);
+
+  if (dismiss === true || action === "dismiss") return undefined;
+
+  return questions.map((_, index) =>
+    (answers?.[index] ?? (index === 0 ? [text] : [])).filter((answer) => answer.trim() !== ""),
   );
 }
 

@@ -2,6 +2,7 @@ import { randomUUIDv7 } from "node:crypto";
 import type {
   ActivityAct,
   ActivityAction,
+  ActivityQuestion,
   ApiJSONObject,
   ChatsEntry,
   ChatsLiveKind,
@@ -93,6 +94,10 @@ export interface Turn {
   readonly compaction?: StoreCompaction;
   readonly untitled?: boolean;
   readonly cutOff?: boolean;
+  /** The owner doesn't trust the folder with the whole repository it is in. An older server doesn't say. */
+  readonly untrusted?: boolean;
+  /** The folders an agent with a trust of its own has to take for untrusted, as the owner denied one of them. */
+  readonly distrust?: readonly string[];
   readonly toolKinds?: readonly ChatsToolKind[];
   lastEntry(): IdEntry;
   tools(): Promise<ExtensionsTool[]>;
@@ -101,6 +106,8 @@ export interface Turn {
   reportJob(id: string, report: JobReport): void;
   /** Saves a message. `shown` names the progress items it is made of, which it takes the place of. */
   append(parts: ChatsPart[], usage?: StoreUsage, shown?: readonly string[]): Promise<ChatsEntry>;
+  /** Adds what the run spent that no message carries. */
+  spend(usage: StoreUsage): Promise<void>;
   compact(summary: string): Promise<ChatsEntry>;
   result(result: ToolResult): Promise<ChatsEntry>;
   callTool(call: string): Promise<ChatsMessage>;
@@ -111,6 +118,8 @@ export interface Turn {
     signal: AbortSignal,
   ): Promise<Result<"tools.run">>;
   ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
+  /** Questions the owner answers with a choice or in their own words. */
+  askQuestions(questions: ActivityQuestion[]): Promise<ActivityAct>;
   take(options?: TakeOptions): Promise<ChatsEntry[]>;
   attachment(path: string): Promise<Result<"runs.attachment">>;
   readBlob(name: string, callSignal?: AbortSignal): Promise<string | undefined>;
@@ -154,6 +163,28 @@ export function openTurn(
     });
   };
 
+  const askOwner = async (
+    asked: Pick<Params<"activity.notify">, "msg" | "actions" | "questions">,
+  ): Promise<ActivityAct> => {
+    const questionNotification = {
+      id: `${runId}/question_${randomUUIDv7()}`,
+      app: "agent",
+      state: "blocked",
+      kind: "question",
+      chat: claimed.chat.id,
+      run: runId,
+      ...asked,
+    } satisfies Params<"activity.notify">;
+
+    for await (const act of server.watch("activity.notify", questionNotification, {
+      signal: claimSignal,
+    })) {
+      return act;
+    }
+
+    throw new Error("The question was withdrawn before the owner answered it.");
+  };
+
   const drainProgress = async (): Promise<void> => {
     clearTimeout(flushTimer);
     flushTimer = undefined;
@@ -187,6 +218,8 @@ export function openTurn(
       compaction: claimed.compact,
       untitled: claimed.untitled,
       cutOff: claimed.cut_off,
+      untrusted: claimed.untrusted,
+      distrust: claimed.distrust,
       toolKinds: claimed.tools,
 
       lastEntry: () => latestEntry?.id ?? claimed.run.input,
@@ -327,6 +360,10 @@ export function openTurn(
         );
       },
 
+      async spend(usage) {
+        await server.call("runs.spend", { run: runId, usage }, { signal: claimSignal });
+      },
+
       async compact(text) {
         await drainProgress();
         const id: IdEntry = claimed.compact?.id ?? `entry_${randomUUIDv7()}`;
@@ -360,26 +397,9 @@ export function openTurn(
         );
       },
 
-      async ask(text, actions) {
-        const questionNotification = {
-          id: `${runId}/question_${randomUUIDv7()}`,
-          app: "agent",
-          state: "blocked",
-          kind: "question",
-          msg: text,
-          chat: claimed.chat.id,
-          run: runId,
-          actions,
-        } satisfies Params<"activity.notify">;
+      ask: (text, actions) => askOwner({ msg: text, actions }),
 
-        for await (const act of server.watch("activity.notify", questionNotification, {
-          signal: claimSignal,
-        })) {
-          return act;
-        }
-
-        throw new Error("The question was withdrawn before the owner answered it.");
-      },
+      askQuestions: (questions) => askOwner({ questions }),
 
       async take(options) {
         const after = latestEntry?.id ?? claimed.run.input;

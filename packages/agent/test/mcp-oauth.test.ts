@@ -13,6 +13,7 @@ import type {
 import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
+import { oauthStore } from "../src/extensions/mcp-oauth.ts";
 import { followMcp, mcpControl } from "../src/extensions/mcp.ts";
 
 const POLL = { timeout: 10_000 };
@@ -24,6 +25,8 @@ interface FakeOAuthMcp {
   readonly inits: () => number;
   readonly valid: Set<string>;
   failRefresh: boolean;
+  onCall: (() => Promise<void>) | undefined;
+  onRefresh: (() => Promise<void>) | undefined;
   close(): Promise<void>;
 }
 
@@ -63,6 +66,8 @@ async function startFakeOAuthMcp(): Promise<FakeOAuthMcp> {
     inits: () => inits,
     valid: new Set(),
     failRefresh: false,
+    onCall: undefined,
+    onRefresh: undefined,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -87,6 +92,10 @@ async function startFakeOAuthMcp(): Promise<FakeOAuthMcp> {
   const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const token = req.headers.authorization?.replace(/^Bearer /u, "");
 
+    const rpc = req.method === "POST" ? record(await body(req)) : {};
+
+    if (rpc["method"] === "tools/call") await fake.onCall?.();
+
     if (token === undefined || !fake.valid.has(token)) {
       res
         .writeHead(401, {
@@ -100,7 +109,6 @@ async function startFakeOAuthMcp(): Promise<FakeOAuthMcp> {
 
     if (req.method === "GET") return void res.writeHead(405).end();
     if (req.method === "DELETE") return void res.writeHead(204).end();
-    const rpc = record(await body(req));
     const params = rpc["params"] === undefined ? {} : record(JSON.stringify(rpc["params"]));
 
     if (rpc["id"] === undefined) return void res.writeHead(202).end();
@@ -210,6 +218,7 @@ async function startFakeOAuthMcp(): Promise<FakeOAuthMcp> {
         }
 
         if (grant === "refresh_token") {
+          await fake.onRefresh?.();
           const presented = form.get("refresh_token") ?? "";
 
           if (fake.failRefresh || !refreshTokens.delete(presented)) {
@@ -455,3 +464,69 @@ test("reconnect restarts an MCP server", async () => {
   await expect.poll(() => linear.inits(), POLL).toBe(before + 1);
   await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
 }, 30_000);
+
+test("when a sign-in is refused, every call going says to sign in again, not only the first", async () => {
+  const { fake: linear } = active();
+  const arrived = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+
+  await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
+  linear.valid.clear();
+  linear.failRefresh = true;
+  linear.onCall = () => {
+    linear.onCall = undefined;
+    arrived.resolve();
+
+    return released.promise;
+  };
+  const slow = callTool("mcp__linear__whoami");
+
+  await arrived.promise;
+  const refused = await callTool("mcp__linear__whoami");
+
+  released.resolve();
+  for (const call of [refused, await slow]) {
+    expect(call.parts[0]?.text).toContain("needs the user to sign in again");
+    expect(call.outcome).toBe("error");
+  }
+  await expect.poll(() => mcpState("linear"), POLL).toBe("needs_sign_in");
+}, 30_000);
+
+test.each(["mcp.logout", "mcp.remove"] as const)(
+  "a refresh that is going when %s forgets the sign-in doesn't bring it back",
+  async (forget) => {
+    const { rig: server, engine: worker, fake: linear } = active();
+    const arrived = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+
+    linear.failRefresh = false;
+    await server.server.call("mcp.add", { name: "linear", url: linear.url });
+    await expect.poll(() => mcpState("linear"), POLL).toBe("needs_sign_in");
+    await login(forget, async (step) => {
+      if (step.type === "open" && step.url !== undefined) {
+        await fetch(await authorizeInBrowser(step.url));
+      }
+    });
+    await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
+
+    linear.valid.clear();
+    linear.onRefresh = () => {
+      linear.onRefresh = undefined;
+      arrived.resolve();
+
+      return released.promise;
+    };
+    const call = callTool("mcp__linear__whoami");
+
+    await arrived.promise;
+    await server.server.call(forget, { name: "linear" });
+    released.resolve();
+    await call;
+
+    const store = oauthStore(worker, "linear", linear.url);
+
+    await store.withRefreshLock(() => Promise.resolve());
+    expect(await store.load()).toBeUndefined();
+  },
+  30_000,
+);

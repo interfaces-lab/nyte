@@ -37,8 +37,8 @@ export async function webFetch(
   try {
     const response = await follow(fetch, url, format, AbortSignal.any([signal, deadline]));
 
-    const mime =
-      (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    const type = response.headers.get("content-type") ?? "";
+    const mime = type.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 
     if (mime.startsWith("image/") && mime !== "image/svg+xml") {
       await response.body?.cancel();
@@ -59,10 +59,10 @@ export async function webFetch(
       throw new Error(`${url.href} is ${mime}; web_fetch reads text and HTML.`);
     }
 
-    const body = new TextDecoder().decode(await readCapped(response, MAX_RESPONSE_BYTES));
+    const body = decoderFor(type).decode(await readCapped(response, MAX_RESPONSE_BYTES));
 
     const text =
-      mime !== "text/html" || format === "html"
+      (mime !== "text/html" && mime !== "application/xhtml+xml") || format === "html"
         ? body
         : format === "markdown"
           ? htmlToMarkdown(body)
@@ -75,6 +75,16 @@ export async function webFetch(
     }
 
     throw error;
+  }
+}
+
+function decoderFor(contentType: string): TextDecoder {
+  const charset = /;\s*charset\s*=\s*"?([^\s;"]+)/iu.exec(contentType)?.[1];
+
+  try {
+    return new TextDecoder(charset);
+  } catch {
+    return new TextDecoder();
   }
 }
 

@@ -40,6 +40,7 @@ function record(textOnly = false): Recorder {
         return ENTRY;
       },
       compact: async () => ENTRY,
+      spend: async () => undefined,
     },
     { textOnly },
   );
@@ -49,6 +50,7 @@ function record(textOnly = false): Recorder {
     sink: {
       writer,
       ask: async () => ({ dismiss: true }),
+      askQuestions: async () => ({ dismiss: true }),
       retrying: () => undefined,
       progress: () => undefined,
       reportJob: () => undefined,

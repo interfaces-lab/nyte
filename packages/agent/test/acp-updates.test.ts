@@ -32,6 +32,7 @@ function track(writes?: Written[]): ReturnType<typeof createTurnUpdateTracker> {
   const sink: TurnSink = {
     writer,
     ask: () => Promise.reject(new Error("The tracker never asks.")),
+    askQuestions: () => Promise.reject(new Error("The tracker never asks.")),
     retrying: () => undefined,
     reportJob: () => undefined,
     progress: () => undefined,

@@ -1,6 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Server } from "@nyte-ai/sdk/server";
 
 function executableSearchDirs(env: NodeJS.ProcessEnv): string[] {
   const homeDir = env["HOME"] ?? os.homedir();
@@ -38,6 +39,31 @@ export function findExecutable(
   return executableSearchDirs(env)
     .map((dir) => path.join(dir, name))
     .find((candidate) => canExecuteFile(candidate));
+}
+
+/**
+ * What to run to start a program in a folder that mustn't choose it. A version manager's shim runs
+ * what the folder it is started in names, so the server is asked for the program behind it, and for
+ * the interpreter of a script.
+ */
+export async function findCommand(
+  name: string,
+  env: NodeJS.ProcessEnv,
+  server: Pick<Server, "call"> | undefined,
+  outside: readonly string[] = [],
+): Promise<readonly string[] | undefined> {
+  if (server === undefined || path.isAbsolute(name)) {
+    const found = findExecutable(name, env);
+
+    return found === undefined ? undefined : [found];
+  }
+  const { command } = await server.call("programs.find", {
+    name,
+    path: executableSearchDirs(env),
+    outside: [...outside],
+  });
+
+  return command;
 }
 
 /**

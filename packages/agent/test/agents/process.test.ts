@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { RpcError, spawnRpcProcess } from "../../src/agents/rpc-process.ts";
+import { RpcError, spawnRpcProcess, UndeliveredError } from "../../src/agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../../src/agents/rpc-process.ts";
 
 const IGNORE: RpcOptions = {
@@ -151,3 +151,79 @@ test("requests, notifications and an agent's own requests cross in both directio
   );
   await rpc.closed;
 });
+
+test("a process counts as gone once it exits, though what it started holds its output open", async () => {
+  const child = Promise.withResolvers<number>();
+  const started = await agent(
+    `const { spawn } = require("node:child_process");
+     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+     process.stdout.write(JSON.stringify({ method: "child", params: child.pid }) + "\\n");
+     process.stdin.once("data", () => process.exit(0));`,
+    "Leaver",
+    { ...IGNORE, onNotification: (_, params) => child.resolve(Number(params)) },
+  );
+  const grandchild = await child.promise;
+
+  await expect(started.request("work", {})).rejects.toThrow(
+    "Leaver exited with code 0 before it was done.",
+  );
+  expect(started.hasExited).toBe(true);
+  await expect(started.request("more", {})).rejects.toThrow(UndeliveredError);
+  expect(alive(grandchild)).toBe(true);
+  await started.kill();
+  await expect.poll(() => alive(grandchild)).toBe(false);
+});
+
+test("a process that closed its output counts as gone, and a message it was sent before may have reached it", async () => {
+  const started = await agent(
+    `process.stdin.once("data", () => process.stdout.end(() => setTimeout(() => process.exit(0), 60)));`,
+    "Leaver",
+  );
+  const lost = await started.request("work", {}).catch((error: unknown) => error);
+
+  expect(lost).toBeInstanceOf(Error);
+  expect(lost).not.toBeInstanceOf(UndeliveredError);
+  expect(started.hasExited).toBe(true);
+});
+
+test("a request to a process that reads nothing ends with its signal and its time limit", async () => {
+  const deaf = await agent("process.stdin.pause(); setInterval(() => {}, 1000);", "Deaf");
+  const long = "x".repeat(4 * 1024 * 1024);
+  const stopping = new AbortController();
+  const waiting = deaf.request("work", long, { signal: stopping.signal });
+
+  stopping.abort(new Error("stopped"));
+  await expect(waiting).rejects.toThrow("stopped");
+  await expect(deaf.request("work", long, { timeoutMs: 20 })).rejects.toThrow(
+    "Deaf didn't answer work in 0.02 s.",
+  );
+  await deaf.kill();
+});
+
+const STUBBORN = `const { spawn } = require("node:child_process");
+  const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log(1); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+  child.stdout.once("data", () => process.stdout.write(JSON.stringify({ method: "child", params: child.pid }) + "\\n"));`;
+
+test.for([
+  ["that ends when it is told", "process.stdin.resume();"],
+  ["that has left by itself", 'process.stdin.once("data", () => process.exit(0));'],
+] as const)(
+  "kill of a process %s also ends a child that ignores SIGTERM",
+  { timeout: 10_000 },
+  async ([, then]) => {
+    const child = Promise.withResolvers<number>();
+    const started = await agent(`${STUBBORN} ${then}`, "Parent", {
+      ...IGNORE,
+      onNotification: (_, params) => child.resolve(Number(params)),
+    });
+    const stubborn = await child.promise;
+
+    if (then.includes("exit")) {
+      await started.notify("leave", {});
+      await started.exited;
+      expect(alive(stubborn)).toBe(true);
+    }
+    await started.kill();
+    expect(alive(stubborn)).toBe(false);
+  },
+);

@@ -43,7 +43,8 @@ import {
 } from "./catalog.ts";
 import { runLoop } from "./loop.ts";
 import type { Clock, LoopHost } from "./loop.ts";
-import { OAUTH_FLOWS_BY_ID } from "./oauth.ts";
+import { OAUTH_FLOWS_BY_ID, RefusedCredentialError } from "./oauth.ts";
+import { failedMessage } from "./wire/http.ts";
 import type { OAuthFlow } from "./oauth.ts";
 import { probeModels } from "./probe.ts";
 import type { Probed } from "./probe.ts";
@@ -345,8 +346,14 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         const refreshed = await flow
           .refresh(credential, fetcher, signal)
           .catch((error: unknown) => {
+            signal.throwIfAborted();
             log(`${provider.id}: ${errorMessage(error)}`);
-            throw expiredSignInFailure(provider.name);
+            throw error instanceof RefusedCredentialError
+              ? expiredSignInFailure(provider.name)
+              : new RunFailure(
+                  "network",
+                  `The sign-in to ${provider.name} couldn't be renewed: ${errorMessage(error)}`,
+                );
           });
         return {
           ...current,
@@ -432,18 +439,28 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   };
 
   const callerFor = (model: Model): Caller => {
-    let auth: Promise<Auth> | undefined;
+    let auth: Auth | undefined;
+    const send = async (
+      request: ModelRequest,
+      signal: AbortSignal,
+      onDelta: DeltaHandler | undefined,
+    ): Promise<AssistantMessage> => {
+      auth ??= await resolveAuth(model, signal);
+      const used = auth;
+      const wire = wiresByApi[model.api];
+      const response = await wire(model, request, used, signal, onDelta);
+      if (response.failure?.class !== "auth") return response;
+      auth = undefined;
+      auth = await resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
+      return wire(model, request, auth, signal, onDelta);
+    };
     return {
       model,
-      async call(request, signal, onDelta) {
-        auth ??= resolveAuth(model, signal);
-        const used = await auth;
-        const wire = wiresByApi[model.api];
-        const response = await wire(model, request, used, signal, onDelta);
-        if (response.failure?.class !== "auth") return response;
-        auth = resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
-        return wire(model, request, await auth, signal, onDelta);
-      },
+      call: (request, signal, onDelta) =>
+        send(request, signal, onDelta).catch((error: unknown) => {
+          if (!(error instanceof RunFailure && error.failure === "network")) throw error;
+          return failedMessage(model, { class: "network", message: error.message });
+        }),
     };
   };
 

@@ -57,6 +57,8 @@ export interface ProviderEngine {
   selectAccount?(account: AccountRef, signal: AbortSignal): Promise<void>;
   renameAccount?(account: AccountRef, label: string, signal: AbortSignal): Promise<void>;
   removeAccount?(account: AccountRef, signal: AbortSignal): Promise<void> | undefined;
+  /** Updates the agent on this computer and answers with its version, or nothing when its listing says why not. */
+  update?(provider: string): Promise<string | undefined>;
   offered?(provider: string): readonly ModelsModel[];
   probe?(request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]>;
   addProvider?(

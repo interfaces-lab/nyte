@@ -109,6 +109,26 @@ describe("web search adapters", () => {
 });
 
 describe("web_search", () => {
+  it("says why a provider refused a search it answered with HTTP 200", async () => {
+    const search = (body: string) =>
+      webSearch({
+        query: "nyte",
+        provider: "exa",
+        key: () => undefined,
+        fetch: recording(body).fetch,
+        signal,
+      });
+
+    await expect(
+      search(frame({ isError: true, content: [{ type: "text", text: "Rate limit exceeded." }] })),
+    ).rejects.toThrow("Exa refused the search: Rate limit exceeded.");
+    await expect(
+      search(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32_602, message: "Bad key" } }),
+      ),
+    ).rejects.toThrow("Exa refused the search: Bad key");
+  });
+
   it("shows hits as markdown headings with their date and text, and says when there are none", async () => {
     const text =
       "Title: Nyte\nURL: https://nyte.test\nPublished: 2026-01-02T00:00:00.000Z\nText: A harness.\n\n---\n\nTitle: N/A\nURL: https://bare.test\nPublished: N/A";
@@ -164,6 +184,29 @@ describe("web_fetch", () => {
 
     expect(text.length).toBeLessThanOrEqual(CLIP_CHARS);
     expect(text).toMatch(/^a+\n\n\[… [\d,]+ characters cut\]$/u);
+  });
+
+  it("reads a page in the charset it names, or as UTF-8 when it names none it knows", async () => {
+    const latin = Uint8Array.of(0x63, 0x61, 0x66, 0xe9);
+    const read = (type: string, body: string | Uint8Array<ArrayBuffer>) =>
+      webFetch(
+        async () => new Response(body, { headers: { "content-type": type } }),
+        { url: "https://old.test" },
+        signal,
+      );
+
+    expect(await read("text/plain; charset=iso-8859-1", latin)).toBe("café");
+    expect(await read('text/plain; charset="made-up"', "café")).toBe("café");
+  });
+
+  it("turns an XHTML page into markdown", async () => {
+    const text = await webFetch(
+      page("<html><body><h1>Nyte</h1></body></html>", { "content-type": "application/xhtml+xml" }),
+      { url: "https://old.test" },
+      signal,
+    );
+
+    expect(text).toBe("# Nyte");
   });
 
   it("refuses a body declared larger than 5 MiB without reading it", async () => {

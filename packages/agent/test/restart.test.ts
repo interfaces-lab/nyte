@@ -113,7 +113,7 @@ test(
       "The Nyte server stopped before this finished",
     );
     expect(agents.claude.last().text).toMatch(
-      /User: sleep a while[\s\S]*The Nyte server restarted and cut you off/u,
+      /User: sleep a while[\s\S]*You were cut off while you worked/u,
     );
   },
   2 * LONG,

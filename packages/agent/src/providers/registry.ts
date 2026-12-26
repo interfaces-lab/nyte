@@ -207,6 +207,10 @@ export function createProviders(options: ProvidersOptions): Providers {
         return {};
       },
 
+      "models.update_agent": async ({ provider }) => ({
+        version: await requireOwner(provider).update?.(provider),
+      }),
+
       "accounts.select": ({ provider, account }, { server, signal }) =>
         runAccountAction(provider, server, signal, (engine) =>
           engine.selectAccount?.({ provider, account }, signal),

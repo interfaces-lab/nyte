@@ -204,6 +204,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     )) {
       if (JSON.stringify(now ?? {}).includes(shown)) return;
     }
+    throw new Error(`The run never showed ${shown}.`);
   };
 
   const readChildren = async (chat: IdChat) =>

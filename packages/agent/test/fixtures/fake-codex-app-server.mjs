@@ -3,6 +3,7 @@
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { fakeTrust } from "./fake-codex-trust.mjs";
 import { callNyteTool } from "./nyte-tool.ts";
 
 const log = process.env.FAKE_CODEX_LOG;
@@ -12,9 +13,10 @@ if (log !== undefined) {
 
   appendFileSync(
     log,
-    `${JSON.stringify({ method: "started", params: { NYTE_HOME, NYTE_CHAT, PATH } })}\n`,
+    `${JSON.stringify({ method: "started", params: { NYTE_HOME, NYTE_CHAT, PATH, cwd: process.cwd() } })}\n`,
   );
 }
+const trust = fakeTrust(process.env.CODEX_HOME, process.argv);
 const waiting = new Map();
 const threads = new Map();
 const servers = new Map();
@@ -445,7 +447,12 @@ function threadStarted(params, id) {
     };
   }
 
-  threads.set(id, params.cwd);
+  threads.set(id, params.cwd ?? process.cwd());
+  if (log !== undefined) {
+    const loaded = trust.loads(threads.get(id));
+
+    appendFileSync(log, `${JSON.stringify({ method: "loaded", params: { loaded } })}\n`);
+  }
   servers.set(id, params.config?.mcp_servers?.nyte);
   notify("thread/started", { thread: { id } });
 
@@ -470,11 +477,16 @@ function handle({ id, method, params }) {
         ? { result: { data: MODELS[1], nextCursor: null } }
         : { result: { data: MODELS[0], nextCursor: "page-2" } };
     case "thread/start":
+      if (params.cwd !== undefined && params.sandbox === "danger-full-access") {
+        trust.mark(params.cwd);
+      }
+
       return threadStarted(params, `thread-${process.pid}-${id}`);
     case "thread/resume":
       return threadStarted(params, params.threadId);
     case "turn/start": {
       const turnId = `turn-${process.pid}-${id}`;
+      threads.set(params.threadId, params.cwd ?? threads.get(params.threadId));
       const text = params.input.findLast((input) => input.type === "text")?.text ?? "";
 
       setImmediate(() => void runTurn(params.threadId, turnId, text.split("\n").at(-1)));

@@ -203,6 +203,22 @@ async function* parseSseEvents(
   }
 }
 
+export function failedMessage(
+  { id: model, provider, api }: Model,
+  failure: Failure,
+): AssistantMessage {
+  return {
+    role: "assistant",
+    provider,
+    api,
+    model,
+    content: [],
+    usage: NO_USAGE,
+    stop: "stop",
+    failure,
+  };
+}
+
 export async function streamSseRequest(options: {
   readonly model: Model;
   readonly url: string;
@@ -220,11 +236,8 @@ export async function streamSseRequest(options: {
     options.signal,
     options.fetcher,
   );
+  if (sent.kind === "failure") return failedMessage(options.model, sent.failure);
   const { id: model, provider, api } = options.model;
-  const origin = { role: "assistant", provider, api, model } as const;
-  if (sent.kind === "failure") {
-    return { ...origin, content: [], usage: NO_USAGE, stop: "stop", failure: sent.failure };
-  }
 
   let streamFailure: Failure | undefined;
   try {
@@ -238,7 +251,10 @@ export async function streamSseRequest(options: {
 
   const outcome = options.finalize();
   return {
-    ...origin,
+    role: "assistant",
+    provider,
+    api,
+    model,
     content: outcome.content,
     usage: calculateUsageCost(options.model, outcome.tokens, outcome.serviceTier),
     stop: outcome.stop,

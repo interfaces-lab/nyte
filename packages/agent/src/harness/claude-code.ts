@@ -13,7 +13,8 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ModelsMode, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
-import { agentEnv, findExecutable } from "../agents/find.ts";
+import { agentEnv, findCommand, findExecutable } from "../agents/find.ts";
+import { startWith } from "./claude-start.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
@@ -41,7 +42,8 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
+import { agentQuestion, askQuestions, classifyRunError, extractContentText } from "./harness.ts";
+import { CLAUDE_CLI } from "./installation.ts";
 import { trackBackground } from "./claude-background.ts";
 import type { ClaudeBackground } from "./claude-background.ts";
 import { readToolEdits } from "./claude-edits.ts";
@@ -137,6 +139,7 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
   return {
     id: "claude-code",
     name: "Claude Code",
+    ...(options.executable === undefined ? { cli: CLAUDE_CLI } : {}),
 
     async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
       const claude = findExecutable(options.executable ?? "claude", env);
@@ -194,7 +197,8 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
     },
 
     async open(session: SessionOptions): Promise<HarnessSession> {
-      const claude = findExecutable(options.executable ?? "claude", session.env);
+      const find = session.find ?? ((name) => findCommand(name, session.env, undefined));
+      const claude = await find(options.executable ?? "claude");
 
       if (claude === undefined) throw new Error(NOT_INSTALLED);
       if (refusesRoot(session.env)) throw new RunFailure("runner", ROOT_REFUSAL);
@@ -235,7 +239,12 @@ function checkAuthStatus(
     execFile(
       claude,
       ["auth", "status"],
-      { env: claudeEnv(env), signal, timeout: STATUS_TIMEOUT_MS },
+      {
+        cwd: env["HOME"] ?? os.homedir(),
+        env: claudeEnv(env),
+        signal,
+        timeout: STATUS_TIMEOUT_MS,
+      },
       (_error, stdout) => {
         const loggedIn = parseJson(stdout)?.["loggedIn"];
 
@@ -348,12 +357,15 @@ interface OpenInput {
 
 async function startSession(
   query: ClaudeQuery,
-  claude: string,
+  claude: readonly string[],
   session: SessionOptions,
 ): Promise<HarnessSession> {
   session.signal?.throwIfAborted();
   const messageQueue = createMessageQueue();
   let stderr = "";
+  const keepStderr = (text: string): void => {
+    stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
+  };
   let sessionId = session.resume;
   let hasExited = false;
   let spent = false;
@@ -377,7 +389,7 @@ async function startSession(
   const run = query({
     prompt: messageQueue.messages,
     options: {
-      pathToClaudeCodeExecutable: claude,
+      ...startWith(claude, (text) => keepStderr(text)),
       cwd: session.cwd,
       env: claudeEnv(session.env),
       model: model.id,
@@ -425,9 +437,7 @@ async function startSession(
             },
           }
         : {}),
-      stderr: (text) => {
-        stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
-      },
+      stderr: (text) => keepStderr(text),
     },
   });
 
@@ -954,20 +964,17 @@ async function answerQuestions(
   sink: TurnSink,
   toolInput: Json,
 ): Promise<Record<string, string> | undefined> {
-  const answers: Record<string, string> = {};
+  const questions = records(toolInput["questions"]).flatMap((asked) => {
+    const text = nonEmpty(asked["question"]);
 
-  for (const question of records(toolInput["questions"])) {
-    const text = nonEmpty(question["question"]);
+    return text === undefined ? [] : [agentQuestion(text, asked, asked["multiSelect"] === true)];
+  });
+  const answers = await askQuestions(sink, questions);
 
-    if (text === undefined) continue;
-    const options = records(question["options"]).flatMap(
-      (option) => nonEmpty(option["label"]) ?? [],
-    );
-    const answer = await promptUser(sink, text, options, question["multiSelect"] === true);
-
-    if (answer === undefined) return undefined;
-    answers[text] = answer;
-  }
-
-  return answers;
+  return (
+    answers &&
+    Object.fromEntries(
+      questions.map(({ question }, index) => [question, answers[index]?.join(", ") ?? ""]),
+    )
+  );
 }

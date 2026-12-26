@@ -3,6 +3,7 @@ import { setTimeout } from "node:timers/promises";
 import {
   createMcpToolName,
   JSON_RPC_ERROR_CODES,
+  McpAuthRequiredError,
   McpClient,
   McpConnectionClosedError,
   McpError,
@@ -296,6 +297,13 @@ async function serveMcp(
     server.call("mcp.report", { name: kept.name, state, error }, { signal }).catch(() => undefined);
   if (attempt === "first") await report("starting");
   const { url, headers } = kept;
+  const signsIn =
+    url !== undefined &&
+    !Object.keys(headers ?? {}).some((header) => header.toLowerCase() === "authorization");
+  // WARNING: once one request's refresh was refused the tokens are gone, so the others' end in a plain 401.
+  const wantsSignIn = (error: unknown): boolean =>
+    error instanceof McpOAuthAuthorizationRequiredError ||
+    (signsIn && error instanceof McpAuthRequiredError);
   const transport =
     url === undefined
       ? new StdioTransport({
@@ -308,7 +316,7 @@ async function serveMcp(
       : new StreamableHttpTransport({
           url,
           headers: { ...headers },
-          ...(!Object.keys(headers ?? {}).some((h) => h.toLowerCase() === "authorization") && {
+          ...(signsIn && {
             authProvider: createMcpAuthProvider({
               ...CLIENT,
               settings: () => CLIENT.settings,
@@ -332,6 +340,7 @@ async function serveMcp(
   const stop = (): void => void client.close();
   signal.addEventListener("abort", stop, { once: true });
   let remove: (() => void) | undefined;
+  let calls = 0;
   try {
     await client.connect(transport);
     const byName = new Map<string, string>();
@@ -363,6 +372,7 @@ async function serveMcp(
       },
       async tool(call, answering) {
         const original = byName.get(call.tool) ?? call.tool;
+        calls += 1;
         try {
           const res = await client.callTool(original, call.input, { signal: answering.signal });
           const content = toLlmContent(res);
@@ -378,9 +388,8 @@ async function serveMcp(
             ...(images.length === 0 ? {} : { images }),
           };
         } catch (error) {
-          if (error instanceof McpOAuthAuthorizationRequiredError) {
+          if (wantsSignIn(error)) {
             signInNeeded = true;
-            void client.close();
 
             return {
               output: `${kept.name} needs the user to sign in again before its tools work.`,
@@ -400,6 +409,10 @@ async function serveMcp(
           const detail =
             error instanceof McpConnectionClosedError && lastError ? lastError : errorText(error);
           return { output: fmt(detail), outcome: "unknown" };
+        } finally {
+          calls -= 1;
+          // WARNING: closing sooner cuts off the calls still going, which then can't tell whether they took effect.
+          if (signInNeeded && calls === 0) void client.close();
         }
       },
     });
@@ -410,7 +423,7 @@ async function serveMcp(
       }
     }
   } catch (error) {
-    signInNeeded = error instanceof McpOAuthAuthorizationRequiredError;
+    signInNeeded = wantsSignIn(error);
     if (!signal.aborted) {
       await (signInNeeded
         ? report("needs_sign_in")

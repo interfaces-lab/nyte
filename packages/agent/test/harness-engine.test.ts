@@ -2,6 +2,7 @@ import { randomUUID, randomUUIDv7 } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import type { IdChat, Server } from "@nyte-ai/sdk/server";
 import type { AgentPrompt } from "../src/agents/prompt.ts";
+import { UndeliveredError } from "../src/agents/rpc-process.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
 import type {
   Harness,
@@ -11,7 +12,7 @@ import type {
   TurnSink,
 } from "../src/harness/harness.ts";
 import { tempFolder } from "./agents.ts";
-import { sendTo, transcript } from "./chats.ts";
+import { sendTo, settle, transcript } from "./chats.ts";
 import { untilAborted } from "../src/read.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
@@ -21,13 +22,17 @@ const REFUSED_MODEL = "refused";
 const SLOW_MODEL = "slow";
 const SUBAGENT: SubagentStart = { title: "Parser", task: "Fix the parser", background: true };
 
+type Leaves = "before the message" | "with the message";
+
 interface FakeSession extends HarnessSession {
   readonly options: SessionOptions;
   readonly prompts: AgentPrompt[];
   readonly steers: string[];
+  steering: "taken" | "refused" | "lost" | "unanswered";
   readonly compactedWith: string[];
   working: boolean;
   exited: boolean;
+  leaves: Leaves | undefined;
   closed: boolean;
   release(): void;
   wakes(text: string): void;
@@ -62,9 +67,11 @@ function openFake(options: SessionOptions): FakeSession {
     options,
     prompts: [],
     steers: [],
+    steering: "taken",
     compactedWith: [],
     working: true,
     exited: false,
+    leaves: leavesNext,
     closed: false,
     get hasExited() {
       return session.exited || session.closed;
@@ -92,8 +99,13 @@ function openFake(options: SessionOptions): FakeSession {
     async prompt(input: AgentPrompt, sink: TurnSink) {
       const { writer } = sink;
 
+      if (session.leaves !== undefined) {
+        session.exited = true;
+        if (session.leaves === "before the message") throw new UndeliveredError("It has gone.");
+      }
       shown = sink;
       session.prompts.push(input);
+      if (session.exited) throw new Error("It exited before it was done.");
       if (input.text.startsWith("write")) {
         writer.text(`Started ${input.text}`);
         writer.flush();
@@ -107,14 +119,16 @@ function openFake(options: SessionOptions): FakeSession {
     },
     async steer({ text }) {
       session.steers.push(text);
+      if (session.steering === "lost") throw new Error("It exited before it was done.");
+      if (session.steering === "unanswered") return new Promise(() => undefined);
 
-      return true;
+      return session.steering === "taken";
     },
     async compact(focus) {
       session.compactedWith.push(model);
       await finishes(focus);
 
-      return "What was kept.";
+      return focus === "say nothing" ? "" : "What was kept.";
     },
     interrupt: async () => going.resolve(false),
     async close() {
@@ -138,6 +152,8 @@ const fakeHarness = (id: string): Harness => ({
     })),
   }),
   async open(options) {
+    if (failsToOpen) throw new Error("It doesn't start.");
+    if (forgets && options.resume !== undefined) throw new Error("It knows no such session.");
     if (opensSlowly) {
       started.resolve();
       await untilAborted(new Promise<never>(() => undefined), options.signal);
@@ -149,6 +165,10 @@ const fakeHarness = (id: string): Harness => ({
 
 let refusesHold = false;
 let opensSlowly = false;
+let failsToOpen = false;
+let forgets = false;
+let runSignal: AbortSignal | undefined;
+let leavesNext: Leaves | undefined;
 let beforeHold: (() => Promise<void>) | undefined;
 let rig: Rig;
 
@@ -168,6 +188,9 @@ const holdsLate = (server: Server): Server =>
 beforeEach(() => {
   refusesHold = false;
   opensSlowly = false;
+  failsToOpen = false;
+  forgets = false;
+  leavesNext = undefined;
   beforeHold = undefined;
 });
 
@@ -183,13 +206,16 @@ beforeAll(async () => {
     return [
       {
         ...engine,
-        run: (turn, signal) =>
-          engine.run(
+        run(turn, signal) {
+          runSignal = signal;
+
+          return engine.run(
             refusesHold
               ? { ...turn, hold: () => Promise.reject(new Error("The hold was refused.")) }
               : turn,
             signal,
-          ),
+          );
+        },
       },
     ];
   });
@@ -232,6 +258,17 @@ const status = (chat: IdChat, wanted: string) =>
   expect
     .poll(async () => (await rig.server.call("chats.read", { chat })).runs.at(-1)?.status)
     .toBe(wanted);
+
+// WARNING: the server has a run stopping before its engine is told, and until then the engine goes on.
+async function engineToldToStop(): Promise<void> {
+  const signal = runSignal;
+
+  if (signal === undefined) throw new Error("No run was started.");
+  if (signal.aborted) return;
+  await new Promise((resolve) => {
+    signal.addEventListener("abort", resolve, { once: true });
+  });
+}
 
 async function stopRun(chat: IdChat) {
   const { runs } = await rig.server.call("chats.read", { chat });
@@ -337,6 +374,116 @@ test("a run that fails before its prompt leaves the session as it was", async ()
   expect(session.prompts.at(-1)?.context).toContain("User: not held");
 });
 
+const retry = async (chat: IdChat): Promise<void> => {
+  const { runs } = await rig.server.call("chats.read", { chat });
+
+  await rig.server.call("runs.retry", { chat, run: runs.at(-1)?.id ?? "run_" });
+};
+
+test("a message an agent was gone for goes to another session in the same run", async () => {
+  const { chat, events, session } = await begin();
+
+  session.leaves = "before the message";
+  const { run } = await rig.ask(chat, events, "second");
+
+  expect(run.status).toBe("completed");
+  expect(session.prompts.map(({ text }) => text)).toEqual(["first"]);
+  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.prompts).toEqual([{ text: "second", images: [], context: undefined }]);
+});
+
+test("a message an agent took before it exited goes to no other session, and Try Again says it was cut off", async () => {
+  const { chat, events, session } = await begin();
+  const opened = sessions.length;
+
+  session.leaves = "with the message";
+  expect((await rig.ask(chat, events, "second")).run.status).toBe("failed");
+  expect(sessions).toHaveLength(opened);
+
+  leavesNext = "before the message";
+  await retry(chat);
+  await status(chat, "failed");
+  leavesNext = undefined;
+  await retry(chat);
+  await status(chat, "completed");
+  expect(sessions.at(-1)?.prompts.at(-1)?.text).toContain("You were cut off");
+});
+
+async function followedUp(steering: FakeSession["steering"]) {
+  const { chat, events, session } = await begin();
+
+  session.steering = steering;
+  await sendsWaiting(chat);
+  await sendTo(rig.server, chat, "and this");
+  await expect.poll(() => session.steers).toEqual(["and this"]);
+  session.exited = true;
+  session.release();
+  const { landed, run } = await settle(rig.server, chat, events);
+
+  expect(session.prompts.map(({ text }) => text)).toEqual(["first", WAITS]);
+
+  return { landed, run, session };
+}
+
+test("a second message an agent was gone for goes to another session in the same run", async () => {
+  const { landed, run, session } = await followedUp("refused");
+
+  expect(run.status).toBe("completed");
+  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.prompts).toEqual([{ text: "and this", images: [], context: undefined }]);
+  expect(landed).toEqual(
+    expect.arrayContaining([
+      "user: wait",
+      "assistant: Answered: wait",
+      "user: and this",
+      "assistant: Answered: and this",
+    ]),
+  );
+});
+
+test("a session that can't be resumed is told what was said before the second message, once", async () => {
+  forgets = true;
+  const { run } = await followedUp("refused");
+  const [prompt] = sessions.at(-1)?.prompts ?? [];
+
+  expect(run.status).toBe("completed");
+  expect(prompt?.text).toBe("and this");
+  expect(prompt?.context).toMatch(/User: first[\s\S]*User: wait[\s\S]*Assistant: Answered: wait/u);
+  expect(prompt?.context).not.toContain("and this");
+});
+
+test("a second message that may have been steered into an agent before it exited goes to no other", async () => {
+  const { run, session } = await followedUp("lost");
+
+  expect(run.status).toBe("failed");
+  expect(sessions.at(-1)).toBe(session);
+});
+
+test("Try Again sends the message itself when no agent got it, whichever agent answers now", async () => {
+  const { chat, events } = await rig.newChat({ model: model("one"), folder: tempFolder() });
+
+  failsToOpen = true;
+  expect((await rig.ask(chat, events, "/review it")).run.status).toBe("failed");
+  await retry(chat);
+  await status(chat, "failed");
+
+  failsToOpen = false;
+  await rig.server.call("chats.update", { chat, model: model("two") });
+  await retry(chat);
+  await status(chat, "completed");
+  expect(sessions.at(-1)?.prompts).toEqual([
+    { text: "/review it", images: [], context: undefined },
+  ]);
+});
+
+test("a session that summarizes with nothing fails with what to do about it", async () => {
+  const { chat } = await begin();
+
+  await expect(compact(chat, "say nothing")).rejects.toThrow(
+    "answered with an empty summary, so the chat wasn't compacted. Try again, or compact with another model.",
+  );
+});
+
 test("a session compacts with the model chosen now, and what its agent began meanwhile is followed", async () => {
   const { chat, events, session } = await begin();
 
@@ -358,7 +505,7 @@ test("a session compacts with the model chosen now, and what its agent began mea
   await waits;
   const stopping = stopRun(chat);
 
-  await status(chat, "stopping");
+  await engineToldToStop();
   session.release();
   await stopping;
   await unwanted;
@@ -386,7 +533,7 @@ test("a Stop before the agent has the message keeps it from the agent, and its s
   await waits;
   const stopped = stopRun(chat);
 
-  await status(chat, "stopping");
+  await engineToldToStop();
   session.release();
   await stopped;
   expect(session.prompts.map(({ text }) => text)).toEqual(["first"]);
@@ -490,3 +637,38 @@ test("a subagent goes on in its chat after a Stop there, and after the owner's o
   sessions.at(-1)?.release();
   await lands(chat, `user from ${child}: And more.`);
 });
+
+test("a Stop ends the run though the agent never says whether it took what was steered in", async () => {
+  const { chat, session } = await begin();
+
+  session.steering = "unanswered";
+  await sendsWaiting(chat);
+  await sendTo(rig.server, chat, "and this");
+  await expect.poll(() => session.steers).toEqual(["and this"]);
+  session.release();
+
+  expect((await stopRun(chat)).withdrawn?.map(({ text }) => text)).toEqual([WAITS, "and this"]);
+});
+
+test.for(["is prompted", "takes the run's model"])(
+  "a Stop ends the run within the server's limit though an agent that %s answers nothing, not even that it closes",
+  { timeout: 20_000 },
+  async (doing) => {
+    const { chat, session } = await begin();
+    const begun = Promise.withResolvers<void>();
+    const never = (): Promise<never> => {
+      begun.resolve();
+
+      return new Promise(() => undefined);
+    };
+
+    session.interrupt = never;
+    session.close = never;
+    if (doing === "is prompted") session.prompt = never;
+    else session.configure = never;
+    await sendTo(rig.server, chat, "work");
+    await begun.promise;
+
+    expect((await stopRun(chat)).withdrawn?.map(({ text }) => text)).toEqual(["work"]);
+  },
+);

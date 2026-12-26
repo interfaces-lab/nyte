@@ -233,7 +233,7 @@ async function prompt(id, params) {
         },
       })}\n`;
       if (env.FAKE_ACP_EXIT_AFTER === "1") {
-        process.stdout.end(payload, () => process.exit(0));
+        process.stdout.end(payload, () => setTimeout(() => process.exit(0), 60));
         return;
       }
       process.stdout.write(payload);
@@ -245,7 +245,7 @@ async function prompt(id, params) {
       result: { stopReason, ...(usage === undefined ? {} : { usage }) },
     })}\n`;
     if (env.FAKE_ACP_EXIT_AFTER === "1") {
-      process.stdout.end(payload, () => process.exit(0));
+      process.stdout.end(payload, () => setTimeout(() => process.exit(0), 60));
       return;
     }
     process.stdout.write(payload);

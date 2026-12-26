@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { nonEmpty, record, records, str } from "../../read.ts";
 import { readCapped } from "./body.ts";
 import type { Fetch } from "./body.ts";
 import { PROVIDERS, searchKeySetting } from "./schema.ts";
@@ -192,19 +193,39 @@ async function callTool(
   ];
 
   for (const frame of frames) {
-    const message = parse(frame);
+    const message = record(parse(frame));
 
-    if (typeof message === "object" && message !== null && "result" in message) {
-      return message.result;
+    if (message?.["error"] !== undefined) {
+      throw new Error(searchRefusal(provider, str(record(message["error"])?.["message"])));
     }
+    if (message === undefined || !("result" in message)) continue;
+    const result = record(message["result"]);
+
+    if (result?.["isError"] === true) {
+      const said = records(result["content"])
+        .map((block) => str(block["text"]) ?? "")
+        .join("\n");
+
+      throw new Error(searchRefusal(provider, nonEmpty(said.trim())));
+    }
+
+    return message["result"];
   }
 
   return undefined;
 }
 
+function providerName(provider: ShippedProvider): string {
+  return PROVIDERS.find((known) => known.id === provider)?.name ?? provider;
+}
+
+function searchRefusal(provider: ShippedProvider, reason: string | undefined): string {
+  return `${providerName(provider)} refused the search${reason === undefined ? "." : `: ${reason}`}`;
+}
+
 async function answered(response: Response, provider: ShippedProvider): Promise<string> {
   const body = new TextDecoder().decode(await readCapped(response, MAX_RESPONSE_BYTES));
-  const name = PROVIDERS.find((known) => known.id === provider)?.name ?? provider;
+  const name = providerName(provider);
 
   if (response.status === 401) {
     throw new Error(`${name} refused the search (HTTP 401). ${keyHint(name, provider)}`);

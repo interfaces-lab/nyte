@@ -80,6 +80,8 @@ const tokenRequests: { readonly url: string; readonly body: Record<string, strin
 
 let modelsDown = false;
 
+let tokenOutages = 0;
+
 const routed: typeof fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url === `${acme.url}/v1/models`) {
@@ -93,6 +95,10 @@ const routed: typeof fetch = async (input, init) => {
     return Response.json({ five_hour: { utilization: 12, resets_at: "2030-01-01T00:00:00Z" } });
   }
   if (url !== "https://platform.claude.com/v1/oauth/token") return fetch(input, init);
+  if (tokenOutages > 0) {
+    tokenOutages -= 1;
+    return new Response("unavailable", { status: 503 });
+  }
   const body: Record<string, string> = JSON.parse(
     typeof init?.body === "string" ? init.body : "{}",
   );
@@ -527,9 +533,12 @@ test("Claude OAuth gets tokens, refreshes on expiry or 401, reports limits, and 
   expect(tokenRequests[1]?.body).toMatchObject({ refresh_token: "refresh-1" });
   expect(turns(acme).at(-1)?.headers.authorization).toBe("Bearer access-2");
   expect(turns(acme).at(-1)?.headers["anthropic-beta"]).toContain("oauth-2025-04-20");
+  const waits = clock.slept.length;
+  tokenOutages = 1;
   expect((await say("claude", "claude-1", "revoked since")).run).toMatchObject({
     status: "completed",
   });
+  expect(clock.slept.slice(waits)).toEqual([2000]);
   expect(tokenRequests).toHaveLength(3);
   expect(tokenRequests[2]?.body).toMatchObject({
     grant_type: "refresh_token",

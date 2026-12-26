@@ -163,11 +163,11 @@ test("an ask line waits for the owner's answer and says it", async () => {
   watching.abort();
   if (question === undefined) throw new Error("activity.watch ended before the question showed");
 
-  await rig.server.call("activity.act", { id: question, action: "yes" });
+  await rig.server.call("activity.act", { id: question, answers: [["yes, on Monday"]] });
   const { landed, run } = await settle(rig.server, chat, events);
 
   expect(run.status).toBe("completed");
-  expect(landed).toContain("assistant: You answered: yes");
+  expect(landed).toContain("assistant: You answered: yes, on Monday");
 });
 
 test("a compaction the owner asks for lands under the ID they gave", async () => {

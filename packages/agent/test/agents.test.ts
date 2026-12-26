@@ -18,7 +18,7 @@ import { planSteps } from "@nyte-ai/sdk/view";
 import type { AcpAgent } from "../src/acp/agents.ts";
 import { acpHarness } from "../src/acp/harness.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
-import { exited, tempFolder, toolResults, watchBlocked, working } from "./agents.ts";
+import { tempFolder, toolResults, watchBlocked, working } from "./agents.ts";
 import { sendTo, settle } from "./chats.ts";
 import type { Events } from "./chats.ts";
 import { createFakeAgents } from "./fake-agents.ts";
@@ -63,6 +63,15 @@ const ACP_AGENTS: AcpAgent[] = [
     { terminalCodeAuthMethodIds: ["terminal-login"] },
   ),
   acpFake("fake-silent", "Silent", {}, { idleTimeoutMs: 300 }),
+  acpFake(
+    "fake-asking",
+    "Asking",
+    {},
+    {
+      idleTimeoutMs: 100,
+      shouldPromptUser: (request) => request.toolCallId.startsWith("interaction_"),
+    },
+  ),
   acpFake("cold-resume", "cold-resume", { FAKE_ACP_RESUME: "resume", FAKE_ACP_EXIT_AFTER: "1" }),
   acpFake("cold-load", "cold-load", { FAKE_ACP_RESUME: "load", FAKE_ACP_EXIT_AFTER: "1" }),
   acpFake("cold-none", "cold-none", { FAKE_ACP_RESUME: "none", FAKE_ACP_EXIT_AFTER: "1" }),
@@ -80,6 +89,7 @@ const EXPECTED_IDS = [
   "v2-signin",
   "fake-signin",
   "fake-silent",
+  "fake-asking",
   "cold-resume",
   "cold-load",
   "cold-none",
@@ -142,7 +152,6 @@ async function editLast(chat: IdChat, events: Events, text: string) {
 async function twoTurns(provider: string): Promise<{ first: string; second: string[] }> {
   const { chat, events } = await rig.newChat({ model: { provider, id: "m-fast" } });
   const first = (await rig.ask(chat, events, "one")).landed.at(-1) ?? "";
-  await exited(acpCalls(provider, "session/prompt").at(-1));
   const second = await rig.ask(chat, events, "two");
 
   expect(second.run.status, second.run.error).toBe("completed");
@@ -340,20 +349,31 @@ test("a Claude Code turn that fails with a steer still queued ends its session, 
 });
 
 test.each([
-  {
-    agent: CODEX,
-    ask: "ask me",
-    msg: "Red or blue?",
-    action: "option_1",
-    answer: "You chose Blue",
-  },
-  {
-    agent: CODEX,
-    ask: "ask me",
-    msg: "Red or blue?",
-    action: "dismiss",
-    answer: "You chose ",
-  },
+  { act: { answers: [["Blue"]] }, answer: "You chose Blue" },
+  { act: { answers: [["Green, not either"]] }, answer: "You chose Green, not either" },
+  { act: { dismiss: true }, answer: "You chose " },
+])("Codex's question takes a choice or the owner's own words: $answer", async ({ act, answer }) => {
+  const { chat, events } = await openChat(CODEX.model);
+  const shown = blocked.next();
+
+  await sendTo(rig.server, chat, "ask me");
+  const question = await shown;
+
+  expect(question).toMatchObject({
+    kind: "question",
+    questions: [{ question: "Red or blue?", options: [{ label: "Red" }, { label: "Blue" }] }],
+    chat,
+  });
+  expect(question).not.toHaveProperty("actions");
+  await rig.server.call("activity.act", { id: question.id, ...act });
+
+  const { landed, run } = await settle(rig.server, chat, events);
+
+  expect(run.status).toBe("completed");
+  expect(landed).toContain(`assistant: ${answer}`);
+});
+
+test.each([
   {
     agent: ANTIGRAVITY_AGENT,
     ask: "question",
@@ -543,6 +563,20 @@ test("an agent that sends nothing for too long fails the turn", async () => {
     status: "failed",
     error: expect.stringContaining("Silent sent nothing for 0 seconds"),
   });
+});
+
+test("an agent that waits for the owner's answer isn't ended for sending nothing", async () => {
+  const { chat, events } = await rig.newChat({ model: { provider: "fake-asking", id: "m-fast" } });
+  const shown = blocked.next();
+  await sendTo(rig.server, chat, "question");
+  const question = await shown;
+  const silent = await rig.newChat({ model: { provider: "fake-silent", id: "m-fast" } });
+  expect((await rig.ask(silent.chat, silent.events, "silent")).run.status).toBe("failed");
+  await rig.server.call("activity.act", { id: question.id, action: "yes" });
+
+  const { landed, run } = await settle(rig.server, chat, events);
+  expect(run.status).toBe("completed");
+  expect(landed.join("\n")).toContain("answer=yes");
 });
 
 test("a session whose process has gone is resumed from its checkpoint, without a replay", async () => {
@@ -820,7 +854,6 @@ test("ACP v2 state_update error, process crash, Stop cancel, and cold resume wor
 
   const coldChat = await rig.newChat({ model: { provider: "cold-v2", id: "oc/free" } });
   const coldFirst = (await rig.ask(coldChat.chat, coldChat.events, "one")).landed.at(-1) ?? "";
-  await exited(acpCalls("cold-v2", "session/prompt").at(-1));
   const coldSecond = await rig.ask(coldChat.chat, coldChat.events, "two");
   const coldSession = sessionIn(coldFirst);
 

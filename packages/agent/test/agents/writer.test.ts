@@ -41,6 +41,11 @@ function serverTurn(): { readonly turn: AgentWriterTurn; readonly written: strin
 
         return land({ role: "tool", parts: [{ type: "text", text: result.text }] });
       },
+      spend(usage) {
+        written.push(`spend ${JSON.stringify(usage)}`);
+
+        return Promise.resolve();
+      },
       compact(summary) {
         refuseOpen("runs.compact");
         written.push(`compact ${summary}`);
@@ -90,4 +95,20 @@ test("a tool call from the agent is matched to the call it says it made, though 
 
   calls("call_4", "late");
   expect(await late).toEqual({ call: "call_4" });
+});
+
+test("usage an agent reports after its last tool result still reaches the run, when it writes nothing more", async () => {
+  const { turn, written } = serverTurn();
+  const writer = agentWriter(turn);
+
+  writer.tool({ id: "call_1", name: "shell", input: { command: "ls" } });
+  writer.toolResult("call_1", { text: "a.txt" });
+  writer.usage({ input: 10, cost: 0.5 });
+  await writer.finish();
+
+  expect(written).toEqual([
+    "append [call call_1]",
+    "result call_1",
+    'spend {"input":10,"cost":0.5}',
+  ]);
 });

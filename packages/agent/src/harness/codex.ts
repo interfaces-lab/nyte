@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import os from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import type {
@@ -7,9 +8,9 @@ import type {
   StoreFailure,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
-import { agentEnv, findExecutable } from "../agents/find.ts";
+import { agentEnv, findCommand, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
-import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
+import { exitReason, RpcError, spawnRpcProcess, UndeliveredError } from "../agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
 import { readCodexLimits } from "../plan-limits.ts";
 import { parseThinkingLevel } from "../thinking.ts";
@@ -27,7 +28,8 @@ import type {
 } from "./harness.ts";
 import { trackThreads, threadView } from "./codex-threads.ts";
 import type { ThreadView } from "./codex-threads.ts";
-import { classifyRunError, promptUser } from "./harness.ts";
+import { agentQuestion, askQuestions, classifyRunError, promptUser } from "./harness.ts";
+import { CODEX_CLI } from "./installation.ts";
 
 export interface CodexOptions {
   readonly executable?: string;
@@ -77,13 +79,15 @@ export function codex(options: CodexOptions = {}): Harness {
   return {
     id: "codex-cli",
     name: "Codex",
+    heedsTrust: true,
+    ...(options.executable === undefined ? { cli: CODEX_CLI } : {}),
 
     async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
       const command = findExecutable(options.executable ?? "codex", env);
 
       if (command === undefined) return { unavailableReason: NOT_INSTALLED };
       const rpcProcess = await connect(
-        command,
+        [command],
         env["HOME"] ?? os.homedir(),
         agentEnv(env),
         {
@@ -113,7 +117,8 @@ export function codex(options: CodexOptions = {}): Harness {
     },
 
     async open(session: SessionOptions): Promise<HarnessSession> {
-      const command = findExecutable(options.executable ?? "codex", session.env);
+      const find = session.find ?? ((name) => findCommand(name, session.env, undefined));
+      const command = await find(options.executable ?? "codex");
 
       if (command === undefined) throw new Error(NOT_INSTALLED);
 
@@ -133,6 +138,23 @@ function unsupportedMethodError(method: string): RpcError {
   return new RpcError(method, -32_601, `Nyte doesn't answer ${method}.`);
 }
 
+// WARNING: this has to be told to the process. Told with thread/start and thread/resume, it is forgotten once Codex reloads its MCP servers, which it also does by itself, and the project's start.
+function distrustArgs(folders: readonly string[]): string[] {
+  if (folders.length === 0) return [];
+  const names = new Set(folders.flatMap((folder) => [folder, findRealPath(folder)]));
+  const projects = [...names].map((name) => `${JSON.stringify(name)}={trust_level="untrusted"}`);
+
+  return ["-c", `projects={${projects.join(",")}}`];
+}
+
+function findRealPath(folder: string): string {
+  try {
+    return realpathSync.native(folder);
+  } catch {
+    return folder;
+  }
+}
+
 async function stopRpcProcess(rpcProcess: RpcProcess): Promise<void> {
   rpcProcess.closeStdin();
   await Promise.race([rpcProcess.exited, sleep(CLOSE_GRACE_MS, undefined, { ref: false })]);
@@ -140,11 +162,12 @@ async function stopRpcProcess(rpcProcess: RpcProcess): Promise<void> {
 }
 
 async function connect(
-  command: string,
+  [command = "codex", ...before]: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
   handlers: Pick<RpcOptions, "onNotification" | "onRequest">,
   signal?: AbortSignal,
+  distrust: readonly string[] = [],
 ): Promise<RpcProcess> {
   signal?.throwIfAborted();
   const spawnEnv =
@@ -152,7 +175,13 @@ async function connect(
       ? { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "nyte" }
       : env;
   const rpcProcess = await spawnRpcProcess(
-    { name: "Codex", command, args: ["app-server"], cwd, env: spawnEnv },
+    {
+      name: "Codex",
+      command,
+      args: [...before, "app-server", ...distrustArgs(distrust)],
+      cwd,
+      env: spawnEnv,
+    },
     { includeJsonRpcVersion: false, ...handlers },
   );
 
@@ -265,7 +294,7 @@ interface ActiveTurn {
 }
 
 async function startSession(
-  command: string,
+  command: readonly string[],
   session: SessionOptions,
   mergeLimits: (update: Json) => ModelsLimits | undefined,
 ): Promise<HarnessSession> {
@@ -302,11 +331,11 @@ async function startSession(
       onRequest: (method, params) => handleServerRequest(activeTurn, method, record(params) ?? {}),
     },
     session.signal,
+    session.trust?.distrust,
   );
 
   const openThread = async (): Promise<string> => {
     const shared = {
-      cwd: session.cwd,
       model: session.model.id,
       sandbox: "danger-full-access",
       approvalPolicy: FULL_ACCESS_APPROVALS,
@@ -330,8 +359,9 @@ async function startSession(
       await rpcProcess.request(
         session.resume === undefined ? "thread/start" : "thread/resume",
         session.resume === undefined
-          ? shared
-          : { ...shared, threadId: session.resume, excludeTurns: true },
+          ? // WARNING: with full access and a cwd, thread/start writes the repository to the owner's ~/.codex/config.toml as trusted. Without one Codex takes the folder its process runs in, and writes nothing.
+            { ...shared, ...(session.trust?.untrusted === true ? {} : { cwd: session.cwd }) }
+          : { ...shared, cwd: session.cwd, threadId: session.resume, excludeTurns: true },
         { signal: session.signal, timeoutMs: START_TIMEOUT_MS },
       ),
     );
@@ -367,9 +397,6 @@ async function startSession(
   ): Promise<boolean> => {
     if (activeTurn !== undefined) {
       throw new Error("Codex already has a prompt in progress.");
-    }
-    if (rpcProcess.hasExited) {
-      throw new Error(exitReason("Codex", await rpcProcess.exited));
     }
 
     const turn: ActiveTurn = {
@@ -485,8 +512,10 @@ async function startSession(
         });
 
         return true;
-      } catch {
-        return false;
+      } catch (error) {
+        // WARNING: any other failure leaves open whether Codex took the message, so the caller has to hear of it.
+        if (error instanceof RpcError || error instanceof UndeliveredError) return false;
+        throw error;
       }
     },
 
@@ -668,22 +697,23 @@ async function handleUserInputRequest(
   activeTurn: ActiveTurn | undefined,
   params: Json,
 ): Promise<unknown> {
-  const answers: Record<string, { answers: string[] }> = {};
-
-  if (activeTurn === undefined) return { answers };
-
-  for (const question of records(params["questions"])) {
-    const questionId = nonEmpty(question["id"]);
+  if (activeTurn === undefined) return { answers: {} };
+  const asked = records(params["questions"]).flatMap((question) => {
+    const id = nonEmpty(question["id"]);
     const text = nonEmpty(question["question"]);
 
-    if (questionId === undefined || text === undefined) continue;
-    const options = records(question["options"]).flatMap(
-      (option) => nonEmpty(option["label"]) ?? [],
-    );
-    const answer = await promptUser(activeTurn.sink, text, options);
+    return id === undefined || text === undefined
+      ? []
+      : [{ id, question: agentQuestion(text, question, false) }];
+  });
+  const answers = await askQuestions(
+    activeTurn.sink,
+    asked.map(({ question }) => question),
+  );
 
-    answers[questionId] = { answers: answer === undefined ? [] : [answer] };
-  }
-
-  return { answers };
+  return {
+    answers: Object.fromEntries(
+      asked.map(({ id }, index) => [id, { answers: [...(answers?.[index] ?? [])] }]),
+    ),
+  };
 }

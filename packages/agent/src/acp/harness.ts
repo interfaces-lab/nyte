@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentEnv, findExecutable } from "../agents/find.ts";
+import { agentEnv, findCommand, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { RpcError } from "../agents/rpc-process.ts";
 import type { AgentCommand } from "../agents/rpc-process.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import type { Harness, HarnessSession, TurnSink } from "../harness/harness.ts";
+import type { Harness, HarnessSession, SessionOptions, TurnSink } from "../harness/harness.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { AcpAgent, SteeringMode } from "./agents.ts";
 import { authenticateWithAgent, formatAgentError } from "./auth.ts";
@@ -24,15 +24,19 @@ export function acpHarness(agent: AcpAgent): Harness {
       "auth",
       `${agent.name} isn't signed in. Choose Sign in with ${agent.name} in the models settings, then send again.`,
     );
-  const command = (env: NodeJS.ProcessEnv, cwd: string): AgentCommand => {
-    const executable = findExecutable(agent.command, env);
+  const command = async (
+    env: NodeJS.ProcessEnv,
+    cwd: string,
+    find: SessionOptions["find"] = (name) => findCommand(name, env, undefined),
+  ): Promise<AgentCommand> => {
+    const [executable, ...before] = (await find(agent.command)) ?? [];
 
     if (executable === undefined) throw new Error(notInstalled);
 
     return {
       name: agent.name,
       command: executable,
-      args: agent.args,
+      args: [...before, ...agent.args],
       cwd,
       env: agentEnv(env, agent.env),
     };
@@ -53,7 +57,7 @@ export function acpHarness(agent: AcpAgent): Harness {
 
       try {
         client = await connectAcp({
-          command: command(env, cwd),
+          command: await command(env, cwd),
           timeoutMs: SETUP_TIMEOUT_MS,
           signal: deadline,
         });
@@ -106,9 +110,9 @@ export function acpHarness(agent: AcpAgent): Harness {
       }
     },
 
-    async open({ cwd, env, resume, ephemeral, model, tools, signal }) {
+    async open({ cwd, env, find, resume, ephemeral, model, tools, signal }) {
       const client = await connectAcp({
-        command: command(env, cwd),
+        command: await command(env, cwd, find),
         timeoutMs: SETUP_TIMEOUT_MS,
         signal,
       });
@@ -152,7 +156,7 @@ export function acpHarness(agent: AcpAgent): Harness {
     },
 
     async signIn(request, env) {
-      const login = command(env, os.homedir());
+      const login = await command(env, os.homedir());
       const client = await connectAcp({
         command: login,
         timeoutMs: SETUP_TIMEOUT_MS,
@@ -169,7 +173,7 @@ export function acpHarness(agent: AcpAgent): Harness {
 
     async signOut(env, signal) {
       const client = await connectAcp({
-        command: command(env, os.homedir()),
+        command: await command(env, os.homedir()),
         timeoutMs: SETUP_TIMEOUT_MS,
         signal,
       });
@@ -225,9 +229,10 @@ function openSession(
 
       trackers.set(sink, tracker);
       const results: PromptResult[] = [];
+      let asking = 0;
       const watchdog = inactivityWatchdog(
         agent,
-        () => tracker.hasActiveWork(),
+        () => asking > 0 || tracker.hasActiveWork(),
         () => void client.close(),
       );
 
@@ -241,9 +246,17 @@ function openSession(
         permission: (request) => {
           watchdog.touch();
 
-          return agent.shouldPromptUser?.(request) === true
-            ? askOwner(sink, request.title ?? "Choose an option.", request.options)
-            : Promise.resolve(findDefaultAllowOptionId(request.options));
+          if (agent.shouldPromptUser?.(request) !== true) {
+            return Promise.resolve(findDefaultAllowOptionId(request.options));
+          }
+          asking += 1;
+
+          return askOwner(sink, request.title ?? "Choose an option.", request.options).finally(
+            () => {
+              asking -= 1;
+              watchdog.touch();
+            },
+          );
         },
       });
 

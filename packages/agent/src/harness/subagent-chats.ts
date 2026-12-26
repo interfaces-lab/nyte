@@ -130,5 +130,6 @@ function once(turn: Promise<Turn>): AgentWriterTurn {
     append: async (...said) => (await turn).append(...said),
     result: async (result) => (await turn).result(result),
     compact: async (summary) => (await turn).compact(summary),
+    spend: async (usage) => (await turn).spend(usage),
   };
 }

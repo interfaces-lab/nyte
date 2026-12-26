@@ -260,7 +260,7 @@ function completions(reply: Reply, send: Send): void {
         { index, id: call.id, type: "function", function: { name: call.name, arguments: "" } },
       ],
     });
-    chunk({ tool_calls: [{ index, function: { arguments: callJson(call.input) } }] });
+    chunk({ tool_calls: [{ index, id: "", function: { arguments: callJson(call.input) } }] });
   });
   chunk(
     {},

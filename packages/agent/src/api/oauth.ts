@@ -152,6 +152,11 @@ function startLocalCallbackServer(port: number, callbackPath: string, expectedSt
   });
 }
 
+/** The provider answered and won't take the credential, so only a new sign-in helps. */
+export class RefusedCredentialError extends Error {}
+
+const RETRYABLE_REFUSALS: ReadonlySet<number> = new Set([408, 429]);
+
 async function exchangeToken(
   endpoint: TokenEndpoint,
   body: Record<string, string>,
@@ -177,13 +182,16 @@ async function exchangeToken(
       str(parsed?.["error_description"]) ??
       str(record(parsed?.["error"])?.["message"]) ??
       str(parsed?.["error"]);
-    throw new Error(
-      `${actionLabel} was refused (${response.status})${detail ? `: ${detail}` : ""}.`,
-    );
+    const message = `${actionLabel} was refused (${response.status})${detail ? `: ${detail}` : ""}.`;
+    throw response.status >= 400 &&
+      response.status < 500 &&
+      !RETRYABLE_REFUSALS.has(response.status)
+      ? new RefusedCredentialError(message)
+      : new Error(message);
   }
   const accountId = endpoint.extractAccountId?.(access);
   if (endpoint.extractAccountId !== undefined && accountId === undefined) {
-    throw new Error(`${actionLabel} gave a token that names no ChatGPT account.`);
+    throw new RefusedCredentialError(`${actionLabel} gave a token that names no ChatGPT account.`);
   }
   return {
     type: "oauth",

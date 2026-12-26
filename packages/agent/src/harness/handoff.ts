@@ -20,6 +20,8 @@ interface HistoryItem {
 export const GO_ON =
   "You were cut off while you worked on the user's last message above. Go on from where you were. The last thing you did may not be shown, and a tool that was still running may have done part of its work, so check before you do it again.";
 
+export const NOT_SEEN = "The user has since sent this, which you haven't seen yet:";
+
 type Told = Pick<Turn, "history" | "input" | "cutOff">;
 
 function historyEnd(turn: Told): number {

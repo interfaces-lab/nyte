@@ -9,6 +9,7 @@ import type { Engine } from "../manager.ts";
 import { nonEmpty, parseJson, str } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import { missedEntries } from "./handoff.ts";
+import type { FolderTrust, Harness, HarnessSession, SessionModel } from "./harness.ts";
 
 export interface Checkpoint {
   readonly session: string;
@@ -18,6 +19,8 @@ export interface Checkpoint {
 
 const CHECKPOINT_WRITE_TIMEOUT_MS = 5000;
 const STOPPED_STEER_SETTLE_MS = 250;
+const CLOSE_LIMIT_MS = 3000;
+const CONFIGURE_GRACE_MS = 1000;
 const CONTINUE_FIRST_WAIT_MS = 50;
 const CONTINUE_MAX_WAIT_MS = 5000;
 
@@ -143,6 +146,8 @@ export interface WarmPool<Entry extends WarmEntry> {
   park(key: string, entry: Entry): void;
   evict(key: string): Promise<void>;
   evictByPrefix(prefix: string): Promise<void>;
+  /** Whether closing any of these would cut off work. */
+  busy(prefix: string): boolean;
   closeAll(): Promise<void>;
 }
 
@@ -230,6 +235,9 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
       await Promise.allSettled(keys.map((key) => evict(key)));
     },
 
+    busy: (prefix) =>
+      [...parked].some(([key, { entry }]) => key.startsWith(prefix) && entry.isBusy()),
+
     async closeAll() {
       closed = true;
       const entries = [...parked.values()];
@@ -241,21 +249,43 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
   };
 }
 
+/** Closes a session once, and waits for that only so long. */
+export function closeOnce(session: { close(): Promise<void> }): () => Promise<void> {
+  let closing: Promise<void> | undefined;
+
+  return () => {
+    closing ??= Promise.race([
+      session.close().catch(() => undefined),
+      sleep(CLOSE_LIMIT_MS, undefined, { ref: false }),
+    ]);
+
+    return closing;
+  };
+}
+
+/** Waits for a prompt, or after a Stop for `graceMs` and the close at most, whatever the agent answers. */
 export async function awaitPromptOrStop(options: {
   readonly promptPromise: Promise<void>;
   readonly stopSignal: AbortSignal;
   readonly graceMs: number;
   readonly interrupt: () => Promise<void>;
+  /** Settles within a limit of its own, as `closeOnce` has it. */
   readonly close: () => Promise<void>;
 }): Promise<TurnOutcome> {
   const { promptPromise, stopSignal, graceMs, interrupt, close } = options;
+  const closed = Promise.withResolvers<void>();
   let stopped = false;
   let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
   const beginStop = (): void => {
     if (stopped) return;
     stopped = true;
-    forceKillTimer = setTimeout(() => void close().catch(() => undefined), graceMs);
+    forceKillTimer = setTimeout(() => {
+      void close()
+        .catch(() => undefined)
+        .then(() => sleep(STOPPED_STEER_SETTLE_MS))
+        .then(closed.resolve);
+    }, graceMs);
     void interrupt().catch(() => undefined);
   };
 
@@ -263,7 +293,7 @@ export async function awaitPromptOrStop(options: {
   else stopSignal.addEventListener("abort", beginStop, { once: true });
 
   try {
-    await promptPromise;
+    await Promise.race([promptPromise, closed.promise]);
 
     return stopped ? "stopped" : "completed";
   } catch (error) {
@@ -273,6 +303,41 @@ export async function awaitPromptOrStop(options: {
   } finally {
     clearTimeout(forceKillTimer);
     stopSignal.removeEventListener("abort", beginStop);
+  }
+}
+
+/** Has a kept session take the run's model, or closes it when it answers neither that nor a Stop meanwhile. */
+export function configureOrStop(
+  opened: { readonly session: HarnessSession; readonly end: () => Promise<void> },
+  model: SessionModel,
+  stopSignal: AbortSignal,
+): Promise<TurnOutcome> {
+  return awaitPromptOrStop({
+    promptPromise: opened.session.configure(model, stopSignal),
+    stopSignal,
+    graceMs: CONFIGURE_GRACE_MS,
+    interrupt: async () => undefined,
+    close: opened.end,
+  });
+}
+
+async function settleOrStop<Result>(
+  work: Promise<Result>,
+  stopSignal: AbortSignal,
+): Promise<Result | undefined> {
+  const waited = new AbortController();
+  const stopped = Promise.withResolvers<undefined>();
+  const onStop = (): void => {
+    setTimeout(() => stopped.resolve(undefined), STOPPED_STEER_SETTLE_MS);
+  };
+
+  if (stopSignal.aborted) onStop();
+  else stopSignal.addEventListener("abort", onStop, { once: true, signal: waited.signal });
+
+  try {
+    return await Promise.race([work, stopped.promise]);
+  } finally {
+    waited.abort();
   }
 }
 
@@ -312,20 +377,14 @@ export async function runTurnWithSteering(options: {
       });
     } finally {
       steeringAbort.abort();
-      if (!stopSignal.aborted) {
-        await unsteeredEntriesPromise.catch(() => undefined);
-      }
-    }
-
-    if (outcome === "stopped") {
-      await Promise.race([
+      // WARNING: an agent can leave a steer unanswered for good, also after its turn is over.
+      await settleOrStop(
         unsteeredEntriesPromise.catch(() => undefined),
-        new Promise<void>((resolve) => setTimeout(resolve, STOPPED_STEER_SETTLE_MS)),
-      ]);
-
-      return "stopped";
+        stopSignal,
+      );
     }
 
+    if (outcome === "stopped" || stopSignal.aborted) return "stopped";
     const pendingEntries = await unsteeredEntriesPromise;
     const lateUserEntries = (await turn.take()).filter((entry) => entry.message.role === "user");
     const followUpEntries = [...pendingEntries, ...lateUserEntries];
@@ -377,4 +436,10 @@ async function forwardSteeredMessages(
   }
 
   return unsteered;
+}
+
+export function findTrust(turn: Turn, harness: Harness): FolderTrust | undefined {
+  if (harness.heedsTrust !== true) return undefined;
+
+  return { untrusted: turn.untrusted === true, distrust: turn.distrust ?? [] };
 }

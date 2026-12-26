@@ -303,7 +303,6 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
         capabilities: { experimentalApi: true },
       });
       expect(codexCalls("thread/start").at(-1)?.params).toMatchObject({
-        cwd: folder,
         model: "fake-mini",
         sandbox: "danger-full-access",
         approvalPolicy: FULL_ACCESS_APPROVALS,

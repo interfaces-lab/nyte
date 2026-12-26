@@ -1,5 +1,5 @@
 import type { Model } from "@nyte-ai/ai/model";
-import { list, num, record, str } from "../../read.ts";
+import { list, nonEmpty, num, record, str } from "../../read.ts";
 import { extractText, resolveThinkingEffort } from "../types.ts";
 import type {
   Auth,
@@ -188,7 +188,7 @@ export function completionsWire(fetcher: typeof fetch): Wire {
           const existing = toolCalls.get(index) ?? { id: "", name: "", argumentsJson: "" };
           const argumentsDelta = str(fn?.["arguments"]) ?? "";
           const next = {
-            id: str(call?.["id"]) ?? existing.id,
+            id: nonEmpty(call?.["id"]) ?? existing.id,
             name: existing.name + (str(fn?.["name"]) ?? ""),
             argumentsJson: existing.argumentsJson + argumentsDelta,
           };

@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage, num, record, str } from "../read.ts";
 
 const MAX_STDERR_CHARS = 4000;
-const KILL_GRACE_MS = 2000;
+const KILL_GRACE_MS = 1500;
+const KILLED_WAIT_MS = 1000;
+const GROUP_POLL_MS = 20;
 const WRITE_FAILED_WAIT_MS = 1000;
+const OUTPUT_AFTER_EXIT_MS = 1000;
 
 export interface AgentCommand {
   readonly name?: string;
@@ -35,6 +39,9 @@ export class RpcError extends Error {
   }
 }
 
+/** The message never reached the agent whole, so it can be sent to another process without being done twice. */
+export class UndeliveredError extends Error {}
+
 export interface RpcCallOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
@@ -51,8 +58,10 @@ export interface RpcProcess {
   notify(method: string, params: unknown): Promise<void>;
   readonly closed: Promise<void>;
   readonly exited: Promise<AgentExit>;
+  /** Whether the process can no longer answer: it has exited, or closed its output on the way out. */
   readonly hasExited: boolean;
   closeStdin(): void;
+  /** Ends the process and what it started in its group, in a few seconds at most. */
   kill(): Promise<void>;
 }
 
@@ -62,10 +71,10 @@ interface PendingRequest {
   reject(error: unknown): void;
 }
 
-function waitForExitOrTimeout(
-  exited: Promise<AgentExit>,
+function waitForExitOrTimeout<Exit>(
+  exited: Promise<Exit>,
   timeoutMs: number,
-): Promise<AgentExit | undefined> {
+): Promise<Exit | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   return Promise.race([
@@ -106,10 +115,40 @@ export async function spawnRpcProcess(
   });
   child.stdin.on("error", () => undefined);
 
+  const outputClosed = new Promise<true>((resolve) => {
+    child.once("close", () => resolve(true));
+  });
+  const { promise: outputLeftOpen, resolve: leaveOutput } = Promise.withResolvers<void>();
+  let groupEnded = false;
+  // WARNING: once the group is gone, its number can become another's, so it is never signalled again.
+  const lookAtGroup = (): boolean => {
+    if (groupEnded || child.pid === undefined) return true;
+
+    try {
+      process.kill(-child.pid, 0);
+    } catch {
+      groupEnded = true;
+    }
+
+    return groupEnded;
+  };
+  const waitForGroup = async (timeoutMs: number): Promise<boolean> => {
+    for (const deadline = Date.now() + timeoutMs; !lookAtGroup();) {
+      if (Date.now() >= deadline) return false;
+      await sleep(GROUP_POLL_MS);
+    }
+
+    return true;
+  };
   const exited = new Promise<AgentExit>((resolve) => {
-    child.once("close", (code, signal) => {
+    child.once("exit", (code, signal) => {
       hasExited = true;
-      resolve({ code, signal, stderr: stderr.trim() });
+      lookAtGroup();
+      // WARNING: what the agent started can hold its output open long after it, so that is waited for only a moment.
+      void waitForExitOrTimeout(outputClosed, OUTPUT_AFTER_EXIT_MS).then((closed) => {
+        if (closed === undefined) leaveOutput();
+        resolve({ code, signal, stderr: stderr.trim() });
+      });
     });
   });
 
@@ -136,9 +175,9 @@ export async function spawnRpcProcess(
     if (writeError === undefined) return;
     const exit = await waitForExitOrTimeout(exited, WRITE_FAILED_WAIT_MS);
 
-    throw exit === undefined
-      ? writeError
-      : new Error(exitReason(name, exit), { cause: writeError });
+    throw new UndeliveredError(exit === undefined ? writeError.message : exitReason(name, exit), {
+      cause: writeError,
+    });
   };
 
   const answer = async (id: unknown, method: string, params: unknown): Promise<void> => {
@@ -155,7 +194,7 @@ export async function spawnRpcProcess(
     }
   };
 
-  const closed = (async () => {
+  const readOutput = async (): Promise<void> => {
     let buffer = "";
 
     child.stdout.setEncoding("utf8");
@@ -206,6 +245,11 @@ export async function spawnRpcProcess(
       }
     }
 
+    hasExited = true;
+  };
+
+  const closed = (async () => {
+    await Promise.race([readOutput(), outputLeftOpen]);
     const exit = await exited;
 
     for (const pending of pendingRequests.values()) {
@@ -228,9 +272,12 @@ export async function spawnRpcProcess(
       signal?.throwIfAborted();
       const id = ++nextRequestId;
       const deferred = Promise.withResolvers<unknown>();
+      const givenUp = Promise.withResolvers<never>();
 
       deferred.promise.catch(() => undefined);
+      givenUp.promise.catch(() => undefined);
       const rejectPending = (reason: unknown): void => {
+        givenUp.reject(reason);
         if (pendingRequests.delete(id)) deferred.reject(reason);
       };
       const onAbort = (): void => rejectPending(signal?.reason);
@@ -249,7 +296,8 @@ export async function spawnRpcProcess(
       signal?.addEventListener("abort", onAbort, { once: true });
 
       try {
-        await write({ ...envelope, id, method, params });
+        // WARNING: a process that reads nothing leaves a long message half written for as long as it lives.
+        await Promise.race([write({ ...envelope, id, method, params }), givenUp.promise]);
 
         return await deferred.promise;
       } finally {
@@ -268,12 +316,14 @@ export async function spawnRpcProcess(
     },
 
     async kill() {
-      if (hasExited) return;
-      signalGroup("SIGTERM");
-      const timer = setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS).unref();
-
-      await exited;
-      clearTimeout(timer);
+      if (!lookAtGroup()) {
+        signalGroup("SIGTERM");
+        if (!(await waitForGroup(KILL_GRACE_MS))) {
+          signalGroup("SIGKILL");
+          await waitForGroup(KILLED_WAIT_MS);
+        }
+      }
+      await waitForExitOrTimeout(exited, OUTPUT_AFTER_EXIT_MS + KILLED_WAIT_MS);
     },
   };
 }

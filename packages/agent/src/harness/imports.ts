@@ -222,8 +222,14 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
     writer.tool({ id, ...made });
   };
 
-  // WARNING: a rollout of Codex now saves each item it completes beside the model's own records of the same calls, so only one of the two is read.
-  const completed = text.includes('"item_completed"');
+  // WARNING: a rollout of Codex now saves each item it completes, the owner's messages among them, beside the model's own records of the same calls, so only one of the two is read. An older one has a few such items at most, and never a message.
+  const completed = text
+    .split("\n")
+    .some(
+      (line) =>
+        line.includes('"item_completed"') &&
+        record(record(parseJson(line)?.["payload"])?.["item"])?.["type"] === "UserMessage",
+    );
 
   for (const line of text.split("\n")) {
     const parsed = parseJson(line);
@@ -240,8 +246,9 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
         writer.compact(nonEmpty(payload["message"]) ?? COMPACTED);
         break;
       case "event_msg":
-        if (payload["type"] === "item_completed") readCompleted(record(payload["item"]) ?? {});
-        else if (payload["type"] === "user_message" && !completed) {
+        if (payload["type"] === "item_completed") {
+          if (completed) readCompleted(record(payload["item"]) ?? {});
+        } else if (payload["type"] === "user_message" && !completed) {
           const said = str(payload["message"])?.trim() ?? "";
 
           if (said !== "") writer.user(said);

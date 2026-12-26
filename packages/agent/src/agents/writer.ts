@@ -31,7 +31,7 @@ export interface AgentToolResult {
   readonly child?: Promise<IdChat | undefined>;
 }
 
-export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact">;
+export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact" | "spend">;
 
 export interface AgentWriterOptions {
   readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
@@ -265,6 +265,9 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
       }
 
       flush();
+      const unsaid = drainPendingUsage();
+
+      if (unsaid !== undefined) enqueueWrite(() => turn.spend(unsaid));
       await writeQueue;
 
       if (

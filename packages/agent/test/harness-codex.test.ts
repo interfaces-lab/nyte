@@ -450,6 +450,7 @@ async function openCodex(events?: SessionEvents) {
     session.compact?.("", instructions, {
       writer,
       ask: () => Promise.resolve({ dismiss: true }),
+      askQuestions: () => Promise.resolve({ dismiss: true }),
       retrying: () => undefined,
       progress: () => undefined,
       reportJob: () => undefined,

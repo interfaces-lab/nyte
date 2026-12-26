@@ -313,7 +313,6 @@ export async function connectAcp(options: {
       },
 
       async close() {
-        if (rpc.hasExited) return;
         rpc.closeStdin();
         await Promise.race([rpc.exited, sleep(CLOSE_GRACE_MS, undefined, { ref: false })]);
         await rpc.kill();
