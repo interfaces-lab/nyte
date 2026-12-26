@@ -189,7 +189,7 @@ var limits = map[string]store.Costs{
 	"new open edited": {Statements: 12, Snapshots: 1, Read: 8 << 10},
 	"new move":        {Statements: 10, Commits: 1, Snapshots: 1, Read: 8 << 10, ReadHeld: 1 << 10},
 	"new side":        {Statements: 7, Commits: 1},
-	"new side claim":  {Statements: 26, Commits: 2, Snapshots: 3, Read: 8 << 10},
+	"new side claim":  {Statements: 27, Commits: 2, Snapshots: 3, Read: 1 << 10},
 
 	"long send":        {Statements: 12, Commits: 1},
 	"long claim":       {Statements: 23, Commits: 2, Snapshots: 2, Read: 8 << 20},
@@ -204,7 +204,7 @@ var limits = map[string]store.Costs{
 	"long open edited": {Statements: 11, Snapshots: 1, Read: 400 << 10},
 	"long move":        {Statements: 10, Commits: 1, Snapshots: 1, Read: 8 << 20, ReadHeld: 1 << 10},
 	"long side":        {Statements: 7, Commits: 1},
-	"long side claim":  {Statements: 26, Commits: 2, Snapshots: 3, Read: 8 << 20},
+	"long side claim":  {Statements: 43, Commits: 2, Snapshots: 3, Read: 200 << 10},
 }
 
 func TestNoActionAsksMoreOfTheStoreThanItDid(t *testing.T) {

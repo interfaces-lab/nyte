@@ -10,12 +10,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 const (
 	sideBudget = 24_000
+	sideBatch  = 128
 
 	sideFraming = "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace. " +
 		"Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task. " +
@@ -70,11 +72,44 @@ func (c *Chats) sideSection(ctx context.Context, side store.Side) (resources.Sec
 	var lines []string
 	if side.Entry != nil {
 		err := c.store.Read(ctx, func(from *store.Snapshot) error {
-			path, err := store.Path[Message](ctx, from, side.Chat, *side.Entry)
-			for _, node := range path {
-				lines = append(lines, sideLines(node.Body)...)
+			// The outline may be held in memory, so a query has to fix the moment
+			// SQLite reads at first, and tell whether the entry was still there.
+			stands, err := store.Outcomes(ctx, from, side.Chat, []id.Entry{*side.Entry})
+			if err != nil || len(stands) == 0 {
+				return err
 			}
-			return err
+
+			// Past this size, newestLines stops at a line already read.
+			size, tip := 0, side.Entry
+			for turns := pageTurns; tip != nil && size <= sideBudget+2; turns *= 2 {
+				path, _, err := store.OutlineTail(ctx, from, side.Chat, *tip, turns)
+				if err != nil {
+					return err
+				}
+				tip = path[0].Parent
+
+				var speakers []id.Entry
+				for _, entry := range path {
+					if role := Role(entry.Role); role == RoleUser || role == RoleAssistant {
+						speakers = append(speakers, entry.ID)
+					}
+				}
+				for len(speakers) > 0 && size <= sideBudget+2 {
+					at := max(0, len(speakers)-sideBatch)
+					nodes, err := store.EntriesByID[Message](ctx, from, side.Chat, speakers[at:])
+					if err != nil {
+						return err
+					}
+					var said []string
+					for _, node := range nodes {
+						for _, line := range sideLines(node.Body) {
+							said, size = append(said, line), size+len(line)+2
+						}
+					}
+					lines, speakers = append(said, lines...), speakers[:at]
+				}
+			}
+			return nil
 		})
 		if err != nil {
 			return resources.Section{}, err
