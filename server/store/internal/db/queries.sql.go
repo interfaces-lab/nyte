@@ -2237,9 +2237,9 @@ func (q *Queries) PutDesk(ctx context.Context, arg PutDeskParams) error {
 }
 
 const putReviewFile = `-- name: PutReviewFile :exec
-INSERT INTO review_files (path, base, created, chats, version, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-ON CONFLICT (path) DO UPDATE SET base = excluded.base, created = excluded.created, chats = excluded.chats, version = excluded.version, updated_at = excluded.updated_at
+INSERT INTO review_files (path, base, created, chats, version, created_at, updated_at, head)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+ON CONFLICT (path) DO UPDATE SET head = excluded.head, base = excluded.base, created = excluded.created, chats = excluded.chats, version = excluded.version, updated_at = excluded.updated_at
 `
 
 type PutReviewFileParams struct {
@@ -2250,6 +2250,7 @@ type PutReviewFileParams struct {
 	Version   int64
 	CreatedAt string
 	UpdatedAt string
+	Head      string
 }
 
 func (q *Queries) PutReviewFile(ctx context.Context, arg PutReviewFileParams) error {
@@ -2261,6 +2262,7 @@ func (q *Queries) PutReviewFile(ctx context.Context, arg PutReviewFileParams) er
 		arg.Version,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.Head,
 	)
 	return err
 }
@@ -2506,7 +2508,7 @@ func (q *Queries) RetryRun(ctx context.Context, arg RetryRunParams) error {
 }
 
 const reviewFiles = `-- name: ReviewFiles :many
-SELECT path, base, created, chats, version, created_at, updated_at FROM review_files ORDER BY path
+SELECT path, base, created, chats, version, created_at, updated_at, head FROM review_files ORDER BY path
 `
 
 func (q *Queries) ReviewFiles(ctx context.Context) ([]ReviewFile, error) {
@@ -2526,6 +2528,7 @@ func (q *Queries) ReviewFiles(ctx context.Context) ([]ReviewFile, error) {
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Head,
 		); err != nil {
 			return nil, err
 		}

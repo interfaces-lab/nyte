@@ -47,6 +47,8 @@ const beforeKept = 16
 type Files interface {
 	Exclusive(write func())
 	Rewrite(ctx context.Context, folder, path, id string, version int, change func(text, file string) (newText, newFile *string, err error)) error
+	HeadMoves(ctx context.Context, path, since string, holds func() string) (head string, moves [][2]string)
+	GitWakes(ctx context.Context, folder string) (wait func() <-chan struct{}, release func())
 }
 
 func New(s *store.Store, files func() Files) *Review {
@@ -140,7 +142,7 @@ type keptAll struct {
 
 func (r *Review) Methods() []api.Method {
 	return []api.Method{
-		api.Stream("review.watch", "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. Writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.", r.watch, api.Repeatable),
+		api.Stream("review.watch", "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. So is what git itself changes as it moves HEAD, in a switch, a pull or a rebase, and an agent's change in the same lines goes with it. Other writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.", r.watch, api.Repeatable),
 		api.Define("review.keep", "Keep agents' changes to a file, at path relative to folder. With base, that text becomes the file's base: send the base you hold with the hunks the owner kept applied, and the hunks left still wait. Without base, everything waiting in the file is kept. When nothing is left to review, because base was left out or is the file as it is now, the entry is gone and the answer has no version. Otherwise, version is the entry's new one. version is the entry's version as review.watch last sent it: when the entry changed since, the call is a conflict that changes nothing, so take the next event and keep again. A path with no entry is not_found, and one that leads out of folder is bad_request.", r.keep),
 		api.Define("review.undo", "Take an agent's changes to a file, at path relative to folder, back out of it: one edit, or all of them. They go from the file and from its document at once, and text in the document that isn't saved stays there, unsaved. A change stays where unsaved text changes the same lines, and left says how many did. A file that an agent made, with nothing else in it or in its document, goes to the Trash. When the entry or the document is at another version, the file changed on disk, or edit isn't in it, the call is a conflict that changes nothing.", r.undo),
 		api.Define("review.keep_all", "Keep every change waiting in the files under folder, whatever they hold now, and drop their entries. The answer says how many files had changes waiting. folder is an absolute path.", r.keepAll, api.Repeatable),
@@ -149,8 +151,17 @@ func (r *Review) Methods() []api.Method {
 
 func (r *Review) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(View) error) (api.None, error) {
 	folder := canonical(string(p.Folder))
+	wait, release := r.files().GitWakes(ctx, folder)
+	defer release()
 	var sent []int64
 	for {
+		moved := wait()
+		r.mu.Lock()
+		waiting := r.under(folder)
+		r.mu.Unlock()
+		for _, path := range waiting {
+			r.catchUp(ctx, path, onDisk(path))
+		}
 		r.mu.Lock()
 		changed := r.changed
 		view := View{Files: []File{}}
@@ -179,6 +190,7 @@ func (r *Review) watch(ctx context.Context, _ api.Owner, p folderParams, emit fu
 		}
 		select {
 		case <-changed:
+		case <-moved:
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		}
@@ -225,9 +237,11 @@ func (r *Review) keep(ctx context.Context, _ api.Owner, p keepParams) (keptFile,
 
 func (r *Review) undo(ctx context.Context, _ api.Owner, p undoParams) (undoneFile, error) {
 	var undone undoneFile
+	path := canonical(filepath.Join(string(p.Folder), p.Path))
+	r.catchUp(ctx, path, onDisk(path))
 	err := r.files().Rewrite(context.WithValue(ctx, undoing{}, true), string(p.Folder), p.Path, p.ID, p.Document, func(text, file string) (newText, newFile *string, err error) {
 		r.mu.Lock()
-		f, err := r.entry(canonical(filepath.Join(string(p.Folder), p.Path)), p.Path, p.Version)
+		f, err := r.entry(path, p.Path, p.Version)
 		r.mu.Unlock()
 		if err != nil {
 			return nil, nil, err
@@ -274,6 +288,43 @@ func fold(base *string, prev, next []byte) string {
 	return lines.Apply(was, slices.Concat(agents, owners))
 }
 
+// catchUp takes what git itself changed in a file since its base was last worked
+// out into the base, as a switch or a pull does, so that it never shows as an
+// agent's. An agent's edit in lines that git changed too goes with them.
+func (r *Review) catchUp(ctx context.Context, path string, holds func() string) {
+	r.mu.Lock()
+	was, ok := r.entries[path]
+	r.mu.Unlock()
+	if !ok {
+		return
+	}
+	f := was
+	head, moves := r.files().HeadMoves(ctx, path, was.Head, holds)
+	for _, move := range moves {
+		now := split(move[0])
+		git := lines.Edits(now, split(move[1]))
+		agents := slices.DeleteFunc(lines.Edits(now, split(deref(f.Base))), func(edit lines.Edit) bool { return slices.ContainsFunc(git, edit.Touches) })
+		if base := lines.Apply(now, slices.Concat(git, agents)); f.Base != nil || base != "" {
+			f.Base = &base
+		}
+	}
+	if f.Head = head; f.Head == was.Head {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now := r.entries[path]; now.Version == was.Version && now.Head == was.Head {
+		_ = r.commit(ctx, f)
+	}
+}
+
+func onDisk(path string) func() string {
+	return func() string {
+		text, _ := os.ReadFile(path) //nolint:gosec // G304: an agent wrote the file, and its path was checked then.
+		return string(text)
+	}
+}
+
 func deref(text *string) string {
 	if text == nil {
 		return ""
@@ -303,6 +354,9 @@ func (r *Review) Written(ctx context.Context, chat id.Chat, path string, oldText
 		return
 	}
 	path = canonical(path)
+	was := func() string { return deref(oldText) }
+	r.catchUp(ctx, path, was)
+	head, _ := r.files().HeadMoves(ctx, path, "", was)
 	r.files().Exclusive(func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -311,7 +365,7 @@ func (r *Review) Written(ctx context.Context, chat id.Chat, path string, oldText
 			if sameText(oldText, newText) {
 				return
 			}
-			f = store.ReviewFile{Path: path, Base: oldText, Created: oldText == nil}
+			f = store.ReviewFile{Path: path, Base: oldText, Created: oldText == nil, Head: head}
 		}
 		delete(r.before, path)
 		if !slices.Contains(f.Chats, chat) {
@@ -432,15 +486,21 @@ func (r *Review) commit(ctx context.Context, f store.ReviewFile) error {
 			return r.drop(ctx, f.Path)
 		}
 	}
-	if was, ok := r.entries[f.Path]; ok && slices.Equal(was.Chats, f.Chats) && sameText(was.Base, f.Base) {
+	was, ok := r.entries[f.Path]
+	same := ok && slices.Equal(was.Chats, f.Chats) && sameText(was.Base, f.Base)
+	if same && was.Head == f.Head {
 		return nil
 	}
-	f.Version = r.version + 1
+	if f.Version = r.version + 1; same {
+		f.Version = was.Version
+	}
 	if err := r.store.Write(ctx, func(tx *store.Tx) error { return store.PutReviewFile(ctx, tx, f) }); err != nil {
 		return err
 	}
-	r.version, r.entries[f.Path] = f.Version, f
-	r.wake()
+	r.version, r.entries[f.Path] = max(r.version, f.Version), f
+	if !same {
+		r.wake()
+	}
 	return nil
 }
 

@@ -14,6 +14,8 @@ type ReviewFile struct {
 	Created bool
 	Chats   []id.Chat
 	Version int64
+	// Head is the commit HEAD was at when Base was last worked out.
+	Head string
 }
 
 func ReviewFiles(ctx context.Context, from Reader) ([]ReviewFile, error) {
@@ -23,7 +25,7 @@ func ReviewFiles(ctx context.Context, from Reader) ([]ReviewFile, error) {
 	}
 	files := make([]ReviewFile, len(rows))
 	for i, row := range rows {
-		files[i] = ReviewFile{Path: row.Path, Base: row.Base, Created: row.Created, Version: row.Version}
+		files[i] = ReviewFile{Path: row.Path, Base: row.Base, Created: row.Created, Version: row.Version, Head: row.Head}
 		if err := json.Unmarshal([]byte(row.Chats), &files[i].Chats); err != nil {
 			return nil, err
 		}
@@ -36,7 +38,7 @@ func PutReviewFile(ctx context.Context, tx *Tx, f ReviewFile) error {
 	if err != nil {
 		return err
 	}
-	return tx.write.PutReviewFile(ctx, db.PutReviewFileParams{Path: f.Path, Base: f.Base, Created: f.Created, Chats: string(chats), Version: f.Version, CreatedAt: tx.now, UpdatedAt: tx.now})
+	return tx.write.PutReviewFile(ctx, db.PutReviewFileParams{Path: f.Path, Base: f.Base, Created: f.Created, Chats: string(chats), Version: f.Version, CreatedAt: tx.now, UpdatedAt: tx.now, Head: f.Head})
 }
 
 func DeleteReviewFile(ctx context.Context, tx *Tx, path string) error {

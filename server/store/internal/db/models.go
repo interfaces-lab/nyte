@@ -142,6 +142,7 @@ type ReviewFile struct {
 	Version   int64
 	CreatedAt string
 	UpdatedAt string
+	Head      string
 }
 
 type Run struct {

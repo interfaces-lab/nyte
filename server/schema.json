@@ -5770,7 +5770,7 @@
         "events": { "$ref": "#/$defs/review.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. Writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
+      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. So is what git itself changes as it moves HEAD, in a switch, a pull or a rebase, and an agent's change in the same lines goes with it. Other writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -12673,7 +12673,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "45d381629a96",
+  "hash": "f84db6a04538",
   "services": {
     "type": "object",
     "properties": {

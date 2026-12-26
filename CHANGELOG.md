@@ -12,6 +12,7 @@
 - Quitting Nyte asks first while agents work, and names the terminals and subagents that would end. With nothing at work it quits at once.
 - Quitting Nyte keeps unsaved text and doesn't ask. The text is back at the next start, also in files whose tab or window was closed. A file that changed meanwhile is shown as a conflict. Restarting into an update, and Restart and Stop in Settings, keep it too. Nyte asks only when a text can't be kept, and names the file.
 - `nyte server stop` and `restart` keep unsaved text in open documents. With `--if-kept`, they leave the server running when some of it can't be kept; without it, they name the files whose text is lost.
+- Lines that a branch switch, a pull or a rebase brings into a file are no longer marked as an agent's edits, and Undo File leaves them.
 - Unsaved text of a file you delete, or of a new file you discard in Changes, is dropped with it.
 - Unsaved text whose folder is gone goes to a file of its own. Nyte says where it is, and you keep or discard it.
 
