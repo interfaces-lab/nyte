@@ -455,6 +455,10 @@ func TestTipsAreThoseTheReaderSeesWhenTheOutlineHeldIsNewer(t *testing.T) {
 				}); err != nil {
 					return err
 				}
+				// The next write waits until what the one before it deleted has settled.
+				if err := s.Write(ctx, func(*store.Tx) error { return nil }); err != nil {
+					return err
+				}
 				if _, err := store.Outline(ctx, s, chat, added[since.steps]); err != nil {
 					return err
 				}
