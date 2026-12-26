@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -779,22 +776,4 @@ func awaitStopped(p paths) error {
 		headline: "Couldn't confirm the Nyte server stopped within 15 s; it may still be finishing calls",
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 	}
-}
-
-func thisBuild() (string, error) {
-	executable, err := procinfo.Executable()
-	if err != nil {
-		return "", err
-	}
-	file, err := os.Open(filepath.Clean(executable))
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = file.Close() }()
-
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil))[:12], nil
 }
