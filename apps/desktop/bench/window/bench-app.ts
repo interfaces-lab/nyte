@@ -7,6 +7,7 @@ import type { Server as HttpServer, ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
+import type { LaunchMarks } from "./launch-timeline.ts";
 import type { WindowRecord, WindowShot } from "./window-report.ts";
 
 const DESKTOP = resolve(import.meta.dirname, "../..");
@@ -79,9 +80,13 @@ export async function serveRenderer(root = RENDERER): Promise<StaticRenderer> {
 }
 
 export interface LaunchOptions {
-  readonly home: string;
+  /** A packaged app whose first script is the bench's. The built Electron runs that script without it. */
+  readonly executable?: string;
+  /** The environment the app gets in place of this process's. */
+  readonly env?: NodeJS.ProcessEnv;
+  readonly home?: string;
   readonly userData: string;
-  readonly rendererPort: number | undefined;
+  readonly rendererPort?: number | undefined;
   readonly shots: string;
   readonly prefix: string;
 }
@@ -92,6 +97,7 @@ export type BenchElectron = Pick<
 >;
 
 export interface BenchMain {
+  readonly launch: LaunchMarks;
   readonly windows: ReadonlyMap<number, WindowRecord>;
   prefix: string;
   reveals: boolean;
@@ -125,13 +131,18 @@ export async function launchApp(options: LaunchOptions): Promise<BenchApp> {
     NYTE_RENDERER_PORT: _port,
     NYTE_RENDERER_URL: _url,
     ...env
-  } = process.env;
+  } = options.env ?? process.env;
   const token = randomBytes(16).toString("hex");
-  const child = spawn(await electronBinary(), [ENTRY, `--user-data-dir=${options.userData}`], {
+  const flag = `--user-data-dir=${options.userData}`;
+  const [program, args] =
+    options.executable === undefined
+      ? [await electronBinary(), [ENTRY, flag]]
+      : [options.executable, [flag]];
+  const child = spawn(program, args, {
     cwd: DESKTOP,
     env: {
       ...env,
-      NYTE_HOME: options.home,
+      ...(options.home === undefined ? {} : { NYTE_HOME: options.home }),
       ...(options.rendererPort === undefined
         ? {}
         : { NYTE_RENDERER_PORT: String(options.rendererPort) }),

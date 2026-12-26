@@ -1,5 +1,48 @@
 const { contextBridge } = require("electron");
 
+function recordSocket() {
+  const at = () => performance.timeOrigin + performance.now();
+  const seen = { opened: undefined, frames: [] };
+  const note = (data, sent) => {
+    if (typeof data === "string") return;
+    const bytes = new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+    let id = 0;
+    let pos = 1;
+
+    for (let scale = 1; pos < bytes.length; scale *= 128) {
+      const byte = bytes[pos];
+
+      pos += 1;
+      id += (byte & 0x7f) * scale;
+      if (byte < 0x80) break;
+    }
+    const method = sent && bytes[0] === 1;
+
+    seen.frames.push([
+      at(),
+      bytes[0],
+      id,
+      ...(method ? [new TextDecoder().decode(bytes.subarray(pos + 1, pos + 1 + bytes[pos]))] : []),
+    ]);
+  };
+
+  window.__windowBenchSocket = seen;
+  window.WebSocket = class extends WebSocket {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("open", () => {
+        seen.opened ??= at();
+      });
+      this.addEventListener("message", ({ data }) => note(data, false));
+    }
+
+    send(data) {
+      note(data, true);
+      super.send(data);
+    }
+  };
+}
+
 const now = () => performance.timeOrigin + performance.now();
 const WORD = /w(\d{5})/g;
 const SIDEBAR_ROW = '[data-testid="chat-row"]';
@@ -176,6 +219,9 @@ function logFrames() {
 }
 
 logFrames();
+if (process.env.WINDOW_BENCH_SOCKET === "1") {
+  contextBridge.executeInMainWorld({ func: recordSocket });
+}
 
 contextBridge.exposeInMainWorld("__windowBench", {
   read: () => JSON.parse(JSON.stringify({ ...data, gate: gateMark(), now: now() })),

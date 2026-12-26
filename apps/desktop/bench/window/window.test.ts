@@ -28,7 +28,9 @@ function modes(names: string | undefined): readonly HiddenMode[] {
 }
 
 function sections(names: string | undefined): readonly Section[] {
-  if (names === undefined) return SECTIONS.filter((section) => section !== "code");
+  if (names === undefined) {
+    return SECTIONS.filter((section) => section !== "code" && section !== "launch");
+  }
 
   return names.split(",").map((name) => {
     const section = SECTIONS.find((known) => known === name);
@@ -86,7 +88,8 @@ describe.skipIf(label === "")(
         expect(breaches, `over budget:\n${breaches.join("\n")}`).toEqual([]);
         expect(report.browser?.failures ?? []).toEqual([]);
         expect(report.quit, "the app hung when it quit").toBe(true);
-        expect(report.idle?.length).toBeGreaterThan(0);
+        if (report.launch === undefined) expect(report.idle?.length).toBeGreaterThan(0);
+        expect(report.launch?.cold.emptyFrames ?? 0, "frames shown before their content").toBe(0);
       },
     );
   },

@@ -3,6 +3,7 @@
 Benchmarks desktop window reveal latency, background streaming behavior, and process memory against a real Nyte server and production app build:
 
 - **Reveal.** Detects blank or partial frames on initial window display across cold launches (saved sidebar and long transcript), New Window, chat-targeted windows, and Nyte Code windows. Records `shown-not-ready` duration, `created -> show`, `created -> painted`, `ready-to-show -> windowReady` (main forces show 350 ms after `ready-to-show`), and a first-show screenshot.
+- **Launch.** Times a launch of the packaged app with no server running, so the app starts its own as it does from the Dock: main process, server process, login shell, store, socket, each feed, transcript, window and splash.
 - **Settings.** Opens the hidden Settings window on several pages and times the request to `show` and `show` to a drawn frame. Fails if the window loads more than once, carries the splash, or shows another page first.
 - **Background streaming.** Hides, minimizes, or covers the main window during an active stream with background throttling both enabled and disabled. Measures renderer, GPU, and main-process CPU, token delivery latency, post-reveal frame lag (dropped words, scroll offset, late scroll), `canvas.render` latency, and page visibility state.
 - **Idle memory.** Records process working set and `footprint` with a single idle window open.
@@ -29,6 +30,9 @@ Output is written to `apps/desktop/out/bench/window/<label>/` (`summary.txt`, `r
 | `WINDOW_BENCH_SECTIONS` | `reveal,splash,settings,hidden,browser,memory,onboarding` | Comma-separated sections to execute |
 | `WINDOW_BENCH_NYTE` | built from `server/` | Path to `nyte` binary (otherwise built with `-p 2`, `GOMAXPROCS=4` into scratch) |
 | `WINDOW_BENCH_SCRATCH` | `~/nyte-scratch/window-bench` | Scratch directory for server homes, user-data dirs, and builds (keep short for Unix socket paths) |
+| `WINDOW_BENCH_STORE` | (required by `launch`) | Seeded `nyte.db` that `launch` copies into its server's home |
+| `WINDOW_BENCH_APP` | built from this checkout | `Nyte Update Test.app` that `launch` runs, packaged with `launch-app.config.ts` |
+| `WINDOW_BENCH_ZDOTDIR` | your home folder | Folder whose zsh startup files the server's login shell reads in `launch` |
 | `WINDOW_BENCH_RENDERER` | `apps/desktop/out/renderer` | Alternate `vite build` directory for baseline comparisons |
 | `WINDOW_BENCH_COLD` | `12` | Cold launch iterations |
 | `WINDOW_BENCH_NEW` | `10` | Warm window iterations per window type |
@@ -48,6 +52,7 @@ WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -
 
 ## Sections
 
+- **launch.** Not run by default, since it signs a packaged app and needs a seeded store. Packages this checkout's `out/` as `Nyte Update Test`, which keeps its server's home in its user data and never touches `~/.nyte` or `launchctl`, with the bench's script as its first one. Starts it with the Dock's `PATH` and a home folder of its own, once as after an install, then `WINDOW_BENCH_COLD` times, and quits it each time, which stops its server. Not covered: a launch after a restart of the Mac, when nothing is in the file cache, and the `launchctl` check only the installed app makes. Run `pnpm --dir apps/desktop build` first.
 - **reveal.** Cold launches (saved sidebar and long transcript), New Window, chat windows, and Nyte Code windows. Reports splash frequency, `created -> show`, `gate -> ready`, `gate -> hand-over`, and `empty frames` (must be `0`).
 - **splash.** Cold starts that trigger the splash screen in forced light and forced dark modes: a server delaying responses by 700 ms, and a server unavailable for 2.5 s (opening the proxy's startup page). Checks the startup page for blank frames, captures a `screencapture` recording per theme to measure `longest still` stalls, and outputs a frame strip.
 - **settings.** Opens the warm Settings window from the main window, once per `WINDOW_BENCH_NEW`, and closes it back to hidden each time.
@@ -69,6 +74,7 @@ WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -
 - `bench-app.ts` serves the renderer bundle over HTTP (`NYTE_RENDERER_PORT`) and launches Electron on `electron-main.mjs` with a disposable `--user-data-dir`.
 - `electron-main.mjs` records window lifecycle events, captures the first-show frame, injects `probe-preload.cjs`, exposes a token-authenticated loopback control server, and delegates to the built app's main entry.
 - `probe-preload.cjs` observes DOM paint timing for the sidebar, transcript, composer, and Nyte Code file tree, plus streaming lag and post-reveal frames.
+- `launch-timeline.ts` puts the main process's marks, the server's log, the page's socket frames and the window's events on one clock.
 - `front-socket.ts` simulates slow or delayed server startups for the `splash` section.
 - `window-report.ts`, `memory-budgets.ts` and `cpu-budgets.ts` aggregate metrics and check budgets, each covered by its `.test.ts`.
 

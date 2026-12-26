@@ -8,9 +8,11 @@ import { browserSession } from "./browser-bench.ts";
 import type { BrowserReport } from "./browser-bench.ts";
 import { codeSession } from "./code-bench.ts";
 import type { CodeReport } from "./code-bench.ts";
-import { launch, memory, readyWindow } from "./bench-driver.ts";
+import { launch as launchBuilt, memory, readyWindow } from "./bench-driver.ts";
 import type { BenchOptions, Context, MemoryRow, Section } from "./bench-driver.ts";
 import { nyteBinary, scratchFolder, seed, startServer } from "./bench-server.ts";
+import { launches } from "./launch-bench.ts";
+import type { LaunchReport } from "./launch-bench.ts";
 import { hiddenRuns } from "./hidden-bench.ts";
 import type { HiddenRun } from "./hidden-bench.ts";
 import { coldLaunches, newWindows, saveLayout } from "./reveal-bench.ts";
@@ -37,6 +39,7 @@ export interface Report {
     readonly newWindowWithChat: RevealSummary;
     readonly codeWindow: RevealSummary;
   };
+  readonly launch?: LaunchReport;
   readonly splash?: SplashReport;
   readonly settings?: SettingsReport;
   readonly memory?: MemoryReport;
@@ -63,6 +66,18 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
       "The screen is locked, and macOS draws no window while it is. Unlock it and run again.",
     );
   }
+  const wants = (section: Section): boolean => options.sections.includes(section);
+  const about = {
+    label,
+    at: new Date().toISOString(),
+    machine: { os: `${process.platform} ${release()}`, cpu: cpus()[0]?.model ?? "unknown" },
+    seeded: SEED,
+  };
+  const launch = wants("launch") ? { launch: await launches(options) } : {};
+
+  if (options.sections.every((section) => section === "launch")) {
+    return { ...about, ...launch, quit: true };
+  }
   const scratch = await scratchFolder("build-");
   const nyte = await nyteBinary(scratch);
 
@@ -70,7 +85,6 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
   const server = await startServer(nyte);
   const renderer = await serveRenderer(options.renderer);
   const userData = await scratchFolder("userdata-");
-  const wants = (section: Section): boolean => options.sections.includes(section);
 
   try {
     const seeded = await seed(server, SEED);
@@ -84,7 +98,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
     const cold = wants("reveal") ? await coldLaunches(context) : undefined;
     const splash = wants("splash") ? await splashRuns(context) : undefined;
     const onboarding = wants("onboarding") ? await onboardingRuns(context) : undefined;
-    const app = await launch(context, "session");
+    const app = await launchBuilt(context, "session");
     let done: Omit<Report, "quit">;
     let quit = false;
 
@@ -103,10 +117,8 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
       const session = wants("memory") ? await memorySession(context, app, record.id) : undefined;
 
       done = {
-        label,
-        at: new Date().toISOString(),
-        machine: { os: `${process.platform} ${release()}`, cpu: cpus()[0]?.model ?? "unknown" },
-        seeded: SEED,
+        ...about,
+        ...launch,
         ...(cold === undefined || opened === undefined
           ? {}
           : {

@@ -1,5 +1,6 @@
 // WARNING: not Playwright. Its loader turns off throttling and paint holding, and its focus emulation keeps hidden pages "visible".
 import { execFile } from "node:child_process";
+import { subscribe } from "node:diagnostics_channel";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
@@ -26,9 +27,23 @@ if (process.env["WINDOW_BENCH_REDUCED_MOTION"] === "1") {
   app.commandLine.appendSwitch("force-prefers-reduced-motion");
 }
 const now = () => performance.timeOrigin + performance.now();
+const launch = { script: now(), ready: undefined, children: [] };
 const electron = { app, BrowserWindow, Menu, nativeImage, nativeTheme, webContents };
 
 if (shots !== undefined) mkdirSync(shots, { recursive: true });
+
+subscribe("child_process", ({ process: child }) => {
+  const started = now();
+
+  child.once("spawn", () => {
+    const record = { command: child.spawnargs.join(" "), started, ended: undefined };
+
+    launch.children.push(record);
+    child.once("exit", () => {
+      record.ended = now();
+    });
+  });
+});
 
 const CENTER_DIP = 60;
 
@@ -81,6 +96,7 @@ function screenshot(window, name) {
 }
 
 const main = {
+  launch,
   windows: new Map(),
   prefix: process.env["WINDOW_BENCH_PREFIX"] ?? "window",
   reveals: false,
@@ -138,6 +154,7 @@ ipcMain.on("nyte-shell:window-ready", (event) => {
 });
 
 void app.whenReady().then(() => {
+  launch.ready = now();
   session.defaultSession.registerPreloadScript({
     type: "frame",
     id: "window-bench-probe",

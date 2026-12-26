@@ -1,10 +1,12 @@
 import { codeLines } from "./code-bench.ts";
+import type { LaunchReport } from "./launch-bench.ts";
 import type { HiddenRun } from "./hidden-bench.ts";
 import type { MemoryReport } from "./memory-bench.ts";
 import { onboardingLines } from "./onboarding-bench.ts";
 import type { RevealSummary } from "./reveal-bench.ts";
 import type { SplashReport } from "./splash-bench.ts";
 import type { Report } from "./window-bench.ts";
+import { spread } from "./window-report.ts";
 import type { Spread } from "./window-report.ts";
 
 const ms = (spread: Spread): string =>
@@ -22,6 +24,19 @@ function splashLines(splash: SplashReport): string[] {
     ...splash.looks.map(
       (look) =>
         `${look.theme} theme: mark lightness ${ms(look.markLightness).replaceAll(" ms", "")}; recording ${look.recording === undefined ? "none" : `${look.recording.movie} (${look.recording.strip ?? "no strip"}): ${String(look.recording.frames)} frames over ${String(look.recording.seconds)} s with the mark up, longest still ${String(look.recording.longestStillMs)} ms at ${String(look.recording.stillAt)} s`}; ${look.screenshots.join(", ")}`,
+    ),
+  ];
+}
+
+function launchLines({ first, cold, runs }: LaunchReport): string[] {
+  const loads = spread(runs.map((run) => run.load));
+
+  return [
+    `launch with no server running: splash in ${String(cold.splashes)} of ${String(cold.launches)}, empty frames ${String(cold.emptyFrames)}, page start to content ${ms(cold.pageToContentMs)}, load median ${String(loads.median)} / max ${String(loads.max)}`,
+    `  ${"ms after the app's process starts".padEnd(34)}${"median".padStart(8)}${"p90".padStart(8)}${"first".padStart(8)}`,
+    ...Object.entries(cold.steps).map(
+      ([name, step]) =>
+        `  ${name.padEnd(34)}${String(step.median).padStart(8)}${String(step.p90).padStart(8)}${String(first.steps[name] ?? "-").padStart(8)}`,
     ),
   ];
 }
@@ -67,6 +82,7 @@ export function summary(report: Report): string {
           revealLine("new window with chat", report.reveal.newWindowWithChat),
           revealLine("code window", report.reveal.codeWindow),
         ]),
+    ...(report.launch === undefined ? [] : launchLines(report.launch)),
     ...(report.splash === undefined ? [] : splashLines(report.splash)),
     ...(report.settings === undefined
       ? []

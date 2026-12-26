@@ -221,12 +221,15 @@ func (e *env) run(opts *runOptions) error {
 	signal.Ignore(syscall.SIGPIPE)
 
 	log := slog.New(slog.NewTextHandler(e.stderr, &slog.HandlerOptions{Level: opts.log.Level}))
+	log.Info("nyte server is starting", "version", e.version, "pid", os.Getpid())
 	build, err := thisBuild()
 	if err != nil {
 		return err
 	}
 	home, _ := os.UserHomeDir()
+	began := time.Now()
 	resolveShellEnv(ctx, log, home)
+	log.Info("read the login shell's environment", "took", time.Since(began))
 	_ = os.Unsetenv(terminals.TokenVariable)
 
 	name := machine.Name()
@@ -238,6 +241,7 @@ func (e *env) run(opts *runOptions) error {
 	}
 
 	agents := agentenv.Env{Home: p.home, Bin: p.bin}
+	began = time.Now()
 	server, err := app.New(ctx, app.Options{
 		Version:     e.version,
 		Build:       build,
@@ -259,6 +263,7 @@ func (e *env) run(opts *runOptions) error {
 	if err != nil {
 		return err
 	}
+	log.Info("opened the store", "took", time.Since(began))
 
 	ui, err := uiFolder()
 	if err != nil {
