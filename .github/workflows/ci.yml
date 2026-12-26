@@ -24,7 +24,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -35,7 +35,7 @@ jobs:
 
   binary:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -48,7 +48,7 @@ jobs:
     # and on release branches. Pushes and pull requests get the checks and the build.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: blacksmith-6vcpu-macos-15
-    timeout-minutes: 40
+    timeout-minutes: 8
     defaults:
       run:
         shell: bash
@@ -65,13 +65,12 @@ jobs:
           sh scripts/vt.sh go build -tags=ts_omit_peerapiserver -o "$RUNNER_TEMP/nyte" ./cmd/nyte
           echo "NYTE_BIN=$RUNNER_TEMP/nyte" >> "$GITHUB_ENV"
       - name: Run unit tests
-        timeout-minutes: 30
         run: pnpm exec turbo run test --filter=!server --filter=!go-workspace --concurrency=1 --continue
 
   server:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: blacksmith-6vcpu-macos-15
-    timeout-minutes: 40
+    timeout-minutes: 8
     defaults:
       run:
         shell: bash
@@ -81,5 +80,4 @@ jobs:
         with:
           test-dependencies: "true"
       - name: Run the server's tests
-        timeout-minutes: 30
         run: pnpm exec turbo run test --filter=server
