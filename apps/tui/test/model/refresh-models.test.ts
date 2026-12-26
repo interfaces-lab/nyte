@@ -1,18 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Result } from "@nyte-ai/sdk/server";
 import { reduce } from "../../src/model/reduce.ts";
-import { initialState } from "../../src/model/state.ts";
+import { newState } from "./state.ts";
 
-const state = initialState({
-  cwd: "/work",
-  chat: "chat_00000000-0000-7000-8000-000000000001",
-  created: true,
-  resumeLatest: false,
-  model: null,
-  thinking: null,
-  browser: "host",
-  host: null,
-});
+const state = newState({ created: true });
 
 function noticeAfter(result: Result<"models.refresh">): string | undefined {
   return reduce(state, {

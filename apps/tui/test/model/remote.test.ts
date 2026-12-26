@@ -2,13 +2,10 @@ import { expect, test } from "bun:test";
 import type { ConnectionState } from "@nyte-ai/sdk/connect";
 import type { Msg } from "../../src/model/msg.ts";
 import { offered } from "../../src/model/dialogs.ts";
-import { reduce } from "../../src/model/reduce.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
-import { initialState } from "../../src/model/state.ts";
 import type { State } from "../../src/model/state.ts";
-import type { Effect } from "../../src/model/effect.ts";
+import { CHAT, play, newState } from "./state.ts";
 
-const CHAT = "chat_00000000-0000-7000-8000-000000000001";
 const LINK =
   "nyte://pair?address=https%3A%2F%2Fstudio.tail.ts.net&name=studio&server=srv_1&token=t";
 
@@ -31,31 +28,12 @@ const OPEN: ConnectionState = {
   fit: "fits",
 };
 
-function start(host: string | null): State {
-  return initialState({
-    cwd: "/Users/aria/code/api",
-    chat: CHAT,
-    created: false,
-    resumeLatest: false,
-    model: null,
-    thinking: null,
-    browser: "host",
-    host,
-  });
-}
+const created = (state: State): unknown =>
+  play(state, { kind: "draft", text: "hi", cursor: 2 }, { kind: "submit", delivery: "steer" })
+    .effects.filter((effect) => effect.kind === "send")
+    .map((effect) => effect.create);
 
-function play(state: State, ...msgs: readonly Msg[]): { state: State; effects: readonly Effect[] } {
-  const effects: Effect[] = [];
-  let current = state;
-
-  for (const msg of msgs) {
-    const step = reduce(current, msg);
-    current = step.state;
-    effects.push(...step.effects);
-  }
-
-  return { state: current, effects };
-}
+const start = (host: string | null): State => newState({ cwd: "/Users/aria/code/api", host });
 
 test("an unpaired Mac is asked for a pairing link, and Esc quits since nothing else works", () => {
   const { state } = play(start("studio"), { kind: "connection", state: UNPAIRED });
@@ -322,11 +300,6 @@ test("a new chat is created on the server's default as its own model, unless one
       },
     },
   ).state;
-  const created = (state: State): unknown =>
-    play(state, { kind: "draft", text: "hi", cursor: 2 }, { kind: "submit", delivery: "steer" })
-      .effects.filter((effect) => effect.kind === "send")
-      .map((effect) => effect.create);
-
   expect(created(ready)).toEqual([{ folder: ready.cwd, model: fallback, thinking: "high" }]);
   expect(created({ ...ready, model: picked })).toEqual([
     { folder: ready.cwd, model: picked, thinking: "high" },

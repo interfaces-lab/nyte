@@ -1,5 +1,6 @@
 import type { ChatsLive, ChatsRetry, ChatsStep, ChatsTurn, IdEntry } from "@nyte-ai/sdk/server";
 import {
+  failureLine,
   failureNotice,
   jobLine,
   partKey,
@@ -375,7 +376,7 @@ function turnStatus(
   return {
     kind: "settled",
     durationMs: reportedDuration,
-    failure: failure === undefined ? "The run failed." : failureNotice(failure).text,
+    failure: failure === undefined ? "The run failed." : failureLine(failureNotice(failure)),
     stopped: false,
   };
 }

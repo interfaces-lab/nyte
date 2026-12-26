@@ -1,81 +1,22 @@
 import type { ChatsChange, ChatsStep } from "@nyte-ai/sdk/server";
-import { DiffRenderable, LineNumberRenderable, SyntaxStyle } from "@opentui/core";
+import { DiffRenderable, LineNumberRenderable } from "@opentui/core";
 import type { Renderable } from "@opentui/core";
-import { createTestRenderer } from "@opentui/core/testing";
-import { RendererContext, _render, createComponent } from "@opentui/solid";
 import { expect, test } from "bun:test";
-import { createMemo, createRoot } from "solid-js";
-import { AppProvider } from "../../src/app/context.tsx";
-import { createStore } from "../../src/app/store.ts";
-import { themeFor } from "../../src/lib/theme.ts";
-import { initialState } from "../../src/model/state.ts";
 import { Transcript } from "../../src/ui/transcript/transcript.tsx";
+import { CHAT, newState } from "../model/state.ts";
+import { mountUi } from "./mount.ts";
 
-const CHAT = "chat_00000000-0000-7000-8000-000000000001";
 const RUN = "run_00000000-0000-7000-8000-000000000001";
 const TURN = "entry_00000000-0000-7000-8000-000000000001";
 const AT = "2026-12-05T00:00:00Z";
 
-async function mountTranscript(options: { readonly expanded?: boolean } = {}) {
-  const setup = await createTestRenderer({ width: 92, height: 24 });
-  const theme = themeFor("auto", "dark", true);
-  const style = SyntaxStyle.fromStyles(
-    { default: { fg: theme.foreground } },
-    setup.renderer.nativeScene,
-  );
-  const { store, dispose, unmount } = createRoot((end) => {
-    const initial = {
-      ...initialState({
-        cwd: "/work",
-        chat: CHAT,
-        created: true,
-        resumeLatest: false,
-        model: null,
-        thinking: null,
-        browser: "host",
-        host: null,
-      }),
-      ...(options.expanded === undefined ? {} : { expanded: options.expanded }),
-    };
-    const mounted = createStore(initial, () => undefined);
-    const shownTheme = createMemo(() => theme);
-    const shownSyntax = createMemo(() => ({ normal: style, subtle: style }));
-
-    const stop = _render(
-      () =>
-        createComponent(RendererContext.Provider, {
-          value: setup.renderer,
-          get children() {
-            return createComponent(AppProvider, {
-              value: {
-                screen: mounted.screen,
-                dispatch: (msg) => mounted.dispatch(msg),
-                theme: shownTheme,
-                syntax: shownSyntax,
-                attach: { composer: () => () => undefined, scroll: () => () => undefined },
-              },
-              get children() {
-                return createComponent(Transcript, {});
-              },
-            });
-          },
-        }),
-      setup.renderer.root,
-    );
-
-    return { store: mounted, dispose: end, unmount: stop };
+const mountTranscript = (options: { readonly expanded?: boolean } = {}) =>
+  mountUi({
+    width: 92,
+    height: 24,
+    state: { ...newState({ created: true }), ...options },
+    view: Transcript,
   });
-
-  return {
-    setup,
-    store,
-    async close() {
-      unmount();
-      dispose();
-      await setup.dispose();
-    },
-  };
-}
 
 test("a settled command's multi-line output stays on its own card and never leaks to inline cards", async () => {
   const mounted = await mountTranscript();

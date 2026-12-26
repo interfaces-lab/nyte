@@ -5,6 +5,7 @@
 - Built with Solid on `@opentui/solid`. `runTui` (`src/app/main.tsx`) owns process-lifetime resources; `mountApp` (`src/app/mount.ts`) builds the reloadable UI tree.
 - `pnpm dev:tui` builds `server/nyte`, starts it against `$NYTE_HOME` (default `~/.nyte-dev`), launches the TUI from source, and restarts the server on Go file changes. `pnpm dev:server` and `pnpm dev:server:stop` manage only the server. At runtime, the TUI resolves the server from `--home`, `$NYTE_HOME`, or `~/.nyte`. It auto-starts the server only when `NYTE_EXECUTABLE` is set (passed by `nyte` and `pnpm dev:tui`); otherwise it reports that no server is running.
 - Source runs use Vite (`dev/`). Component edits hot-swap in place while preserving state; other edits remount the app on the same renderer, connection, and chat. Broken saves display the error on the notice line and retain the last working build. Changes to pre-mount setup in `runTui` require a restart.
+- `pnpm build:tui` compiles the binary ahead of time with Bun's experimental AOT compiler, so a type error stops the build. A module loaded by a computed path throws at run time; the build prints a warning for each one outside OpenTUI. OpenTUI finds its syntax worker by reading a function's source, so keep function sources in the binary. `NYTE_TUI_JIT=1 pnpm build:tui` builds the JIT binary, to tell a compiler bug from one of ours.
 
 ## Architecture
 

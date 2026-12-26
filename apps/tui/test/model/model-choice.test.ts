@@ -1,17 +1,8 @@
 import { expect, test } from "bun:test";
 import { reduce } from "../../src/model/reduce.ts";
-import { initialState } from "../../src/model/state.ts";
+import { newState } from "./state.ts";
 
-const state = initialState({
-  cwd: "/work",
-  chat: "chat_00000000-0000-7000-8000-000000000001",
-  created: false,
-  resumeLatest: false,
-  model: { provider: "acme", id: "m1" },
-  thinking: "high",
-  browser: "host",
-  host: null,
-});
+const state = newState({ model: { provider: "acme", id: "m1" }, thinking: "high" });
 
 const defaults = (created: boolean) =>
   reduce(

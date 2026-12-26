@@ -5,13 +5,9 @@ import type {
   SettingsSetting,
   StoreRunStatus,
 } from "@nyte-ai/sdk/server";
-import type { Effect } from "../../src/model/effect.ts";
 import type { Msg } from "../../src/model/msg.ts";
-import { reduce } from "../../src/model/reduce.ts";
-import { initialState } from "../../src/model/state.ts";
-import type { State } from "../../src/model/state.ts";
+import { CHAT, play, newState } from "./state.ts";
 
-const CHAT = "chat_00000000-0000-7000-8000-000000000001";
 const RUN = "run_00000000-0000-7000-8000-000000000002";
 
 function change(status: StoreRunStatus, error?: string): Msg {
@@ -63,27 +59,12 @@ const ASK: ActivityRecord = {
 };
 
 function notices(settings: readonly SettingsSetting[], ...msgs: readonly Msg[]): readonly string[] {
-  let state: State = initialState({
-    cwd: "/work",
-    chat: CHAT,
-    created: false,
-    resumeLatest: false,
-    model: null,
-    thinking: null,
-    browser: "host",
-    host: null,
-  });
-  const effects: Effect[] = [];
-
-  for (const msg of [
-    { kind: "settings", settings } as const,
-    { kind: "focus", focused: false } as const,
+  const { effects } = play(
+    newState(),
+    { kind: "settings", settings },
+    { kind: "focus", focused: false },
     ...msgs,
-  ]) {
-    const step = reduce(state, msg);
-    state = step.state;
-    effects.push(...step.effects);
-  }
+  );
 
   return effects.flatMap((effect) => (effect.kind === "notify" ? [effect.body] : []));
 }

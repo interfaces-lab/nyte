@@ -566,7 +566,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
                       (account) => `${account.label}${account.active === true ? " (in use)" : ""}`,
                     )
                     .join(", ")
-                : provider.sign_in.length > 0
+                : provider.sign_in.length > 0 || !provider.configured
                   ? "not signed in"
                   : null,
             ]

@@ -1,90 +1,39 @@
-import { PasteEvent, SyntaxStyle, TextareaRenderable } from "@opentui/core";
-import { createTestRenderer } from "@opentui/core/testing";
-import { RendererContext, _render, createComponent } from "@opentui/solid";
+import { PasteEvent, TextareaRenderable } from "@opentui/core";
 import { expect, test } from "bun:test";
-import { createMemo, createRoot } from "solid-js";
-import { AppProvider } from "../../src/app/context.tsx";
-import { createStore } from "../../src/app/store.ts";
 import { createHandle } from "../../src/effects/ports.ts";
-import { themeFor } from "../../src/lib/theme.ts";
 import type { ComposerOp } from "../../src/model/effect.ts";
-import { initialState } from "../../src/model/state.ts";
 import { Composer } from "../../src/ui/composer/composer.tsx";
-
-const CHAT = "chat_00000000-0000-7000-8000-000000000001";
+import { newState } from "../model/state.ts";
+import { mountUi } from "./mount.ts";
 
 const LOG = Array.from({ length: 12 }, (_, at) => `step ${String(at + 1)} ok`).join("\n");
 
 const LABEL = "[Pasted #1 · 12 lines]";
 
 async function mountComposer() {
-  const setup = await createTestRenderer({ width: 80, height: 16 });
-  const theme = themeFor("auto", "dark", true);
-  const style = SyntaxStyle.fromStyles(
-    { default: { fg: theme.foreground } },
-    setup.renderer.nativeScene,
-  );
   const composer = createHandle<(op: ComposerOp) => void>();
-  const { store, dispose, unmount } = createRoot((end) => {
-    const mounted = createStore(
-      initialState({
-        cwd: "/work",
-        chat: CHAT,
-        created: true,
-        resumeLatest: false,
-        model: null,
-        thinking: null,
-        browser: "host",
-        host: null,
-      }),
-      (effect) => {
-        if (effect.kind === "composer") composer.current()?.(effect.op);
-      },
-    );
-    const shownTheme = createMemo(() => theme);
-    const shownSyntax = createMemo(() => ({ normal: style, subtle: style }));
-
-    const stop = _render(
-      () =>
-        createComponent(RendererContext.Provider, {
-          value: setup.renderer,
-          get children() {
-            return createComponent(AppProvider, {
-              value: {
-                screen: mounted.screen,
-                dispatch: (msg) => mounted.dispatch(msg),
-                theme: shownTheme,
-                syntax: shownSyntax,
-                attach: { composer: (run) => composer.attach(run), scroll: () => () => undefined },
-              },
-              get children() {
-                return createComponent(Composer, {});
-              },
-            });
-          },
-        }),
-      setup.renderer.root,
-    );
-
-    return { store: mounted, dispose: end, unmount: stop };
+  const mounted = await mountUi({
+    width: 80,
+    height: 16,
+    state: newState({ created: true }),
+    view: Composer,
+    onEffect: (effect) => {
+      if (effect.kind === "composer") composer.current()?.(effect.op);
+    },
+    attach: { composer: (run) => composer.attach(run) },
   });
+  const { setup } = mounted;
   await setup.renderOnce();
   const area = setup.renderer.root.findDescendantById("input");
 
   if (!(area instanceof TextareaRenderable)) throw new Error("The composer has no textarea.");
 
   return {
-    setup,
-    store,
+    ...mounted,
     area,
     async settle() {
       await Promise.resolve();
       await setup.renderOnce();
-    },
-    async close() {
-      unmount();
-      dispose();
-      await setup.dispose();
     },
   };
 }

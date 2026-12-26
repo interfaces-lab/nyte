@@ -148,12 +148,14 @@ export function completionItems(state: State): readonly CompletionItem[] {
         action: builtin.action,
       }),
     ),
-    ...(state.skills?.list ?? []).map((skill) => ({
-      id: `skill:${skill.name}`,
-      label: skill.name,
-      description: skill.description,
-      action: null,
-    })),
+    ...[...new Map((state.skills?.list ?? []).map((each) => [each.name, each])).values()].map(
+      (skill) => ({
+        id: `skill:${skill.name}`,
+        label: skill.name,
+        description: skill.description,
+        action: null,
+      }),
+    ),
   ];
 
   return rankSlashChoices(choices, completion.query).map((choice) => ({

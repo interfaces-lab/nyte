@@ -2,22 +2,12 @@ import { expect, test } from "bun:test";
 import { shownMentions } from "../../src/lib/mentions.ts";
 import { reduce } from "../../src/model/reduce.ts";
 import { deriveScreen } from "../../src/model/screen.ts";
-import { initialState } from "../../src/model/state.ts";
+import { newState } from "../model/state.ts";
 
-const CHAT = "chat_00000000-0000-7000-8000-000000000001";
 const CWD = "/work/repo";
 
 test("accepting a file mention inside parentheses highlights, expands, and renders back cleanly", () => {
-  const start = initialState({
-    cwd: CWD,
-    chat: CHAT,
-    created: true,
-    resumeLatest: false,
-    model: null,
-    thinking: null,
-    browser: "host",
-    host: null,
-  });
+  const start = newState({ cwd: CWD, created: true });
   const withFiles = reduce(start, {
     kind: "replied",
     method: "files.watch",
