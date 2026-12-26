@@ -78,6 +78,47 @@ test("it asks even when nothing would be lost, or the server can't say", async (
   }
 });
 
+test("a quit asks while agents work or something would be lost, and not otherwise", async () => {
+  const shown = answering(1);
+  const quit = (work: () => Promise<unknown>) =>
+    serverQuestion(() => connection(work))("quit", null);
+  const idle = { runs: [], terminals: [], documents: [{ path: "/a" }] };
+  const run = (chat: string, fate: string) => ({ chat, fate });
+
+  expect(await quit(async () => idle)).toBe(true);
+  expect(await quit(async () => ({ ...idle, runs: [run("a", "stops")] }))).toBe(true);
+  expect(await quit(async () => Promise.reject(new Error("no answer")))).toBe(true);
+  expect(await serverQuestion(() => undefined)("quit", null)).toBe(true);
+  expect(shown).not.toHaveBeenCalled();
+
+  expect(
+    await quit(async () => ({ ...idle, runs: [run("a", "resumes"), run("b", "waits")] })),
+  ).toBe(false);
+  expect(shown).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      message: "Quit Nyte?",
+      detail: "2 chats are working. Agents go on when you open Nyte again.",
+      buttons: ["Quit Nyte", "Cancel"],
+      defaultId: 0,
+    }),
+  );
+
+  expect(
+    await quit(async () => ({
+      ...idle,
+      runs: [run("a", "resumes")],
+      terminals: [{ name: "pnpm dev" }],
+    })),
+  ).toBe(false);
+  expect(shown).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      detail:
+        "1 chat is working. This stops the pnpm dev terminal. Agents go on when you open Nyte again.",
+      defaultId: 1,
+    }),
+  );
+});
+
 test("a second request while the question is up is dropped", async () => {
   const answer = Promise.withResolvers<{ response: number }>();
   const showMessageBox = vi.fn(() => answer.promise);

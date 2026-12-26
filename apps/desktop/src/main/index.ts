@@ -762,8 +762,10 @@ async function stopForQuit(): Promise<boolean> {
   }
 }
 
+const mayStopWork = serverQuestion(() => serverLink?.server());
 const quitting = quitWithServer({
-  stopServer: () => {
+  stopServer: async () => {
+    if (serverCommand !== undefined && !(await mayStopWork("quit", null))) return false;
     updates?.callOff();
     hideWindows();
 

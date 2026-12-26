@@ -2,9 +2,9 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { first } from "@nyte-ai/sdk/server";
 import type { BrowserWindow, MessageBoxOptions } from "electron";
 import { dialog } from "electron";
-import { losesWork, workSentence } from "../shared/server-work.ts";
+import { losesWork, quitSentence, workSentence } from "../shared/server-work.ts";
 
-export type ServerInterruption = "update" | "restart" | "stop";
+export type ServerInterruption = "update" | "restart" | "stop" | "quit";
 
 const ANSWER_MS = 3000;
 
@@ -16,12 +16,14 @@ const QUESTIONS: Readonly<
   update: { message: "Update the Nyte server?", confirm: "Update Server" },
   restart: { message: "Restart the Nyte server?", confirm: "Restart Server" },
   stop: { message: "Stop the Nyte server?", confirm: "Stop Server" },
+  quit: { message: "Quit Nyte?", confirm: "Quit Nyte" },
 };
 
+/** Resolves to undefined for a quit that interrupts nothing, as far as the server can say. */
 export async function writeServerQuestion(
   interruption: ServerInterruption,
   connection: Pick<Connection, "call" | "watch"> | undefined,
-): Promise<MessageBoxOptions> {
+): Promise<MessageBoxOptions | undefined> {
   const signal = AbortSignal.timeout(ANSWER_MS);
   const [work, providers] = await Promise.all([
     connection?.call("server.work", {}, { signal }).catch(() => undefined),
@@ -34,7 +36,11 @@ export async function writeServerQuestion(
   ]);
   const { message, confirm } = QUESTIONS[interruption];
   const safe = work !== undefined && !losesWork(work);
-  const costs = workSentence(work, (id) => providers.find((each) => each.id === id)?.name ?? id);
+  const providerName = (id: string) => providers.find((each) => each.id === id)?.name ?? id;
+  const quits = interruption === "quit";
+  const costs = quits ? work && quitSentence(work, providerName) : workSentence(work, providerName);
+
+  if (costs === undefined || costs === "") return undefined;
 
   return {
     type: safe ? "question" : "warning",
@@ -59,6 +65,8 @@ export function serverQuestion(connection: () => Connection | undefined) {
 
     try {
       const question = await writeServerQuestion(interruption, connection());
+
+      if (question === undefined) return true;
       const { response } =
         window === null || window.isDestroyed()
           ? await dialog.showMessageBox(question)

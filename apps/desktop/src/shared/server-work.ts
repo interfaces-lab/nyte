@@ -78,3 +78,18 @@ export function workSentence(
     .filter((sentence) => sentence !== undefined)
     .join(" ");
 }
+
+/** What a quit interrupts, what it ends for good, and that agents go on after it. Empty when nothing is at work. */
+export function quitSentence(work: AppWork, providerName: (provider: string) => string): string {
+  const working = countChats(work.runs.filter((run) => run.fate !== "stops"));
+
+  return [
+    working === 0 ? undefined : `${plural(working, "chat is", "chats are")} working.`,
+    stopped(work, providerName),
+    work.runs.some((run) => run.fate === "resumes" || run.fate === "waits")
+      ? "Agents go on when you open Nyte again."
+      : undefined,
+  ]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
+}
