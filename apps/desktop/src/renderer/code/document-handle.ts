@@ -52,8 +52,7 @@ export function documentRequests(input: {
   };
 
   return {
-    save: (overwrite = false) =>
-      attempt(`Couldn’t save ${name}`, () => input.save(overwrite)),
+    save: (overwrite = false) => attempt(`Couldn’t save ${name}`, () => input.save(overwrite)),
     merge: () => attempt(`Couldn’t merge ${name}`, input.session.mergeFile),
     takeFile: () => attempt(`Couldn’t reload ${name}`, input.session.discard),
   };
@@ -75,6 +74,7 @@ function documentHandle(input: {
   const { session } = input;
 
   const save = async (overwrite: boolean): Promise<void> => {
+    if (input.path.startsWith("/")) return;
     await session.save(overwrite);
     input.onSaved();
     documentSaves.notify();

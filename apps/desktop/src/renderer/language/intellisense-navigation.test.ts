@@ -38,10 +38,14 @@ function serving(
     readonly uses?: readonly unknown[];
     readonly engine?: Engine;
     readonly declared?: unknown;
+    readonly path?: string;
+    readonly through?: string;
   } = {},
   engine: Engine = input.engine ?? "language.uses",
 ) {
   const calls: string[] = [];
+  const requests: unknown[] = [];
+  const { path = PATH, through } = input;
   const went: DefinitionTarget[] = [];
   const searches: {
     readonly signal: AbortSignal | undefined;
@@ -70,6 +74,7 @@ function serving(
     ): Promise<unknown> => {
       calls.push(params.method ?? method);
       if (method === "language.request") {
+        requests.push(params);
         return Promise.resolve({ result: results[params.method ?? ""] });
       }
       if (method !== engine) return Promise.resolve({ text: "" });
@@ -86,15 +91,16 @@ function serving(
   const fileReq = () => ({
     connection,
     folder: FOLDER,
-    path: PATH,
+    path,
+    through,
     signal: opening.signal,
   });
   const navigation = createNavigation({
     connection,
     folder: FOLDER,
-    path: PATH,
+    path,
     editor: () => undefined,
-    outside: false,
+    through,
     onNavigate: (target) => went.push(target),
     posReq: (position) => ({ ...fileReq(), ...position }),
     fileReq,
@@ -122,6 +128,7 @@ function serving(
 
   return {
     calls,
+    requests,
     went,
     searches,
     look: (mode: LookupMode, from: LspPosition) => {
@@ -278,13 +285,27 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
   });
 });
 
-test("a definition outside the folder is said to be there, and not to be missing", async () => {
-  const view = serving({ declared: { ...at(PATH, DECLARED), uri: "file:///go/src/testing.go" } });
+describe("outside the folder", () => {
+  const LIBRARY = "/go/src/testing/testing.go";
 
-  await view.look("definition", USED);
-  expect(view.shows()).toEqual([
-    "Outside this folder",
-    "It is in /go/src/testing.go:7. This window opens only files in its folder.",
-  ]);
-  expect(view.went).toEqual([]);
+  test("a definition is gone to", async () => {
+    const view = serving({ declared: { ...at(PATH, DECLARED), uri: `file://${LIBRARY}` } });
+
+    await view.look("definition", USED);
+    expect(view.went.map(({ path, line }) => [path, line])).toEqual([[LIBRARY, 7]]);
+  });
+
+  test("a file's uses are asked of the server of the file that led there, and said to be what it has loaded", async () => {
+    const view = serving({ path: LIBRARY, through: PATH });
+
+    await view.look("references", USED);
+    expect(view.requests[0]).toMatchObject({
+      path: PATH,
+      params: { textDocument: { uri: `file://${LIBRARY}` } },
+    });
+    expect(view.calls).not.toContain("language.uses");
+    expect(view.shows()).toMatchObject({
+      note: "Lists only what the language server has loaded: this file is outside the folder",
+    });
+  });
 });

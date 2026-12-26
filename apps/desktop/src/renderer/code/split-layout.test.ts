@@ -8,19 +8,20 @@ import {
   createLayout,
   detachTab,
   documentPane,
+  fileTab,
   findPane,
   focusedPane,
   frontDocument,
+  hideTerminals,
   insertTab,
   listPanes,
   moveTab,
   moveTabToSplit,
   openTab,
   pinTab,
-  setTabDiffStyle,
-  hideTerminals,
   renameTerminal,
   restoreTerminals,
+  setTabDiffStyle,
   showTerminals,
   splitPane,
   splitPaneAtEdge,
@@ -52,6 +53,23 @@ function counter(): () => string {
 }
 
 describe("split layout", () => {
+  test("a file outside the folder keeps the file that led there, through another one outside and when its tab is pinned", () => {
+    const library = "/go/src/testing/testing.go";
+    const first = fileTab(library, { line: 7, preview: true }, { kind: "file", path: "a_test.go" });
+    const next = fileTab("/go/src/fmt/print.go", {}, first);
+    let layout = openTab(createLayout(counter()), first);
+
+    expect(next).toEqual({ kind: "file", path: "/go/src/fmt/print.go", from: "a_test.go" });
+    layout = pinTab(layout, focusedPane(layout).id, tabKey(first));
+    expect(activeTab(focusedPane(layout))).toEqual({
+      kind: "file",
+      path: library,
+      from: "a_test.go",
+      line: 7,
+    });
+    expect(fileTab("b.go", {}, first)).toEqual({ kind: "file", path: "b.go" });
+  });
+
   test("opens, activates, and closes tabs inside the focused pane", () => {
     const ids = counter();
     let layout = createLayout(ids);

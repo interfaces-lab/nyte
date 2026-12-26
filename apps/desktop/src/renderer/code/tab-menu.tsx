@@ -49,13 +49,7 @@ export function TabMenuItems({
   );
 }
 
-function FileItems({
-  path,
-  full,
-}: {
-  readonly path: string;
-  readonly full: string;
-}): ReactElement {
+function FileItems({ path, full }: { readonly path: string; readonly full: string }): ReactElement {
   const bridge = getShellBridge();
 
   return (
@@ -77,7 +71,9 @@ function FileItems({
       <ContextMenuItem icon="copy" onClick={() => copy(full)}>
         Copy Path
       </ContextMenuItem>
-      <ContextMenuItem onClick={() => copy(path)}>Copy Relative Path</ContextMenuItem>
+      {!path.startsWith("/") && (
+        <ContextMenuItem onClick={() => copy(path)}>Copy Relative Path</ContextMenuItem>
+      )}
       {bridge.platform !== "web" && (
         <ContextMenuItem icon="folder-open" onClick={() => void bridge.revealInFolder(full)}>
           {revealLabel(bridge.platform)}

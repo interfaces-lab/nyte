@@ -117,7 +117,10 @@ interface PrepareRenameResult {
 export interface LspFileRequest {
   readonly connection: Connection;
   readonly folder: string;
+  /** Relative to the folder, or absolute outside it. */
   readonly path: string;
+  /** For a path outside the folder, the file in it whose language server answers. */
+  readonly through?: string | undefined;
   readonly signal?: AbortSignal;
   readonly flushed?: () => Promise<void>;
 }
@@ -253,8 +256,11 @@ function parseTextEdits(raw: unknown): readonly LspTextEdit[] {
 
 export function toFileUri(folder: string, path: string): string {
   const cleanFolder = folder.endsWith("/") ? folder.slice(0, -1) : folder;
-  const cleanPath = path.replace(/^\/+/u, "");
-  const fullPath = cleanPath === "" ? cleanFolder || "/" : `${cleanFolder}/${cleanPath}`;
+  const fullPath = path.startsWith("/")
+    ? path
+    : path === ""
+      ? cleanFolder || "/"
+      : `${cleanFolder}/${path}`;
   const encoded = fullPath.split("/").map(encodeURIComponent).join("/");
 
   return `file://${encoded.startsWith("/") ? encoded : `/${encoded}`}`;
@@ -276,8 +282,11 @@ export function fileUriToRelative(uri: string, folder: string): string | undefin
 /** A path as a reader wants it: a module's own path for one in a Go or TypeScript install. */
 export function shortPath(path: string): string {
   if (!path.startsWith("/")) return path;
+  const [, version, library] =
+    /\/(?:go\/|toolchain@v[\d.]+-go)(\d[\d.]*\d)[^/]*\/src\/(.+)$/u.exec(path) ?? [];
 
   return (
+    (version === undefined ? undefined : `Go ${version}/${library ?? ""}`) ??
     /\/pkg\/mod\/(.+)$/u.exec(path)?.[1] ??
     /\/node_modules\/(.+)$/u.exec(path)?.[1] ??
     /\/src\/(.+)$/u.exec(path)?.[1] ??
@@ -694,7 +703,7 @@ export async function languageCall(
   await input.flushed?.();
   const response = await input.connection.call(
     "language.request",
-    { folder: input.folder, path: input.path, method, params },
+    { folder: input.folder, path: input.through ?? input.path, method, params },
     input.signal === undefined ? undefined : { signal: input.signal },
   );
 

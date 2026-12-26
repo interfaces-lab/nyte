@@ -225,6 +225,24 @@ function spec([key, label, group, icon, keys, command = key]: SpecTuple): Comman
     : { key, command, label, group, icon, keys };
 }
 
+const NOT_READING: ReadonlySet<string> = new Set([
+  "save",
+  "find-replace",
+  "format-document",
+  "rename-symbol",
+  "trigger-completion",
+  "quick-fix",
+  "review-comment",
+  "run-test",
+  "run-file-tests",
+  "cover-file-tests",
+  "debug-test",
+  "debug-file",
+  "toggle-breakpoint",
+  "edit-breakpoint",
+  "run-to-cursor",
+]);
+
 export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpec[] {
   const { currentTab } = input;
   const rows: SpecTuple[] = [];
@@ -403,7 +421,9 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     ["restart-onboarding", "Restart Onboarding", "Application", "sparkle"],
   );
 
-  return rows.map(spec);
+  const readOnly = currentTab?.kind === "file" && currentTab.path.startsWith("/");
+
+  return (readOnly ? rows.filter(([key]) => !NOT_READING.has(key)) : rows).map(spec);
 }
 
 const LANGUAGE_COMMANDS: Readonly<

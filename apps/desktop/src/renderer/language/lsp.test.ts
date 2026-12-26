@@ -40,6 +40,9 @@ function recording(result: unknown) {
 
 describe("lsp URI helpers", () => {
   test("converts workspace paths to file URIs and back", () => {
+    expect(toFileUri("/Users/dev/project", "/go/src/fmt/print.go")).toBe(
+      "file:///go/src/fmt/print.go",
+    );
     const uri = toFileUri("/Users/dev/project", "src/my file#1.ts");
 
     expect(uri).toBe("file:///Users/dev/project/src/my%20file%231.ts");

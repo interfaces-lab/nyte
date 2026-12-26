@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { Badge } from "@nyte-ai/ui/badge";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
@@ -357,7 +358,7 @@ export function EditorPane({
                       ? `${tab.title}, terminal`
                       : tab.kind === "diff"
                         ? `${tab.path}, diff`
-                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${found === 0 ? "" : `, ${plural(found, "error")}`}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
+                        : `${tab.path}${tab.path.startsWith("/") ? ", read-only" : ""}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${found === 0 ? "" : `, ${plural(found, "error")}`}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
 
                   const at = tabs.indexOf(tab);
                   const keys = tabs.map(tabKey);
@@ -624,8 +625,14 @@ export function EditorPane({
             onSelectFile={(path) => onOpenFile(path)}
             onSelectLine={(line) => opened.current.get(active.path)?.scrollToLine(line)}
           >
-            <FileTests path={active.path} />
-            <FileDebug path={active.path} />
+            {active.path.startsWith("/") ? (
+              <Badge>Read-Only</Badge>
+            ) : (
+              <>
+                <FileTests path={active.path} />
+                <FileDebug path={active.path} />
+              </>
+            )}
           </Breadcrumbs>
         )}
 
@@ -699,6 +706,7 @@ export function EditorPane({
                       connection={connection}
                       folder={folder}
                       path={tab.path}
+                      from={tab.from}
                       line={tab.line}
                       active={shownPanel && focused}
                       settings={settings}

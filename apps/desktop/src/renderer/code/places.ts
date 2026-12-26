@@ -3,6 +3,8 @@ import { cursorStore } from "./cursors.ts";
 
 export interface Place {
   readonly path: string;
+  /** For a file outside the folder, the file in it that led there. */
+  readonly from?: string | undefined;
   readonly line: number;
   readonly column: number;
 }
@@ -66,14 +68,18 @@ export function createPlaces() {
 }
 
 /** The places of a window whose file in front is `path`, with its caret at `cursorSlot`. */
-export function usePlaces(path: string | null, cursorSlot: string | undefined) {
+export function usePlaces(
+  path: string | null,
+  cursorSlot: string | undefined,
+  from: string | undefined,
+) {
   const [places] = useState(createPlaces);
 
   const here = (): Place | undefined => {
     if (path === null || cursorSlot === undefined) return undefined;
     const { line = 1, column = 1 } = cursorStore.get(cursorSlot) ?? {};
 
-    return { path, line, column };
+    return { path, from, line, column };
   };
 
   return {

@@ -16,6 +16,7 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
+import { shortPath } from "../language/lsp.ts";
 import { plural } from "./format.ts";
 
 interface BreadcrumbSymbol {
@@ -65,10 +66,7 @@ export function directoryEntries(
     first.label.localeCompare(second.label),
   );
   const current = chosen.findIndex((entry) => entry.path === currentPath);
-  const start = Math.max(
-    0,
-    Math.min(current - MAX_MENU_FILES / 2, chosen.length - MAX_MENU_FILES),
-  );
+  const start = Math.max(0, Math.min(current - MAX_MENU_FILES / 2, chosen.length - MAX_MENU_FILES));
   const entries = chosen.slice(start, start + MAX_MENU_FILES);
 
   return { entries, left: chosen.length - entries.length };
@@ -83,7 +81,10 @@ export function Breadcrumbs({
   onSelectLine,
   children,
 }: BreadcrumbsProps): ReactElement {
-  const segments = path.split("/").filter((segment) => segment.length > 0);
+  const outside = path.startsWith("/");
+  const segments = (outside ? shortPath(path) : path)
+    .split("/")
+    .filter((segment) => segment.length > 0);
   const fileName = segments.at(-1) ?? path;
   const folders = segments.slice(0, -1);
   const parentDirectory = folders.join("/");
@@ -96,7 +97,11 @@ export function Breadcrumbs({
         {folders.map((folder, index) => {
           const directory = folders.slice(0, index + 1).join("/");
 
-          return (
+          return outside ? (
+            <span key={directory} {...props(styles.outside)}>
+              {folder}
+            </span>
+          ) : (
             <FolderCrumb
               key={directory}
               label={folder}
@@ -107,13 +112,19 @@ export function Breadcrumbs({
             />
           );
         })}
-        <FileCrumb
-          fileName={fileName}
-          path={path}
-          directory={parentDirectory}
-          files={files}
-          onSelectFile={onSelectFile}
-        />
+        {outside ? (
+          <span title={path} {...props(styles.outside, styles.symbolLabel)}>
+            {fileName}
+          </span>
+        ) : (
+          <FileCrumb
+            fileName={fileName}
+            path={path}
+            directory={parentDirectory}
+            files={files}
+            onSelectFile={onSelectFile}
+          />
+        )}
         {activeSymbol !== undefined && (
           <SymbolCrumb
             active={activeSymbol}
@@ -193,7 +204,11 @@ function DirectoryItems({
           </MenuRadioItem>
         ))}
       </MenuRadioGroup>
-      {left > 0 && <MenuItem disabled layout="plain">{plural(left, "More File")}</MenuItem>}
+      {left > 0 && (
+        <MenuItem disabled layout="plain">
+          {plural(left, "More File")}
+        </MenuItem>
+      )}
     </>
   );
 }
@@ -278,7 +293,13 @@ const styles = create({
     overflowX: "auto",
     overflowY: "hidden",
   },
-  actions: { display: "flex", flexShrink: 0, marginInlineStart: "auto", paddingInlineStart: space.s2 },
+  actions: {
+    display: "flex",
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    paddingInlineStart: space.s2,
+  },
+  outside: { paddingInline: space.s1 },
   symbolLabel: { color: role.contentPrimary },
   menu: {
     maxWidth: "min(320px, var(--available-width))",

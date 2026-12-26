@@ -359,7 +359,6 @@ function TextFileEditor({
     onNavigate: (target) => goTo(target.path, target.line, target.column),
     flushed: document.flush,
     keys: workbenchKeyCommand,
-    outside: true,
     active,
   });
   const language = documentView || file.external ? undefined : intellisense;

@@ -21,7 +21,7 @@ import {
   selectQuickFixes,
   tokenPosition,
 } from "./hover-doc.tsx";
-import { editorKeyCommand } from "./intellisense-keys.ts";
+import { editorKeyCommand, readsOnly } from "./intellisense-keys.ts";
 import type { EditorKeyCommand, KeyChord } from "./intellisense-keys.ts";
 import { formatEditor } from "./intellisense-format.ts";
 import { createNavigation } from "./intellisense-navigation.ts";
@@ -112,8 +112,8 @@ interface UseIntellisenseOptions {
   readonly flushed: () => Promise<void>;
   /** The window's own keys, taken before {@linkcode editorKeyCommand}'s. */
   readonly keys?: (event: KeyChord, mac: boolean) => EditorKeyCommand | undefined;
-  /** Whether `onNavigate` can go to a file outside the folder. */
-  readonly outside?: boolean;
+  /** For a path outside the folder, which is only read: the file in it whose language server answers. */
+  readonly through?: string | undefined;
   /** False while the file is not the one in front, which closes its popups. */
   readonly active?: boolean;
 }
@@ -135,6 +135,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     connection: options.connection,
     folder: options.folder,
     path: options.path,
+    through: options.through,
     flushed: options.flushed,
     ...(signal === undefined ? {} : { signal }),
   });
@@ -460,7 +461,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   const navigation = () =>
     createNavigation({
       ...options,
-      outside: options.outside === true,
       posReq,
       fileReq,
       anchorForPosition,
@@ -767,7 +767,9 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     ) {
       return consumeKey(event, () => assists.moveSnippet(event.shiftKey ? -1 : 1));
     }
-    if (keyCommand !== undefined) return consumeKey(event, () => void keyActions[keyCommand]());
+    if (keyCommand !== undefined && (options.through === undefined || readsOnly(keyCommand))) {
+      return consumeKey(event, () => void keyActions[keyCommand]());
+    }
     if (!["Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) dismissTransientHover();
   };
   const onEditChange = (changes: readonly EditorChange[]): void => {

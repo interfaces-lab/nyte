@@ -73,6 +73,7 @@ import {
   dismissTab,
   dismissTabs,
   documentPane,
+  fileTab,
   findPane,
   focusedPane,
   frontDocument,
@@ -208,6 +209,7 @@ export function App({
   const activePath =
     currentTab === undefined || currentTab.kind === "terminal" ? null : currentTab.path;
   const activeFilePath = currentTab?.kind === "file" ? currentTab.path : null;
+  const activeFrom = currentTab?.kind === "file" ? currentTab.from : undefined;
   const shownTab = frontDocument(layout);
   const shownTabKey =
     shownTab === undefined
@@ -242,7 +244,7 @@ export function App({
   const changePalette = (next: string | undefined): void => {
     if (paletteQuery === undefined) paletteReturn.current = focusedElement();
     setPaletteQuery(next);
-    symbolSearch.update(next, activeFilePath ?? undefined, workspace.files);
+    symbolSearch.update(next, activeFrom ?? activeFilePath ?? undefined, workspace.files);
   };
 
   const openPalette = (
@@ -277,7 +279,7 @@ export function App({
 
   const openFind = (replace: boolean): void => {
     if (activeFilePath === null) return;
-    setFindReplace(replace);
+    setFindReplace(replace && activeFrom === undefined);
     setFindOpen(true);
   };
 
@@ -291,7 +293,7 @@ export function App({
     setExplorerCreate((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
   };
 
-  const places = usePlaces(activeFilePath, activeSlot);
+  const places = usePlaces(activeFilePath, activeSlot, activeFrom);
 
   const goToLine = (line: number, column?: number): void => {
     places.leave();
@@ -516,9 +518,7 @@ export function App({
 
   const openFile = (
     path: string,
-    options: {
-      readonly line?: number;
-      readonly column?: number;
+    options: Omit<Partial<Place>, "path"> & {
       readonly length?: number;
       readonly inSplit?: boolean;
       readonly paneId?: string;
@@ -530,12 +530,7 @@ export function App({
     const { line, column, length } = options;
 
     if (options.focus !== false && options.returning !== true) places.leave();
-    const tab: Tab = {
-      kind: "file",
-      path,
-      ...(options.line === undefined ? {} : { line: options.line }),
-      ...(options.preview === true ? { preview: true } : {}),
-    };
+    const tab = fileTab(path, options, currentTab);
     const targetPane =
       options.inSplit === true
         ? undefined
@@ -566,7 +561,7 @@ export function App({
 
   const returnTo = (place: Place | undefined): void => {
     if (place === undefined) return;
-    openFile(place.path, { line: place.line, column: place.column, returning: true });
+    openFile(place.path, { ...place, returning: true });
   };
 
   const revealLine = (path: string, line: number): void =>
@@ -710,7 +705,7 @@ export function App({
                   feed={feed}
                   folder={folder}
                   connection={connection}
-                  activePath={activePath ?? undefined}
+                  activePath={activeFrom === undefined ? (activePath ?? undefined) : undefined}
                   shown={sidebarOpen && section === "files"}
                   createSignal={explorerCreate}
                   collapseSignal={explorerCollapse}
@@ -884,7 +879,7 @@ export function App({
           connection={connection}
           folder={folder}
           repository={workspace.repository}
-          activePath={activeFilePath}
+          activePath={activeFrom ?? activeFilePath}
           cursorSlot={activeSlot}
           problems={problems}
           problemsOpen={docked === "problems"}

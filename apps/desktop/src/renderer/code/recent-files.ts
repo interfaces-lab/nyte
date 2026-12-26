@@ -13,7 +13,7 @@ export function useRecentFiles(folder: string, front: string | undefined): reado
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- remembers each file as it comes to the front
   useEffect(() => {
-    if (front === undefined) return;
+    if (front === undefined || front.startsWith("/")) return;
     const before = stored.get();
 
     if (before[0] !== front) {

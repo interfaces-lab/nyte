@@ -31,7 +31,7 @@ import { MarkdownDocument } from "../editing/markdown-document.tsx";
 import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { absolutePath, workspaceFile } from "../workbench/paths.ts";
+import { absolutePath, fileAddress, workspaceFile } from "../workbench/paths.ts";
 import { useDisplayMode } from "./appearance.ts";
 import { useIntellisense } from "../language/intellisense.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
@@ -54,6 +54,7 @@ import {
   useReviewSession,
 } from "./review-view.tsx";
 import { BreakpointFields, GutterBreakpoints } from "./debug-view.tsx";
+import { DebuggerContext } from "./debugger.ts";
 import { useDocumentMarks } from "./document-marks.ts";
 import type { DocumentMarks } from "./document-marks.ts";
 import { TestRunsContext } from "./test-runs.ts";
@@ -94,6 +95,8 @@ interface DocumentViewProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
+  /** For a path outside the folder, which is only read: the file in the folder that led there. */
+  readonly from?: string | undefined;
   readonly line?: number;
   readonly active?: boolean;
   readonly settings: DeviceSettings;
@@ -113,19 +116,29 @@ interface DocumentViewProps {
 export function DocumentView(input: DocumentViewProps): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
 
-  return (
+  const document = (
     <DocumentSession
       key={`${input.path}:${String(attempt)}`}
       {...input}
       onRetry={() => setAttempt((count) => count + 1)}
     />
   );
+
+  return input.path.startsWith("/") ? (
+    <TestRunsContext value={null}>
+      <DebuggerContext value={null}>{document}</DebuggerContext>
+    </TestRunsContext>
+  ) : (
+    document
+  );
 }
 
 function DocumentSession(
   input: DocumentViewProps & { readonly onRetry: () => void },
 ): ReactElement | null {
-  const { connection, folder, path, line, active = false, settings, view } = input;
+  const { connection, folder, path, from, line, active = false, settings, view } = input;
+  const outside = path.startsWith("/");
+  const address = fileAddress(absolutePath(path, folder), folder);
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
   const container = useRef<HTMLDivElement>(null);
   const documentRoot = useRef<HTMLDivElement>(null);
@@ -190,6 +203,7 @@ function DocumentSession(
     connection,
     folder,
     path,
+    through: outside ? from : undefined,
     flushed: () => flushed.current(),
     editor: getEditor,
     container: () => container.current,
@@ -267,8 +281,7 @@ function DocumentSession(
 
   const session = useDocumentSession({
     connection,
-    folder,
-    path,
+    ...address,
     editor: getEditor,
     ...(opening === undefined ? {} : { opening }),
     onReady: (text) => {
@@ -375,10 +388,12 @@ function DocumentSession(
     });
     const stopDiagnostics = new AbortController();
 
-    void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found) => {
-      setReported(found.items);
-      latestCallbacks.get().onDiagnostics(found);
-    });
+    if (!outside) {
+      void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found) => {
+        setReported(found.items);
+        latestCallbacks.get().onDiagnostics(found);
+      });
+    }
 
     return () => {
       clearTimeout(symbolTimer.current);
@@ -452,7 +467,12 @@ function DocumentSession(
       codeFontSize={codeFontSize}
       lineNumbers={lineNumbers}
       wordWrap={wordWrap}
-      semanticTokens={(signal) => connection.call("language.tokens", { folder, path }, { signal })}
+      semanticTokens={(signal) =>
+        outside
+          ? Promise.resolve({ types: [], modifiers: [], data: [] })
+          : connection.call("language.tokens", { folder, path }, { signal })
+      }
+      readOnly={outside}
       review={review}
       marks={marks}
       onCursor={input.onCursor}
@@ -482,6 +502,7 @@ function DocumentCodeView({
   lineNumbers,
   wordWrap,
   semanticTokens,
+  readOnly,
   review,
   marks,
   onCursor,
@@ -504,6 +525,7 @@ function DocumentCodeView({
   readonly lineNumbers: boolean;
   readonly wordWrap: boolean;
   readonly semanticTokens: SemanticSource["fetch"];
+  readonly readOnly: boolean;
   readonly review: ReviewSession;
   readonly marks: DocumentMarks;
   readonly onCursor: ((cursor: CursorLocation | null) => void) | undefined;
@@ -585,6 +607,7 @@ function DocumentCodeView({
     Omit<EditorOptions<EditorType, undefined, undefined>, "onChange">
   >(() => ({
     ...fileEditorOptions(path, initialText),
+    readOnly,
     onSelectionChange: (selections) => {
       const current = latestView.get();
 

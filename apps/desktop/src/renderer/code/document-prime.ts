@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { openDocument } from "../editing/document-session.ts";
 import type { DocumentOpening } from "../editing/document-session.ts";
+import { absolutePath, fileAddress } from "../workbench/paths.ts";
 import type { TextPlace } from "./document-dom.ts";
 
 const PRIME_WAIT_MS = 30;
@@ -23,7 +24,8 @@ export async function primeDocument(
 ): Promise<void> {
   const key = `${folder}\0${path}`;
   const waiting = primed.get(key);
-  const opening = waiting?.opening ?? openDocument(connection, { folder, path });
+  const opening =
+    waiting?.opening ?? openDocument(connection, fileAddress(absolutePath(path, folder), folder));
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   primed.set(key, { opening, focus: focus || waiting?.focus === true, place });

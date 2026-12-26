@@ -36,7 +36,7 @@ interface NavigationInput {
   readonly folder: string;
   readonly path: string;
   readonly editor: () => Editor<"file"> | undefined;
-  readonly outside: boolean;
+  readonly through?: string | undefined;
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly posReq: (position: LspPosition, signal?: AbortSignal) => LspPositionRequest;
   readonly fileReq: (signal?: AbortSignal) => LspFileRequest;
@@ -68,10 +68,6 @@ export function createNavigation(input: NavigationInput) {
       activeText: () => input.editor()?.getText(),
       targets,
     });
-  const reachable = <Target extends DefinitionTarget>(
-    targets: readonly Target[],
-  ): readonly Target[] =>
-    input.outside ? targets : targets.filter((target) => !target.path.startsWith("/"));
   const showLocations = (
     place: DOMRect,
     title: string,
@@ -146,9 +142,7 @@ export function createNavigation(input: NavigationInput) {
       );
       const items = [
         ...cur.items,
-        ...uses.filter(
-          ({ target }) => reachable([target]).length > 0 && !listed.has(locationKey(target)),
-        ),
+        ...uses.filter(({ target }) => !listed.has(locationKey(target))),
       ];
 
       if (items.length === 0) {
@@ -181,9 +175,11 @@ export function createNavigation(input: NavigationInput) {
       targets.map(async (target) => {
         const symbols = target.path.startsWith("/")
           ? []
-          : await requestDocumentSymbols({ ...input.fileReq(signal), path: target.path }).catch(
-              () => [],
-            );
+          : await requestDocumentSymbols({
+              ...input.fileReq(signal),
+              path: target.path,
+              through: target.path.startsWith("/") ? (input.through ?? input.path) : undefined,
+            }).catch(() => []);
         const end =
           symbols.find((symbol) => symbol.line === target.line)?.endLine ??
           target.line + PEEK_LINES - 1;
@@ -213,11 +209,10 @@ export function createNavigation(input: NavigationInput) {
         : [`${label} ${prep} ${word.name}`, `No ${label.toLowerCase()} ${prep} ${word.name}`];
     input.runPopupTask(place, ...LOOKUP_TEXT[mode], async (signal, mine) => {
       const request = input.posReq(position, signal);
-      const found =
+      const targets =
         mode === "references"
           ? []
           : await lookupTargets(request, mode === "peek" ? "definition" : mode);
-      const targets = reachable(found);
 
       if (mode === "peek") return showPeek(place, word?.name ?? "", targets, signal, mine);
       const atDeclaration =
@@ -227,16 +222,17 @@ export function createNavigation(input: NavigationInput) {
       if (mode === "references" || atDeclaration) {
         if (input.popupTicket() !== mine) return;
         const asked = { ...request, signal, includeDeclaration: mode === "references" };
-        const uses = reachable(await lookupReferences(asked));
+        const uses = await lookupReferences(asked);
 
         if (input.popupTicket() !== mine) return;
         const [title, empty] =
           mode === "references" ? named("References", "to") : named("Usages", "of");
 
-        if (
-          !input.connection.supports("language.uses") &&
-          !input.connection.supports("code.references")
-        ) {
+        const everywhere =
+          input.connection.supports("language.uses") ||
+          input.connection.supports("code.references");
+
+        if (input.through !== undefined || !everywhere) {
           return goOrPick(
             place,
             uses,
@@ -245,7 +241,9 @@ export function createNavigation(input: NavigationInput) {
             inSplit && atDeclaration,
             signal,
             position,
-            `${LOADED_ONLY}this server can’t search every package`,
+            input.through === undefined
+              ? `${LOADED_ONLY}this server can’t search every package`
+              : `${LOADED_ONLY}this file is outside the folder`,
           );
         }
         showLocations(place, title, uses, signal, { findingMore: true });
@@ -266,15 +264,6 @@ export function createNavigation(input: NavigationInput) {
             ? ["Choose Type Definition", "No type definition found"]
             : ["Choose Definition", "No definition found"];
 
-      const elsewhere = targets.length === 0 ? found[0] : undefined;
-
-      if (elsewhere !== undefined) {
-        return input.showMessage(
-          place,
-          "Outside this folder",
-          `${word === undefined ? "It" : word.name} is in ${elsewhere.path}:${String(elsewhere.line)}. This window opens only files in its folder.`,
-        );
-      }
       goOrPick(place, targets, title, empty, inSplit, signal);
     });
   };

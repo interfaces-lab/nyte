@@ -17,7 +17,10 @@ export type DiffStyle = "unified" | "split";
 export type DocumentTab =
   | {
       readonly kind: "file";
+      /** Relative to the folder, or absolute for a file outside it, which is only read. */
       readonly path: string;
+      /** For a file outside the folder, the file in it that led there. */
+      readonly from?: string | undefined;
       readonly line?: number;
       readonly preview?: boolean;
     }
@@ -72,6 +75,27 @@ export function tabKey(
   return tab.kind === "terminal" ? `terminal:${tab.id}` : `${tab.kind}:${tab.path}`;
 }
 
+/** A file's tab. The server of a file outside the folder is the one of the file the user came from. */
+export function fileTab(
+  path: string,
+  options: {
+    readonly line?: number | undefined;
+    readonly preview?: boolean | undefined;
+    readonly from?: string | undefined;
+  },
+  front: Tab | undefined,
+): DocumentTab {
+  const from = options.from ?? (front?.kind === "file" ? (front.from ?? front.path) : undefined);
+
+  return {
+    kind: "file",
+    path,
+    ...(path.startsWith("/") ? { from } : {}),
+    ...(options.line === undefined ? {} : { line: options.line }),
+    ...(options.preview === true ? { preview: true } : {}),
+  };
+}
+
 export function tabTitle(tab: Tab): string {
   return tab.kind === "terminal" ? tab.title : baseName(tab.path);
 }
@@ -118,8 +142,7 @@ function recentPanes(layout: SplitLayout): readonly Pane[] {
 export function documentPane(layout: SplitLayout): Pane {
   return (
     recentPanes(layout).find(
-      ({ content: { tabs } }) =>
-        tabs.length === 0 || tabs.some((tab) => tab.kind !== "terminal"),
+      ({ content: { tabs } }) => tabs.length === 0 || tabs.some((tab) => tab.kind !== "terminal"),
     ) ?? focusedPane(layout)
   );
 }
@@ -186,11 +209,9 @@ function previews(tab: Tab): boolean {
 function asPermanent(tab: Tab): Tab {
   if (tab.kind === "terminal" || tab.preview !== true) return tab;
 
-  return tab.kind === "file"
-    ? tab.line === undefined
-      ? { kind: "file", path: tab.path }
-      : { kind: "file", path: tab.path, line: tab.line }
-    : { kind: "diff", path: tab.path, style: tab.style };
+  const { preview: _, ...permanent } = tab;
+
+  return permanent;
 }
 
 export function openTab(layout: SplitLayout, tab: Tab, paneId?: string): SplitLayout {

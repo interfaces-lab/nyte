@@ -12,6 +12,18 @@ export type EditorKeyCommand =
   | "showHover"
   | "showCallHierarchy";
 
+const CHANGES: ReadonlySet<EditorKeyCommand> = new Set([
+  "triggerCompletion",
+  "startRename",
+  "openCodeActions",
+  "formatDocument",
+]);
+
+/** Whether a command changes no text, so that it is there for a file that is only read. */
+export function readsOnly(command: EditorKeyCommand): boolean {
+  return !CHANGES.has(command);
+}
+
 export interface KeyChord {
   readonly key: string;
   readonly code: string;
