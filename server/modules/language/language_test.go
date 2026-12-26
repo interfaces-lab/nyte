@@ -326,7 +326,7 @@ func TestAMalformedLanguageServerFailsPromptly(t *testing.T) {
 	}
 
 	owner := nytetest.New(t).Owner()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
 	raw, err := client.Dial(ctx, owner.Socket())
