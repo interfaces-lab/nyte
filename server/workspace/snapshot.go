@@ -26,13 +26,7 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	if r.taken != "" && r.takenAt == generation {
 		return r.taken, nil
 	}
-	if data, err := os.ReadFile(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Remove(r.index); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", err
-		}
-	} else if err != nil {
-		return "", err
-	} else if err := os.WriteFile(r.index, data, 0o600); err != nil {
+	if err := copyIndex(filepath.Join(r.gitDir, "index"), r.index); err != nil {
 		return "", err
 	}
 	st, _, err := r.current(ctx)
@@ -60,4 +54,29 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	}
 	r.taken, r.takenAt = strings.TrimSpace(string(out)), generation
 	return r.taken, nil
+}
+
+// copyIndex copies an index with its time, or removes the copy when there is no
+// index. WARNING: git compares the content of files as new as the index, which
+// an edit can leave with the time and size the index has. A copy newer than the
+// index has git take such an edit for no change.
+func copyIndex(from, to string) error {
+	info, err := os.Stat(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(from) //nolint:gosec // G304: the repository's own index.
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
