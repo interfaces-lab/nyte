@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { StoreModel } from "@nyte-ai/sdk/server";
-import { tempFolder } from "./agents.ts";
+import { exited, tempFolder } from "./agents.ts";
 import { settle } from "./chats.ts";
 import { createFakeAgents } from "./fake-agents.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
@@ -71,6 +71,7 @@ test("an agent whose process has gone is resumed with what it missed while anoth
 
   await rig.ask(chat, events, "first");
   const started = cold.last();
+  await exited(agents.acpCalls("cold-moved", "session/prompt").at(-1));
 
   await rig.server.call("chats.update", { chat, model: OPENCODE_AGENT.model });
   await rig.ask(chat, events, "second");

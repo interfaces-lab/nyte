@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
 import type {
   ActivityRecord,
   ChatsMessage,
@@ -78,6 +79,23 @@ export async function working(events: Events): Promise<IdRun> {
 
     if (run?.status === "running" && (event.live?.items.length ?? 0) > 0) return run.id;
   }
+}
+
+/** Waits for the agent process a message was sent to, which the next turn must not find still ending. */
+export async function exited(sent: Sent | undefined): Promise<void> {
+  const pid = sent?.pid;
+
+  if (pid === undefined) throw new Error("No agent process took this message.");
+
+  await expect
+    .poll(() => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    })
+    .toBe(false);
 }
 
 export async function toolResults(rig: Rig, chat: IdChat): Promise<ChatsMessage[]> {

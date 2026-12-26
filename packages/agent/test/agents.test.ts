@@ -18,7 +18,7 @@ import { planSteps } from "@nyte-ai/sdk/view";
 import type { AcpAgent } from "../src/acp/agents.ts";
 import { acpHarness } from "../src/acp/harness.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
-import { tempFolder, toolResults, watchBlocked, working } from "./agents.ts";
+import { exited, tempFolder, toolResults, watchBlocked, working } from "./agents.ts";
 import { sendTo, settle } from "./chats.ts";
 import type { Events } from "./chats.ts";
 import { createFakeAgents } from "./fake-agents.ts";
@@ -138,23 +138,10 @@ async function editLast(chat: IdChat, events: Events, text: string) {
   return settle(rig.server, chat, events);
 }
 
-function hasGone(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 async function twoTurns(provider: string): Promise<{ first: string; second: string[] }> {
   const { chat, events } = await rig.newChat({ model: { provider, id: "m-fast" } });
   const first = (await rig.ask(chat, events, "one")).landed.at(-1) ?? "";
-  const pid = acpCalls(provider, "session/prompt").at(-1)?.pid;
-
-  if (pid === undefined) throw new Error(`${provider} was sent no prompt.`);
-  await expect.poll(() => hasGone(pid)).toBe(true);
+  await exited(acpCalls(provider, "session/prompt").at(-1));
   const second = await rig.ask(chat, events, "two");
 
   expect(second.run.status, second.run.error).toBe("completed");
@@ -813,6 +800,7 @@ test("ACP v2 state_update error, process crash, Stop cancel, and cold resume wor
 
   const coldChat = await rig.newChat({ model: { provider: "cold-v2", id: "oc/free" } });
   const coldFirst = (await rig.ask(coldChat.chat, coldChat.events, "one")).landed.at(-1) ?? "";
+  await exited(acpCalls("cold-v2", "session/prompt").at(-1));
   const coldSecond = await rig.ask(coldChat.chat, coldChat.events, "two");
   const coldSession = sessionIn(coldFirst);
 
