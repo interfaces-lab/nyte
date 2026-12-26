@@ -1,12 +1,12 @@
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManager, ToastManagerAddOptions } from "@base-ui/react/toast";
 import { create, keyframes, props } from "@stylexjs/stylex";
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import {
-  button,
   control,
   glyph,
   layer,
@@ -20,6 +20,7 @@ import { appearance, motion, role, shadow, type } from "./styles/vars.stylex.ts"
 import { Button, buttonStyle } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
+import { useCopyConfirmation } from "./use-copy-confirmation.ts";
 import { useMountEffect } from "./use-mount-effect.ts";
 
 /** `toast.add` fills it in. */
@@ -31,6 +32,10 @@ export interface ToastData {
 }
 
 export type ToastOptions = ToastManagerAddOptions<ToastData>;
+
+const LINES = 3;
+
+const TEXT_HEIGHT = `calc(${String(LINES)} * ${type.leadingBase})`;
 
 const WIDTH = `min(${toastSize.width}, calc(100vw - 2 * ${space.s4}))`;
 
@@ -70,24 +75,11 @@ const styles = create({
     position: "fixed",
     zIndex: "calc(100 - var(--toast-index))",
     boxSizing: "border-box",
-    width: "max-content",
-    minWidth: toastSize.minWidth,
-    maxWidth: {
-      default: `calc(${WIDTH} - min(1, var(--toast-index)) * (${WIDTH} - ${toastSize.minWidth}))`,
-      "[data-expanded]": WIDTH,
-    },
-    height: {
-      default: "var(--toast-frontmost-height, var(--toast-height))",
-      "[data-expanded]": "var(--toast-height)",
-    },
-    interpolateSize: "numeric-only",
-    overflow: "clip",
+    width: WIDTH,
     pointerEvents: "auto",
     borderRadius: radius.control,
-    backgroundColor: role.bgElevated,
     color: role.contentPrimary,
     userSelect: "none",
-    WebkitAppRegion: "no-drag",
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: 1,
     outlineColor: appearance.focusRing,
@@ -109,7 +101,7 @@ const styles = create({
       "[data-ending-style]": 0,
       "[data-limited]": 0,
     },
-    transitionProperty: "transform, opacity, height",
+    transitionProperty: "transform, opacity",
     transitionDuration: {
       default: motion.durationNormal,
       "@media (prefers-reduced-motion: reduce)": "0s",
@@ -134,15 +126,14 @@ const styles = create({
     },
   },
   content: {
+    "--_clamp": { default: LINES, "[data-expanded]": "none" },
+    "--_overflow": { default: "clip", "[data-expanded]": "auto" },
     display: "flex",
-    alignItems: "flex-start",
-    gap: space.s2,
-    boxSizing: "border-box",
-    minHeight: control.heightMd,
-    paddingBlock: space.s1_5,
+    alignItems: "center",
+    gap: space.s3,
+    paddingBlock: space.s2_5,
     paddingInlineStart: space.s3,
-    paddingInlineEnd: space.s1_5,
-    "--_first-line": `calc((${type.leadingBase} - ${control.heightSm}) / 2)`,
+    paddingInlineEnd: space.s2_5,
     opacity: { default: 1, "[data-behind]:not([data-expanded])": 0 },
     transitionProperty: "opacity",
     transitionDuration: {
@@ -150,7 +141,7 @@ const styles = create({
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
   },
-  stacked: { paddingBlock: space.s2_5 },
+  message: { display: "flex", alignItems: "flex-start", gap: space.s2, flex: 1, minWidth: 0 },
   glyph: {
     display: "grid",
     placeItems: "center",
@@ -161,8 +152,15 @@ const styles = create({
   },
   plainGlyph: { color: role.contentSecondary },
   loadingGlyph: { color: role.contentPrimary },
-  words: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 },
-  headline: { textWrap: "pretty", overflowWrap: "anywhere" },
+  words: {
+    display: "-webkit-box",
+    flex: 1,
+    maxHeight: TEXT_HEIGHT,
+    overflow: "var(--_overflow)",
+    overflowWrap: "anywhere",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: "var(--_clamp)",
+  },
   title: {
     display: "inline",
     margin: 0,
@@ -175,34 +173,16 @@ const styles = create({
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
   },
-  description: {
-    margin: 0,
-    color: role.contentSecondary,
-    textWrap: "pretty",
-    overflowWrap: "anywhere",
-  },
-  actions: {
+  description: { margin: 0, color: role.contentSecondary, lineHeight: type.leadingBase },
+  controls: {
     display: "flex",
-    alignItems: "center",
-    gap: space.s1,
+    flexDirection: "column",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
     flexShrink: 0,
-    marginBlock: "var(--_first-line)",
-    marginInlineStart: space.s2,
+    height: `max(${TEXT_HEIGHT}, 2 * ${control.heightSm} + ${space.s1})`,
   },
-  actionsBelow: {
-    marginBlock: 0,
-    marginBlockStart: space.s1_5,
-    marginInlineStart: `calc(-1 * ${button.paddingInlineSm})`,
-  },
-  copy: { display: "inline-grid" },
-  copyLabel: {
-    gridArea: "1 / 1",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s1,
-  },
-  copyHidden: { visibility: "hidden" },
-  close: { flexShrink: 0, marginBlock: "var(--_first-line)" },
+  tools: { display: "flex", gap: space.s0_5 },
 });
 
 const STATUS_ICON = new Map(
@@ -245,47 +225,23 @@ function copyText(title: ReactNode, description: ReactNode): string | undefined 
   return typeof description === "string" ? `${title}\n${description}` : title;
 }
 
+const COPY = {
+  idle: { icon: "copy", label: "Copy error" },
+  copied: { icon: "checkmark", label: "Copied" },
+  failed: { icon: "circle-x", label: "Couldn't copy" },
+} as const;
+
 function CopyButton({ value }: { readonly value: string }): ReactElement {
-  const [copied, setCopied] = useState(false);
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { status, copy } = useCopyConfirmation();
+  const { icon, label } = COPY[status];
 
-  useMountEffect(() => () => clearTimeout(reset.current));
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(value);
-    clearTimeout(reset.current);
-    setCopied(true);
-    reset.current = setTimeout(() => setCopied(false), 1500);
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      {...buttonStyle("ghost", "sm", { xstyle: styles.copy })}
-    >
-      <span {...props(styles.copyLabel, copied && styles.copyHidden)}>Copy error</span>
-      <span {...props(styles.copyLabel, !copied && styles.copyHidden)}>
-        <Icon name="checkmark" size="xs" />
-        Copied
-      </span>
-    </button>
-  );
+  return <Button size="sm" iconOnly icon={icon} aria-label={label} onClick={() => copy(value)} />;
 }
 
 function ToastCards(): ReactElement[] {
   return Toast.useToastManager<ToastData>().toasts.map((item) => {
     const copy = item.type === "error" ? copyText(item.title, item.description) : undefined;
     const count = item.data?.count ?? 1;
-    const stacked =
-      item.description !== undefined && item.description !== null && item.description !== "";
-    const actions = (item.actionProps !== undefined || copy !== undefined) && (
-      <div {...props(styles.actions, stacked && styles.actionsBelow)}>
-        {copy !== undefined && <CopyButton value={copy} />}
-        <Toast.Action {...buttonStyle("ghost", "sm", {})} />
-      </div>
-    );
-
     return (
       <Toast.Root
         key={item.id}
@@ -293,6 +249,7 @@ function ToastCards(): ReactElement[] {
         swipeDirection={["down", "right"]}
         data-slot="toast"
         {...props(
+          floatingSurfaceStyles.material,
           styles.root,
           styles.placed,
           count > 1 && styles.bump(count % 2 === 1),
@@ -300,28 +257,28 @@ function ToastCards(): ReactElement[] {
           hairline.floatingRing,
         )}
       >
-        <Toast.Content {...props(styles.content, stacked && styles.stacked)}>
-          <ToastGlyph type={item.type} />
-          <div {...props(styles.words)}>
-            <div {...props(text.base, styles.headline)}>
-              <Toast.Title {...props(text.base, styles.title)} />
-              {count > 1 && <span {...props(text.xs, styles.count)}>×{count}</span>}
+        <Toast.Content {...props(styles.content)}>
+          <div {...props(styles.message)}>
+            <ToastGlyph type={item.type} />
+            <div data-nyte-scrollport="" {...props(styles.words)}>
+              <div {...props(text.base)}>
+                <Toast.Title {...props(text.base, styles.title)} />
+                {count > 1 && <span {...props(text.xs, styles.count)}>×{count}</span>}
+              </div>
+              <Toast.Description {...props(text.sm, styles.description)} />
             </div>
-            <Toast.Description {...props(text.sm, styles.description)} />
-            {stacked && actions}
           </div>
-          {!stacked && actions}
-          <Toast.Close
-            render={
-              <Button
-                size="sm"
-                iconOnly
-                icon="close"
-                aria-label="Dismiss notification"
-                xstyle={styles.close}
+          <div {...props(styles.controls)}>
+            <div {...props(styles.tools)}>
+              {copy !== undefined && <CopyButton value={copy} />}
+              <Toast.Close
+                render={
+                  <Button size="sm" iconOnly icon="close" aria-label="Dismiss notification" />
+                }
               />
-            }
-          />
+            </div>
+            <Toast.Action {...buttonStyle("outline", "sm", {})} />
+          </div>
         </Toast.Content>
       </Toast.Root>
     );

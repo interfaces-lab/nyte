@@ -153,7 +153,6 @@ export const menu = defineConsts({
 
 export const toast = defineConsts({
   width: "var(--nyte-toast-width)",
-  minWidth: "var(--nyte-toast-min-width)",
 });
 
 export const layer = defineConsts({

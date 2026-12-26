@@ -723,7 +723,6 @@
       "--nyte-table-wrap-width",
       "--nyte-target-gap",
       "--nyte-target-min",
-      "--nyte-toast-min-width",
       "--nyte-toast-width"
     ],
     "ui/src/styles/tokens.stylex.ts controls": [
@@ -1083,7 +1082,7 @@
     "ui/src/styles/schema.stylex.ts switchControl": ["heightMd", "knobMd", "paddingMd", "widthMd"],
     "ui/src/styles/schema.stylex.ts table": ["rowHeight", "wrapWidth"],
     "ui/src/styles/schema.stylex.ts target": ["gap", "min"],
-    "ui/src/styles/schema.stylex.ts toast": ["minWidth", "width"],
+    "ui/src/styles/schema.stylex.ts toast": ["width"],
     "desktop/src/renderer/theme/schema.stylex.ts conversation": [
       "composerExpandedRadius",
       "composerFooterSegmentMaxWidth",
