@@ -19,6 +19,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/poll"
 	"github.com/interfaces-lab/nyte/server/internal/trust"
+	"github.com/interfaces-lab/nyte/server/internal/turn"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -48,6 +49,8 @@ type Workspaces struct {
 
 	gitMu    sync.Mutex
 	gitCache map[string]gitProbe
+
+	cloning turn.Each
 }
 
 func New(s *store.Store, home string) *Workspaces {
@@ -138,6 +141,7 @@ func (w *Workspaces) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it, without the archived ones. A chat works in the workspace whose path is its folder or the nearest folder above it, or its project's when its row in chats.list has one, as a chat in a linked worktree does. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
 		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. For a folder in a linked worktree, the matching folder in the repository's main checkout is added instead, or that checkout when it has no such folder. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.", w.addWorkspace, api.Repeatable),
+		api.Stream("workspaces.clone", "Clone a repository with the user's git and add the clone to the workspaces under the ID given. url is what git clone takes, and path the absolute path of the folder to make, with the folders above it. What is at path already is a conflict, unless it is an empty folder. Each event has phase, what git is doing, such as Receiving objects, and percent, how far that is, where git says. Nobody is asked for a password: a repository git or ssh can't sign in to fails. A clone that fails is a conflict with git's own reason, without the credentials in url, and like one that is canceled it leaves nothing behind that it made. The answer is what workspaces.add answers, and name is what it takes there. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and clones nothing. For another path, it is refused as a conflict.", w.cloneWorkspace, api.Repeatable),
 		api.Define("workspaces.update", "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given. A workspace pinned goes last among the pinned, and one unpinned first among the others, unless position is given: its place in the list as workspaces.watch sends it, counted from 0, kept among the pinned for a pinned workspace and among the others for the rest.", w.updateWorkspace, api.Repeatable),
 		api.Define("workspaces.remove", "Forget a workspace. Its folder and chats stay as they are. The answer is busy, and the workspace stays, while a chat that works in it still has a live run. Otherwise it is ok. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.", w.removeWorkspace, api.Repeatable),
 	}
@@ -223,6 +227,16 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 	}
 
 	return list, nil
+}
+
+// Paths are the folders of the workspaces, in the order workspaces.watch has them.
+func (w *Workspaces) Paths(ctx context.Context) ([]string, error) {
+	records, err := store.Setting[[]workspaceRecord](ctx, w.store, workspacesSetting)
+	paths := make([]string, len(records))
+	for i, r := range records {
+		paths[i] = r.Path
+	}
+	return paths, err
 }
 
 func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, error) {

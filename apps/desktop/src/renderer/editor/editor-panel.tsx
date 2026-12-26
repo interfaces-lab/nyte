@@ -11,6 +11,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import { useGitFeed } from "@nyte-ai/sdk/react";
 import { browserBridge } from "../browser/browser-bridge.ts";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openPreview } from "../browser/browser-kind.ts";
 import { EDITOR } from "../workbench/base-kinds.ts";
@@ -192,6 +193,7 @@ export function EditorPanel({
   const actions = (
     <>
       {browserBridge() !== undefined &&
+        shownHost() === null &&
         activeFile?.external === false &&
         /\.html?$/iu.test(activeFile.path) && (
           <PaneAction

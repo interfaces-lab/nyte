@@ -33,6 +33,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/imports"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/modules/models"
+	"github.com/interfaces-lab/nyte/server/modules/moves"
 	"github.com/interfaces-lab/nyte/server/modules/observe"
 	"github.com/interfaces-lab/nyte/server/modules/ports"
 	"github.com/interfaces-lab/nyte/server/modules/problems"
@@ -62,6 +63,9 @@ type Options struct {
 	Tailnet tailnet.Join
 
 	Attachments string
+
+	// Moves is the folder the packages of moves.pack are kept in.
+	Moves string
 
 	Secrets string
 
@@ -118,6 +122,7 @@ type services struct {
 	imports    *imports.Imports
 	language   *language.Language
 	models     *models.Models
+	moves      *moves.Moves
 	name       *name
 	ports      *ports.Ports
 	resources  *resources.Resources
@@ -147,6 +152,8 @@ const (
 	snapshotsKeptFor = time.Hour
 
 	uploadsKeptFor = 7 * 24 * time.Hour
+
+	packagesKeptFor = 24 * time.Hour
 
 	wakeGate = 45 * time.Second
 
@@ -259,6 +266,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.settings = settings.New(st, builtIn, builtInSections)
 	a.extensions = extensions.New(st, a.settings, a.chats)
 	a.imports = imports.New(imports.Options{Store: st, Chats: a.chats, Models: a.models, Workspaces: a.workspaces, Home: opts.Home, Getenv: os.Getenv})
+	a.moves = moves.New(moves.Options{Dir: opts.Moves, Attachments: opts.Attachments, Store: st, Files: a.files, Chats: a.chats, Models: a.models, Workspaces: a.workspaces})
 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -328,6 +336,8 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		"PUT /api/files":       serveFile,
 		"GET /api/attachments": download(a.uploads.Get),
 		"PUT /api/attachments": http.HandlerFunc(a.uploads.Put),
+		"GET /api/moves":       download(a.moves.Get),
+		"PUT /api/moves":       http.HandlerFunc(a.moves.Put),
 		"GET " + data.Path:     a.data,
 	}
 	return a, nil
@@ -369,7 +379,7 @@ func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 		uploaded, uploadsErr = a.uploads.Prune(sent, now.Add(-uploadsKeptFor))
 	}
 
-	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.secrets.Expire(), a.store.Checkpoint(ctx))
+	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.moves.Expire(ctx, now.Add(-packagesKeptFor)), a.secrets.Expire(), a.store.Checkpoint(ctx))
 }
 
 func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
@@ -425,6 +435,7 @@ func Manifest() api.Manifest {
 		imports:    imports.New(imports.Options{}),
 		language:   language.New(nil, nil, nil),
 		models:     models.New(nil),
+		moves:      moves.New(moves.Options{}),
 		ports:      ports.New(nil),
 		resources:  resources.New(nil, "", nil),
 		review:     review.New(nil, nil),
@@ -566,6 +577,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.resources.Methods(),
 		s.workspaces.Methods(),
 		s.imports.Methods(),
+		s.moves.Methods(),
 		s.desks.Methods(),
 		s.ports.Methods(),
 	)...)

@@ -10,6 +10,7 @@ import type {
 } from "../shared/bridge-contract.ts";
 import "./browser-bridge.ts";
 import "./code-bridge.ts";
+import { onAnotherHost } from "./hosts-bridge.ts";
 
 const shell: ShellBridge = {
   platform: process.platform,
@@ -134,4 +135,14 @@ const shell: ShellBridge = {
   startServer: () => ipcRenderer.invoke(SHELL_CHANNELS.startServer),
 };
 
-contextBridge.exposeInMainWorld("nyteShell", shell);
+const elsewhere: Partial<ShellBridge> = {
+  pathForFile: () => "",
+  findServer: () => Promise.resolve({ unresponsive: true }),
+  getServerUpdate: () => Promise.resolve({ kind: "current" }),
+  onServerUpdateChange: () => () => undefined,
+  restartServer: () => Promise.reject(new Error("Update Nyte on the host itself.")),
+  stopServer: () => Promise.reject(new Error("Stop the server on the host itself.")),
+  startServer: () => Promise.reject(new Error("Start the server on the host itself.")),
+};
+
+contextBridge.exposeInMainWorld("nyteShell", onAnotherHost ? { ...shell, ...elsewhere } : shell);

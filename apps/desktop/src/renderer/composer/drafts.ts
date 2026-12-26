@@ -19,6 +19,8 @@ export type DraftOwner = `chat:${string}` | `tab:${string}`;
 
 export interface DraftWorktree {
   readonly from?: string;
+  /** This machine's checkout whose uncommitted work the worktree on another host starts with. */
+  readonly bring?: string;
 }
 
 export interface DraftStart {
@@ -83,7 +85,13 @@ const storedDraftSchema = Type.Object(
           thinking: Type.Optional(Type.Enum([...MODEL_THINKING_LEVELS])),
           answers: Type.Optional(Type.Enum(["chat", "code"])),
           worktree: Type.Optional(
-            Type.Object({ from: Type.Optional(Type.String({ minLength: 1 })) }, strict),
+            Type.Object(
+              {
+                from: Type.Optional(Type.String({ minLength: 1 })),
+                bring: Type.Optional(Type.String({ minLength: 1 })),
+              },
+              strict,
+            ),
           ),
           folder: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
         },

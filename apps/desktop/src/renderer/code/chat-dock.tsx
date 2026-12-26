@@ -8,12 +8,7 @@ import {
   useWatchLimit,
   useWorkspacesFeed,
 } from "@nyte-ai/sdk/react";
-import {
-  basename,
-  chatDisplayTitle,
-  formatTimeAgo,
-  parseTimestampMs,
-} from "@nyte-ai/sdk/view";
+import { basename, chatDisplayTitle, formatTimeAgo, parseTimestampMs } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -52,6 +47,7 @@ import { openSettings } from "../settings/open-settings.ts";
 import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
 import { ChatWindowContext } from "../screens/chat-window.ts";
 import type { ChatWindow } from "../screens/chat-window.ts";
+import { pickFolder as pickHostFolder } from "../hosts/folder-dialog.tsx";
 import { TrustDialogHost } from "../screens/folder-trust.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
 import { useChatStage } from "../shared/published-stage.ts";
@@ -337,7 +333,7 @@ function DockCard({
   };
 
   const pickFolder = async (draft: string): Promise<void> => {
-    const picked = await getShellBridge().pickFolder(draftFolder ?? folder);
+    const picked = await pickHostFolder(connection, draftFolder ?? folder);
 
     if (picked === null || picked.length === 0) return;
     chooseDraftFolder(draft, picked);
@@ -356,11 +352,7 @@ function DockCard({
   const stepWidth = (next: number): void => onWidthChange(clampDockWidth(next, measure()));
 
   return (
-    <aside
-      ref={self}
-      aria-label="Chat"
-      {...props(styles.dock, styles.width(shown, DOCK_MIN))}
-    >
+    <aside ref={self} aria-label="Chat" {...props(styles.dock, styles.width(shown, DOCK_MIN))}>
       <ResizeHandle
         orientation="vertical"
         label="Resize chat"

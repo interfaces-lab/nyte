@@ -29,6 +29,11 @@ import { useRead } from "../workbench/git.ts";
 import { contextBarStyles } from "./context-bar.stylex.ts";
 import { ContextMeter } from "./context-meter.tsx";
 import type { DraftWorktree } from "./drafts.ts";
+import { useChangesHere } from "../hosts/bring-changes.ts";
+import { hostsBridge, shownHost, thisComputer } from "../lib/hosts-bridge.ts";
+import { CloneDialog, cloneHere } from "../hosts/clone-dialog.tsx";
+import { showHostDialog } from "../hosts/dialogs.tsx";
+import { HostMenuItems } from "../hosts/host-menu-items.tsx";
 import { useHostName } from "./host-name.ts";
 import type { ChatContext } from "./context-meter.tsx";
 import { NewBranchDialog } from "./new-branch-dialog.tsx";
@@ -117,6 +122,8 @@ function BranchMenu({
         : (await connection.call("git.refs", { folder: root })).branches,
   );
 
+  const changes = useChangesHere(choice === undefined ? undefined : root);
+
   if (repository === undefined) return null;
   const { branch, head } = repository;
   const current = branch ?? (head === undefined ? undefined : `Detached ${head.slice(0, 7)}`);
@@ -124,6 +131,7 @@ function BranchMenu({
   if (current === undefined) return null;
   const worktree = choice?.worktree;
   const from = worktree?.from ?? current;
+  const bringing = worktree?.bring !== undefined;
 
   return (
     <>
@@ -137,7 +145,7 @@ function BranchMenu({
                 size={size}
                 icon="fork"
                 label="New worktree"
-                value={`Worktree from ${from}`}
+                value={bringing ? "Worktree with my changes" : `Worktree from ${from}`}
               />
             )
           }
@@ -155,6 +163,17 @@ function BranchMenu({
                   onCheckedChange={(on) => choice.onChange(on ? {} : undefined)}
                 >
                   New Worktree
+                </MenuSwitchItem>
+              )}
+              {changes !== undefined && choice !== undefined && (
+                <MenuSwitchItem
+                  icon="laptop"
+                  title={`${String(changes.files)} uncommitted ${changes.files === 1 ? "file" : "files"} on ${thisComputer()}`}
+                  checked={bringing}
+                  closeOnClick={false}
+                  onCheckedChange={(on) => choice.onChange(on ? { bring: changes.folder } : {})}
+                >
+                  Bring My Changes
                 </MenuSwitchItem>
               )}
               {connection !== undefined && worktree === undefined && (
@@ -218,24 +237,59 @@ function BranchMenu({
 
 function MachineMenu({
   connection,
+  size,
 }: {
   readonly connection: Connection | undefined;
+  readonly size: ContextBarSize;
 }): ReactElement {
   const machine = useHostName(connection);
 
   return (
     <Menu>
       <MenuTrigger
-        render={<ContextChipButton size="xs" icon="laptop" label="Host" value={machine} />}
+        render={
+          <ContextChipButton
+            size={size}
+            icon={shownHost() === null ? "laptop" : "imac"}
+            label="Host"
+            value={machine}
+          />
+        }
       />
-      <MenuContent side="top" xstyle={contextBarStyles.menu}>
-        <MenuRadioGroup value="this-machine">
-          <MenuRadioItem value="this-machine" icon="laptop">
-            {machine}
-          </MenuRadioItem>
-        </MenuRadioGroup>
+      <MenuContent side={size === "sm" ? "bottom" : "top"} xstyle={contextBarStyles.menu}>
+        <HostMenuItems name={machine} />
       </MenuContent>
     </Menu>
+  );
+}
+
+function CloneItem({
+  connection,
+  into,
+  onCloned,
+}: {
+  readonly connection: Connection;
+  readonly into: string | undefined;
+  readonly onCloned: (path: string) => void;
+}): ReactElement | null {
+  if (!connection.supports("workspaces.clone")) return null;
+
+  return (
+    <MenuItem
+      icon="git-branch"
+      onClick={() =>
+        showHostDialog((close) => (
+          <CloneDialog
+            into={into}
+            clone={cloneHere(connection)}
+            onCloned={onCloned}
+            onClose={close}
+          />
+        ))
+      }
+    >
+      Clone Repository…
+    </MenuItem>
   );
 }
 
@@ -263,6 +317,9 @@ export function WorkspaceContextBar({
   const workspaceName = currentWorkspace?.name ?? folderBasename(folder) ?? "Home";
   const recentFolders = workspaces.filter((entry) => entry.path !== folder && entry.exists);
 
+  const beside = folder ?? workspaces[0]?.path;
+  const cloneFolder = beside === undefined ? undefined : parentPathHint(beside);
+
   const workspaceItems = recentFolders.map((entry) => (
     <MenuRadioItem
       key={entry.path}
@@ -276,6 +333,7 @@ export function WorkspaceContextBar({
 
   return (
     <div {...props(contextBarStyles.row)}>
+      {hostsBridge() !== undefined && <MachineMenu connection={connection} size="sm" />}
       <Menu>
         <MenuTrigger
           render={
@@ -286,9 +344,18 @@ export function WorkspaceContextBar({
           side="bottom"
           footer={
             onPickFolder === undefined ? undefined : (
-              <MenuItem icon="folder-add" onClick={onPickFolder}>
-                Open Folder…
-              </MenuItem>
+              <>
+                <MenuItem icon="folder-add" onClick={onPickFolder}>
+                  Open Folder…
+                </MenuItem>
+                {connection !== undefined && (
+                  <CloneItem
+                    connection={connection}
+                    into={cloneFolder}
+                    onCloned={(path) => onSelectFolder?.(path)}
+                  />
+                )}
+              </>
             )
           }
           xstyle={contextBarStyles.menu}
@@ -350,7 +417,7 @@ export function ComposerFooterBar({
   return (
     <div data-composer-footer="" {...props(contextBarStyles.footer)}>
       <BranchMenu connection={connection} repository={repository} size="xs" />
-      <MachineMenu connection={connection} />
+      <MachineMenu connection={connection} size="xs" />
       {context !== undefined && <ContextMeter context={context} />}
     </div>
   );

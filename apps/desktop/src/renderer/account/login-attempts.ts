@@ -1,10 +1,15 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsOption, ModelsStep } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function besideServer(): boolean {
+  return LOOPBACK.has(window.location.hostname) && shownHost() === null;
+}
 
 interface DeviceCode {
   readonly userCode: string;
@@ -37,7 +42,7 @@ function beginLogin(
 
 export function beginMcpLogin(connection: Connection, name: string): Login {
   const id = `login_${crypto.randomUUID()}`;
-  const browser = LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere";
+  const browser = besideServer() ? "host" : "elsewhere";
 
   return {
     steps: (signal) => connection.watch("mcp.login", { id, name, browser }, { signal }),
@@ -212,7 +217,7 @@ export function startLogin(
     beginLogin(connection, {
       provider,
       method: method.kind === "browser" ? (method.method ?? "oauth") : "api_key",
-      browser: LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere",
+      browser: besideServer() ? "host" : "elsewhere",
     }),
   );
 }

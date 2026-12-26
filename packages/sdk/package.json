@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./connect": "./src/connect/index.ts",
+    "./connect/node": "./src/connect/node.ts",
     "./react": "./src/react/index.ts",
     "./server": "./src/server/client.ts",
     "./server/bytes": "./src/server/bytes.ts",

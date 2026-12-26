@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Dial, SavedHost } from "@nyte-ai/sdk/connect";
+import { fileHostStore, hostsPath, normalizeAddress, socketUrl } from "@nyte-ai/sdk/connect/node";
+import type { HostStore } from "@nyte-ai/sdk/connect/node";
 import { connect, ServerError } from "@nyte-ai/sdk/server";
 import type { Result, Server } from "@nyte-ai/sdk/server";
 import { localSocket } from "@nyte-ai/sdk/server/node";
 import { CliError } from "../cli/errors.ts";
 import { printable } from "../cli/report.ts";
-import { fileHostStore, hostsPath, normalizeAddress } from "./hosts.ts";
-import type { HostStore } from "./hosts.ts";
 
 export type Endpoint =
   | { readonly kind: "local"; readonly home: string; readonly socket: string }
@@ -52,14 +52,6 @@ export function resolveEndpoint(
 
 export function remoteEndpoint(host: SavedHost): Endpoint {
   return { kind: "remote", url: host.address, host };
-}
-
-export function socketUrl(address: string, path: string): string {
-  const url = new URL(path, address);
-
-  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
-
-  return url.toString();
 }
 
 export function dialer(endpoint: Endpoint): Dial {

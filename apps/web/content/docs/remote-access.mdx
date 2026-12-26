@@ -49,6 +49,10 @@ Authentication relies on Tailscale identity with no separate password or bearer 
 
 ## Connect from another machine [#connect]
 
+In the desktop app, open the host menu in a new chat and choose **Pair with a Host…**. On the host, open Settings, choose **Nyte Server**, then **Pair Device…**, copy the link, and paste it. Confirm the code on the host. The window then shows that host: its projects, chats, terminals, and settings. The host menu switches between this machine and every paired host, and each window can show a different one. The computer running the app must be signed in to the same tailnet in the Tailscale app.
+
+Themes and editor settings follow you to every host. Drafts and layout are kept per host.
+
 Point `nyte` at the server's tailnet URL:
 
 ```sh
@@ -56,5 +60,26 @@ nyte --host-url https://studio-nyte.example.ts.net
 ```
 
 Use `nyte forward` to tunnel TCP ports (such as agent-started dev servers) from the host. See [Forward a port](/docs/cli#forward).
+
+## Start a project on a host [#projects]
+
+Choose **Open Folder…** in the workspace menu to browse the host's folders, or **Clone Repository…** to clone a Git URL there. The clone uses the host's own Git credentials and never prompts for them.
+
+## Move work between machines [#move]
+
+A host has the commits you pushed and nothing else, so uncommitted work on this machine stays here unless you bring it.
+
+| To                                               | Do this                                                          |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| Start on a host without your uncommitted changes | Start a new chat there as usual                                  |
+| Start on a host with them                        | In the branch menu of the new chat, turn on **Bring My Changes** |
+| Continue a chat on another machine               | In the chat's menu, choose **Continue On** and a host            |
+| Get what an agent changed on a host              | In the chat's menu, choose **Bring Changes to This Mac…**        |
+
+Work that travels opens in a new worktree on the host, with the same staged, unstaged, and untracked changes and any commits you haven't pushed. Your checkout here doesn't change. Files Git ignores, such as `.env`, stay behind, and Nyte lists anything else it couldn't carry. A move is limited to 100 MB; push the branch first when it is larger.
+
+Changes that come back go on a new local branch, without the uncommitted work you sent along. **Apply to Checkout** then adds them to your working tree next to what you have changed since. If you both changed the same lines, nothing is applied and Nyte lists the files.
+
+A chat that continues elsewhere takes its messages along. Chats its subagents ran stay behind, and the chat here is settled.
 
 Tailscale node state is stored under `<home>/server/tailscale` (`~/.nyte/server/tailscale` by default).

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { SPLASH_MARKUP } from "../shared/splash.ts";
 import { installProxyCredential, startLocalProxy as start } from "./local-proxy.ts";
-import type { LocalProxyOptions } from "./local-proxy.ts";
+import type { LocalProxySettings, ServerPlace } from "./local-proxy.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -21,9 +21,8 @@ afterEach(async () => {
 
 const NO_UI = { folder: "/nowhere" };
 
-const startLocalProxy = (
-  options: Omit<LocalProxyOptions, "renderer"> & Partial<Pick<LocalProxyOptions, "renderer">>,
-) => start({ renderer: NO_UI, ...options });
+const startLocalProxy = (options: ServerPlace & Partial<LocalProxySettings>) =>
+  start({ renderer: NO_UI, ...options });
 
 function readPort(server: Server): number {
   const address = server.address();
@@ -143,7 +142,7 @@ describe("installProxyCredential", () => {
           if (typeof listener === "function") onSend = listener;
         },
       },
-      { origin, token },
+      () => [{ origin, token }],
     );
 
     expect(onSend).toBeDefined();

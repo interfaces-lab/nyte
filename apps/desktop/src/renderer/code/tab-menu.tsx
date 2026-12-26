@@ -1,7 +1,7 @@
 import { ContextMenuItem, ContextMenuSeparator } from "@nyte-ai/ui/context-menu";
 import { toast } from "@nyte-ai/ui/toast";
 import type { ReactElement } from "react";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { mentionFileAt } from "../lib/use-folder-files.ts";
 import { addToChat, NO_CHAT } from "../shared/add-to-chat.ts";
 import { joinAbsolutePath } from "./explorer-actions.tsx";
@@ -74,7 +74,7 @@ function FileItems({ path, full }: { readonly path: string; readonly full: strin
       {!path.startsWith("/") && (
         <ContextMenuItem onClick={() => copy(path)}>Copy Relative Path</ContextMenuItem>
       )}
-      {bridge.platform !== "web" && (
+      {canReveal() && (
         <ContextMenuItem icon="folder-open" onClick={() => void bridge.revealInFolder(full)}>
           {revealLabel(bridge.platform)}
         </ContextMenuItem>

@@ -3,7 +3,7 @@ import type { StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
 import { MODEL_THINKING_LEVELS } from "@nyte-ai/sdk/view";
 import { CliError, suggest } from "./cli/errors.ts";
 import { readThinking } from "./model/dialogs.ts";
-import { normalizeAddress } from "./server/hosts.ts";
+import { normalizeAddress } from "@nyte-ai/sdk/connect/node";
 
 export type Target =
   | { readonly kind: "new" }

@@ -5097,6 +5097,160 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "moves.apply": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "folder": { "$ref": "#/$defs/abs.Path" } },
+          "required": ["id", "folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "enum": ["applied", "conflicts"] },
+            "files": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["kind", "files"]
+        }
+      },
+      "description": "Put what was changed there, as moves.land has it, into the work tree folder is in, as uncommitted changes on top of what is there now. The index stays as it is. kind is applied, with files the files the change is in, or conflicts, with files those that were changed in the same place here, or where something else is that git doesn't track. Then nothing was changed. moves.land doesn't have to come first. Sending it again changes nothing that is there already. id names the package: a lowercase UUID the caller makes, the same on every server the package goes to. A package is kept for a day, and is not_found after that.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "moves.land": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "branch": { "type": "string" }
+          },
+          "required": ["id", "folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "branch": { "type": "string" },
+            "files": { "type": "integer" },
+            "mixed": { "type": "boolean" }
+          },
+          "required": ["branch", "files", "mixed"]
+        }
+      },
+      "description": "Bring back what was changed in a folder where moves.open opened a package, or in any other folder of the repository, from the package moves.pack made of it. It makes a new local branch in folder's repository, branch or nyte/from- and the last 8 characters of id when left out, and touches no work tree and no index. The branch has the commits made there and, when what changed isn't all in them, one commit more, which takes the name of the chat that worked there. The uncommitted changes that went along when the package was opened are taken out again. When what was changed builds on the same lines, they can't be, and the branch then has both, with mixed true. files counts the files changed there. When none were, it is a conflict: there is nothing to bring back. A branch that is there already is a conflict too. Sending it again answers as the first did. id names the package: a lowercase UUID the caller makes, the same on every server the package goes to. A package is kept for a day, and is not_found after that.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "moves.match": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "remote": { "type": "string" } },
+          "required": ["remote"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "folders": { "type": "array", "items": { "type": "string" } } },
+          "required": ["folders"]
+        }
+      },
+      "description": "Find the workspaces whose repository has a remote that is the same repository as remote, an address as moves.remote gives it. The addresses of one repository match over ssh and https, with or without a user and .git. folders has the path of each workspace, those that have it as origin first, and of them the ones at the top of their checkout.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "moves.open": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "branch": { "type": "string" }
+          },
+          "required": ["id", "folder", "chat"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "branch": { "type": "string" },
+            "chat": { "type": "boolean" }
+          },
+          "required": ["folder", "branch", "chat"]
+        }
+      },
+      "description": "Open a package in a new linked work tree of folder's repository, in the state its folder was in: git status reads the same there, but for the paths moves.pack left out. The work tree is where chats.create makes one for the chat named, on a new branch, branch or nyte/ and the last 8 characters of the chat's ID when left out, which starts at the commit the work was on. A branch that is there already is refused as a conflict. When the repository lacks the commits the package builds on, its remotes are fetched once. When they lack them too, it is a conflict: push the branch first. folder in the answer is the folder inside the work tree that matches the one packed. When the package has a chat's messages, the chat is made in that folder under the ID chat, read through and with no run, and chat in the answer is true. It keeps its title, its times, its thinking level and its tools, and its model when this server offers it, or else it follows the default. A file sent along with a message that isn't in the package reads as a line that names it. Otherwise chat is false, and the caller makes the chat with chats.create and the folder. A call that fails leaves no work tree and no branch behind. Sending it again answers as the first did and makes nothing. id names the package: a lowercase UUID the caller makes, the same on every server the package goes to. A package is kept for a day, and is not_found after that.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "moves.pack": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "chat": { "$ref": "#/$defs/id.Chat" }
+          },
+          "required": ["id", "folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "bytes": { "type": "integer" },
+            "tip": { "type": "string" },
+            "branch": { "type": "string" },
+            "remote": { "type": "string" },
+            "files": { "type": "integer" },
+            "commits": { "type": "integer" },
+            "left": { "type": "array", "items": { "$ref": "#/$defs/workspace.Left" } }
+          },
+          "required": ["bytes", "tip", "files", "commits", "left"]
+        }
+      },
+      "description": "Pack the work in a folder of a Git repository into one file, the package, to open on another server. The client reads it with GET /api/moves?id= and sends it to the other server with PUT /api/moves?id=. The package has the commit HEAD is on, the commits the remote lacks, and the uncommitted changes: what is staged, what is not, and untracked files, without what git ignores. Nothing in the repository changes. branch is the branch HEAD is on, tip its commit, and remote the address moves.remote answers with, which the package builds on: a server that has the remote's commits can open it. Without a remote it has all the history. files counts the files with uncommitted changes that go along, and commits the commits the remote lacks. left lists the paths that stay behind, whole or in part, each with reason, which completes a sentence that starts with the path: untracked files larger than 8 MB, repositories inside this one, changed submodules, and files Git LFS keeps, of which only the pointer goes along. With chat, the messages on that chat's path go along, with the files and images kept for them, and moves.open makes a chat of them. The chats its subagents had stay behind. The chat must have no live run, and it stays here as it is. A folder where moves.open opened a package has what arrived then packed too, which moves.land needs to tell what changed since. A folder in no repository or without a commit is refused, and so is one with a merge, a rebase or a conflict in progress. A package of more than 100 MB is refused as a conflict: push the branch first. Packing again under the same ID replaces the package. id names the package: a lowercase UUID the caller makes, the same on every server the package goes to. A package is kept for a day, and is not_found after that.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "moves.remote": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": { "remote": { "type": "string" } } }
+      },
+      "description": "Say which remote moves.pack would build on for a folder: origin, else the remote of the branch HEAD is on, else the only one. remote is its address, without credentials, as moves.match and workspaces.clone take it. It is absent when the repository has no remote. A folder in no repository is not_found.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "ports.forward": {
       "type": "object",
       "properties": {
@@ -7073,6 +7227,47 @@
       },
       "description": "Add a folder to the workspaces under the ID given, by its absolute path. For a folder in a linked worktree, the matching folder in the repository's main checkout is added instead, or that checkout when it has no such folder. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.",
       "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "workspaces.clone": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Workspace" },
+            "url": { "type": "string" },
+            "path": { "$ref": "#/$defs/abs.Path" },
+            "name": { "type": "string" }
+          },
+          "required": ["id", "url", "path"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": { "phase": { "type": "string" }, "percent": { "type": "integer" } },
+          "required": ["phase"]
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Workspace" },
+            "path": { "type": "string" },
+            "name": { "type": "string" },
+            "pinned": { "type": "boolean" },
+            "exists": { "type": "boolean" },
+            "git": { "type": "boolean" },
+            "main": { "type": "string" },
+            "trusted": { "type": "boolean" },
+            "chats": { "type": "integer" }
+          },
+          "required": ["id", "path", "name", "exists", "git", "trusted", "chats"]
+        }
+      },
+      "description": "Clone a repository with the user's git and add the clone to the workspaces under the ID given. url is what git clone takes, and path the absolute path of the folder to make, with the folders above it. What is at path already is a conflict, unless it is an empty folder. Each event has phase, what git is doing, such as Receiving objects, and percent, how far that is, where git says. Nobody is asked for a password: a repository git or ssh can't sign in to fails. A clone that fails is a conflict with git's own reason, without the credentials in url, and like one that is canceled it leaves nothing behind that it made. The answer is what workspaces.add answers, and name is what it takes there. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and clones nothing. For another path, it is refused as a conflict.",
+      "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -11628,6 +11823,11 @@
       },
       "required": ["owner", "name", "remote", "url"]
     },
+    "workspace.Left": {
+      "type": "object",
+      "properties": { "path": { "type": "string" }, "reason": { "type": "string" } },
+      "required": ["path", "reason"]
+    },
     "workspace.Match": {
       "type": "object",
       "properties": {
@@ -11967,6 +12167,12 @@
     "models.set_listing",
     "models.set_listings",
     "models.watch",
+    "moves.apply",
+    "moves.land",
+    "moves.match",
+    "moves.open",
+    "moves.pack",
+    "moves.remote",
     "ports.forward",
     "ports.watch",
     "problems.watch",
@@ -12042,6 +12248,7 @@
     "workspace.trust",
     "workspace.trusted",
     "workspaces.add",
+    "workspaces.clone",
     "workspaces.remove",
     "workspaces.update",
     "workspaces.watch"
@@ -12120,7 +12327,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "0e23030a4343",
+  "hash": "bc034b7a00dc",
   "services": {
     "type": "object",
     "properties": {

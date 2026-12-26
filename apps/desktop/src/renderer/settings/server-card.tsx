@@ -11,6 +11,7 @@ import { create, props } from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { useMutation } from "../lib/use-mutation.ts";
@@ -190,7 +191,7 @@ export function ServerCard({
 
   const outdated = server.status === "update";
   const busy = act.isPending || server.status === "restarting";
-  const web = bridge.platform === "web";
+  const controls = bridge.platform !== "web" && shownHost() === null;
 
   return (
     <SettingsSection>
@@ -206,7 +207,7 @@ export function ServerCard({
           </>
         }
       >
-        {!web && server.status === "stopped" && (
+        {controls && server.status === "stopped" && (
           <Button
             variant="solid"
             tone="primary"
@@ -217,7 +218,7 @@ export function ServerCard({
             Start
           </Button>
         )}
-        {!web && server.status !== "stopped" && (
+        {controls && server.status !== "stopped" && (
           <>
             <Button
               variant={outdated ? "solid" : "outline"}

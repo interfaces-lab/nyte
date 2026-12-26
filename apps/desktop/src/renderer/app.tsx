@@ -40,6 +40,8 @@ import type { PaneLayoutHandle } from "./layout/pane-layout.tsx";
 import { focusedPane, listPanes } from "./layout/tree.ts";
 import { useChatStage } from "./shared/published-stage.ts";
 import { ChatStage } from "./screens/chat-stage.tsx";
+import { HostDialogs } from "./hosts/dialogs.tsx";
+import { pickFolder as pickHostFolder } from "./hosts/folder-dialog.tsx";
 import { TrustDialogHost } from "./screens/folder-trust.tsx";
 import { ChatDragGhost, chatLayoutMinWidth, ChatPanes } from "./shell/chat-panes.tsx";
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
@@ -422,7 +424,7 @@ export function App({
   };
 
   const pickFolder = async (draft: string | undefined): Promise<void> => {
-    const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
+    const picked = await pickHostFolder(connection, activeChat?.folder ?? draftFolder);
     if (picked === null || picked.length === 0) return;
     selectFolder(draft, picked);
     addFolder(picked);
@@ -524,7 +526,7 @@ export function App({
         openSettings();
         break;
       case "open-code":
-        fire(openCode(workbenchFolder ?? draftFolder));
+        fire(openCode(workbenchFolder ?? draftFolder, () => pickHostFolder(connection)));
         break;
     }
   };
@@ -745,7 +747,9 @@ export function App({
             <WindowSwitch
               here="nyte"
               mac={mac}
-              onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder))}
+              onSwitch={() =>
+                fire(openCode(workbenchFolder ?? draftFolder, () => pickHostFolder(connection)))
+              }
             />
           )
         }
@@ -898,6 +902,7 @@ export function App({
         </div>
       </ShellLayout>
       <TrustDialogHost />
+      <HostDialogs />
       <UpdateToasts />
       <MoonPhase
         connection={connection}

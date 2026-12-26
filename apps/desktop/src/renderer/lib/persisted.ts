@@ -2,6 +2,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import { useSyncExternalStore } from "react";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { sharePreference } from "./preferences.ts";
 import { listenerSet } from "./listener-set.ts";
 
 export interface Persisted<T> {
@@ -45,7 +46,10 @@ export function persisted<S extends TSchema, Fallback>(
       loaded = { value };
       listeners.notify();
       try {
-        area?.setItem(key, JSON.stringify(value));
+        const text = JSON.stringify(value);
+
+        area?.setItem(key, text);
+        sharePreference(key, text);
       } catch {
         toast.add({
           type: "error",

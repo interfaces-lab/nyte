@@ -1764,6 +1764,10 @@ export interface WorkspaceGitHubRepository {
   remote: string;
   url: string;
 }
+export interface WorkspaceLeft {
+  path: string;
+  reason: string;
+}
 export interface WorkspaceMatch {
   line: number;
   column: number;
@@ -3639,6 +3643,73 @@ export interface Methods {
     events: ModelsView;
     result: {};
   };
+  "moves.apply": {
+    params: {
+      id: string;
+      folder: AbsPath;
+    };
+    result: {
+      kind: "applied" | "conflicts";
+      files: string[];
+    };
+  };
+  "moves.land": {
+    params: {
+      id: string;
+      folder: AbsPath;
+      branch?: string;
+    };
+    result: {
+      branch: string;
+      files: number;
+      mixed: boolean;
+    };
+  };
+  "moves.match": {
+    params: {
+      remote: string;
+    };
+    result: {
+      folders: string[];
+    };
+  };
+  "moves.open": {
+    params: {
+      id: string;
+      folder: AbsPath;
+      chat: IdChat;
+      branch?: string;
+    };
+    result: {
+      folder: string;
+      branch: string;
+      chat: boolean;
+    };
+  };
+  "moves.pack": {
+    params: {
+      id: string;
+      folder: AbsPath;
+      chat?: IdChat;
+    };
+    result: {
+      bytes: number;
+      tip: string;
+      branch?: string;
+      remote?: string;
+      files: number;
+      commits: number;
+      left: WorkspaceLeft[];
+    };
+  };
+  "moves.remote": {
+    params: {
+      folder: AbsPath;
+    };
+    result: {
+      remote?: string;
+    };
+  };
   "ports.forward": {
     params: {
       port: number;
@@ -4401,6 +4472,29 @@ export interface Methods {
       chats: number;
     };
   };
+  "workspaces.clone": {
+    params: {
+      id: IdWorkspace;
+      url: string;
+      path: AbsPath;
+      name?: string;
+    };
+    events: {
+      phase: string;
+      percent?: number;
+    };
+    result: {
+      id: IdWorkspace;
+      path: string;
+      name: string;
+      pinned?: boolean;
+      exists: boolean;
+      git: boolean;
+      main?: string;
+      trusted: boolean;
+      chats: number;
+    };
+  };
   "workspaces.remove": {
     params: {
       workspace: IdWorkspace;
@@ -5107,6 +5201,30 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "moves.apply": {
+    "since": 26,
+    "repeatable": true
+  },
+  "moves.land": {
+    "since": 26,
+    "repeatable": true
+  },
+  "moves.match": {
+    "since": 26,
+    "repeatable": true
+  },
+  "moves.open": {
+    "since": 26,
+    "repeatable": true
+  },
+  "moves.pack": {
+    "since": 26,
+    "repeatable": true
+  },
+  "moves.remote": {
+    "since": 26,
+    "repeatable": true
+  },
   "ports.forward": {},
   "ports.watch": {
     "repeatable": true,
@@ -5306,6 +5424,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "workspaces.add": {
     "repeatable": true
   },
+  "workspaces.clone": {
+    "since": 26,
+    "repeatable": true,
+    "stream": true
+  },
   "workspaces.remove": {
     "repeatable": true
   },
@@ -5320,4 +5443,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":25,"oldestServer":0} as const;
+export const api = {"revision":26,"oldestServer":0} as const;

@@ -11,7 +11,7 @@ import type {
 const code: CodeBridge = {
   open: (folder, file) => ipcRenderer.send(CODE_CHANNELS.open, folder, file),
   openNyte: (chat) => ipcRenderer.send(CODE_CHANNELS.openNyte, chat),
-  openFolder: () => ipcRenderer.invoke(CODE_CHANNELS.openFolder),
+  openFolder: (folder) => ipcRenderer.invoke(CODE_CHANNELS.openFolder, folder),
   onCommand: (listener) => {
     const forward = (_event: IpcRendererEvent, command: CodeMenuCommand): void => listener(command);
 

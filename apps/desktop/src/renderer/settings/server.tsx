@@ -14,6 +14,7 @@ import type { SettingsSetting, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
 import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { PairDeviceDialog, usePairingFeed } from "./pair-device.tsx";
@@ -511,12 +512,12 @@ export function ServerSettings({
           <NameRow key={data.name} connection={connection} name={data.name} />
         )}
       </ServerCard>
-      {running && status?.enabled === true && (
+      {running && status?.enabled === true && shownHost() === null && (
         <SettingsSection title="Remote Access">
           <RemoteAddress status={status} onPair={() => setPairing(true)} />
         </SettingsSection>
       )}
-      {running && status !== null && (
+      {running && status !== null && shownHost() === null && (
         <TailscaleSection
           status={status}
           pending={change.isPending || signOut.isPending}

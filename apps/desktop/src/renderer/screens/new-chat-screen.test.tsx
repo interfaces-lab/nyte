@@ -12,6 +12,7 @@ import { READING_TOOLS } from "../composer/harness.ts";
 import { lastUsed } from "../composer/last-used.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { NewChatScreen } from "./new-chat-screen.tsx";
+import { fakeBridge } from "../../../test/fake-hosts.ts";
 import { settle } from "../../../test/settle.ts";
 
 declare global {
@@ -519,4 +520,39 @@ test("a chat picked to start in a new worktree asks the server for one from the 
   await send(host, "fix it on a branch of its own");
 
   expect(created(calls)).toMatchObject({ folder: FOLDER, worktree: { from: "release" } });
+});
+
+test("a chat on another host starts in the worktree this machine's changes were opened in, once however often it is sent", async () => {
+  const calls: Call[] = [];
+  const brought: unknown[] = [];
+
+  window.nyteHosts = fakeBridge([], {
+    current: { id: "air", name: "Air" },
+    bring: (input) => {
+      brought.push(input);
+
+      return Promise.resolve({ folder: "/worktrees/chat/nyte", left: [] });
+    },
+  });
+  mounted.push(() => delete window.nyteHosts);
+  composerDrafts.choose(`tab:${TAB}`, { worktree: { bring: "/Users/me/nyte" } });
+  const host = await render(
+    calls,
+    new Map([["chats.create", "the server went away"]]),
+    VIEW,
+    undefined,
+    FOLDER,
+  );
+
+  await send(host, "make change A");
+  await press(host, "Try Again");
+
+  const creates = calls.filter(({ method }) => method === "chats.create");
+
+  expect(creates).toHaveLength(2);
+  for (const { params } of creates) {
+    expect(params).toMatchObject({ folder: "/worktrees/chat/nyte" });
+    expect(params).not.toHaveProperty("worktree");
+  }
+  expect(brought).toEqual([{ chat: creates[0]?.params["id"], from: "/Users/me/nyte", to: FOLDER }]);
 });

@@ -46,7 +46,8 @@ import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
-import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
+import { hostWindows } from "./hosts/host-windows.ts";
+import { startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle, LocalProxyOptions } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
@@ -219,30 +220,14 @@ function rendererUrl(): string | undefined {
   return process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin;
 }
 
-function navigationAllowed(url: string): boolean {
-  const origin = URL.parse(rendererUrl() ?? "")?.origin;
-
-  return origin !== undefined && URL.parse(url)?.origin === origin;
-}
-
-function loadPage(
-  window: BrowserWindow,
-  page: string,
-  query: Readonly<Record<string, string>>,
-): void {
-  const url = new URL(page, rendererUrl());
-
-  url.search = new URLSearchParams(query).toString();
-  void window.loadURL(url.toString());
-}
-
-function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
-  void window.loadURL(
-    targetUrl !== undefined && navigationAllowed(targetUrl)
-      ? targetUrl
-      : (rendererUrl() ?? "about:blank"),
-  );
-}
+const servers = hostWindows({
+  here: rendererUrl,
+  appWindows,
+  front: (windows) => windowsInFront.front(windows),
+  reveal: revealWindow,
+  create: (url) => void createWindow(undefined, url),
+  leaving: (window) => void readyWindows.delete(window),
+});
 
 function createWindow(
   parent?: BrowserWindow,
@@ -279,6 +264,8 @@ function createWindow(
     },
   });
 
+  if (code !== undefined && "query" in code) servers.assign(window, code.origin);
+  else servers.assign(window, settings ? servers.settingsOrigin() : servers.originIn(url, parent));
   trustAppWindow(window);
   windowsInFront.follow(window);
   if (code === undefined) {
@@ -364,14 +351,14 @@ function createWindow(
   });
 
   window.webContents.on("will-navigate", (event, nextUrl) => {
-    if (nextUrl === window.webContents.getURL() || navigationAllowed(nextUrl)) return;
+    if (nextUrl === window.webContents.getURL() || servers.mayNavigate(window, nextUrl)) return;
     event.preventDefault();
     openExternalLink(nextUrl);
   });
 
-  if (code === undefined) loadRenderer(window, url);
-  else if ("html" in code) loadPage(window, code.html, {});
-  else loadPage(window, "code.html", code.query);
+  if (code === undefined) servers.load(window, url);
+  else if ("html" in code) servers.loadPage(window, code.html, {});
+  else servers.loadPage(window, "code.html", code.query);
 
   return window;
 }
@@ -429,7 +416,10 @@ function openStartWindow(): void {
   else createWindow();
 }
 
-function openSettings(page?: string): void {
+function openSettings(page?: string, from?: BrowserWindow): void {
+  const window = BrowserWindow.getAllWindows().find((each) => settingsWindow?.has(each) === true);
+
+  if (servers.turnSettings(from, window) && window !== undefined) settingsWindow?.lost(window);
   settingsWindow?.open(page);
 }
 
@@ -692,7 +682,7 @@ function openChat(id: string): void {
 
   if (window === undefined) {
     chatToOpen = id;
-    if (appWindows().length === 0) createWindow();
+    if (!appWindows().some(servers.showsHere)) createWindow();
 
     return;
   }
@@ -712,7 +702,7 @@ const openWith = createOpenWith({
     return true;
   },
   open: () => {
-    if (launched && appWindows().length === 0) createWindow();
+    if (launched && !appWindows().some(servers.showsHere)) createWindow();
   },
   code: (item) => {
     if (!launched || codeWindows === undefined) return false;
@@ -793,7 +783,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       settingsWindow?.ready(window);
       if (settingsWindow?.has(window) === true) return;
       settingsWindow?.warmSoon();
-      if (codeWindows?.has(window) === true) return;
+      if (codeWindows?.has(window) === true || !servers.showsHere(window)) return;
       readyWindows.add(window);
       openWith.ready();
       if (chatToOpen !== undefined) {
@@ -826,7 +816,12 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   codeWindows = startCodeWindows({
     create: (start) => createWindow(undefined, undefined, start),
-    openNyte: (chat) => (chat === undefined ? openNyte() : openChat(chat)),
+    findOrigin: servers.findOrigin,
+    openNyte: (chat, from) => {
+      if (from !== undefined && !servers.showsHere(from)) servers.openNyte(from, chat);
+      else if (chat === undefined) openNyte();
+      else openChat(chat);
+    },
     onFolder: (folder) => general.keepCodeFolder(folder),
   });
   settingsWindow = warmSettings({
@@ -856,7 +851,13 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   guardAppSession(session.defaultSession);
   if (localProxy !== undefined) {
-    installProxyCredential(session.defaultSession.webRequest, localProxy);
+    const proxyHere = localProxy;
+
+    servers.start({
+      hostsFile: join(nyteHome, "hosts.json"),
+      renderer: rendererSource(),
+      here: () => ({ connection: link.connection, proxy: proxyHere }),
+    });
   }
 
   launched = true;
@@ -973,6 +974,7 @@ app.on("will-quit", () => {
   browserPages = undefined;
   browserHost?.stop();
   browserHost = undefined;
+  servers.stop();
   void localProxy?.close();
   localProxy = undefined;
   unregisterOsVerbs?.();

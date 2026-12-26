@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -14,23 +15,29 @@ import (
 
 // Said is a message as an agent's own session holds it, with when it was written there.
 type Said struct {
-	At      time.Time
-	Message Message
+	At      time.Time `json:"at"`
+	Message Message   `json:"message"`
 }
 
-// Imported is a chat made from a session an agent such as Claude Code ran outside Nyte.
+// Imported is a chat made from a session an agent such as Claude Code ran
+// outside Nyte, or from a chat another server exported.
 type Imported struct {
 	ID     id.Chat
 	Title  string
 	Folder string
-	Model  store.Model
-	Said   []Said
+	// Model is what the chat answers with. Without one it follows the server's default.
+	Model    store.Model
+	Thinking store.Thinking
+	Tools    []string
+	Said     []Said
 }
 
 // Import makes the chat with what was said in the session, read through. Each of
 // the owner's messages starts a run, completed, that holds what followed it. A
 // tool call left without a result gets one with the outcome unknown, a result
 // with no call before it is left out, and so are parts a run couldn't append.
+// A file part stays when its file is in the chat's own folder of attachments,
+// where the caller puts it first.
 // then runs in the same write, with the last entry. Import changes nothing when
 // the chat is there already, and refuses an ID whose chat was deleted.
 func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *store.Tx, last id.Entry) error) error {
@@ -65,14 +72,15 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 		}
 		switch message.Role {
 		case RoleUser:
-			if message.Parts = appendable(message.Parts, called); len(message.Parts) == 0 {
+			own := func(part Part) bool { return c.keeps(imported.ID, part) }
+			if message.Parts = appendable(message.Parts, called, own); len(message.Parts) == 0 {
 				continue
 			}
 			settle()
 			runs = append(runs, nil)
-			add(Message{Role: RoleUser, Parts: message.Parts})
+			add(Message{Role: RoleUser, Parts: message.Parts, Job: message.Job, End: message.End, Answers: message.Answers})
 		case RoleAssistant:
-			if message.Parts = appendable(message.Parts, called); len(message.Parts) == 0 {
+			if message.Parts = appendable(message.Parts, called, nil); len(message.Parts) == 0 {
 				continue
 			}
 			settle()
@@ -89,14 +97,19 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 			}
 			call := open[called]
 			open = slices.Delete(open, called, called+1)
-			text, whole, err := c.clipResult(imported.ID, spoken(message))
-			if err != nil {
-				return err
+			files := slices.DeleteFunc(slices.Clone(message.Parts), func(part Part) bool { return !c.keeps(imported.ID, part) })
+			text, whole := spoken(message), (*Part)(nil)
+			// A text cut before has its whole text in a file already.
+			if !slices.ContainsFunc(files, func(part Part) bool { return strings.HasPrefix(part.Mime, "text/plain") }) {
+				if text, whole, err = c.clipResult(imported.ID, text); err != nil {
+					return err
+				}
 			}
 			result := resultMessage(call, text, cmp.Or(message.Outcome, OutcomeOK), nil, 0)
 			if whole != nil {
 				result.Parts = append(result.Parts, *whole)
 			}
+			result.Parts = append(result.Parts, files...)
 			add(result)
 		case RoleCompaction:
 			if text := spoken(message); text != "" {
@@ -118,7 +131,11 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 			return err
 		}
 		first := runs[0][0].At
-		if err := store.InsertChat(ctx, tx, store.Chat{ID: imported.ID, Title: imported.Title, Folder: imported.Folder, Project: project, Model: &imported.Model, CreatedAt: first, UpdatedAt: first}); err != nil {
+		chat := store.Chat{ID: imported.ID, Title: imported.Title, Folder: imported.Folder, Project: project, Thinking: imported.Thinking, Tools: imported.Tools, CreatedAt: first, UpdatedAt: first}
+		if imported.Model != (store.Model{}) {
+			chat.Model = &imported.Model
+		}
+		if err := store.InsertChat(ctx, tx, chat); err != nil {
 			return err
 		}
 		last, err := store.InsertTranscript(ctx, tx, imported.ID, imported.Model, runs)
@@ -133,10 +150,14 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 }
 
 // appendable keeps the parts runs.append would take, leaving out a tool call
-// whose ID the chat or the message used already.
-func appendable(parts []Part, called map[string]bool) []Part {
+// whose ID the chat or the message used already, and the files that are own.
+func appendable(parts []Part, called map[string]bool, own func(Part) bool) []Part {
 	kept := make([]Part, 0, len(parts))
 	for _, part := range parts {
+		if own != nil && own(part) {
+			kept = append(kept, part)
+			continue
+		}
 		if checkParts([]Part{part}) != nil || part.Type == PartToolCall && (called[part.ID] || slices.ContainsFunc(kept, func(other Part) bool { return other.ID == part.ID })) {
 			continue
 		}

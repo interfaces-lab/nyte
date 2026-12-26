@@ -15,7 +15,7 @@ export interface OsVerbsOptions {
   readonly onUnsaved: (window: BrowserWindow, unsaved: boolean) => void;
   readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
-  readonly openSettings: (page?: string) => void;
+  readonly openSettings: (page?: string, from?: BrowserWindow) => void;
 }
 
 const MIN_ZOOM = 0.5;
@@ -121,8 +121,11 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
     if (owner !== null && !owner.isDestroyed()) options.onUnsaved(owner, unsaved !== false);
   });
 
-  listen(SHELL_CHANNELS.openSettings, (_event, page: unknown) => {
-    options.openSettings(typeof page === "string" ? page : undefined);
+  listen(SHELL_CHANNELS.openSettings, (event, page: unknown) => {
+    options.openSettings(
+      typeof page === "string" ? page : undefined,
+      BrowserWindow.fromWebContents(event.sender) ?? undefined,
+    );
   });
 
   handle(SHELL_CHANNELS.getZoom, (event) => event.sender.getZoomFactor());

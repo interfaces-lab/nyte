@@ -16,6 +16,7 @@ const ORDER = [
   "shared",
   "images",
   "workbench",
+  "hosts",
   "terminal",
   "canvas",
   "composer",

@@ -101,6 +101,34 @@ test("a switch opens a new Code window over the window it came from, on the file
   for (const window of [...made, from]) window.close();
 });
 
+test("the same folder on another host opens a Code window of its own, and only this machine's is kept", () => {
+  const starts: CodeWindowStart[] = [];
+  const made: BrowserWindow[] = [];
+  const keptFolders: string[] = [];
+  const from = new BrowserWindow({});
+  const windows = startCodeWindows({
+    create: (start) => {
+      const window = new BrowserWindow({ show: false });
+
+      starts.push(start);
+      made.push(window);
+
+      return window;
+    },
+    openNyte: () => undefined,
+    findOrigin: (window) => (window === from ? "http://air" : "http://here"),
+    onFolder: (folder) => keptFolders.push(folder),
+  });
+
+  windows.open("/work/repo");
+  windows.open("/work/repo", from);
+  windows.open("/work/repo", from);
+
+  expect(starts.map(({ origin }) => origin)).toEqual([undefined, "http://air"]);
+  expect(keptFolders).toEqual(["/work/repo"]);
+  for (const window of [...made, from]) window.close();
+});
+
 function askClosing(sender: { readonly id: number }): unknown {
   const event: { sender: { readonly id: number }; returnValue?: unknown } = { sender };
 

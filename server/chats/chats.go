@@ -242,7 +242,7 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 		return api.None{}, err
 	}
 	if p.Worktree != nil {
-		branch := cmp.Or(p.Worktree.Branch, worktreeBranch(p.ID))
+		branch := cmp.Or(p.Worktree.Branch, WorktreeBranch(p.ID))
 		folder, err := c.folders.Worktree(ctx, p.Folder, p.ID.String(), branch, p.Worktree.From)
 		if err != nil {
 			return api.None{}, err
@@ -272,7 +272,8 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 	})
 }
 
-func worktreeBranch(chat id.Chat) string {
+// WorktreeBranch is the branch a chat's work tree gets when nobody names one.
+func WorktreeBranch(chat id.Chat) string {
 	name := chat.String()
 	return "nyte/" + name[len(name)-8:]
 }

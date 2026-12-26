@@ -6,6 +6,8 @@ import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import { startCodeWindows } from "./code-windows.ts";
+import { registerHostVerbs } from "./hosts/host-verbs.ts";
+import { HOSTS_CHANNELS } from "../shared/hosts-contract.ts";
 import { registerOsVerbs } from "./os-verbs.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 
@@ -22,6 +24,13 @@ function everyVerb() {
     keepTheme: vi.fn(() => Promise.resolve()),
     createCode: vi.fn(() => new BrowserWindow({ show: false })),
     openNyte: vi.fn(),
+    routeToHost: vi.fn(() => Promise.reject(new Error("no host"))),
+    pairHost: vi.fn(() => Promise.resolve({ kind: "cancelled" as const })),
+    removeHost: vi.fn(() => Promise.resolve(undefined)),
+    showHost: vi.fn(),
+    readHere: vi.fn(() => {
+      throw new Error("unexpected local route lookup");
+    }),
   };
   const verbs = {
     createWindow: asked.createWindow,
@@ -41,7 +50,23 @@ function everyVerb() {
     openSettings: asked.openSettings,
   };
   const codePorts = { create: asked.createCode, openNyte: asked.openNyte, home: "" };
-  const stops = [registerOsVerbs(verbs)];
+  const stops = [
+    registerOsVerbs(verbs),
+    registerHostVerbs({
+      hosts: {
+        list: () => [],
+        route: asked.routeToHost,
+        at: () => undefined,
+        proxies: () => [],
+        pair: asked.pairHost,
+        remove: asked.removeHost,
+        stop: () => undefined,
+      },
+      here: asked.readHere,
+      show: asked.showHost,
+      removed: () => Promise.resolve(),
+    }),
+  ];
   const host = startBrowserHost(undefined);
 
   startCodeWindows(codePorts);
@@ -61,6 +86,11 @@ const ARGUMENTS: Readonly<Record<string, readonly unknown[]>> = {
   [SHELL_CHANNELS.revealInFolder]: ["/etc/passwd"],
   [SHELL_CHANNELS.setTheme]: ["dark"],
   "nyte-shell:open-settings": ["general"],
+  [HOSTS_CHANNELS.show]: ["air"],
+  [HOSTS_CHANNELS.pair]: ["nyte://pair?token=t"],
+  [HOSTS_CHANNELS.remove]: ["air"],
+  [HOSTS_CHANNELS.clone]: [{ host: null, url: "https://example.com/r.git", path: "/tmp/r" }],
+  [HOSTS_CHANNELS.land]: ["/tmp/repo"],
   [CODE_CHANNELS.open]: ["/tmp/repo"],
   [CODE_CHANNELS.openNyte]: ["chat_1"],
   [CODE_CHANNELS.dragMove]: [{ dragId: "drag_1", folder: "/tmp/repo", label: "a.ts" }],

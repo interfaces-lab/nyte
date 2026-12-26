@@ -5,7 +5,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { formatBytes } from "../lib/format-bytes.ts";
 import type { MediaFile } from "./file-reads.ts";
 
@@ -99,7 +99,7 @@ export function FileMessage(input: {
 export function RevealButton(input: { readonly path: string }): ReactElement | null {
   const bridge = getShellBridge();
 
-  if (bridge.platform === "web") return null;
+  if (!canReveal()) return null;
 
   return (
     <Button onClick={() => void bridge.revealInFolder(input.path)}>

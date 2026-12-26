@@ -1,3 +1,4 @@
+import { OPENING_PARAM } from "../../shared/hosts-contract.ts";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import type { Desk, DeskOp, DeskTab } from "../layout/desk.ts";
 import { sameSize } from "../layout/tree.ts";
@@ -79,8 +80,6 @@ export function windowDesk(
 
   return { id, label: "Window" };
 }
-
-const OPENING_PARAM = "open-chat";
 
 export function windowUrl(href: string, chat: IdChat | undefined): string {
   const url = new URL(href);

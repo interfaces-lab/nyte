@@ -14,6 +14,19 @@ const snapshotFileLimit = 8 << 20
 
 var snapshotConfig = []string{"-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
 
+// leftOut says why a snapshot leaves a file out, or nothing when it has it.
+func (f *File) leftOut() string {
+	switch {
+	case f.Worktree != "untracked":
+		return ""
+	case strings.HasSuffix(f.Path, "/"):
+		return "is a Git repository of its own"
+	case f.stamp.size > snapshotFileLimit:
+		return "is untracked and larger than 8 MB"
+	}
+	return ""
+}
+
 func (r *repository) snapshot(ctx context.Context) (string, error) {
 	r.stream.Flush()
 	r.taking.Lock()
@@ -39,7 +52,7 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	}
 	add := []string{"add", "-A", "--"}
 	for _, file := range st.files {
-		if file.Worktree == "untracked" && (strings.HasSuffix(file.Path, "/") || file.stamp.size > snapshotFileLimit) {
+		if file.leftOut() != "" {
 			add = append(add, ":(exclude,literal)"+file.Path)
 		}
 	}

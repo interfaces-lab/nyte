@@ -21,11 +21,15 @@ export interface CodeWindowStart {
   readonly title: string;
   readonly query: Readonly<Record<string, string>>;
   readonly bounds?: Rect;
+  /** The server the folder is on, by its windows' origin; this machine's when left out. */
+  readonly origin?: string;
 }
 
 export interface CodeWindowsPorts {
   readonly create: (start: CodeWindowStart) => BrowserWindow;
-  readonly openNyte: (chat?: string) => void;
+  readonly openNyte: (chat?: string, from?: BrowserWindow) => void;
+  /** The origin of the server a window shows, and this machine's without one. */
+  readonly findOrigin?: (window?: BrowserWindow) => string | undefined;
   readonly onFolder?: (folder: string) => void;
 }
 
@@ -41,6 +45,7 @@ export interface CodeWindows {
 
 interface Entry {
   readonly window: BrowserWindow;
+  readonly origin: string | undefined;
   folder: string;
   ready: boolean;
   readonly waiting: CodeFile[];
@@ -82,7 +87,13 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     if (window.isVisible() || window.isMinimized()) reveal(window);
   };
 
-  const create = (folder: string, options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect }) => {
+  const here = ports.findOrigin?.();
+
+  const create = (
+    folder: string,
+    options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect },
+    origin = here,
+  ) => {
     const window = ports.create({
       title: codeWindowTitle(folder),
       query: {
@@ -91,10 +102,12 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
         ...(options.sidebar === false ? { sidebar: "0" } : {}),
       },
       ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
+      ...(origin === here || origin === undefined ? {} : { origin }),
     });
     const id = window.webContents.id;
     const entry: Entry = {
       window,
+      origin,
       folder,
       ready: false,
       waiting: [],
@@ -102,11 +115,11 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     };
 
     entries.set(id, entry);
-    ports.onFolder?.(folder);
+    if (origin === here) ports.onFolder?.(folder);
     window.on("focus", () => {
       entries.delete(id);
       entries.set(id, entry);
-      ports.onFolder?.(entry.folder);
+      if (origin === here) ports.onFolder?.(entry.folder);
     });
     // WARNING: Electron emits `close` before the page's `beforeunload` asks for `closing`. A reload emits no `close`.
     window.on("close", () => {
@@ -132,6 +145,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   const dropTarget = (senderId: number, folder: string, point: Point): DropHit | undefined => {
     for (const [id, entry] of [...entries.entries()].toReversed()) {
       if (id === senderId || entry.folder !== folder) continue;
+      if (entry.origin !== entries.get(senderId)?.origin) continue;
       if (entry.window.isMinimized() || !entry.window.isVisible()) continue;
       const content = entry.window.getContentBounds();
 
@@ -152,7 +166,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   const open = (folder: string, from?: BrowserWindow, asked?: CodeFile): void => {
     const path = asked === undefined ? undefined : pathInside(folder, asked.path);
     const file = path === undefined ? undefined : { path, line: asked?.line };
-    const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
+    const origin = from === undefined ? here : ports.findOrigin?.(from);
+    const shown = [...entries.values()].findLast(
+      (entry) => entry.folder === folder && entry.origin === origin,
+    );
 
     if (shown !== undefined) {
       bringForward(shown.window);
@@ -161,10 +178,14 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       return;
     }
 
-    create(folder, {
-      tab: file === undefined ? undefined : { kind: "file", ...file },
-      bounds: from === undefined || from.isFullScreen() ? undefined : from.getBounds(),
-    });
+    create(
+      folder,
+      {
+        tab: file === undefined ? undefined : { kind: "file", ...file },
+        bounds: from === undefined || from.isFullScreen() ? undefined : from.getBounds(),
+      },
+      origin,
+    );
   };
 
   const showFile = (entry: Entry, file: CodeFile): void => {
@@ -174,7 +195,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   const openFile = (file: string): void => {
     const shown = [...entries.values()].findLast(
-      (entry) => !entry.window.isDestroyed() && pathInside(entry.folder, file) !== undefined,
+      (entry) =>
+        !entry.window.isDestroyed() &&
+        entry.origin === here &&
+        pathInside(entry.folder, file) !== undefined,
     );
     const path = shown === undefined ? undefined : pathInside(shown.folder, file);
 
@@ -200,9 +224,11 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     if (source === undefined) return;
     const bounds = source.window.getBounds();
 
-    create(source.folder, {
-      bounds: cascadeBounds(bounds, screen.getDisplayMatching(bounds).workArea),
-    });
+    create(
+      source.folder,
+      { bounds: cascadeBounds(bounds, screen.getDisplayMatching(bounds).workArea) },
+      source.origin,
+    );
   };
 
   ipcMain.on(
@@ -213,7 +239,9 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   );
   ipcMain.on(
     CODE_CHANNELS.openNyte,
-    ignoreUntrusted((_event, chat?: string) => ports.openNyte(chat)),
+    ignoreUntrusted((event, chat?: string) =>
+      ports.openNyte(chat, BrowserWindow.fromWebContents(event.sender) ?? undefined),
+    ),
   );
   ipcMain.on(
     CODE_CHANNELS.newWindow,
@@ -250,21 +278,25 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   ipcMain.handle(
     CODE_CHANNELS.openFolder,
-    refuseUntrusted(async (event): Promise<string | null> => {
+    refuseUntrusted(async (event, asked: unknown): Promise<string | null> => {
       const entry = entries.get(event.sender.id);
 
       if (entry === undefined) return null;
-      const picked = await dialog.showOpenDialog(entry.window, {
-        properties: ["openDirectory", "createDirectory"],
-        defaultPath: entry.folder,
-      });
-      const chosen = picked.filePaths[0];
+      const chosen =
+        typeof asked === "string" && asked.startsWith("/")
+          ? asked
+          : (
+              await dialog.showOpenDialog(entry.window, {
+                properties: ["openDirectory", "createDirectory"],
+                defaultPath: entry.folder,
+              })
+            ).filePaths[0];
 
       if (chosen === undefined) return null;
       entry.folder = chosen;
       entry.waiting.length = 0;
       entry.window.setTitle(codeWindowTitle(chosen));
-      ports.onFolder?.(chosen);
+      if (entry.origin === here) ports.onFolder?.(chosen);
 
       return chosen;
     }),
@@ -302,7 +334,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
           return { outcome: "repositioned" };
         }
-        create(transfer.folder, { tab: transfer.tab, sidebar: false, bounds });
+        create(transfer.folder, { tab: transfer.tab, sidebar: false, bounds }, sender.origin);
 
         return { outcome: "torn-off" };
       },

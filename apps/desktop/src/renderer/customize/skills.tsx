@@ -18,7 +18,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { Empty, Section } from "./parts.tsx";
 import { customizeStyles as styles } from "./customize.stylex.ts";
@@ -64,7 +64,7 @@ function SkillRow({
         <ContextMenuItem layout="plain" onClick={open}>
           Open in Editor
         </ContextMenuItem>
-        {bridge.platform !== "web" && (
+        {canReveal() && (
           <ContextMenuItem layout="plain" onClick={() => void bridge.revealInFolder(skill.path)}>
             {revealLabel(bridge.platform)}
           </ContextMenuItem>
@@ -186,7 +186,7 @@ export function SkillsTab({
           title={PLACE_LABELS[group.place]}
           path={shownPath(group.root, anchors)}
           actions={
-            bridge.platform !== "web" && (
+            canReveal() && (
               <Button size="sm" onClick={() => void bridge.revealInFolder(group.root)}>
                 {revealLabel(bridge.platform)}
                 <span {...props(srOnly)}>: {shownPath(group.root, anchors)}</span>

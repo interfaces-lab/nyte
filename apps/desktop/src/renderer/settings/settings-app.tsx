@@ -13,6 +13,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffectEvent, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { persisted, usePersisted } from "../lib/persisted.ts";
 import { useWindowActive } from "../lib/window-active.ts";
@@ -186,7 +187,10 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const server = useServerState(connection);
   const settings = settingsFeed.status === "ready" ? settingsFeed.data.settings : [];
   const placed = placeSettings(settings);
-  const navigation = settingsNavigation(placed);
+  const host = shownHost();
+  const navigation = settingsNavigation(placed).filter(
+    ({ name }) => host === null || name !== "this-mac",
+  );
   const entry = shownPage(navigation, kept, settingsFeed.status !== "loading");
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const asked = readOpenSection(kept);
@@ -274,7 +278,11 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
           </aside>
           <main {...props(styles.content, hairline.inlineStart)}>
             <PageBar
-              title={entry?.title}
+              title={
+                entry === undefined || host === null
+                  ? entry?.title
+                  : `${entry.title} on ${host.name}`
+              }
               actions={pageInfo?.Actions?.()}
               canBack={history.back.length > 0}
               canForward={history.forward.length > 0}

@@ -4,6 +4,7 @@ import "../theme/global.css";
 
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import { createRoot } from "react-dom/client";
+import { followPreferences } from "../lib/preferences.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { initTheme } from "../theme/init-theme.ts";
 import { readOpenSection } from "./sections.ts";
@@ -18,6 +19,7 @@ if (container !== null) {
   const asked = readOpenSection(new URLSearchParams(location.search).get("page"));
 
   if (asked !== undefined) settingsPage.set(asked);
+  followPreferences();
   initTheme();
   window.addEventListener("beforeunload", () => connection.close());
 

@@ -121,6 +121,11 @@ function createBrowserFallback(): ShellBridge {
   };
 }
 
+/** Whether the files a window shows are on this machine, where the file manager can show them. */
+export function canReveal(): boolean {
+  return getShellBridge().platform !== "web" && (window.nyteHosts?.current ?? null) === null;
+}
+
 export function revealLabel(platform: string): string {
   if (platform === "darwin") return "Reveal in Finder";
 

@@ -3,7 +3,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { absolute } from "./explorer-operations.ts";
 import type { Explorer } from "./explorer-operations.ts";
 import { fileActions } from "./file-store.ts";
@@ -56,7 +56,7 @@ export function ExplorerRowMenu({
     { kind: "item", label: "New File\u2026", run: () => startNaming("file", folder) },
     { kind: "item", label: "New Folder\u2026", run: () => startNaming("folder", folder) },
     { kind: "separator", id: "after-new" },
-    bridge.platform !== "web" && {
+    canReveal() && {
       kind: "item",
       label: revealLabel(bridge.platform),
       run: () => void bridge.revealInFolder(path),

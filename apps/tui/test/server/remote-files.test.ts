@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileHostStore } from "../../src/server/hosts.ts";
+import { fileHostStore } from "@nyte-ai/sdk/connect/node";
 import {
   ATTACHMENT_LIMIT,
   attachmentsFor,

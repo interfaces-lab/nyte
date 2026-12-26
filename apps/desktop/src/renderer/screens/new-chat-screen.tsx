@@ -28,6 +28,7 @@ import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { HarnessBar } from "../composer/harness-bar.tsx";
 import { useHostName } from "../composer/host-name.ts";
+import { bringChanges } from "../hosts/bring-changes.ts";
 import {
   modelsFor,
   nyteModel,
@@ -186,7 +187,7 @@ export function NewChatScreen({
       ...(sentModel !== undefined ? { model: sentModel } : {}),
       ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
       ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
-      ...(worktree === undefined ? {} : { worktree }),
+      ...(worktree === undefined || worktree.bring !== undefined ? {} : { worktree }),
     };
     const entry = {
       chat: chatId,
@@ -195,7 +196,22 @@ export function NewChatScreen({
       files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
     } as const;
     try {
-      await connection.call("chats.create", chat);
+      const brought =
+        worktree?.bring === undefined || folder === undefined
+          ? undefined
+          : await bringChanges({ chat: chatId, from: worktree.bring, to: folder });
+
+      await connection.call(
+        "chats.create",
+        brought === undefined ? chat : { ...chat, folder: brought.folder },
+      );
+      if (brought !== undefined && brought.left.length > 0) {
+        toast.add({
+          type: "warning",
+          title: "Some changes stayed behind",
+          description: brought.left.map(({ path, reason }) => `${path} ${reason}`).join("\n"),
+        });
+      }
       if (sentModel !== undefined) {
         recordUse(
           connection,

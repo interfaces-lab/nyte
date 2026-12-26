@@ -1,9 +1,11 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import type { IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
+import { request as httpsRequest } from "node:https";
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
 import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
+import { connect as connectTls } from "node:tls";
 import { startingPage } from "../shared/splash.ts";
 import { sendUi } from "./ui-files.ts";
 import { writeAtomically } from "./write-atomically.ts";
@@ -18,8 +20,12 @@ const SERVER_WAIT_MS = 3000;
 
 const SERVER_POLL_MS = 10;
 
-export interface LocalProxyOptions {
-  readonly socketPath: string;
+/** Where the server is: a socket on this machine, or another host's address, read for each request. */
+export type ServerPlace = { readonly socketPath: string } | { readonly address: () => string };
+
+export type LocalProxyOptions = ServerPlace & LocalProxySettings;
+
+export interface LocalProxySettings {
   readonly renderer: { readonly folder: string } | { readonly port: number };
   /**
    * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
@@ -46,21 +52,22 @@ function sameToken(candidate: string, expected: Buffer): boolean {
 
 export function installProxyCredential(
   webRequest: Pick<Electron.WebRequest, "onBeforeSendHeaders">,
-  proxy: Pick<LocalProxyHandle, "origin" | "token">,
+  proxies: () => readonly Pick<LocalProxyHandle, "origin" | "token">[],
 ): void {
-  const socketOrigin = proxy.origin.replace(/^http:/u, "ws:");
-
   webRequest.onBeforeSendHeaders(({ url, initiatorOrigin, requestHeaders }, callback) => {
     const target = URL.parse(url);
+    const origin =
+      target?.protocol === "http:" || target?.protocol === "ws:"
+        ? target.origin.replace(/^ws:/u, "http:")
+        : undefined;
+    const proxy = proxies().find((candidate) => candidate.origin === origin);
 
     for (const name of Object.keys(requestHeaders)) {
       if (name.toLowerCase() === CREDENTIAL_HEADER) delete requestHeaders[name];
     }
 
     if (
-      target !== null &&
-      ((target.protocol === "http:" && target.origin === proxy.origin) ||
-        (target.protocol === "ws:" && target.origin === socketOrigin)) &&
+      proxy !== undefined &&
       (initiatorOrigin === undefined || initiatorOrigin === proxy.origin)
     ) {
       requestHeaders[CREDENTIAL_HEADER] = proxy.token;
@@ -90,7 +97,7 @@ function strippedHeaders(headers: IncomingHttpHeaders): Record<string, string | 
   return out;
 }
 
-function writeRawHeaders(req: IncomingMessage): string {
+function writeRawHeaders(req: IncomingMessage, host: string | undefined): string {
   const lines = [`${req.method ?? "GET"} ${req.url ?? "/"} HTTP/1.1`];
 
   for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -101,12 +108,42 @@ function writeRawHeaders(req: IncomingMessage): string {
     const lower = name.toLowerCase();
 
     if (lower === "origin" || lower === "cookie" || lower === CREDENTIAL_HEADER) continue;
+    if (lower === "host" && host !== undefined) continue;
     lines.push(`${name}: ${value}`);
   }
 
+  if (host !== undefined) lines.push(`Host: ${host}`);
   lines.push("", "");
 
   return lines.join("\r\n");
+}
+
+function dialServer(place: ServerPlace): {
+  readonly socket: Duplex;
+  readonly ready: "connect" | "secureConnect";
+  readonly host: string | undefined;
+} {
+  if ("socketPath" in place) {
+    return { socket: connectNet(place.socketPath), ready: "connect", host: undefined };
+  }
+  const { protocol, hostname, port, host } = new URL(place.address());
+
+  return protocol === "https:"
+    ? {
+        socket: connectTls({
+          host: hostname,
+          port: port === "" ? 443 : Number(port),
+          servername: hostname,
+          ALPNProtocols: ["http/1.1"],
+        }),
+        ready: "secureConnect",
+        host,
+      }
+    : {
+        socket: connectNet(port === "" ? 80 : Number(port), hostname),
+        ready: "connect",
+        host,
+      };
 }
 
 function apiPath(pathname: string): boolean {
@@ -183,21 +220,37 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     }
 
     const page = req.headers["sec-fetch-dest"] === "document";
-    const upstream = httpRequest(
-      {
-        ...(apiPath(pathname) || "folder" in renderer
-          ? { socketPath: options.socketPath }
-          : { host: "127.0.0.1", port: renderer.port }),
-        method: req.method,
-        path: req.url ?? "/",
-        headers: strippedHeaders(req.headers),
-      },
-      (upRes) => {
-        clearTimeout(pageWait);
-        res.writeHead(upRes.statusCode ?? 502, upRes.headers);
-        upRes.pipe(res);
-      },
-    );
+    const toServer = apiPath(pathname) || "folder" in renderer;
+    const sent = {
+      method: req.method,
+      path: req.url ?? "/",
+      headers: strippedHeaders(req.headers),
+    };
+    const answer = (upRes: IncomingMessage): void => {
+      clearTimeout(pageWait);
+      res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+      upRes.pipe(res);
+    };
+    const upstream = ((): ClientRequest => {
+      if (!toServer) {
+        return httpRequest({ ...sent, host: "127.0.0.1", port: renderer.port }, answer);
+      }
+      if ("socketPath" in options) {
+        return httpRequest({ ...sent, socketPath: options.socketPath }, answer);
+      }
+      const { protocol, hostname, port, host } = new URL(options.address());
+      const request = protocol === "https:" ? httpsRequest : httpRequest;
+
+      return request(
+        {
+          ...sent,
+          hostname,
+          ...(port === "" ? {} : { port }),
+          headers: { ...sent.headers, host },
+        },
+        answer,
+      );
+    })();
     const pageWait = page
       ? setTimeout(() => {
           upstream.destroy(new Error("The server didn't answer for the page in time."));
@@ -249,10 +302,17 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
     const dial = (): void => {
       if (socket.destroyed) return;
-      const upstream =
-        api || "folder" in renderer
-          ? connectNet(options.socketPath)
-          : connectNet(renderer.port, "127.0.0.1");
+      const {
+        socket: upstream,
+        ready,
+        host,
+      } = api || "folder" in renderer
+        ? dialServer(options)
+        : {
+            socket: connectNet(renderer.port, "127.0.0.1"),
+            ready: "connect" as const,
+            host: undefined,
+          };
       const hangUp = (): void => void upstream.destroy();
       const again = (): void => {
         socket.off("close", hangUp);
@@ -262,10 +322,10 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
       socket.once("close", hangUp);
       upstream.once("error", again);
-      upstream.once("connect", () => {
+      upstream.once(ready, () => {
         upstream.off("error", again);
         upstream.on("error", () => socket.destroy());
-        upstream.write(writeRawHeaders(req));
+        upstream.write(writeRawHeaders(req, host));
         if (head.length > 0) upstream.write(head);
         upstream.pipe(socket);
         socket.pipe(upstream);

@@ -1,5 +1,5 @@
 {
-  "revision": 25,
+  "revision": 26,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -123,6 +123,12 @@
     "language.rename": 16,
     "language.uses": 16,
     "mcp.logout": 18,
+    "moves.apply": 26,
+    "moves.land": 26,
+    "moves.match": 26,
+    "moves.open": 26,
+    "moves.pack": 26,
+    "moves.remote": 26,
     "problems.watch": 25,
     "profile.capture": 11,
     "profile.lines": 11,
@@ -153,6 +159,7 @@
     "workspace.Opened.path": 18,
     "workspace.Opened.unreadable": 18,
     "workspace.Revision.unreadable": 18,
-    "workspace.trusted": 19
+    "workspace.trusted": 19,
+    "workspaces.clone": 26
   }
 }

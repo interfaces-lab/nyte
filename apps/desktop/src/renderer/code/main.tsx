@@ -10,6 +10,10 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { CodeBridge, CodeTab } from "../../shared/code-contract.ts";
 import { keepUnsavedText } from "../editing/kept-text.ts";
+import { shownHost } from "../lib/hosts-bridge.ts";
+import { HostDialogs } from "../hosts/dialogs.tsx";
+import { pickFolder } from "../hosts/folder-dialog.tsx";
+import { followPreferences } from "../lib/preferences.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { pageRevealGate, WindowReveal } from "../lib/window-reveal.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
@@ -52,7 +56,10 @@ function Root({
       ? undefined
       : {
           openFolder: async () => {
-            const picked = await bridge.openFolder();
+            const there = shownHost() === null ? undefined : await pickFolder(connection, folder);
+
+            if (there === null) return;
+            const picked = await bridge.openFolder(there);
 
             if (picked === null || picked === folder) return;
             document.title = windowTitle(picked);
@@ -79,6 +86,7 @@ function Root({
           ? { initialSidebarOpen: first.sidebarOpen }
           : {})}
       />
+      <HostDialogs />
     </TooltipProvider>
   );
 }
@@ -96,6 +104,7 @@ if (container !== null) {
   const connection = open(webSocketDial(`${protocol}//${location.host}/api/control`));
 
   document.title = windowTitle(folder);
+  followPreferences();
   applyAppearance(settings);
   ensureHighlighterPreloaded();
   // WARNING: before the listener that closes the connection, which tells whether the server has the text.

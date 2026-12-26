@@ -43,7 +43,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		if err != nil {
 			return delegated, err
 		}
-		delegated.Branch = worktreeBranch(child)
+		delegated.Branch = WorktreeBranch(child)
 		if delegated.Folder, err = c.folders.Worktree(ctx, parent.Folder, child.String(), delegated.Branch, ""); err != nil {
 			return delegated, err
 		}

@@ -15,7 +15,7 @@ import { takeResumeToken } from "../lib/program-resume.ts";
 import type { Relaunch } from "../lib/program-resume.ts";
 import { dialer, reachServer, remoteEndpoint } from "../server/endpoint.ts";
 import type { Endpoint } from "../server/endpoint.ts";
-import { fileHostStore, hostsPath } from "../server/hosts.ts";
+import { fileHostStore, hostsPath } from "@nyte-ai/sdk/connect/node";
 import { remotePort } from "../server/remote.ts";
 import { remoteUploader } from "../server/remote-files.ts";
 import { openTuiRenderer } from "../services/rendering.ts";

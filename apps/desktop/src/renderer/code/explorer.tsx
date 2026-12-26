@@ -30,7 +30,7 @@ import { createTreeFeed } from "./tree-feed.ts";
 import type { TreeFeed } from "./tree-feed.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { mentionFileAt } from "../lib/use-folder-files.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
 import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
@@ -698,7 +698,7 @@ export function Explorer({
           )}
           {(menuTarget.kind === "file" || menuTarget.kind === "folder") && (
             <>
-              {bridge.platform !== "web" && (
+              {canReveal() && (
                 <ContextMenuItem
                   icon="folder-open"
                   onClick={() => void bridge.revealInFolder(fullPaths[0] ?? folder)}

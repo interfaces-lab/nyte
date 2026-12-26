@@ -3,6 +3,7 @@ import type { ChatStatus, TaskState } from "@nyte-ai/sdk/view";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
+import { MoveChatItems } from "../hosts/move-chat.tsx";
 
 export interface ChatMenu {
   readonly id: IdChat;
@@ -76,6 +77,7 @@ export function ChatMenuItems({
           Fork Chat
         </MenuItem>
       )}
+      {chat.pinnable && <MoveChatItems chat={chat.id} folder={chat.folder} idle={chat.forkable} />}
       <MenuSub>
         <MenuSubTrigger icon="copy">Copy</MenuSubTrigger>
         <MenuSubContent>

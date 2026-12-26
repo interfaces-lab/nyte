@@ -10,7 +10,7 @@ import {
 import { create } from "@stylexjs/stylex";
 import type { ReactElement, RefObject } from "react";
 import { opensAsMarkdown } from "../editing/markdown-parse.ts";
-import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
@@ -84,7 +84,7 @@ export function FileOptionsMenu({
         >
           Copy Relative Path
         </MenuItem>
-        {bridge.platform !== "web" && (
+        {canReveal() && (
           <MenuItem
             layout="plain"
             disabled={activeFile === undefined}

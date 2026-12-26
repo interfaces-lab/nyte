@@ -256,6 +256,7 @@ func (e *env) run(opts *runOptions) error {
 		Tailscale:   p.tailscale,
 		Tailnet:     joinTailnet,
 		Attachments: filepath.Join(p.server, "attachments"),
+		Moves:       filepath.Join(p.server, "moves"),
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
 		Profiles:    filepath.Join(p.server, "profiles"),

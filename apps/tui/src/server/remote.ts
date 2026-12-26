@@ -1,44 +1,11 @@
-import { execFile } from "node:child_process";
-import { homedir, hostname } from "node:os";
-import { followServer, parsePairingLink, requestPairing } from "@nyte-ai/sdk/connect";
+import { homedir } from "node:os";
+import { followServer, parsePairingLink } from "@nyte-ai/sdk/connect";
 import type { Connection, PairOutcome, SavedHost } from "@nyte-ai/sdk/connect";
-import { connect } from "@nyte-ai/sdk/server";
+import { joinHost, socketUrl } from "@nyte-ai/sdk/connect/node";
+import type { HostStore } from "@nyte-ai/sdk/connect/node";
 import type { JoinOutcome, RemotePort } from "../effects/ports.ts";
-import type { HostStore } from "./hosts.ts";
 import { forwardPorts } from "./port-forwarder.ts";
 import { attachmentsFor, startFolder } from "./remote-files.ts";
-import { socketUrl } from "./endpoint.ts";
-
-let cachedDeviceName: Promise<string> | null = null;
-
-function fallbackDeviceName(): string {
-  return hostname().replace(/\.local$/u, "");
-}
-
-function deviceName(): Promise<string> {
-  if (cachedDeviceName !== null) return cachedDeviceName;
-
-  if (process.platform !== "darwin") {
-    cachedDeviceName = Promise.resolve(fallbackDeviceName());
-
-    return cachedDeviceName;
-  }
-
-  cachedDeviceName = new Promise<string>((resolve) => {
-    execFile(
-      "scutil",
-      ["--get", "ComputerName"],
-      { encoding: "utf8", timeout: 2000 },
-      (error, stdout) => {
-        const named = error === null ? stdout.trim() : "";
-
-        resolve(named === "" ? fallbackDeviceName() : named);
-      },
-    );
-  });
-
-  return cachedDeviceName;
-}
 
 function refused(outcome: PairOutcome, name: string): JoinOutcome {
   switch (outcome.kind) {
@@ -133,24 +100,11 @@ export function remotePort(options: {
       }
 
       const { host } = link;
-      const namePromise = deviceName();
-      const server = connect(new WebSocket(socketUrl(host.address, "/api/control")));
 
       told.host(host.name);
+      const outcome = await joinHost(link, hosts, told.code, signal);
 
-      try {
-        const outcome = await requestPairing(
-          (params, asking) => server.watch("server.pairing.request", params, { signal: asking }),
-          { token: link.token, name: await namePromise, signal, onCode: told.code },
-        );
-
-        if (outcome.kind !== "paired") return refused(outcome, host.name);
-        hosts.save(host);
-
-        return { kind: "paired", host };
-      } finally {
-        server.close();
-      }
+      return outcome.kind === "paired" ? { kind: "paired", host } : refused(outcome, host.name);
     },
     rejoin: options.rejoin,
     startFolder: (cwd, serverHome) =>

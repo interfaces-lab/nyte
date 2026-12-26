@@ -10,6 +10,7 @@ import { App } from "./app.tsx";
 import { keepUnsavedText } from "./editing/kept-text.ts";
 import { reportUnsavedFiles } from "./editor/report-unsaved.ts";
 import { createClientConnection } from "./shell/client-connection.ts";
+import { followPreferences } from "./lib/preferences.ts";
 import { claimMainDesk } from "./shell/window-layout.ts";
 import { pageRevealGate, WindowReveal } from "./lib/window-reveal.tsx";
 import { initTheme } from "./theme/init-theme.ts";
@@ -20,6 +21,7 @@ const container = document.getElementById("root");
 if (container !== null) {
   if (import.meta.env.DEV) void import("react-grab");
 
+  followPreferences();
   initTheme();
   const connection = createClientConnection();
 

@@ -12,6 +12,11 @@ func (w *Workspace) MainFolder(ctx context.Context, folder string) (string, erro
 	return MainFolder(ctx, folder)
 }
 
+// worktreeRoot is where the work tree of a repository that has a name goes.
+func (w *Workspace) worktreeRoot(source *repository, name string) string {
+	return filepath.Join(w.dir, "worktrees", name, filepath.Base(source.root))
+}
+
 func (w *Workspace) Worktree(ctx context.Context, folder, name, branch, from string) (string, error) {
 	return withRepo(ctx, w, folder, func(source *repository) (string, error) {
 		resolved, err := filepath.EvalSymlinks(folder)
@@ -22,7 +27,7 @@ func (w *Workspace) Worktree(ctx context.Context, folder, name, branch, from str
 		if err != nil {
 			return "", err
 		}
-		root := filepath.Join(w.dir, "worktrees", name, filepath.Base(source.root))
+		root := w.worktreeRoot(source, name)
 		if _, err := os.Stat(root); !errors.Is(err, fs.ErrNotExist) {
 			return filepath.Join(root, inside), err
 		}

@@ -131,6 +131,7 @@ func (a *App) start() {
 			Database:    filepath.Join(a.home, "nyte.db"),
 			Workspace:   filepath.Join(a.home, "workspace"),
 			Attachments: filepath.Join(a.home, "attachments"),
+			Moves:       filepath.Join(a.home, "moves"),
 			Secrets:     filepath.Join(a.home, "secrets"),
 			Home:        a.UserHome(),
 			Name:        "Test Mac",
