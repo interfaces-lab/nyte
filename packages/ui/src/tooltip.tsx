@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 
 import { Kbd } from "./kbd.tsx";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
+import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { layer, radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
@@ -18,7 +19,6 @@ const styles = create({
     paddingBlock: space.s1,
     paddingInline: space.s2,
     borderRadius: radius.control,
-    backgroundColor: role.bgElevated,
     boxShadow: shadow.shadowMdOutline,
     color: role.contentPrimary,
     fontWeight: type.weightMedium,
@@ -104,6 +104,7 @@ export function TooltipContent({
           {...mergeStyleProps(
             props(
               text.sm,
+              floatingSurfaceStyles.material,
               floatingMotion.side,
               styles.popup,
               shortcut.length > 0 && styles.shortcut,

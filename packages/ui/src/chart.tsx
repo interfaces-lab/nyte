@@ -3,6 +3,7 @@ import { Bar, BarChart as Bars, Tooltip, XAxis, YAxis } from "recharts";
 import type { TooltipContentProps, XAxisTickContentProps } from "recharts";
 import type { CSSProperties, ReactElement } from "react";
 
+import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -37,7 +38,6 @@ const styles = create({
     paddingBlock: space.s1_5,
     paddingInline: space.s2,
     borderRadius: radius.control,
-    backgroundColor: role.bgElevated,
     boxShadow: shadow.shadowMdOutline,
     color: role.contentPrimary,
     fontFamily: type.fontSans,
@@ -191,7 +191,7 @@ function Readout({ bucket, series, format }: ReadoutProps): ReactElement | null 
   const present = series.filter((_layer, index) => (bucket.values[index] ?? 0) > 0).length;
 
   return (
-    <div {...props(text.xs, styles.tip)}>
+    <div {...props(text.xs, floatingSurfaceStyles.material, styles.tip)}>
       <span {...props(styles.tipTitle)}>{bucket.label}</span>
       {series.map((layer, layerIndex) => {
         const value = bucket.values[layerIndex] ?? 0;

@@ -11,6 +11,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Menu, MenuContent, MenuTrigger } from "@nyte-ai/ui/menu";
 import { SplitPreviewIcon } from "@nyte-ai/ui/icon";
+import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -129,7 +130,6 @@ const styles = create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     borderRadius: radius.control,
-    backgroundColor: role.bgElevated,
     color: role.contentPrimary,
     "--nyte-hairline-elevation": shadow.shadowLg,
     pointerEvents: "none",
@@ -538,6 +538,7 @@ export function ChatDragGhost(): ReactElement | null {
       aria-hidden
       {...props(
         text.sm,
+        floatingSurfaceStyles.material,
         styles.ghost,
         hairline.ringAfter,
         styles.ghostAt(drag.point.x, drag.point.y),
