@@ -287,6 +287,7 @@ func (e *env) run(opts *runOptions) error {
 	if opts.engine {
 		engine.Go(func() { superviseEngine(ctx, log, p, opts.node, agents, server.Trees) })
 	}
+	upkeep.Go(func() { server.Warm(ctx) })
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
 	upkeep.Go(func() { server.KeepAwake(ctx, log) })
 	upkeep.Go(func() { server.WatchMemory(ctx, log) })

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -398,6 +399,17 @@ var storeOnly = []string{
 	"server.version", "server.watch", "server.stop",
 	"desks.watch", "desks.create", "desks.change", "chats.watch", "turns.watch",
 	"activity.watch", "models.watch", "settings.watch",
+}
+
+// Warm asks git about the owner's workspaces before a window does. Git is
+// asked twice for each, one after the other, and a window waits for all of it.
+func (a *App) Warm(ctx context.Context) {
+	ctx, seen := context.WithCancel(ctx)
+	defer seen()
+	_, _ = a.API.Call(ctx, api.Owner{}, "workspaces.watch", nil, func(jsontext.Value) error {
+		seen()
+		return ctx.Err()
+	})
 }
 
 func Manifest() api.Manifest {
