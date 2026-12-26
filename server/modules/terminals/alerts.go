@@ -17,7 +17,9 @@ import (
 const alertEvery = 250 * time.Millisecond
 
 type alerts struct {
-	mu    sync.Mutex
+	mu sync.Mutex
+	// rerun is the terminal that took these over, whose status they show.
+	rerun *terminal
 	shown map[string]*alertShown
 	last  time.Time
 	due   *time.Timer
@@ -25,6 +27,13 @@ type alerts struct {
 
 func newAlerts() *alerts {
 	return &alerts{shown: map[string]*alertShown{}}
+}
+
+func (a *alerts) follow(term *terminal) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.rerun = term
 }
 
 type alertShown struct {
@@ -40,6 +49,9 @@ func (t *Terminals) alert(term *terminal) {
 
 	if a.due != nil {
 		return
+	}
+	if a.rerun != nil {
+		term = a.rerun
 	}
 
 	if wait := alertEvery - time.Since(a.last); wait > 0 {

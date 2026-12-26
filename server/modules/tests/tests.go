@@ -249,12 +249,7 @@ func (a *asking) gap(what, why string, paths ...string) {
 
 // shown is a path as an answer gives it: relative to the folder, with
 // slashes, or absolute when it is outside.
-func (a *asking) shown(file string) string {
-	if rel, err := filepath.Rel(a.folder, file); err == nil && filepath.IsLocal(rel) {
-		return filepath.ToSlash(rel)
-	}
-	return file
-}
+func (a *asking) shown(file string) string { return relative(a.folder, file) }
 
 // inFolder names what a reader of a unit's results read as the answer does: a
 // path relative to the folder asked about.
@@ -417,8 +412,24 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	a.rows, a.untested = slices.Concat(declared.Runners, Runners), declared.Untested
 	units, err := a.planned(ctx)
 	switch {
-	case err != nil || declared.Unused == "":
-		return units, err
+	case err != nil:
+		return nil, err
+	case declared.Unused == "":
+		return slices.DeleteFunc(units, func(u *unit) bool {
+			own := false
+			for i := range declared.Runners {
+				own = own || u.row == &a.rows[i]
+			}
+			if !own {
+				return false
+			}
+			u.trusts = declared.Trusts
+			denied := u.dir != a.folder && !u.trusts(u.dir)
+			if denied {
+				a.gap(a.shown(u.dir), fmt.Sprintf("%s declares runner %s, not run: the folder is not trusted", declaredIn, u.row.Name))
+			}
+			return denied
+		}), nil
 	case len(declared.Runners) == 0 && len(declared.Untested) == 0:
 		// A file that can't be read declares nothing that is known.
 		a.gap(declaredIn, "not used: "+declared.Unused)
@@ -710,6 +721,10 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 	// The folder made for the run has another name each time.
 	d.output = strings.ReplaceAll(exit.Output, tmp, "{tmp}")
 	for _, t := range d.got.tests {
+		if t.file && w.named {
+			// The name picked no test in the file.
+			continue
+		}
 		switch t.outcome {
 		case Passed:
 			d.run.Counts.Passed++

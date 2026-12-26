@@ -3,7 +3,6 @@ package chats
 import (
 	"cmp"
 	"context"
-	"slices"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
@@ -63,15 +62,13 @@ func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, 
 		if err != nil || saved.Parent != nil && !latest.Status.Live() {
 			return err
 		}
-		if latest.Status == store.RunStopped {
-			if err := store.SetHeld(ctx, tx, chat, true); err != nil {
-				return err
-			}
-		}
 		if err := store.Enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, Job: &job, End: end}); err != nil {
 			return err
 		}
-		return dispatch(ctx, tx, chat)
+		if latest.Status == store.RunStopped {
+			return holdQueue(ctx, tx, chat)
+		}
+		return goOn(ctx, tx, chat)
 	})
 	return err
 }
@@ -79,37 +76,15 @@ func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, 
 // tell gives a chat the report of what its agent left working, which starts a
 // run when none is going, unless the owner's Stop holds the chat.
 func tell(ctx context.Context, tx *store.Tx, chat id.Chat, report store.Item) error {
-	saved, err := requireChat(ctx, tx, chat)
-	if err != nil {
-		return err
-	}
-	if saved.Held, err = stillHeld(ctx, tx, saved); err != nil {
-		return err
-	}
 	if err := store.Enqueue(ctx, tx, chat, report); err != nil {
 		return err
 	}
-	return dispatchChat(ctx, tx, saved)
-}
-
-// stillHeld lifts a hold that only the reports of subagents and jobs wait
-// behind: they go with whatever the chat does next, and keep nothing else
-// waiting.
-func stillHeld(ctx context.Context, tx *store.Tx, chat store.Chat) (bool, error) {
-	if !chat.Held {
-		return false, nil
-	}
-	waiting, err := store.Inbox(ctx, tx, chat.ID)
-	if err != nil || slices.ContainsFunc(waiting, func(item store.Item) bool { return item.Job == nil && item.From == nil }) {
-		return true, err
-	}
-	return false, store.SetHeld(ctx, tx, chat.ID, false)
+	return goOn(ctx, tx, chat)
 }
 
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
-		chat, err := requireChat(ctx, tx, p.Chat)
-		if err != nil {
+		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
 		}
 		removed, err := store.Withdraw(ctx, tx, p.Chat, p.Item)
@@ -122,13 +97,7 @@ func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams
 			}
 			return apiErrf(api.CodeNotFound, "message %s isn't waiting in chat %s", p.Item, p.Chat)
 		}
-		if !chat.Held {
-			return nil
-		}
-		if waiting, err := store.Inbox(ctx, tx, p.Chat); err != nil || len(waiting) > 0 {
-			return err
-		}
-		return store.SetHeld(ctx, tx, p.Chat, false)
+		return goOn(ctx, tx, p.Chat)
 	})
 }
 
@@ -138,13 +107,10 @@ func (c *Chats) deliverInbox(ctx context.Context, _ api.Owner, p chatParams) (ap
 		if err != nil {
 			return err
 		}
-		if chat.Held {
-			if err := store.SetHeld(ctx, tx, p.Chat, false); err != nil {
-				return err
-			}
-			chat.Held = false
+		if err := sendOn(ctx, tx, &chat); err != nil {
+			return err
 		}
-		return dispatchChat(ctx, tx, chat)
+		return goOn(ctx, tx, p.Chat)
 	})
 }
 
@@ -214,11 +180,10 @@ func requireWaiting(ctx context.Context, from store.Reader, chat id.Chat, messag
 }
 
 func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.Item) error {
-	if chat.Held {
-		if err := store.SetHeld(ctx, tx, chat.ID, false); err != nil {
+	if ownersMessage(message) {
+		if err := sendOn(ctx, tx, &chat); err != nil {
 			return err
 		}
-		chat.Held = false
 	}
 	if _, live, err := store.LiveRun(ctx, tx, chat.ID); err != nil {
 		return err
@@ -243,29 +208,7 @@ func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.I
 	if err := store.Enqueue(ctx, tx, chat.ID, message); err != nil {
 		return err
 	}
-	return dispatchFree(ctx, tx, chat, append(waiting, message))
-}
-
-func dispatch(ctx context.Context, tx *store.Tx, chat id.Chat) error {
-	saved, err := requireChat(ctx, tx, chat)
-	if err != nil {
-		return err
-	}
-	return dispatchChat(ctx, tx, saved)
-}
-
-func dispatchChat(ctx context.Context, tx *store.Tx, chat store.Chat) error {
-	if chat.Held {
-		return nil
-	}
-	if _, live, err := store.LiveRun(ctx, tx, chat.ID); err != nil || live {
-		return err
-	}
-	waiting, err := store.Inbox(ctx, tx, chat.ID)
-	if err != nil {
-		return err
-	}
-	return dispatchFree(ctx, tx, chat, waiting)
+	return dispatchFree(ctx, tx, chat, free(chat, append(waiting, message)))
 }
 
 func dispatchFree(ctx context.Context, tx *store.Tx, chat store.Chat, free []store.Item) error {
@@ -276,12 +219,7 @@ func dispatchFree(ctx context.Context, tx *store.Tx, chat store.Chat, free []sto
 	if len(next) == 0 {
 		next = free[:1]
 	}
-	run := id.NewRun()
-	input, err := land(ctx, tx, chat.ID, chat.Head, run, next)
-	if err != nil {
-		return err
-	}
-	return store.AdmitRun(ctx, tx, run, chat.ID, input)
+	return startRun(ctx, tx, chat.ID, chat.Head, next)
 }
 
 func steers(waiting []store.Item) []store.Item {
@@ -294,11 +232,17 @@ func steers(waiting []store.Item) []store.Item {
 	return steering
 }
 
+func (w *working) joining(ctx context.Context, from store.Reader) ([]store.Item, error) {
+	waiting, err := store.Inbox(ctx, from, w.chat)
+	if err != nil || !w.queueHeld {
+		return steers(waiting), err
+	}
+	chat, err := requireChat(ctx, from, w.chat)
+	return steers(free(chat, waiting)), err
+}
+
 func startRun(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, messages []store.Item) error {
 	run := id.NewRun()
-	if err := store.SetHeld(ctx, tx, chat, false); err != nil {
-		return err
-	}
 	input, err := land(ctx, tx, chat, parent, run, messages)
 	if err != nil {
 		return err

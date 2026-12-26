@@ -25,6 +25,9 @@ const stopping = "NYTE_TEST_STOPPING"
 var nyte string
 
 func TestMain(m *testing.M) {
+	if since := os.Getenv(hangsInStop); since != "" {
+		hangInStop(os.Args[4], since)
+	}
 	if filepath.Base(os.Args[0]) == "nyte" {
 		os.Exit(cli.Main("dev", os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -145,6 +148,30 @@ func serve(t *testing.T, env ...string) string {
 		if time.Now().After(deadline) {
 			t.Fatalf("server never answered: %v", err)
 		}
+	}
+}
+
+// serveTrusting is serve for an owner who trusts the test's temporary folders,
+// whose own language servers are then started.
+func serveTrusting(t *testing.T, env ...string) string {
+	t.Helper()
+
+	home := serve(t, env...)
+	trustTemporary(t, home)
+
+	return home
+}
+
+func trustTemporary(t *testing.T, home string) {
+	t.Helper()
+
+	owner, err := client.Dial(t.Context(), filepath.Join(home, "server", "nyte.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close() }()
+	if err := owner.Call(t.Context(), "workspace.trust", map[string]any{"folder": filepath.Dir(t.TempDir()), "trusted": true}, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

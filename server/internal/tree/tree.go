@@ -113,14 +113,49 @@ func (t Tree) scan(reader *procinfo.EnvReader) (members, unsure []int, err error
 		if readable || sid != pid {
 			continue
 		}
-		if started, err := procinfo.Started(pid); err != nil || time.Since(started) >= passing {
-			continue
-		}
-		if argv, _ := procinfo.Argv(pid); len(argv) == 0 || !strings.HasPrefix(argv[0], "/System/") {
+		if young(pid) {
 			unsure = append(unsure, pid)
 		}
 	}
 	return members, unsure, nil
+}
+
+// Running says which of the tags a process still carries. It reads every
+// process once, however many tags there are, and waits for those too young to
+// tell.
+func Running(tags []string) (map[string]bool, error) {
+	reader := readers.Get().(*procinfo.EnvReader)
+	defer readers.Put(reader)
+	pids, err := procinfo.Own()
+	if err != nil {
+		return nil, err
+	}
+	running := make(map[string]bool, len(tags))
+	mark := func(entry []byte) bool {
+		for _, tag := range tags {
+			running[tag] = running[tag] || Tree{Tag: tag}.tags(entry)
+		}
+		return false
+	}
+	self := os.Getpid()
+	for _, pid := range pids {
+		for pid != self {
+			if _, readable := reader.Any(pid, mark); readable || !young(pid) {
+				break
+			}
+			time.Sleep(lookEvery)
+		}
+	}
+	return running, nil
+}
+
+// young says a process whose environment can't be read may show it in a moment.
+func young(pid int) bool {
+	if started, err := procinfo.Started(pid); err != nil || time.Since(started) >= passing {
+		return false
+	}
+	argv, _ := procinfo.Argv(pid)
+	return len(argv) == 0 || !strings.HasPrefix(argv[0], "/System/")
 }
 
 func (t Tree) tags(entry []byte) bool {

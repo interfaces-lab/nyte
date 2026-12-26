@@ -111,8 +111,23 @@ func (s source) local(file string) string {
 	if !filepath.IsAbs(file) {
 		return path.Clean(filepath.ToSlash(file))
 	}
-	if rel, err := filepath.Rel(s.dir, file); err == nil && filepath.IsLocal(rel) {
+	return relative(s.dir, file)
+}
+
+// relative writes the path of a file in a folder as one relative to it, with
+// slashes. A runner may name the file by where the folder's links lead. A
+// path stays as it is when it is outside.
+func relative(folder, file string) string {
+	if !filepath.IsAbs(file) {
+		return file
+	}
+	if rel, err := filepath.Rel(folder, file); err == nil && filepath.IsLocal(rel) {
 		return filepath.ToSlash(rel)
+	}
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil && resolved != folder {
+		if rel, err := filepath.Rel(resolved, file); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(rel)
+		}
 	}
 	return file
 }

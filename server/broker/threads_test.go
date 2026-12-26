@@ -128,3 +128,20 @@ func TestThreadListShowsTheOtherTopLevelChatsInTheFolder(t *testing.T) {
 	}
 	busy.Finish()
 }
+
+func TestThreadListFindsTheFoldersChatsBelowManyNewerOnes(t *testing.T) {
+	t.Parallel()
+
+	here, there := realTempDir(t), realTempDir(t)
+	r := connect(t)
+	caller := r.start("go", params{"folder": here})
+	old := nytetest.NewID("chat")
+	r.owner.Call("chats.create", params{"id": old, "title": "Old logs", "folder": here}).AssertOK()
+	for range 201 {
+		r.owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": there}).AssertOK()
+	}
+
+	if got := caller.used("thread_list", params{}); !strings.HasPrefix(got.text(), "- "+old+` "Old logs"`) || strings.Count(got.text(), "\n") != 0 {
+		t.Errorf("thread_list listed %q, want the folder's one other chat", got.text())
+	}
+}

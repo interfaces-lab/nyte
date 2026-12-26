@@ -19,13 +19,13 @@ SELECT
 	CAST(coalesce(part.value ->> '$.name', '') AS TEXT) AS name,
 	CAST(coalesce(part.value ->> '$.mime', '') AS TEXT) AS mime,
 	CAST(coalesce(part.value ->> '$.size', 0) AS INTEGER) AS size
-FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
-WHERE entries.chat = ?1
-	AND entries.role IN ('user', 'tool')
-	AND instr(entries.body, '"type":"file"') > 0
+FROM entry_outlines
+CROSS JOIN entry_files ON entry_files.entry = entry_outlines.id
+CROSS JOIN entries ON entries.id = entry_files.entry, json_each(entries.body, '$.parts') AS part
+WHERE entry_outlines.chat = ?1
 	AND part.value ->> '$.type' = 'file'
 	AND part.value ->> '$.path' = CAST(?2 AS TEXT)
-ORDER BY entries.number DESC, part.key DESC
+ORDER BY entry_outlines.number DESC, part.key DESC
 LIMIT 1
 `
 
@@ -316,7 +316,7 @@ func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error)
 const childRows = `-- name: ChildRows :many
 SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, settled, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent = ?1 AND (side OR NOT CAST(?2 AS BOOLEAN)) AND (sequence < ?3 OR (sequence = ?3 AND id < CAST(?4 AS TEXT)))
-  AND (CAST(?5 AS TEXT) = '' OR instr(lower(title), lower(CAST(?5 AS TEXT))) > 0)
+  AND (CAST(?5 AS TEXT) = '' OR instr(fold(title), fold(CAST(?5 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT ?6
 `
@@ -486,10 +486,10 @@ func (q *Queries) CopyCanvases(ctx context.Context, arg CopyCanvasesParams) erro
 }
 
 const copyRun = `-- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, failure, resets_at, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
+INSERT INTO runs (id, chat, input, status, error, failure, resets_at, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, observation, copied, sequence)
 SELECT
 	?1, ?2, ?3, runs.status, runs.error, runs.failure, runs.resets_at, runs.created_at, runs.ended_at,
-	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, ?4
+	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, runs.observation, 1, ?4
 FROM runs
 WHERE runs.id = ?5
 `
@@ -611,6 +611,15 @@ type DeleteEntriesFromParams struct {
 
 func (q *Queries) DeleteEntriesFrom(ctx context.Context, arg DeleteEntriesFromParams) error {
 	_, err := q.db.ExecContext(ctx, deleteEntriesFrom, arg.Chat, arg.Cutoff)
+	return err
+}
+
+const deleteEntry = `-- name: DeleteEntry :exec
+DELETE FROM entries WHERE id = ?1
+`
+
+func (q *Queries) DeleteEntry(ctx context.Context, argID id.Entry) error {
+	_, err := q.db.ExecContext(ctx, deleteEntry, argID)
 	return err
 }
 
@@ -1206,6 +1215,18 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 	var value string
 	err := row.Scan(&value)
 	return value, err
+}
+
+const holdsMore = `-- name: HoldsMore :one
+SELECT CAST(EXISTS (SELECT 1 FROM withdrawn WHERE withdrawn.chat = ?1)
+	OR EXISTS (SELECT 1 FROM chats WHERE chats.parent = ?1) AS BOOLEAN) AS more
+`
+
+func (q *Queries) HoldsMore(ctx context.Context, chat id.Chat) (bool, error) {
+	row := q.db.QueryRowContext(ctx, holdsMore, chat)
+	var more bool
+	err := row.Scan(&more)
+	return more, err
 }
 
 const inbox = `-- name: Inbox :many
@@ -2293,6 +2314,32 @@ func (q *Queries) ReleaseTerminals(ctx context.Context, chats []*id.Chat) error 
 	return err
 }
 
+const releaseWithdrawn = `-- name: ReleaseWithdrawn :exec
+UPDATE withdrawn SET run = substr(run, length('unreleased *'))
+WHERE chat = ?1 AND run GLOB 'unreleased *' AND id IN (/*SLICE:messages*/?)
+`
+
+type ReleaseWithdrawnParams struct {
+	Chat     id.Chat
+	Messages []id.Entry
+}
+
+func (q *Queries) ReleaseWithdrawn(ctx context.Context, arg ReleaseWithdrawnParams) error {
+	query := releaseWithdrawn
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Chat)
+	if len(arg.Messages) > 0 {
+		for _, v := range arg.Messages {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:messages*/?", strings.Repeat(",?", len(arg.Messages))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:messages*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const renameChat = `-- name: RenameChat :exec
 UPDATE chats SET title = ?1 WHERE id = ?2
 `
@@ -2402,6 +2449,62 @@ func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) 
 	return err
 }
 
+const restartChat = `-- name: RestartChat :exec
+UPDATE chats SET title = ?1, folder = ?2, project_folder = ?3,
+	provider = ?4, model = ?5, thinking = ?6, tools = ?7
+WHERE id = ?8
+`
+
+type RestartChatParams struct {
+	Title         string
+	Folder        string
+	ProjectFolder string
+	Provider      string
+	Model         string
+	Thinking      string
+	Tools         string
+	ID            id.Chat
+}
+
+func (q *Queries) RestartChat(ctx context.Context, arg RestartChatParams) error {
+	_, err := q.db.ExecContext(ctx, restartChat,
+		arg.Title,
+		arg.Folder,
+		arg.ProjectFolder,
+		arg.Provider,
+		arg.Model,
+		arg.Thinking,
+		arg.Tools,
+		arg.ID,
+	)
+	return err
+}
+
+const retryRun = `-- name: RetryRun :exec
+UPDATE runs SET status = 'queued', error = '', failure = '', resets_at = '', ended_at = '', created_at = ?1,
+	provider = ?2, model = ?3, sequence = ?4
+WHERE id = ?5
+`
+
+type RetryRunParams struct {
+	CreatedAt string
+	Provider  string
+	Model     string
+	Sequence  int64
+	ID        id.Run
+}
+
+func (q *Queries) RetryRun(ctx context.Context, arg RetryRunParams) error {
+	_, err := q.db.ExecContext(ctx, retryRun,
+		arg.CreatedAt,
+		arg.Provider,
+		arg.Model,
+		arg.Sequence,
+		arg.ID,
+	)
+	return err
+}
+
 const reviewFiles = `-- name: ReviewFiles :many
 SELECT path, base, created, chats, version, created_at, updated_at FROM review_files ORDER BY path
 `
@@ -2440,7 +2543,7 @@ func (q *Queries) ReviewFiles(ctx context.Context) ([]ReviewFile, error) {
 const rootRows = `-- name: RootRows :many
 SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, settled, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NULL AND archived = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
-  AND (CAST(?4 AS TEXT) = '' OR instr(lower(title), lower(CAST(?4 AS TEXT))) > 0)
+  AND (CAST(?4 AS TEXT) = '' OR instr(fold(title), fold(CAST(?4 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT ?5
 `
@@ -2718,8 +2821,8 @@ func (q *Queries) RunsAfter(ctx context.Context, arg RunsAfterParams) ([]Run, er
 
 const sentFiles = `-- name: SentFiles :many
 SELECT CAST(part.value ->> '$.path' AS TEXT) AS path
-FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
-WHERE entries.role IN ('user', 'tool') AND instr(entries.body, '"type":"file"') > 0 AND part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
+FROM entry_files CROSS JOIN entries ON entries.id = entry_files.entry, json_each(entries.body, '$.parts') AS part
+WHERE part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 `
@@ -3196,11 +3299,16 @@ func (q *Queries) SubtreeDeepestFirst(ctx context.Context, chat id.Chat) ([]Subt
 }
 
 const takenBack = `-- name: TakenBack :many
-SELECT id, chat, text, files, run FROM withdrawn WHERE run = ?1 ORDER BY rowid
+SELECT id, chat, text, files, run FROM withdrawn WHERE run IN (?1, ?2) ORDER BY rowid
 `
 
-func (q *Queries) TakenBack(ctx context.Context, run string) ([]Withdrawn, error) {
-	rows, err := q.db.QueryContext(ctx, takenBack, run)
+type TakenBackParams struct {
+	Run        string
+	Unreleased string
+}
+
+func (q *Queries) TakenBack(ctx context.Context, arg TakenBackParams) ([]Withdrawn, error) {
+	rows, err := q.db.QueryContext(ctx, takenBack, arg.Run, arg.Unreleased)
 	if err != nil {
 		return nil, err
 	}
@@ -3350,6 +3458,39 @@ func (q *Queries) UnlinkChats(ctx context.Context, chats []id.Chat) error {
 	}
 	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
+}
+
+const unreleased = `-- name: Unreleased :many
+SELECT id, chat, text, files, run FROM withdrawn WHERE run GLOB 'unreleased *' ORDER BY rowid
+`
+
+func (q *Queries) Unreleased(ctx context.Context) ([]Withdrawn, error) {
+	rows, err := q.db.QueryContext(ctx, unreleased)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Withdrawn
+	for rows.Next() {
+		var i Withdrawn
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chat,
+			&i.Text,
+			&i.Files,
+			&i.Run,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const userSiblings = `-- name: UserSiblings :many

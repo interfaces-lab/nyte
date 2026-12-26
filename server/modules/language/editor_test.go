@@ -11,6 +11,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
 func scriptedProject(t *testing.T, files map[string]string) string {
@@ -57,7 +58,7 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 	ts := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n"})
 	golang := workspaceDir(t, map[string]string{"go.mod": "module example.com/m\n", "main.go": "package main\n"})
 	scriptedServer(t, golang, "gopls", []string{"gopls"}, "")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	started := command(owner, ts, "a.ts", "started")
 	started.Scope("result.initialize.capabilities", func(c *nytetest.JSON) {
@@ -135,7 +136,7 @@ func TestAnEditAServerSendsLandsInTheTextEditorsShareAndOnDisk(t *testing.T) {
 		"old.ts":  "export const old = 1;\n",
 		"gone.ts": "export {};\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": dir, "path": "a.ts"}
 	opened := owner.Watch("documents.open", at)
 	owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": opened.Next().Decode[int]("version"), "changes": []params{{"range": span(1, 0, 1, 0), "text": "console.log(total);\n"}}}).AssertOK()
@@ -184,7 +185,7 @@ func TestAnEditAServerSendsLandsInTheTextEditorsShareAndOnDisk(t *testing.T) {
 func TestAnEditMadeForTextThatHasChangedSinceChangesNothing(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "let a = 1;\n", "b.ts": "let b = 1;\n"})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	opened := owner.Watch("documents.open", params{"folder": dir, "path": "a.ts"})
 	version := opened.Next().Decode[int]("version")
 	shown := command(owner, dir, "a.ts", "text", fileURL(dir, "a.ts")).Decode[heldText]("result")
@@ -226,7 +227,7 @@ func TestAServerIsToldOfTheFilesItWatchesChangingOnDisk(t *testing.T) {
 		"app/gone.ts":       "export {};\n",
 		"shared/util.ts":    "export const util = 1;\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	command(owner, dir, "app/a.ts", "watch", params{"watchers": []params{
 		{"globPattern": filepath.Join(dir, "app") + "/**/*.ts"},
 		{"globPattern": params{"baseUri": fileURL(dir, "shared"), "pattern": "**/*.ts"}, "kind": 2},
@@ -259,7 +260,7 @@ func TestAServerIsToldOfTheFilesItWatchesChangingOnDisk(t *testing.T) {
 func TestStatusShowsTheWorkAServerReportsOn(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "export {};\n"})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	progress := func() *nytetest.JSON {
 		return owner.Call("language.status", params{"folder": dir, "path": "a.ts"}).JSON()
 	}
@@ -282,7 +283,7 @@ func TestStatusShowsTheWorkAServerReportsOn(t *testing.T) {
 func TestMovingAFileUpdatesWhatRefersToIt(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n", "b.ts": "import { a } from \"./a\";\n", "notes.txt": "a.ts\n"})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	command(owner, dir, "b.ts", "moving", params{"documentChanges": []params{
 		{"textDocument": params{"uri": fileURL(dir, "b.ts"), "version": nil}, "edits": []params{{"range": span(0, 19, 0, 22), "newText": "./lib/sum"}}},
 		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": nil}, "edits": []params{{"range": span(0, 0, 0, 0), "newText": "// moved\n"}}},
@@ -320,7 +321,7 @@ func TestMovingAFileUpdatesWhatRefersToIt(t *testing.T) {
 func TestAServerThatFailsToSayWhatAMoveChangesFailsTheMove(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n"})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	command(owner, dir, "a.ts", "refuse", "the project is still loading")
 
 	refused := owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/sum.ts"}).AssertCode(api.CodeInternal).Err()
@@ -332,11 +333,33 @@ func TestAServerThatFailsToSayWhatAMoveChangesFailsTheMove(t *testing.T) {
 	}
 }
 
+func TestAFileIsNotMovedWhileItsServerFailsToStart(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"a.ts": "export const a = 1;\n", "node_modules/.bin/typescript-language-server": "#!/bin/sh\necho no runtime here >&2\nexit 3\n"})
+	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "typescript-language-server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	owner := nytetest.Trusting(t)
+	refused := owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/a.ts"}).AssertCode(api.CodeInternal).Err()
+	if refused == nil || !strings.Contains(refused.Message, "nothing was moved") || !strings.Contains(refused.Message, "no runtime here") {
+		t.Errorf("language.move was refused with %v, want it to say nothing was moved and why", refused)
+	}
+	if a := readFile(t, dir, "a.ts"); a != "export const a = 1;\n" {
+		t.Errorf("a.ts is %q, want it left where it was", a)
+	}
+	// A window finds out with these before it asks whether to move it as files.move does.
+	owner.Call("language.tokens", params{"folder": dir, "path": "a.ts"}).AssertCode(api.CodeInternal)
+	status := owner.Call("language.status", params{"folder": dir, "path": "a.ts"}).Decode[[]language.Status]("servers")
+	if len(status) == 0 || status[0].State != language.StateFailed || !strings.Contains(status[0].Message, "no runtime here") {
+		t.Errorf("language.status says %+v, want the server failed and why", status)
+	}
+}
+
 func TestAnEditAnsweredForAnOlderTextIsRefused(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n"})
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner, at := nytetest.New(t).Owner(), params{"folder": dir, "path": "a.ts"}
+	owner, at := nytetest.Trusting(t), params{"folder": dir, "path": "a.ts"}
 	version := owner.Watch("documents.open", at).Next().Decode[int]("version")
 	edit := owner.Call("language.request", params{
 		"folder": dir, "path": "a.ts", "method": "textDocument/rename",
@@ -351,7 +374,7 @@ func TestUnsavedTextInOneFileIsFoundWrongInAnother(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n", "b.ts": "import ./a.ts\nuse a\n"})
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	version := owner.Watch("documents.open", params{"folder": dir, "path": "a.ts"}).Next().Decode[int]("version")
 	found := owner.Watch("language.diagnostics", params{"folder": dir, "path": "b.ts"})
 	found.Next().Count("diagnostics", 0)
@@ -370,7 +393,7 @@ func TestAServerThatDiesWhileAskedWhatIsWrongIsStartedAgain(t *testing.T) {
 	t.Parallel()
 	dir, once := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n"}), filepath.Join(t.TempDir(), "once")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/diagnostic", "NYTE_TEST_ONCE="+once)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	version := owner.Watch("documents.open", params{"folder": dir, "path": "a.ts"}).Next().Decode[int]("version")
 	found := owner.Watch("language.diagnostics", params{"folder": dir, "path": "a.ts"})
 	found.Next().Count("diagnostics", 0)
@@ -389,7 +412,7 @@ func TestAFileAServerDiesOfLeavesTheOthersTheirs(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "use missing\n", "b.ts": "use missing\n", "bad.ts": "def bad\n"})
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/diagnostic:bad.ts")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	follow := func(path string) *nytetest.Stream {
 		return owner.Watch("language.diagnostics", params{"folder": dir, "path": path})
 	}
@@ -402,7 +425,7 @@ func TestAFileAServerDiesOfLeavesTheOthersTheirs(t *testing.T) {
 func TestDiagnosticsAreAskedForAgainWhenTheServerSaysTheyChanged(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "export {};\n"})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	diagnostics := owner.Watch("language.diagnostics", params{"folder": dir, "path": "a.ts"})
 	diagnostics.Next().Count("diagnostics", 0)
 

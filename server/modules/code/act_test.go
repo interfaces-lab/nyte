@@ -18,7 +18,7 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -140,7 +140,7 @@ func TestAnActionChangesADocumentInPlace(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "lib/notes.go"})
@@ -180,7 +180,7 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
 	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "rename", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
@@ -233,7 +233,7 @@ func TestConcurrentEditDuringFollowUpConflictsInsteadOfOverwriting(t *testing.T)
 		t.Fatal(err)
 	}
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_HOLD=textDocument/formatting", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	paused := make(chan struct{})
 	go func() {

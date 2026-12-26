@@ -55,6 +55,22 @@ func New(tb testing.TB) *App {
 	return start(tb, nil, nil)
 }
 
+// Trusting is an owner who trusts the test's temporary folders. A folder that
+// brings its own language server needs one to have it started.
+func Trusting(tb testing.TB) *Client {
+	tb.Helper()
+
+	return New(tb).Trusting()
+}
+
+// Trusting trusts the test's temporary folders, and is the app's owner.
+func (a *App) Trusting() *Client {
+	a.t.Helper()
+	a.owner.Call("workspace.trust", Params{"folder": filepath.Dir(a.t.TempDir()), "trusted": true}).AssertOK()
+
+	return a.owner
+}
+
 func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	tb.Helper()
 

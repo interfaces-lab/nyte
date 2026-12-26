@@ -358,6 +358,23 @@ XML
 exit 1
 `
 
+func TestAFolderReachedByALinkHasItsFilesNamedInIt(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"package.json":             `{"scripts": {"test": "vitest --run"}}`,
+		"node_modules/.bin/vitest": strings.ReplaceAll(vitest, "$last", "$(pwd -P)/$last"),
+		"src/calc.test.ts":         "one\ntwo\nthree\n",
+	})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	got := nytetest.New(t).Owner().Call("tests.run", params{"folder": link, "paths": []string{"src/calc.test.ts"}}).Decode[ran]("")
+	if len(got.Failures) != 1 || got.Failures[0].Path != "src/calc.test.ts" || got.Failures[0].Suite != "src/calc.test.ts" || got.Failures[0].Line != 3 {
+		t.Errorf("the failures are %+v, want the one at line 3 of src/calc.test.ts", got.Failures)
+	}
+}
+
 func TestARowsCommandIsFoundInThePackagesProgramsAndItsReportIsReadFromTheFileItNames(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
@@ -475,8 +492,8 @@ func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
 		".nyte/code.json": `{"version": 1, "runners": [{"name": "own", "marker": "own.marker", "command": "sh run.sh {tmp}/report.tap {run}", "run": "{pattern}", "reader": "tap", "report": "{tmp}/report.tap"}]}`,
 	})
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
-	if got := run("adds").Counts; got != (tests.Counts{Passed: 1}) {
-		t.Errorf("a name one test has counts %+v, want that test alone", got)
+	if got := run("adds"); got.Counts != (tests.Counts{Passed: 1}) || got.Runs[0].Counts != got.Counts {
+		t.Errorf("a name one test has counts %+v and in its run %+v, want that test alone in both", got.Counts, got.Runs[0].Counts)
 	}
 }
 
@@ -527,11 +544,7 @@ func TestATimeoutEndsEverythingTheTestsStartedAndAnswersPartialWithWhatWasPrinte
 	app.Clock().Pass(7 * time.Second)
 	got := running.End().Decode[ran]("")
 
-	for _, pid := range pids {
-		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-			t.Errorf("process %d is still there once the call answered (%v)", pid, err)
-		}
-	}
+	gone(t, app, "tests.run", pids)
 	if len(got.Runs) != 1 || !got.Runs[0].Stopped || got.Runs[0].Output != "began" {
 		t.Errorf("the run is %+v, want it stopped, with what it printed until then", got.Runs)
 	}
@@ -561,14 +574,14 @@ func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
 	deadline := time.Now().Add(nytetest.Patience)
 	for ; app.Server().API.Running()[method] > 0; runtime.Gosched() {
 		if time.Now().After(deadline) {
-			t.Fatalf("the canceled call still runs after %s", nytetest.Patience)
+			t.Fatalf("the call still runs after %s", nytetest.Patience)
 		}
 	}
 	// One that was killed is there until the system has taken its exit.
 	for _, pid := range pids {
 		for syscall.Kill(pid, 0) != syscall.ESRCH {
 			if time.Now().After(deadline) {
-				t.Fatalf("process %d is still there %s after the call was canceled", pid, nytetest.Patience)
+				t.Fatalf("process %d is still there %s after the call ended", pid, nytetest.Patience)
 			}
 			runtime.Gosched()
 		}

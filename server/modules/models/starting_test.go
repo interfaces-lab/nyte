@@ -151,6 +151,28 @@ func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
 	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
 }
 
+func TestAnAgentsUpdateIsListedWithItAndForgottenByARestart(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	behind := offering("claude-code", "harness", offered("opus", nil))
+	behind["version"] = "2.1.4"
+	behind["update"] = params{"latest": "2.2.0", "command": "claude update", "runs": true, "state": "running", "message": "Running claude update"}
+	app.Engine().Call("engine.publish", params{"providers": []params{behind}}).AssertOK()
+
+	app.Owner().First("models.watch", params{}).JSON().
+		Equals("providers.0.version", "2.1.4").
+		Equals("providers.0.update.latest", "2.2.0").
+		Equals("providers.0.update.state", "running")
+
+	app.Owner().Call("models.update_agent", params{"provider": "claude-code"}).AssertCode(api.CodeConflict)
+
+	app.Restart()
+	app.Owner().First("models.watch", params{}).JSON().
+		Equals("providers.0.version", "2.1.4").
+		Missing("providers.0.update")
+}
+
 func TestAModelRunsWithItsModesOnUnderItsIDAndTheirs(t *testing.T) {
 	t.Parallel()
 

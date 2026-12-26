@@ -48,15 +48,25 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	}
 	env := append(r.ownObjects(), "GIT_INDEX_FILE="+r.index)
 	snap := func(args ...string) ([]byte, error) {
-		return ask(ctx, r.root, env, nil, slices.Concat(snapshotConfig, args)...)
+		return r.ask(ctx, env, nil, slices.Concat(snapshotConfig, args)...)
 	}
-	add := []string{"add", "-A", "--"}
-	for _, file := range st.files {
-		if file.leftOut() != "" {
-			add = append(add, ":(exclude,literal)"+file.Path)
+	g, err := guardFor(r.w.guarded(ctx), r.root, env, []string{"add"})
+	if err != nil {
+		return "", err
+	}
+	if g.whole {
+		add := []string{"add", "-A", "--"}
+		for _, file := range st.files {
+			if file.leftOut() != "" {
+				add = append(add, ":(exclude,literal)"+file.Path)
+			}
 		}
+		_, err = snap(add...)
+	} else {
+		files := slices.DeleteFunc(slices.Clone(st.files), func(f File) bool { return f.leftOut() != "" })
+		_, err = r.takeIn(ctx, env, files, []string{"."})
 	}
-	if _, err = snap(add...); err != nil {
+	if err != nil {
 		if exit, ok := errors.AsType[*gitError](err); !ok || exit.code != 1 {
 			return "", err
 		}

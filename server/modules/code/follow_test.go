@@ -32,7 +32,7 @@ func TestWhatAnEditorFollowsForAFileIsWhatACheckOfTheFileFinds(t *testing.T) {
 				provider.path:           "note tidy this\nuse gone\nwarn slow\n  use lost\ndef kept\nuse kept\n",
 			})
 			lsptest.Install(t, dir, provider.command, provider.env...)
-			owner := nytetest.New(t).Owner()
+			owner := nytetest.Trusting(t)
 
 			type finding struct {
 				Range struct {

@@ -27,6 +27,7 @@ const (
 	reasonNotRunning = "server_not_running"
 	reasonUnknown    = "unknown_outcome"
 	reasonKept       = "server_kept_running"
+	reasonLost       = "unsaved_text_lost"
 )
 
 var (

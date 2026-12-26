@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +46,7 @@ const (
 	// few gigabytes of chats takes seconds to drop.
 	startWithin = 50 * time.Second
 	forceAfter  = 10 * time.Second
+	endWithin   = 15 * time.Second
 )
 
 type serverInfo struct {
@@ -54,6 +54,13 @@ type serverInfo struct {
 	Build     string    `json:"build"`
 	Name      string    `json:"name"`
 	StartedAt time.Time `json:"started_at"`
+	// StoppingAt is when it was asked to stop. An older server doesn't say.
+	StoppingAt time.Time `json:"stopping_at"`
+}
+
+// hangs says whether the server never got to the end of a stop.
+func (s serverInfo) hangs() bool {
+	return !s.StoppingAt.IsZero() && time.Since(s.StoppingAt) > answerWithin
 }
 
 type runOptions struct {
@@ -102,7 +109,7 @@ func (*logLevel) Type() string     { return "level" }
 
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
-	ifSafe, ifSaved, force := false, false, false
+	ifSafe, ifSaved, ifKept, force := false, false, false, false
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the server is running, and where",
@@ -123,13 +130,19 @@ func serverCommand(e *env) *cobra.Command {
 			"With --if-safe, a server that would lose something keeps running. The\n" +
 			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
 			"server is too old to tell. No other failure exits 3.\n\n" +
-			"With --force, a server that doesn't answer within 10 s is killed. Its runs\n" +
-			"pick up where they left off, and unsaved text in open documents is lost.",
+			"With --force, a server that doesn't answer within 10 s, or hangs as it stops,\n" +
+			"is killed. Its runs pick up where they left off, and unsaved text in open\n" +
+			"documents may be lost.\n\n" +
+			"With --if-kept, the server keeps running when it can't keep all unsaved text\n" +
+			"for its next start, as on a full disk. The command then names the documents\n" +
+			"and exits 3.",
 		Args: noArgs,
 		RunE: func(*cobra.Command, []string) error {
 			switch {
 			case ifSafe:
 				return e.restart(opts, stopServerIfSafe)
+			case ifKept:
+				return e.restart(opts, stopServerIfKept)
 			case force:
 				return e.restart(opts, stopServerByForce)
 			}
@@ -137,8 +150,9 @@ func serverCommand(e *env) *cobra.Command {
 		},
 	})
 	restart.Flags().BoolVar(&ifSafe, "if-safe", false, "restart only when nothing would be lost; otherwise leave the server running and exit 3")
-	restart.Flags().BoolVar(&force, "force", false, "kill a server that doesn't answer within 10 s")
-	restart.MarkFlagsMutuallyExclusive("if-safe", "force")
+	restart.Flags().BoolVar(&force, "force", false, "kill a server that doesn't answer within 10 s, or hangs as it stops")
+	restart.Flags().BoolVar(&ifKept, "if-kept", false, "restart only when all unsaved text can be kept; otherwise leave the server running and exit 3")
+	restart.MarkFlagsMutuallyExclusive("if-safe", "force", "if-kept")
 
 	stop := &cobra.Command{
 		Use:   "stop",
@@ -150,19 +164,28 @@ func serverCommand(e *env) *cobra.Command {
 			"call still going after 10 s, and a Claude Code, Codex or ACP chat, which\n" +
 			"can't pause, are cut off first, and their runs go on from there. Terminal\n" +
 			"commands end, except agents the server can resume, such as claude. Unsaved\n" +
-			"text in open documents is lost.\n\n" +
+			"text in open documents is there again when the server starts. If some of it\n" +
+			"can't be kept, as on a full disk, the command names the files and exits 4.\n\n" +
+			"With --if-kept, the server keeps running when it can't keep all that text,\n" +
+			"as on a full disk. The command then names the documents and exits 3.\n\n" +
 			"With --if-saved, a server with unsaved text in an open document keeps\n" +
 			"running. The command then names the document and exits 3. It also exits 3\n" +
 			"when the server is too old to tell. No other failure exits 3.",
 		Args: noArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if ifSaved {
+			switch {
+			case ifSaved:
 				return e.stop(stopServerIfSaved)
+			case ifKept:
+				return e.stop(stopServerIfKept)
 			}
 			return e.stop(stopServer)
 		},
 	}
 	stop.Flags().BoolVar(&ifSaved, "if-saved", false, "stop only when no open document has unsaved text; otherwise leave the server running and exit 3")
+
+	stop.Flags().BoolVar(&ifKept, "if-kept", false, "stop only when all unsaved text can be kept; otherwise leave the server running and exit 3")
+	stop.MarkFlagsMutuallyExclusive("if-saved", "if-kept")
 
 	return group("server", "Run, start, stop and inspect this machine's Nyte server",
 		opts.flags(&cobra.Command{
@@ -418,10 +441,10 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 			if ctx.Err() != nil {
 				return
 			}
+			if time.Since(started) > time.Minute {
+				pause = time.Second
+			}
 			log.Warn("the engine exited; starting it again", "code", exit.Code, "error", err, "after", pause)
-		}
-		if time.Since(started) > time.Minute {
-			pause = time.Second
 		}
 		select {
 		case <-ctx.Done():
@@ -501,9 +524,14 @@ func (e *env) stop(stop func(paths) error) error {
 	if err != nil {
 		return err
 	}
-	if err = stop(p); notRunning(err) {
+	if err = stopRunning(p, stop); notRunning(err) {
+		// A crash leaves the socket, and the app starts a server that crashed again.
+		_ = os.Remove(p.owner)
 		e.note("The Nyte server isn't running")
 		return nil
+	}
+	if lost, ok := errors.AsType[lostTextError](err); ok {
+		return lost.failure("Stopped the Nyte server")
 	}
 	if err != nil {
 		return err
@@ -523,14 +551,18 @@ func (e *env) restart(opts *runOptions, stop func(paths) error) error {
 	e.note("Restarting the Nyte server…")
 
 	receipt := "Restarted the Nyte server"
-	if err = stop(p); notRunning(err) {
+	if err = stopRunning(p, stop); notRunning(err) {
 		receipt, err = "Started the Nyte server; it wasn't running", nil
 	}
-	if err != nil {
+	lost, isLost := errors.AsType[lostTextError](err)
+	if err != nil && !isLost {
 		return err
 	}
 	if err := startServer(p, opts); err != nil {
-		return err
+		return lost.along(err)
+	}
+	if isLost {
+		return lost.failure(receipt)
 	}
 	e.done(receipt, row{"Home", p.home}, row{"Log", p.log})
 	return nil
@@ -547,37 +579,25 @@ func (e *env) status() error {
 	}
 
 	var (
-		running serverInfo
-		engine  string
-		state   = "running"
-		memory  *serverMemory
+		engine string
+		state  = "running"
+		memory *serverMemory
+		why    string
 	)
-	probeCtx, cancel := context.WithTimeout(context.Background(), probeWithin)
-	conn, err := client.Dial(probeCtx, p.owner)
-	if err != nil {
-		cancel()
-		if notRunning(unreachable(p, err)) {
-			state = "stopped"
-		} else {
-			state = "unresponsive"
+	running, err := find(p, probeWithin)
+	switch failed, _ := errors.AsType[*failure](err); {
+	case notRunning(err):
+		state = "stopped"
+	case err != nil:
+		state, why = "unresponsive", err.Error()
+		if failed != nil {
+			why = failed.headline
 		}
-	} else {
-		if err = conn.Call(probeCtx, "server.version", nil, &running); err != nil {
-			state = "unresponsive"
-		} else {
-			engine = "not_connected"
-			var view struct {
-				Connected bool `json:"connected"`
-			}
-			if conn.First(probeCtx, "models.watch", nil, &view) == nil && view.Connected {
-				engine = "connected"
-			}
-			if held := new(serverMemory); conn.Call(probeCtx, "server.memory", nil, held) == nil {
-				memory = held
-			}
+	default:
+		engine, memory = reachEngine(p)
+		if running.hangs() {
+			state, why = "unresponsive", "It was asked to stop at "+running.StoppingAt.Local().Format(time.TimeOnly)+", and hangs"
 		}
-		_ = conn.Close()
-		cancel()
 	}
 
 	if e.json {
@@ -592,15 +612,22 @@ func (e *env) status() error {
 			Build     string        `json:"build"`
 			ThisBuild string        `json:"this_build"`
 			StartedAt time.Time     `json:"started_at,omitzero"`
+			Stopping  time.Time     `json:"stopping_at,omitzero"`
 			Engine    string        `json:"engine,omitzero"`
 			Memory    *serverMemory `json:"memory,omitzero"`
 			Home      string        `json:"home"`
 			Sockets   sockets       `json:"sockets"`
-		}{state, running.Name, running.Version, running.Build, build, running.StartedAt, engine, memory, p.home, sockets{p.owner, p.engine}})
+		}{state, running.Name, running.Version, running.Build, build, running.StartedAt, running.StoppingAt, engine, memory, p.home, sockets{p.owner, p.engine}})
 	}
 
 	rows := []row{{"State", state}}
+	if why != "" {
+		rows = append(rows, row{"Reason", why})
+	}
 	if state == "running" {
+		if !running.StoppingAt.IsZero() {
+			rows = append(rows, row{"Stopping since", running.StoppingAt.Local().Format(time.TimeOnly)})
+		}
 		rows = append(rows, row{"Name", printable(running.Name)}, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))}, row{"Engine", strings.ReplaceAll(engine, "_", " ")})
 		if running.Build != build {
 			rows = append(rows, row{"This build", build})
@@ -616,26 +643,83 @@ func (e *env) status() error {
 		}
 	}
 
-	var next step
+	var next []step
 	switch {
 	case state == "stopped":
-		next = step{label: "Start it", argv: []string{"nyte", "server", "start"}}
+		next = []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}}
 	case state == "unresponsive":
-		next = step{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}}
+		next = []step{
+			{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}},
+			{label: "End it and start again", argv: []string{"nyte", "server", "restart", "--force"}},
+		}
 	case running.Build != build:
-		next = step{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}}
+		next = []step{{label: "Restart it on this build", argv: []string{"nyte", "server", "restart"}}}
 	case engine == "not_connected":
-		next = step{label: "See why the engine isn't there", argv: []string{"tail", "-n", "20", p.log}}
+		next = []step{{label: "See why the engine isn't there", argv: []string{"tail", "-n", "20", p.log}}}
 	}
-	if next.label != "" {
-		_, _ = fmt.Fprint(e.stderr, e.next(next))
+	for _, step := range next {
+		_, _ = fmt.Fprint(e.stderr, e.next(step))
 	}
 	return nil
 }
 
-func probe(p paths) (serverInfo, error) {
+func reachEngine(p paths) (engine string, memory *serverMemory) {
+	ctx, cancel := context.WithTimeout(context.Background(), probeWithin)
+	defer cancel()
+
+	engine = "not_connected"
+	conn, err := client.Dial(ctx, p.owner)
+	if err != nil {
+		return engine, nil
+	}
+	defer func() { _ = conn.Close() }()
+	var view struct {
+		Connected bool `json:"connected"`
+	}
+	if conn.First(ctx, "models.watch", nil, &view) == nil && view.Connected {
+		engine = "connected"
+	}
+	if held := new(serverMemory); conn.Call(ctx, "server.memory", nil, held) == nil {
+		memory = held
+	}
+	return engine, memory
+}
+
+// find asks which server runs. One that has the home's database and no socket is
+// starting or stopping, or hangs: it gets that long to answer or to end.
+func find(p paths, within time.Duration) (serverInfo, error) {
+	for deadline := time.Now().Add(within); ; time.Sleep(pollEvery) {
+		running, err := ask(p, within)
+		if !notRunning(err) || !store.InUse(p.database) {
+			return running, err
+		}
+		if time.Now().After(deadline) {
+			return running, &failure{
+				reason:   "server_unreachable",
+				headline: "The Nyte server has its database open but takes no connections",
+				rows:     []row{{"Home", p.home}},
+				next:     []step{{label: "End it and start again", argv: []string{"nyte", "server", "restart", "--force"}}},
+			}
+		}
+	}
+}
+
+// stopRunning stops a server, also one that is just starting or already stopping.
+func stopRunning(p paths, stop func(paths) error) error {
+	err := stop(p)
+	if notRunning(err) && store.InUse(p.database) {
+		if _, err = find(p, endWithin); err == nil {
+			err = stop(p)
+		}
+	}
+	return err
+}
+
+func probe(p paths) (serverInfo, error) { return ask(p, probeWithin) }
+
+func ask(p paths, within time.Duration) (serverInfo, error) {
 	var running serverInfo
-	result, err := call(context.Background(), p, "server.version", nil, probeWithin, nil)
+	result, err := call(context.Background(), p, "server.version", nil, within, nil)
 	if err != nil {
 		return running, err
 	}
@@ -712,42 +796,104 @@ func startServer(p paths, opts *runOptions) error {
 	}
 }
 
+// lostTextError is the files whose unsaved text a server that did stop couldn't keep.
+type lostTextError []string
+
+func (l lostTextError) Error() string { return "lost the unsaved text of " + strings.Join(l, ", ") }
+
+func (l lostTextError) rows() []row {
+	rows := make([]row, len(l))
+	for i, file := range l {
+		rows[i] = row{"Lost in", printable(file)}
+	}
+	return rows
+}
+
+func (l lostTextError) failure(did string) error {
+	return &failure{reason: reasonLost, headline: did + ", but some unsaved text is lost", rows: l.rows()}
+}
+
+// along has a failure that came after the loss say it too.
+func (l lostTextError) along(err error) error {
+	if failed, ok := errors.AsType[*failure](err); ok {
+		failed.rows = append(failed.rows, l.rows()...)
+	}
+	return err
+}
+
 func stopServer(p paths) error {
-	if _, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil); err != nil {
+	result, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil)
+	if err != nil {
+		return err
+	}
+	var stopped struct {
+		Lost lostTextError `json:"lost"`
+	}
+	if err := json.Unmarshal(result, &stopped); err != nil {
+		return err
+	}
+	if err := awaitStopped(p); err != nil || len(stopped.Lost) == 0 {
+		return stopped.Lost.along(err)
+	}
+	return stopped.Lost
+}
+
+// stopServerByForce stops a server, and kills one that doesn't answer or doesn't
+// get to its end. It takes the process from the lock on this home's database,
+// and ends nothing unless that process has the lock open and runs a Nyte server.
+func stopServerByForce(p paths) error {
+	running, err := find(p, forceAfter)
+	if notRunning(err) {
+		return err
+	}
+	if err == nil && !running.hangs() {
+		err = stopServer(p)
+		if _, lost := errors.AsType[lostTextError](err); err == nil || lost {
+			return err
+		}
+		if !store.InUse(p.database) {
+			return nil
+		}
+		if refused, ok := errors.AsType[*failure](err); !ok || refused.refused != nil {
+			return err
+		}
+	}
+
+	pid, lock, err := store.Holder(p.database)
+	if err != nil {
+		return err
+	}
+	kept := func(why string) error {
+		return &failure{
+			reason:   "failed",
+			headline: "Can't end the Nyte server that doesn't answer: " + why,
+			rows:     []row{{"Home", p.home}, {"Lock", p.database + ".lock"}},
+		}
+	}
+	switch {
+	case lock == nil:
+		return kept("nothing holds its database")
+	case pid == 0:
+		return kept("its lock doesn't name a process")
+	}
+	if has, err := procinfo.HasOpen(pid, lock); err != nil || !has {
+		return kept(fmt.Sprintf("its lock names process %d, which doesn't hold it", pid))
+	}
+	if argv, err := procinfo.Argv(pid); err != nil || !runsServer(argv) {
+		return kept(fmt.Sprintf("process %d, which holds its lock, isn't a Nyte server", pid))
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		return err
 	}
 	return awaitStopped(p)
 }
 
-// stopServerByForce kills a server that doesn't answer. It finds the process by
-// the command startServer runs, so nothing else on the socket is ever killed.
-func stopServerByForce(p paths) error {
-	_, err := call(context.Background(), p, "server.version", nil, forceAfter, nil)
-	if err == nil {
-		return stopServer(p)
+func runsServer(argv []string) bool {
+	if len(argv) == 0 {
+		return false
 	}
-	if notRunning(err) {
-		return err
-	}
-	own, err := procinfo.Own()
-	if err != nil {
-		return err
-	}
-	for _, pid := range own {
-		argv, err := procinfo.Argv(pid)
-		if err != nil || len(argv) < 5 || !slices.Equal(argv[1:5], []string{"server", "run", "--home", p.home}) {
-			continue
-		}
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-			return err
-		}
-		return awaitStopped(p)
-	}
-	return &failure{
-		reason:   "failed",
-		headline: "Can't end the Nyte server that doesn't answer: nyte server start didn't start it",
-		rows:     []row{{"Home", p.home}},
-	}
+	command, _, err := newRoot(&env{}).Find(argv[1:])
+	return err == nil && command.CommandPath() == "nyte server run"
 }
 
 func stopServerIfSafe(p paths) error {
@@ -759,7 +905,14 @@ func stopServerIfSafe(p paths) error {
 
 func stopServerIfSaved(p paths) error {
 	return stopServerUnless(p, "if_saved", failure{
-		headline: "Can't stop the Nyte server without losing unsaved text, so it keeps running",
+		headline: "An open document has unsaved text, so the Nyte server keeps running",
+		next:     []step{{label: "To stop it anyway", argv: []string{"nyte", "server", "stop"}}},
+	})
+}
+
+func stopServerIfKept(p paths) error {
+	return stopServerUnless(p, "if_kept", failure{
+		headline: "Can't keep all unsaved text, so the Nyte server keeps running",
 		next:     []step{{label: "To stop it anyway", argv: []string{"nyte", "server", "stop"}}},
 	})
 }
@@ -788,7 +941,7 @@ func stopServerUnless(p paths, condition string, kept failure) error {
 }
 
 func awaitStopped(p paths) error {
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(pollEvery) {
+	for deadline := time.Now().Add(endWithin); time.Now().Before(deadline); time.Sleep(pollEvery) {
 		if !store.InUse(p.database) {
 			return nil
 		}

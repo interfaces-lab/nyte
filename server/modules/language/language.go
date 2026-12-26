@@ -56,6 +56,9 @@ type server struct {
 	announce          bool
 	// starts is what the folder the server runs for declares for it.
 	starts starts
+	// without is what of a folder that isn't trusted it runs without, as an
+	// answer says it. It is empty when it runs with all there is.
+	without string
 	// misses is what the server's answer to a request leaves out though its
 	// language counts it, by the request's method. An answer made from it
 	// says so, and is never complete.
@@ -107,7 +110,33 @@ type server struct {
 	// can't parse. It offers nothing to do to all of such a file, and
 	// answers as it does for one with nothing to change.
 	unparsed string
+	// runs is what of a folder's the server runs, or loads, and can't be told
+	// not to. It is then started only where the folder, and all below its
+	// root, is trusted. guard has another server do without what is the
+	// folder's, where the folder isn't trusted, or says why it can't be had to.
+	runs  string
+	guard func(g *guard, program string, row *server) (why string)
+	// loadsFrom is what a server loads from a folder that is trusted, beside
+	// its own command, by its path in the folder. upward says it looks for
+	// that in each folder above its root too, up to the first that has it, or
+	// in all of them. loadedBy is the one of its commands that does, or empty
+	// when each does.
+	loadsFrom []string
+	upward    reach
+	loadedBy  string
+	// harmless is the workspace/executeCommand commands that run nothing of
+	// the folder's. No other is run where the folder isn't trusted.
+	harmless []string
 }
+
+// reach is how far above its root a server looks for what it loads.
+type reach uint8
+
+const (
+	reachRoot reach = iota
+	reachFirst
+	reachAll
+)
 
 // An Operation is how a server carries out an operation that changes code,
 // as its row says. The server is asked for the code actions of Kinds where
@@ -218,6 +247,15 @@ var servers = []server{
 		// where the analyzer has none.
 		uncoded:  "default",
 		unparsed: "syntax",
+		guard:    guardGo,
+		harmless: []string{
+			"gopls.add_dependency", "gopls.add_import", "gopls.add_test", "gopls.apply_fix", "gopls.change_signature",
+			"gopls.check_upgrades", "gopls.diagnose_files", "gopls.edit_go_directive", "gopls.extract_to_new_file",
+			"gopls.implement_interface", "gopls.list_imports", "gopls.list_known_packages", "gopls.modify_tags",
+			"gopls.modules", "gopls.move_declaration", "gopls.move_type", "gopls.package_symbols", "gopls.packages",
+			"gopls.remove_dependency", "gopls.reset_go_mod_diagnostics", "gopls.split_package", "gopls.tidy",
+			"gopls.update_go_sum", "gopls.upgrade_dependency", "gopls.vendor", "gopls.views", "gopls.vulncheck",
+		},
 		places:   placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here", loaded: "gopls.list_imports"},
 		views:    viewing{command: "gopls.views", id: "ID"},
 		options:  jsontext.Value(goplsSettings),
@@ -291,13 +329,22 @@ var servers = []server{
 			".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript", ".jsx": "javascriptreact",
 			".mts": "typescript", ".cts": "typescript", ".mjs": "javascript", ".cjs": "javascript",
 		},
-		markers:  []string{"tsconfig.json", "jsconfig.json", "package.json"},
-		scope:    perWorkspace,
-		misses:   map[string]string{"textDocument/implementation": "what fits the type without naming it"},
-		options:  jsontext.Value(typescriptOptions),
-		settings: jsontext.Value(typescriptSettings),
-		announce: true,
-		aliased:  " as ",
+		markers:   []string{"tsconfig.json", "jsconfig.json", "package.json"},
+		scope:     perWorkspace,
+		misses:    map[string]string{"textDocument/implementation": "what fits the type without naming it"},
+		options:   jsontext.Value(typescriptOptions),
+		settings:  jsontext.Value(typescriptSettings),
+		announce:  true,
+		aliased:   " as ",
+		guard:     guardTypeScript,
+		loadsFrom: []string{"node_modules/typescript/lib", ".vscode/pnpify/typescript/lib", ".yarn/sdks/typescript/lib", ".pnpm/sdks/typescript/lib"},
+		upward:    reachFirst,
+		loadedBy:  "typescript-language-server",
+		harmless: []string{
+			"_typescript.applyCompletionCodeAction", "_typescript.applyFixAllCodeAction", "_typescript.applyRefactoring",
+			"_typescript.applyRenameFile", "_typescript.applyWorkspaceEdit", "_typescript.goToSourceDefinition",
+			"_typescript.organizeImports", "_typescript.selectRefactoring",
+		},
 		// The TypeScript servers format with 4 spaces unless told otherwise.
 		formatting: jsontext.Value(`{"tabSize": 4, "insertSpaces": true}`),
 		operations: map[string]Operation{
@@ -314,10 +361,17 @@ var servers = []server{
 		commands:  [][]string{{"rust-analyzer"}},
 		languages: map[string]string{".rs": "rust"},
 		markers:   []string{"Cargo.toml"},
+		// rust-analyzer.toml and .cargo/config.toml name programs whatever
+		// the client says, and rustup starts what rust-toolchain.toml names.
+		runs: "runs its build scripts and macros, and the programs its Rust settings name",
+		// Cargo.toml above may be that of the workspace the package is in.
+		loadsFrom: []string{"rust-toolchain", "rust-toolchain.toml", ".cargo", "Cargo.toml"},
+		upward:    reachAll,
 	},
 	{
 		name:     "clangd",
 		commands: [][]string{{"clangd"}},
+		harmless: []string{"clangd.applyFix", "clangd.applyTweak"},
 		languages: map[string]string{
 			".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".hpp": "cpp",
 			".m": "objective-c", ".mm": "objective-cpp",
@@ -331,12 +385,16 @@ var servers = []server{
 		commands:  [][]string{{"sourcekit-lsp"}},
 		languages: map[string]string{".swift": "swift"},
 		markers:   []string{"Package.swift"},
+		runs:      "runs its Package.swift, and the program its buildServer.json names",
 	},
 	{
 		name:      "pyright",
 		commands:  [][]string{{"basedpyright-langserver", "--stdio"}, {"pyright-langserver", "--stdio"}},
 		languages: map[string]string{".py": "python"},
 		markers:   []string{"pyproject.toml", "setup.py", "requirements.txt"},
+		guard:     guardPython,
+		loadsFrom: []string{".venv/bin/python"},
+		harmless:  []string{"basedpyright.organizeimports", "pyright.organizeimports", "pyright.addoptionalforparam"},
 	},
 }
 
@@ -345,6 +403,7 @@ type Language struct {
 	trees *tree.Ledger
 	// declares answers with what a folder declares for its servers.
 	declares func(ctx context.Context, folder string) (Declared, error)
+	trusts   Trusts
 	ctx      context.Context
 	stop     context.CancelFunc
 
@@ -352,6 +411,13 @@ type Language struct {
 	closed  bool
 	running map[key]*instance
 	texts   *texts
+	// decided counts the owner's decisions about folders, and moved is closed
+	// at each.
+	decided uint64
+	moved   chan struct{}
+
+	asking sync.Mutex
+	asked  map[string]said
 }
 
 type (
@@ -383,6 +449,13 @@ type (
 	diagnosed struct {
 		api.Object
 		Diagnostics []api.JSONObject `json:"diagnostics"`
+		Off         Off              `json:"off,omitzero" jsonschema:"why no server is started for the file, when that is for want of trust. diagnostics is empty then and says nothing of the file. The call stays open, and an event without it comes once the folder is trusted and the server answers"`
+	}
+	// Off is a server that isn't started because a folder isn't trusted.
+	Off struct {
+		api.Object
+		Why    string `json:"why" jsonschema:"what isn't trusted, and what the server would run there, as a clause"`
+		Folder string `json:"folder,omitzero" jsonschema:"the folder to trust, with workspace.trust; absent when it is one below the server's root"`
 	}
 	statuses struct {
 		api.Object
@@ -397,19 +470,23 @@ const (
 	StateReady    State = "ready"
 	StateFailed   State = "failed"
 	StateMissing  State = "missing"
+	// StateUntrusted is a server that isn't started because it would run, or
+	// load, what is in a folder that isn't trusted.
+	StateUntrusted State = "untrusted"
 )
 
 func (State) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing, StateUntrusted}}
 }
 
 type Status struct {
-	Name     string    `json:"name"`
-	Root     string    `json:"root"`
-	State    State     `json:"state"`
-	Message  string    `json:"message,omitzero"`
-	Progress *Progress `json:"progress,omitzero"`
-	Declared string    `json:"declared,omitzero" jsonschema:"what the folder's .nyte/code.json declares for the server that it runs without, and why; absent when it declares nothing for it, or it is used"`
+	Name      string    `json:"name"`
+	Root      string    `json:"root"`
+	State     State     `json:"state"`
+	Message   string    `json:"message,omitzero"`
+	Untrusted string    `json:"untrusted,omitzero" jsonschema:"the folder that isn't trusted, for which the server is not started, or runs without what message says; workspace.trust of it changes that. Absent when trusting a folder changes nothing, or when the one that isn't trusted is below the root"`
+	Progress  *Progress `json:"progress,omitzero"`
+	Declared  string    `json:"declared,omitzero" jsonschema:"what the folder's .nyte/code.json declares for the server that it runs without, and why; absent when it declares nothing for it, or it is used"`
 }
 
 type value jsontext.Value
@@ -427,10 +504,10 @@ const (
 )
 
 // New makes the module. declares answers with what a folder declares for its
-// servers, as its owner lets it.
-func New(files *workspace.Workspace, trees *tree.Ledger, declares func(ctx context.Context, folder string) (Declared, error)) *Language {
+// servers, as its owner lets it, and trusts with whether they trust a folder.
+func New(files *workspace.Workspace, trees *tree.Ledger, declares func(ctx context.Context, folder string) (Declared, error), trusts Trusts) *Language {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Language{files: files, trees: trees, declares: declares, ctx: ctx, stop: stop, running: map[key]*instance{}, texts: &texts{of: map[int]text{}}}
+	return &Language{files: files, trees: trees, declares: declares, trusts: trusts, ctx: ctx, stop: stop, running: map[key]*instance{}, moved: make(chan struct{}), asked: map[string]said{}, texts: &texts{of: map[int]text{}}}
 }
 
 func (l *Language) Close() error {
@@ -457,13 +534,13 @@ func (l *Language) Close() error {
 }
 
 func (l *Language) Methods() []api.Method {
-	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it."
+	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why."
 	return []api.Method{
 		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not."+within, l.request),
 		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now."+within, l.edit),
 		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
-		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
+		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
 		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, Again(l.uses), api.Repeatable),
 		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
 	}
@@ -607,21 +684,22 @@ func (s *Server) versioned(answer jsontext.Value) (jsontext.Value, error) {
 
 func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
 	var sent []api.JSONObject
+	var was Off
 	first := true
-	tell := func(found []api.JSONObject, _ bool) error {
-		if !first && sameDiagnostics(found, sent) {
+	tell := func(found []api.JSONObject, _ bool, off Off) error {
+		if !first && off == was && sameDiagnostics(found, sent) {
 			return nil
 		}
-		first, sent = false, found
-		return emit(diagnosed{Diagnostics: found})
+		first, sent, was = false, found, off
+		return emit(diagnosed{Diagnostics: found, Off: off})
 	}
 	for {
-		err := l.Diagnostics(ctx, string(p.Folder), p.Path, tell)
+		err := l.follow(ctx, string(p.Folder), p.Path, tell)
 		died, ok := errors.AsType[*DiedError](err)
 		if !ok {
 			return api.None{}, err
 		}
-		if err := cmp.Or(tell(nil, false), l.Rewritten(ctx, string(p.Folder), p.Path, died.Text)); err != nil {
+		if err := cmp.Or(tell(nil, false, Off{}), l.Rewritten(ctx, string(p.Folder), p.Path, died.Text)); err != nil {
 			return api.None{}, err
 		}
 	}
@@ -674,8 +752,13 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 // Diagnostics is language.diagnostics for the server's own callers. checked is
 // false while a server that publishes what it finds has said nothing of the
 // file yet, so that it has no diagnostics says nothing of the file either. It
-// ends with a DiedError when the file's text is what its server dies of.
+// is false too while no server is started for want of trust. It ends with a
+// DiedError when the file's text is what its server dies of.
 func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool) error) error {
+	return l.follow(ctx, folder, path, func(found []api.JSONObject, checked bool, _ Off) error { return emit(found, checked) })
+}
+
+func (l *Language) follow(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool, off Off) error) error {
 	t, err := locate(folder, path)
 	if err != nil {
 		return err
@@ -684,6 +767,7 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 		f    = follower{l: l, t: t, release: func() {}}
 		sent []api.JSONObject
 		told bool
+		off  bool
 	)
 	defer func() {
 		f.release()
@@ -693,8 +777,20 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 	}()
 
 	for first := true; ; first = false {
-		began := time.Now()
+		began, moved := time.Now(), l.decisions()
 		found, err := f.ask(ctx)
+		if unserved, ok := errors.AsType[*UnservedError](err); ok && unserved.State == StateUntrusted {
+			if err := emit(nil, false, Off{Why: unserved.Why, Folder: unserved.Distrusted}); err != nil {
+				return err
+			}
+			sent, told, off = nil, false, true
+			select {
+			case <-moved:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		if _, died := errors.AsType[*DiedError](err); died {
 			if err := f.died(); err != nil {
 				return err
@@ -705,11 +801,11 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 			return err
 		}
 
-		if first || found.heard != told || !sameDiagnostics(found.diagnostics, sent) {
-			if err := emit(found.diagnostics, found.heard); err != nil {
+		if first || off || found.heard != told || !sameDiagnostics(found.diagnostics, sent) {
+			if err := emit(found.diagnostics, found.heard, Off{}); err != nil {
 				return err
 			}
-			sent, told = found.diagnostics, found.heard
+			sent, told, off = found.diagnostics, found.heard, false
 		}
 		// Alone, it is watched a while longer: a server can answer first and die
 		// of the text after.
@@ -732,6 +828,7 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 		case <-found.changed:
 		case <-found.published:
 		case <-found.refreshed:
+		case <-moved:
 		case <-found.elsewhere:
 			f.behind = f.in.quiet(ctx, found.changed)
 		case <-f.in.dead:
@@ -879,12 +976,19 @@ func (f *follower) died() error {
 	return &DiedError{f.in.died().Error(), f.text}
 }
 
-func (l *Language) hold(s *server, argv []string, root string, t target, policy launchPolicy) (in *instance, release func(), err error) {
+// errDecided is that the owner decided on a folder since a choice was made.
+var errDecided = errors.New("the owner decided on a folder")
+
+func (l *Language) hold(c choice, t target, policy launchPolicy) (in *instance, release func(), err error) {
+	s, argv, root := c.server, c.argv, c.root
 	path, _ := filepath.Rel(root, t.file())
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
 		return nil, nil, context.Canceled
+	}
+	if c.decided != l.decided {
+		return nil, nil, errDecided
 	}
 	k := key{s.name, root, argv[0], s.starts.id}
 	in = l.running[k]
@@ -905,6 +1009,10 @@ func (l *Language) hold(s *server, argv []string, root string, t target, policy 
 			close(in.calm)
 		}
 		in.key, l.running[k] = k, in
+		in.served = map[string]struct{}{}
+	}
+	for _, dir := range c.served {
+		in.served[dir] = struct{}{}
 	}
 	return in, l.keep(k, in, path), nil
 }
@@ -957,56 +1065,83 @@ func (l *Language) status(ctx context.Context, _ api.Owner, p fileParams) (statu
 	if err != nil {
 		return statuses{}, err
 	}
-	declared, err := l.declares(ctx, t.folder)
-	if err != nil {
-		return statuses{}, err
-	}
 	var answer statuses
 	for s := range t.servers() {
-		root := t.root(s)
-		argv, ok := s.find(t, root)
-		if !ok {
-			answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: StateMissing, Message: "install " + s.wanted() + "; none is on the PATH or in node_modules/.bin"})
-			continue
+		for {
+			said, err := l.statusOf(ctx, t, s)
+			if errors.Is(err, errDecided) {
+				continue
+			}
+			if err != nil {
+				return statuses{}, err
+			}
+			answer.Servers = append(answer.Servers, said)
+			break
 		}
-		in, release, err := l.hold(declared.started(s, t.folder), argv, root, t, keepFailed)
-		if err != nil {
-			return statuses{}, err
-		}
-		release()
-		state, message := in.status()
-		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: state, Message: message, Progress: in.progress(), Declared: declared.without(s.name)})
 	}
 	return answer, nil
 }
 
-func resolve(t target) (s *server, root string, argv []string, first string, wanted []string) {
+func (l *Language) statusOf(ctx context.Context, t target, s *server) (Status, error) {
+	c, err := l.choose(ctx, t, s)
+	if err != nil {
+		return Status{}, err
+	}
+	said := Status{Name: s.name, Root: c.root, State: c.state, Message: c.why, Untrusted: c.distrusted, Declared: c.unused}
+	if c.state != "" {
+		return said, nil
+	}
+	in, release, err := l.hold(c, t, keepFailed)
+	if err != nil {
+		return Status{}, err
+	}
+	release()
+	said.State, said.Message = in.status()
+	said.Message, said.Progress = cmp.Or(said.Message, c.server.without), in.progress()
+	return said, nil
+}
+
+// resolve is the server for a file: the first that can be started, or else the
+// first that serves it, with every command that was looked for. It has no
+// server when none serves the file.
+func (l *Language) resolve(ctx context.Context, t target) (c choice, wanted []string, err error) {
 	for each := range t.servers() {
-		if first == "" {
-			first = each.name
+		found, err := l.choose(ctx, t, each)
+		if err != nil {
+			return choice{}, nil, err
 		}
-		root = t.root(each)
-		if found, ok := each.find(t, root); ok {
-			return each, root, found, first, wanted
+		if found.state != StateMissing {
+			return found, nil, nil
+		}
+		if c.server == nil {
+			c = found
 		}
 		wanted = append(wanted, each.wanted())
 	}
-	return nil, "", nil, first, wanted
+	return c, wanted, nil
 }
 
 func (l *Language) serving(ctx context.Context, t target) (in *instance, release func(), err error) {
-	s, root, argv, first, wanted := resolve(t)
+	for {
+		if in, release, err = l.serve(ctx, t); !errors.Is(err, errDecided) {
+			return in, release, err
+		}
+	}
+}
+
+func (l *Language) serve(ctx context.Context, t target) (in *instance, release func(), err error) {
+	c, wanted, err := l.resolve(ctx, t)
 	switch {
-	case s == nil && wanted == nil:
-		return nil, nil, &UnservedError{State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}}
-	case s == nil:
-		return nil, nil, &UnservedError{Server: first, State: StateMissing, Why: strings.Join(wanted, ", or "), err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}}
-	}
-	declared, err := l.declares(ctx, t.folder)
-	if err != nil {
+	case err != nil:
 		return nil, nil, err
+	case c.server == nil:
+		return nil, nil, &UnservedError{State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}}
+	case c.state == StateMissing:
+		return nil, nil, &UnservedError{Server: c.server.name, State: StateMissing, Why: strings.Join(wanted, ", or "), err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}}
+	case c.state == StateUntrusted:
+		return nil, nil, &UnservedError{Server: c.server.name, State: StateUntrusted, Why: c.why, Distrusted: c.distrusted, err: &api.Error{Code: api.CodeConflict, Message: c.server.name + " is not started: " + c.why}}
 	}
-	if in, release, err = l.hold(declared.started(s, t.folder), argv, root, t, restartFailed); err != nil {
+	if in, release, err = l.hold(c, t, restartFailed); err != nil {
 		return nil, nil, err
 	}
 	select {
@@ -1017,7 +1152,7 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	}
 	if state, message := in.status(); state == StateFailed {
 		release()
-		return nil, nil, &UnservedError{Server: s.name, State: StateFailed, Why: message, err: fmt.Errorf("%s failed: %s", s.name, message)}
+		return nil, nil, &UnservedError{Server: c.server.name, State: StateFailed, Why: message, err: fmt.Errorf("%s failed: %s", c.server.name, message)}
 	}
 	return in, release, nil
 }
@@ -1083,13 +1218,9 @@ func (s *server) language(path string) string {
 	return s.languages[filepath.Ext(path)]
 }
 
-// find looks for each of the server's commands in turn: in the
-// node_modules/.bin of root and of each folder above it up to the caller's,
-// then in those from the file's folder up to root, then on the PATH. What is
-// installed for the whole project so wins over what one package carries, and
-// the same file always finds the same command.
-func (s *server) find(t target, root string) ([]string, bool) {
-	var above, below []string
+// around is the folders from the file's up to the caller's: those at and above
+// root, and those below it, each from the file up.
+func (t target) around(root string) (above, below []string) {
 	for dir := range t.folders() {
 		if rel, err := filepath.Rel(root, dir); err == nil && rel != "." && filepath.IsLocal(rel) {
 			below = append(below, dir)
@@ -1097,9 +1228,20 @@ func (s *server) find(t target, root string) ([]string, bool) {
 			above = append(above, dir)
 		}
 	}
+	return above, below
+}
+
+// find looks for each of the server's commands in turn: in the
+// node_modules/.bin of root and of each folder above it up to the caller's,
+// then in those from the file's folder up to root, then on the PATH. What is
+// installed for the whole project so wins over what one package carries, and
+// the same file always finds the same command. One in a folder is found only
+// where may says so.
+func (s *server) find(t target, root string, may func(dir, found string) bool) ([]string, bool) {
+	above, below := t.around(root)
 	for _, cmd := range s.commands {
 		for _, dir := range slices.Concat(above, below) {
-			if found, err := exec.LookPath(filepath.Join(dir, "node_modules", ".bin", cmd[0])); err == nil {
+			if found, err := exec.LookPath(filepath.Join(dir, "node_modules", ".bin", cmd[0])); err == nil && may(dir, found) {
 				return append([]string{found}, cmd[1:]...), true
 			}
 		}

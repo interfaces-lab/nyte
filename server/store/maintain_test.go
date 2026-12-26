@@ -375,6 +375,7 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
 		"SELECT count(*) FROM withdrawn WHERE chat IN " + in,
 		"SELECT count(*) FROM canvas_versions WHERE chat IN " + in,
 		"SELECT count(*) FROM terminals WHERE chat IN " + in,
+		"SELECT count(*) FROM entry_files WHERE entry NOT IN (SELECT id FROM entries)",
 	} {
 		if n, err := s.Count(ctx, left); err != nil || n != 0 {
 			t.Errorf("%s = %d, %v; DeleteChats in store/state.go has to delete it with the chat", left, n, err)
@@ -390,7 +391,6 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
 
 var scansAllowed = map[string]string{
 	"SnapshotRoots": "runs",
-	"SentFiles":     "entries_with_files",
 }
 
 func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
@@ -448,6 +448,7 @@ var entryDeletes = map[string]string{
 	"DeleteEntries":     "chat",
 	"DeleteEntriesFrom": "chat",
 	"DeleteRunEntries":  "run",
+	"DeleteEntry":       "id",
 }
 
 func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
@@ -472,7 +473,7 @@ func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
 			if strings.HasPrefix(change, "INSERT") && name == "InsertEntry" || strings.HasPrefix(change, "DELETE") && deletes {
 				continue
 			}
-			t.Errorf("%s: %s. Entries are only added, by InsertEntry, and deleted with their chat, by the queries entryDeletes names: a changed message is a new entry, as rewriting one rewrites its body's pages and its indexes and breaks what clients hold of it", name, change)
+			t.Errorf("%s: %s. Entries are only added, by InsertEntry, and deleted with their chat or when nothing holds them, by the queries entryDeletes names: a changed message is a new entry, as rewriting one rewrites its body's pages and its indexes and breaks what clients hold of it", name, change)
 		}
 	}
 }
@@ -600,7 +601,11 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 	if _, err := other.ExecContext(ctx, "PRAGMA auto_vacuum = NONE; VACUUM"); err != nil {
 		t.Fatal(err)
 	}
-	if mode, err := s.Count(ctx, "SELECT count(*) FROM chats WHERE 0 UNION ALL SELECT * FROM pragma_auto_vacuum"); err != nil || mode != 0 {
+	// A connection answers PRAGMA auto_vacuum from what it last read of the file, so it reads the file first.
+	if _, err := s.Count(ctx, "SELECT count(*) FROM chats"); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := s.Count(ctx, "PRAGMA auto_vacuum"); err != nil || mode != 0 {
 		t.Fatalf("the database's auto_vacuum is %d, %v; the test wants one without", mode, err)
 	}
 	s.FailedRebuild(errors.New("the database is locked"))

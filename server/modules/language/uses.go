@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -70,6 +71,28 @@ type (
 	}
 )
 
+func inName(r rune) bool {
+	return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// written lists where a text has a name as a whole word, as byte offsets.
+func written(text, name string) []int {
+	var found []int
+	for from := 0; ; {
+		at := strings.Index(text[from:], name)
+		if at < 0 {
+			return found
+		}
+		at += from
+		from = at + len(name)
+		before, _ := utf8.DecodeLastRuneInString(text[:at])
+		after, _ := utf8.DecodeRuneInString(text[from:])
+		if !inName(before) && !inName(after) {
+			found = append(found, at)
+		}
+	}
+}
+
 // spot is a place in a file as a request to a server says it.
 func spot(file string, line, character int) map[string]any {
 	return map[string]any{"textDocument": map[string]any{"uri": fileURI(file)}, "position": workspace.Position{Line: line, Character: character}}
@@ -88,9 +111,7 @@ func (l *Language) place(ctx context.Context, p placeParams) (s *Server, c Check
 	if lines := strings.Split(shared.Text, "\n"); p.Line >= 1 && p.Line <= len(lines) {
 		line = utf16.Encode([]rune(lines[p.Line-1]))
 	}
-	named := func(unit uint16) bool {
-		return unit == '_' || unicode.IsLetter(rune(unit)) || unicode.IsDigit(rune(unit))
-	}
+	named := func(unit uint16) bool { return inName(rune(unit)) }
 	from := min(max(p.Column-1, 0), len(line))
 	to := from
 	for from > 0 && named(line[from-1]) {
@@ -179,7 +200,7 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 	if failed == nil && declared == "" {
 		failed = fmt.Errorf("%s does not say where it is declared", s.Name())
 	}
-	home, word := s.Package(declared), regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`)
+	home := s.Package(declared)
 	apart := func(file string) (bool, error) {
 		if s.LoadsRoot() {
 			// It knows every use in the files it loaded, and is asked which those are.
@@ -192,8 +213,8 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 			return !placed, err
 		}
 		text, _ := s.Text(file)
-		for _, found := range word.FindAllStringIndex(text, -1) {
-			before := text[:found[0]]
+		for _, at := range written(text, name) {
+			before := text[:at]
 			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
 			to, whole, err := leads(here)
 			if whole && !path {

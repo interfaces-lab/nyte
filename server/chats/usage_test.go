@@ -73,6 +73,22 @@ func TestUsageCountsEachRunOnceTowardTheChatTheOwnerStarted(t *testing.T) {
 	s.Owner().Call("usage.list", params{"since": "yesterday"}).AssertCode(api.CodeBadRequest)
 }
 
+func TestUsageCountsWhatNoMessageCarries(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.send(s.chat, "count it", "")
+	s.claims()
+	s.held.Call("runs.append", params{"id": newID("entry"), "parts": said("counted"), "usage": params{"input": 100}}).AssertOK()
+	s.held.Call("runs.spend", params{"usage": params{"output": 10, "cost": 0.01}}).AssertOK()
+	s.held.Finish()
+
+	read := s.Owner().Call("usage.list", params{"zone": "UTC"}).Decode[usageList]("")
+	if len(read.Entries) != 1 || read.Entries[0].Usage.Input != 100 || read.Entries[0].Usage.Output != 10 || math.Abs(read.Entries[0].Usage.Cost-0.01) > 1e-9 {
+		t.Errorf("usage.list has the entries %+v, want one with the message's 100 tokens in and the 10 out and cost given apart", read.Entries)
+	}
+}
+
 func TestUsageIsEmptyBeforeAnyRunSpends(t *testing.T) {
 	t.Parallel()
 

@@ -17,13 +17,14 @@ type status struct {
 // in it because a write sets it and nothing can set it back, so an edit that
 // keeps the size and the modification time still changes the stamp.
 type stamp struct {
-	objects                 string
+	// entries are the modes and objects git lists for the file.
+	entries                 string
 	size, modified, changed int64
 }
 
 var (
-	indexStates      = [256]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted", 'R': "renamed", 'C': "renamed"}
-	worktreeStates   = [256]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted"}
+	indexStates      = [256]string{'M': "modified", 'T': "type_changed", 'A': "added", 'D': "deleted", 'R': "renamed", 'C': "added"}
+	worktreeStates   = [256]string{'M': "modified", 'T': "type_changed", 'A': "added", 'R': "added", 'C': "added", 'D': "deleted"}
 	conflicts        = map[string]string{"UU": "both_modified", "AA": "both_added", "DD": "both_deleted", "AU": "added_by_us", "UA": "added_by_them", "DU": "deleted_by_us", "UD": "deleted_by_them"}
 	operationMarkers = []struct{ file, op string }{{"MERGE_HEAD", "merge"}, {"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"}, {"BISECT_LOG", "bisect"}}
 )
@@ -90,18 +91,22 @@ func (r *repository) parseStatus(out string, described *Repository) []File {
 			}
 			continue
 		case '1', '2':
-			hStart := skipSpaces(rest, 5)
-			hLen := skipSpaces(rest[hStart:], 2) - 1
+			hStart := skipSpaces(rest, 2)
+			hLen := skipSpaces(rest[hStart:], 5) - 1
 			pStart := hStart + hLen + 1
 			if kind == '2' {
 				pStart += strings.IndexByte(rest[pStart:], ' ') + 1
 				file.From, out, _ = strings.Cut(out, "\x00")
+				if rest[0] == 'C' || rest[1] == 'C' {
+					// What a file was copied from is still there, with changes of its own.
+					file.From = ""
+				}
 			}
-			file.Path, file.Index, file.Worktree, file.stamp.objects = rest[pStart:], indexStates[rest[0]], worktreeStates[rest[1]], rest[hStart:hStart+hLen]
+			file.Path, file.Index, file.Worktree, file.stamp.entries = rest[pStart:], indexStates[rest[0]], worktreeStates[rest[1]], rest[hStart:hStart+hLen]
 		case 'u':
-			hStart := skipSpaces(rest, 6)
-			hLen := skipSpaces(rest[hStart:], 3) - 1
-			file = File{Path: rest[hStart+hLen+1:], Conflict: conflicts[rest[:2]], stamp: stamp{objects: rest[hStart : hStart+hLen]}}
+			hStart := skipSpaces(rest, 2)
+			hLen := skipSpaces(rest[hStart:], 7) - 1
+			file = File{Path: rest[hStart+hLen+1:], Conflict: conflicts[rest[:2]], stamp: stamp{entries: rest[hStart : hStart+hLen]}}
 		case '?':
 			file = File{Path: rest, Worktree: "untracked"}
 		default:

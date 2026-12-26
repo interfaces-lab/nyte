@@ -96,6 +96,7 @@ func listed(out string) []string {
 // what isn't committed. It changes nothing in the repository. A bundle of more
 // than limit bytes is refused.
 func (w *Workspace) Pack(ctx context.Context, folder, bundle string, limit int64) (Work, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Work, error) {
 		resolved, err := filepath.EvalSymlinks(folder)
 		if err != nil {
@@ -111,6 +112,10 @@ func (w *Workspace) Pack(ctx context.Context, folder, bundle string, limit int64
 		}
 		defer os.RemoveAll(scratch)
 
+		// What goes along is written as the filters leave it.
+		if _, err := r.whole(ctx); err != nil {
+			return Work{}, err
+		}
 		p := packing{repository: r, scratch: scratch, env: append(r.ownObjects(), "GIT_LITERAL_PATHSPECS=1")}
 		if err := p.read(ctx); err != nil {
 			return Work{}, err
@@ -322,14 +327,26 @@ func (p *packing) submodules(ctx context.Context) error {
 
 // stillThere keeps files the tree lacks but the work tree has from passing for
 // deleted. What arrived untracked can be ignored here, or have grown past what
-// a snapshot takes.
+// a snapshot takes. What arrived in the index and isn't in this one was taken
+// out of it, and what is there now is a stray.
 func (p *packing) stillThere(ctx context.Context, arrived string) error {
 	out, err := plumb(ctx, p.root, p.env, nil, "diff-tree", "-r", "-z", "--no-renames", "--diff-filter=D", "--name-only", arrived, p.tree)
 	if err != nil {
 		return err
 	}
+	tracked, err := plumb(ctx, p.root, p.env, nil, "ls-tree", "-r", "-z", "--name-only", arrived+"^2")
+	if err != nil {
+		return err
+	}
+	had := map[string]bool{}
+	for _, path := range listed(tracked) {
+		had[path] = true
+	}
 	var files, kept []string
 	for _, path := range listed(out) {
+		if had[path] {
+			continue
+		}
 		info, err := os.Lstat(joinRoot(p.root, path))
 		switch {
 		case err != nil || info.IsDir():
@@ -342,11 +359,11 @@ func (p *packing) stillThere(ctx context.Context, arrived string) error {
 	}
 	var entries []string
 	if len(kept) > 0 {
-		had, err := plumb(ctx, p.root, p.env, nil, append([]string{"ls-tree", "-r", "-z", arrived, "--"}, kept...)...)
+		grown, err := plumb(ctx, p.root, p.env, nil, append([]string{"ls-tree", "-r", "-z", arrived, "--"}, kept...)...)
 		if err != nil {
 			return err
 		}
-		entries = listed(had)
+		entries = listed(grown)
 	}
 	p.tree, err = p.amend(ctx, p.tree, entries, files)
 	return err
@@ -408,6 +425,7 @@ func (r *repository) origin(ctx context.Context, branch string) (name, address s
 
 // Remote is the address of the remote Pack builds on, or nothing without one.
 func (w *Workspace) Remote(ctx context.Context, folder string) (string, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (string, error) {
 		st, _, err := r.current(ctx)
 		if err != nil {
@@ -505,6 +523,7 @@ func (r *repository) receive(ctx context.Context, bundle, id string, work Work) 
 		return said("bundle", err)
 	}
 
+	// Not git fetch: a folder that isn't trusted may fetch from no file.
 	out, err := plumb(ctx, r.root, nil, nil, "bundle", "unbundle", bundle)
 	if err != nil {
 		return err
@@ -541,6 +560,7 @@ type Unpacked struct {
 // in, on a new branch at the commit the work was on, with the index and the
 // files as they were. name is what the work tree is for, as Worktree takes it.
 func (w *Workspace) Unpack(ctx context.Context, folder, bundle, id string, work Work, name, branch string) (Unpacked, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Unpacked, error) {
 		root := w.worktreeRoot(r, name)
 		opened := Unpacked{Folder: filepath.Join(root, work.Inside), Undo: func() {}}
@@ -696,6 +716,7 @@ type Landed struct {
 // Land makes a branch with what a package brings back, on the commits made
 // where it comes from. It touches no work tree and no index.
 func (w *Workspace) Land(ctx context.Context, folder, bundle, id string, work Work, branch, message string) (Landed, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Landed, error) {
 		found, err := r.arrived(ctx, bundle, id, work)
 		if err != nil {
@@ -752,6 +773,7 @@ type Applied struct {
 // Apply puts what a package brings back into a work tree, on top of what is
 // there, and leaves the index as it is. It changes every file or none.
 func (w *Workspace) Apply(ctx context.Context, folder, bundle, id string, work Work) (Applied, error) {
+	ctx = w.guarded(ctx)
 	var applied Applied
 	_, err := withWrites(ctx, w, folder, func(r *repository, _ *status) (written, error) {
 		found, err := r.arrived(ctx, bundle, id, work)
@@ -819,38 +841,17 @@ func (r *repository) inTheWay(ctx context.Context, from, to string) ([]string, e
 		return !goes
 	}
 	for _, path := range added {
-		if r.occupied(path, stays) {
+		if r.strayAt(path, stays) {
 			blocked = append(blocked, path)
 		}
 	}
 	return blocked, nil
 }
 
-func (r *repository) occupied(path string, stays func(string) bool) bool {
-	for at := range path {
-		if path[at] == '/' {
-			if info, err := os.Lstat(joinRoot(r.root, path[:at])); err != nil {
-				return false
-			} else if !info.IsDir() {
-				return stays(path[:at])
-			}
-		}
-	}
-	found := false
-	_ = filepath.WalkDir(joinRoot(r.root, path), func(at string, entry fs.DirEntry, err error) error {
-		inside, _ := relPath(r.root, at)
-		if err == nil && !entry.IsDir() && stays(inside) {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
-}
-
 // DropMove removes the refs a package has in a repository, given by the folder
 // git keeps it in. A repository that is gone has none.
 func (w *Workspace) DropMove(ctx context.Context, repository, id string) error {
+	ctx = w.guarded(ctx)
 	if _, err := os.Stat(repository); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -898,7 +899,7 @@ func matchRank(ctx context.Context, folder, wanted string) int {
 	if err != nil || g.Top == "" {
 		return 0
 	}
-	out, err := ask(ctx, folder, nil, nil, "remote", "-v")
+	out, err := look(ctx, folder, nil, nil, "remote", "-v")
 	if err != nil {
 		return 0
 	}
@@ -956,13 +957,4 @@ func repositoryName(address string) string {
 		host = strings.TrimSuffix(host, port)
 	}
 	return strings.ToLower(host + "/" + strings.Trim(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), "/"))
-}
-
-func sameFolder(a, b string) bool {
-	one, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	other, err := os.Stat(b)
-	return err == nil && os.SameFile(one, other)
 }

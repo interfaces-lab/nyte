@@ -68,7 +68,11 @@ func (c *conn) read(from io.Reader, receive func(message)) {
 			}
 			var m message
 			if json.Unmarshal(body, &m) != nil {
-				return
+				// WARNING: JSON.stringify writes half of a surrogate pair as an escape that strict decoding refuses, and ending here would leave the program stopped with nothing told of it, so such a message is read with U+FFFD in its place.
+				mended := jsontext.Value(body)
+				if mended.Format(jsontext.AllowInvalidUTF8(true)) != nil || json.Unmarshal(mended, &m) != nil {
+					return
+				}
 			}
 			if m.Type != "response" {
 				receive(m)

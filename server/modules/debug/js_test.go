@@ -313,7 +313,10 @@ func TestJSDebugRunsTheTestsOfNodeByNameAndVitestsFromTheirSource(t *testing.T) 
 	if _, err := os.Stat(filepath.Join(repo, "packages", "sdk", "node_modules", ".bin", "vitest")); err != nil {
 		t.Skip("packages/sdk has no vitest installed")
 	}
-	at := launch(repo, params{"path": "packages/sdk/test/server-frames.test.ts", "run": "a call answers", "keep": true, "breakpoints": []params{{"path": "packages/sdk/src/server/frames.ts", "line": 11}}, "evaluate": []string{"typeof id", "process.pid", "process.ppid"}})
+	at := launch(repo, params{"path": "packages/sdk/test/server-frames.test.ts", "run": "speaks the transcript", "keep": true, "breakpoints": []params{{"path": "packages/sdk/src/server/frames.ts", "line": 11}}, "evaluate": []string{"typeof id", "process.pid", "process.ppid"}})
+	if at.Session == nil || at.Session.Stop == nil {
+		t.Fatalf("a vitest test answered %+v with %+v, want it stopped in readFrame", at.Answer, at.Session)
+	}
 	differ(t, "the stop in what a vitest test calls", place(at.Session.Stop), "packages/sdk/src/server/frames.ts:11 in readFrame on breakpoint")
 	differ(t, "its text", at.Session.Stop.Text, `if (typeof id !== "string") return undefined;`)
 	differ(t, "what was evaluated", value(t, at.Values, "typeof id"), "'string'")

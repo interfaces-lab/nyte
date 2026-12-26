@@ -63,7 +63,7 @@ func TestUsesReachEveryFileThatHasTheName(t *testing.T) {
 	t.Parallel()
 	dir := packages(t, ".ts")
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
 	// Shown the one file, the server knows that file's package.
@@ -102,7 +102,7 @@ func TestAServerThatLoadsItsRootIsShownNothing(t *testing.T) {
 	writeFile(t, dir, "app/main_late.go", "import ../lib/host.go\nuse host\n")
 	log := filepath.Join(t.TempDir(), "opened")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	every := owner.Call("language.uses", params{"folder": dir, "path": "lib/host.go", "line": 2, "column": 6}).Decode[used]("")
 	// The server did not load app/main_late.go.
@@ -124,7 +124,7 @@ func TestANameInMoreFilesThanACallLooksAtIsPartial(t *testing.T) {
 	}
 	writeFile(t, dir, "past/use.ts", "import ../lib/host.ts\nuse host\n")
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
 	why := "6 of the 1006 files that have host, after more/0994.ts"
@@ -154,7 +154,7 @@ func TestAUseTheServerDoesNotConnectIsPartial(t *testing.T) {
 		r.Write(name, text)
 	}
 	lsptest.Install(t, r.Dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": r.Dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
 	// The copy of lib in out is not searched, and the server takes what it
@@ -176,7 +176,7 @@ func TestTheFilesShownForAQuestionStayShownAndFollowTheDisk(t *testing.T) {
 	dir := packages(t, ".ts")
 	log := filepath.Join(t.TempDir(), "opened")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles", "NYTE_TEST_OPENED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
 	first := owner.Call("language.uses", at).Decode[used]("")
@@ -200,7 +200,7 @@ func TestTheNameInAnImportPathIsNoUse(t *testing.T) {
 		"package.json": "{}\n", "host.ts": "def host\ndef port\n", "app.ts": "import ./host.ts\nuse port\n",
 	})
 	lsptest.Install(t, dir, "typescript-language-server")
-	every := nytetest.New(t).Owner().Call("language.uses", params{"folder": dir, "path": "host.ts", "line": 1, "column": 5}).Decode[used]("")
+	every := nytetest.Trusting(t).Call("language.uses", params{"folder": dir, "path": "host.ts", "line": 1, "column": 5}).Decode[used]("")
 	if every.State != language.Complete || !slices.Equal(every.Others, []string{"app.ts"}) {
 		t.Errorf("the uses end %+v, want them complete, with app.ts among the others", every.Checked)
 	}
@@ -223,10 +223,20 @@ func TestEveryPlaceAFileHasTheNameAtIsAskedAbout(t *testing.T) {
 		r.Write(name, text)
 	}
 	lsptest.Install(t, r.Dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	at := params{"folder": r.Dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
 	if every := owner.Call("language.uses", at).Decode[used](""); every.State != language.Partial || !slices.Equal(every.Unchecked, []string{"web/mixed.ts"}) {
 		t.Errorf("the uses end %+v, want web/mixed.ts unchecked for the host further down", every.Checked)
+	}
+}
+
+func TestANameThatBeginsWithADollarIsFoundFromJustBeforeIt(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "lib.ts": "def $host\n", "app.ts": "import ./lib.ts\nuse $host\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+	every := nytetest.Trusting(t).Call("language.uses", params{"folder": dir, "path": "lib.ts", "line": 1, "column": 5}).Decode[used]("")
+	if want := []string{"app.ts:2:5 use $host", "lib.ts:1:5 def $host"}; !slices.Equal(rows(every.Uses), want) || every.State != language.Complete {
+		t.Errorf("the uses are %q, %s %q, want %q, complete", rows(every.Uses), every.State, every.Why, want)
 	}
 }

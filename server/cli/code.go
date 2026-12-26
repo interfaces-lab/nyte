@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
@@ -111,6 +112,7 @@ type codeAnswer struct {
 	Unchecked []codeUnchecked `json:"unchecked"`
 	Reason    string          `json:"reason"`
 	Declared  string          `json:"declared"`
+	Untrusted string          `json:"untrusted"`
 }
 
 type codeUnchecked struct {
@@ -396,7 +398,7 @@ func (e *env) implsCommand() *cobra.Command {
 func (e *env) callsCommand() *cobra.Command {
 	var callees, wanted bool
 	cmd := outside(e.symbolAction("calls", "List every call of a function, or what it calls",
-		"Each row is a call: <PATH>:<LINE>:<COLUMN>, in and the name path of the\nfunction the call is in, then that line's text. A call outside any function\nnames what the language server names instead, such as the file. complete\nmeans every file with the function's name in its text was checked.\n\n"+outsideHelp+"\n\nWith --callees each row is a function the symbol's body calls, once: where\nit is declared, wherever that is, its kind and its name path. A call\nthrough a value, such as a parameter that holds a function, is in no row.",
+		"Each row is a call: <PATH>:<LINE>:<COLUMN>, in and the name path of the\nfunction the call is in, then that line's text. A call outside any function\nnames what the language server names instead, such as the file. complete\nmeans every file with the function's name in its text was checked.\n\n"+outsideHelp+"\n\nWith --callees each row is a function the symbol's body calls, once: where\nit is declared, wherever that is, its kind and its name path. A call\nthrough a value, such as a parameter that holds a function, is in no row, and\na name several symbols share is refused with the list of them.",
 		"  List the calls of a function, each with the function it is in:\n    nyte code calls packages/sdk/src/server/client.ts:connect\n\n  List what a function calls:\n    nyte code calls server/cli/code.go:newCodeScope --callees",
 		func(s codeScope) codeQuestion {
 			if callees {
@@ -440,10 +442,11 @@ func (e *env) typesCommand() *cobra.Command {
 				none     []string
 				beyond   []string
 				declared string
+				guarded  string
 			)
 			for _, label := range []string{"supertype", "subtype"} {
 				q := codeQuestion{method: "code." + label + "s", params: params, rows: label + "s", asked: args[0], outside: wanted && label == "subtype"}
-				r, err := e.ask(cmd, s, q)
+				r, err := e.ask(cmd.Context(), cmd, s, q)
 				if err != nil {
 					return err
 				}
@@ -469,7 +472,7 @@ func (e *env) typesCommand() *cobra.Command {
 						both.Answer.Unchecked = append(both.Answer.Unchecked, gap)
 					}
 				}
-				declared = cmp.Or(declared, r.Answer.Declared)
+				declared, guarded = cmp.Or(declared, r.Answer.Declared), cmp.Or(guarded, r.Answer.Untrusted)
 				both.Answer.Checked = cmp.Or(both.Answer.Checked, strings.TrimPrefix(r.Answer.others(), "; "))
 			}
 			// The answer is as complete as the less complete of the two, and
@@ -482,7 +485,7 @@ func (e *env) typesCommand() *cobra.Command {
 			default:
 				both.Answer.State = "complete"
 			}
-			both.Answer.Declared = declared
+			both.Answer.Declared, both.Answer.Untrusted = declared, guarded
 			if both.raw, err = json.Marshal(raw, json.Deterministic(true)); err != nil {
 				return err
 			}
@@ -541,7 +544,7 @@ func (e *env) codeAction(use, short, long, example string, takes cobra.Positiona
 		if err != nil {
 			return err
 		}
-		r, err := e.ask(cmd, s, q)
+		r, err := e.ask(cmd.Context(), cmd, s, q)
 		if err != nil {
 			return err
 		}
@@ -802,7 +805,7 @@ func (r codeResult) checked(least int) string {
 }
 
 // ask calls the engine and reads its answer.
-func (e *env) ask(cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, error) {
+func (e *env) ask(ctx context.Context, cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, error) {
 	p, err := e.paths()
 	if err != nil {
 		return codeResult{}, err
@@ -814,7 +817,7 @@ func (e *env) ask(cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, 
 	}
 	editing := q.edit != nil && !q.edit.plan
 
-	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, release := signal.NotifyContext(ctx, os.Interrupt)
 	defer release()
 	raw, err := call(ctx, p, q.method, params, codeWithin, nil)
 	switch {
@@ -907,13 +910,16 @@ func (a codeAnswer) others() string {
 	return ""
 }
 
-// unused is what the folder declares and was not used for the answer, which
-// ends its last line, whatever the answer is.
+// unused is what the folder has and was not used for the answer, which ends its
+// last line, whatever the answer is.
 func (a codeAnswer) unused() string {
-	if a.Declared == "" {
-		return ""
+	var said strings.Builder
+	for _, left := range []string{a.Untrusted, a.Declared} {
+		if left != "" {
+			said.WriteString("; " + printable(left))
+		}
 	}
-	return "; " + printable(a.Declared)
+	return said.String()
 }
 
 // printed is the answer's rows, up to limit, and its last line, apart.
@@ -973,6 +979,29 @@ func (q codeQuestion) printed(r codeResult, limit int) codeText {
 		said += "; " + left + ", --all prints every row"
 	}
 	return codeText{out.String(), r.Answer.lastLine(said)}
+}
+
+// planAgain is the command as it was given, asking for a plan.
+func planAgain(cmd *cobra.Command) []string {
+	argv := append(strings.Fields(cmd.CommandPath()), cmd.Flags().Args()...)
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		name, value := "--"+flag.Name, flag.Value.String()
+		switch {
+		case slices.Contains([]string{"expect", "partial", "plan"}, flag.Name), cmd.InheritedFlags().Lookup(flag.Name) != nil:
+		case value == "true" && flag.Value.Type() == "bool":
+			argv = append(argv, name)
+		case flag.Value.Type() == "stringSlice":
+			// It writes itself as it is given, in brackets.
+			argv = append(argv, name, value[1:len(value)-1])
+		case flag.Value.Type() == "stringArray":
+			for _, one := range flag.Value.(pflag.SliceValue).GetSlice() {
+				argv = append(argv, name, one)
+			}
+		default:
+			argv = append(argv, name, value)
+		}
+	})
+	return append(argv, "--plan")
 }
 
 // refused writes what a question failed with as a failure of the command. A
@@ -1039,7 +1068,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 		// the edit was being made leaves some of it made.
 		next := step{label: "See what changed", argv: gitDiff}
 		if strings.HasSuffix(said, "nothing was changed") {
-			next = step{label: "Plan it again", argv: append(append(command, cmd.Flags().Args()...), "--plan")}
+			next = step{label: "Plan it again", argv: planAgain(cmd)}
 		}
 		return &failure{
 			reason:   failed.reason,

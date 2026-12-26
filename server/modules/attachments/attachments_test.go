@@ -281,6 +281,31 @@ func TestAnUploadLandsWholeUnderItsID(t *testing.T) {
 	r.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "files": []params{{"path": landed.Path}}}).AssertOK()
 }
 
+func TestUploadsWorkAgainOnceTheirFolderCanBeWritten(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	chat := r.chat(t, "")
+	block := func() {
+		t.Helper()
+		if err := os.RemoveAll(r.attachments); err != nil {
+			t.Fatal(err)
+		}
+		write(t, r.attachments, nil)
+		query := url.Values{"chat": {chat}, "id": {uuid.NewV7().String()}, "name": {"shot.png"}}
+		if status, answer := r.request(t, http.MethodPut, query, bytes.NewReader(png), nil); status != http.StatusInternalServerError {
+			t.Fatalf("an upload with no folder to write in answered %d %s, want 500", status, answer)
+		}
+		if err := os.Remove(r.attachments); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	block()
+	r.upload(t, chat, uuid.NewV7().String(), "shot.png", png)
+	block()
+	r.upload(t, chat, uuid.NewV7().String(), "shot.png", png)
+}
+
 func TestAnUploadOverTheCapIsRefusedAndLeavesNothing(t *testing.T) {
 	t.Parallel()
 	r := start(t)

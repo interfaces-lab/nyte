@@ -250,6 +250,13 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		if err := setModel(ctx, tx, p.Chat, p.Model, p.Thinking); err != nil {
 			return err
 		}
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+		if err := sendOn(ctx, tx, &chat); err != nil {
+			return err
+		}
 		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text, Files: files}})
 	})
 }

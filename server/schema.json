@@ -469,7 +469,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. With worktree, the server first makes a linked work tree of folder's repository on a new branch, worktree.branch, which starts at worktree.from, and the chat's folder is the same folder inside it. It starts clean: none of folder's uncommitted changes go with it. A worktree git can't make is refused with what git said, and so is worktree with side_of. Deleting the chat leaves the work tree and its branch. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. A chat that has no message yet can be created again under its ID with another folder, model, thinking level or tools, and takes them; a resend of the same call leaves what was changed since as it is. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. With worktree, the server first makes a linked work tree of folder's repository on a new branch, worktree.branch, which starts at worktree.from, and the chat's folder is the same folder inside it. It starts clean: none of folder's uncommitted changes go with it. A worktree git can't make is refused with what git said, and so is worktree with side_of. Deleting the chat leaves the work tree and its branch. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -541,7 +541,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same title, model and thinking level. The copy is a chat of its own, its tree only the path copied: what happens in one doesn't reach the other, and messages waiting in the inbox stay with the chat. An entry that is part of a run still going is refused, and so is one that would leave a tool call without its result. The ID of a chat that was deleted is refused as a conflict. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same model and thinking level, and its title marked as a copy. The copy is a chat of its own, its tree only the path copied: what happens in one doesn't reach the other, and messages waiting in the inbox stay with the chat. An entry that is part of a run still going is refused, and so is one that would leave a tool call without its result. The ID of a chat that was deleted is refused as a conflict. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3509,12 +3509,20 @@
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
+            "id": {
+              "type": "string",
+              "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
+            },
             "version": { "type": "integer" },
             "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
             "origin": { "type": "string" },
             "base": {
               "type": "string",
               "description": "the text of the file that the unsaved text was made from, to send with text another server held. The document is in conflict when its file holds another text now"
+            },
+            "restores": {
+              "type": "string",
+              "description": "a name for the text that a server which lost it had taken, when these changes give it again. The document lists it under restored, so that another client that had the same text knows it is there"
             }
           },
           "required": ["folder", "path", "version", "changes"],
@@ -3536,14 +3544,21 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "id": {
+              "type": "string",
+              "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
+            }
+          },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/workspace.Opened" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only what else it says. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file on disk, or absent; dirty says the text differs from the file it was made from, and conflict that the file holds another text by now. base is that file, sent with unsaved text to a follower that can't know it: a client that keeps it can send its unsaved text to a server that restarted. The conflict ends when the file is again as it was. unreadable says why a file that is there can't be read as text for now, and the text stays. path is where files.move took the file, relative to folder, and the document goes along. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only what else it says. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file on disk, or absent; dirty says the text differs from the file it was made from, and conflict that the file holds another text by now. base is that file, sent with unsaved text to a follower that can't know it: a client that keeps it can send its unsaved text to a server that lost it, which unsaved_id of server.version tells. The conflict ends when the file is again as it was. unreadable says why a file that is there can't be read as text for now, and the text stays. path is where files.move took the file, relative to folder, and the document goes along. The path it was opened at leads there too, until a file is there again: documents.open and documents.read follow it and say path, and the calls that change something are refused as not_found. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3554,7 +3569,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "id": {
+              "type": "string",
+              "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
+            }
+          },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -3574,7 +3596,12 @@
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
-            "merge": { "type": "boolean" }
+            "id": {
+              "type": "string",
+              "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
+            },
+            "merge": { "type": "boolean" },
+            "version": { "type": "integer" }
           },
           "required": ["folder", "path"],
           "additionalProperties": false
@@ -3585,7 +3612,7 @@
           "required": ["version"]
         }
       },
-      "description": "Replace a document's text with its file's, which drops the unsaved changes. With merge, the unsaved changes are kept and merged with the file's as git merge-file merges them: where both changed the same lines, both stay in the text between conflict markers. Either way the conflict is settled, and the text arrives as a change with the origin disk or merge. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Replace a document's text with its file's, which drops the unsaved changes. With merge, the unsaved changes are kept and merged with the file's as git merge-file merges them: where both changed the same lines, both stay in the text between conflict markers. Either way the conflict is settled, and the text arrives as a change with the origin disk or merge. A change that takes it back out, as an undo does, brings the conflict back until the text is saved with overwrite. With version, a document that has changed since that version is left as it is, and the call fails with conflict. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3598,6 +3625,10 @@
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
+            "id": {
+              "type": "string",
+              "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
+            },
             "overwrite": { "type": "boolean" }
           },
           "required": ["folder", "path"],
@@ -3773,7 +3804,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Copy a file, or a folder with everything in it, making the folders above where the copy goes. A path that is already taken is a conflict, and so is a folder copied into itself. A symbolic link is copied as a link. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Copy a file, or a folder with everything in it, making the folders above where the copy goes. A path that is already taken is a conflict, and so is a folder copied into itself. A symbolic link is copied as a link. A named pipe, a socket or a device has nothing to copy: one in a folder is left out, and one asked for by name is refused. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4092,6 +4123,60 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "git.check_commit": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "stage": { "type": "array", "items": { "type": "string" } },
+            "push": { "type": "boolean" }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "commit": { "type": "array", "items": { "type": "string" } },
+            "push": { "type": "array", "items": { "type": "string" } },
+            "state": { "type": "string" }
+          },
+          "required": ["commit", "push", "state"]
+        }
+      },
+      "description": "Say what of the repository's own a commit would run that is off because its folder isn't trusted, without committing. commit has what git.commit with the same stage would run, and push, when it is asked for, what a git.push after it would, each named as git.status names it in withheld. folder is the one to trust with workspace.trust, and is absent when nothing is off, or when trusting the folder wouldn't change it. state stands for the branch, its commit, the files that would go into the commit as they are now, and the contents of what would run: the repository's config with all it includes, its hook files, and the files its filters, named hooks and signing have as their command, but not what those call in turn. The call is refused when that can't be read, and when the commit, or the push it is asked for, would use anything else of the repository's own: a setting that isn't known to start nothing, a submodule, and for a push connection settings or a remote on this machine. With state as expect, git.commit makes that commit or none. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "git.check_push": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "pull_request": { "type": "string" }
+          },
+          "required": ["folder", "pull_request"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "remote": { "type": "string" }, "ref": { "type": "string" } },
+          "required": ["remote", "ref"]
+        }
+      },
+      "description": "Say where git.push would push the branch pull_request for a pull request, without pushing, and refuse it as git.push would. It asks the remote, so ask before a commit that is only wanted with the push. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "git.checkout": {
       "type": "object",
       "properties": {
@@ -4110,7 +4195,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Switch to a branch. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Switch to a branch. It is refused where it would write over a file that git ignores or doesn't track. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4123,7 +4208,8 @@
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
             "message": { "type": "string" },
-            "stage": { "type": "array", "items": { "type": "string" } }
+            "stage": { "type": "array", "items": { "type": "string" } },
+            "expect": { "type": "string" }
           },
           "required": ["folder", "message"],
           "additionalProperties": false
@@ -4134,7 +4220,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Commit what is staged, with the user's git, so their hooks, signing and identity apply. stage has paths to stage first, as git.stage takes them: a folder stands for all that changed in it, and . for the whole repository. When the commit fails, what stage added is unstaged again. A commit while a file is conflicted is refused and names the files. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Commit what is staged, with the user's git, so their hooks, signing and identity apply. stage has paths to stage first, as git.stage takes them: a folder stands for all that changed in it, and . for the whole repository. When the commit fails, what stage added is unstaged again, but for a file that something else has staged since. expect is a state that git.check_commit answered: when the branch, the files or what the commit would run have changed since, nothing is staged or committed. Trusting the folder changes none of them. A commit while a file is conflicted is refused and names the files. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4146,7 +4232,8 @@
           "type": "object",
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
-            "paths": { "type": "array", "items": { "type": "string" } }
+            "paths": { "type": "array", "items": { "type": "string" } },
+            "staged": { "type": "boolean" }
           },
           "required": ["folder", "paths"],
           "additionalProperties": false
@@ -4157,7 +4244,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is moved to the user's Trash. An untracked folder that is a repository of its own is refused, and nothing is discarded. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is moved to the user's Trash. With staged, what is staged goes too: a file goes back to the last commit, one that isn't in it is moved to the Trash, and a renamed one gets its old name back. An untracked folder that is a repository of its own is refused, and so is a file that something else is in the place of. What can be refused is before anything is changed. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4255,14 +4342,15 @@
           "type": "object",
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
-            "id": { "$ref": "#/$defs/id.Push" }
+            "id": { "$ref": "#/$defs/id.Push" },
+            "pull_request": { "type": "string" }
           },
           "required": ["folder", "id"],
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/workspace.Push" }
       },
-      "description": "Push the current branch with the user's git. It goes to its upstream, or when it has none, to the repository's only remote, else origin, under the same name, which becomes its upstream. The caller makes the ID, and one ID pushes once: the intent is saved before git runs and the outcome after, and sending the ID again answers with what was saved. If the server died in between, the same call asks the remote what it has and answers pushed, failed if the push never arrived, or unknown with what the remote holds. The server never pushes again on its own. outcome is pushed, up_to_date, rejected, failed or unknown. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Push the current branch with the user's git. It goes to its upstream, or when it has none, to the repository's only remote, else origin, under the same name, which becomes its upstream. pull_request is the branch to push for a pull request, which may go to no branch but its own: the push is refused when HEAD is no longer on that branch, when the branch would go to one of another name, and when it is the default branch of the remote it goes to, or that remote names none. The remote is asked, and nothing is sent when the push is refused. The caller makes the ID, and one ID pushes once: the intent is saved before git runs and the outcome after, and sending the ID again answers with what was saved. If the server died in between, the same call asks the remote what it has and answers pushed, failed if the push never arrived, or unknown with what the remote holds. The server never pushes again on its own. outcome is pushed, up_to_date, rejected, failed or unknown. A remote with several addresses answers with the worst of theirs, and detail says which took the push. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4373,7 +4461,7 @@
         "events": { "$ref": "#/$defs/workspace.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a folder's repository. Replace your view on every event, including the initial one. repository includes the worktree root, HEAD, branch, upstream and current operation. It is absent while there is no repository. files lists dirty paths in order, up to 500 files or 64 KiB of rows. more counts the omitted files. Read git.status for all of them. Compare a file's id to tell when to refresh its patch, even if its status is unchanged. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. The cursor identifies the state after a write. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Follow a folder's repository. Replace your view on every event, including the initial one. repository includes the worktree root, HEAD, branch, upstream and current operation. withheld names what the repository sets up that is off because its folder isn't trusted, as workspace.trust says: its filters and hooks, such as \"filter git-crypt\" and \"hook pre-commit\", \"connection settings\" for SSH, HTTP or credential settings of its own, and each remote on this machine, such as \"remote origin\", whose hooks a push would run. A call that needs one is refused, and with a filter off, a file it handles can be listed as changed when it isn't. A change also in a submodule's own files is not looked for there. It is absent while there is no repository. files lists dirty paths in order, up to 500 files or 64 KiB of rows. more counts the omitted files, and more_staged those of them with something staged. Read git.status for all of them. Compare a file's id to tell when to refresh its patch, even if its status is unchanged. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. The cursor identifies the state after a write. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4386,6 +4474,7 @@
           "type": "object",
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
+            "branch": { "type": "string" },
             "title": { "type": "string" },
             "body": { "type": "string" },
             "draft": { "type": "boolean" }
@@ -4395,7 +4484,7 @@
         },
         "result": { "$ref": "#/$defs/workspace.PullRequestOpened" }
       },
-      "description": "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them. Push the branch first. Without a title or a body, gh fills what is missing from the branch's commits; draft opens it as a draft. GitHub holds one open pull request per branch, so sending the call again is safe: when one is open, outcome is exists and it is that one, with nothing opened. Otherwise outcome is created. gh missing or signed out, no GitHub remote, HEAD on no branch, and what gh refuses come back as a conflict that says why. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them. Push the branch first. branch is the one the caller means, and the call is refused when HEAD is no longer on it. Without a title or a body, gh fills what is missing from the branch's commits; draft opens it as a draft. GitHub holds one open pull request per branch, so sending the call again is safe: when one is open, outcome is exists and it is that one, with nothing opened. Otherwise outcome is created. gh missing or signed out, no GitHub remote, HEAD on no branch, and what gh refuses come back as a conflict that says why. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4537,6 +4626,26 @@
       "ordered": true,
       "repeatable": true
     },
+    "inbox.release": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/id.Entry" } }
+          },
+          "required": ["chat", "items"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Say that a client has put messages a stop took back in a draft that it keeps, so the chat no longer holds them for one. Until then every read of the chat has them in withdrawn, also after a restart of the server. Releasing them again changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "inbox.remove": {
       "type": "object",
       "properties": {
@@ -4572,7 +4681,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4589,13 +4698,17 @@
         "events": {
           "type": "object",
           "properties": {
-            "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/api.JSONObject" } }
+            "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/api.JSONObject" } },
+            "off": {
+              "$ref": "#/$defs/language.Off",
+              "description": "why no server is started for the file, when that is for want of trust. diagnostics is empty then and says nothing of the file. The call stays open, and an event without it comes once the folder is trusted and the server answers"
+            }
           },
           "required": ["diagnostics"]
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. Cancel the call to stop. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. Cancel the call to stop. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4637,7 +4750,7 @@
         },
         "result": { "type": "object", "properties": { "result": true }, "required": ["result"] }
       },
-      "description": "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4659,7 +4772,7 @@
           "required": ["servers"]
         }
       },
-      "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4687,7 +4800,7 @@
           "required": ["types", "modifiers", "data"]
         }
       },
-      "description": "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4737,7 +4850,7 @@
           "required": ["uses", "others", "state"]
         }
       },
-      "description": "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5024,6 +5137,22 @@
         "result": { "type": "object", "properties": {} }
       },
       "description": "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was. Later entries for the same model win.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.update_agent": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" } },
+          "required": ["provider"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": { "version": { "type": "string" } } }
+      },
+      "description": "Update an agent on the server's machine, by its provider ID, with the installer it came from. models.watch says in the provider's update which are behind, whether this can update them, and how one that was started goes. An update goes on when the call is cancelled or its connection drops. It doesn't start while chats use the agent, and chats that need the agent meanwhile wait for it. Answers with the version it runs now. Without one it wasn't updated, and the provider's update says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -5486,6 +5615,44 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "programs.find": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "description": "the program's name, such as codex" },
+            "path": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the folders to look in, in order; one that isn't absolute is passed over"
+            },
+            "outside": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "folders whose programs are passed over"
+            }
+          },
+          "required": ["name", "path"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "what to run, before the program's own arguments; absent when there is no such program"
+            }
+          }
+        }
+      },
+      "description": "Find how to start a program in a folder that mustn't choose what runs. The shim of a version manager runs what the folder it is started in names, so the answer is the program behind it, as the owner chose it outside of every folder. A script that env would find an interpreter for comes with that interpreter, found the same way. A shim whose program can't be told is passed over, and so is a script whose env does more than that.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
+    },
     "review.keep": {
       "type": "object",
       "properties": {
@@ -5544,6 +5711,53 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "review.undo": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "version": {
+              "type": "integer",
+              "description": "the entry's version, as review.watch last sent it"
+            },
+            "id": {
+              "type": "string",
+              "description": "the id of the file's document, as documents.open last sent it"
+            },
+            "document": {
+              "type": "integer",
+              "description": "the version of the file's document, as documents.open last sent it"
+            },
+            "edit": {
+              "$ref": "#/$defs/review.Edit",
+              "description": "the one to undo. Leave it out to undo every edit in the file"
+            }
+          },
+          "required": ["folder", "path", "version", "document"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "integer",
+              "description": "how many edits stay because unsaved text changes the same lines"
+            },
+            "removed": {
+              "type": "boolean",
+              "description": "the agent made the file, nothing else was in it, and it is in the Trash"
+            }
+          }
+        }
+      },
+      "description": "Take an agent's changes to a file, at path relative to folder, back out of it: one edit, or all of them. They go from the file and from its document at once, and text in the document that isn't saved stays there, unsaved. A change stays where unsaved text changes the same lines, and left says how many did. A file that an agent made, with nothing else in it or in its document, goes to the Trash. When the entry or the document is at another version, the file changed on disk, or edit isn't in it, the call is a conflict that changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "review.watch": {
       "type": "object",
       "properties": {
@@ -5556,7 +5770,7 @@
         "events": { "$ref": "#/$defs/review.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. Writes from outside the server, such as another editor's, are not folded and show in the difference. To undo a change, put its lines back as base has them and save: once the file is as base has it, its entry is gone. To undo a file an agent made, remove it with files.remove, which drops its entry. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
+      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. Writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5629,6 +5843,15 @@
             "cut_off": {
               "type": "boolean",
               "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
+            },
+            "untrusted": {
+              "type": "boolean",
+              "description": "the owner doesn't trust the chat's folder and the whole of the repository it is in, or it can't be told; an agent with a trust of its own must not be made to trust the folder"
+            },
+            "distrust": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the folders an agent with a trust of its own has to take for untrusted in this run, whatever it has on file, because the owner denied the chat's folder or one around it whose config the agent would load; absent in a folder nobody decided on"
             },
             "tools": {
               "type": "array",
@@ -5707,6 +5930,15 @@
               "type": "boolean",
               "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
             },
+            "untrusted": {
+              "type": "boolean",
+              "description": "the owner doesn't trust the chat's folder and the whole of the repository it is in, or it can't be told; an agent with a trust of its own must not be made to trust the folder"
+            },
+            "distrust": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the folders an agent with a trust of its own has to take for untrusted in this run, whatever it has on file, because the owner denied the chat's folder or one around it whose config the agent would load; absent in a folder nobody decided on"
+            },
             "tools": {
               "type": "array",
               "items": { "$ref": "#/$defs/chats.ToolKind" },
@@ -5765,6 +5997,15 @@
               "type": "boolean",
               "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
             },
+            "untrusted": {
+              "type": "boolean",
+              "description": "the owner doesn't trust the chat's folder and the whole of the repository it is in, or it can't be told; an agent with a trust of its own must not be made to trust the folder"
+            },
+            "distrust": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the folders an agent with a trust of its own has to take for untrusted in this run, whatever it has on file, because the owner denied the chat's folder or one around it whose config the agent would load; absent in a folder nobody decided on"
+            },
             "tools": {
               "type": "array",
               "items": { "$ref": "#/$defs/chats.ToolKind" },
@@ -5810,7 +6051,7 @@
           "required": ["run"]
         }
       },
-      "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
+      "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. After the failures quota, auth and context_window, which the next message would only meet again, what waits is held instead, as after a stop, until inbox.deliver or another message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -5981,11 +6222,30 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Go on with the chat's newest run after it failed: the same run goes back in the queue and is claimed again from the entries it saved, with the chat's model as it is now. A reply it was cut off in is left off the chat's path. A run that is queued or going already isn't changed. A run that didn't fail, isn't the newest, or that the chat has moved away from is refused as a conflict, and so is a subagent's.",
+      "description": "Go on with the chat's newest run after it failed: the same run goes back in the queue and is claimed again from the entries it saved, with the chat's model as it is now. A reply it was cut off in is removed from the chat, and one the engine saved whole stays; an external agent keeps both, and goes on from them. The run's created_at is then the time of the retry. A held inbox stays held, also once the run completes. A run that is queued or going already isn't changed. A run that didn't fail, isn't the newest, or that the chat has moved away from is refused as a conflict, and so is a subagent's.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
+    },
+    "runs.spend": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "usage": { "$ref": "#/$defs/store.Usage" }
+          },
+          "required": ["run", "usage"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Add tokens and cost to a claimed run that no message carries, such as what an agent reports once its turn is over and it wrote nothing more. Give what a response took with its message, in runs.append, instead.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
     },
     "runs.stop": {
       "type": "object",
@@ -5995,7 +6255,11 @@
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
             "run": { "$ref": "#/$defs/id.Run" },
-            "force": { "type": "boolean" }
+            "force": { "type": "boolean" },
+            "keep": {
+              "type": "boolean",
+              "description": "the caller calls inbox.release once a draft holds what was withdrawn"
+            }
           },
           "required": ["chat", "run"],
           "additionalProperties": false
@@ -6011,7 +6275,7 @@
           }
         }
       },
-      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs of the subagents it waits on, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and those subagents' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Subagents in the background go on, and each reports to the chat when it ends. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.",
+      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs of the subagents it waits on, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and those subagents' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Subagents in the background go on, and each reports to the chat when it ends. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. With keep, the chat holds them until inbox.release, and shows them to other clients once the caller's connection is gone; without it, the answer releases them. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6279,6 +6543,8 @@
             "address": { "type": "string" },
             "home": { "type": "string" },
             "started_at": { "type": "string" },
+            "stopping_at": { "type": "string" },
+            "unsaved_id": { "type": "string" },
             "revision": { "type": "integer" },
             "oldest_client": { "type": "integer" }
           },
@@ -6298,18 +6564,31 @@
           "properties": {
             "if_safe": {
               "type": "boolean",
-              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
+              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, no program under a debugger, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
             },
             "if_saved": {
               "type": "boolean",
               "description": "stop only when no open document has unsaved text; otherwise the call fails with conflict and the server carries on"
+            },
+            "if_kept": {
+              "type": "boolean",
+              "description": "stop only when all unsaved text could be kept for the next server; otherwise the call fails with conflict, naming the files, and the server carries on"
             }
           },
           "additionalProperties": false
         },
-        "result": { "type": "object", "properties": {} }
+        "result": {
+          "type": "object",
+          "properties": {
+            "lost": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the files whose unsaved text couldn't be written for the next server, which has it as the stop before this one left it, if at all"
+            }
+          }
+        }
       },
-      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.",
+      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, the programs under a debugger are ended, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, a program is under a debugger, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. Unsaved text is kept: the server writes it to files of its own before it waits for anything, and the next one puts it back in the documents before it answers a call. A file that changed on disk meanwhile is then a conflict. With if_kept, the call fails with conflict and names the files when some of that text can't be written, and the server carries on; without it the server stops all the same, and lost names them. Once the server has begun to stop, a call that changes a document or its unsaved text is refused with canceled, so no text is taken and then lost, and none that was dropped comes back.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6379,13 +6658,15 @@
             "address": { "type": "string" },
             "home": { "type": "string" },
             "started_at": { "type": "string" },
+            "stopping_at": { "type": "string" },
+            "unsaved_id": { "type": "string" },
             "revision": { "type": "integer" },
             "oldest_client": { "type": "integer" }
           },
           "required": ["version", "build", "schema", "id", "name", "revision", "oldest_client"]
         }
       },
-      "description": "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest. The revision counts the changes to what clients see of the API, and a server of an earlier version, which leaves it out, is at 0. A client knows from its generated types the revision each method and param came in, so it can turn off what this server lacks. oldest_client is the oldest revision a client can be generated from and still read every answer: an older one has to be updated. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out.",
+      "description": "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest. The revision counts the changes to what clients see of the API, and a server of an earlier version, which leaves it out, is at 0. A client knows from its generated types the revision each method and param came in, so it can turn off what this server lacks. oldest_client is the oldest revision a client can be generated from and still read every answer: an older one has to be updated. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out. stopping_at is when server.stop was called, while it hasn't refused: a stop takes well under 30 seconds to answer, so a server that still reports it after that hangs. unsaved_id names the unsaved text of documents that this server and those before it were given. It stays the same over a restart that kept all of it, and is another when some may be lost, as in a crash. So a client gives unsaved text that a server took back only to a server with another unsaved_id. A server of an earlier version leaves it out, and keeps no text when it stops.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -6406,6 +6687,8 @@
             "address": { "type": "string" },
             "home": { "type": "string" },
             "started_at": { "type": "string" },
+            "stopping_at": { "type": "string" },
+            "unsaved_id": { "type": "string" },
             "revision": { "type": "integer" },
             "oldest_client": { "type": "integer" }
           },
@@ -6425,7 +6708,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Work" }
       },
-      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
+      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. The server keeps that text as it stops, and the next one has it again as unsaved text. A server that is killed or crashes loses what was typed since it started: documents.save writes it to the file. debugging lists the programs under a debugger, which end with the server where they are. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the programs under a debugger, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7119,7 +7402,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say whether the owner trusts a folder, which decides two things. One is what the folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. The other is what the folder may have started: the commands and language servers its .nyte/code.json declares, as checkers for code.check, as test runners for tests.run, and as the way a built-in language server is started there. In a folder that is not trusted none of those is started, and each answer that would have used one says so. Nothing in the file can make its folder trusted: only this call does, and the file is read again by each call, as it is then. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted, except a linked worktree, which is trusted as its repository's main checkout is. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.",
+      "description": "Say whether the owner trusts a folder, which decides four things. One is what the folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. The other is what the folder may have started: the commands and language servers its .nyte/code.json declares, as checkers for code.check, as test runners for tests.run, and as the way a built-in language server is started there, and with them the folder's own language servers, such as those in its node_modules/.bin, and what a language server would load or run there, such as the folder's TypeScript, Python or Rust toolchain. In a folder that is not trusted none of those is started, and each answer that would have used one says so. What a caller asks to have run is run in every folder: its tests with tests.run and profile.capture, its programs with debug.launch, a terminal, and an agent with its tools. Nothing in the file can make its folder trusted: only this call does, and the file is read again by each call, as it is then. The third is what the folder's git repository may start: the filters, hooks and other programs its own config names, and its hook files. In a folder that is not trusted git runs without them, git.status names them in withheld, and a call that would write a file or commit without one is refused. The owner's own, from their git config, run in every folder. The fourth is what Codex keeps of its own: in a trusted folder it marks the repository as trusted in the owner's ~/.codex/config.toml and loads the project's .codex/config.toml with the MCP servers in it. In a folder that is not trusted, or in a repository that isn't trusted whole, Nyte has it mark nothing, and it loads them only where it trusts the folder already. In a folder the owner denied it loads none of them, whatever it has marked. Nothing here takes back what Codex has marked. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted, except a linked worktree, which is trusted as its repository's main checkout is, or as the repository is when it is bare. Folders are compared by where they really are, so a decision counts under every name that leads to the folder. A folder denied in the main checkout is denied in a worktree too, unless the worktree's own was decided on by itself. What can't be told for sure is not trusted. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -7134,7 +7417,7 @@
           "required": ["folders"]
         }
       },
-      "description": "List the folders the owner trusts, by path, as workspace.trust decided. A folder below one of them is trusted too unless workspace.trust decided otherwise for it, and is listed only when it was decided on by itself. Call workspace.trust for a folder without trusted to take its trust back.",
+      "description": "List the folders the owner trusts, by path with links followed, each once, as workspace.trust decided. A folder below one of them is trusted too unless workspace.trust decided otherwise for it, and is listed only when it was decided on by itself. Call workspace.trust for a folder without trusted to take its trust back.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7956,7 +8239,12 @@
         "inbox": { "type": "array", "items": { "$ref": "#/$defs/store.Item" } },
         "waiting": { "type": "integer" },
         "waiting_ids": { "type": "array", "items": { "$ref": "#/$defs/id.Entry" } },
-        "live": { "$ref": "#/$defs/chats.Live" }
+        "live": { "$ref": "#/$defs/chats.Live" },
+        "withdrawn": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.Withdrawn" },
+          "description": "the messages a stop took back that no client has in a draft yet, oldest first: put them in the chat's draft, and call inbox.release once it is kept. While the client that asked for the stop with keep is connected they are left to it"
+        }
       },
       "required": ["read_through", "chat", "turns", "runs", "inbox"]
     },
@@ -8716,11 +9004,15 @@
         },
         "reason": {
           "type": "string",
-          "description": "why an answer is unavailable: the provider does not offer the operation, or it is not installed, with what to install, or it failed"
+          "description": "why an answer is unavailable: the provider does not offer the operation, or it is not installed, with what to install, or it failed, or it is not started because it would run what is in a folder that is not trusted"
         },
         "declared": {
           "type": "string",
           "description": "what the folder's .nyte/code.json declares for the provider that it was started without, and why: the folder is not trusted, or the file can't be read. Absent when it declares nothing for it, or it was used"
+        },
+        "untrusted": {
+          "type": "string",
+          "description": "what of the folder's the provider ran without, such as the folder's own TypeScript, because the folder is not trusted. Only its owner can trust it, as workspace.trust says. Absent when nothing was left out"
         }
       },
       "required": ["state"]
@@ -8960,13 +9252,16 @@
         "name": { "type": "string" },
         "state": {
           "$ref": "#/$defs/language.State",
-          "description": "ready, failed or missing; never starting, since the call waits"
+          "description": "ready, failed, missing, or untrusted for one that is not started because it would run what is in a folder that is not trusted; never starting, since the call waits"
         },
         "root": {
           "type": "string",
           "description": "the absolute folder it runs for; absent when it isn't running"
         },
-        "message": { "type": "string", "description": "why it failed, or what to install" },
+        "message": {
+          "type": "string",
+          "description": "why it failed or is not started, what to install, or what it runs without because the folder is not trusted"
+        },
         "files": {
           "type": "integer",
           "description": "how many files it serves under the folder asked about; absent when one file was"
@@ -10201,6 +10496,20 @@
       "required": ["provider", "id", "folder", "title", "updated_at", "continuable"]
     },
     "language.Coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
+    "language.Off": {
+      "type": "object",
+      "properties": {
+        "why": {
+          "type": "string",
+          "description": "what isn't trusted, and what the server would run there, as a clause"
+        },
+        "folder": {
+          "type": "string",
+          "description": "the folder to trust, with workspace.trust; absent when it is one below the server's root"
+        }
+      },
+      "required": ["why"]
+    },
     "language.Progress": {
       "type": "object",
       "properties": {
@@ -10214,7 +10523,10 @@
       },
       "required": ["title"]
     },
-    "language.State": { "type": "string", "enum": ["starting", "ready", "failed", "missing"] },
+    "language.State": {
+      "type": "string",
+      "enum": ["starting", "ready", "failed", "missing", "untrusted"]
+    },
     "language.Status": {
       "type": "object",
       "properties": {
@@ -10222,6 +10534,10 @@
         "root": { "type": "string" },
         "state": { "$ref": "#/$defs/language.State" },
         "message": { "type": "string" },
+        "untrusted": {
+          "type": "string",
+          "description": "the folder that isn't trusted, for which the server is not started, or runs without what message says; workspace.trust of it changes that. Absent when trusting a folder changes nothing, or when the one that isn't trusted is below the root"
+        },
         "progress": { "$ref": "#/$defs/language.Progress" },
         "declared": {
           "type": "string",
@@ -10331,7 +10647,15 @@
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/models.Account" } },
         "limits": { "$ref": "#/$defs/models.Limits" },
         "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } },
-        "offers": { "type": "integer" }
+        "offers": { "type": "integer" },
+        "version": {
+          "type": "string",
+          "description": "the version of the agent on the server's machine, when the engine could read it"
+        },
+        "update": {
+          "$ref": "#/$defs/models.Update",
+          "description": "there while the agent on the server's machine is behind what its installer offers"
+        }
       },
       "required": ["id", "name", "configured", "sign_in", "accounts", "models"]
     },
@@ -10361,6 +10685,27 @@
       "type": "string",
       "enum": ["open", "paste", "choose", "waiting", "done", "failed"]
     },
+    "models.Update": {
+      "type": "object",
+      "properties": {
+        "latest": { "type": "string", "description": "the version its installer would install" },
+        "command": {
+          "type": "string",
+          "description": "what updates it, as a person would type it on the server's machine"
+        },
+        "runs": {
+          "type": "boolean",
+          "description": "models.update_agent can run the command. Without it, the owner has to"
+        },
+        "state": {
+          "$ref": "#/$defs/models.UpdateState",
+          "description": "where the last models.update_agent stands: waiting for another update, running, or failed. Without one, none was asked for since the version came out"
+        },
+        "message": { "type": "string", "description": "what the update is doing, or why it failed" }
+      },
+      "required": ["latest", "command"]
+    },
+    "models.UpdateState": { "type": "string", "enum": ["waiting", "running", "failed"] },
     "models.View": {
       "type": "object",
       "properties": {
@@ -10514,6 +10859,25 @@
         "path": { "type": "string" }
       },
       "required": ["name", "description", "scope", "path"]
+    },
+    "review.Edit": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "description": "the first line of base that it changed, from 0"
+        },
+        "end": {
+          "type": "integer",
+          "description": "the line of base after the last that it changed, which is start when it only added lines"
+        },
+        "at": { "type": "integer", "description": "where it is in the file, as a line from 0" },
+        "text": {
+          "type": "string",
+          "description": "the lines that it put there, which are empty when it only took lines out"
+        }
+      },
+      "required": ["start", "end", "at", "text"]
     },
     "review.File": {
       "type": "object",
@@ -11621,7 +11985,8 @@
         "cursor": { "$ref": "#/$defs/api.Cursor" },
         "repository": { "$ref": "#/$defs/workspace.Repository" },
         "files": { "type": "array", "items": { "$ref": "#/$defs/workspace.File" } },
-        "more": { "type": "integer" }
+        "more": { "type": "integer" },
+        "more_staged": { "type": "integer" }
       },
       "required": ["cursor", "files"]
     },
@@ -11785,6 +12150,10 @@
     "workspace.Opened": {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "string",
+          "description": "names the document, wherever files.move takes its file. Send it along with every call about the document"
+        },
         "version": { "type": "integer" },
         "text": { "type": "string", "description": "the whole text, when from is absent" },
         "from": {
@@ -11803,6 +12172,15 @@
         "base": {
           "type": "string",
           "description": "the text of the file that unsaved text was made from, when the events so far don't tell it"
+        },
+        "restored": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "with the whole text, the texts it was given again, as restores of documents.change named them"
+        },
+        "kept": {
+          "type": "string",
+          "description": "with the whole text, what documents.read says"
         },
         "origin": { "type": "string" },
         "disk": { "type": "string" },
@@ -11881,15 +12259,33 @@
         "head": { "type": "string" },
         "branch": { "type": "string" },
         "upstream": { "$ref": "#/$defs/workspace.Upstream" },
-        "operation": { "type": "string" }
+        "operation": { "type": "string" },
+        "withheld": { "type": "array", "items": { "type": "string" } }
       },
       "required": ["root"]
     },
     "workspace.Revision": {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "string",
+          "description": "names the document, wherever files.move takes its file. Send it along with every call about the document"
+        },
         "version": { "type": "integer" },
         "text": { "type": "string" },
+        "path": {
+          "type": "string",
+          "description": "where the file is now, relative to folder, once files.move took it from the path that was asked for"
+        },
+        "restored": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the texts it was given again, as restores of documents.change named them"
+        },
+        "kept": {
+          "type": "string",
+          "description": "names the text that the server before this one left as it stopped, when the document began as that. After a crash the document begins as it again: at version 1, a client whose text went on from the one of that name has all of it and more"
+        },
         "origin": { "type": "string" },
         "disk": { "type": "string" },
         "dirty": { "type": "boolean" },
@@ -12068,6 +12464,8 @@
     "git.blob",
     "git.branch",
     "git.changes",
+    "git.check_commit",
+    "git.check_push",
     "git.checkout",
     "git.commit",
     "git.discard",
@@ -12087,6 +12485,7 @@
     "inbox.deliver",
     "inbox.edit",
     "inbox.move",
+    "inbox.release",
     "inbox.remove",
     "language.apply",
     "language.diagnostics",
@@ -12109,6 +12508,7 @@
     "models.set_enabled",
     "models.set_listing",
     "models.set_listings",
+    "models.update_agent",
     "models.watch",
     "moves.apply",
     "moves.land",
@@ -12125,8 +12525,10 @@
     "profile.remove",
     "profile.saved",
     "profile.top",
+    "programs.find",
     "review.keep",
     "review.keep_all",
+    "review.undo",
     "review.watch",
     "runs.append",
     "runs.attachment",
@@ -12142,6 +12544,7 @@
     "runs.report",
     "runs.result",
     "runs.retry",
+    "runs.spend",
     "runs.stop",
     "runs.take",
     "secrets.list",
@@ -12270,7 +12673,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "01de32366544",
+  "hash": "45d381629a96",
   "services": {
     "type": "object",
     "properties": {
@@ -12538,6 +12941,21 @@
             "additionalProperties": false,
             "callers": ["engine"]
           },
+          "models.update_agent": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": { "provider": { "type": "string" } },
+                "required": ["provider"]
+              },
+              "result": { "type": "object", "properties": { "version": { "type": "string" } } }
+            },
+            "description": "Update an agent on this machine with the installer it came from, and publish how it goes in the provider's update. Finish an update that was started even when the call is cancelled, since an installer can't be stopped halfway. Hold new runs with the agent back while it is replaced, and don't start while chats use it. Answer with the version it runs now, or with none when it wasn't updated, once the provider's update says why.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
           "accounts.select": {
             "type": "object",
             "properties": {
@@ -12697,6 +13115,7 @@
         "description": "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models. When none does, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.",
         "required": [
           "models.refresh",
+          "models.update_agent",
           "accounts.select",
           "accounts.rename",
           "accounts.remove",

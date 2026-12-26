@@ -343,14 +343,8 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 		}
 	}
 
-	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
-		Run *struct {
-			ID string `json:"id"`
-		} `json:"run"`
-	}]("")
-
-	if none.Run != nil {
-		t.Errorf("unexpected extra run %s claimed after resume", none.Run.ID)
+	if work := r.Owner().Call("server.work", nil).Decode[workRead](""); len(work.Runs) != 0 {
+		t.Errorf("after the resumed runs finished the server still has the runs %+v, want none", work.Runs)
 	}
 }
 

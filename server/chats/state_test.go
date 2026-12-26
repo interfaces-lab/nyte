@@ -194,7 +194,6 @@ func (s *scene) reported(child string) {
 
 	s.held.Reply("found it")
 	s.held.Finish()
-	s.remove("later")
 }
 
 func (s *scene) stopAll(chat string) {
@@ -222,7 +221,7 @@ func TestDeletingAChat(t *testing.T) {
 		s.Owner().Call("chats.fork", params{"chat": s.chat, "id": forked}).AssertOK()
 		s.reported(child)
 
-		if waiting := s.read(s.chat).Inbox; len(waiting) != 1 || waiting[0].From != child {
+		if waiting := s.read(s.chat).Inbox; len(waiting) != 2 || waiting[1].From != child {
 			t.Fatalf("the subagent's report isn't waiting in its parent's inbox: %+v", waiting)
 		}
 
@@ -298,14 +297,14 @@ func TestDeletingAChat(t *testing.T) {
 		child := s.delegating()
 		s.reported(child)
 
-		if read := s.read(s.chat); len(read.Inbox) != 1 {
+		if read := s.read(s.chat); len(read.Inbox) != 2 {
 			t.Fatalf("the subagent's report isn't waiting in its parent's inbox: %+v", read.Inbox)
 		}
 
 		s.Owner().Call("chats.delete", params{"chat": child}).AssertOK()
 
-		if read := s.read(s.chat); len(read.Inbox) != 0 || len(read.Runs) != 1 {
-			t.Errorf("after its subagent was deleted the parent has the inbox %+v and %d runs, want an empty inbox and its one run", read.Inbox, len(read.Runs))
+		if read := s.read(s.chat); len(read.Inbox) != 1 || read.Inbox[0].Text != "later" || len(read.Runs) != 1 {
+			t.Errorf("after its subagent was deleted the parent has the inbox %+v and %d runs, want only the owner's message and its one run", read.Inbox, len(read.Runs))
 		}
 	})
 }

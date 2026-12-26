@@ -35,6 +35,7 @@ has() {
 	return 1
 }
 key() { printf '%s' "$1" | tr '/:' '__'; }
+[ -f "$state/on-$2" ] && . "$state/on-$2"
 case "$1 $2" in
 "auth status")
 	case $(cat "$state/auth") in
@@ -48,6 +49,10 @@ case "$1 $2" in
 	file="$state/pulls/$(key "$3").json"
 	[ -f "$file" ] || { echo "no pull requests found for branch \"$3\"" >&2; exit 1; }
 	cat "$file"
+	;;
+"pr list")
+	file="$state/pulls/$(key "$(value --head "$@")").list.json"
+	if [ -f "$file" ]; then cat "$file"; else echo '[]'; fi
 	;;
 "pr create")
 	[ -f "$state/refuse" ] && { cat "$state/refuse" >&2; exit 1; }
@@ -187,6 +192,30 @@ func TestGitHubStatusReadsTheBranchsPullRequestFromGH(t *testing.T) {
 	}
 }
 
+func TestABranchNamedANumberIsNoPullRequestsNumber(t *testing.T) {
+	state, path := installGH(t)
+	t.Setenv("PATH", path)
+	r := gitHubRepo(t)
+	r.Git("switch", "-q", "-c", "123")
+	owner := nytetest.New(t).Owner()
+	pull := func(number, state, fork string) string {
+		return `{"number":` + number + `,"title":"T","url":"https://github.com/acme/widgets/pull/` + number + `","state":"` + state + `","isCrossRepository":` + fork + `,"headRefName":"123","baseRefName":"main","statusCheckRollup":[]}`
+	}
+	status := func() workspace.GitHub {
+		return owner.Call("github.status", params{"folder": r.Dir}).Decode[workspace.GitHub]("")
+	}
+
+	state.write(t, "pulls/123.json", pull("123", "OPEN", "false"))
+	if got := status(); got.PullRequest != nil || got.Problem != "" {
+		t.Errorf("a branch 123 with no pull request answered %+v (%s), want none: #123 is another branch's", got.PullRequest, got.Problem)
+	}
+
+	state.write(t, "pulls/123.list.json", "["+pull("9", "OPEN", "true")+","+pull("8", "CLOSED", "false")+","+pull("7", "OPEN", "false")+"]")
+	if got := status(); got.PullRequest == nil || got.PullRequest.Number != 7 {
+		t.Errorf("a branch 123 answered %+v, want its own open pull request #7", got.PullRequest)
+	}
+}
+
 func TestGitHubStatusSaysWhyGHCannotAnswer(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -249,6 +278,66 @@ func TestGHNeverRunsARepositorysFSMonitor(t *testing.T) {
 	nytetest.New(t).Owner().Call("github.status", params{"folder": r.Dir}).AssertOK()
 	if asked, got := lines(t, ran+".gh"), lines(t, ran); asked == 0 || got != 0 {
 		t.Errorf("gh ran %d times and core.fsmonitor from the repository's config %d times, want at least once and never", asked, got)
+	}
+}
+
+func TestAPullRequestOpensForTheBranchItWasAskedFor(t *testing.T) {
+	state, path := installGH(t)
+	t.Setenv("PATH", path)
+	r := gitHubRepo(t)
+	r.Git("branch", "topic")
+	r.Git("branch", "other")
+	owner := nytetest.New(t).Owner()
+	open := params{"folder": r.Dir, "branch": "topic", "title": "Close tabs"}
+
+	r.Git("switch", "-q", "other")
+	refused := owner.Call("github.create_pull_request", open).AssertCode(api.CodeConflict).Err()
+	if refused == nil || !strings.Contains(refused.Message, "topic is no longer checked out") {
+		t.Errorf("with other checked out, a pull request for topic answered %v", refused)
+	}
+	r.Git("switch", "-q", "--detach")
+	owner.Call("github.create_pull_request", open).AssertCode(api.CodeConflict)
+
+	if n := state.created(t); n != 0 {
+		t.Fatalf("gh pr create ran %d times while topic wasn't checked out", n)
+	}
+
+	r.Git("switch", "-q", "topic")
+	state.write(t, "on-view", "git switch -q other")
+	state.write(t, "on-list", "git switch -q other")
+	owner.Call("github.create_pull_request", open).AssertOK()
+
+	if on := strings.TrimSpace(string(r.Git("branch", "--show-current"))); on != "other" {
+		t.Fatalf("%s is checked out, so nothing was switched in between", on)
+	}
+	if last := state.calls(t); !strings.Contains(last[len(last)-1], "pr create --repo acme/widgets --head=topic ") {
+		t.Errorf("gh was last called with %q, want pr create for topic", last[len(last)-1])
+	}
+}
+
+func TestAPullRequestIsFromTheRepositoryItsBranchIsPushedTo(t *testing.T) {
+	for name, c := range map[string]struct {
+		config []string
+		head   string
+	}{
+		"a remote with another push address": {[]string{"remote.upstream.pushurl", "git@github.com:ada/widgets.git", "branch.topic.remote", "upstream"}, "ada:topic"},
+		"an address in place of a remote":    {[]string{"branch.topic.remote", "https://github.com/grace/widgets.git"}, "grace:topic"},
+		"the repository it goes into":        {[]string{"branch.topic.remote", "upstream"}, "topic"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, path := installGH(t)
+			t.Setenv("PATH", path)
+			r := gitHubRepo(t)
+			r.Git("switch", "-q", "-c", "topic")
+			r.Git("config", "branch.topic.merge", "refs/heads/topic")
+			for i := 0; i < len(c.config); i += 2 {
+				r.Git("config", c.config[i], c.config[i+1])
+			}
+			nytetest.New(t).Owner().Call("github.create_pull_request", params{"folder": r.Dir, "branch": "topic", "title": "Close tabs"}).AssertOK()
+			if last := state.calls(t); !strings.Contains(last[len(last)-1], "pr create --repo acme/widgets --head="+c.head+" ") {
+				t.Errorf("gh was last called with %q, want the head %s", last[len(last)-1], c.head)
+			}
+		})
 	}
 }
 

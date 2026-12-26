@@ -2,12 +2,15 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,17 +89,30 @@ them. They share 200 rows, and none gets fewer than 5.`
 // showEach asks about each symbol and prints the answers in the order the
 // symbols were given. text writes the answers, knowing how the whole ends.
 func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q codeQuestion, text func(each []codeResult, state string) []codeText) error {
+	// One interrupt ends every question, those not asked yet too.
+	ctx, release := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer release()
+
 	answered := make([][]codeGroup, len(symbols))
 	free := make(chan struct{}, askedAtOnce)
 	var asking sync.WaitGroup
 	for i, symbol := range symbols {
-		free <- struct{}{}
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			break
+		}
 		asking.Go(func() {
 			defer func() { <-free }()
-			answered[i] = e.askNamed(cmd, s, q, symbol)
+			answered[i] = e.askNamed(ctx, cmd, s, q, symbol)
 		})
 	}
 	asking.Wait()
+	if ctx.Err() != nil {
+		return stopped("Stopped waiting.")
+	}
 
 	groups := slices.Concat(answered...)
 	// --json prints the wrapper whenever the CLI asked about each symbol of a
@@ -131,7 +147,7 @@ func (e *env) showEach(cmd *cobra.Command, s codeScope, symbols []string, q code
 // symbol the name can mean: a reader who has it from the code can't always say
 // which is meant. Those that share a use are one group, so that no answer adds
 // up the uses of symbols that only have a name in common.
-func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string) []codeGroup {
+func (e *env) askNamed(ctx context.Context, cmd *cobra.Command, s codeScope, q codeQuestion, symbol string) []codeGroup {
 	address, err := s.address(symbol)
 	if err != nil {
 		return []codeGroup{{asked: symbol, err: err}}
@@ -140,7 +156,7 @@ func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol s
 	q.asked, q.params = symbol, maps.Clone(address)
 	// The command's own params (outside, uses) go with every address.
 	maps.Copy(q.params, options)
-	r, err := e.ask(cmd, s, q)
+	r, err := e.ask(ctx, cmd, s, q)
 	if err == nil && q.method == "code.show" {
 		err = json.Unmarshal(r.raw, &r.shown)
 	}
@@ -149,7 +165,7 @@ func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol s
 	case err == nil && q.method == "code.show" && !e.json:
 		return s.shownByFamily(symbol, r)
 	case refused && failed.several && q.uses:
-		if groups := e.usesOfEach(cmd, s, q, symbol, address, options); len(groups) > 0 {
+		if groups := e.usesOfEach(ctx, cmd, s, q, symbol, address, options); len(groups) > 0 {
 			return groups
 		}
 	}
@@ -157,18 +173,22 @@ func (e *env) askNamed(cmd *cobra.Command, s codeScope, q codeQuestion, symbol s
 }
 
 // usesOfEach asks for the uses of each symbol that has a name. It answers with
-// none when their declarations can't be listed or are more than sharedLimit.
-func (e *env) usesOfEach(cmd *cobra.Command, s codeScope, q codeQuestion, symbol string, address, options map[string]any) []codeGroup {
-	declared, err := e.ask(cmd, s, codeQuestion{method: "code.show", params: address, rows: "declarations"})
-	if err != nil || len(declared.rows) > sharedLimit {
+// none when the server refuses to list their declarations or they are more than
+// sharedLimit.
+func (e *env) usesOfEach(ctx context.Context, cmd *cobra.Command, s codeScope, q codeQuestion, symbol string, address, options map[string]any) []codeGroup {
+	declared, err := e.ask(ctx, cmd, s, codeQuestion{method: "code.show", params: address, rows: "declarations"})
+	if failed, ok := errors.AsType[*failure](err); ok && failed.refused != nil || len(declared.rows) > sharedLimit {
 		return nil
+	}
+	if err != nil {
+		return []codeGroup{{asked: symbol, err: err}}
 	}
 	other := strings.TrimPrefix(declared.Answer.others(), "; ")
 	each, uses, at := make([]codeResult, len(declared.rows)), make([][]string, len(declared.rows)), make([]string, len(declared.rows))
 	for i, row := range declared.rows {
 		q.params = map[string]any{"path": row.Path, "line": row.Line, "column": row.Column}
 		maps.Copy(q.params, options)
-		if each[i], err = e.ask(cmd, s, q); err != nil {
+		if each[i], err = e.ask(ctx, cmd, s, q); err != nil {
 			return []codeGroup{{asked: symbol, err: err}}
 		}
 		if other != "" {
@@ -231,7 +251,7 @@ func (s codeScope) shownByFamily(symbol string, r codeResult) []codeGroup {
 // shownOf is the part of an answer of code.show that is about some of its
 // declarations: them, what uses them, and what was not checked of either.
 func (r codeResult) shownOf(family []int) codeResult {
-	one := codeResult{Answer: codeAnswer{Declared: r.Answer.Declared, Checked: strings.TrimPrefix(r.Answer.others(), "; ")}}
+	one := codeResult{Answer: codeAnswer{Declared: r.Answer.Declared, Untrusted: r.Answer.Untrusted, Checked: strings.TrimPrefix(r.Answer.others(), "; ")}}
 	if len(family) > 1 {
 		one.shared = len(family)
 	}
@@ -346,6 +366,7 @@ func together(q codeQuestion, each []codeResult) (codeResult, error) {
 		one.Outside = max(one.Outside, r.Outside)
 		one.Answer.Unchecked = append(one.Answer.Unchecked, r.Answer.Unchecked...)
 		one.Answer.Declared = cmp.Or(one.Answer.Declared, r.Answer.Declared)
+		one.Answer.Untrusted = cmp.Or(one.Answer.Untrusted, r.Answer.Untrusted)
 		one.Answer.Checked = cmp.Or(one.Answer.Checked, strings.TrimPrefix(r.Answer.others(), "; "))
 	}
 	if none == len(each) {

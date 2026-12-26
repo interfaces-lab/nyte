@@ -312,8 +312,11 @@ func (e *env) profileAction(use, short, long, example string, takes cobra.Positi
 			ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
 			defer release()
 			raw, err := call(ctx, p, q.method, q.params, q.within, nil)
-			if ctx.Err() != nil {
+			switch {
+			case ctx.Err() != nil && q.method == "profile.capture":
 				return stopped("Stopped the run. No profile was saved.")
+			case ctx.Err() != nil:
+				return stopped("Stopped waiting.")
 			}
 			if err != nil {
 				return q.refused(cmd, s, err)

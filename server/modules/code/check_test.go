@@ -14,6 +14,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
+	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
 type checked struct {
@@ -47,7 +48,7 @@ func TestACheckOfAFolderFindsWhatACheckOfAFileDoesNot(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, breaks)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	check := func(with params) checked {
 		t.Helper()
 		with["folder"] = dir
@@ -129,7 +130,7 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	// for Go files all the same.
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	check := func(paths ...string) checked {
 		t.Helper()
 		return owner.Call("code.check", params{"folder": dir, "paths": paths}).Decode[checked]("")
@@ -159,6 +160,20 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.go"}).Decode[served]("")
 	if len(status.Providers) != 1 || !offers(status.Providers[0], "check") {
 		t.Errorf("the provider of lib/host.go is %+v, want gopls offering check", status.Providers)
+	}
+}
+
+// typescriptReady skips a test of the real TypeScript server where it isn't
+// installed. One that is installed and doesn't start fails the test: what
+// starts it may be what broke.
+func typescriptReady(t *testing.T, status served) {
+	t.Helper()
+	switch {
+	case len(status.Providers) == 1 && status.Providers[0].State == language.StateReady:
+	case len(status.Providers) == 1 && status.Providers[0].State == language.StateMissing:
+		t.Skipf("this machine has no TypeScript server: %+v", status.Providers)
+	default:
+		t.Fatalf("the TypeScript server doesn't start: %+v", status.Providers)
 	}
 }
 
@@ -194,15 +209,13 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	check := func(with params) checked {
 		t.Helper()
 		with["folder"] = dir
 		return owner.Call("code.check", with).Decode[checked]("")
 	}
-	if status := owner.Call("code.status", params{"folder": dir, "path": "web/provider.ts"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "web/provider.ts"}).Decode[served](""))
 
 	for _, edited := range []string{"web/provider.ts", "go/shape/shape.go"} {
 		if got := check(params{"paths": []string{edited}}); len(got.Diagnostics) != 0 || got.Answer.State != code.Complete || got.Counts.Errors != 0 {
@@ -260,7 +273,7 @@ func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
 	})
 	log := filepath.Join(t.TempDir(), "opened")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	first := owner.Call("code.check", params{"folder": dir})
 	got := first.Decode[checked]("")
@@ -313,7 +326,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 	})
 	lsptest.Install(t, dir, "clangd", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_PUBLISHES=1")
 	app := nytetest.New(t)
-	owner := app.Owner()
+	owner := app.Trusting()
 
 	first := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/bad.c", "built/good.c", "loose"}})
 	got := first.Decode[checked]("")
@@ -383,7 +396,7 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 		"loose/part.h":  "counted total(counted a);\n",
 		"loose/whole.c": "int whole(void) { return 1; }\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	if status := owner.Call("code.status", params{"folder": dir, "path": "built/sum.c"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" || !offers(status.Providers[0], "check") {
 		t.Skipf("the clangd here doesn't start, or isn't one that checks: %+v", status.Providers)
 	}
@@ -431,7 +444,7 @@ func TestAnAnswerListsEveryFileThatWhatItLeftUncheckedOnlyCounts(t *testing.T) {
 	dir := tree(t, files)
 	lsptest.Install(t, dir, "typescript-language-server")
 	lsptest.Install(t, dir, "basedpyright-langserver", "NYTE_TEST_LACKS=diagnosticProvider")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	first := owner.Call("code.check", params{"folder": dir})
 	left := first.Decode[checked]("").Answer.Unchecked
@@ -459,7 +472,7 @@ func TestProviderFailureInOnePackageDoesNotSkipSiblingPackage(t *testing.T) {
 	lsptest.Install(t, filepath.Join(dir, "b"), "typescript-language-server")
 	lsptest.Install(t, filepath.Join(dir, "py"), "basedpyright-langserver", "NYTE_TEST_LACKS=diagnosticProvider")
 	lsptest.Install(t, filepath.Join(dir, "py", "sub"), "basedpyright-langserver")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	ts := owner.Call("code.check", params{"folder": dir, "paths": []string{"a", "b"}}).Decode[checked]("")
 	if !slices.Equal(ts.found(), []string{"b/b.ts:1:5 error fake undefined: undefined: gone | use gone"}) || !slices.Equal(ts.Checkers, []code.Checker{{Name: "typescript", Files: 1}}) || ts.Answer.State != code.Partial {

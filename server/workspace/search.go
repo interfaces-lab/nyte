@@ -17,6 +17,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/programs"
 )
 
 const (
@@ -103,7 +104,7 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	if err != nil {
 		return searched{}, err
 	}
-	if exit, ok := errors.AsType[*exec.ExitError](waited); ok && exit.ExitCode() > 1 && !result.Truncated && ctx.Err() == nil {
+	if exit, ok := errors.AsType[*exec.ExitError](waited); ok && exit.ExitCode() > 1 && !passedOver(exit, &stderr) && !result.Truncated && ctx.Err() == nil {
 		said := strings.TrimSpace(stderr.String())
 		// rg begins so, and git grep names the option the pattern came in.
 		if p.Regex && (strings.HasPrefix(said, "rg: regex parse error") || strings.HasPrefix(said, "fatal: -e option")) {
@@ -127,8 +128,8 @@ func (p searchParams) command(ctx context.Context, rg, git []string) (cmd *exec.
 	if p.WholeWord {
 		flags = append(flags, "--word-regexp")
 	}
-	if found, lookErr := exec.LookPath("rg"); lookErr == nil {
-		args = append(slices.Concat(rg, []string{"--no-config", "--hidden", "--glob=!.git"}), flags...)
+	if found, lookErr := programs.Find(ctx, "rg", string(p.Folder)); lookErr == nil {
+		args = append(slices.Concat(rg, []string{"--no-config", "--no-messages", "--hidden", "--glob=!.git"}), flags...)
 		if p.CaseSensitive {
 			args = append(args, "--case-sensitive")
 		}
@@ -182,6 +183,13 @@ func (p searchParams) command(ctx context.Context, rg, git []string) (cmd *exec.
 	return cmd, false, nil
 }
 
+// passedOver says that rg exited as it did only because it couldn't read a
+// file or a folder, which it goes on without: --no-messages leaves nothing
+// but a bad pattern or glob for it to write.
+func passedOver(exit *exec.ExitError, stderr *bytes.Buffer) bool {
+	return exit.ExitCode() == 2 && stderr.Len() == 0
+}
+
 // Mention is text to look for in a folder's files, as files.search reads them.
 type Mention struct {
 	Text          string
@@ -191,7 +199,7 @@ type Mention struct {
 
 // Mentioning lists the files under folder whose text has m in it, among the
 // files files.search reads, sorted by path. It reads the files on disk, so
-// text that is only in a document isn't found.
+// text that is only in a document isn't found, nor is a file that can't be read.
 func Mentioning(ctx context.Context, folder string, m Mention) ([]string, error) {
 	p := searchParams{Folder: abs.Path(folder), Query: m.Text, CaseSensitive: m.CaseSensitive, WholeWord: m.WholeWord}
 	cmd, _, err := p.command(ctx, []string{"--files-with-matches", "--null"}, []string{"-z", "--files-with-matches"})
@@ -201,8 +209,8 @@ func Mentioning(ctx context.Context, folder string, m Mention) ([]string, error)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
-		return nil, nil
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && (exit.ExitCode() == 1 || passedOver(exit, &stderr)) {
+		err = nil
 	}
 	if err != nil {
 		if ctx.Err() != nil {

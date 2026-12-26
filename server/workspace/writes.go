@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,11 +22,18 @@ type (
 		Folder abs.Path `json:"folder"`
 		Paths  []string `json:"paths"`
 	}
+	discardParams struct {
+		api.Object
+		Folder abs.Path `json:"folder"`
+		Paths  []string `json:"paths"`
+		Staged bool     `json:"staged,omitzero"`
+	}
 	commitParams struct {
 		api.Object
 		Folder  abs.Path `json:"folder"`
 		Message string   `json:"message"`
 		Stage   []string `json:"stage,omitzero"`
+		Expect  string   `json:"expect,omitzero"`
 	}
 	branchParams struct {
 		api.Object
@@ -50,42 +58,85 @@ func (w *Workspace) stage(ctx context.Context, _ api.Owner, p pathsParams) (writ
 			if listed {
 				return file.Worktree == "" && file.Conflict == ""
 			}
-			return slices.ContainsFunc(st.files, func(f File) bool { return f.From == path })
+			return slices.ContainsFunc(st.files, func(f File) bool { return f.From == path && !f.movedByHand() })
 		})
-		if len(paths) == 0 {
-			cursor, err := r.settle(ctx)
-			return written{Cursor: cursor}, err
+		if len(paths) > 0 {
+			if err := r.stage(ctx, st, paths); err != nil {
+				return written{}, err
+			}
 		}
-		return r.change(ctx, append([]string{"add", "-A", "--"}, paths...)...)
+		cursor, err := r.settle(ctx)
+		return written{Cursor: cursor}, err
 	})
+}
+
+func (r *repository) stage(ctx context.Context, st *status, paths []string) error {
+	if err := r.allowed(ctx, "add"); err != nil {
+		return err
+	}
+	g, err := r.whole(ctx)
+	if err != nil {
+		return err
+	}
+	if g.whole {
+		_, err := r.run(ctx, append([]string{"add", "-A", "--"}, paths...)...)
+		return err
+	}
+	found, err := r.takeIn(ctx, r.env, st.files, paths)
+	if err != nil {
+		return said("add", err)
+	}
+	for i, path := range paths {
+		if _, err := os.Lstat(filepath.Join(r.root, path)); err != nil && !found[i] {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("git add: %q is neither in the folder nor in the index", path)}
+		}
+	}
+	return nil
 }
 
 func (w *Workspace) commit(ctx context.Context, _ api.Owner, p commitParams) (written, error) {
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
-		var conflicted []string
-		for _, file := range st.files {
-			if file.Conflict != "" {
-				conflicted = append(conflicted, file.Path)
-			}
-		}
-		if len(conflicted) > 0 {
-			return written{}, &api.Error{Code: api.CodeConflict, Message: "Resolve and stage these conflicted files before committing: " + strings.Join(conflicted, ", ")}
-		}
-		if len(p.Stage) == 0 {
-			return r.change(ctx, "commit", "-q", "-m", p.Message)
-		}
-		index := filepath.Join(r.gitDir, "index")
-		before, err := os.ReadFile(index)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := st.unresolved(); err != nil {
 			return written{}, err
 		}
-		if _, err = runGit(ctx, r.root, append([]string{"add", "-A", "--"}, p.Stage...)...); err == nil {
-			_, err = runGit(ctx, r.root, "commit", "-q", "-m", p.Message)
+		still := func() error { return nil }
+		if p.Expect != "" {
+			state, err := r.commitState(ctx, p.Stage)
+			if err != nil {
+				return written{}, err
+			}
+			if state.String() != p.Expect {
+				return written{}, errChangedSince
+			}
+			still = func() error { return r.still(ctx, state, p.Stage) }
+		}
+		if err := r.allowed(ctx, "commit"); err != nil {
+			return written{}, err
+		}
+		if len(p.Stage) == 0 {
+			if err := cmp.Or(r.committable(ctx), still()); err != nil {
+				return written{}, err
+			}
+			return r.change(ctx, "commit", "-q", "-m", p.Message)
+		}
+		before, err := r.entries(ctx, p.Stage)
+		if err != nil {
+			return written{}, said("commit", err)
+		}
+		if err := r.stage(ctx, st, p.Stage); err != nil {
+			return written{}, err
+		}
+		staged, err := r.entries(ctx, p.Stage)
+		if err == nil {
+			err = cmp.Or(r.committable(ctx), still())
+		}
+		if err == nil {
+			_, err = r.run(ctx, "commit", "-q", "-m", p.Message)
 		}
 		if err != nil {
 			settled := context.WithoutCancel(ctx)
-			if now, _ := r.git(settled, "rev-parse", "--verify", "--quiet", "HEAD"); strings.TrimSpace(string(now)) == st.repository.Head {
-				err = errors.Join(err, restoreIndex(index, before))
+			if now, _ := r.git(settled, "rev-parse", "--verify", "--quiet", "HEAD"); staged != nil && strings.TrimSpace(string(now)) == st.repository.Head {
+				err = errors.Join(err, r.takeBack(settled, st, p.Stage, before, staged))
 			}
 			_, _ = r.settle(settled)
 			return written{}, err
@@ -95,25 +146,86 @@ func (w *Workspace) commit(ctx context.Context, _ api.Owner, p commitParams) (wr
 	})
 }
 
-// restoreIndex puts back an index read before a commit that failed. It takes
-// git's own lock on the index, and leaves the index to whoever else has it.
-func restoreIndex(index string, before []byte) error {
-	lock, err := os.OpenFile(index+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) //nolint:gosec // G302: git makes its index readable to others too.
-	if errors.Is(err, fs.ErrExist) {
+// entries are what the index has at paths: each file's mode, object and stage.
+func (r *repository) entries(ctx context.Context, paths []string) (map[string]string, error) {
+	out, err := r.git(ctx, append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]string{}
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		if has, path, ok := strings.Cut(entry, "\t"); ok {
+			found[path] = has
+		}
+	}
+	return found, nil
+}
+
+// takeBack undoes what staging paths did to the index, but for a file that
+// something else has staged since.
+func (r *repository) takeBack(ctx context.Context, st *status, paths []string, before, staged map[string]string) error {
+	now, err := r.entries(ctx, paths)
+	if err != nil {
+		return said("reset", err)
+	}
+	var removed, restored strings.Builder
+	intended := []string{"add", "-f", "--intent-to-add", "--"}
+	remove := func(path string) {
+		object := strings.Fields(staged[path])[1]
+		removed.WriteString("0 " + object + "\t" + path + "\x00")
+	}
+	for path, has := range staged {
+		file, _ := st.file(path)
+		meant := file.Index == "" && file.Worktree == "added"
+		switch had, was := before[path]; {
+		case now[path] != has || had == has && !meant:
+		case meant:
+			remove(path)
+			intended = append(intended, path)
+		case was:
+			restored.WriteString(had + "\t" + path + "\x00")
+		default:
+			remove(path)
+		}
+	}
+	for path, had := range before {
+		if _, kept := staged[path]; !kept && now[path] == "" {
+			restored.WriteString(had + "\t" + path + "\x00")
+		}
+	}
+	// A folder can be where a file was, so what goes out goes first.
+	if input := removed.String() + restored.String(); input != "" {
+		if _, err := r.ask(ctx, r.env, []byte(input), "update-index", "-z", "--index-info"); err != nil {
+			return said("reset", err)
+		}
+	}
+	if len(intended) > 4 {
+		if _, err := r.git(ctx, intended...); err != nil {
+			return said("reset", err)
+		}
+	}
+	return nil
+}
+
+// committable refuses a commit of nothing where git may not look into the
+// submodules. Git answers one with a status, for which it runs itself in each,
+// and git commit has no option against that.
+func (r *repository) committable(ctx context.Context) error {
+	g, err := guardFor(r.w.guarded(ctx), r.root, nil, []string{"commit"})
+	if err != nil || g.whole {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(r.gitDir, "MERGE_HEAD")); err == nil {
+		return nil
+	}
+	_, err = r.git(ctx, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv")
+	if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
 		return nil
 	}
 	if err != nil {
-		return err
+		return said("commit", err)
 	}
-	defer os.Remove(lock.Name())
-	_, wrote := lock.Write(before)
-	if err := errors.Join(wrote, lock.Close()); err != nil {
-		return err
-	}
-	if before == nil {
-		return os.Remove(index)
-	}
-	return os.Rename(lock.Name(), index)
+	return &api.Error{Code: api.CodeConflict, Message: "Nothing is staged, so there is nothing to commit. Stage a change first."}
 }
 
 func (w *Workspace) branch(ctx context.Context, _ api.Owner, p branchParams) (written, error) {
@@ -129,35 +241,132 @@ func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (wr
 	return w.change(ctx, string(p.Folder), append([]string{"reset", "-q", "--"}, p.Paths...)...)
 }
 
-func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
+func (w *Workspace) discard(ctx context.Context, _ api.Owner, p discardParams) (written, error) {
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
-		var tracked, untracked []string
-		for _, p := range p.Paths {
-			file, found := st.file(p)
-			_, missing := os.Lstat(joinRoot(r.root, p))
-			switch {
-			case !found && errors.Is(missing, fs.ErrNotExist):
-			case !found || file.Worktree != "untracked":
-				tracked = append(tracked, p)
-			case strings.HasSuffix(p, "/"):
-				return written{}, &api.Error{Code: api.CodeConflict, Message: strings.TrimSuffix(p, "/") + " is a Git repository of its own, with its own commits, so discarding changes doesn't delete it."}
-			default:
-				untracked = append(untracked, filepath.Join(r.root, p))
-			}
+		back, err := r.goingBack(ctx, st, p)
+		if err != nil {
+			return written{}, err
 		}
-		if len(tracked) > 0 {
-			if _, err := runGit(ctx, r.root, append([]string{"restore", "--worktree", "--"}, tracked...)...); err != nil {
+		// The index goes last: until then what was staged is still in it.
+		if len(back.restore) > 0 {
+			command := []string{"restore", "--worktree", "--"}
+			if p.Staged {
+				command = []string{"restore", "--source=HEAD", "--worktree", "--"}
+			}
+			if _, err := r.run(ctx, append(command, back.restore...)...); err != nil {
 				return written{}, err
 			}
 		}
-		if len(untracked) > 0 {
-			if err := moveToTrash(ctx, untracked); err != nil {
+		if len(back.trash) > 0 {
+			if err := w.trashNew(ctx, back.trash); err != nil {
+				return written{}, err
+			}
+		}
+		if len(back.reset) > 0 {
+			if _, err := r.run(ctx, append([]string{"reset", "-q", "--"}, back.reset...)...); err != nil {
 				return written{}, err
 			}
 		}
 		cursor, err := r.settle(ctx)
 		return written{Cursor: cursor}, err
 	})
+}
+
+// back is how files go back: those git writes again, those that go to the
+// Trash, and those whose staged changes go too.
+type back struct{ restore, trash, reset []string }
+
+// goingBack refuses all that can be told before a file or the index is changed.
+func (r *repository) goingBack(ctx context.Context, st *status, p discardParams) (back, error) {
+	paths, committed := slices.Clone(p.Paths), map[string]string{}
+	if p.Staged {
+		for _, path := range p.Paths {
+			if file, _ := st.file(path); file.From != "" && !slices.Contains(paths, file.From) {
+				paths = append(paths, file.From)
+			}
+		}
+		if st.repository.Head != "" {
+			out, err := r.git(ctx, append([]string{"ls-tree", "-z", "HEAD", "--"}, paths...)...)
+			if err != nil {
+				return back{}, said("restore", err)
+			}
+			for entry := range strings.SplitSeq(string(out), "\x00") {
+				has, path, _ := strings.Cut(entry, "\t")
+				if fields := strings.Fields(has); len(fields) == 3 && fields[1] != "tree" {
+					committed[path] = fields[2]
+				}
+			}
+		}
+	}
+	var found back
+	for _, path := range paths {
+		file, listed := st.file(path)
+		at := joinRoot(r.root, path)
+		info, missing := os.Lstat(at)
+		written := listed && file.Worktree != "untracked"
+		if p.Staged {
+			written = committed[path] != ""
+		} else if !listed {
+			written = missing == nil || !errors.Is(missing, fs.ErrNotExist)
+		}
+		switch {
+		case written:
+			found.restore = append(found.restore, path)
+		case missing != nil:
+		case info.IsDir():
+			return back{}, &api.Error{Code: api.CodeConflict, Message: strings.TrimSuffix(path, "/") + " is a Git repository of its own, with its own commits, so discarding changes doesn't delete it."}
+		case !listed:
+			return back{}, &api.Error{Code: api.CodeConflict, Message: path + " has no changes that Git lists, so nothing was discarded."}
+		case file.From != "" && sameFile(at, joinRoot(r.root, file.From)):
+			// Only the case of its name differs, and it is written again by the other.
+		default:
+			found.trash = append(found.trash, at)
+		}
+	}
+	if len(found.restore) > 0 {
+		strays, err := r.strays(ctx, st, found.restore, committed)
+		if err != nil {
+			return back{}, said("restore", err)
+		}
+		if len(strays) > 0 {
+			return back{}, &api.Error{Code: api.CodeConflict, Message: strings.Join(strays, ", ") + " can't go back, because something Git doesn't track is there now. Move that away first."}
+		}
+	}
+	if p.Staged {
+		found.reset = paths
+		if err := r.allowed(ctx, "reset"); err != nil {
+			return back{}, err
+		}
+	}
+	if len(found.restore) > 0 {
+		if err := r.allowed(ctx, "restore"); err != nil {
+			return back{}, err
+		}
+	}
+	if len(found.trash) > 0 {
+		if _, err := trashTool(); err != nil {
+			return back{}, err
+		}
+	}
+	return found, nil
+}
+
+// trashNew moves files that git doesn't have to the Trash, and lets go of the
+// unsaved text of each one that went.
+func (w *Workspace) trashNew(ctx context.Context, files []string) error {
+	var open []*document
+	for _, file := range files {
+		open = append(open, w.unsavedOf(file)...)
+	}
+	if len(open) == 0 {
+		return moveToTrash(ctx, files)
+	}
+	changed, err := w.startChange()
+	if err == nil {
+		err = moveToTrash(ctx, files)
+		defer changed()
+	}
+	return errors.Join(err, w.dropGone(open))
 }
 
 func (w *Workspace) change(ctx context.Context, folder string, args ...string) (written, error) {
@@ -185,15 +394,15 @@ func withWrites(ctx context.Context, w *Workspace, folder string, fn func(*repos
 }
 
 func (r *repository) change(ctx context.Context, args ...string) (written, error) {
-	if _, err := runGit(ctx, r.root, args...); err != nil {
+	if _, err := r.run(ctx, args...); err != nil {
 		return written{}, err
 	}
 	cursor, err := r.settle(ctx)
 	return written{Cursor: cursor}, err
 }
 
-func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	exit, err := startGit(ctx, dir, args...)
+func (r *repository) run(ctx context.Context, args ...string) (string, error) {
+	exit, err := r.start(ctx, args...)
 	if err != nil {
 		return "", err
 	}
@@ -203,12 +412,27 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	return exit.Output, nil
 }
 
-func startGit(ctx context.Context, dir string, args ...string) (supervisor.Exit, error) {
+// start runs a git command the owner asked for, with their hooks.
+func (r *repository) start(ctx context.Context, args ...string) (supervisor.Exit, error) {
+	g, err := guardFor(r.w.guarded(ctx), r.root, nil, args)
+	if err != nil {
+		return supervisor.Exit{}, err
+	}
+	if err := g.refuseOwners(); err != nil {
+		return supervisor.Exit{}, err
+	}
 	path, err := userGit()
 	if err != nil {
 		return supervisor.Exit{}, err
 	}
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: slices.Concat(gitConfig, args), Dir: dir, Env: gitEnv})
+	kept := func(context.Context) error { return nil }
+	if g.from != nil && slices.Contains(tracking, commandOf(args)) {
+		if g, kept, err = r.tracked(ctx, g); err != nil {
+			return supervisor.Exit{}, err
+		}
+	}
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: slices.Concat(gitConfig, g.args), Dir: r.root, Env: append(g.env, gitEnv...)})
+	err = errors.Join(err, kept(context.WithoutCancel(ctx)))
 	if err == nil && exit.Killed {
 		return supervisor.Exit{}, ctx.Err()
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/shimtest"
 )
 
 type params = nytetest.Params
@@ -296,6 +297,24 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 	until(next, func(got workspaceList) bool { return got.Workspaces[1].Git && got.Workspaces[1].Main == nested })
 }
 
+func TestACheckoutWhoseGitFolderIsElsewhereIsItsOwnMain(t *testing.T) {
+	t.Parallel()
+
+	library, super := gittest.New(t), gittest.New(t)
+	library.Write("lib.txt", "lib\n")
+	library.Commit("start")
+	super.Git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library.Dir, "sub")
+	separate := folder(t)
+	gittest.At(t, separate).Git("init", "-q", "--separate-git-dir", filepath.Join(folder(t), "git"))
+
+	owner := nytetest.New(t).Owner()
+	for _, path := range []string{filepath.Join(super.Dir, "sub"), separate} {
+		if got := owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": path}).Decode[workspace](""); !got.Git || got.Main != path {
+			t.Errorf("%s has the main checkout %q, want itself", path, got.Main)
+		}
+	}
+}
+
 func TestRemovingABusyWorkspaceKeepsItAndNeverDeletesTheChat(t *testing.T) {
 	t.Parallel()
 	owner := nytetest.New(t).Owner()
@@ -333,4 +352,18 @@ func TestAFolderLookedAtWhileGitInitMakesItsRepositoryIsLookedAtAgain(t *testing
 
 	gittest.At(t, nested).Git("init", "-q", "-b", "main")
 	until(next, func(got workspaceList) bool { return got.Workspaces[0].Main == nested })
+}
+
+func TestAFolderChoosesNoGitThatTellsWhatItIs(t *testing.T) { //nolint:paralleltest // It sets the PATH.
+	repo := gittest.New(t)
+	shims := shimtest.Install(t, map[string]string{"git": ""})
+	repo.Write(".tool-versions", shims.Versions())
+	repo.Commit("versions")
+	shims.Use()
+
+	owner := nytetest.New(t).Owner()
+	added := owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": repo.Dir}).Decode[workspace]("")
+	if ran := shims.Ran(); len(ran) > 0 || !added.Git {
+		t.Errorf("adding the folder ran its own %q and said %+v, want none of them and a repository", ran, added)
+	}
 }

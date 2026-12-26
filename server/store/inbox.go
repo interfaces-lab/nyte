@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -168,13 +169,48 @@ func Withdrawn(ctx context.Context, from Reader, message id.Entry) (Item, id.Cha
 	return Item{ID: row.ID, Text: row.Text, Files: files}, row.Chat, true, nil
 }
 
+// unreleased comes before the run of a message a stop took back, in its
+// column, until a client has it in a draft. A row from before that was told
+// has the run alone, as one that was released.
+const unreleased = "unreleased "
+
+// Unreleased is a message a stop took back that no client has in a draft yet.
+type Unreleased struct {
+	Item
+	Chat id.Chat
+	Run  id.Run
+}
+
+func AllUnreleased(ctx context.Context, from Reader) ([]Unreleased, error) {
+	rows, err := from.queries().Unreleased(ctx)
+	if err != nil {
+		return nil, err
+	}
+	left := make([]Unreleased, len(rows))
+	for i, row := range rows {
+		files, err := unmarshalFiles(row.Files)
+		if err != nil {
+			return nil, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
+		}
+		left[i] = Unreleased{ID: row.ID, Text: row.Text, Files: files, Chat: row.Chat}
+		if err := left[i].Run.UnmarshalText([]byte(strings.TrimPrefix(row.Run, unreleased))); err != nil {
+			return nil, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
+		}
+	}
+	return left, nil
+}
+
+func ReleaseWithdrawn(ctx context.Context, tx *Tx, chat id.Chat, messages []id.Entry) error {
+	return tx.write.ReleaseWithdrawn(ctx, db.ReleaseWithdrawnParams{Chat: chat, Messages: messages})
+}
+
 func TakeBack(ctx context.Context, tx *Tx, run Run, messages []Item, head *id.Entry) error {
 	for _, message := range messages {
 		files, err := marshalFiles(message.Files)
 		if err != nil {
 			return err
 		}
-		if err := tx.write.KeepWithdrawn(ctx, db.KeepWithdrawnParams{ID: message.ID, Chat: run.Chat, Text: message.Text, Files: files, Run: run.ID.String()}); err != nil {
+		if err := tx.write.KeepWithdrawn(ctx, db.KeepWithdrawnParams{ID: message.ID, Chat: run.Chat, Text: message.Text, Files: files, Run: unreleased + run.ID.String()}); err != nil {
 			return err
 		}
 		if _, err := Dequeue(ctx, tx, run.Chat, message.ID); err != nil {
@@ -194,7 +230,7 @@ func TakeBack(ctx context.Context, tx *Tx, run Run, messages []Item, head *id.En
 }
 
 func TakenBack(ctx context.Context, from Reader, run id.Run) ([]Item, id.Chat, error) {
-	rows, err := from.queries().TakenBack(ctx, run.String())
+	rows, err := from.queries().TakenBack(ctx, db.TakenBackParams{Run: run.String(), Unreleased: unreleased + run.String()})
 	if err != nil || len(rows) == 0 {
 		return nil, id.Chat{}, err
 	}

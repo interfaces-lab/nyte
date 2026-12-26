@@ -1,9 +1,9 @@
 package tests
 
 import (
-	"bufio"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
-	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
@@ -210,10 +209,7 @@ func (t *Tests) view(folder, id string) (*viewing, error) {
 // shown is a file as an answer names it: relative to the folder, absolute
 // outside it, and as the profile has it when that is not a path.
 func (v *viewing) shown(file string) string {
-	if rel, err := filepath.Rel(v.folder, file); err == nil && filepath.IsAbs(file) && filepath.IsLocal(rel) {
-		return filepath.ToSlash(rel)
-	}
-	return file
+	return relative(v.folder, file)
 }
 
 func (v *viewing) function(f *costed) Function {
@@ -358,14 +354,11 @@ func (t *Tests) lines(_ context.Context, _ api.Owner, p functionParams) (linesRe
 		// The profile measured the file as it was when it was captured.
 		if _, read := texts[f.file]; !read {
 			texts[f.file] = nil
-			if from, err := os.Open(f.file); err == nil {
-				for rows := bufio.NewScanner(from); rows.Scan(); {
-					texts[f.file] = append(texts[f.file], rows.Text())
-				}
-				if info, err := from.Stat(); err == nil && info.ModTime().After(v.capture.At) {
+			if text, err := os.ReadFile(f.file); err == nil {
+				texts[f.file] = strings.Split(string(text), "\n")
+				if info, err := os.Stat(f.file); err == nil && info.ModTime().After(v.capture.At) {
 					v.gaps = append(v.gaps, code.Unchecked{What: v.shown(f.file), Why: "it changed after the profile was captured, so its lines may not be the ones measured"})
 				}
-				_ = from.Close()
 			}
 		}
 		source := Source{Function: v.function(f), Lines: []SourceLine{}}
@@ -548,11 +541,8 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	// want.
 	tree := make(chan string, 1)
 	go func() {
-		described, err := supervisor.Run(ctx, supervisor.Command{Path: "git", Args: []string{"describe", "--always", "--dirty", "--abbrev=10", "--exclude=*"}, Dir: a.folder, Env: []string{"GIT_OPTIONAL_LOCKS=0"}, Ledger: t.trees})
-		if err != nil || described.Code != 0 {
-			described.Output = ""
-		}
-		tree <- strings.TrimSpace(described.Output)
+		described, _ := t.files.Describe(ctx, a.folder)
+		tree <- described
 	}()
 	w := u.write(asks, a.shown)
 	d, err := a.command(ctx, u, w, env, tmp)
@@ -626,8 +616,21 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("the report of %s can't be read: %s; it exited %d", u.row.Name, brief(d.unread.Error()), d.run.Exit)})
 	case d.run.Exit != 0 && len(d.got.failures) == 0:
 		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("%s exited %d, and its report names no failure", u.row.Name, d.run.Exit)})
+	case !d.reads || len(d.got.failures) > 0:
+	case p.Bench != "" && len(d.got.benchmarks) == 0:
+		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("the report of %s has no benchmark that %s matches", u.row.Name, p.Bench)})
+	case p.Bench == "" && p.Run != "" && d.run.Counts.Passed == 0:
+		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: "no test that " + p.Run + " matches ran"})
 	}
 	r, err := v.top(p.Sample, p.Cum, p.All)
+	if refused, ok := errors.AsType[*api.Error](err); ok && v.capture.ID != "" {
+		// The run is over and its profile kept, so the refusal says where.
+		said := refused.Message + "; it is saved as " + v.capture.ID
+		if len(evicted) > 0 {
+			said += ", in place of " + strings.Join(evicted, ", ")
+		}
+		return topResult{}, &api.Error{Code: refused.Code, Message: said + ", for profile.top to read by another"}
+	}
 	r.Evicted = evicted
 	return r, err
 }

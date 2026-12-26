@@ -30,8 +30,14 @@ func TestForking(t *testing.T) {
 			t.Errorf("the fork holds %d entries with the transcript %q, want only %q", len(s.entries(forked)), got, want)
 		}
 
-		if copied := s.read(forked); !slices.Equal(turns(copied), []string{"completed: first"}) || copied.Chat.Title != "first" {
-			t.Errorf("the fork, titled %q, has the runs %q; want completed: first, titled first", copied.Chat.Title, turns(copied))
+		if copied := s.read(forked); !slices.Equal(turns(copied), []string{"completed: first"}) || copied.Chat.Title != "first copy" {
+			t.Errorf("the fork, titled %q, has the runs %q; want completed: first, titled first copy", copied.Chat.Title, turns(copied))
+		}
+
+		again := newID("chat")
+		s.Owner().Call("chats.fork", params{"chat": forked, "id": again}).AssertOK()
+		if title := s.read(again).Chat.Title; title != "first copy 2" {
+			t.Errorf("a fork of the fork is titled %q, want first copy 2", title)
 		}
 
 		s.send(forked, "elsewhere", "steer")

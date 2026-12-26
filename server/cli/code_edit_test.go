@@ -40,7 +40,7 @@ func TestRenameMakesTheEditOrPlansItAsADiffGitApplies(t *testing.T) {
 		writeTree(t, repo, hosts)
 		lsptest.Install(t, repo, "typescript-language-server")
 	}
-	home := serve(t)
+	home := serveTrusting(t)
 	after := map[string]string{
 		"lib/host.ts":  "def guest\nclass Box\n  def open\nuse guest\n",
 		"app/main.ts":  "import ../lib/host.ts\nuse guest\nuse Box.open\n",
@@ -99,7 +99,7 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, files)
 	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	stdout, stderr, code := runIn(t, repo, home, "code", "rename", "host", "guest")
 	if code != 4 || stderr != "" || !strings.HasPrefix(stdout, "partial: nothing changed; --partial makes the 2 edits in 1 file; not checked: ") || !strings.Contains(stdout, "notes.ts") || strings.Count(stdout, "\n") != 1 {
@@ -159,6 +159,7 @@ func TestARenameWhoseAnswerIsLostPointsAtWhatChanged(t *testing.T) {
 		}
 		return err == nil
 	})
+	trustTemporary(t, home)
 
 	rename := exec.CommandContext(t.Context(), nyte, "code", "rename", "Box.open", "shut", "--home", home)
 	rename.Dir = filepath.Join(repo, "app")

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
@@ -135,6 +136,7 @@ type Service struct {
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
 	methods []api.Method
 	drafts  drafts
+	keeping sync.WaitGroup
 }
 
 func New(records *store.Store) *Service {

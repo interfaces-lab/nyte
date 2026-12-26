@@ -104,8 +104,11 @@ var capabilities = jsontext.Value(`{
 }`)
 
 type instance struct {
-	server       *server
-	key          key
+	server *server
+	key    key
+	// served is the folders of the files it was started for or asked about, whose
+	// trust it runs on. Language guards it.
+	served       map[string]struct{}
 	root, folder string
 	files        *workspace.Workspace
 	cmd          *exec.Cmd
@@ -271,8 +274,12 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		dynamic:   map[string]string{},
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
-	in.cmd.Dir = root
-	in.cmd.Env = append(append(os.Environ(), s.starts.env...), in.tree.Env())
+	in.cmd.Dir = cmp.Or(s.starts.dir, root)
+	environ := s.starts.environ
+	if environ == nil {
+		environ = os.Environ()
+	}
+	in.cmd.Env = slices.Concat(environ, s.starts.env, []string{in.tree.Env()})
 	in.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in.cmd.Stderr = &in.said
 	// A child left running holds stderr open. Don't wait on it for long.
@@ -863,6 +870,9 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 // ask sends a request, and answers with its ID, where its answer comes, and a
 // release function the caller invokes once it has the answer or stops waiting.
 func (in *instance) ask(ctx context.Context, method string, params any) (int64, <-chan message, func(), error) {
+	if err := in.forbidden(method, params); err != nil {
+		return 0, nil, nil, err
+	}
 	in.mu.Lock()
 	// While the server is shown texts no file has, a request that is not
 	// about them waits, so that it is answered from the files.
@@ -1018,6 +1028,10 @@ func (in *instance) send(m outMessage) error {
 	}
 	in.writing.Lock()
 	defer in.writing.Unlock()
+	if in.stdin == nil {
+		// Its launch failed before it had one.
+		return os.ErrClosed
+	}
 	_, err = fmt.Fprintf(in.stdin, "Content-Length: %d\r\n\r\n%s", len(body), body)
 	return err
 }
@@ -1055,5 +1069,5 @@ func (t *tail) Write(p []byte) (int, error) {
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return string(t.kept)
+	return strings.ToValidUTF8(string(t.kept), "\uFFFD")
 }

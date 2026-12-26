@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -83,4 +84,42 @@ func TestTheServersOwnFootprintIsWhatItHolds(t *testing.T) {
 		t.Errorf("after writing 64 MiB Footprint went from %d to %d, %v; want it at least 48 MiB higher", before, after, err)
 	}
 	runtime.KeepAlive(held)
+}
+
+func TestAProcessIsFoundWithAFileOpen(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	var files [2]*os.File
+	var infos [2]os.FileInfo
+	for i := range files {
+		file, err := os.Create(filepath.Join(folder, strconv.Itoa(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = file.Close() })
+		if infos[i], err = file.Stat(); err != nil {
+			t.Fatal(err)
+		}
+		files[i] = file
+	}
+
+	cmd := exec.CommandContext(t.Context(), "sleep", "30")
+	cmd.ExtraFiles = files[:1]
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	for i, want := range []bool{true, false} {
+		if has, err := procinfo.HasOpen(cmd.Process.Pid, infos[i]); err != nil || has != want {
+			t.Errorf("HasOpen of file %d = %t, %v; want %t", i, has, err, want)
+		}
+	}
+	if _, err := procinfo.HasOpen(1<<30, infos[0]); err == nil {
+		t.Error("HasOpen on nonexistent PID succeeded, want error")
+	}
 }

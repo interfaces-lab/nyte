@@ -40,7 +40,7 @@ func TestASymbolDeclaredAgainForAnotherBuildIsListedAndRenamedWithIt(t *testing.
 	}
 	dir := repository(t, tree)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for symbol, want := range map[string][]string{
 		"lib/host.go:host": {
@@ -114,7 +114,7 @@ func TestANamePathIsReadWhereItIsWrittenWhenNoOutlineHasIt(t *testing.T) {
 	folder := filepath.Join(dir, "repo")
 	outside := filepath.Join(dir, "deps", "fmt.ts")
 	lsptest.Install(t, folder, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// Declared outside the folder, and written inside it.
 	first := owner.Call("code.references", params{"folder": folder, "symbol": "fmt.Errorf"})
@@ -196,7 +196,7 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 	}
 	dir := repository(t, tree)
 	tree[".gitignore"] = "node_modules\n"
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	references := func(with params) *nytetest.Result {
 		t.Helper()
 		with["folder"] = dir
@@ -296,7 +296,7 @@ func TestAMemberATypeHasFromAnotherIsFoundWhereItIsWrittenOnAValueOfTheType(t *t
 		"room.go":      "package goods\n\nfunc leave(g gate, front *Door) {\n\tg.Shut()\n\tfront.Shut()\n}\n",
 		"room_test.go": "package goods\n\nimport \"testing\"\n\nfunc TestLeave(t *testing.T) {\n\tgate{}.Fatalf(\"\")\n\tg := gate{}\n\tg.Fatalf(\"no\")\n\tt.Fatalf(\"yes\")\n}\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(symbol string) *nytetest.Result {
 		t.Helper()
 		return owner.Call("code.references", params{"folder": dir, "symbol": symbol})
@@ -358,10 +358,8 @@ func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
-	if status := owner.Call("code.status", params{"folder": dir, "path": "src/main.ts"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	owner := nytetest.Trusting(t)
+	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "src/main.ts"}).Decode[served](""))
 
 	if open := owner.Call("code.definition", params{"folder": dir, "symbol": "Box.open"}).Decode[defined](""); len(open.Definitions) != 1 || open.Definitions[0].Path != "src/kinds.ts" || open.Definitions[0].Line != 2 {
 		t.Errorf("Box.open is defined at %+v, want the method Box has from Base", open.Definitions)
@@ -403,7 +401,7 @@ func TestShortNameSharedByMethodsRefusesRenameAndReferences(t *testing.T) {
 			"",
 		}, "\n"),
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for _, tc := range []struct {
 		method string
@@ -439,7 +437,7 @@ func TestFullMatchBesideMethodsNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *t
 			"",
 		}, "\n"),
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	refs := owner.Call("code.references", params{"folder": dir, "symbol": "Close"}).Decode[referenced]("")
 	if !strings.HasSuffix(refs.Answer.Checked, "2 other symbols end in Close") || len(refs.References) != 2 {
@@ -491,7 +489,7 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 		}, "\n"),
 		"many.go": many.String(),
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for _, method := range []string{"code.definition", "code.references"} {
 		err := owner.Call(method, params{"folder": dir, "symbol": "r.Close"}).AssertCode(api.CodeBadRequest).Err()
@@ -509,7 +507,7 @@ func TestTwoOutsideSymbolsWrittenAlikeInOneFileAreRefusedAndLimitIsAGap(t *testi
 func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// 80 places of one lib.Open across 10 files: both refs and rename are complete.
 	single := map[string]string{

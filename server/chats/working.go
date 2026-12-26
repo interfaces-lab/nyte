@@ -25,10 +25,13 @@ type working struct {
 	began      time.Time
 	parent     *id.Chat
 	reach      Reach
-	ended      context.Context
-	end        context.CancelFunc
-	endedAs    store.Run
-	tools      sync.WaitGroup
+	// queueHeld says the chat's queue was held when the run was claimed, as it is
+	// when a failed run is tried again. A run that goes meets no later hold.
+	queueHeld bool
+	ended     context.Context
+	end       context.CancelFunc
+	endedAs   store.Run
+	tools     sync.WaitGroup
 
 	// write is held to add entries, from reading where the run stands until
 	// what was added is noted. Chats.mu guards everything below.
@@ -37,8 +40,10 @@ type working struct {
 	external bool
 	ending   bool
 	byOwner  bool
-	keeps    bool
-	settling *settling
+	// heldBefore says the queue was held already when the stop came.
+	heldBefore bool
+	keeps      bool
+	settling   *settling
 
 	head     id.Entry
 	usage    *store.Usage

@@ -148,7 +148,7 @@ func TestFixAndTheCommandsForFilesCheckTheirArgumentsAndSayWhatALanguageServerLa
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
 	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	// A language server that lacks an operation is not asked: for one
 	// symbol or place the answer is unavailable, and for files it names
@@ -180,7 +180,11 @@ func TestFixAndTheCommandsForFilesCheckTheirArgumentsAndSayWhatALanguageServerLa
 		{[]string{"code", "fix", "main.ts:2"}, "main.ts:2 has a line and no column; a place is <PATH>:<LINE>:<COLUMN>"},
 		{[]string{"code", "fix", "main.ts", "--title", "Add it"}, "--code, --kind and --title choose a fix for one finding; give its place"},
 		{[]string{"code", "fix", "main.ts", "other.ts"}, "nyte code fix takes at most one place or path"},
+		{[]string{"code", "fix", ""}, "nyte code fix takes at most one place or path, which isn't empty"},
 		{[]string{"code", "format", "/etc/hosts"}, "/etc/hosts is outside the folder"},
+		{[]string{"code", "format", ""}, "nyte code format takes paths, and one of those given is empty"},
+		{[]string{"code", "imports", "main.ts", ""}, "nyte code imports takes paths, and one of those given is empty"},
+		{[]string{"code", "tidy", ""}, "nyte code tidy takes at most one path, which isn't empty"},
 		{[]string{"code", "generate", "test"}, "nyte code generate takes what to generate, such as test or fill, and a symbol"},
 		{[]string{"code", "deps", "--upgrades", "--vulnerabilities"}, "--upgrades and --vulnerabilities each list one kind alone"},
 		{[]string{"code", "deps", "a", "b"}, "nyte code deps takes at most one path"},

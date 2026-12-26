@@ -3,29 +3,86 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 type stopParams struct {
 	api.Object
 
-	IfSafe  bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
+	IfSafe  bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, no program under a debugger, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
 	IfSaved bool `json:"if_saved,omitzero" jsonschema:"stop only when no open document has unsaved text; otherwise the call fails with conflict and the server carries on"`
+	IfKept  bool `json:"if_kept,omitzero" jsonschema:"stop only when all unsaved text could be kept for the next server; otherwise the call fails with conflict, naming the files, and the server carries on"`
 }
 
-func (s *services) stop(ctx context.Context, p stopParams, opts Options) error {
+// stopAsked knows since when the server is stopping. It is told before anything
+// that can hang, so that a server which never gets to its end still says so.
+type stopAsked struct {
+	mu    sync.Mutex
+	calls int
+	at    time.Time
+}
+
+func (a *stopAsked) stop(do func() error) error {
+	a.mu.Lock()
+	if a.calls == 0 {
+		a.at = time.Now().UTC()
+	}
+	a.calls++
+	a.mu.Unlock()
+
+	err := do()
+	if err != nil {
+		a.mu.Lock()
+		a.calls--
+		a.mu.Unlock()
+	}
+
+	return err
+}
+
+func (a *stopAsked) since() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.calls == 0 {
+		return time.Time{}
+	}
+
+	return a.at
+}
+
+type stopResult struct {
+	api.Object
+
+	Lost []string `json:"lost,omitzero" jsonschema:"the files whose unsaved text couldn't be written for the next server, which has it as the stop before this one left it, if at all"`
+}
+
+func (s *services) stop(ctx context.Context, p stopParams, opts Options) (stopResult, error) {
+	var result stopResult
 	// WARNING: documents take no more changes before the wait for the runs, or text typed in those seconds would be taken and then lost.
-	if err := s.files.Stopping(func(unsaved []string) error {
-		if !p.IfSaved {
-			return nil
+	if err := s.files.Stopping(func(unsaved []string, notKept error) error {
+		if p.IfSaved {
+			return refuse(nil, nil, nil, nil, unsaved)
 		}
-		return refuse(nil, nil, nil, unsaved)
+		if notKept != nil && p.IfKept {
+			return &api.Error{Code: api.CodeConflict, Message: notKept.Error()}
+		}
+		if lost, ok := errors.AsType[*workspace.NotKeptError](notKept); ok {
+			result.Lost = lost.Files
+		}
+		if notKept != nil && opts.Log != nil {
+			opts.Log.Error("the server stops without all the unsaved text", "error", notKept)
+		}
+		return nil
 	}); err != nil {
-		return err
+		return stopResult{}, err
 	}
 	if err := s.chats.Drain(context.WithoutCancel(ctx), pauseWithin); err != nil && opts.Log != nil {
 		opts.Log.Error("couldn't pause every run before stopping; those still holding are cut off and resume", "error", err)
@@ -35,7 +92,7 @@ func (s *services) stop(ctx context.Context, p stopParams, opts Options) error {
 	}
 	opts.Stop()
 
-	return nil
+	return result, nil
 }
 
 var checked = func(context.Context, *services) {}
@@ -49,7 +106,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	if err := refuse(going, s.workTerminals(), s.workSubagents(), s.files.Unsaved()); err != nil {
+	if err := refuse(going, s.workTerminals(), s.workSubagents(), s.workDebugging(), s.files.Unsaved()); err != nil {
 		return err
 	}
 
@@ -72,15 +129,15 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	terminals, subagents := s.workTerminals(), s.workSubagents()
+	terminals, subagents, debugging := s.workTerminals(), s.workSubagents(), s.workDebugging()
 
-	return s.files.Stopping(func(unsaved []string) error {
+	return s.files.Stopping(func(unsaved []string, _ error) error {
 		err := s.chats.DrainIf(lasting, func(going []chats.Going) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 
-			return refuse(going, terminals, subagents, unsaved)
+			return refuse(going, terminals, subagents, debugging, unsaved)
 		})
 		if err != nil {
 			return err
@@ -94,7 +151,7 @@ func (s *services) stopIfSafe(ctx context.Context, opts Options) error {
 	})
 }
 
-func refuse(going []chats.Going, terminals []WorkTerminal, subagents []WorkSubagent, unsaved []string) error {
+func refuse(going []chats.Going, terminals []WorkTerminal, subagents []WorkSubagent, debugging []WorkDebug, unsaved []string) error {
 	var lost []string
 
 	for _, run := range workRuns(going) {
@@ -119,6 +176,10 @@ func refuse(going []chats.Going, terminals []WorkTerminal, subagents []WorkSubag
 
 	for _, subagent := range subagents {
 		lost = append(lost, fmt.Sprintf("the subagent %q would be cut off", subagent.Name))
+	}
+
+	for _, program := range debugging {
+		lost = append(lost, fmt.Sprintf("%q is under a debugger and would end", program.Target))
 	}
 
 	for _, path := range unsaved {

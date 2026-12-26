@@ -26,6 +26,7 @@ type stopParams struct {
 	Chat  id.Chat `json:"chat"`
 	Run   id.Run  `json:"run"`
 	Force bool    `json:"force,omitzero"`
+	Keep  bool    `json:"keep,omitzero" jsonschema:"the caller calls inbox.release once a draft holds what was withdrawn"`
 }
 
 type stopResult struct {
@@ -51,11 +52,13 @@ type conclusion struct {
 	reason  string
 	failure store.Failure
 	by      stopper
-	told    bool
-	read    shown
-	after   string
-	net     trees
-	work    *working
+	// heldBefore says the queue was held already when the stop came.
+	heldBefore bool
+	told       bool
+	read       shown
+	after      string
+	net        trees
+	work       *working
 }
 
 func (c *Chats) Recover(ctx context.Context) error {
@@ -68,6 +71,16 @@ func (c *Chats) Recover(ctx context.Context) error {
 			return err
 		}
 	}
+
+	unreleased, err := store.AllUnreleased(ctx, c.store)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	for _, message := range unreleased {
+		c.unreleased[message.Chat] = append(c.unreleased[message.Chat], message)
+	}
+	c.mu.Unlock()
 
 	unfinished, err := store.UnfinishedRuns(ctx, c.store)
 	if err != nil {
@@ -187,24 +200,116 @@ func (c *Chats) retryRun(ctx context.Context, _ api.Owner, p retryParams) (api.N
 		if !resumes(run, written) || at < 0 && run.Compact == nil {
 			return apiErr(api.CodeConflict, "This run can't be tried again. Send a message instead.")
 		}
-		// Some models refuse a history that ends in a reply of their own.
-		if at >= 0 && !run.External && written[at].Parent != nil && cutShort(written[at].Body) {
-			if err := store.MoveHead(ctx, tx, chat.ID, *written[at].Parent); err != nil {
+		// The next try writes the reply from its start: some models refuse a
+		// history that ends in a reply of their own. An external agent goes on
+		// from what it wrote.
+		if at >= 0 && !run.External && cutOff(written[at].Body) {
+			if err := store.DropLast(ctx, tx, chat.ID, written[at].ID, *written[at].Parent); err != nil {
 				return err
 			}
+		}
+		chosen, err := c.chosen(ctx, tx, chat)
+		if err != nil {
+			return err
 		}
 		c.mu.Lock()
 		delete(c.failed, chat.ID)
 		c.mu.Unlock()
-		return store.SetRunStatus(ctx, tx, run, store.RunQueued, "", "")
+		return store.RetryRun(ctx, tx, run, chosen.Model)
 	})
 }
 
-func cutShort(message Message) bool {
-	return message.Role == RoleAssistant && !slices.ContainsFunc(message.Parts, func(part Part) bool { return part.Type == PartToolCall })
+// cutOff is of the reply conclude saved from what a run was still writing. One
+// the engine saved says what it used.
+func cutOff(message Message) bool {
+	return message.Role == RoleAssistant && message.Usage == nil
 }
 
 func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (stopResult, error) {
+	leave := c.give(ctx, p.Chat, p.Run)
+	stopped, err := c.stopNamed(ctx, p)
+	if err != nil || ctx.Err() != nil || len(stopped.Withdrawn) == 0 {
+		leave()
+		return stopped, err
+	}
+	if p.Keep {
+		return stopped, nil
+	}
+	defer leave()
+	given := make([]id.Entry, len(stopped.Withdrawn))
+	for i, message := range stopped.Withdrawn {
+		given[i] = message.ID
+	}
+	_, err = c.releaseWithdrawn(ctx, api.Owner{}, releaseParams{Chat: p.Chat, Items: given})
+	return stopped, err
+}
+
+type releaseParams struct {
+	api.Object
+	Chat  id.Chat    `json:"chat"`
+	Items []id.Entry `json:"items"`
+}
+
+func (c *Chats) releaseWithdrawn(ctx context.Context, _ api.Owner, p releaseParams) (api.None, error) {
+	_, err := c.write(ctx, func(tx *store.Tx) error {
+		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
+			return err
+		}
+		tx.AfterCommit(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			left := slices.DeleteFunc(slices.Clone(c.unreleased[p.Chat]), func(message store.Unreleased) bool { return slices.Contains(p.Items, message.ID) })
+			if c.unreleased[p.Chat] = left; len(left) == 0 {
+				delete(c.unreleased, p.Chat)
+			}
+		})
+		return store.ReleaseWithdrawn(ctx, tx, p.Chat, p.Items)
+	})
+	if err == nil {
+		c.store.Wake(p.Chat)
+	}
+	return api.None{}, err
+}
+
+// give leaves what a stop of the run takes back to the caller, until it leaves
+// or its connection closes.
+func (c *Chats) give(ctx context.Context, chat id.Chat, run id.Run) (leave func()) {
+	c.mu.Lock()
+	c.giving[run]++
+	c.mu.Unlock()
+	left := sync.OnceFunc(func() {
+		c.mu.Lock()
+		if c.giving[run]--; c.giving[run] == 0 {
+			delete(c.giving, run)
+		}
+		waits := len(c.unreleased[chat]) > 0
+		c.mu.Unlock()
+		if waits {
+			c.store.Wake(chat)
+		}
+	})
+	stop := context.AfterFunc(api.Connection(ctx), left)
+	return func() {
+		stop()
+		left()
+	}
+}
+
+// unclaimed is what stops took back of the chat that is for any client to put
+// in a draft.
+func (c *Chats) unclaimed(chat id.Chat) []Withdrawn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var messages []Withdrawn
+	for _, message := range c.unreleased[chat] {
+		if c.giving[message.Run] == 0 {
+			messages = append(messages, withdrawn([]store.Item{message.Item})...)
+		}
+	}
+	return messages
+}
+
+func (c *Chats) stopNamed(ctx context.Context, p stopParams) (stopResult, error) {
 	var live *store.Run
 	var again stopResult
 	_, err := c.write(ctx, func(tx *store.Tx) error {
@@ -350,23 +455,33 @@ func (c *Chats) waitedOn(ctx context.Context, run id.Run) ([]store.Run, error) {
 	return awaited, errors.Join(errs...)
 }
 
-var halting = func(*Chats, id.Run) {}
+var (
+	halting   = func(*Chats, id.Run) {}
+	concluded = func(*Chats, id.Run) {}
+)
 
 func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling, error) {
 	ctx = context.WithoutCancel(ctx)
 	var going *store.Run
 	var fenced *working
 	var taken []Withdrawn
+	var heldBefore bool
 	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		now, err := requireRun(ctx, tx, run.ID)
 		if err != nil || !now.Status.Live() {
 			return err
 		}
-		if err := store.SetHeld(ctx, tx, now.Chat, true); err != nil {
+		chat, err := requireChat(ctx, tx, now.Chat)
+		if err != nil {
 			return err
 		}
+		if err := holdQueue(ctx, tx, now.Chat); err != nil {
+			return err
+		}
+		// A run that is stopping already is held by that stop, not by what came before.
+		heldBefore = chat.Held && !now.Status.Stopping()
 		if now.Status == store.RunQueued {
-			taken, err = c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped, by: by})
+			taken, err = c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped, by: by, heldBefore: heldBefore})
 			return err
 		}
 		if !now.Status.Stopping() {
@@ -379,6 +494,9 @@ func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling,
 		if w := c.working[now.ID]; w != nil {
 			if by == stopByOwner {
 				w.byOwner = true
+			}
+			if heldBefore || !chat.Held {
+				w.heldBefore = heldBefore
 			}
 			if !w.ending {
 				w.ending = true
@@ -416,7 +534,7 @@ func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling,
 	}
 	halting(c, run.ID)
 
-	s := c.settle(ctx, *going, conclusion{outcome: store.RunStopped, by: by}, first)
+	s := c.settle(ctx, *going, conclusion{outcome: store.RunStopped, by: by, heldBefore: heldBefore}, first)
 	s.timed.Do(func() { go c.confirm(ctx, run.ID, s) })
 	return s, errors.Join(errs...)
 }
@@ -511,7 +629,7 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, fir
 			if work != nil && !late {
 				c.mu.Lock()
 				if work.byOwner {
-					end.by = stopByOwner
+					end.by, end.heldBefore = stopByOwner, work.heldBefore
 				}
 				c.mu.Unlock()
 			}
@@ -521,9 +639,11 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, fir
 		if work != nil {
 			work.write.Unlock()
 		}
+		concluded(c, run)
 		c.mu.Lock()
 		if s.err == nil {
-			if _, ok := c.working[run]; ok {
+			// A run tried again since is another engine's work.
+			if work != nil && c.working[run] == work {
 				delete(c.working, run)
 				c.wakeWorking()
 			}
@@ -629,20 +749,39 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	}
 	var taken []Withdrawn
 	if end.by == stopByOwner {
-		if taken, waiting, err = takeBack(ctx, tx, chat, run, waiting); err != nil {
+		kept := chat.Held && end.heldBefore
+		if taken, waiting, err = c.takeBack(ctx, tx, chat, run, waiting, kept); err != nil {
 			return nil, err
 		}
-		if taken == nil && slices.ContainsFunc(waiting, ownSteer) {
+		// What the owner sent into the run goes on without it, and the hold was
+		// only this stop's.
+		if !kept && taken == nil && slices.ContainsFunc(waiting, ownSteer) {
+			if err := sendOn(ctx, tx, &chat); err != nil {
+				return nil, err
+			}
 			return nil, startRun(ctx, tx, run.Chat, head, steers(waiting))
 		}
 	}
-	if len(waiting) == 0 {
-		if chat.Held {
-			return taken, store.SetHeld(ctx, tx, run.Chat, false)
-		}
+	switch {
+	case len(waiting) == 0 && !chat.Held:
 		return taken, nil
+	case end.outcome == store.RunStopped && taken == nil && chat.Held && len(waiting) > 0:
+		// A stop that gave nothing back starts nothing, whatever waits.
+		return nil, nil
+	case end.outcome == store.RunFailed && failsNextToo(end.failure):
+		if err := holdQueue(ctx, tx, run.Chat); err != nil {
+			return nil, err
+		}
+	case chat.Held && end.outcome != store.RunStopped && slices.ContainsFunc(waiting, func(item store.Item) bool { return item.SentBy != nil }):
+		return taken, startRun(ctx, tx, run.Chat, head, steers(free(chat, waiting)))
 	}
-	return taken, dispatch(ctx, tx, run.Chat)
+	return taken, goOn(ctx, tx, run.Chat)
+}
+
+// failsNextToo is of a failure the next message would only meet again until the
+// owner has done something about it.
+func failsNextToo(failure store.Failure) bool {
+	return failure == store.FailureQuota || failure == store.FailureAuth || failure == store.FailureContextWindow
 }
 
 // answerOpen gives each call still open the outcome unknown, and returns the
@@ -663,7 +802,7 @@ func answerOpen(ctx context.Context, tx *store.Tx, run store.Run, head *id.Entry
 	return head, nil
 }
 
-func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run, waiting []store.Item) ([]Withdrawn, []store.Item, error) {
+func (c *Chats) takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run, waiting []store.Item, kept bool) ([]Withdrawn, []store.Item, error) {
 	if chat.Parent != nil {
 		return nil, waiting, nil
 	}
@@ -689,7 +828,7 @@ func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run,
 	}
 	var left []store.Item
 	for _, item := range waiting {
-		if !chat.Held || !ownSteer(item) || item.Answers != nil {
+		if kept || !chat.Held || !ownSteer(item) || item.Answers != nil {
 			left = append(left, item)
 			continue
 		}
@@ -705,6 +844,13 @@ func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run,
 	if err := store.TakeBack(ctx, tx, run, messages, first.Parent); err != nil {
 		return nil, nil, err
 	}
+	tx.AfterCommit(func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, message := range messages {
+			c.unreleased[chat.ID] = append(c.unreleased[chat.ID], store.Unreleased{Item: message, Chat: chat.ID, Run: run.ID})
+		}
+	})
 	return withdrawn(messages), left, nil
 }
 

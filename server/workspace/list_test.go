@@ -6,6 +6,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 func TestAListingSaysWhichOfItsEntriesGitIgnores(t *testing.T) {
@@ -29,5 +30,11 @@ func TestAListingSaysWhichOfItsEntriesGitIgnores(t *testing.T) {
 	}
 	if want := []string{".env.local", ":odd", "node_modules/", "sub/.env.local", "sub/node_modules/"}; !slices.Equal(got.Ignored, want) {
 		t.Errorf("git ignores %q of them, want %q", got.Ignored, want)
+	}
+
+	for path, want := range map[string]bool{":odd": true, ":kept": false, "sub/node_modules/x.js": true, "main.go": false} {
+		if got, err := workspace.Ignores(t.Context(), r.Dir, path); err != nil || got != want {
+			t.Errorf("Ignores of %s is %t (%v), want %t", path, got, err, want)
+		}
 	}
 }

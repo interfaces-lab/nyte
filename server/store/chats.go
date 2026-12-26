@@ -83,6 +83,26 @@ type Parent struct {
 	Reported   bool    `json:"-"`
 }
 
+// RestartChat gives a chat that never had a message what it is started with now.
+func RestartChat(ctx context.Context, tx *Tx, chat Chat) error {
+	update := db.RestartChatParams{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, ProjectFolder: chat.Project, Thinking: string(chat.Thinking)}
+	if chat.Model != nil {
+		update.Provider, update.Model = chat.Model.Provider, chat.Model.ID
+	}
+	if chat.Tools != nil {
+		encoded, _ := json.Marshal(chat.Tools)
+		update.Tools = string(encoded)
+	}
+	tx.recount = true
+	tx.touch(chat.ID)
+	return tx.write.RestartChat(ctx, update)
+}
+
+// HoldsMore says a chat has a message it gave back, or a child.
+func HoldsMore(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
+	return from.queries().HoldsMore(ctx, chat)
+}
+
 func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 	insert := db.InsertChatParams{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, ProjectFolder: chat.Project, Thinking: string(chat.Thinking), CreatedAt: timestamp(chat.CreatedAt)}
 
@@ -181,8 +201,8 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 }
 
 // folderCounts holds what ChatsByFolder last counted, until a write with
-// recount set, which adds, removes, archives or restores a chat, commits. No chat
-// changes its folder, project or parent.
+// recount set, which adds, removes, archives, restores or restarts a chat,
+// commits. No other write changes a chat's folder, project or parent.
 type folderCounts struct {
 	mu     sync.Mutex
 	counts map[string]int
@@ -308,6 +328,18 @@ func MoveHead(ctx context.Context, tx *Tx, chat id.Chat, head id.Entry) error {
 	tx.touching(chat).stamped = true
 
 	return tx.write.MoveHead(ctx, db.MoveHeadParams{ID: chat, Head: &head, Sequence: sequence, UpdatedAt: tx.now})
+}
+
+// DropLast takes the entry at a chat's head, which holds nothing after it, out
+// of the chat, whose head is then the entry's parent.
+func DropLast(ctx context.Context, tx *Tx, chat id.Chat, entry, parent id.Entry) error {
+	sequence := tx.touch(chat)
+	tx.touching(chat).stamped = true
+	if err := tx.write.MoveHead(ctx, db.MoveHeadParams{ID: chat, Head: &parent, Sequence: sequence, UpdatedAt: tx.now}); err != nil {
+		return err
+	}
+	tx.outlines.from.cutting(chat)
+	return tx.write.DeleteEntry(ctx, entry)
 }
 
 func SetHeld(ctx context.Context, tx *Tx, chat id.Chat, held bool) error {

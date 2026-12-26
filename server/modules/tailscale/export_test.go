@@ -23,6 +23,8 @@ func Gate(whois func(context.Context, string) (*tailnet.Device, error), host str
 	return g
 }
 
+func Server(g http.Handler) *http.Server { return g.(*gate).server(context.Background()) }
+
 func Pairings(g http.Handler) (Pairing, <-chan struct{}) {
 	p := g.(*gate).pairs
 	p.mu.Lock()

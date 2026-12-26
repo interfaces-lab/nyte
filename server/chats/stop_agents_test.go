@@ -3,10 +3,13 @@ package chats_test
 import (
 	"encoding"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
@@ -130,5 +133,93 @@ func TestStoppingAReplyEndsOnlyTheSubagentsItWaitsOn(t *testing.T) {
 				t.Errorf("the parent has runs %+v, held %t and inbox %+v, want the one report and its run", seen.Runs, seen.Chat.Held, seen.Inbox)
 			}
 		})
+	}
+}
+
+func TestTheTagOfAHarnessThatEndedByItselfIsForgottenAtTheNextHold(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	holds := func(tag string) {
+		t.Helper()
+
+		s.say("go", "")
+		s.claims()
+		s.held.Reply("on it")
+		lease := s.held.Watch("runs.hold", params{"tree": tag})
+		lease.Next().Equals("state", "ready")
+		lease.Cancel()
+		lease.End()
+		s.held.Finish()
+	}
+	recorded := func() int {
+		files, err := os.ReadDir(filepath.Join(s.Home(), "trees"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(files)
+	}
+	warm := "nyte-test-warm-" + uuid.NewV7().String()
+	startHoldChild(t, warm)
+
+	holds(warm)
+	holds("nyte-test-gone-" + uuid.NewV7().String())
+	if got := recorded(); got != 2 {
+		t.Fatalf("want both harnesses recorded, but there are %d", got)
+	}
+	holds("nyte-test-new-" + uuid.NewV7().String())
+
+	for deadline := time.Now().Add(nytetest.Patience); recorded() != 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("want the harness that is gone forgotten and the warm one kept, but %d are recorded", recorded())
+		}
+	}
+}
+
+func TestAHarnessHeldAgainWhileItsTagIsForgottenStaysRecorded(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	holds := func(tag string) *nytetest.Stream {
+		t.Helper()
+
+		s.chat = s.create()
+		s.say("go", "")
+		s.claims()
+		lease := s.held.Watch("runs.hold", params{"tree": tag})
+		lease.Next().Equals("state", "ready")
+		return lease
+	}
+	recorded := func(tag string) bool {
+		t.Helper()
+
+		files, err := filepath.Glob(filepath.Join(s.Home(), "trees", "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(files, func(file string) bool {
+			body, _ := os.ReadFile(file)
+			return string(body) == tag
+		})
+	}
+	suffix := uuid.NewV7().String()
+	first, last := "nyte-test-a-"+suffix, "nyte-test-b-"+suffix
+	for _, lease := range []*nytetest.Stream{holds(first), holds(last)} {
+		lease.Cancel()
+		lease.End()
+	}
+	atFirst, passFirst := chats.HoldScan(first)
+	defer passFirst()
+	atLast, passLast := chats.HoldScan(last)
+	defer passLast()
+
+	holds("nyte-test-c-" + suffix)
+	<-atFirst
+	holds(first)
+	passFirst()
+	<-atLast
+
+	if !recorded(first) {
+		t.Error("the record of a harness a run holds was taken away, so a server that ends now would leave it running")
 	}
 }

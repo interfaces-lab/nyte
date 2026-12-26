@@ -9,6 +9,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// rootsRead is how many rows Roots reads at a time.
+const rootsRead = 200
+
 type Opening struct {
 	Prompt string
 	Title  string
@@ -54,22 +57,34 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 	return made, err
 }
 
-func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count int) ([]Row, error) {
+// Roots lists the newest top-level chats whose titles match the query, but for
+// the call's own: count of them, in folder unless it is nil.
+func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, folder *string, count int) ([]Row, error) {
 	var rows []store.Row
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		var err error
-		rows, err = store.RootRows(ctx, from, store.Mark{Query: query, Sequence: store.Top.Sequence}, count+1)
-		return err
+		after := store.Mark{Query: query, Sequence: store.Top.Sequence}
+		for {
+			page, err := store.RootRows(ctx, from, after, rootsRead)
+			if err != nil {
+				return err
+			}
+			for _, row := range page {
+				if row.ID == call.work.chat || (folder != nil && row.Folder != *folder) {
+					continue
+				}
+				if rows = append(rows, row); len(rows) == count {
+					return nil
+				}
+			}
+			if len(page) < rootsRead {
+				return nil
+			}
+			after.Sequence, after.Chat = page[len(page)-1].Sequence, page[len(page)-1].ID
+		}
 	})
 	if err != nil {
 		return nil, err
 	}
 	retrying, now := c.listLive()
-	listed := c.rowsWith(rows, retrying, now)
-	for i, row := range listed {
-		if row.ID == call.work.chat {
-			return append(listed[:i], listed[i+1:]...), nil
-		}
-	}
-	return listed[:min(len(listed), count)], nil
+	return c.rowsWith(rows, retrying, now), nil
 }

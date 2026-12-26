@@ -30,7 +30,7 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 		t.Fatal(err)
 	}
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_VULNS="+captured)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -109,7 +109,7 @@ func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.
 	})
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	list := func(path string) depended {
 		t.Helper()
 		return owner.Call("code.deps", params{"folder": dir, "path": path, "what": []string{"upgrades"}}).Decode[depended]("")
@@ -137,7 +137,7 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	hung := filepath.Join(t.TempDir(), "hung")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_NET=offline", "NYTE_TEST_HUNG="+hung)
 	app := nytetest.New(t)
-	owner := app.Owner()
+	owner := app.Trusting()
 	before := files(t, dir)
 
 	// A provider writes a file it is not shown itself, so with go.sum not
@@ -199,7 +199,7 @@ func TestPlannedCommandCollectsEditSentWithResponse(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, stock)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_RUSH_EDIT=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	for range 5 {
@@ -220,7 +220,7 @@ func TestDuplicateDepsSelectorsRunOnce(t *testing.T) {
 	}
 	log := filepath.Join(t.TempDir(), "asked")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_VULNS="+captured, "NYTE_TEST_ASKED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	upgrades := owner.Call("code.deps", params{"folder": dir, "what": []string{"upgrades", "upgrades"}}).Decode[depended]("")
 	if len(upgrades.Upgrades) != 2 || upgrades.Answer.Checked != "2 upgrades" {

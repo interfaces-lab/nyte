@@ -224,3 +224,19 @@ func TestABackgroundCommandThatEndsAtOnceAnswersLikeShell(t *testing.T) {
 		t.Errorf("a background command that ended at once answered %q (%s), want its output and exit code as shell gives them", got.text(), got.Outcome)
 	}
 }
+
+func TestAJobEndedAtItsTimeLimitReportsToItsChat(t *testing.T) {
+	t.Parallel()
+
+	r := connect(t)
+	first := r.start("go", nil)
+	first.used("shell", params{"command": "sleep 600", "background": true, "timeout": 2})
+	first.Finish()
+
+	told := r.next().Decode[[]struct {
+		Message message `json:"message"`
+	}]("history")
+	if last := told[len(told)-1].Message; !strings.Contains(last.text(), "Ended at its time limit.") {
+		t.Errorf("the run starts from %q, want the report that the job ended at its time limit", last.text())
+	}
+}

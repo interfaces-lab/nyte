@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/programs"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 )
 
@@ -82,12 +83,28 @@ func Clone(ctx context.Context, url, path string, progress func(phase string, pe
 // remoteGit runs a git command that reaches a remote. It asks nobody for a
 // password: git fails with its reason, and so does ssh.
 func remoteGit(ctx context.Context, dir string, output io.Writer, args ...string) (supervisor.Exit, error) {
+	// A clone has no repository yet, and must not go by one around it.
+	g := guard{args: args}
+	settings := func() ([]byte, error) { return look(ctx, "/", nil, nil, "config", "--get", "core.sshCommand") }
+	if commandOf(args) != "clone" {
+		var err error
+		if g, err = guardFor(ctx, dir, nil, args); err != nil {
+			return supervisor.Exit{}, err
+		}
+		if err := g.refuseOwners(); err != nil {
+			return supervisor.Exit{}, err
+		}
+		settings = func() ([]byte, error) { return ask(ctx, dir, nil, nil, "config", "--get", "core.sshCommand") }
+	}
 	path, err := userGit()
 	if err != nil {
 		return supervisor.Exit{}, err
 	}
-	env := append(slices.Clone(gitEnv), "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=never")
-	configured, _ := ask(ctx, dir, nil, nil, "config", "--get", "core.sshCommand")
+	env := append(slices.Concat(g.env, gitEnv), "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=never")
+	if commandOf(args) == "clone" {
+		env = append(env, programs.Env(args[len(args)-1])...)
+	}
+	configured, _ := settings()
 	ssh := cmp.Or(os.Getenv("GIT_SSH_COMMAND"), strings.TrimSpace(string(configured)))
 	if ssh == "" && os.Getenv("GIT_SSH") == "" {
 		ssh = "ssh"
@@ -96,7 +113,7 @@ func remoteGit(ctx context.Context, dir string, output io.Writer, args ...string
 	if ssh != "" && !strings.Contains(strings.ToLower(ssh), "plink") {
 		env = append(env, "GIT_SSH_COMMAND="+ssh+" -o BatchMode=yes")
 	}
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: slices.Concat(gitConfig, args), Dir: dir, Env: env, Output: output})
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: slices.Concat(gitConfig, g.args), Dir: dir, Env: env, Output: output})
 	if err == nil && exit.Killed {
 		return supervisor.Exit{}, ctx.Err()
 	}

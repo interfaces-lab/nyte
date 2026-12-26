@@ -351,6 +351,8 @@ func (f *fake) handle(r fakeRequest) bool {
 				f.breaks[at] = asked
 			case at > len(f.lines) || !fakeCode.MatchString(f.lines[at-1]):
 				answers[i] = map[string]any{"verified": false, "message": fmt.Sprintf("no code at line %d", asked.Line)}
+			case strings.HasSuffix(asked.Condition, "=="):
+				answers[i] = map[string]any{"verified": false, "message": "the condition can't be read"}
 			default:
 				answers[i] = map[string]any{"id": asked.Line, "verified": true, "line": at}
 				f.breaks[at] = asked

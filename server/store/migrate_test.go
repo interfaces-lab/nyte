@@ -192,6 +192,50 @@ func TestEveryDatabaseAReleasedBuildLeftOpensToTheSameSchema(t *testing.T) {
 	}
 }
 
+func TestFilesAreFoundWhicheverIndexTheDatabaseHadForThem(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	wantSchema, _ := schemaOf(ctx, t, storetest.Database(t))
+	applied := migrationFiles(t)
+	applied = applied[:slices.Index(applied, "0037_entry_files.sql")]
+
+	for build, index := range map[string]string{
+		"0.4.3":     "",
+		"a nightly": `DROP INDEX entries_with_files; CREATE INDEX entries_with_files ON entries (chat, number) WHERE role IN ('user', 'tool') AND instr(body, '"type":"file"') > 0;`,
+	} {
+		path := filepath.Join(t.TempDir(), "nyte.db")
+		oldDatabase(ctx, t, path, applied)
+		old, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := old.ExecContext(ctx, index+`
+			CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT;
+			INSERT INTO schema_migrations (name, applied_at) VALUES ('`+strings.Join(applied, "', ''), ('")+`', '');
+			INSERT INTO entries (id, chat, number, run, at, body, sequence) VALUES ('sent', '', 1, '', '', '{"role":"user","parts":[{"type":"file","path":"/sent.png"}]}', 1)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		s, err := store.Open(ctx, path)
+		if err != nil {
+			t.Fatalf("a database of %s doesn't open: %v", build, err)
+		}
+		if named, err := store.SentFiles(ctx, s); err != nil || !slices.Equal(named, []string{"/sent.png"}) {
+			t.Errorf("SentFiles in a database of %s = %v, %v; want /sent.png", build, named, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if schema, _ := schemaOf(ctx, t, path); schema != wantSchema {
+			t.Errorf("a database of %s opened to another schema than a new one", build)
+		}
+	}
+}
+
 func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
 	t.Parallel()
 

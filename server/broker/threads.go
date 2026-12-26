@@ -11,10 +11,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 )
 
-const (
-	listRead  = 200
-	listShown = 20
-)
+const listShown = 20
 
 type threadStartInput struct {
 	Prompt    nonBlank `json:"prompt"`
@@ -51,23 +48,21 @@ type threadListInput struct {
 }
 
 func (b *Broker) threadList(ctx context.Context, call *chats.ToolCall, input threadListInput) (string, chats.Outcome) {
-	rows, err := b.chats.Roots(ctx, call, input.Query, listRead)
+	folder := &call.Folder
+	if input.Everywhere {
+		folder = nil
+	}
+	rows, err := b.chats.Roots(ctx, call, input.Query, folder, listShown)
 	if err != nil {
 		return "Couldn't list the chats: " + err.Error(), chats.OutcomeError
 	}
-	var lines []string
-	for _, row := range rows {
-		if !input.Everywhere && row.Folder != call.Folder {
-			continue
-		}
+	lines := make([]string, len(rows))
+	for i, row := range rows {
 		state := "idle"
 		if row.Status.Live() {
 			state = "working"
 		}
-		lines = append(lines, fmt.Sprintf("- %s %s in %s, %s, active %s", row.ID, `"`+cmp.Or(row.Title, "untitled")+`"`, cmp.Or(row.Folder, "no folder"), state, row.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z")))
-		if len(lines) == listShown {
-			break
-		}
+		lines[i] = fmt.Sprintf("- %s %s in %s, %s, active %s", row.ID, `"`+cmp.Or(row.Title, "untitled")+`"`, cmp.Or(row.Folder, "no folder"), state, row.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z"))
 	}
 	if len(lines) == 0 {
 		return "No other chats match.", chats.OutcomeOK

@@ -140,18 +140,33 @@ const serving = "NYTE_TEST_LANGUAGE_SERVER"
 // Served.
 func Install(tb testing.TB, dir, command string, env ...string) {
 	tb.Helper()
+	InstallAt(tb, filepath.Join(dir, "node_modules", ".bin", command), env...)
+}
+
+// InstallAt installs the fake as the file, such as in a folder of the PATH.
+// Asked for its version it says one, as typescript-language-server does.
+func InstallAt(tb testing.TB, file string, env ...string) {
+	tb.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		tb.Fatal(err)
 	}
-	file := filepath.Join(dir, "node_modules", ".bin", command)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		tb.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\n%s=1 %s exec '%s'\n", serving, strings.Join(env, " "), self)
+	script := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = --version ] && echo 6.1.0 && exit\n%s=1 %s exec '%s'\n", serving, strings.Join(env, " "), self)
 	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
 		tb.Fatal(err)
 	}
+}
+
+// OnPath installs the fake in a folder of its own, first on the PATH, where a
+// server for a folder that isn't trusted is looked for.
+func OnPath(tb testing.TB, command string, env ...string) {
+	tb.Helper()
+	bin := tb.TempDir()
+	InstallAt(tb, filepath.Join(bin, command), env...)
+	tb.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // Served serves as the fake, until its client is gone, when the process

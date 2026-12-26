@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lines"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
@@ -30,7 +31,7 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 		"the end of the last line":     {"a\nb\nc", "a\nb\nc\n"},
 		"a last line that changes":     {"a\nb\nc", "a\nb\nd"},
 		"everything":                   {"a\nb\n", "c\nd\ne\n"},
-		"more lines than are searched": {numbered(reach+50, "old %d"), numbered(reach+60, "new %d")},
+		"more lines than are searched": {numbered(lines.Reach+50, "old %d"), numbered(lines.Reach+60, "new %d")},
 		"a file that is made":          {"", "new\ntext\n"},
 		"a file that is made empty":    {"", ""},
 		"a file that is removed":       {"old\ntext\n", ""},

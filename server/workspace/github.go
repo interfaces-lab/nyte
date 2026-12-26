@@ -20,6 +20,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/programs"
 )
 
 const (
@@ -123,6 +124,7 @@ type PullRequestOpened struct {
 type openParams struct {
 	api.Object
 	Folder abs.Path `json:"folder"`
+	Branch string   `json:"branch,omitzero"`
 	Title  string   `json:"title,omitzero"`
 	Body   string   `json:"body,omitzero"`
 	Draft  bool     `json:"draft,omitzero"`
@@ -135,14 +137,16 @@ const (
 	ghUnread      = "Couldn't read this branch's pull request. Try again."
 )
 
-var errUnread = errors.New("gh pr view answered something unreadable")
+var errUnread = errors.New("gh answered something unreadable")
 
 var (
 	scpRemote      = regexp.MustCompile(`(?i)^(?:[^@\s]+@)?github\.com:([^/\s]+)/([^/\s]+?)/?$`)
 	repositoryPart = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$`)
 	noPullRequest  = regexp.MustCompile(`(?i)no (?:open )?pull requests? found`)
-	oldGH          = regexp.MustCompile(`unknown flag: --(?:json|jq)\b`)
-	remoteRank     = []string{"upstream", "github", "origin"}
+	// pullNumber is what gh pr view reads as a number and not as a branch.
+	pullNumber = regexp.MustCompile(`^#?\d+$`)
+	oldGH      = regexp.MustCompile(`unknown flag: --(?:json|jq)\b`)
+	remoteRank = []string{"upstream", "github", "origin"}
 )
 
 type ghExit struct {
@@ -153,17 +157,35 @@ type ghExit struct {
 }
 
 func gh(ctx context.Context, dir string, within time.Duration, input []byte, args ...string) (ghExit, error) {
-	path, err := exec.LookPath("gh")
+	path, err := programs.Find(ctx, "gh", dir)
+	if ctx.Err() != nil {
+		return ghExit{}, ctx.Err()
+	}
 	if err != nil {
 		return ghExit{missing: true}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
+	g, err := guardFor(ctx, dir, nil, []string{"remote"})
+	if err != nil {
+		return ghExit{}, err
+	}
+	if !g.whole {
+		// gh runs git status, only to warn of changes. An empty work tree has no
+		// submodule whose status git would ask for.
+		none, err := os.MkdirTemp("", "nyte-gh-")
+		if err != nil {
+			return ghExit{}, err
+		}
+		defer os.RemoveAll(none)
+		g.env = append(g.env, "GIT_WORK_TREE="+none)
+	}
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: gh is the one on PATH, and each value the caller gives goes in joined to its flag, so none is read as an option.
 	cmd.Dir = dir
 	configured, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
 	cmd.Env = append(os.Environ(), fmt.Sprintf("GIT_CONFIG_COUNT=%d", configured+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.fsmonitor", configured), fmt.Sprintf("GIT_CONFIG_VALUE_%d=false", configured),
-		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1", "GIT_TERMINAL_PROMPT=0", "NO_COLOR=1", "LC_ALL=C")
+		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "NO_COLOR=1", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, g.env...)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
@@ -222,34 +244,32 @@ func account(ctx context.Context, dir string) (GitHub, error) {
 	return GitHub{GH: GHReady, Login: hosts[at].Login}, nil
 }
 
-func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, error) {
+// gitHubRemotes are the repositories the remotes point at, and the owner of the
+// one each remote is pushed to, which can be another.
+func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, map[string]string, error) {
 	out, err := r.git(ctx, "remote", "-v")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var found []GitHubRepository
+	pushed := map[string]string{}
 	for line := range strings.Lines(string(out)) {
 		fields := strings.Fields(line)
-		if len(fields) < 2 || slices.ContainsFunc(found, func(g GitHubRepository) bool { return g.Remote == fields[0] }) {
+		if len(fields) < 2 {
 			continue
 		}
-		var parts []string
-		if scp := scpRemote.FindStringSubmatch(fields[1]); scp != nil {
-			parts = scp[1:]
-		} else if u, err := url.Parse(fields[1]); err == nil && strings.EqualFold(u.Hostname(), "github.com") {
-			parts = strings.FieldsFunc(u.Path, func(c rune) bool { return c == '/' })
-		}
-		if len(parts) != 2 {
+		at, ok := gitHubAt(fields[1])
+		if !ok {
 			continue
 		}
-		owner, name := parts[0], parts[1]
-		if strings.HasSuffix(strings.ToLower(name), ".git") {
-			name = name[:len(name)-len(".git")]
+		at.Remote = fields[0]
+		if fields[len(fields)-1] == "(push)" {
+			if _, first := pushed[at.Remote]; !first {
+				pushed[at.Remote] = at.Owner
+			}
+		} else if !slices.ContainsFunc(found, func(g GitHubRepository) bool { return g.Remote == at.Remote }) {
+			found = append(found, at)
 		}
-		if !repositoryPart.MatchString(owner) || !repositoryPart.MatchString(name) {
-			continue
-		}
-		found = append(found, GitHubRepository{Owner: owner, Name: name, Remote: fields[0], URL: "https://github.com/" + owner + "/" + name})
 	}
 	rank := func(g GitHubRepository) int {
 		if at := slices.Index(remoteRank, g.Remote); at >= 0 {
@@ -258,10 +278,30 @@ func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, err
 		return len(remoteRank)
 	}
 	slices.SortStableFunc(found, func(a, b GitHubRepository) int { return rank(a) - rank(b) })
-	return found, nil
+	return found, pushed, nil
 }
 
-func (r *repository) pullHead(ctx context.Context, into GitHubRepository, found []GitHubRepository) (string, error) {
+func gitHubAt(address string) (GitHubRepository, bool) {
+	var parts []string
+	if scp := scpRemote.FindStringSubmatch(address); scp != nil {
+		parts = scp[1:]
+	} else if u, err := url.Parse(address); err == nil && strings.EqualFold(u.Hostname(), "github.com") {
+		parts = strings.FieldsFunc(u.Path, func(c rune) bool { return c == '/' })
+	}
+	if len(parts) != 2 {
+		return GitHubRepository{}, false
+	}
+	owner, name := parts[0], parts[1]
+	if strings.HasSuffix(strings.ToLower(name), ".git") {
+		name = name[:len(name)-len(".git")]
+	}
+	if !repositoryPart.MatchString(owner) || !repositoryPart.MatchString(name) {
+		return GitHubRepository{}, false
+	}
+	return GitHubRepository{Owner: owner, Name: name, URL: "https://github.com/" + owner + "/" + name}, true
+}
+
+func (r *repository) pullHead(ctx context.Context, into GitHubRepository, pushed map[string]string) (string, error) {
 	out, err := r.git(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch := strings.TrimSpace(string(out))
 	if _, detached := errors.AsType[*gitError](err); detached || branch == "" {
@@ -270,12 +310,15 @@ func (r *repository) pullHead(ctx context.Context, into GitHubRepository, found 
 	if err != nil {
 		return "", err
 	}
-	tracked, _ := r.git(ctx, "config", "--get", "branch."+branch+".remote")
-	at := slices.IndexFunc(found, func(g GitHubRepository) bool { return g.Remote == strings.TrimSpace(string(tracked)) })
-	if at < 0 || found[at].Owner == into.Owner {
+	tracked := r.setting(ctx, "branch."+branch+".remote")
+	owner := pushed[tracked]
+	if at, ok := gitHubAt(tracked); ok {
+		owner = at.Owner
+	}
+	if owner == "" || owner == into.Owner {
 		return branch, nil
 	}
-	return found[at].Owner + ":" + branch, nil
+	return owner + ":" + branch, nil
 }
 
 func checkState(typename, status, conclusion, state string) CheckState {
@@ -300,34 +343,60 @@ func checkState(typename, status, conclusion, state string) CheckState {
 	return CheckFailed
 }
 
+type readPull struct {
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	State   string `json:"state"`
+	IsDraft bool   `json:"isDraft"`
+	Head    string `json:"headRefName"`
+	Base    string `json:"baseRefName"`
+	Rollup  []struct {
+		Typename   string `json:"__typename"`
+		Name       string `json:"name"`
+		Context    string `json:"context"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		State      string `json:"state"`
+		DetailsURL string `json:"detailsUrl"`
+		TargetURL  string `json:"targetUrl"`
+	} `json:"statusCheckRollup"`
+	Fork bool `json:"isCrossRepository"`
+}
+
+const pullFields = "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup"
+
 func pullRequest(ctx context.Context, dir string, into GitHubRepository, head string) (*PullRequest, error) {
-	out, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
+	repo := into.Owner + "/" + into.Name
+	args := []string{"pr", "view", head, "--repo", repo, "--json", pullFields}
+	numbered := pullNumber.MatchString(head)
+	if numbered {
+		args = []string{"pr", "list", "--head=" + head, "--repo", repo, "--state=all", "--json", pullFields + ",isCrossRepository"}
+	}
+	out, err := gh(ctx, dir, ghReadWithin, nil, args...)
 	if err != nil {
 		return nil, err
 	}
 	if out.code != 0 && noPullRequest.MatchString(out.stderr) {
 		return nil, nil
 	}
-	var read struct {
-		Number  int    `json:"number"`
-		Title   string `json:"title"`
-		URL     string `json:"url"`
-		State   string `json:"state"`
-		IsDraft bool   `json:"isDraft"`
-		Head    string `json:"headRefName"`
-		Base    string `json:"baseRefName"`
-		Rollup  []struct {
-			Typename   string `json:"__typename"`
-			Name       string `json:"name"`
-			Context    string `json:"context"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			State      string `json:"state"`
-			DetailsURL string `json:"detailsUrl"`
-			TargetURL  string `json:"targetUrl"`
-		} `json:"statusCheckRollup"`
+	if out.missing || out.code != 0 {
+		return nil, errUnread
 	}
-	if out.missing || out.code != 0 || json.Unmarshal(out.stdout, &read) != nil {
+	var read readPull
+	if numbered {
+		var listed []readPull
+		if json.Unmarshal(out.stdout, &listed) != nil {
+			return nil, errUnread
+		}
+		// A fork's branch of the same name is another branch.
+		listed = slices.DeleteFunc(listed, func(p readPull) bool { return p.Fork })
+		if len(listed) == 0 {
+			return nil, nil
+		}
+		// gh lists the newest first, and its own view takes an open one before it.
+		read = listed[max(0, slices.IndexFunc(listed, func(p readPull) bool { return p.State == "OPEN" }))]
+	} else if json.Unmarshal(out.stdout, &read) != nil {
 		return nil, errUnread
 	}
 	pull := &PullRequest{Number: read.Number, Title: read.Title, URL: safeURL(read.URL, "github.com"), State: PullRequestState(strings.ToLower(read.State)), Draft: read.IsDraft, Head: read.Head, Base: read.Base, Checks: []Check{}}
@@ -345,7 +414,7 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 }
 
 func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, string, error) {
-	found, err := r.gitHubRemotes(ctx)
+	found, pushed, err := r.gitHubRemotes(ctx)
 	if err != nil {
 		return GitHub{}, nil, "", err
 	}
@@ -359,7 +428,7 @@ func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, st
 	if read.GH != GHReady || read.Repository == nil {
 		return read, found, "", nil
 	}
-	head, err := r.pullHead(ctx, found[0], found)
+	head, err := r.pullHead(ctx, found[0], pushed)
 	if err != nil || head == "" {
 		return read, found, head, err
 	}
@@ -371,6 +440,7 @@ func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, st
 }
 
 func (w *Workspace) gitHubStatus(ctx context.Context, _ api.Owner, p folderParams) (GitHub, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (GitHub, error) {
 		read, _, _, err := r.gitHub(ctx)
 		return read, err
@@ -378,6 +448,7 @@ func (w *Workspace) gitHubStatus(ctx context.Context, _ api.Owner, p folderParam
 }
 
 func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openParams) (PullRequestOpened, error) {
+	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (PullRequestOpened, error) {
 		read, _, head, err := r.gitHub(ctx)
 		refused := func(message string) (PullRequestOpened, error) {
@@ -394,6 +465,8 @@ func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openPara
 			return refused(read.Problem)
 		case read.Repository == nil:
 			return refused("This repository has no GitHub remote to open a pull request against.")
+		case p.Branch != "" && head[strings.LastIndexByte(head, ':')+1:] != p.Branch:
+			return refused(p.Branch + " is no longer checked out.")
 		case head == "":
 			return refused("HEAD is detached, so there is no branch to open a pull request from.")
 		case read.PullRequest != nil && read.PullRequest.State == PullRequestOpen:

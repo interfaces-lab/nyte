@@ -45,7 +45,7 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for path, root := range map[string]string{
 		"pkg/a/src/a.ts":   dir,
@@ -76,7 +76,7 @@ func TestACommandOnlyAPackageCarriesServesItsFiles(t *testing.T) {
 		"pkg/a/src/a.ts":     "export const a = 1;\n",
 	})
 	scriptedServer(t, filepath.Join(dir, "pkg", "a"), "typescript-language-server", nil, "")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	if got := served(t, owner, dir, "pkg/a/src/a.ts"); got.Root != dir || got.State != language.StateReady {
 		t.Errorf("the server for pkg/a/src/a.ts is %+v, want the package's command, ready at the workspace's root", got)

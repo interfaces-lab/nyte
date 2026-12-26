@@ -17,14 +17,39 @@ var heldPaths sync.Map
 
 type heldPath struct{ at, release chan struct{} }
 
+func pass(at *sync.Map, key any) {
+	if held, ok := at.LoadAndDelete(key); ok {
+		h := held.(*heldPath)
+		close(h.at)
+		<-h.release
+	}
+}
+
+func hold(at *sync.Map, key any) (held <-chan struct{}, release func()) {
+	h := &heldPath{at: make(chan struct{}), release: make(chan struct{})}
+	at.Store(key, h)
+	return h.at, sync.OnceFunc(func() {
+		at.Delete(key)
+		close(h.release)
+	})
+}
+
+var heldEnds, heldScans sync.Map
+
+// HoldEnd holds the run once it is saved as ended and before its claim is
+// dropped.
+func HoldEnd(run id.Run) (held <-chan struct{}, release func()) { return hold(&heldEnds, run) }
+
+// HoldScan holds the server once it found no process with the tag and before
+// it forgets the tag.
+func HoldScan(tag string) (held <-chan struct{}, release func()) { return hold(&heldScans, tag) }
+
 func init() {
 	pathRead = func(chat id.Chat) {
-		if held, ok := heldPaths.LoadAndDelete(chat); ok {
-			h := held.(*heldPath)
-			close(h.at)
-			<-h.release
-		}
+		pass(&heldPaths, chat)
 	}
+	concluded = func(_ *Chats, run id.Run) { pass(&heldEnds, run) }
+	scanned = func(tag string) { pass(&heldScans, tag) }
 	halting = func(c *Chats, run id.Run) {
 		if held, ok := heldHalts.LoadAndDelete(run); ok {
 			h := held.(*heldHalt)
@@ -45,14 +70,7 @@ func HoldHalt(run id.Run) (held <-chan *Chats, release func()) {
 
 // HoldPath holds the next claim, move or fork of the chat between its read of
 // the path and its write.
-func HoldPath(chat id.Chat) (held <-chan struct{}, release func()) {
-	h := &heldPath{at: make(chan struct{}), release: make(chan struct{})}
-	heldPaths.Store(chat, h)
-	return h.at, sync.OnceFunc(func() {
-		heldPaths.Delete(chat)
-		close(h.release)
-	})
-}
+func HoldPath(chat id.Chat) (held <-chan struct{}, release func()) { return hold(&heldPaths, chat) }
 
 func (c *Chats) Running(run id.Run, call string) *ToolCall {
 	c.mu.Lock()

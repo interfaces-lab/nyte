@@ -39,7 +39,7 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 			goneIgnored, _ := difference(leftIgnored, files)
 			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Unreadable: now.unreadable, Truncated: now.truncated}
 			slices.Sort(event.Removed)
-			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 {
+			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 || !slices.Equal(now.unreadable, sent.unreadable) {
 				if err := emit(event); err != nil {
 					return api.None{}, err
 				}

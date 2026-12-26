@@ -79,6 +79,22 @@ func TestWorktreeChats(t *testing.T) {
 		}
 	})
 
+	t.Run("a chat that is refused leaves no work tree and no branch behind", func(t *testing.T) {
+		t.Parallel()
+
+		repo := committed(t)
+		s := start(t)
+		s.Engine().Call("engine.publish", params{"providers": []params{{"id": "p", "name": "P", "configured": true, "sign_in": []params{}, "accounts": []params{}, "models": []params{}}}}).AssertOK()
+		used := newID("chat")
+		s.Owner().Call("chats.create", params{"id": used, "folder": repo.Dir}).AssertOK()
+		s.send(used, "hi", "")
+
+		tree := params{"branch": "topic"}
+		s.Owner().Call("chats.create", params{"id": newID("chat"), "folder": repo.Dir, "worktree": tree, "model": params{"provider": "p", "id": "gone"}}).AssertCode(api.CodeBadRequest)
+		s.Owner().Call("chats.create", params{"id": used, "folder": repo.Dir, "worktree": tree}).AssertCode(api.CodeConflict)
+		s.Owner().Call("chats.create", params{"id": newID("chat"), "folder": repo.Dir, "worktree": tree}).AssertOK()
+	})
+
 	t.Run("a chat in a worktree keeps its project, and so do its fork and one started from its folder, once the worktree is gone", func(t *testing.T) {
 		t.Parallel()
 

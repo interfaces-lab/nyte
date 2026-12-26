@@ -137,7 +137,7 @@ func in(t *testing.T, dir string, create params) *world {
 	asked, hangs := filepath.Join(t.TempDir(), "asked"), filepath.Join(t.TempDir(), "hangs")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ASKED='"+asked+"'", "NYTE_TEST_HANGS=textDocument/diagnostic", "NYTE_TEST_WHILE='"+hangs+"'")
 	app := nytetest.New(t)
-	w := &world{t: t, app: app, owner: app.Owner(), engine: enginetest.New(app), folder: dir, asked: asked, hangs: hangs, chat: nytetest.NewID("chat")}
+	w := &world{t: t, app: app, owner: app.Trusting(), engine: enginetest.New(app), folder: dir, asked: asked, hangs: hangs, chat: nytetest.NewID("chat")}
 	made := params{"id": w.chat, "folder": dir}
 	maps.Copy(made, create)
 	w.owner.Call("chats.create", made).AssertOK()
@@ -318,6 +318,14 @@ func TestARunsFolderIsObservedOnceItEnds(t *testing.T) {
 	if kept := w.observed(broke); kept == nil || !slices.Equal(kept.found(), got.found()) {
 		t.Errorf("after a restart the run that broke main.ts has the observation %+v, want the one it had", kept)
 	}
+
+	// A fork's copy of the run has it too.
+	forked := nytetest.NewID("chat")
+	w.owner.Call("chats.fork", params{"chat": w.chat, "id": forked}).AssertOK()
+	copies := w.owner.Call("chats.read", params{"chat": forked}).Decode[[]runView]("runs")
+	if !slices.ContainsFunc(copies, func(r runView) bool { return r.Observation != nil && slices.Equal(r.Observation.found(), got.found()) }) {
+		t.Errorf("no run of the fork has the observation of the run that broke main.ts: %+v", copies)
+	}
 }
 
 // engineSees is everything the engine's socket answered with, as text.
@@ -419,8 +427,8 @@ func TestObservingOffChecksNothing(t *testing.T) {
 	}
 }
 
-func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) {
-	t.Parallel()
+func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) { //nolint:paralleltest // It sets the PATH.
+	lsptest.OnPath(t, "tsgo")
 	ran := filepath.Join(t.TempDir(), "ran")
 	declares := func() map[string]string {
 		with := map[string]string{".nyte/code.json": fmt.Sprintf(`{"version": 1, "checkers": [{"name": "lint", "files": ["*.ts"], "command": "echo ran >> '%s'; echo app/main.ts:1:1: lint dislikes this; exit 1", "reader": "lines"}]}`, ran)}
@@ -442,6 +450,7 @@ func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) {
 	// In a folder the owner has not trusted, the language server checks and
 	// the declared checker is named as not run.
 	untrusted := in(t, repository(t, declares()), nil)
+	untrusted.owner.Call("workspace.trust", params{"folder": untrusted.folder, "trusted": false}).AssertOK()
 	notRun(untrusted.observed(untrusted.run(breaks)), "the folder is not trusted")
 
 	// In a trusted folder, a run that may not run commands has none run for

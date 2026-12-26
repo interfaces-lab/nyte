@@ -30,7 +30,7 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, stock)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -98,7 +98,7 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "lib", "tool.py"), []byte("def tool  \n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -167,7 +167,7 @@ func TestAFileItsProviderCantParseIsNotAnsweredAsOneWithNothingToChange(t *testi
 		"lib/torn.go":  "def torn\nunparsed expected ')', found '{'\n",
 	})
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	torn := []code.Unchecked{{What: "lib/torn.go", Why: "gopls: 2:1: expected ')', found '{'"}}
@@ -192,7 +192,7 @@ func TestNoOpSweepPropagatesDiagnosticRefusalAndReusesPulledFindings(t *testing.
 	})
 	log := filepath.Join(t.TempDir(), "asked")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_ASKED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	got := owner.Call("code.imports", params{"folder": dir, "paths": []string{"lib/bad.go"}}).Decode[acted]("")
 	want := []code.Unchecked{{What: "lib/bad.go", Why: "gopls: this file is not to be read"}}

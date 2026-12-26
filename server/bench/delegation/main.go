@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/internal/text"
 )
 
 var (
@@ -199,11 +200,7 @@ type step struct {
 
 func lookup(st step) string {
 	input, _ := json.Marshal(st.Input)
-	text := string(input)
-	if len(text) > 160 {
-		text = text[:160]
-	}
-	return st.Name + " " + text
+	return st.Name + " " + text.Truncate(string(input), 160)
 }
 
 func named(input any) string {
@@ -278,7 +275,11 @@ func judge(ctx context.Context, owner *client.Client, c trial, own model, child 
 	got := model{own.Provider, r.Native}
 	if child != "" {
 		var started snapshot
-		if err := owner.Call(ctx, "chats.read", map[string]any{"chat": child, "brief": true}, &started); err != nil || started.Chat.Model == nil {
+		if err := owner.Call(ctx, "chats.read", map[string]any{"chat": child, "brief": true}, &started); err != nil {
+			r.Verdict, r.Error = "error", err.Error()
+			return
+		}
+		if started.Chat.Model == nil {
 			if c.own {
 				r.Verdict = "exact"
 			} else {

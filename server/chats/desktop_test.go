@@ -17,8 +17,13 @@ func TestChatSearchAndPinsSurviveRestart(t *testing.T) {
 	owner.Call("chats.create", params{"id": chat, "title": "Morning notes"}).AssertOK()
 	created := owner.Call("chats.list", params{}).String("chats.0.created_at")
 	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "title": "Evening"}).AssertOK()
+	accented := nytetest.NewID("chat")
+	owner.Call("chats.create", params{"id": accented, "title": "Über ΟΔΟΣ"}).AssertOK()
 	owner.Call("chats.update", params{"chat": chat, "pinned": true}).AssertOK()
 	a.Restart()
+	for _, query := range []string{"über", "ÜBER", "οδος"} {
+		owner.Call("chats.list", params{"query": query}).JSON().Count("chats", 1).Equals("chats.0.id", accented)
+	}
 	owner.Call("chats.list", params{"query": "NOTES"}).JSON().Count("chats", 1).Equals("chats.0.id", chat).Equals("chats.0.created_at", created).Equals("chats.0.pinned", true)
 	watching := owner.Watch("chats.watch", params{})
 	watching.Next().Equals("chats.0.pinned", true)

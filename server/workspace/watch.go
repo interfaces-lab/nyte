@@ -33,6 +33,7 @@ type Change struct {
 	Repository *Repository `json:"repository,omitzero"`
 	Files      []File      `json:"files"`
 	More       int         `json:"more,omitzero"`
+	MoreStaged int         `json:"more_staged,omitzero"`
 }
 
 type Repository struct {
@@ -41,6 +42,7 @@ type Repository struct {
 	Branch    string    `json:"branch,omitzero"`
 	Upstream  *Upstream `json:"upstream,omitzero"`
 	Operation string    `json:"operation,omitzero"`
+	Withheld  []string  `json:"withheld,omitzero"`
 }
 
 type Upstream struct {
@@ -59,6 +61,10 @@ type File struct {
 	From     string `json:"from,omitzero"`
 	stamp    stamp
 }
+
+// movedByHand is whether a file was moved without git, which then still has it
+// at its old name.
+func (f *File) movedByHand() bool { return f.From != "" && f.Index == "" }
 
 func (f *follower) hold(release func()) {
 	old := f.letGo
@@ -177,6 +183,12 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 			break
 		}
 	}
-	change.More = len(now.files) - len(change.Files)
+	left := now.files[len(change.Files):]
+	change.More = len(left)
+	for i := range left {
+		if left[i].Index != "" {
+			change.MoreStaged++
+		}
+	}
 	return change, true, wake, nil
 }

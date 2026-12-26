@@ -27,7 +27,7 @@ func TestCheckListsErrorsCountsTheRestAndNamesWhoChecked(t *testing.T) {
 	blind := gittest.New(t).Dir
 	writeTree(t, blind, map[string]string{"main.ts": "use gone\n"})
 	lsptest.Install(t, blind, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {
 		args []string

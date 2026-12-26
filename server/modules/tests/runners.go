@@ -281,6 +281,8 @@ type unit struct {
 	// folders in it that were.
 	whole bool
 	asked []asked
+	// trusts is set for a row the folder declares, as in Declared.
+	trusts func(dir string) bool
 }
 
 type asked struct {
@@ -308,6 +310,8 @@ type written struct {
 	// paths is what {paths} became.
 	paths string
 	wider []Wider
+	// named says tests were selected by name.
+	named bool
 }
 
 var plain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
@@ -367,7 +371,8 @@ func (u *unit) write(asks wants, shown func(string) string) written {
 	}
 
 	fill := slices.Concat(read, []string{"{paths}", w.paths})
-	if asks.run != "" {
+	w.named = asks.run != ""
+	if w.named {
 		fill = append(fill, "{run}", strings.ReplaceAll(u.row.Run, "{pattern}", quote(asks.run)))
 	}
 	if asks.fresh {
@@ -386,8 +391,9 @@ func (u *unit) write(asks wants, shown func(string) string) written {
 	filled := strings.NewReplacer(append(fill, "{profile}", asks.profile, "{run}", "", "{fresh}", "", "{cover}", "")...)
 	var command []string
 	for word := range strings.SplitSeq(u.row.Command, " ") {
-		if word = filled.Replace(word); word != "" {
-			command = append(command, word)
+		// The spaces a row writes stay, since they may be in quotes.
+		if written := filled.Replace(word); written != "" || word == "" {
+			command = append(command, written)
 		}
 	}
 	w.command = strings.Join(command, " ")
@@ -399,7 +405,7 @@ func (u *unit) write(asks wants, shown func(string) string) written {
 func (u *unit) path(folder, base string) string {
 	var dirs []string
 	for dir := u.dir; u.row.Bin != ""; dir = filepath.Dir(dir) {
-		if info, err := os.Stat(filepath.Join(dir, u.row.Bin)); err == nil && info.IsDir() {
+		if info, err := os.Stat(filepath.Join(dir, u.row.Bin)); err == nil && info.IsDir() && (u.trusts == nil || dir == folder || u.trusts(dir)) {
 			dirs = append(dirs, filepath.Join(dir, u.row.Bin))
 		}
 		if dir == folder || dir == filepath.Dir(dir) {

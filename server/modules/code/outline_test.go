@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -21,7 +22,7 @@ func TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt(t *testing.T) {
 		"go.mod": "module example.com/lib\n\ngo 1.24\n",
 		"lib.go": "package lib\n\ntype File struct {\n\tName string\n}\n\nfunc (f *File) Read() string {\n\treturn f.Name\n}\n\nfunc Sum(a, b int) int { return a + b }\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	outline := owner.Call("code.symbols", params{"folder": dir, "path": "lib.go"}).Decode[listed]("")
 	if outline.Answer.State != code.Complete || outline.Answer.Provider != "gopls" {
@@ -53,5 +54,15 @@ func TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt(t *testing.T) {
 	search := owner.Call("code.symbols", params{"folder": dir, "query": "file.read"}).Decode[listed]("")
 	if len(search.Symbols) != 1 || search.Symbols[0] != outline.Symbols[2] {
 		t.Errorf("the symbols with file.read in their name are %+v, want %+v alone", search.Symbols, outline.Symbols[2])
+	}
+}
+
+func TestAnOutlineTheProviderRefusesIsUnavailableAndNotABadCall(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"package.json": "{}\n", "closed.ts": "def host\n"})
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_CLOSED=closed")
+	got := nytetest.Trusting(t).Call("code.symbols", params{"folder": dir, "path": "closed.ts"}).Decode[code.Answer]("answer")
+	if got.State != code.Unavailable || !strings.HasPrefix(got.Reason, "typescript: no outline for ") {
+		t.Errorf("an outline the provider refuses answers %+v, want it unavailable in its words", got)
 	}
 }

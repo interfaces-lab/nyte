@@ -50,6 +50,14 @@ type (
 		Provider string `json:"provider"`
 		File     string `json:"file"`
 	}
+	updateAgentParams struct {
+		api.Object
+		Provider string `json:"provider"`
+	}
+	updateAgentResult struct {
+		api.Object
+		Version string `json:"version,omitzero"`
+	}
 	setListingsParams struct {
 		api.Object
 		Listings []setListingParams `json:"listings"`

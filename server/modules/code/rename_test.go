@@ -82,7 +82,7 @@ func TestARenameChangesEveryUseOrNothing(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	rename := func(with params) renamed {
 		t.Helper()
 		with["folder"] = dir
@@ -152,7 +152,7 @@ func TestARenameChangesADocumentInPlace(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.ts"})
@@ -192,7 +192,7 @@ func TestARenameNeverLandsInTextTypedWhileItIsAsked(t *testing.T) {
 		}
 	}
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_HOLD=textDocument/rename", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
-	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	owner, before := nytetest.Trusting(t), files(t, dir)
 	version := owner.Watch("documents.open", params{"folder": dir, "path": "app/main.ts"}).Next().Decode[int]("version")
 
 	answered := make(chan *nytetest.Result, 1)
@@ -221,7 +221,7 @@ func TestARenameThatCannotWriteOneFileWritesNone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte(strings.ReplaceAll(unsaved, "use host", "use guest")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	owner, before, lib := nytetest.New(t).Owner(), files(t, dir), filepath.Join(dir, "lib")
+	owner, before, lib := nytetest.Trusting(t), files(t, dir), filepath.Join(dir, "lib")
 	owner.Call("documents.change", params{"folder": dir, "path": "app/main.ts", "version": 1, "changes": []params{{"text": unsaved}}}).AssertOK()
 	if err := os.Chmod(lib, 0o555); err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestARenameWhoseServerDiesIsAskedOfTheNextOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/rename", "NYTE_TEST_ONCE="+once)
-	done := nytetest.New(t).Owner().Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": "guest"}).Decode[renamed]("")
+	done := nytetest.Trusting(t).Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": "guest"}).Decode[renamed]("")
 	if _, err := os.Stat(once); err == nil || !done.Applied || len(done.Changes) != 3 {
 		t.Errorf("the rename answered %+v, want it applied by the server started after the one that died", done)
 	}
@@ -267,7 +267,7 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 		"uses.ts":       "import { Box, open } from \"./props\";\nexport const opened = open({ port: new Box(1).side });\n",
 		"local.ts":      "export function g(name: string) { const { user } = { user: name }; return { user }; }\n",
 	})
-	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	owner, before := nytetest.Trusting(t), files(t, dir)
 	rename := func(path, of, to string) renamed {
 		line, column := spotted(t, before[path], of)
 		return owner.Call("code.rename", params{"folder": dir, "path": path, "line": line, "column": column, "new_name": to}).Decode[renamed]("")
@@ -313,7 +313,7 @@ func TestAGoLocalIsLookedForInItsFileAlone(t *testing.T) {
 		"skip.go": "//go:build never\n\npackage m\n\nvar name = 1\n",
 	})
 	line, column := spotted(t, files(t, dir)["a.go"], "name string")
-	done := nytetest.New(t).Owner().Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": "title"}).Decode[renamed]("")
+	done := nytetest.Trusting(t).Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": "title"}).Decode[renamed]("")
 	if !done.Applied || done.Answer.Checked != "1 file mentions name" {
 		t.Errorf("the rename answered %+v, want it applied and one file looked at", done)
 	}
@@ -328,7 +328,7 @@ func TestAGoRenameLooksInOtherBuilds(t *testing.T) {
 		"b_plan9.go": "package m\n\nfunc Start() {}\n\nvar _ interface{ Shut() } = T{}\n\ntype Shutter interface{ Shut() }\n",
 		"c_test.go":  "package m_test\n\nfunc Begin() {}\n",
 	})
-	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	owner, before := nytetest.Trusting(t), files(t, dir)
 	for of, to := range map[string]string{"Open": "Start", "Shut": "Close"} {
 		line, column := spotted(t, before["a.go"], of+"()")
 		if made := owner.Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": to}).Decode[renamed](""); made.Applied || made.Answer.State != code.Partial {
@@ -350,7 +350,7 @@ func TestARenameThatCannotReachEveryUseIsNotAppliedUnlessAsked(t *testing.T) {
 		"two/uses.py":        "import ../one/thing.py\nuse thing\n",
 	})
 	lsptest.Install(t, dir, "basedpyright-langserver")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	partial := owner.Call("code.rename", params{"folder": dir, "symbol": "one/thing.py:thing", "new_name": "item"}).Decode[renamed]("")
@@ -370,7 +370,7 @@ func TestARenameReachesTheFilesAServerAnswersForApart(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, workspace)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	plan := owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.go:host", "new_name": "guest", "plan": true}).Decode[renamed]("")
 	done := owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.go:host", "new_name": "guest", "expect": plan.ID}).Decode[renamed]("")
@@ -423,10 +423,8 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
-	if status := owner.Call("code.status", params{"folder": dir, "path": "lib/src/host.ts"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	owner := nytetest.Trusting(t)
+	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "lib/src/host.ts"}).Decode[served](""))
 	before := files(t, dir)
 
 	// A plan changes nothing, and git applies its diff to the same end.

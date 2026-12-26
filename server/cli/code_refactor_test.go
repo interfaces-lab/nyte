@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"os"
 	"os/exec"
@@ -176,6 +177,14 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 	}
 
 	// An action that answers with something that is not an edit prints it.
+	// This one could run the folder's code, so the owner trusts the folder first.
+	trusted, err := json.Marshal(map[string]any{"folder": planned, "trusted": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout, stderr, code := runIn(t, planned, home, "api", "call", "workspace.trust", string(trusted)); code != 0 {
+		t.Fatalf("nyte api call workspace.trust = exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
 	stdout, stderr, code = runIn(t, in(planned), home, "code", "act", "../shapes.go:21:9", "--kind", "source.doc")
 	if answered := regexp.MustCompile(`^http://\S+\ncomplete: nothing changed; the line above is what gopls answered\n$`); !answered.MatchString(stdout) || stderr != "" || code != 0 {
 		t.Errorf("nyte code act --kind source.doc = exit %d, stderr %q, stdout\n%s\nwant exit 0, the address gopls answers, and that nothing changed", code, stderr, stdout)
@@ -202,7 +211,7 @@ func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) 
 		writeTree(t, repo, wares)
 		lsptest.Install(t, repo, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	}
-	home := serve(t)
+	home := serveTrusting(t)
 	in := func(repo string) string { return filepath.Join(repo, "app") }
 
 	// What can't be done changes nothing, and its one last line says what
@@ -279,7 +288,7 @@ func TestARefactoringALanguageServerLacksIsUnavailableAndArgumentsAreCheckedFirs
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
 	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	for _, args := range [][]string{
 		{"code", "extract", "main.ts:2-3", "--to", "function"},

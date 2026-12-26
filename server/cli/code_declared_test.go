@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json/v2"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -38,8 +39,9 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 	}
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, files)
-	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	bin := t.TempDir()
+	lsptest.InstallAt(t, filepath.Join(bin, "tsgo"))
+	home, app := serve(t, "PATH="+bin+":"+os.Getenv("PATH")), filepath.Join(repo, "app")
 
 	const unused = "; .nyte/code.json declares how typescript starts, not used: the folder is not trusted\n"
 	for _, tc := range []struct {

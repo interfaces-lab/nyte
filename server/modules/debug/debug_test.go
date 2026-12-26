@@ -436,6 +436,12 @@ func TestASessionThatIsKeptIsMovedAskedListedAndStopped(t *testing.T) {
 		t.Errorf("a breakpoint on a line with no code is answered %+v with the breakpoints %+v; want unavailable, and nothing set", unset.Answer, unset.Session.Breakpoints)
 	}
 
+	had := unset.Session.Breakpoints
+	kept := call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 11, "condition": "total =="})
+	if kept.Answer.State != code.Unavailable || !slices.Equal(kept.Session.Breakpoints, had) {
+		t.Errorf("a condition the adapter can't read, for a line that has a breakpoint, is answered %+v with %+v; want unavailable, and the breakpoints as they were, %+v", kept.Answer, kept.Session.Breakpoints, had)
+	}
+
 	end := call("debug.continue", params{"session": id})
 	if s := end.Session; s.Status != debug.Ended || s.Stop != nil || s.End.Why != debug.Exited || *s.End.Code != 0 {
 		t.Errorf("continuing to the end left the session %s at %s, ended %+v; want the program exited with 0", s.Status, place(s.Stop), s.End)
@@ -467,8 +473,10 @@ func TestTheStreamOfASessionSendsTheStopsItsCallsAnswerWith(t *testing.T) {
 	differ(t, "total in it", local(t, first.Stop, "total"), "450")
 
 	stepped := owner.Call("debug.next", params{"session": id}).Decode[outcome]("")
-	at(debug.Running)
-	differ(t, "the stop the stream sends next", at(debug.Stopped).Stop, stepped.Session.Stop)
+	// An event is the session as it is then, so one that follows slowly may
+	// not see it run between two stops.
+	next := until(watched, func(s debug.Session) bool { return s.Stop != nil && s.Stop.Number != first.Stop.Number })
+	differ(t, "the stop the stream sends next", next.Stop, stepped.Session.Stop)
 
 	owner.Call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 6, "remove": true}).AssertOK()
 	owner.Call("debug.continue", params{"session": id}).AssertOK()

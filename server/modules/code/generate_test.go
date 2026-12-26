@@ -15,7 +15,7 @@ func TestAnInterfaceIsImplementedAsTheProviderOffersIt(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, stock)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -69,7 +69,7 @@ func TestAnInterfaceIsImplementedByTheFixForTheFindingThatSaysItIsNot(t *testing
 		"lib/shapes.ts": "class Shape\n",
 	})
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir

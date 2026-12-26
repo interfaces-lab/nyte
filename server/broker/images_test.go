@@ -142,13 +142,18 @@ func TestAnImageAToolReturnsReachesTheModelAndTheOwner(t *testing.T) {
 	made.Finish()
 	s.owner.Call("chats.send", params{"chat": made.Chat, "id": nytetest.NewID("entry"), "text": "and now?"}).AssertOK()
 	next := s.next()
+	results := 0
 	next.Each("history", func(entry *nytetest.JSON) {
 		if entry.String("message.role") == "tool" {
+			results++
 			entry.Count("message.parts", 3).
 				Equals("message.parts.1", params{"type": "file", "path": image.Path, "name": "page.png", "mime": "image/png", "size": len(shot)}).
 				Equals("message.parts.2.path", kept[1].Path)
 		}
 	})
+	if results != 1 {
+		t.Errorf("the next run's history holds %d tool results, want the one with the images", results)
+	}
 	read := next.Call("runs.attachment", params{"path": image.Path}).JSON().Equals("mime", "image/png").String("base64")
 	if read != base64.StdEncoding.EncodeToString(shot) {
 		t.Errorf("runs.attachment read %d base64 bytes of the image, want the %d bytes the tool returned", len(read), len(shot))

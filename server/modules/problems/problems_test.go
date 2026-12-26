@@ -57,7 +57,7 @@ func in(t *testing.T, files map[string]string) *world {
 	}
 	repo.Commit("start")
 	app := nytetest.New(t)
-	w := &world{t: t, owner: app.Owner(), engine: enginetest.New(app), folder: repo.Dir, chat: nytetest.NewID("chat")}
+	w := &world{t: t, owner: app.Trusting(), engine: enginetest.New(app), folder: repo.Dir, chat: nytetest.NewID("chat")}
 	w.owner.Call("chats.create", params{"id": w.chat, "folder": w.folder}).AssertOK()
 	return w
 }

@@ -59,7 +59,7 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 		"notes.nope": "no server serves this\n",
 	})
 
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	definition := func(at position) location {
 		t.Helper()
 		answer := owner.Call("language.request", params{
@@ -154,7 +154,7 @@ func TestDiagnosticsFollowUnsavedTextAnEditorSharesAfterTheyBegan(t *testing.T) 
 		}
 	}
 
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	diagnostics := owner.Watch("language.diagnostics", params{"folder": dir, "path": "app/main.go"})
 	diagnostics.Until(wrong(nil, ""))
 
@@ -184,7 +184,7 @@ func TestTokensTellAPackageFromATypeAndAParameterFromAField(t *testing.T) {
 
 	source := "package main\n\nimport \"strings\"\n\ntype box struct{ label string }\n\nfunc wrap(name string) box {\n\treturn box{label: strings.ToUpper(name)}\n}\n"
 	dir := workspaceDir(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n", "main.go": source})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	answer := owner.Call("language.tokens", params{"folder": dir, "path": "main.go"}).Decode[struct {
 		Types     []string `json:"types"`
@@ -230,7 +230,7 @@ func TestAMalformedLanguageServerFailsPromptly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 

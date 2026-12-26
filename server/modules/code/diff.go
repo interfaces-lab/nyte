@@ -6,14 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/interfaces-lab/nyte/server/internal/lines"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
-const (
-	around = 3
-	// Past reach differing lines, replace everything between matching prefix and suffix.
-	reach = 2000
-)
+const around = 3
 
 func unified(path string, file language.Planned) string {
 	var out strings.Builder
@@ -28,7 +25,7 @@ func unified(path string, file language.Planned) string {
 		to = "/dev/null"
 	}
 	a, b := slices.Collect(strings.Lines(file.Before)), slices.Collect(strings.Lines(file.After))
-	steps := script(a, b)
+	steps := lines.Diff(a, b)
 	if !bytes.ContainsAny(steps, "+-") {
 		return out.String()
 	}
@@ -78,72 +75,4 @@ func unified(path string, file language.Planned) string {
 		at = end
 	}
 	return out.String()
-}
-
-func script(a, b []string) []byte {
-	head := 0
-	for head < len(a) && head < len(b) && a[head] == b[head] {
-		head++
-	}
-	tail := 0
-	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
-		tail++
-	}
-	a, b = a[head:len(a)-tail], b[head:len(b)-tail]
-	n, m := len(a), len(b)
-
-	// furthest[k+most] is how far into a the furthest path on diagonal k has
-	// come, where k is lines of a passed less lines of b. reached keeps the
-	// part of it each round started from.
-	most := n + m
-	furthest := make([]int, 2*most+2)
-	var (
-		reached [][]int
-		rounds  = -1
-	)
-search:
-	for d := 0; d <= min(most, reach); d++ {
-		reached = append(reached, slices.Clone(furthest[most-d:most+d+1]))
-		for k := -d; k <= d; k += 2 {
-			x := furthest[most+k+1]
-			if k != -d && (k == d || furthest[most+k-1] >= x) {
-				x = furthest[most+k-1] + 1
-			}
-			for x < n && x-k < m && a[x] == b[x-k] {
-				x++
-			}
-			furthest[most+k] = x
-			if x >= n && x-k >= m {
-				rounds = d
-				break search
-			}
-		}
-	}
-	var middle []byte
-	if rounds < 0 {
-		middle = slices.Concat(bytes.Repeat([]byte{'+'}, m), bytes.Repeat([]byte{'-'}, n))
-	} else {
-		// The path is walked back from the end, so middle is written last
-		// step first.
-		x, y := n, m
-		for d := rounds; d > 0; d-- {
-			was, k := reached[d], x-y
-			from := k + 1
-			if k != -d && (k == d || was[k-1+d] >= was[k+1+d]) {
-				from = k - 1
-			}
-			fromX := was[from+d]
-			for x > max(fromX, fromX+k-from) {
-				middle, x, y = append(middle, ' '), x-1, y-1
-			}
-			if from < k {
-				middle, x = append(middle, '-'), x-1
-			} else {
-				middle, y = append(middle, '+'), y-1
-			}
-		}
-		middle = append(middle, bytes.Repeat([]byte{' '}, x)...)
-	}
-	slices.Reverse(middle)
-	return slices.Concat(bytes.Repeat([]byte{' '}, head), middle, bytes.Repeat([]byte{' '}, tail))
 }

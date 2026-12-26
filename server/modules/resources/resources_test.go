@@ -1,6 +1,7 @@
 package resources_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -192,6 +193,139 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 	}
 }
 
+func TestAClaimSaysWhatIsNotTrustedWholeAndNamesTheFoldersToDistrustWhereTheOwnerDeniedOne(t *testing.T) {
+	t.Parallel()
+	app := nytetest.New(t)
+	owner, engine := app.Owner(), enginetest.New(app)
+	repo := func() string {
+		t.Helper()
+		r := gittest.New(t)
+		r.Write("app/main.go", "package main\n")
+		r.Commit("Start")
+		return r.Dir
+	}
+	temp := func() string {
+		t.Helper()
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	made := 0
+	worktree := func(of string) string {
+		t.Helper()
+		made++
+		dir := temp()
+		gittest.At(t, of).Git("worktree", "add", "-q", "-b", fmt.Sprintf("side%d", made), dir+"/side")
+		return dir + "/side"
+	}
+	link := func(to, at string) {
+		t.Helper()
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	trusted, denied, undecided, outer, out := repo(), repo(), repo(), repo(), repo()
+	first, second := worktree(trusted), worktree(trusted)
+	ofDenied, itself := worktree(denied), worktree(denied)
+	link(out, outer+"/link")
+	hidden := temp() + "/hidden"
+	gittest.At(t, denied).Git("clone", "-q", "--no-checkout", denied, hidden)
+	ofHidden := worktree(hidden)
+	loose := temp() + "/loose"
+	gittest.At(t, denied).Git("clone", "-q", "--no-checkout", denied, loose)
+	ofLoose := worktree(loose)
+	kept := temp()
+	gittest.At(t, denied).Git("clone", "-q", "--separate-git-dir", kept+"/git", denied, kept+"/other")
+	ofKept := worktree(kept + "/other")
+	around := repo()
+	beside := func() string {
+		t.Helper()
+		dir := temp()
+		gittest.At(t, trusted).Git("clone", "-q", "--bare", trusted, dir+"/.bare")
+		put(t, dir+"/.git", "gitdir: ./.bare\n")
+		gittest.At(t, dir+"/.bare").Git("worktree", "add", "-q", "-b", "tree", dir+"/tree")
+		return dir
+	}
+	bare, plain := beside(), beside()
+	part := repo()
+	if err := os.Mkdir(part+"/.git/modules", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.At(t, part).Git("init", "-q", "--separate-git-dir", part+"/.git/modules/sub", part+"/sub")
+	holed, mixed, alone := repo(), repo(), temp()
+	link(trusted+"/app", undecided+"/link")
+
+	for _, folder := range []string{holed, mixed + "/app", ofKept, alone, trusted, outer, itself, around + "/app", bare + "/.bare", bare + "/tree", plain + "/.bare", plain + "/tree", part + "/sub"} {
+		owner.Call("workspace.trust", params{"folder": folder, "trusted": true}).AssertOK()
+	}
+	for _, folder := range []string{holed + "/vendor", denied, second, out, hidden, around, bare} {
+		owner.Call("workspace.trust", params{"folder": folder}).AssertOK()
+	}
+
+	for _, c := range []struct {
+		name, folder string
+		untrusted    bool
+		has, lacks   []string
+	}{
+		{name: "a folder nobody decided on", folder: undecided, untrusted: true},
+		{name: "a worktree of a repository nobody decided on, which can't be told", folder: ofLoose, untrusted: true},
+		{name: "a trusted worktree beside its trusted bare repository, in a folder nobody decided on", folder: plain + "/tree", untrusted: true},
+		{name: "a trusted folder of a repository nobody decided on", folder: mixed + "/app", untrusted: true},
+		{name: "a trusted worktree of a repository nobody decided on, which can't be told", folder: ofKept, untrusted: true},
+		{name: "a folder of a trusted repository with another that is denied", folder: holed + "/app", untrusted: true},
+		{name: "a link into a trusted repository, in one nobody decided on", folder: undecided + "/link", untrusted: true},
+		{name: "no folder", untrusted: true},
+		{name: "a trusted folder outside of any repository", folder: alone},
+		{name: "a trusted repository", folder: trusted},
+		{name: "a folder of a trusted repository", folder: trusted + "/app"},
+		{name: "a worktree of it, while another is denied", folder: first},
+		{name: "a trusted submodule of a repository nobody decided on", folder: part + "/sub"},
+		{name: "a denied repository", folder: denied, untrusted: true, has: []string{denied}},
+		{name: "a folder of it", folder: denied + "/app", untrusted: true, has: []string{denied + "/app", denied}},
+		{name: "a denied worktree of a trusted repository", folder: second, untrusted: true, has: []string{second, trusted}},
+		{name: "a folder in that worktree", folder: second + "/app", untrusted: true, has: []string{second + "/app", second, trusted}},
+		{name: "a worktree of a denied repository", folder: ofDenied, untrusted: true, has: []string{ofDenied, denied}},
+		{name: "a trusted worktree of a denied repository, whose hooks it would run", folder: itself, untrusted: true, has: []string{itself, denied}},
+		{name: "a worktree of a denied repository, which can't be told", folder: ofHidden, untrusted: true, has: []string{ofHidden, hidden}},
+		{name: "a link in a trusted repository to a denied one", folder: outer + "/link", untrusted: true, has: []string{outer + "/link", outer, out}},
+		{name: "a trusted folder of a denied repository", folder: around + "/app", untrusted: true, has: []string{around}, lacks: []string{around + "/app"}},
+		{name: "a trusted worktree beside its trusted bare repository, in a denied folder", folder: bare + "/tree", untrusted: true, has: []string{bare}, lacks: []string{bare + "/tree/app"}},
+	} {
+		chat := nytetest.NewID("chat")
+		made := params{"id": chat}
+		if c.folder != "" {
+			made["folder"] = c.folder
+		}
+		owner.Call("chats.create", made).AssertOK()
+		owner.Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "hello"}).AssertOK()
+		run := engine.Claim()
+		run.Finish()
+		got := run.Decode[struct {
+			Untrusted bool     `json:"untrusted"`
+			Distrust  []string `json:"distrust"`
+		}]("")
+		if got.Untrusted != c.untrusted {
+			t.Errorf("%s: the claim has untrusted %t, want %t", c.name, got.Untrusted, c.untrusted)
+		}
+		if len(c.has) == 0 && len(got.Distrust) > 0 {
+			t.Errorf("%s: the claim has %q to distrust, want nothing", c.name, got.Distrust)
+		}
+		for _, folder := range c.has {
+			if !slices.Contains(got.Distrust, folder) {
+				t.Errorf("%s: the claim has %q to distrust, want %s among them", c.name, got.Distrust, folder)
+			}
+		}
+		for _, folder := range c.lacks {
+			if slices.Contains(got.Distrust, folder) {
+				t.Errorf("%s: the claim has %s to distrust, which the owner trusts", c.name, folder)
+			}
+		}
+	}
+}
+
 func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 	t.Parallel()
 	app := nytetest.New(t)
@@ -240,54 +374,6 @@ func TestAWorktreeInsideItsCheckoutLoadsOnlyItsOwnCopyOfTheContextFile(t *testin
 	want = []resources.ContextFile{{ID: "context:ancestor:" + main.Dir + "/AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeAncestor, Path: main.Dir + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("a folder of the checkout outside the worktree has the context files %+v, want the checkout's %+v", got.ContextFiles, want)
-	}
-}
-
-func TestAWorktreeIsTrustedAsItsMainCheckoutIsUntilItIsDecidedOnItself(t *testing.T) {
-	t.Parallel()
-	main := gittest.New(t)
-	main.Write("AGENTS.md", "Main rules.\n")
-	main.Commit("Add the rules")
-	worktree := t.TempDir() + "/side"
-	main.Git("worktree", "add", "-q", "-b", "side", worktree)
-	forged := t.TempDir()
-	link, err := os.ReadFile(worktree + "/.git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, forged+"/.git", string(link))
-	put(t, forged+"/AGENTS.md", "Forged rules.\n")
-
-	owner := nytetest.New(t).Owner()
-	trusted := func(folder string) bool {
-		t.Helper()
-		return owner.First("catalog.watch", params{"folder": folder}).Decode[resources.Catalog]("").Trusted
-	}
-
-	if trusted(worktree) {
-		t.Error("a worktree is trusted before its main checkout is")
-	}
-	owner.Call("workspace.trust", params{"folder": main.Dir, "trusted": true}).AssertOK()
-	if !trusted(worktree) {
-		t.Error("a worktree of a trusted checkout is not trusted")
-	}
-	if trusted(forged) {
-		t.Error("a folder that only says it is a worktree of a trusted checkout is trusted")
-	}
-
-	type folders struct {
-		Folders []string `json:"folders"`
-	}
-	if got := owner.Call("workspace.trusted", nil).Decode[folders](""); !slices.Equal(got.Folders, []string{main.Dir}) {
-		t.Errorf("the trusted folders are %q, want only %q", got.Folders, main.Dir)
-	}
-	owner.Call("workspace.trust", params{"folder": worktree}).AssertOK()
-	if trusted(worktree) {
-		t.Error("a worktree stays trusted after the owner took it back")
-	}
-	owner.Call("workspace.trust", params{"folder": main.Dir}).AssertOK()
-	if got := owner.Call("workspace.trusted", nil).Decode[folders](""); len(got.Folders) != 0 {
-		t.Errorf("the trusted folders are %q after each was taken back, want none", got.Folders)
 	}
 }
 

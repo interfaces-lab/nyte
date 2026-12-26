@@ -21,9 +21,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -421,7 +424,7 @@ func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*
 			_, _ = fmt.Fprintf(w, "%s %s", owner.Device.Name, owner.Device.Login)
 		}
 	}))
-	server := &http.Server{Handler: gate, ReadHeaderTimeout: time.Second}
+	server := tailscale.Server(gate)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return listener.Addr().String()
@@ -492,6 +495,28 @@ func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
 	httpClient := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
 	if status, body, err := ask(t, httpClient, address, ""); err != nil || status != http.StatusForbidden {
 		t.Errorf("hanging WhoIs answered %d %q (%v), want 403", status, body, err)
+	}
+}
+
+func TestADeviceIsLookedUpOnceAConnectionAndAgainAfterALookupThatFailed(t *testing.T) {
+	t.Parallel()
+
+	var lookups atomic.Int32
+	address := gatedHost(t, "nyte.test", func(context.Context, string) (*tailnet.Device, error) {
+		if lookups.Add(1) == 1 {
+			return nil, errors.New("not yet")
+		}
+		return phone, nil
+	})
+
+	oneConnection := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	for i, want := range []int{http.StatusForbidden, http.StatusOK, http.StatusOK} {
+		if status, body, err := ask(t, oneConnection, address, ""); err != nil || status != want {
+			t.Fatalf("request %d on the connection answered %d %q (%v), want %d", i+1, status, body, err, want)
+		}
+	}
+	if got := lookups.Load(); got != 2 {
+		t.Errorf("three requests on one connection looked the device up %d times, want 2: one that failed and one that is kept", got)
 	}
 }
 
@@ -619,6 +644,72 @@ func TestAStoppedNodeStartsAgainOnItsOwn(t *testing.T) {
 	}
 }
 
+type fakeNode struct {
+	tailnet.Node
+
+	lasts time.Duration
+}
+
+func (n fakeNode) Next(ctx context.Context) (tailnet.Status, error) {
+	select {
+	case <-time.After(n.lasts):
+		return tailnet.Status{}, errors.New("the node failed")
+	case <-ctx.Done():
+		return tailnet.Status{}, ctx.Err()
+	}
+}
+
+func (fakeNode) Rename(context.Context, string) error { return nil }
+
+func (fakeNode) Close() error { return nil }
+
+func TestANodeThatFailsJoinsAgainUnderItsNewNameAndSoonAfterRunningWell(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "setting.json"), []byte(`{"enabled":true,"hostname":"old-nyte"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		type joining struct {
+			hostname string
+			after    time.Duration
+		}
+		var joins []joining
+		var failed time.Time
+		lasts := []time.Duration{time.Second, time.Second, time.Second, 24 * time.Hour, time.Hour}
+		node := tailscale.New(tailscale.Options{Dir: dir, Join: func(_ context.Context, config tailnet.Config) (tailnet.Node, error) {
+			n := len(joins)
+			after := time.Duration(0)
+			if n > 0 {
+				after = time.Since(failed)
+			}
+			joins = append(joins, joining{config.Hostname, after})
+			failed = time.Now().Add(lasts[n])
+			return fakeNode{lasts: lasts[n]}, nil
+		}})
+		if err := node.Serve(t.Context(), http.NotFoundHandler()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		if err := node.Rename(t.Context(), "Studio"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(25 * time.Hour)
+		synctest.Wait()
+		if err := node.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		want := []joining{{"old-nyte", 0}, {"studio-nyte", time.Second}, {"studio-nyte", 2 * time.Second}, {"studio-nyte", 4 * time.Second}, {"studio-nyte", time.Second}}
+		if !slices.Equal(joins, want) {
+			t.Errorf("the node joined as %v, each so long after it failed; want %v", joins, want)
+		}
+	})
+}
+
 func TestOnlyAControlSessionCountsAsAConnectedDevice(t *testing.T) {
 	t.Parallel()
 
@@ -632,7 +723,7 @@ func TestOnlyAControlSessionCountsAsAConnectedDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: gate, ReadHeaderTimeout: time.Second}
+	server := tailscale.Server(gate)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 

@@ -38,6 +38,8 @@ var (
 	hold     = flag.Duration("hold", 0, "how long the desktop stays connected after the load")
 )
 
+const claimWait = 30 * time.Second
+
 var events atomic.Int64
 
 func main() {
@@ -167,10 +169,11 @@ func browseChats(ctx context.Context, c *client.Client, ids []string) error {
 	for _, chat := range ids[:min(len(ids), *browse)] {
 		tab, cancel := context.WithCancel(ctx)
 		first := make(chan page, 1)
+		var ended error
 		go func() {
 			defer close(first)
 			sent := false
-			_ = c.Stream(tab, "turns.watch", map[string]any{"chat": chat}, func(v jsontext.Value) error {
+			ended = c.Stream(tab, "turns.watch", map[string]any{"chat": chat}, func(v jsontext.Value) error {
 				events.Add(1)
 				if !sent {
 					var p page
@@ -184,7 +187,7 @@ func browseChats(ctx context.Context, c *client.Client, ids []string) error {
 		p, ok := <-first
 		if !ok {
 			cancel()
-			continue
+			return fmt.Errorf("chat %s gave no page: %w", chat, ended)
 		}
 		open = append(open, cancel)
 		if *outline {
@@ -304,9 +307,9 @@ func writeRun(ctx context.Context, own, eng *client.Client, chat string) error {
 	}
 	claiming, cancel := context.WithCancel(ctx)
 	defer cancel()
-	claimed := make(chan string, 1)
+	claimed, ended := make(chan string, 1), make(chan error, 1)
 	go func() {
-		_ = eng.Stream(claiming, "runs.claim", map[string]any{"wait": true}, func(v jsontext.Value) error {
+		ended <- eng.Stream(claiming, "runs.claim", map[string]any{"wait": true}, func(v jsontext.Value) error {
 			var c struct {
 				Run struct {
 					ID string `json:"id"`
@@ -317,7 +320,14 @@ func writeRun(ctx context.Context, own, eng *client.Client, chat string) error {
 			return nil
 		}, nil)
 	}()
-	run := <-claimed
+	var run string
+	select {
+	case run = <-claimed:
+	case err := <-ended:
+		return fmt.Errorf("the claim ended without a run: %w", err)
+	case <-time.After(claimWait):
+		return fmt.Errorf("no run to claim within %s; start the server with --engine=false, so that its own engine takes none", claimWait)
+	}
 	for s := range *steps {
 		call := fmt.Sprintf("call%d", s)
 		for k := range 5 {

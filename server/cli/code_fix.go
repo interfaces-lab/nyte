@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,8 +20,8 @@ func (e *env) fixCommand() *cobra.Command {
 		"  Fix the finding check lists at a place:\n    nyte code fix broken/broken.go:15:9\n\n  Take one of several fixes by its title:\n    nyte code fix auto.ts:3:22 --title 'Add import from \"./shapes\"'\n\n  Fix all the language server can in a folder:\n    nyte code fix vetme",
 		func(cmd *cobra.Command, args []string) error {
 			switch {
-			case len(args) > 1:
-				return usageFor(cmd, cmd.CommandPath()+" takes at most one place or path")
+			case len(args) > 1 || slices.Contains(args, ""):
+				return usageFor(cmd, cmd.CommandPath()+" takes at most one place or path, which isn't empty")
 			case !place(args) && code+chosen.kind+chosen.title != "":
 				return usageFor(cmd, "--code, --kind and --title choose a fix for one finding; give its place, <PATH>:<LINE>:<COLUMN>")
 			}
@@ -58,7 +59,13 @@ func (e *env) fixCommand() *cobra.Command {
 func (e *env) sweepCommand(name, short, long, example string) *cobra.Command {
 	return e.editAction(name+" [<PATH>...]", short,
 		long+"\n\nEach <PATH> is a file or a folder, and every file of the whole folder is\ntaken when there are none. The edits for all the files are one edit. The\nlast line counts the files left as they are.\n\n"+editHelp,
-		example, cobra.ArbitraryArgs,
+		example,
+		func(cmd *cobra.Command, args []string) error {
+			if slices.Contains(args, "") {
+				return usageFor(cmd, cmd.CommandPath()+" takes paths, and one of those given is empty")
+			}
+			return nil
+		},
 		func(s codeScope, args []string) (codeQuestion, error) {
 			paths := make([]string, len(args))
 			for i, arg := range args {

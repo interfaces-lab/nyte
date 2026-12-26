@@ -464,10 +464,10 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 	finish()
 
 	switch {
-	case errors.Is(context.Cause(calling), errWithdrawn) && ctx.Err() == nil:
-		return Result{Output: fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.name, c.Tool), Outcome: chats.OutcomeUnknown}, true
 	case err == nil:
 		return Result{Output: answer.Output, Outcome: cmp.Or(answer.Outcome, chats.OutcomeOK), Edits: answer.Edits, Images: answer.Images}, true
+	case errors.Is(context.Cause(calling), errWithdrawn) && ctx.Err() == nil:
+		return Result{Output: fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.name, c.Tool), Outcome: chats.OutcomeUnknown}, true
 	case errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):
 		return Result{Output: fmt.Sprintf("The extension %s went away before %s finished, so whether it took effect is unknown.", owner.name, c.Tool), Outcome: chats.OutcomeUnknown}, true
 	case ctx.Err() != nil:

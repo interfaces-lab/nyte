@@ -68,7 +68,7 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir

@@ -1,3 +1,2 @@
--- A file sent to a chat is looked up from the chat's newest message back.
-DROP INDEX entries_with_files;
-CREATE INDEX entries_with_files ON entries (chat, number) WHERE role IN ('user', 'tool') AND instr(body, '"type":"file"') > 0;
+-- 0037_entry_files.sql replaces the index this built, which took over 30 seconds on a large database.
+SELECT 1;

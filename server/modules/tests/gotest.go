@@ -111,7 +111,7 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		}
 		for _, t := range p.tests {
 			// own is what the test wrote itself, without go's frames around it.
-			own := slices.DeleteFunc(slices.Clone(t.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
+			own := slices.DeleteFunc(joined(t.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
 			outcome := map[string]Outcome{"pass": Passed, "skip": Skipped, "fail": Failed, "": Failed}[t.ended]
 			// go test ends a benchmark with a line of its result, and with
 			// no event.
@@ -147,7 +147,7 @@ func readGoTest(in io.Reader, src source) (report, error) {
 				r.failures = append(r.failures, f)
 			}
 		}
-		said := slices.DeleteFunc(slices.Clone(p.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
+		said := slices.DeleteFunc(joined(p.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
 		switch {
 		case p.unbuilt, p.ended != "fail", failed > 0:
 		case len(said) == 0:
@@ -203,6 +203,27 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		}
 	}
 	return r, nil
+}
+
+// joined is what was said with a line that came in pieces as one. go test
+// sends a line longer than 4096 bytes in pieces, and a benchmark's in two when
+// it read the name before the result was written, which a busy machine makes
+// likely. A piece has no kind, and what go frames a test with is none.
+func joined(said []goSaid) []goSaid {
+	whole := make([]goSaid, 0, len(said))
+	for i := 0; i < len(said); {
+		end := i + 1
+		for end < len(said) && !strings.HasSuffix(said[end-1].text, "\n") && said[end].kind == "" && !goFrame.MatchString(said[end].text) {
+			end++
+		}
+		var text strings.Builder
+		for _, piece := range said[i:end] {
+			_, _ = text.WriteString(piece.text)
+		}
+		whole = append(whole, goSaid{text.String(), said[i].kind})
+		i = end
+	}
+	return whole
 }
 
 func (p *goPackage) take(e goEvent) {

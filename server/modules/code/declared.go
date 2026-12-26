@@ -94,6 +94,12 @@ type Declared struct {
 	// Unused is why none of it is used, as a clause: the folder is not
 	// trusted, or its file can't be read. It is empty when it is used.
 	Unused string
+	// Trusts says whether a folder below is trusted too. A checker isn't run
+	// in one that isn't, nor with its programs.
+	Trusts func(dir string) bool
+	// Whole says whether everything below a trusted folder is trusted too. A
+	// checker that takes no single file is not run where it isn't.
+	Whole func(dir string) bool
 }
 
 // Valid says what is wrong with the row, as a clause.
@@ -285,10 +291,18 @@ func (k *checking) covering(files []string) []Declares {
 	return rows
 }
 
+// single says the checker can be given single files, and then checks no other.
+func (r *CheckerRow) single() bool {
+	return r.File != "" && strings.Contains(r.Command, "{paths}")
+}
+
 type part struct {
 	row   *CheckerRow
 	dir   string
 	files []string
+	// each says a folder below dir isn't trusted, so the command is given
+	// each file by itself.
+	each bool
 }
 
 type partResult struct {
@@ -399,7 +413,16 @@ func (k *checking) parts(files []string) (parts []*part, stale map[string][]stri
 	unsaved := k.q.code.files.Unsaved()
 	stale = map[string][]string{}
 	for i, row := range k.rows {
-		within := map[string]*part{}
+		within, denied, trusted := map[string]*part{}, map[string][]string{}, map[string]bool{k.q.folder: true}
+		// What checks a file may load the config beside it.
+		trusts := func(dir string) bool {
+			yes, known := trusted[dir]
+			if !known {
+				yes = k.declared.Trusts(dir)
+				trusted[dir] = yes
+			}
+			return yes
+		}
 		var unread []string
 		for _, file := range files {
 			dir := k.where(i, file)
@@ -410,11 +433,27 @@ func (k *checking) parts(files []string) (parts []*part, stale map[string][]stri
 				// A command sees the disk only.
 				unread = append(unread, file)
 				continue
+			case !trusts(dir):
+				denied[dir] = append(denied[dir], file)
+				continue
+			case !trusts(filepath.Dir(file)):
+				denied[filepath.Dir(file)] = append(denied[filepath.Dir(file)], file)
+				continue
 			case within[dir] == nil:
-				within[dir] = &part{row: row, dir: dir}
-				parts = append(parts, within[dir])
+				within[dir] = &part{row: row, dir: dir, each: !k.declared.Whole(dir)}
+				if !within[dir].each || row.single() {
+					parts = append(parts, within[dir])
+				}
 			}
 			within[dir].files = append(within[dir].files, file)
+		}
+		for dir, p := range within {
+			if p.each && !row.single() {
+				k.q.gap(row.Name+" in "+k.q.rel(dir), "declared in "+declaredIn+", not run: it can't be given single files, and a folder in this one is not trusted", p.files...)
+			}
+		}
+		for dir, left := range denied {
+			k.q.gap(row.Name+" in "+k.q.rel(dir), "declared in "+declaredIn+", not run: the folder is not trusted", left...)
 		}
 		if len(unread) > 0 {
 			held := strings.Join(unread, "\x00")
@@ -443,6 +482,12 @@ func (q *query) resolveAskedPaths(asked []string) []askedPath {
 }
 
 func (p *part) pathsArg(paths []askedPath) string {
+	if p.each {
+		paths = nil
+		for _, file := range p.files {
+			paths = append(paths, askedPath{at: file, file: true})
+		}
+	}
 	var (
 		written []string
 		slash   = string(filepath.Separator)
@@ -485,16 +530,18 @@ func utf16Column(line string, column int, counts string) int {
 	return column
 }
 
-func commandPATH(base string, row *CheckerRow, dir, folder string) string {
+func (k *checking) commandPATH(row *CheckerRow, dir string) string {
 	// The row's programs come first, from the command directory upward.
 	var own []string
 	for at := dir; row.Bin != ""; at = filepath.Dir(at) {
-		own = append(own, filepath.Join(at, row.Bin))
-		if at == folder || at == filepath.Dir(at) {
+		if at == k.q.folder || k.declared.Trusts(at) {
+			own = append(own, filepath.Join(at, row.Bin))
+		}
+		if at == k.q.folder || at == filepath.Dir(at) {
 			break
 		}
 	}
-	return strings.Join(append(own, base), string(os.PathListSeparator))
+	return strings.Join(append(own, k.q.code.env.Path()), string(os.PathListSeparator))
 }
 
 func (r *CheckerRow) exits() Exits {
@@ -507,7 +554,7 @@ func (r *CheckerRow) exits() Exits {
 func (k *checking) command(p *part, paths string) (partResult, error) {
 	q, row := k.q, p.row
 	env := q.code.env.Vars(nil)
-	programs := commandPATH(q.code.env.Path(), row, p.dir, q.folder)
+	programs := k.commandPATH(row, p.dir)
 	if row.Needs != "" && !slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
 		info, err := os.Stat(filepath.Join(dir, row.Needs))
 		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
@@ -530,10 +577,21 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 	}
 	var command []string
 	for word := range strings.SplitSeq(row.Command, " ") {
-		if word = strings.NewReplacer("{paths}", paths, "{tmp}", text.ShellQuote(tmp)).Replace(word); word != "" {
-			command = append(command, word)
+		// Only a word that its placeholder leaves empty is dropped: the
+		// spaces the row writes stay, since they may be in quotes.
+		filled := strings.NewReplacer("{paths}", paths, "{tmp}", text.ShellQuote(tmp)).Replace(word)
+		if filled != "" || word == "" {
+			command = append(command, filled)
 		}
 	}
+	from := printed
+	if row.Report != "" {
+		from = strings.ReplaceAll(row.Report, "{tmp}", tmp)
+		if !filepath.IsAbs(from) {
+			from = filepath.Join(p.dir, from)
+		}
+	}
+	left, _ := os.Stat(from)
 	within := checkerWithin
 	if row.Timeout > 0 {
 		within = time.Duration(row.Timeout) * time.Second
@@ -598,12 +656,9 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 		return partResult{}, nil
 	}
 
-	from := printed
-	if row.Report != "" {
-		from = strings.ReplaceAll(row.Report, "{tmp}", tmp)
-		if !filepath.IsAbs(from) {
-			from = filepath.Join(p.dir, from)
-		}
+	// A report that is as it was before the command ran is an earlier run's.
+	if now, err := os.Stat(from); err == nil && left != nil && os.SameFile(left, now) && now.ModTime().Equal(left.ModTime()) && now.Size() == left.Size() {
+		return partResult{failure: fmt.Sprintf("wrote no report; it exited %d", exit.Code)}, nil
 	}
 	return q.readCheckerFindings(p, from, exit.Code, ending), nil
 }

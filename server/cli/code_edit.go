@@ -479,7 +479,7 @@ func (e *env) actCommand() *cobra.Command {
 			// and the server takes it from the folder. Which inputs are
 			// files only the action says.
 			if s.cwd != s.folder && len(answers) > 0 {
-				offered, err := e.ask(cmd, s, codeQuestion{method: "code.actions", params: params, rows: "actions"})
+				offered, err := e.ask(cmd.Context(), cmd, s, codeQuestion{method: "code.actions", params: params, rows: "actions"})
 				if err != nil {
 					return codeQuestion{}, err
 				}

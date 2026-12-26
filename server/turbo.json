@@ -19,7 +19,6 @@
         "-short",
         "-tags",
         "ts_omit_peerapiserver",
-        "-timeout=4m",
         "./..."
       ],
       "dependsOn": ["^build"],

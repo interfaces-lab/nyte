@@ -18,6 +18,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/lines"
 	"github.com/interfaces-lab/nyte/server/internal/text"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -1039,21 +1040,8 @@ func rewritten(before, after string) []language.TextEdit {
 		return workspace.Position{Line: n}
 	}
 	edits := []language.TextEdit{}
-	steps := script(a, b)
-	for at, i, j := 0, 0, 0; at < len(steps); {
-		if steps[at] == ' ' {
-			at, i, j = at+1, i+1, j+1
-			continue
-		}
-		from, text := i, ""
-		for ; at < len(steps) && steps[at] != ' '; at++ {
-			if steps[at] == '-' {
-				i++
-			} else {
-				text, j = text+b[j], j+1
-			}
-		}
-		edits = append(edits, language.TextEdit{Range: workspace.Span{Start: start(from), End: start(i)}, NewText: text})
+	for _, edit := range lines.Edits(a, b) {
+		edits = append(edits, language.TextEdit{Range: workspace.Span{Start: start(edit.Start), End: start(edit.End)}, NewText: strings.Join(edit.New, "")})
 	}
 	return edits
 }

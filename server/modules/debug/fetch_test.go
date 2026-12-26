@@ -44,7 +44,8 @@ func packed(files map[string]string) []byte {
 	return out.Bytes()
 }
 
-// downloads counts what each path of the fake release was asked for.
+// downloads counts what each path of the fake release was asked for, by every
+// test of this process: one that counts has a build no other test fetches.
 var downloads sync.Map
 
 func asked(path string) int64 {
@@ -57,7 +58,7 @@ func asked(path string) int64 {
 func fetchedRows(self string) ([]debug.Adapter, *httptest.Server) {
 	good := packed(map[string]string{"kit/start.sh": "exec '" + self + "' \"$@\"\n", "kit/lib/a.txt": "a"})
 	climbs, links := packed(map[string]string{"../out.txt": "x"}), packed(map[string]string{"kit/a": "->/etc/passwd"})
-	builds := map[string][]byte{"/good": good, "/twice": good, "/runless": good, "/path": good, "/removed": good, "/full": good, "/short": good[:len(good)/2], "/changed": slices.Concat(good[:len(good)-1], []byte{'x'}), "/long": append(slices.Clone(good), 'x'), "/climbs": climbs, "/links": links}
+	builds := map[string][]byte{"/good": good, "/declares": good, "/twice": good, "/runless": good, "/path": good, "/removed": good, "/full": good, "/short": good[:len(good)/2], "/changed": slices.Concat(good[:len(good)-1], []byte{'x'}), "/long": append(slices.Clone(good), 'x'), "/climbs": climbs, "/links": links}
 	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count, _ := downloads.LoadOrStore(r.URL.Path, new(atomic.Int64))
 		count.(*atomic.Int64).Add(1)
@@ -80,7 +81,7 @@ func fetchedRows(self string) ([]debug.Adapter, *httptest.Server) {
 	runless := row("runless", served.URL+"/runless", good)
 	runless.Fetch.Needs = "nyte-test-no-node"
 	return []debug.Adapter{
-		row("good", served.URL+"/good", good), row("twice", served.URL+"/twice", good), row("removed", served.URL+"/removed", good), row("full", served.URL+"/full", good),
+		row("good", served.URL+"/good", good), row("declares", served.URL+"/declares", good), row("twice", served.URL+"/twice", good), row("removed", served.URL+"/removed", good), row("full", served.URL+"/full", good),
 		row("changed", served.URL+"/changed", good), row("short", served.URL+"/short", good), row("long", served.URL+"/long", good),
 		row("climbs", served.URL+"/climbs", climbs), row("links", served.URL+"/links", links),
 		row("absentbuild", served.URL+"/none", good), row("offline", "http://127.0.0.1:1/build", good),
@@ -197,12 +198,12 @@ func TestTwoFetchesAtOnceDownloadOnceAndOneOnThePATHIsUsedAsItIs(t *testing.T) {
 
 func TestAFetchedAdapterIsStartedAsAFolderDeclaresIt(t *testing.T) {
 	t.Parallel()
-	dir := tree(t, map[string]string{"cart.good": cart, ".nyte/code.json": `{"version": 1, "adapters": {"good": {"env": {"DECLARED": "yes"}}}}`})
+	dir := tree(t, map[string]string{"cart.declares": cart, ".nyte/code.json": `{"version": 1, "adapters": {"declares": {"env": {"DECLARED": "yes"}}}}`})
 	owner := nytetest.New(t).Owner()
-	owner.Call("debug.install", params{"adapter": "good"}).AssertOK()
+	owner.Call("debug.install", params{"adapter": "declares"}).AssertOK()
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
 
-	got := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.good", "breakpoints": []params{{"path": "cart.good", "line": 6}}, "evaluate": []string{"$DECLARED"}}).Decode[outcome]("")
+	got := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.declares", "breakpoints": []params{{"path": "cart.declares", "line": 6}}, "evaluate": []string{"$DECLARED"}}).Decode[outcome]("")
 	if got.Answer.State != code.Complete {
 		t.Fatalf("the answer is %+v, want complete", got.Answer)
 	}

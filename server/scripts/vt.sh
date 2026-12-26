@@ -98,18 +98,27 @@ ensure_built() {
   fi
 
   mkdir -p "${CACHE_DIR}/${VERSION}"
+  unowned=0
   while ! mkdir "${LOCK_DIR}" 2>/dev/null; do
     owner=$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)
-    if [ -n "${owner}" ] && ! kill -0 "${owner}" 2>/dev/null; then
+    if [ -n "${owner}" ]; then
+      unowned=0
+    else
+      unowned=$((unowned + 1))
+    fi
+    # A lock with no pid after 5 seconds is from a vt.sh killed before it wrote one.
+    if [ "${unowned}" -gt 5 ] \
+      || { [ -n "${owner}" ] && ! kill -0 "${owner}" 2>/dev/null; }; then
       rm -rf "${LOCK_DIR}"
+      unowned=0
       continue
     fi
     sleep 1
   done
 
-  printf '%s\n' "$$" >"${LOCK_DIR}/pid"
   trap unlock EXIT
   trap 'exit 130' INT TERM
+  printf '%s\n' "$$" >"${LOCK_DIR}/pid"
 
   if ! stamp_matches; then
     build_library
@@ -206,6 +215,12 @@ main() {
       export GOFLAGS
       ;;
   esac
+
+  # Go lets each package run for 10 minutes. A -timeout in the command still wins.
+  if [ "$1 ${2:-}" = 'go test' ]; then
+    GOFLAGS="${GOFLAGS:+${GOFLAGS} }-timeout=4m"
+    export GOFLAGS
+  fi
 
   exec "$@"
 }

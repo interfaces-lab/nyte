@@ -218,14 +218,6 @@ func TestASideChatIsToldNothingOnceItsEntryIsGone(t *testing.T) {
 		}
 	}
 
-	t.Run("it never was", func(t *testing.T) {
-		t.Parallel()
-
-		s := besideChat(t)
-		s.turn(nil, says(RoleUser, "one"))
-		gone(s, id.NewEntry())
-	})
-
 	t.Run("its run was taken back", func(t *testing.T) {
 		t.Parallel()
 

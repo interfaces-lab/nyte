@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"reflect"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -59,7 +61,7 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 		now := time.Now().UTC()
 		if err := store.InsertChat(ctx, tx, store.Chat{
 			ID:        p.ID,
-			Title:     source.Title,
+			Title:     copyTitle(source.Title),
 			Folder:    source.Folder,
 			Project:   source.Project,
 			Model:     source.Model,
@@ -107,4 +109,22 @@ func readOriginal(ctx context.Context, from store.Reader, p forkParams, source s
 		return original, apiErrf(api.CodeConflict, "entry %s leaves tool call %q without its result; fork from an entry after the results", *tip, open[0].ID)
 	}
 	return original, nil
+}
+
+var copyMark = regexp.MustCompile(` copy(?: (\d{1,6}))?$`)
+
+// copyTitle marks a title as a copy's, as Finder does: "Plan copy", then "Plan copy 2".
+func copyTitle(title string) string {
+	if title == "" {
+		return ""
+	}
+	mark := copyMark.FindStringSubmatchIndex(title)
+	if mark == nil {
+		return title + " copy"
+	}
+	number := 1
+	if mark[2] >= 0 {
+		number, _ = strconv.Atoi(title[mark[2]:mark[3]])
+	}
+	return title[:mark[0]] + " copy " + strconv.Itoa(number+1)
 }

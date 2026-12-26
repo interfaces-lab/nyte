@@ -1183,10 +1183,12 @@ func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err 
 		}
 	}
 	was := slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })
+	var replaced *breakpoint
 	switch {
 	case was >= 0:
+		replaced = s.breaks[was]
 		if at.passing {
-			at.before = s.breaks[was]
+			at.before = replaced
 		}
 		s.breaks[was] = at
 	case len(s.breaks) >= breakLimit:
@@ -1203,9 +1205,12 @@ func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err 
 		return "", err
 	}
 	s.mu.Lock()
-	bound, said := at.Bound, at.Message
+	unbound, said := !at.Bound && !s.row.Lazy, at.Message
+	if unbound {
+		at.before = replaced
+	}
 	s.mu.Unlock()
-	if bound || s.row.Lazy {
+	if !unbound {
 		return "", nil
 	}
 	s.displace(at)

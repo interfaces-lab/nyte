@@ -62,7 +62,7 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 	writeTree(t, repo, hosts)
 	writeTree(t, repo, map[string]string{"notes.txt": "words\n"})
 	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {
 		dir  string
@@ -130,7 +130,7 @@ func TestSeveralSymbolsAreGroupsWithTheirOwnStateAndOneLastLine(t *testing.T) {
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
 	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {
 		args []string
@@ -163,7 +163,7 @@ func TestAGroupHasItsOwnGapsRowsAndPlaceInTheJSON(t *testing.T) {
 	})
 	lsptest.Install(t, repo, "typescript-language-server")
 	lsptest.Install(t, repo, "basedpyright-langserver")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	for _, tc := range []struct {
 		args []string
@@ -193,7 +193,7 @@ func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *t
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
 	lsptest.Install(t, repo, "typescript-language-server")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	stdout, stderr, code := runIn(t, app, home, "code", "refs", "host")
 	want := "== host at other.ts:1:5: complete: 2 references in 1 file under ..\nother.ts:1:5 declaration: def host\nother.ts:2:5 use host\n== host at ../lib/host.ts:1:5: complete: 3 references in 2 files under ..\nmain.ts:2:5 use host\n../lib/host.ts:1:5 declaration: def host\n../lib/host.ts:4:5 use host\ncomplete: 2 symbols\n"
@@ -243,7 +243,7 @@ func TestDeclarationsWithUsesInCommonAreOneAnswerThatSaysSo(t *testing.T) {
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, map[string]string{"host.ts": "def host\n", "index.ts": "import host.ts\nalias host\n", "main.ts": "import index.ts\nuse host\n"})
 	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	for _, tc := range []struct {
 		args []string
@@ -269,7 +269,7 @@ func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 	lacking := gittest.New(t).Dir
 	writeTree(t, lacking, hosts)
 	lsptest.Install(t, lacking, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	stdout, stderr, code := runIn(t, partial, home, "code", "refs", "host")
 	rows, last, _ := strings.Cut(stdout, "partial: ")
@@ -316,7 +316,7 @@ func TestMoreThanAHundredRowsAreCutAndTheLastLineSaysSo(t *testing.T) {
 		"deep.ts": strings.Repeat("class Box\n"+strings.Repeat("  def open\n", 60), 3),
 	})
 	lsptest.Install(t, repo, "typescript-language-server")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	for _, tc := range []struct {
 		args []string
@@ -379,7 +379,7 @@ func TestCallsAndTypesPrintEachRowWithWhatItIsToTheSymbol(t *testing.T) {
 	flat := gittest.New(t).Dir
 	writeTree(t, flat, shapes)
 	lsptest.Install(t, flat, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
-	home, app := serve(t), filepath.Join(repo, "app")
+	home, app := serveTrusting(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {
 		args []string
@@ -424,7 +424,7 @@ func TestShortNameNotesOthersOnQuestionsAndRefusesUnscopedEdit(t *testing.T) {
 		"main.ts": "def Close\nclass A\n  def Close\nclass B\n  def Close\nuse Close\nclass Shape\nclass Box\n  def Shape\n",
 	})
 	lsptest.Install(t, repo, "typescript-language-server")
-	home := serve(t)
+	home := serveTrusting(t)
 
 	for _, args := range [][]string{
 		{"code", "def", "Close"},
@@ -462,7 +462,7 @@ func TestReadAtPlacesNoteIsPrintedOnLastLine(t *testing.T) {
 		"deps/dep.ts":  "class dep\n  def Open\n",
 	})
 	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
-	home := serve(t)
+	home := serveTrusting(t)
 
 	stdout, stderr, code := runIn(t, repo, home, "code", "def", "dep.Open")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "; read at 64 of the 70 places it is written\n") {

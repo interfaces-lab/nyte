@@ -2,6 +2,7 @@ package procinfo
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -114,4 +115,21 @@ func Footprint(pid int) (int64, error) {
 	}
 
 	return pages * int64(os.Getpagesize()), nil
+}
+
+// HasOpen says whether the process has the file open.
+func HasOpen(pid int, file fs.FileInfo) (bool, error) {
+	descriptors := "/proc/" + strconv.Itoa(pid) + "/fd/"
+	entries, err := os.ReadDir(descriptors)
+	if err != nil {
+		return false, err
+	}
+
+	for _, entry := range entries {
+		if open, err := os.Stat(descriptors + entry.Name()); err == nil && os.SameFile(open, file) {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }

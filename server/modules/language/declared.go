@@ -86,6 +86,15 @@ func (d Declared) without(name string) string {
 // table's.
 type starts struct {
 	wrap, env []string
+	// dir is where it is started, when that isn't its root, and environ all
+	// of its environment, when that isn't Nyte's.
+	dir     string
+	environ []string
+	// needs is the folders it loads something from, whose trust it was started
+	// on, and leads those their links lead to, which it was started on not being denied. guarded says it
+	// runs in a folder that isn't trusted.
+	needs, leads []string
+	guarded      bool
 	// diagnoser says the server is one a folder declares for what it finds
 	// in files, which no editor's request reaches. refreshes says it is
 	// asked nothing until it has asked to be asked again.
@@ -157,19 +166,37 @@ func merged(row jsontext.Value, more api.JSONObject) jsontext.Value {
 // files, named as the folder names it: started when it isn't running, waited
 // for until it is ready, and shown every file of its languages an editor has
 // open. The caller shows it each file it asks about. Nothing but this starts
-// such a server, and the caller has checked that the folder's owner lets the
-// folder start what it declares. When it can't answer, the error is an
-// *UnservedError.
+// such a server, and only in a folder its owner trusts. When it can't answer,
+// the error is an *UnservedError.
 func (l *Language) Diagnose(ctx context.Context, folder, name string, row Diagnoser) (*Server, error) {
 	t := target{folder: filepath.Clean(folder), path: "."}
 	s := &server{name: name, commands: [][]string{row.Command}, languages: row.Languages, options: jsontext.Value(row.Options), settings: jsontext.Value(row.Settings)}
 	s.starts = starts{env: environment(row.Env, t.folder), diagnoser: true, refreshes: row.Ready == "refresh"}
 	s.starts.id = named(row.Command, row.Languages, s.starts.env, s.options, s.settings, row.Ready)
-	argv, ok := s.find(t, t.folder)
+	l.mu.Lock()
+	c := choice{server: s, root: t.folder, decided: l.decided, served: []string{t.folder}}
+	l.mu.Unlock()
+	decided, err := l.trusts.Trust(ctx, t.folder)
+	if err != nil {
+		return nil, err
+	}
+	if !decided.Trusted {
+		const why = "the folder is not trusted"
+		return nil, &UnservedError{Server: name, State: StateUntrusted, Why: why, err: &api.Error{Code: api.CodeConflict, Message: name + " is not started: " + why}}
+	}
+	argv, ok := s.find(t, t.folder, func(dir, found string) bool {
+		where, led, err := l.keeps(ctx, t, dir, found)
+		s.starts.leads = append(s.starts.leads, led)
+		return err == nil && where.dir == ""
+	})
 	if !ok {
 		return nil, &UnservedError{Server: name, State: StateMissing, Why: s.wanted(), err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s is not installed: install %s", name, s.wanted())}}
 	}
-	in, release, err := l.hold(s, argv, t.folder, t, restartFailed)
+	c.argv = argv
+	in, release, err := l.hold(c, t, restartFailed)
+	if errors.Is(err, errDecided) {
+		return l.Diagnose(ctx, folder, name, row)
+	}
 	if err != nil {
 		return nil, err
 	}

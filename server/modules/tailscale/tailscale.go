@@ -347,7 +347,7 @@ func (t *Node) start() {
 	before, stopped := t.settled, make(chan struct{})
 	t.stop, t.settled, t.secured = stop, stopped, false
 	t.show(Status{Enabled: true, State: StateStarting, Hostname: t.saved.Hostname, HTTPS: HTTPSPending})
-	go t.run(ctx, t.saved.Hostname, before, stopped)
+	go t.run(ctx, before, stopped)
 }
 
 func (t *Node) Address() (string, <-chan struct{}) {
@@ -377,7 +377,7 @@ func (t *Node) show(status Status) {
 
 const errLeftTailnet api.ListenerClosedError = "the server left the tailnet"
 
-func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, stopped chan<- struct{}) {
+func (t *Node) run(ctx context.Context, before <-chan struct{}, stopped chan<- struct{}) {
 	defer close(stopped)
 	<-before
 	if ctx.Err() != nil {
@@ -385,7 +385,11 @@ func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, sto
 	}
 
 	for wait := restartFrom; ; wait = min(2*wait, restartWithin) {
-		err := follow(ctx, t, name)
+		began := time.Now()
+		err := follow(ctx, t)
+		if time.Since(began) > restartWithin {
+			wait = restartFrom
+		}
 
 		t.mu.Lock()
 		if ctx.Err() != nil {
@@ -410,9 +414,14 @@ func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, sto
 	}
 }
 
-func follow(ctx context.Context, t *Node, hostname string) error {
+func follow(ctx context.Context, t *Node) error {
 	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
+
+	t.mu.Lock()
+	hostname := t.saved.Hostname
+	t.mu.Unlock()
+
 	node, err := t.opts.Join(ctx, tailnet.Config{
 		Dir:        filepath.Join(t.opts.Dir, "node"),
 		Hostname:   hostname,
@@ -434,19 +443,7 @@ func follow(ctx context.Context, t *Node, hostname string) error {
 	joined, leave := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer context.AfterFunc(ctx, func() { leave(errLeftTailnet) })()
 
-	server := &http.Server{
-		Handler:     admit,
-		BaseContext: func(net.Listener) context.Context { return joined },
-		ConnContext: func(connCtx context.Context, c net.Conn) context.Context {
-			if c == nil || c.RemoteAddr() == nil {
-				return connCtx
-			}
-			return context.WithValue(connCtx, whoisKey{}, admit.lookup(connCtx, c.RemoteAddr().String()))
-		},
-		// net/http also bounds the TLS handshake with this.
-		ReadHeaderTimeout: 30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-	}
+	server := admit.server(joined)
 
 	var serving sync.WaitGroup
 	defer func() {
@@ -549,18 +546,44 @@ type gate struct {
 
 type callerKey struct{}
 
-type whoisKey struct{}
+type connectionKey struct{}
 
-type whoisResult struct {
+// connection keeps which device is at its other end, once that is known.
+type connection struct {
+	mu     sync.Mutex
 	device *tailnet.Device
-	err    error
 }
 
-func (g *gate) lookup(ctx context.Context, remoteAddr string) whoisResult {
-	within, stopLooking := context.WithTimeout(ctx, whoisWithin)
-	device, err := g.whois(within, remoteAddr)
-	stopLooking()
-	return whoisResult{device: device, err: err}
+func (g *gate) server(ctx context.Context) *http.Server {
+	return &http.Server{
+		Handler:     g,
+		BaseContext: func(net.Listener) context.Context { return ctx },
+		// WARNING: net/http accepts no other connection until this returns, so it can't ask who is calling.
+		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
+			return context.WithValue(ctx, connectionKey{}, new(connection))
+		},
+		// net/http also bounds the TLS handshake with this.
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+}
+
+func (g *gate) lookup(r *http.Request) (*tailnet.Device, error) {
+	from := r.Context().Value(connectionKey{}).(*connection)
+	from.mu.Lock()
+	defer from.mu.Unlock()
+	if from.device != nil {
+		return from.device, nil
+	}
+
+	within, stopLooking := context.WithTimeout(r.Context(), whoisWithin)
+	defer stopLooking()
+	device, err := g.whois(within, r.RemoteAddr)
+	if err != nil {
+		return nil, err
+	}
+	from.device = device
+	return device, nil
 }
 
 func Admit(r *http.Request, _ uint64) (api.Caller, error) {
@@ -575,12 +598,9 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.open.Add(1)
 	defer g.open.Done()
 
-	looked, cached := r.Context().Value(whoisKey{}).(whoisResult)
-	if !cached {
-		looked = g.lookup(r.Context(), r.RemoteAddr)
-	}
-	if looked.err != nil {
-		g.log.Warn("the tailnet couldn't say which device is calling", "address", r.RemoteAddr, "error", looked.err)
+	calling, err := g.lookup(r)
+	if err != nil {
+		g.log.Warn("the tailnet couldn't say which device is calling", "address", r.RemoteAddr, "error", err)
 		refuse(w, "The server can't tell which device on the tailnet is calling, so it refused the connection.")
 		return
 	}
@@ -603,7 +623,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	device := new(api.Device(*looked.device))
+	device := new(api.Device(*calling))
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
 

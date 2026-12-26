@@ -16,7 +16,10 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
+	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
@@ -395,6 +398,97 @@ func TestConcurrentToldCallsOnSameFileBothSucceed(t *testing.T) {
 		cancel1()
 		<-done1
 		t.Fatal("second Told superseded the first publish before it arrived")
+	}
+}
+
+func TestAServerWhoseLaunchCouldNotBeRecordedIsShutDownAsOneThatFailed(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "trees")
+	trees, err := tree.OpenLedger(dir, stopWithin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	in := launch(t.Context(), &servers[0], []string{"true"}, t.TempDir(), t.TempDir(), nil, trees, newLineage(&texts{of: map[int]text{}}))
+	if state, message := in.status(); state != StateFailed || message == "" {
+		t.Errorf("the server is %s, %q, want it failed with why", state, message)
+	}
+	in.shutdown(t.Context())
+}
+
+func TestWhatAServerSaidIsTextWhateverItWrote(t *testing.T) {
+	t.Parallel()
+	var said tail
+	_, _ = said.Write([]byte("\xff" + strings.Repeat("é", saidLimit)))
+	_, _ = said.Write([]byte("!"))
+	if got := said.String(); !utf8.ValidString(got) || !strings.HasSuffix(got, "é!") {
+		t.Errorf("a server's last words end %q, want them valid text", got[max(0, len(got)-8):])
+	}
+}
+
+// unreviewed is a review that is of no file.
+type unreviewed struct{ workspace.Reviewer }
+
+func (unreviewed) Reviewing(string) bool { return false }
+
+func TestAnEditThatWasMadeIsNotSaidToHaveChangedNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(file, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := workspace.New(dir, unreviewed{})
+	defer func() { _ = files.Close() }()
+	in := &instance{server: &servers[0], root: dir, folder: dir, files: files, shown: map[string]shown{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := in.edit(ctx, jsontext.Value(`{"changes":{"`+fileURI(file)+`":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}},"newText":"new"}]}}`))
+	text, _ := os.ReadFile(file)
+	if string(text) != "new\n" {
+		t.Fatalf("the canceled edit left %q, want it made", text)
+	}
+	if err == nil || strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("an edit that was made and whose folder could not be listed answers %v", err)
+	}
+}
+
+func TestARenameThatIsCanceledBeforeItIsAppliedChangesNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(file, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := workspace.New(dir, unreviewed{})
+	defer func() { _ = files.Close() }()
+	s := &Server{in: &instance{server: &servers[0], root: dir, folder: dir, files: files, shown: map[string]shown{}}, folder: dir, began: time.Now()}
+	edit, err := ReadEdit(jsontext.Value(`{"changes":{"` + fileURI(file) + `":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}},"newText":"new"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned, err := s.Plan(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.Apply(ctx, edit, planned); !errors.Is(err, context.Canceled) {
+		t.Errorf("applied after it was canceled, the edit answers %v", err)
+	}
+	if text, _ := os.ReadFile(file); string(text) != "old\n" {
+		t.Errorf("the file is %q, want it as it was", text)
+	}
+}
+
+func TestANameIsFoundAsAWholeWordWhateverItsLetters(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]int{"café": 2, "$store": 1, "$": 1, "store": 1} {
+		if got := written("café cafés xcafé (café) $store store $ $$", name); len(got) != want {
+			t.Errorf("%s is written at %v, want %d places", name, got, want)
+		}
 	}
 }
 

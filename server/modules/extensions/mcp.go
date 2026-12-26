@@ -203,9 +203,9 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 		return api.None{}, nil
 	}
 	e.mu.Lock()
-	_, reported := e.reports[s.Name]
+	failed := e.reports[s.Name].State == MCPFailed && e.byName[MCPPrefix+string(s.Name)] == nil
 	e.mu.Unlock()
-	if reported && !s.Disabled {
+	if failed && !s.Disabled {
 		// The engine restarts a server only when its settings change, so a save
 		// that means try again asks for it. Without an engine there is none to ask.
 		_, _ = e.mcpEngine.reconnect.Call(ctx, mcpNameParams{Name: s.Name}, nil)
@@ -238,15 +238,13 @@ func (e *Extensions) mcpLogout(ctx context.Context, _ api.Owner, p mcpNameParams
 	if err := e.store.Write(ctx, func(tx *store.Tx) error { return forgetSignIns(ctx, tx, p.Name) }); err != nil {
 		return api.None{}, err
 	}
-	if s.Disabled {
-		e.mu.Lock()
-		e.wake()
-		e.mu.Unlock()
-		return api.None{}, nil
-	}
 	e.forgetReport(p.Name)
-	_, err = e.mcpEngine.reconnect.Call(ctx, p, nil)
-	return api.None{}, models.EngineError(err)
+	if !s.Disabled {
+		// The sign-in is gone whatever the engine says. One that isn't connected
+		// starts every server anew when it comes.
+		_, _ = e.mcpEngine.reconnect.Call(ctx, p, nil)
+	}
+	return api.None{}, nil
 }
 
 // The engine keeps its MCP sign-ins in one blob, by server name and address.

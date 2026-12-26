@@ -31,6 +31,11 @@ type (
 		Parts []Part   `json:"parts"`
 		Usage *Usage   `json:"usage,omitzero"`
 	}
+	spendParams struct {
+		api.Object
+		Run   id.Run `json:"run"`
+		Usage Usage  `json:"usage"`
+	}
 	compactParams struct {
 		api.Object
 		Run  id.Run   `json:"run"`
@@ -73,6 +78,8 @@ type (
 		Compact      *store.Compaction      `json:"compact,omitzero"`
 		Untitled     bool                   `json:"untitled,omitzero"`
 		CutOff       bool                   `json:"cut_off,omitzero" jsonschema:"the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"`
+		Untrusted    bool                   `json:"untrusted,omitzero" jsonschema:"the owner doesn't trust the chat's folder and the whole of the repository it is in, or it can't be told; an agent with a trust of its own must not be made to trust the folder"`
+		Distrust     []string               `json:"distrust,omitzero" jsonschema:"the folders an agent with a trust of its own has to take for untrusted in this run, whatever it has on file, because the owner denied the chat's folder or one around it whose config the agent would load; absent in a folder nobody decided on"`
 		Tools        []ToolKind             `json:"tools,omitzero" jsonschema:"the tool kinds the run may use, which its chat was made with, absent when it may use every kind; offer it only the tools tools.list names for it, and run no engine whose own tools are beyond them"`
 	}
 	claimResult struct {
@@ -196,7 +203,7 @@ func (c *Chats) claimOldest(ctx context.Context, engine api.Engine) (*claimed, *
 			return run, chat, err
 		}
 		waiting, err := store.Inbox(ctx, tx, chat.ID)
-		if steering := steers(waiting); err == nil && len(steering) > 0 {
+		if steering := steers(free(chat, waiting)); err == nil && len(steering) > 0 {
 			var head id.Entry
 			head, err = land(ctx, tx, chat.ID, chat.Head, run.ID, steering)
 			chat.Head = &head
@@ -228,7 +235,11 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 		if chat.Head == nil || p.After != nil && *chat.Head != *p.After {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s isn't at the entry to continue from", p.Chat)
 		}
-		if chat.Held, err = stillHeld(ctx, tx, chat); err != nil {
+		waiting, err := store.Inbox(ctx, tx, p.Chat)
+		if err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		if err := holdNothing(ctx, tx, &chat, waiting); err != nil {
 			return store.Run{}, store.Chat{}, err
 		}
 		if chat.Held {
@@ -354,24 +365,9 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 		if err != nil || run.ID == (id.Run{}) {
 			return err
 		}
-		chosen, err := store.GetDefault(ctx, tx)
+		chosen, err := c.chosen(ctx, tx, chat)
 		if err != nil {
 			return err
-		}
-		if chat.Model == nil {
-			var (
-				listings []store.Listing
-				disabled []string
-			)
-			listings, err = store.GetListings(ctx, tx)
-			if err != nil {
-				return err
-			}
-			disabled, err = store.GetDisabled(ctx, tx)
-			if err != nil {
-				return err
-			}
-			chosen = c.catalog.Starting(chosen, listings, disabled)
 		}
 		path, replaceable, err := history(ctx, tx, chat, run, read)
 		if err != nil {
@@ -380,11 +376,11 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 		tools := recast[ToolKind](chat.Tools)
 
 		running = run.ID
-		model := cmp.Or(run.Model, chat.Model, chosen.Model)
+		model := cmp.Or(run.Model, chosen.Model)
 		asked, end := context.WithCancel(context.Background())
 		work = &working{
 			run: run.ID, connection: engine.Connection, chat: run.Chat, model: model, compacts: run.Compact != nil, folder: chat.Folder, began: time.Now(),
-			reach: Reach{Kinds: tools, Agents: startsAgents(chat)}, ended: asked, end: end, external: run.External, head: *chat.Head, usage: run.Usage,
+			reach: Reach{Kinds: tools, Agents: startsAgents(chat)}, ended: asked, end: end, external: run.External, head: *chat.Head, usage: run.Usage, queueHeld: chat.Held,
 			answered: map[string]id.Entry{}, calls: map[string]*ToolCall{}, unsaved: map[string]*unsavedCalls{},
 		}
 		if chat.Parent != nil {
@@ -398,6 +394,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 
 		c.mu.Lock()
 		c.working[run.ID] = work
+		delete(c.started, run.Chat)
 		c.wakeWorking()
 		c.mu.Unlock()
 
@@ -406,7 +403,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 			Chat:     chat,
 			History:  entriesFrom(path),
 			Model:    model,
-			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
+			Thinking: chosen.Thinking,
 			Compact:  run.Compact,
 			Untitled: replaceable,
 			Tools:    tools,
@@ -424,7 +421,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 			work.end()
 		}
 		c.mu.Lock()
-		if _, ok := c.working[running]; ok {
+		if work != nil && c.working[running] == work {
 			delete(c.working, running)
 			c.wakeWorking()
 		}
@@ -432,6 +429,26 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 		return nil, nil, err
 	}
 	return taken, work, nil
+}
+
+// chosen is the model and thinking level a run of the chat starts with now.
+func (c *Chats) chosen(ctx context.Context, tx *store.Tx, chat store.Chat) (store.Default, error) {
+	chosen, err := store.GetDefault(ctx, tx)
+	if err != nil {
+		return store.Default{}, err
+	}
+	if chat.Model == nil {
+		listings, err := store.GetListings(ctx, tx)
+		if err != nil {
+			return store.Default{}, err
+		}
+		disabled, err := store.GetDisabled(ctx, tx)
+		if err != nil {
+			return store.Default{}, err
+		}
+		chosen = c.catalog.Starting(chosen, listings, disabled)
+	}
+	return store.Default{Model: cmp.Or(chat.Model, chosen.Model), Thinking: cmp.Or(chat.Thinking, chosen.Thinking)}, nil
 }
 
 // history reads what the run's model is given: the chat's path from the last
@@ -486,6 +503,11 @@ func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, e
 	if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
 		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 	}
+	trusted, distrust, err := c.resources.AgentTrust(ctx, work.folder)
+	if err != nil {
+		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
+	}
+	taken.Untrusted, taken.Distrust = !trusted, distrust
 	if side := taken.Chat.Side; side != nil {
 		section, err := c.sideSection(ctx, *side)
 		if err != nil {
@@ -524,13 +546,19 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 	c.mu.Unlock()
 
 	if p.Tree != "" {
+		c.mu.Lock()
+		kept, known := c.harnesses[p.Tree]
+		c.harnesses[p.Tree] = harness{chat: work.chat, holds: kept.holds + 1}
+		c.mu.Unlock()
+		// After the hold is counted, so that forgetEnded can't take the record away.
 		if err := c.trees.Add(p.Tree); err != nil {
+			c.letGoOf(p.Tree)
 			work.tools.Done()
 			return api.None{}, err
 		}
-		c.mu.Lock()
-		c.harnesses[p.Tree] = work.chat
-		c.mu.Unlock()
+		if !known {
+			c.forgetEnded()
+		}
 	}
 	held := tree.Tree{Tag: p.Tree}
 	var reap func(time.Duration) error
@@ -538,6 +566,7 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		if reap != nil && reap(reapGrace) == nil {
 			c.forgetTree(p.Tree)
 		}
+		c.letGoOf(p.Tree)
 		work.tools.Done()
 	}()
 
@@ -573,6 +602,52 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		}
 		return api.None{}, ctx.Err()
 	}
+}
+
+func (c *Chats) letGoOf(tag string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if kept, ok := c.harnesses[tag]; ok {
+		kept.holds--
+		c.harnesses[tag] = kept
+	}
+}
+
+var scanned = func(tag string) {}
+
+// forgetEnded drops the tags of harnesses that ended with no run to say so. An
+// engine keeps a harness for the chat's next run and ends it later by itself.
+func (c *Chats) forgetEnded() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var idle []string
+	for tag, kept := range c.harnesses {
+		if kept.holds == 0 {
+			idle = append(idle, tag)
+		}
+	}
+	if len(idle) == 0 || c.sleep.closed {
+		return
+	}
+	slices.Sort(idle)
+	c.settling.Go(func() {
+		running, err := tree.Running(idle)
+		if err != nil {
+			return
+		}
+		for _, tag := range idle {
+			if running[tag] {
+				continue
+			}
+			scanned(tag)
+			c.mu.Lock()
+			if kept, ok := c.harnesses[tag]; ok && kept.holds == 0 {
+				c.trees.Remove(tag)
+				delete(c.harnesses, tag)
+			}
+			c.mu.Unlock()
+		}
+	})
 }
 
 func (c *Chats) forgetTree(tag string) {
@@ -663,6 +738,29 @@ func (c *Chats) appendRun(ctx context.Context, engine api.Engine, p appendParams
 	}
 	return c.writeRunEntry(ctx, engine, p.Run, p.ID, Message{Role: RoleAssistant, Parts: p.Parts, Usage: p.Usage},
 		"record it with runs.result first")
+}
+
+func (c *Chats) spend(ctx context.Context, engine api.Engine, p spendParams) (api.None, error) {
+	work, err := c.claimed(ctx, p.Run, engine)
+	if err != nil {
+		return api.None{}, err
+	}
+	work.write.Lock()
+	defer work.write.Unlock()
+
+	run := store.Run{ID: work.run, Chat: work.chat, Usage: work.usage}
+	return c.write(ctx, func(tx *store.Tx) error {
+		if err := c.going(work); err != nil {
+			return err
+		}
+		total, err := store.AddRunUsage(ctx, tx, run, p.Usage)
+		tx.AfterCommit(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			work.usage = total
+		})
+		return err
+	})
 }
 
 func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, run id.Run, entry id.Entry, msg Message, openHint string) (entryResult, error) {
@@ -882,11 +980,11 @@ func (c *Chats) take(ctx context.Context, work *working, after id.Entry) ([]Entr
 	if !lands || at == read {
 		return entries, nil
 	}
-	waiting, err := store.Inbox(ctx, c.store, work.chat)
+	steering, err := work.joining(ctx, c.store)
 	if err != nil {
 		return nil, err
 	}
-	if len(steers(waiting)) == 0 {
+	if len(steering) == 0 {
 		c.mu.Lock()
 		work.steersRead = at
 		c.mu.Unlock()
@@ -928,13 +1026,9 @@ func (c *Chats) landSteers(ctx context.Context, work *working) error {
 		if err := c.going(work); err != nil {
 			return err
 		}
-		waiting, err := store.Inbox(ctx, tx, work.chat)
-		if err != nil {
+		steering, err := work.joining(ctx, tx)
+		if err != nil || len(steering) == 0 {
 			return err
-		}
-		steering := steers(waiting)
-		if len(steering) == 0 {
-			return nil
 		}
 		landed, err := land(ctx, tx, work.chat, &work.head, work.run, steering)
 		tx.AfterCommit(func() {

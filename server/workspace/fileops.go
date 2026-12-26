@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +28,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/programs"
 )
 
 const (
@@ -206,25 +209,41 @@ func (w *Workspace) put(ctx context.Context, folder, path, expect string, body i
 }
 
 func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, expect string, body io.Reader) (wrote, error) {
-	if strings.HasSuffix(path, "/") {
-		return wrote{}, &api.Error{Code: api.CodeBadRequest, Message: path + " names a folder, and a file was to be written"}
-	}
-	if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return wrote{}, refusal(err, path)
-	}
-	spool := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text()+".nyte")
-	file, err := root.OpenFile(spool, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	spool, sum, err := spooled(root, path, body)
 	if err != nil {
-		return wrote{}, refusal(err, path)
-	}
-	defer func() { _ = root.Remove(spool) }()
-	sum := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(file, sum), body)
-	if err := errors.Join(copyErr, file.Close()); err != nil {
 		return wrote{}, err
 	}
+	defer func() { _ = root.Remove(spool) }()
 	w.writing.Lock()
 	defer w.writing.Unlock()
+	return w.replace(ctx, t, root, path, expect, spool, sum)
+}
+
+// spooled writes body beside path, for replace to put in its place.
+func spooled(root *os.Root, path string, body io.Reader) (spool, sum string, err error) {
+	if strings.HasSuffix(path, "/") {
+		return "", "", &api.Error{Code: api.CodeBadRequest, Message: path + " names a folder, and a file was to be written"}
+	}
+	if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", "", refusal(err, path)
+	}
+	spool = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text()+".nyte")
+	file, err := root.OpenFile(spool, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", "", refusal(err, path)
+	}
+	written := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(file, written), body)
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		_ = root.Remove(spool)
+		return "", "", err
+	}
+	return spool, version(written.Sum(nil)), nil
+}
+
+// replace puts a spooled file, whose version is sum, where path is. The
+// caller holds w.writing.
+func (w *Workspace) replace(ctx context.Context, t *tree, root *os.Root, path, expect, spool, sum string) (wrote, error) {
 	info, err := root.Stat(path)
 	if err == nil {
 		err = root.Chmod(spool, info.Mode().Perm())
@@ -239,6 +258,8 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 		if info != nil {
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
 		}
+	case info != nil && !info.Mode().IsRegular():
+		return wrote{}, &api.Error{Code: api.CodeBadRequest, Message: path + " is not a file"}
 	case expect != "":
 		f, err := root.Open(path)
 		if err != nil {
@@ -289,10 +310,10 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	}
 	if ctx.Value(unsettled{}) != nil {
 		t.unsettled.Store(true)
-		return wrote{Version: version(sum.Sum(nil))}, nil
+		return wrote{Version: sum}, nil
 	}
 	cursor, err := t.settle(ctx)
-	return wrote{Cursor: cursor, Version: version(sum.Sum(nil))}, err
+	return wrote{Cursor: cursor, Version: sum}, err
 }
 
 type unsettled struct{}
@@ -341,6 +362,11 @@ func (w *Workspace) mkdir(ctx context.Context, _ api.Owner, p pathParams) (writt
 }
 
 func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
+	changed, err := w.startChange()
+	if err != nil {
+		return written{}, err
+	}
+	defer changed()
 	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
@@ -348,7 +374,10 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		if err != nil {
 			return refusal(err, p.From)
 		}
-		if to, err := root.Lstat(p.To); err == nil && !os.SameFile(from, to) {
+		if filepath.Join(dir, p.From) == filepath.Join(dir, p.To) {
+			return nil
+		}
+		if to, err := root.Lstat(p.To); err == nil && (!os.SameFile(from, to) || hardLinks(from, p.From, p.To)) {
 			return &api.Error{Code: api.CodeConflict, Message: p.To + " is already there"}
 		}
 		if err := root.MkdirAll(filepath.Dir(p.To), 0o755); err != nil {
@@ -358,17 +387,27 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 			return refusal(err, p.To)
 		}
 		w.moved(filepath.Join(dir, p.From), filepath.Join(dir, p.To))
+		w.keptMoved(filepath.Join(dir, p.To))
 		w.review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
 		return nil
 	})
+}
+
+// hardLinks says whether two names of one file are links to it, which a
+// rename would leave both of. Names that differ by case alone can be one name.
+func hardLinks(file fs.FileInfo, from, to string) bool {
+	stat, ok := file.Sys().(*syscall.Stat_t)
+	return ok && !file.IsDir() && stat.Nlink > 1 && !strings.EqualFold(filepath.Clean(from), filepath.Clean(to))
 }
 
 func (w *Workspace) copy(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
 	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
-		if _, err := root.Lstat(p.From); err != nil {
+		if from, err := root.Lstat(p.From); err != nil {
 			return refusal(err, p.From)
+		} else if !ordinary(from.Mode()) {
+			return &api.Error{Code: api.CodeBadRequest, Message: p.From + " is not a file or a folder"}
 		}
 		if _, err := root.Lstat(p.To); err == nil {
 			return &api.Error{Code: api.CodeConflict, Message: p.To + " is already there"}
@@ -379,15 +418,31 @@ func (w *Workspace) copy(ctx context.Context, _ api.Owner, p moveParams) (writte
 		if err := root.MkdirAll(filepath.Dir(p.To), 0o755); err != nil {
 			return refusal(err, p.To)
 		}
-		if err := copyEntry(root, p.From, p.To); err != nil {
+		locked := map[string]fs.FileMode{}
+		if err := copyEntry(root, p.From, p.To, locked); err != nil {
 			_ = root.RemoveAll(p.To)
 			return refusal(err, p.To)
+		}
+		for _, folder := range slices.Backward(slices.Sorted(maps.Keys(locked))) {
+			if err := root.Chmod(folder, locked[folder]); err != nil {
+				return refusal(err, folder)
+			}
 		}
 		return nil
 	})
 }
 
-func copyEntry(root *os.Root, from, to string) error {
+// ordinary says whether a file of this mode is a file, a folder or a link. A
+// named pipe, a socket or a device is not listed and has nothing to copy, and
+// opening a pipe waits for a writer.
+func ordinary(mode fs.FileMode) bool {
+	return mode.IsRegular() || mode.IsDir() || mode&fs.ModeSymlink != 0
+}
+
+// copyEntry copies what is at from, and leaves out what is not ordinary. It
+// notes in locked the folders whose owner may not write in them: they are made
+// writable, to be given their mode once all is copied.
+func copyEntry(root *os.Root, from, to string, locked map[string]fs.FileMode) error {
 	info, err := root.Lstat(from)
 	if err != nil {
 		return err
@@ -400,8 +455,12 @@ func copyEntry(root *os.Root, from, to string) error {
 		}
 		return root.Symlink(target, to)
 	case info.IsDir():
-		if err := root.Mkdir(to, info.Mode().Perm()); err != nil {
+		mode := info.Mode().Perm()
+		if err := root.Mkdir(to, mode|0o700); err != nil {
 			return err
+		}
+		if mode&0o700 != 0o700 {
+			locked[to] = mode
 		}
 		dir, err := root.Open(from)
 		if err != nil {
@@ -412,7 +471,10 @@ func copyEntry(root *os.Root, from, to string) error {
 			return closed
 		}
 		for _, entry := range entries {
-			if err := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); err != nil {
+			if !ordinary(entry.Type()) {
+				continue
+			}
+			if err := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name()), locked); err != nil {
 				return err
 			}
 		}
@@ -459,16 +521,25 @@ function run(paths) {
   if (kept.length > 0) throw new Error("not moved: " + kept.join(", "));
 }`
 
-func moveToTrash(ctx context.Context, paths []string) error {
-	args := paths
-	tool, err := exec.LookPath("trash")
-	if err != nil {
-		args = append([]string{"-l", "JavaScript", "-e", trashScript}, paths...)
-		if tool, err = exec.LookPath("osascript"); err != nil {
-			return &api.Error{Code: api.CodeConflict, Message: "this system has no Trash that Nyte can move files to"}
-		}
+func trashTool() ([]string, error) {
+	ctx := context.Background()
+	if tool, err := programs.Find(ctx, "trash"); err == nil {
+		return []string{tool}, nil
 	}
-	if err := exec.CommandContext(ctx, tool, args...).Run(); err == nil { //nolint:gosec // G204: each path was found inside its folder.
+	if tool, err := programs.Find(ctx, "osascript"); err == nil {
+		return []string{tool, "-l", "JavaScript", "-e", trashScript}, nil
+	}
+	return nil, &api.Error{Code: api.CodeConflict, Message: "this system has no Trash that Nyte can move files to"}
+}
+
+func moveToTrash(ctx context.Context, paths []string) error {
+	tool, err := trashTool()
+	if err != nil {
+		return err
+	}
+	move := exec.CommandContext(ctx, tool[0], append(tool[1:], paths...)...) //nolint:gosec // G204: each path was found inside its folder.
+	move.Dir = programs.Neutral
+	if err := move.Run(); err == nil {
 		return nil
 	}
 	var kept []string
@@ -532,17 +603,22 @@ func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
+	info, err := root.Stat(path)
+	if err != nil {
+		refuseHTTP(rw, refusal(err, path))
+		return
+	}
+	// Opening a named pipe waits for a writer.
+	if !info.Mode().IsRegular() {
+		refuseHTTP(rw, &api.Error{Code: api.CodeBadRequest, Message: path + " is not a file"})
+		return
+	}
 	file, err := root.Open(path)
 	if err != nil {
 		refuseHTTP(rw, refusal(err, path))
 		return
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		refuseHTTP(rw, refusal(err, path))
-		return
-	}
 	http.ServeContent(rw, r, path, info.ModTime(), file)
 }
 

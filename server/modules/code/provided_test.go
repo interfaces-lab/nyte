@@ -59,7 +59,7 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
 	dir := repository(t, faults)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -192,10 +192,8 @@ func typescriptProject(t *testing.T, tree map[string]string) string {
 func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 	t.Parallel()
 	dir := typescriptProject(t, wares)
-	owner := nytetest.New(t).Owner()
-	if status := owner.Call("code.status", params{"folder": dir, "path": "auto.ts"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	owner := nytetest.Trusting(t)
+	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "auto.ts"}).Decode[served](""))
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -263,7 +261,7 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 	}
 	maps.Copy(tree, goods)
 	dir := repository(t, tree)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -380,7 +378,7 @@ func offlineModules(t *testing.T, environment ...string) string {
 func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 	t.Parallel()
 	dir := offlineModules(t)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	first := owner.Call("code.deps", params{"folder": dir})
@@ -457,7 +455,7 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 func TestGoplsSaysWhatItCannotReach(t *testing.T) {
 	t.Parallel()
 	dir := offlineModules(t, "GOPROXY=off", "GOVULNDB=file:///nowhere")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	before := files(t, dir)
 
 	listed := owner.Call("code.deps", params{"folder": dir}).Decode[depended]("")

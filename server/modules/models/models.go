@@ -35,6 +35,7 @@ func New(s *store.Store) *Models {
 	e := engine{
 		service: service,
 		refresh: api.DefineCallback[api.None, api.None](service, "models.refresh", "Download the model catalog again."),
+		update:  api.DefineCallback[updateAgentParams, updateAgentResult](service, "models.update_agent", "Update an agent on this machine with the installer it came from, and publish how it goes in the provider's update. Finish an update that was started even when the call is cancelled, since an installer can't be stopped halfway. Hold new runs with the agent back while it is replaced, and don't start while chats use it. Answer with the version it runs now, or with none when it wasn't updated, once the provider's update says why."),
 		choose:  api.DefineCallback[accountParams, api.None](service, "accounts.select", "Make one of a provider's accounts the one new runs use."),
 		rename:  api.DefineCallback[renameParams, api.None](service, "accounts.rename", "Give one of a provider's accounts another label."),
 		remove:  api.DefineCallback[accountParams, api.None](service, "accounts.remove", "Sign out of one of a provider's accounts, deleting what it signed in with."),
@@ -65,6 +66,18 @@ func (Kind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{KindAPI, KindHarness, KindACP}}
 }
 
+type UpdateState string
+
+const (
+	UpdateWaiting UpdateState = "waiting"
+	UpdateRunning UpdateState = "running"
+	UpdateFailed  UpdateState = "failed"
+)
+
+func (UpdateState) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{UpdateWaiting, UpdateRunning, UpdateFailed}}
+}
+
 type (
 	Provider struct {
 		ID         string    `json:"id"`
@@ -76,6 +89,15 @@ type (
 		Limits     *Limits   `json:"limits,omitzero"`
 		Models     []Model   `json:"models"`
 		Offers     int       `json:"offers,omitzero"`
+		Version    string    `json:"version,omitzero" jsonschema:"the version of the agent on the server's machine, when the engine could read it"`
+		Update     *Update   `json:"update,omitzero" jsonschema:"there while the agent on the server's machine is behind what its installer offers"`
+	}
+	Update struct {
+		Latest  string      `json:"latest" jsonschema:"the version its installer would install"`
+		Command string      `json:"command" jsonschema:"what updates it, as a person would type it on the server's machine"`
+		Runs    bool        `json:"runs,omitzero" jsonschema:"models.update_agent can run the command. Without it, the owner has to"`
+		State   UpdateState `json:"state,omitzero" jsonschema:"where the last models.update_agent stands: waiting for another update, running, or failed. Without one, none was asked for since the version came out"`
+		Message string      `json:"message,omitzero" jsonschema:"what the update is doing, or why it failed"`
 	}
 	SignIn struct {
 		Method       string `json:"method"`
@@ -178,6 +200,7 @@ func (m *Models) Restore(ctx context.Context) error {
 				}
 			}
 			providers[i].Models = kept
+			providers[i].Update = nil
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -194,6 +217,7 @@ func (m *Models) Methods() []api.Method {
 		api.Define("models.set_enabled", "Switch a harness or an ACP agent on or off, by its provider ID. One that is off is listed in disabled, and a chat that names no model isn't answered with one of its models. A chat with one of its models keeps it. Each starts on. An API provider, which is on while it is signed in, is refused, and so is a provider that isn't listed.", m.setEnabled),
 		api.Define("models.set_listings", "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was. Later entries for the same model win.", m.setListings),
 		api.Define("models.refresh", "Have the engine download the model catalog again, and have each harness and ACP agent list its models again. Answers once it has, with the models listed now that weren't before, in added, and those no longer listed, in removed, each by its provider, its ID there and its name. Both are empty when nothing changed. models.watch then carries the whole of it.", m.refresh),
+		api.Define("models.update_agent", "Update an agent on the server's machine, by its provider ID, with the installer it came from. models.watch says in the provider's update which are behind, whether this can update them, and how one that was started goes. An update goes on when the call is cancelled or its connection drops. It doesn't start while chats use the agent, and chats that need the agent meanwhile wait for it. Answers with the version it runs now. Without one it wasn't updated, and the provider's update says why.", answered(m.engine.update.Call)),
 		api.Stream("accounts.login", "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in. open carries a URL to open in a browser, with a code to enter there when there is one. paste asks for something to send back with accounts.answer, and says when it is secret. choose offers options to pick one of with accounts.answer. waiting means there is nothing to do yet. The last step is done or failed, and then the call answers. browser says where the browser is: host when it is on the server's machine, or elsewhere. With elsewhere, the provider gives a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call. When the call is cancelled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on. Calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept for ten minutes, then cancelled. accounts.cancel ends one at once.", m.login, api.Repeatable),
 		api.Define("accounts.answer", "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen. What is sent goes to the engine and is never given back by any method.", m.answer),
 		api.Define("accounts.cancel", "End a sign-in that hasn't finished. Its accounts.login calls get the step failed.", m.cancel),

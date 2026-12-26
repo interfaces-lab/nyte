@@ -265,6 +265,10 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	if err != nil {
 		return false, "", err
 	}
+	// For a git folder kept elsewhere, as a submodule's is, git lists that folder as the main checkout.
+	if main != "" && g.Dir == g.Common && g.Top != "" {
+		main = g.Top
+	}
 
 	w.gitMu.Lock()
 	if len(w.gitCache) >= workspaceLimit*2 {
@@ -278,9 +282,13 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 }
 
 func mainCheckout(ctx context.Context, dir string) (bool, string, error) {
-	git := exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z")
+	program, err := workspace.UserGit()
+	if err != nil {
+		return false, "", nil //nolint:nilerr // Without git no folder is a repository.
+	}
+	git := exec.CommandContext(ctx, program, "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain", "-z") //nolint:gosec // G204: the owner's own git.
 	git.Dir = dir
-	git.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	git.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 
 	out, err := git.Output()
 	if ctx.Err() != nil {

@@ -376,18 +376,27 @@ func TestAClientThatFollowsGetsWhatIsPrintedInPiecesAndOneThatJoinsLateAllOfIt(t
 			// client that joins now gets it all the same.
 			late := owner.Watch("debug.watch", params{"session": id, "printed": zero})
 			resumed := owner.Watch("debug.watch", params{"session": id, "printed": 4})
+			// Each follows once its first event is there. Until then the
+			// program must not end, since a watch of one that has is refused.
+			joined := func(debug.Session) bool { return true }
+			whole, place, hits, _ := text(0, late, joined)
+			differ(t, "what one that joins late has", whole, "one\ntwo\n")
+			differ(t, "its hits", hits, []debug.Hit{{Path: file, Line: 4, Text: "a=1"}})
+			again, back, _, _ := text(4, resumed, joined)
+			differ(t, "what one that comes back has", again, "two\n")
+
 			touch(t, dir, "go")
 			ended := func(s debug.Session) bool { return s.Status == debug.Ended }
-			whole, _, hits, last := text(0, late, ended)
-			differ(t, "what one that joins late has", whole, "one\ntwo\nthree é\n")
-			differ(t, "its hits", hits, []debug.Hit{{Path: file, Line: 4, Text: "a=1"}})
+			whole, _, hits, last := text(place, late, ended)
+			differ(t, "what the late one has last", whole, "three é\n")
+			differ(t, "its hits since", len(hits), 0)
 			if last.End == nil || last.End.Why != debug.Exited {
 				t.Errorf("its last event is %+v, want the program's end", last)
 			}
 			rest, _, _, _ := text(at, early, ended)
 			differ(t, "what the first one has last", rest, "three é\n")
-			again, _, _, _ := text(4, resumed, ended)
-			differ(t, "what one that comes back has", again, "two\nthree é\n")
+			again, _, _, _ = text(back, resumed, ended)
+			differ(t, "what the one that came back has last", again, "three é\n")
 		})
 	}
 }

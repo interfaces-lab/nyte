@@ -18,6 +18,7 @@ import (
 
 type repository struct {
 	lease
+	w                         *Workspace
 	root, gitDir, commonDir   string
 	objects, snapshots, index string
 	env, inside               []string
@@ -139,6 +140,7 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 			}
 		}
 		read.files = r.parseStatus(string(out), &read.repository)
+		read.repository.Withheld, err = r.withheld(ctx)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

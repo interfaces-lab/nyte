@@ -50,7 +50,7 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 
 type editInput struct {
 	Path string `json:"path" jsonschema:"absolute, relative to the chat's folder, or under ~"`
-	Old  string `json:"old,omitzero" jsonschema:"the exact text to replace, found once unless all is set; leave it out to make a file"`
+	Old  string `json:"old,omitzero" jsonschema:"the exact text to replace, found once unless all is set; leave it out to make a file or fill an empty one"`
 	New  string `json:"new" jsonschema:"the new text, or a new file's whole text"`
 	All  bool   `json:"all,omitzero"`
 }
@@ -64,7 +64,7 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 	replaced := 0
 	before, after, err := b.files.Edit(path, func(data []byte) ([]byte, error) {
 		switch {
-		case input.Old == "" && data != nil:
+		case input.Old == "" && len(data) > 0:
 			return nil, errors.New("it is already there; give old to change it")
 		case input.Old == "":
 			return []byte(input.New), nil
@@ -74,14 +74,20 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 			return nil, errors.New("it is not text")
 		}
 
-		replaced = bytes.Count(data, []byte(input.Old))
+		old, text := []byte(input.Old), []byte(input.New)
+		replaced = bytes.Count(data, old)
+		if replaced == 0 && bytes.Contains(data, []byte("\r\n")) {
+			// read shows a file's lines without what ends them.
+			old, text = withCRLF(old), withCRLF(text)
+			replaced = bytes.Count(data, old)
+		}
 		switch {
 		case replaced == 0:
 			return nil, errors.New("old doesn't appear in it; give the text exactly as the file has it")
 		case replaced > 1 && !input.All:
 			return nil, fmt.Errorf("old appears %d times in it; give more of the text around it, or all to replace every one", replaced)
 		}
-		return bytes.ReplaceAll(data, []byte(input.Old), []byte(input.New)), nil
+		return bytes.ReplaceAll(data, old, text), nil
 	})
 	if err != nil {
 		return fmt.Sprintf("Couldn't edit %s: %v", path, err), chats.OutcomeError
@@ -102,10 +108,15 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 	return fmt.Sprintf("Edited %s in %d places.", path, replaced), chats.OutcomeOK
 }
 
+func withCRLF(text []byte) []byte {
+	return bytes.ReplaceAll(bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
+}
+
 type shellInput struct {
 	Command    string `json:"command"`
 	Dir        string `json:"cwd,omitzero" jsonschema:"an absolute path; the chat's folder when left out"`
 	Background bool   `json:"background,omitzero"`
+	Timeout    uint32 `json:"timeout,omitzero" jsonschema:"seconds until the command is ended: 600 when left out, and 3600 at most. A background job is only ended when this is given, and can take longer"`
 }
 
 func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
@@ -116,15 +127,20 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	case !filepath.IsAbs(dir):
 		return fmt.Sprintf("cwd is %q; give an absolute path", dir), chats.OutcomeError
 	}
+	within := time.Duration(input.Timeout) * time.Second
 	if input.Background {
-		return b.startJob(ctx, call, dir, input.Command)
+		return b.startJob(ctx, call, dir, input.Command, within)
 	}
 
 	progress := newStreamed(call)
 	defer progress.stop()
 
+	within = min(cmp.Or(within, 10*time.Minute), time.Hour)
+	limited, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+
 	chat := call.Chat()
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Env: b.env.Vars(&chat), Output: progress, Ledger: b.trees})
+	exit, err := supervisor.Run(limited, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Env: b.env.Vars(&chat), Output: progress, Ledger: b.trees})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
@@ -132,6 +148,8 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	output := exit.Output
 	note, outcome := "", chats.OutcomeOK
 	switch {
+	case exit.Killed && ctx.Err() == nil:
+		note, outcome = fmt.Sprintf("Ended at its time limit of %s. If it hung, find out why before you run it again. If it needs longer, give it a timeout or run it in the background.", within), chats.OutcomeError
 	case exit.Killed:
 		note, outcome = chats.CutOff(ctx), chats.OutcomeStopped
 	case exit.Code != 0:

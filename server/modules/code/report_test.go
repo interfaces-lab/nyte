@@ -37,7 +37,7 @@ func TestUnfinishedReportWithBlankErrorIsNotComplete(t *testing.T) {
 			]
 		}`,
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
 
 	got := owner.Call("code.check", params{"folder": dir, "paths": []string{"x.txt"}}).Decode[checked]("")
@@ -70,7 +70,7 @@ func TestDeclaredCheckDoesNotDropIneligibleOrUntrustedUnsavedFiles(t *testing.T)
 				]
 			}`,
 		})
-		owner := nytetest.New(t).Owner()
+		owner := nytetest.Trusting(t)
 		owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
 
 		file := owner.Call("code.check", params{"folder": dir, "paths": []string{"x.txt"}}).Decode[checked]("")
@@ -151,7 +151,7 @@ func TestTruncatedLinesReportIsNotComplete(t *testing.T) {
 			]
 		}`,
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
 
 	got := owner.Call("code.check", params{"folder": dir, "paths": []string{"x.txt"}}).Decode[checked]("")
@@ -190,7 +190,7 @@ func TestDeclaredServerCheckerIsReleasedOnCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	lsptest.Install(t, dir, "fake-lint", "NYTE_TEST_HANGS=textDocument/diagnostic", "NYTE_TEST_WHILE="+while, "NYTE_TEST_HUNG="+hung, "NYTE_TEST_ASKED="+asked)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
 
 	paused := make(chan struct{})

@@ -47,12 +47,15 @@ func hashed(text string) uint64 { return maphash.String(textSeed, text) }
 type UnservedError struct {
 	// Server is the server that serves the file. It is empty when none does.
 	Server string
-	// State is StateMissing or StateFailed.
+	// State is StateMissing, StateFailed or StateUntrusted.
 	State State
 	// Why is the commands to install one of, for a server that is missing,
-	// and what went wrong, for one that failed.
+	// what went wrong, for one that failed, and what isn't trusted, and what
+	// the server would run there, for one that isn't started for that.
 	Why string
-	err error
+	// Distrusted is the folder to trust for one that isn't started for that.
+	Distrusted string
+	err        error
 }
 
 func (u *UnservedError) Error() string { return u.err.Error() }
@@ -65,23 +68,28 @@ type ProviderKey struct {
 	Server  string
 	Root    string
 	Command string
+	// Started tells apart servers of one command that are started differently,
+	// as in a folder that isn't trusted.
+	Started string
 }
 
 // ProviderFor returns the identity of the language server that Serve selects
 // for path in folder without starting it.
-func (l *Language) ProviderFor(folder, path string) (ProviderKey, error) {
+func (l *Language) ProviderFor(ctx context.Context, folder, path string) (ProviderKey, error) {
 	t, err := locate(folder, path)
 	if err != nil {
 		return ProviderKey{}, err
 	}
-	s, root, argv, first, wanted := resolve(t)
-	if s != nil {
-		return ProviderKey{Server: s.name, Root: root, Command: argv[0]}, nil
+	c, _, err := l.resolve(ctx, t)
+	switch {
+	case err != nil || c.server == nil:
+		return ProviderKey{}, err
+	case c.state == StateMissing:
+		return ProviderKey{Server: c.server.name}, nil
+	case c.state == StateUntrusted:
+		return ProviderKey{Server: c.server.name, Root: c.root}, nil
 	}
-	if len(wanted) > 0 {
-		return ProviderKey{Server: first}, nil
-	}
-	return ProviderKey{}, nil
+	return ProviderKey{Server: c.server.name, Root: c.root, Command: c.argv[0], Started: c.server.starts.id}, nil
 }
 
 // Ready says whether a server that serves the file at path in folder runs and
@@ -167,6 +175,10 @@ func (s *Server) Aliased() string { return s.in.server.aliased }
 
 // Name is the server's name in the table, such as gopls or typescript.
 func (s *Server) Name() string { return s.in.server.name }
+
+// Without is what of a folder that isn't trusted the server runs without, as a
+// clause with why. It is empty when it runs with all there is.
+func (s *Server) Without() string { return s.in.server.without }
 
 // Root is the folder the server runs for.
 func (s *Server) Root() string { return s.in.root }

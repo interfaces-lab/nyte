@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,7 +56,7 @@ func (e *env) depsCommand() *cobra.Command {
 			case vulnerabilities:
 				params["what"] = []string{"vulnerabilities"}
 			}
-			r, err := e.ask(cmd, s, codeQuestion{method: "code.deps", params: params, rows: "upgrades"})
+			r, err := e.ask(cmd.Context(), cmd, s, codeQuestion{method: "code.deps", params: params, rows: "upgrades"})
 			if err != nil {
 				return err
 			}
@@ -170,8 +171,8 @@ func (e *env) tidyCommand() *cobra.Command {
 		"The manifest drops the dependencies nothing uses and gains the ones that\nare missing, and what goes with it changes too: for gopls what go mod tidy\ndoes to go.mod and go.sum. A manifest that needs no change says\nso: complete, nothing to change.\n\n"+depsHelp+"\n\n"+editHelp,
 		"  Tidy the manifest of the folder's project:\n    nyte code tidy\n\n  See the edit for the project a folder is in:\n    nyte code tidy server --plan",
 		func(cmd *cobra.Command, args []string) error {
-			if len(args) > 1 {
-				return usageFor(cmd, cmd.CommandPath()+" takes at most one path")
+			if len(args) > 1 || slices.Contains(args, "") {
+				return usageFor(cmd, cmd.CommandPath()+" takes at most one path, which isn't empty")
 			}
 			return nil
 		},

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestTheMoreUsesASymbolHasTheLessOfEachIsPrinted(t *testing.T) {
@@ -74,5 +76,27 @@ func TestAGapOfNoRowKeepsTheAnswerWhole(t *testing.T) {
 	r.Answer.Unchecked = append(r.Answer.Unchecked, codeUnchecked{What: "files past the first 9 paths", Why: "more than one listing reads"})
 	if groups := (codeScope{}).shownByFamily("host", r); len(groups) != 1 || len(groups[0].result.Answer.Unchecked) != 2 {
 		t.Errorf("an answer with a gap that no row has is split into %+v, want it whole, with both gaps", groups)
+	}
+}
+
+func TestPlanningAgainKeepsTheOptionsTheEditWasAskedWith(t *testing.T) {
+	t.Parallel()
+
+	e := &env{}
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		args []string
+		want []string
+	}{
+		{e.moveCommand(), []string{"shapes.go:Describe", "--to", "describe.go", "--expect", "1d8785a544ea4dcb", "--partial"}, []string{"move", "shapes.go:Describe", "--to", "describe.go", "--plan"}},
+		{e.actCommand(), []string{"a.go:1:2", "--input", "to=b.go", "--kind", "refactor", "--input", "name=x,y"}, []string{"act", "a.go:1:2", "--input", "to=b.go", "--input", "name=x,y", "--kind", "refactor", "--plan"}},
+		{e.signatureCommand(), []string{"a.go:F", "--order", "b,a", "--results", `2,"func(a, b int)"`, "--all"}, []string{"signature", "a.go:F", "--all", "--order", "b,a", "--results", `2,"func(a, b int)"`, "--plan"}},
+	} {
+		if err := tc.cmd.ParseFlags(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		if got := planAgain(tc.cmd); !slices.Equal(got, tc.want) {
+			t.Errorf("%q is planned again with %q, want %q", tc.args, got, tc.want)
+		}
 	}
 }

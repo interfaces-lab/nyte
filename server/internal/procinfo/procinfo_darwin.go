@@ -3,9 +3,11 @@ package procinfo
 import (
 	"bytes"
 	"encoding/binary"
+	"io/fs"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -27,6 +29,13 @@ const (
 	rusageInfoV0         = 0
 	rusageInfoV0Size     = 96
 	offsetPhysFootprint  = 72
+	procPIDListFDs       = 1
+	fdInfoSize           = 8
+	fdTypeVnode          = 1
+	procPIDFDVnodeInfo   = 1
+	vnodeFDInfoSize      = 24 + 152
+	offsetVnodeDevice    = 24
+	offsetVnodeInode     = 32
 	ctlKern              = 1
 	kernProcArgs2        = 49
 )
@@ -34,6 +43,7 @@ const (
 var (
 	procPIDInfo   func(pid, flavor int32, arg uint64, buffer *byte, size int32) int32
 	procListPIDs  func(kind, info uint32, buffer *int32, size int32) int32
+	procPIDFDInfo func(pid, fd, flavor int32, buffer *byte, size int32) int32
 	procPIDRusage func(pid, flavor int32, buffer *byte) int32
 	sysctl        func(name *int32, names uint32, old *byte, oldSize *uintptr, value unsafe.Pointer, size uintptr) int32
 )
@@ -46,6 +56,7 @@ var libproc = sync.OnceValue(func() error {
 
 	purego.RegisterLibFunc(&procPIDInfo, system, "proc_pidinfo")
 	purego.RegisterLibFunc(&procListPIDs, system, "proc_listpids")
+	purego.RegisterLibFunc(&procPIDFDInfo, system, "proc_pidfdinfo")
 	purego.RegisterLibFunc(&procPIDRusage, system, "proc_pid_rusage")
 	purego.RegisterLibFunc(&sysctl, system, "sysctl")
 
@@ -204,4 +215,43 @@ func Footprint(pid int) (int64, error) {
 	}
 
 	return int64(binary.LittleEndian.Uint64(info[offsetPhysFootprint:])), nil //nolint:gosec // G115: no process holds 8 EiB.
+}
+
+// HasOpen says whether the process has the file open.
+func HasOpen(pid int, file fs.FileInfo) (bool, error) {
+	if err := libproc(); err != nil {
+		return false, err
+	}
+	want, ok := file.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false, errUnreadable
+	}
+
+	open := make([]byte, 1024*fdInfoSize)
+	for {
+		size := procPIDInfo(int32(pid), procPIDListFDs, 0, &open[0], int32(len(open))) //nolint:gosec // G115: a pid is 32 bits, and a process has far fewer files open.
+		if size <= 0 {
+			return false, errUnreadable
+		}
+		if int(size) < len(open) {
+			open = open[:size]
+			break
+		}
+		open = make([]byte, 2*len(open))
+	}
+
+	info := make([]byte, vnodeFDInfoSize)
+	for ; len(open) >= fdInfoSize; open = open[fdInfoSize:] {
+		fd := int32(binary.LittleEndian.Uint32(open)) //nolint:gosec // G115: a descriptor is 32 bits.
+		if binary.LittleEndian.Uint32(open[4:]) != fdTypeVnode ||
+			procPIDFDInfo(int32(pid), fd, procPIDFDVnodeInfo, &info[0], vnodeFDInfoSize) != vnodeFDInfoSize { //nolint:gosec // G115: a pid is 32 bits.
+			continue
+		}
+		device, inode := binary.LittleEndian.Uint32(info[offsetVnodeDevice:]), binary.LittleEndian.Uint64(info[offsetVnodeInode:])
+		if device == uint32(want.Dev) && inode == want.Ino { //nolint:gosec // G115: a device is 32 bits.
+			return true, nil
+		}
+	}
+
+	return false, nil
 }

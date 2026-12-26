@@ -19,6 +19,9 @@ type Declared struct {
 	// Unused is why none of it is used, as a clause: the folder is not
 	// trusted, or its file can't be read. It is empty when it is used.
 	Unused string
+	// Trusts says whether a folder below is trusted too. A declared runner
+	// isn't run in one that isn't, nor with its programs.
+	Trusts func(dir string) bool
 }
 
 // Valid says what is wrong with a row a folder declares, as a clause. A

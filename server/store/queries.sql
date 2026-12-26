@@ -65,6 +65,15 @@ DELETE FROM blobs WHERE name = sqlc.arg(name);
 -- name: BlobsBetween :many
 SELECT name, value FROM blobs WHERE name >= sqlc.arg(first) AND name < sqlc.arg(last) ORDER BY name;
 
+-- name: RestartChat :exec
+UPDATE chats SET title = sqlc.arg(title), folder = sqlc.arg(folder), project_folder = sqlc.arg(project_folder),
+	provider = sqlc.arg(provider), model = sqlc.arg(model), thinking = sqlc.arg(thinking), tools = sqlc.arg(tools)
+WHERE id = sqlc.arg(id);
+
+-- name: HoldsMore :one
+SELECT CAST(EXISTS (SELECT 1 FROM withdrawn WHERE withdrawn.chat = sqlc.arg(chat))
+	OR EXISTS (SELECT 1 FROM chats WHERE chats.parent = sqlc.arg(chat)) AS BOOLEAN) AS more;
+
 -- name: PinChat :exec
 UPDATE chats SET pinned = sqlc.arg(pinned) WHERE id = sqlc.arg(id);
 
@@ -234,10 +243,10 @@ INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
 
 -- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, failure, resets_at, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
+INSERT INTO runs (id, chat, input, status, error, failure, resets_at, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, observation, copied, sequence)
 SELECT
 	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.failure, runs.resets_at, runs.created_at, runs.ended_at,
-	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, sqlc.arg(sequence)
+	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, runs.observation, 1, sqlc.arg(sequence)
 FROM runs
 WHERE runs.id = sqlc.arg(original);
 
@@ -281,6 +290,11 @@ SELECT * FROM runs INDEXED BY runs_status WHERE status IN ('queued', 'running', 
 
 -- name: SetRunStatus :exec
 UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
+WHERE id = sqlc.arg(id);
+
+-- name: RetryRun :exec
+UPDATE runs SET status = 'queued', error = '', failure = '', resets_at = '', ended_at = '', created_at = sqlc.arg(created_at),
+	provider = sqlc.arg(provider), model = sqlc.arg(model), sequence = sqlc.arg(sequence)
 WHERE id = sqlc.arg(id);
 
 -- name: SetRunResetsAt :exec
@@ -349,7 +363,14 @@ SELECT inbox.id, inbox.chat, inbox.text, inbox.files FROM inbox WHERE inbox.chat
 INSERT INTO withdrawn (id, chat, text, files, run) VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(text), sqlc.arg(files), sqlc.arg(run));
 
 -- name: TakenBack :many
-SELECT * FROM withdrawn WHERE run = sqlc.arg(run) ORDER BY rowid;
+SELECT * FROM withdrawn WHERE run IN (sqlc.arg(run), sqlc.arg(unreleased)) ORDER BY rowid;
+
+-- name: Unreleased :many
+SELECT * FROM withdrawn WHERE run GLOB 'unreleased *' ORDER BY rowid;
+
+-- name: ReleaseWithdrawn :exec
+UPDATE withdrawn SET run = substr(run, length('unreleased *'))
+WHERE chat = sqlc.arg(chat) AND run GLOB 'unreleased *' AND id IN (sqlc.slice(messages));
 
 -- name: Withdrawn :one
 SELECT * FROM withdrawn WHERE id = sqlc.arg(id);
@@ -359,6 +380,9 @@ DELETE FROM runs WHERE id = sqlc.arg(id);
 
 -- name: DeleteRunEntries :exec
 DELETE FROM entries WHERE run = sqlc.arg(run);
+
+-- name: DeleteEntry :exec
+DELETE FROM entries WHERE id = sqlc.arg(id);
 
 -- name: OutlineBefore :many
 SELECT
@@ -408,26 +432,26 @@ SELECT
 	CAST(coalesce(part.value ->> '$.name', '') AS TEXT) AS name,
 	CAST(coalesce(part.value ->> '$.mime', '') AS TEXT) AS mime,
 	CAST(coalesce(part.value ->> '$.size', 0) AS INTEGER) AS size
-FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
-WHERE entries.chat = sqlc.arg(chat)
-	AND entries.role IN ('user', 'tool')
-	AND instr(entries.body, '"type":"file"') > 0
+FROM entry_outlines
+CROSS JOIN entry_files ON entry_files.entry = entry_outlines.id
+CROSS JOIN entries ON entries.id = entry_files.entry, json_each(entries.body, '$.parts') AS part
+WHERE entry_outlines.chat = sqlc.arg(chat)
 	AND part.value ->> '$.type' = 'file'
 	AND part.value ->> '$.path' = CAST(sqlc.arg(path) AS TEXT)
-ORDER BY entries.number DESC, part.key DESC
+ORDER BY entry_outlines.number DESC, part.key DESC
 LIMIT 1;
 
 -- name: RootRows :many
 SELECT * FROM chat_rows
 WHERE parent IS NULL AND archived = sqlc.arg(archived) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
-  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(title), lower(CAST(sqlc.arg(search) AS TEXT))) > 0)
+  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fold(title), fold(CAST(sqlc.arg(search) AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
 -- name: ChildRows :many
 SELECT * FROM chat_rows
 WHERE parent = sqlc.arg(parent) AND (side OR NOT CAST(sqlc.arg(sides_only) AS BOOLEAN)) AND (sequence < sqlc.arg(before) OR (sequence = sqlc.arg(before) AND id < CAST(sqlc.arg(before_id) AS TEXT)))
-  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(title), lower(CAST(sqlc.arg(search) AS TEXT))) > 0)
+  AND (CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fold(title), fold(CAST(sqlc.arg(search) AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
@@ -490,8 +514,8 @@ UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edi
 
 -- name: SentFiles :many
 SELECT CAST(part.value ->> '$.path' AS TEXT) AS path
-FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
-WHERE entries.role IN ('user', 'tool') AND instr(entries.body, '"type":"file"') > 0 AND part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
+FROM entry_files CROSS JOIN entries ON entries.id = entry_files.entry, json_each(entries.body, '$.parts') AS part
+WHERE part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL;
 

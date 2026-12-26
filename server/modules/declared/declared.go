@@ -77,6 +77,11 @@ type Declarations struct {
 	// Untrusted says the owner has not trusted the folder, so nothing File
 	// declares is started.
 	Untrusted bool
+	// Trusts says whether the owner trusts a folder below, which they can
+	// deny by itself.
+	Trusts func(dir string) bool
+	// Whole says whether everything below a folder is trusted too.
+	Whole func(dir string) bool
 }
 
 // unused is why what a module would use is not used, where it has something
@@ -132,7 +137,13 @@ func (d *Declared) For(ctx context.Context, folder string) (Declarations, error)
 		return Declarations{}, err
 	}
 	trusted, err := trust.Of(ctx, decisions, folder, d.home)
-	return Declarations{File: file, Untrusted: !trusted}, err
+	return Declarations{File: file, Untrusted: !trusted, Trusts: func(dir string) bool {
+		yes, err := trust.Of(ctx, decisions, dir, d.home)
+		return yes && err == nil
+	}, Whole: func(dir string) bool {
+		denied, err := trust.Below(ctx, decisions, dir)
+		return denied == "" && err == nil
+	}}, err
 }
 
 // read reads the file's text, and says why it can't be used.
@@ -225,13 +236,15 @@ func (d *Declared) Code(ctx context.Context, folder string) (code.Declared, erro
 		Checkers:  found.File.Checkers,
 		Providers: slices.Sorted(maps.Keys(found.File.Providers)),
 		Unused:    found.unused(len(found.File.Checkers)+len(found.File.Providers) > 0),
+		Trusts:    found.Trusts,
+		Whole:     found.Whole,
 	}, err
 }
 
 // Tests is what the folder declares for its tests.
 func (d *Declared) Tests(ctx context.Context, folder string) (tests.Declared, error) {
 	found, err := d.For(ctx, folder)
-	return tests.Declared{Runners: found.File.Runners, Untested: found.File.Untested, Unused: found.unused(len(found.File.Runners)+len(found.File.Untested) > 0)}, err
+	return tests.Declared{Runners: found.File.Runners, Untested: found.File.Untested, Unused: found.unused(len(found.File.Runners)+len(found.File.Untested) > 0), Trusts: found.Trusts}, err
 }
 
 // Adapters is what the folder declares for the debug adapters, by the name

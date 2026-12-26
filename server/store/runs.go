@@ -196,13 +196,21 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if status == RunUnresponsive {
 		status = RunStopping
 	}
-	if status == RunQueued {
-		tx.queuedRun = true
-	}
 	if err := tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, Failure: string(failure), EndedAt: ended, Sequence: sequence}); err != nil {
 		return err
 	}
 	return nil
+}
+
+// RetryRun queues a run that failed again, as one that starts now.
+func RetryRun(ctx context.Context, tx *Tx, run Run, model *Model) error {
+	sequence := tx.touch(run.Chat)
+	tx.queuedRun = true
+	retry := db.RetryRunParams{ID: run.ID, CreatedAt: timestamp(time.Now()), Sequence: sequence}
+	if model != nil {
+		retry.Provider, retry.Model = model.Provider, model.ID
+	}
+	return tx.write.RetryRun(ctx, retry)
 }
 
 func SetRunResetsAt(ctx context.Context, tx *Tx, run id.Run, at time.Time) error {

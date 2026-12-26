@@ -453,6 +453,20 @@ func TestAFileThatIsOnlyIgnoredThereIsNotDeletedHere(t *testing.T) {
 	}
 }
 
+func TestAFileUntrackedAndIgnoredThereDoesNotGoAlong(t *testing.T) {
+	t.Parallel()
+	here, there, tree, _ := away(t)
+	must(t, os.WriteFile(filepath.Join(there.repo.Dir, ".git", "info", "exclude"), []byte("run.sh\n"), 0o600))
+	tree.Git("rm", "-q", "--cached", "run.sh")
+	tree.Write("run.sh", "private\n")
+
+	back, _ := there.send(here, tree.Dir, nil)
+	branch := here.land(back).Branch
+	if text, err := here.repo.Try("show", branch+":run.sh"); err == nil {
+		t.Errorf("run.sh came along as %q", text)
+	}
+}
+
 func TestLeftNamesWhatStaysBehind(t *testing.T) {
 	t.Parallel()
 	here, there := macs(t)

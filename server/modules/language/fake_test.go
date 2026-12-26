@@ -239,6 +239,8 @@ func (s *scripted) request(m rpc) {
 		}
 		s.mu.Unlock()
 		result = map[string]any{"kind": "full", "items": items}
+	case "test/started":
+		result = s.command("started", nil)
 	case "workspace/executeCommand":
 		var p struct {
 			Command   string           `json:"command"`

@@ -106,6 +106,10 @@ type Entry struct {
 	Role     string
 }
 
+type EntryFile struct {
+	Entry string
+}
+
 type EntryOutline struct {
 	ID     id.Entry
 	Chat   id.Chat

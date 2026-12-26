@@ -192,3 +192,33 @@ func TestListShowsAFolderAndLeavesOutWhatGitIgnores(t *testing.T) {
 		})
 	}
 }
+
+func TestEditFillsAnEmptyFileAndTakesTheLinesReadShows(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		has   string
+		input params
+		left  string
+	}{
+		{name: "an empty file takes the whole text", input: params{"new": "one\n"}, left: "one\n"},
+		{name: "lines of a CRLF file are found as read shows them, and keep its line ends", has: "one\r\ntwo\r\nthree\r\n", input: params{"old": "one\ntwo", "new": "1\n2"}, left: "1\r\n2\r\nthree\r\n"},
+		{name: "a file with text still needs old", has: "one\n", input: params{"new": "two\n"}, left: "one\n"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			folder := realTempDir(t)
+			write(t, folder, map[string]string{"notes.txt": c.has})
+			c.input["path"] = "notes.txt"
+			saved := calling(t, folder, "edit", c.input).call().End().Decode[message]("entry.message")
+			left, err := os.ReadFile(filepath.Join(folder, "notes.txt"))
+			if err != nil || string(left) != c.left {
+				t.Errorf("edit answered %q (%s) and left %q, %v; want %q", saved.text(), saved.Outcome, left, err, c.left)
+			}
+		})
+	}
+}

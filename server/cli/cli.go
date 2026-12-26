@@ -25,6 +25,7 @@ const (
 	exitFailed   = 1
 	exitUsage    = 2
 	exitKept     = 3
+	exitLost     = 4
 	exitCanceled = 130
 )
 
@@ -59,6 +60,8 @@ func (f *failure) exit() int {
 		return exitUsage
 	case reasonKept:
 		return exitKept
+	case reasonLost:
+		return exitLost
 	}
 	return exitFailed
 }

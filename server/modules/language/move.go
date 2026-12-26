@@ -145,6 +145,15 @@ func (l *Language) renaming(ctx context.Context, t target, kind string) (asked [
 			asked, releases = append(asked, in), append(releases, done)
 		case ctx.Err() != nil:
 			return nil, nil, ctx.Err()
+		default:
+			// A file that no server serves, whose server isn't installed, or
+			// that can't be shown to it as text moves without being asked about.
+			if unserved, ok := errors.AsType[*UnservedError](err); ok && unserved.State == StateUntrusted {
+				return nil, nil, &api.Error{Code: api.CodeConflict, Message: "nothing was moved: " + err.Error()}
+			}
+			if _, refused := errors.AsType[*api.Error](err); !refused {
+				return nil, nil, fmt.Errorf("nothing was moved: %w", err)
+			}
 		}
 	}
 

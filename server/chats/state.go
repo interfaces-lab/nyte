@@ -165,8 +165,8 @@ func (c *Chats) endJobs(ctx context.Context, jobs []id.Terminal) {
 func (c *Chats) endHarnesses(chats []id.Chat) {
 	var tags []string
 	c.mu.Lock()
-	for tag, chat := range c.harnesses {
-		if slices.Contains(chats, chat) {
+	for tag, kept := range c.harnesses {
+		if slices.Contains(chats, kept.chat) {
 			tags = append(tags, tag)
 		}
 	}

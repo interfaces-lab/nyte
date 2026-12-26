@@ -227,6 +227,15 @@ func (t *Terminals) Recover(ctx context.Context) (lost []Terminal, err error) {
 }
 
 func (t *Terminals) Close() error {
+	t.hangUp()
+
+	// A terminal that is ending may want mutation, so it isn't held here.
+	t.running.Wait()
+
+	return nil
+}
+
+func (t *Terminals) hangUp() {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
 
@@ -242,10 +251,6 @@ func (t *Terminals) Close() error {
 	}
 
 	t.mu.Unlock()
-
-	t.running.Wait()
-
-	return nil
 }
 
 func (t *Terminals) releaseChats(chats []id.Chat) {
@@ -406,7 +411,12 @@ func newScreen(columns, rows uint16) (*libghostty.Terminal, error) {
 	)
 }
 
+// launch starts a terminal's process. It is called with mutation held.
 func (t *Terminals) launch(ctx context.Context, listed Terminal, dir, program string, args []string) (*terminal, error) {
+	if t.closing.Load() {
+		return nil, &api.Error{Code: api.CodeCanceled, Message: api.ErrStopping.Error()}
+	}
+
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...) //nolint:gosec // Running the owner's shell and commands is what a terminal is for.
 	cmd.Dir = dir
 	now := time.Now()
@@ -656,6 +666,7 @@ func (t *Terminals) rerun(ctx context.Context, _ api.Owner, p idParams) (written
 	term.claims, term.base, term.status, term.alerts = old.claims, old.base, old.status, old.alerts
 	old.closeResources()
 	old.mu.Unlock()
+	term.alerts.follow(term)
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -948,6 +959,10 @@ func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
+
+	if t.closing.Load() {
+		return
+	}
 
 	t.mu.Lock()
 	resume = term.resume()

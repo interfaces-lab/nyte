@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,7 @@ type Reviewer interface {
 
 type Resources interface {
 	Instructions(ctx context.Context, folder string) (resources.Instructions, error)
+	AgentTrust(ctx context.Context, folder string) (trusted bool, distrust []string, err error)
 }
 
 type Catalog interface {
@@ -83,17 +86,29 @@ type Chats struct {
 	working map[id.Run]*working
 	// harnesses are the NYTE_TREE tags of the harnesses engines held runs with,
 	// each with its chat. One works on with no run once its run let go of it.
-	harnesses map[string]id.Chat
-	stopJob   func(ctx context.Context, job id.Terminal) error
-	ended     func(Ended)
+	harnesses map[string]harness
+	// started is what chats.create last asked of each chat no run was claimed
+	// of, so that a resend undoes nothing the owner set since.
+	started map[id.Chat]store.Chat
+	stopJob func(ctx context.Context, job id.Terminal) error
+	ended   func(Ended)
 	// settling are the runs being saved as ended, which Close waits for: a
 	// stopped one is saved before the snapshot of what it left.
-	settling       sync.WaitGroup
-	views          map[viewKey]*view
-	lists          map[int]*listView
-	failed         map[id.Chat]id.Run
+	settling sync.WaitGroup
+	views    map[viewKey]*view
+	lists    map[int]*listView
+	failed   map[id.Chat]id.Run
+	// unreleased are the messages stops took back that no client has in a draft
+	// yet, and giving counts the clients at work on giving a run's back.
+	unreleased     map[id.Chat][]store.Unreleased
+	giving         map[id.Run]int
 	workingChanged chan struct{}
 	sleep          sleep
+}
+
+type harness struct {
+	chat  id.Chat
+	holds int
 }
 
 type createParams struct {
@@ -156,12 +171,15 @@ func New(opts Options) (*Chats, error) {
 		toolView:       opts.Present,
 		after:          after,
 		working:        map[id.Run]*working{},
-		harnesses:      map[string]id.Chat{},
+		harnesses:      map[string]harness{},
+		started:        map[id.Chat]store.Chat{},
 		stopJob:        opts.Optional.StopJob,
 		ended:          opts.Optional.Ended,
 		views:          map[viewKey]*view{},
 		lists:          map[int]*listView{},
 		failed:         map[id.Chat]id.Run{},
+		unreleased:     map[id.Chat][]store.Unreleased{},
+		giving:         map[id.Run]int{},
 		workingChanged: make(chan struct{}),
 	}, nil
 }
@@ -177,7 +195,7 @@ func (c *Chats) Methods() []api.Method {
 	const ids = " The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing."
 
 	return []api.Method{
-		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. With worktree, the server first makes a linked work tree of folder's repository on a new branch, worktree.branch, which starts at worktree.from, and the chat's folder is the same folder inside it. It starts clean: none of folder's uncommitted changes go with it. A worktree git can't make is refused with what git said, and so is worktree with side_of. Deleting the chat leaves the work tree and its branch."+ids, c.create, api.Repeatable, api.Ordered),
+		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. A chat that has no message yet can be created again under its ID with another folder, model, thinking level or tools, and takes them; a resend of the same call leaves what was changed since as it is. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. With worktree, the server first makes a linked work tree of folder's repository on a new branch, worktree.branch, which starts at worktree.from, and the chat's folder is the same folder inside it. It starts clean: none of folder's uncommitted changes go with it. A worktree git can't make is refused with what git said, and so is worktree with side_of. Deleting the chat leaves the work tree and its branch."+ids, c.create, api.Repeatable, api.Ordered),
 		api.Define("chats.update", "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update, api.Ordered),
 		api.Define("chats.title", "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.", c.title),
 		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
@@ -197,14 +215,15 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("chats.send", "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part."+ids, c.send, api.Repeatable, api.Ordered),
 		api.Define("chats.edit", "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would, except that it takes nothing back and starts nothing waiting. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them. model and thinking, when given, become the chat's, as chats.update sets them, and answer the new run; an edit that is refused changes neither."+ids, c.edit, api.Repeatable, api.Ordered),
 		api.Define("chats.move", "Continue the chat from any of its entries, which makes that branch the transcript. It needs an idle chat: stop the run first. An entry that would leave a tool call without its result is refused; move to one after the results.", c.move, api.Ordered),
-		api.Define("chats.fork", "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same title, model and thinking level. The copy is a chat of its own, its tree only the path copied: what happens in one doesn't reach the other, and messages waiting in the inbox stay with the chat. An entry that is part of a run still going is refused, and so is one that would leave a tool call without its result. The ID of a chat that was deleted is refused as a conflict."+ids, c.fork, api.Repeatable, api.Ordered),
+		api.Define("chats.fork", "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same model and thinking level, and its title marked as a copy. The copy is a chat of its own, its tree only the path copied: what happens in one doesn't reach the other, and messages waiting in the inbox stay with the chat. An entry that is part of a run still going is refused, and so is one that would leave a tool call without its result. The ID of a chat that was deleted is refused as a conflict."+ids, c.fork, api.Repeatable, api.Ordered),
 		api.Define("chats.compact", "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary lands as a compaction entry with the ID given, which a model is given in place of every entry before it. instructions say what the summary should keep or focus on. It needs a chat with no run going: while one is, the call is refused as a conflict, so finish or stop the run first. Nothing joins a compaction: a message steered while it is going waits in the inbox, and once it ends, the steers waiting land together in the next run, as they would after any run. The call answers once the compaction has landed, with its entry, or fails with why it didn't: the engine failed or ended without saving it, or it was stopped. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used follows that compaction and answers as the first one did.", c.compactChat, api.Repeatable),
 		api.Define("inbox.remove", "Take a waiting message out of the inbox. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.", c.removeFromInbox, api.Repeatable),
 		api.Define("inbox.deliver", "Deliver a held inbox: start the next run from it, as the end of a run would. Nothing starts when a run is live or nothing waits, so calling it again is safe.", c.deliverInbox, api.Repeatable),
 		api.Define("inbox.edit", "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end. It keeps its ID and its place. A message that has already landed is refused as a conflict; change it with chats.edit.", c.editWaiting, api.Repeatable, api.Ordered),
 		api.Define("inbox.move", "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one. The inbox is delivered in its order: the steers together, or else the first message. A message that has already landed is refused as a conflict.", c.moveWaiting, api.Repeatable, api.Ordered),
-		api.Define("runs.stop", "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs of the subagents it waits on, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and those subagents' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Subagents in the background go on, and each reports to the chat when it ends. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.", c.stopRun, api.Repeatable),
-		api.Define("runs.retry", "Go on with the chat's newest run after it failed: the same run goes back in the queue and is claimed again from the entries it saved, with the chat's model as it is now. A reply it was cut off in is left off the chat's path. A run that is queued or going already isn't changed. A run that didn't fail, isn't the newest, or that the chat has moved away from is refused as a conflict, and so is a subagent's.", c.retryRun, api.Repeatable),
+		api.Define("inbox.release", "Say that a client has put messages a stop took back in a draft that it keeps, so the chat no longer holds them for one. Until then every read of the chat has them in withdrawn, also after a restart of the server. Releasing them again changes nothing.", c.releaseWithdrawn, api.Repeatable),
+		api.Define("runs.stop", "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs of the subagents it waits on, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and those subagents' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Subagents in the background go on, and each reports to the chat when it ends. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. With keep, the chat holds them until inbox.release, and shows them to other clients once the caller's connection is gone; without it, the answer releases them. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.", c.stopRun, api.Repeatable),
+		api.Define("runs.retry", "Go on with the chat's newest run after it failed: the same run goes back in the queue and is claimed again from the entries it saved, with the chat's model as it is now. A reply it was cut off in is removed from the chat, and one the engine saved whole stays; an external agent keeps both, and goes on from them. The run's created_at is then the time of the retry. A held inbox stays held, also once the run completes. A run that is queued or going already isn't changed. A run that didn't fail, isn't the newest, or that the chat has moved away from is refused as a conflict, and so is a subagent's.", c.retryRun, api.Repeatable),
 		api.Define("engine.hello", "Say that this engine is the server's own, once after connecting. version is the engine's and must be the server's, which server.version reports: the two ship together, and an engine of another version is refused as denied. What the engine offers it says with engine.publish.", c.hello),
 		api.Stream("runs.claim", "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the default models.list names, and absent when neither names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting. untitled says the chat still has the title its first message gave it, which chats.title can replace.", c.claimRun),
 		api.Stream("runs.continue", "Start and hold a continuation run on an idle chat, so an external engine can record detached work without inventing a user message. Refused as a conflict if the chat moved past after, when given, is held, or already has a live run. Continuation runs are marked external and never requeued after a restart.", c.continueRun),
@@ -215,11 +234,12 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("runs.read", "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files. line is 1-based and limit caps the number of lines returned.", c.readFile, api.Repeatable),
 		api.Define("runs.progress", "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, a compaction, or the output of a tool the engine is running. A compaction's item says the run is summarizing the chat before it goes on; its text can be empty, and it is gone once runs.compact saves the summary. A retry notice replaces any earlier notice; give it attempt, the attempt that failed, and until, when the next starts, and its text says why, so the run shows it is retrying. A tool the engine runs before it saves the call, as an external harness does, is shown from the start by giving its item name, the tool's name, and input: text can then be empty, and turns.watch and work.watch carry the item with its name, label and tool, as a step has them, until its result is recorded. The first text or thinking after it replaces the notice and the previous draft. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.", c.progress),
 		api.Define("runs.append", "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them. A tool_call part carries the model's id for the call, the tool's name and its input. signature holds whatever the provider needs back with a part; the server keeps it as it is. usage is what the response took: its tokens and its cost, kept with the message and added to the run's. Every call needs a result before the next message, so appending with a call still open is refused."+ids, c.appendRun),
+		api.Define("runs.spend", "Add tokens and cost to a claimed run that no message carries, such as what an agent reports once its turn is over and it wrote nothing more. Give what a response took with its message, in runs.append, instead.", c.spend),
 		api.Define("runs.compact", "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context window can go on. The entries before it stay in the chat, and turns.watch carries the compaction as an entry with the role compaction, to show where the chat was shortened. Compacting with a tool call open is refused."+ids, c.compactRun),
 		api.Define("runs.result", "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given. A text longer than 64 KB is cut to 64 KB ending with a note naming a file that holds it whole, which the result carries as its second part, a file part, and the attachments path serves. edits are the files it wrote, each with its absolute path and its whole text before and after as old_text and new_text, leaving out old_text for a file it made and new_text for one it removed; they become the result's edit records, and the run's change card. Each call takes one result; recording one again answers with the first. A call the server is running through tools.call takes its result from there. A call still open when its run ends gets a result with the outcome unknown from the server, because nothing saved whether the tool ran.", c.recordResult),
 		api.Define("runs.attachment", "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now. path is a file part's path, of any entry of the chat or of a message waiting in its inbox; any other path is refused. Only the connection holding the run's claim can read. A file larger than 20 MB is refused.", c.readAttachment),
 		api.Define("runs.take", "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing. With wait, waits until steered messages land or the run ends.", c.takeRun),
-		api.Define("runs.finish", "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.", c.finishRun),
+		api.Define("runs.finish", "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. After the failures quota, auth and context_window, which the next message would only meet again, what waits is held instead, as after a stop, until inbox.deliver or another message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.", c.finishRun),
 		c.usageMethod(),
 	}
 }
@@ -242,6 +262,9 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 		return api.None{}, err
 	}
 	if p.Worktree != nil {
+		if err := c.worktreeAllowed(ctx, p); err != nil {
+			return api.None{}, err
+		}
 		branch := cmp.Or(p.Worktree.Branch, WorktreeBranch(p.ID))
 		folder, err := c.folders.Worktree(ctx, p.Folder, p.ID.String(), branch, p.Worktree.From)
 		if err != nil {
@@ -253,23 +276,96 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 		p.Folder = folder
 	}
 	return c.write(ctx, func(tx *store.Tx) error {
-		if made, exists, err := store.GetChat(ctx, tx, p.ID); err != nil {
+		now := time.Now().UTC()
+		chat := store.Chat{ID: p.ID, Title: p.Title, Folder: p.Folder, Project: project, Model: p.Model, Thinking: p.Thinking, Tools: recast[string](p.Tools), CreatedAt: now, UpdatedAt: now}
+		made, exists, err := store.GetChat(ctx, tx, p.ID)
+		if err != nil {
 			return err
-		} else if exists {
-			if made.Folder != p.Folder {
-				return apiErrf(api.CodeConflict, "the ID %s is already used for a chat with another folder; make a new ID for each chat", p.ID)
-			}
-			return nil
 		}
-		if err := rejectDeleted(ctx, tx, p.ID); err != nil {
+		if exists {
+			empty, err := neverUsed(ctx, tx, made)
+			if err != nil {
+				return err
+			}
+			if !empty {
+				if made.Folder != p.Folder {
+					return apiErrf(api.CodeConflict, "the ID %s is already used for a chat with another folder; make a new ID for each chat", p.ID)
+				}
+				return nil
+			}
+			c.mu.Lock()
+			if last, ok := c.started[p.ID]; ok {
+				made.Folder, made.Model, made.Thinking, made.Tools = last.Folder, last.Model, last.Thinking, last.Tools
+			}
+			c.mu.Unlock()
+			if startsAs(made, chat) {
+				return nil
+			}
+			chat.Title = cmp.Or(chat.Title, made.Title)
+		} else if err := rejectDeleted(ctx, tx, p.ID); err != nil {
 			return err
 		}
 		if err := c.offered(p.Model); err != nil {
 			return err
 		}
-		now := time.Now().UTC()
-		return store.InsertChat(ctx, tx, store.Chat{ID: p.ID, Title: p.Title, Folder: p.Folder, Project: project, Model: p.Model, Thinking: p.Thinking, Tools: recast[string](p.Tools), CreatedAt: now, UpdatedAt: now})
+		c.mu.Lock()
+		c.started[p.ID] = chat
+		c.mu.Unlock()
+		if exists {
+			return store.RestartChat(ctx, tx, chat)
+		}
+		return store.InsertChat(ctx, tx, chat)
 	})
+}
+
+// worktreeAllowed refuses what create would once the work tree and its branch
+// were made, which nothing takes back.
+func (c *Chats) worktreeAllowed(ctx context.Context, p createParams) error {
+	return c.store.Read(ctx, func(from *store.Snapshot) error {
+		made, exists, err := store.GetChat(ctx, from, p.ID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if err := rejectDeleted(ctx, from, p.ID); err != nil {
+				return err
+			}
+			return c.offered(p.Model)
+		}
+		empty, err := neverUsed(ctx, from, made)
+		if err != nil {
+			return err
+		}
+		// A chat's work tree is in a folder named after the chat.
+		switch {
+		case empty:
+			return c.offered(p.Model)
+		case !strings.Contains(made.Folder, p.ID.String()):
+			return apiErrf(api.CodeConflict, "the ID %s is already used for a chat with another folder; make a new ID for each chat", p.ID)
+		}
+		return nil
+	})
+}
+
+// neverUsed is of a chat whose first message was refused: it was made, and
+// nothing came of it.
+func neverUsed(ctx context.Context, from store.Reader, chat store.Chat) (bool, error) {
+	if chat.Head != nil || chat.Parent != nil || chat.Side != nil || chat.Fork != nil {
+		return false, nil
+	}
+	if _, ran, err := store.LatestRun(ctx, from, chat.ID); err != nil || ran {
+		return false, err
+	}
+	if more, err := store.HoldsMore(ctx, from, chat.ID); err != nil || more {
+		return false, err
+	}
+	waiting, err := store.Inbox(ctx, from, chat.ID)
+	return len(waiting) == 0, err
+}
+
+func startsAs(made, asked store.Chat) bool {
+	sameModel := made.Model == nil && asked.Model == nil || made.Model != nil && asked.Model != nil && *made.Model == *asked.Model
+	return sameModel && made.Folder == asked.Folder && made.Thinking == asked.Thinking && slices.Equal(made.Tools, asked.Tools)
 }
 
 // WorktreeBranch is the branch a chat's work tree gets when nobody names one.

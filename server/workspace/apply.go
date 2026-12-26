@@ -69,9 +69,10 @@ func (w *Workspace) held(folder, path string) *document {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	doc := w.documents[filepath.Join(folder, path)]
-	if doc != nil {
-		doc.followers++
+	if doc == nil || doc.left() {
+		return nil
 	}
+	doc.followers++
 	return doc
 }
 

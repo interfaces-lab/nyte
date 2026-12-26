@@ -112,10 +112,12 @@ func TestStoppingTheServerLetsARunningToolFinishFirst(t *testing.T) {
 	running, gate := gated(t, r, callingRun.Run.ID, folder)
 
 	work := r.Owner().Call("server.work", nil).Decode[workRead]("")
+	found := false
 	for _, run := range work.Runs {
-		if run.ID == callingRun.Run.ID && (!run.Calling || run.Fate != "waits") {
-			t.Errorf("server.work says the run in a tool call is %+v, want it calling, with fate waits", run)
-		}
+		found = found || run.ID == callingRun.Run.ID && run.Calling && run.Fate == "waits"
+	}
+	if !found {
+		t.Errorf("server.work lists the runs %+v, want %s calling, with fate waits", work.Runs, callingRun.Run.ID)
 	}
 
 	stopping := r.Owner().Watch("server.stop", nil)

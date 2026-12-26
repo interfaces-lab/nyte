@@ -192,7 +192,7 @@ func TestOnlyTheQueriesThatRecountMoveAChatBetweenFolders(t *testing.T) {
 			found[string(query[1])] = true
 		}
 	}
-	if want := map[string]bool{"InsertChat": true, "DeleteChats": true, "SetArchived": true}; !maps.Equal(found, want) {
+	if want := map[string]bool{"InsertChat": true, "RestartChat": true, "DeleteChats": true, "SetArchived": true}; !maps.Equal(found, want) {
 		t.Errorf("%v add, remove, archive or move chats, want %v: a write that does has to set tx.recount, or ChatsByFolder in store/chats.go keeps old counts", found, want)
 	}
 }

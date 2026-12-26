@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -25,16 +27,27 @@ type changeParams struct {
 	api.Object
 	Folder  abs.Path `json:"folder"`
 	Path    string   `json:"path"`
+	ID      string   `json:"id,omitzero" jsonschema:"the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"`
 	Version int      `json:"version"`
 	Changes []Edit   `json:"changes"`
 	Origin  string   `json:"origin,omitzero"`
 	Base    *string  `json:"base,omitzero" jsonschema:"the text of the file that the unsaved text was made from, to send with text another server held. The document is in conflict when its file holds another text now"`
+	// Restores is up to the clients, which compare it among themselves alone.
+	Restores string `json:"restores,omitzero" jsonschema:"a name for the text that a server which lost it had taken, when these changes give it again. The document lists it under restored, so that another client that had the same text knows it is there"`
+}
+
+type documentParams struct {
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	ID     string   `json:"id,omitzero" jsonschema:"the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"`
 }
 
 type saveParams struct {
 	api.Object
 	Folder    abs.Path `json:"folder"`
 	Path      string   `json:"path"`
+	ID        string   `json:"id,omitzero" jsonschema:"the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"`
 	Overwrite bool     `json:"overwrite,omitzero"`
 }
 
@@ -42,7 +55,10 @@ type reloadParams struct {
 	api.Object
 	Folder abs.Path `json:"folder"`
 	Path   string   `json:"path"`
+	ID     string   `json:"id,omitzero" jsonschema:"the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"`
 	Merge  bool     `json:"merge,omitzero"`
+	// Version is the one the caller saw, or 0 for whichever it is by now.
+	Version int `json:"version,omitzero"`
 }
 
 type Position struct {
@@ -62,19 +78,26 @@ type Edit struct {
 
 type Revision struct {
 	api.Object
-	Version int    `json:"version"`
-	Text    string `json:"text"`
+	ID       string   `json:"id,omitzero" jsonschema:"names the document, wherever files.move takes its file. Send it along with every call about the document"`
+	Version  int      `json:"version"`
+	Text     string   `json:"text"`
+	Path     string   `json:"path,omitzero" jsonschema:"where the file is now, relative to folder, once files.move took it from the path that was asked for"`
+	Restored []string `json:"restored,omitzero" jsonschema:"the texts it was given again, as restores of documents.change named them"`
+	Kept     string   `json:"kept,omitzero" jsonschema:"names the text that the server before this one left as it stopped, when the document began as that. After a crash the document begins as it again: at version 1, a client whose text went on from the one of that name has all of it and more"`
 	docState
 }
 
 type Opened struct {
 	api.Object
-	Version int     `json:"version"`
-	Text    string  `json:"text,omitzero" jsonschema:"the whole text, when from is absent"`
-	From    int     `json:"from,omitzero" jsonschema:"the version of the event before, which edits start from; absent when text is the whole text"`
-	Edits   []Edit  `json:"edits,omitzero" jsonschema:"the edits that turn the text at version from into the text at version, applied in order as documents.change applies changes"`
-	Path    string  `json:"path,omitzero" jsonschema:"where the file is now, relative to folder, once files.move took it from the path it was opened at"`
-	Base    *string `json:"base,omitzero" jsonschema:"the text of the file that unsaved text was made from, when the events so far don't tell it"`
+	ID       string   `json:"id,omitzero" jsonschema:"names the document, wherever files.move takes its file. Send it along with every call about the document"`
+	Version  int      `json:"version"`
+	Text     string   `json:"text,omitzero" jsonschema:"the whole text, when from is absent"`
+	From     int      `json:"from,omitzero" jsonschema:"the version of the event before, which edits start from; absent when text is the whole text"`
+	Edits    []Edit   `json:"edits,omitzero" jsonschema:"the edits that turn the text at version from into the text at version, applied in order as documents.change applies changes"`
+	Path     string   `json:"path,omitzero" jsonschema:"where the file is now, relative to folder, once files.move took it from the path it was opened at"`
+	Base     *string  `json:"base,omitzero" jsonschema:"the text of the file that unsaved text was made from, when the events so far don't tell it"`
+	Restored []string `json:"restored,omitzero" jsonschema:"with the whole text, the texts it was given again, as restores of documents.change named them"`
+	Kept     string   `json:"kept,omitzero" jsonschema:"with the whole text, what documents.read says"`
 	docState
 }
 
@@ -96,6 +119,9 @@ type step struct {
 const (
 	keptSteps = 256
 	keptBytes = 1 << 20
+	// mostConflicts is the code git merge-file exits with for this many
+	// conflicts or more. It exits with a code above it when it fails.
+	mostConflicts = 127
 )
 
 type revised struct {
@@ -107,11 +133,24 @@ var documentIDs atomic.Uint64
 
 // A document's base is the text of the file its unsaved text was made from,
 // and made names that text. The file itself may hold another by now.
+//
+// name is the id that clients know it by. An id names one text: a call that
+// changes something works on that text and its file, or is refused. So when a
+// file moves, the id and the text go along together, or both stay.
+//
+// where is the path files.move took the file to. A document with nothing
+// unsaved is left at key, only to tell its followers, and whoever goes along
+// reads it again at where. Nothing else finds one that was left.
+//
+// Whoever takes several locks takes w.writing first, then w.mu, then mu. Two
+// documents' locks are taken together only with w.mu held.
 type document struct {
-	id        uint64
-	key, path string
-	tree      *tree
-	mu        sync.Mutex
+	id    uint64
+	key   string
+	name  string
+	where string
+	tree  *tree
+	mu    sync.Mutex
 	docState
 	text, base, made   string
 	version, followers int
@@ -119,6 +158,10 @@ type document struct {
 	kept               int
 	seen               fs.FileInfo
 	woken              chan struct{}
+	restored           []string
+	// store is the file that still has the text as the last stop left it, and
+	// began names that text, which this one began as.
+	store, began string
 	// typed is when a client last changed the text.
 	typed time.Time
 }
@@ -130,15 +173,27 @@ type place struct {
 	path string
 }
 
-func (w *Workspace) document(folder, path string) (*document, place, func(), error) {
+func (w *Workspace) document(folder, path, id string) (*document, place, func(), error) {
+	if id != "" {
+		now, err := w.whereabouts(folder, path, id)
+		if err != nil {
+			return nil, place{}, nil, err
+		}
+		path = now
+	}
 	t, root, closeOpened, err := w.opened(folder)
 	if err != nil {
 		return nil, place{}, nil, err
 	}
 	file := filepath.Join(t.root, path)
 	w.mu.Lock()
-	doc := w.documents[file]
-	if doc == nil || !filepath.IsLocal(path) {
+	if to, ok := w.went[file]; ok {
+		w.mu.Unlock()
+		closeOpened()
+		return nil, place{}, nil, movedAway(path, to)
+	}
+	doc := w.documents[w.spelled(file)]
+	if doc == nil || doc.left() || !filepath.IsLocal(path) {
 		w.mu.Unlock()
 		text, ver, seen, err := onDisk(root, path)
 		if err != nil {
@@ -146,12 +201,12 @@ func (w *Workspace) document(folder, path string) (*document, place, func(), err
 			return nil, place{}, nil, err
 		}
 		read := &document{
-			id: documentIDs.Add(1), key: file, path: path, tree: t, text: text, base: text, made: ver,
-			docState: docState{Disk: ver}, version: 1, seen: seen, woken: make(chan struct{}),
+			id: documentIDs.Add(1), key: file, where: file, tree: t, text: text, base: text, made: ver,
+			Disk: ver, version: 1, seen: seen, woken: make(chan struct{}),
 		}
 		w.mu.Lock()
-		if doc = w.documents[file]; doc == nil {
-			doc, w.documents[file] = read, read
+		if doc = w.documents[file]; doc == nil || doc.left() {
+			doc, w.documents[file], read.name = read, read, w.name(file)
 			w.wakeDocuments()
 			t.hold()
 			for root, other := range w.trees {
@@ -177,24 +232,127 @@ func (w *Workspace) release(doc *document) {
 	}
 	doc.mu.Lock()
 	if !doc.Dirty {
-		delete(w.documents, doc.key)
-		w.wakeDocuments()
-		close(doc.woken)
-		w.left(&doc.tree.lease, func() { w.unwatch(doc.tree) })
+		w.forget(doc)
 	}
 	doc.mu.Unlock()
 }
 
-func withDoc[T any](w *Workspace, folder, path string, fn func(*document, place) (T, error)) (T, error) {
-	doc, at, done, err := w.document(folder, path)
+// forget lets go of a document that nobody follows and that has nothing
+// unsaved. The caller holds w.mu and doc.mu.
+func (w *Workspace) forget(doc *document) {
+	doc.letGo()
+	if w.documents[doc.key] == doc {
+		delete(w.documents, doc.key)
+		w.wakeDocuments()
+	}
+	close(doc.woken)
+	w.left(&doc.tree.lease, func() { w.unwatch(doc.tree) })
+}
+
+func movedAway(path, to string) error {
+	return &api.Error{Code: api.CodeNotFound, Message: path + " was moved to " + to}
+}
+
+// left says whether the file moved on without the document. The caller holds
+// w.mu or d.mu.
+func (d *document) left() bool { return d.where != d.key }
+
+// refuses says why a call that asks for path and id can't change the document.
+// The caller holds d.mu.
+func (d *document) refuses(path, id string) error {
+	if d.left() {
+		return movedAway(path, d.where)
+	}
+	if id != "" && id != d.name {
+		return &api.Error{Code: api.CodeConflict, Message: path + " is another document than the one with that id, which is gone; read it again"}
+	}
+	return nil
+}
+
+// name is the id of the document of a file. The caller holds w.mu.
+func (w *Workspace) name(file string) string {
+	if w.names[file] == "" {
+		w.names[file] = rand.Text()
+	}
+	return w.names[file]
+}
+
+// whereabouts is the path in folder of the file that path named, which files.move
+// may have taken elsewhere since. id tells which file that was. With one that
+// names nothing any more it is the file there now, if any, whose own id then
+// tells. It is refused when that is outside folder.
+func (w *Workspace) whereabouts(folder, path, id string) (string, error) {
+	folder, err := absFolder(folder)
 	if err != nil {
-		var zero T
-		return zero, err
+		return "", err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	file := filepath.Join(folder, path)
+	to, ok := "", false
+	for named, name := range w.names {
+		if id != "" && name == id {
+			to, ok = named, true
+		}
+	}
+	if !ok {
+		if to, ok = w.went[file]; !ok {
+			return path, nil
+		}
+		if isBack(file, to) {
+			delete(w.went, file)
+			return path, nil
+		}
+	}
+	if now, ok := within(folder, to); ok {
+		return now, nil
+	}
+	return "", movedAway(path, to)
+}
+
+// isBack says whether another file is at a path that files.move took one from.
+// Where names that differ by case alone are one name, the moved file itself can
+// still be found there.
+func isBack(was, now string) bool {
+	there, err := os.Lstat(was)
+	if err != nil {
+		return false
+	}
+	moved, err := os.Lstat(now)
+	return err != nil || !os.SameFile(there, moved) || hardLinks(there, was, now)
+}
+
+// spelled is the path at which a file is open as a document, which can differ
+// from file by case alone where that names the same file. The caller holds w.mu.
+func (w *Workspace) spelled(file string) string {
+	if w.documents[file] != nil {
+		return file
+	}
+	for key, doc := range w.documents {
+		if strings.EqualFold(key, file) && !doc.left() && !isBack(file, key) {
+			return key
+		}
+	}
+	return file
+}
+
+func (w *Workspace) withDoc(folder, path, id string, change func(*document, place) (revised, error)) (revised, error) {
+	changed, err := w.startChange()
+	if err != nil {
+		return revised{}, err
+	}
+	defer changed()
+	doc, at, done, err := w.document(folder, path, id)
+	if err != nil {
+		return revised{}, err
 	}
 	defer done()
 	doc.mu.Lock()
 	defer doc.mu.Unlock()
-	return fn(doc, at)
+	if err := doc.refuses(path, id); err != nil {
+		return revised{}, err
+	}
+	return change(doc, at)
 }
 
 func (w *Workspace) loaded(folder, path string) *document {
@@ -203,26 +361,49 @@ func (w *Workspace) loaded(folder, path string) *document {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.documents[filepath.Join(folder, path)]
+	if doc := w.documents[w.spelled(filepath.Join(folder, path))]; doc != nil && !doc.left() {
+		return doc
+	}
+	return nil
 }
 
-func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (Revision, error) {
+func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p documentParams) (Revision, error) {
 	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return Revision{}, err
 	}
 	defer root.Close()
-	if doc := w.loaded(string(p.Folder), p.Path); doc != nil {
+	path, err := w.whereabouts(string(p.Folder), p.Path, p.ID)
+	if err != nil {
+		return Revision{}, err
+	}
+	moved := ""
+	if path != p.Path {
+		moved = path
+	}
+	if doc := w.loaded(string(p.Folder), path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		return Revision{Version: doc.version, Text: doc.text, docState: doc.docState}, nil
+		if file := filepath.Join(string(p.Folder), path); file != doc.key {
+			moved = filepath.Join(filepath.Dir(path), filepath.Base(doc.key))
+		}
+		return Revision{ID: doc.name, Version: doc.version, Text: doc.text, Path: moved, Restored: slices.Clone(doc.restored), Kept: doc.began, docState: doc.docState}, nil
 	}
-	text, ver, _, err := onDisk(root, p.Path)
-	return Revision{Version: 1, Text: text, docState: docState{Disk: ver}}, err
+	text, ver, _, err := onDisk(root, path)
+	if err != nil {
+		return Revision{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return Revision{ID: w.name(filepath.Join(filepath.Clean(string(p.Folder)), path)), Version: 1, Text: text, Path: moved, Disk: ver}, nil
 }
 
-func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Opened) error) (api.None, error) {
-	doc, at, done, err := w.document(string(p.Folder), p.Path)
+func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p documentParams, emit func(Opened) error) (api.None, error) {
+	path, err := w.whereabouts(string(p.Folder), p.Path, p.ID)
+	if err != nil {
+		return api.None{}, err
+	}
+	doc, at, done, err := w.document(string(p.Folder), path, "")
 	if err != nil {
 		return api.None{}, err
 	}
@@ -273,7 +454,7 @@ func (d *document) look(folder string, root *os.Root) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	path, err := filepath.Rel(folder, d.key)
-	if err != nil || !filepath.IsLocal(path) {
+	if err != nil || !filepath.IsLocal(path) || d.left() {
 		return nil
 	}
 	text, ver, info := "", absent, fs.FileInfo(nil)
@@ -307,23 +488,24 @@ func (d *document) look(folder string, root *os.Root) error {
 }
 
 func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParams) (revised, error) {
-	changed, err := w.startChange()
-	if err != nil {
-		return revised{}, err
-	}
-	defer changed()
-	return withDoc(w, string(p.Folder), p.Path, func(doc *document, _ place) (revised, error) {
+	return w.withDoc(string(p.Folder), p.Path, p.ID, func(doc *document, _ place) (revised, error) {
 		if p.Version != doc.version {
 			return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; apply the changes you were sent and make the change again", p.Path, doc.version, p.Version)}
 		}
-		clean := !doc.Dirty
+		clean, was := !doc.Dirty, doc.text
 		if err := doc.apply(p.Changes, p.Origin); err != nil {
 			return revised{}, err
 		}
 		doc.typed = time.Now()
-		if clean && p.Base != nil && *p.Base != doc.base && *p.Base != doc.text {
-			sum := sha256.Sum256([]byte(*p.Base))
-			doc.base, doc.made = *p.Base, version(sum[:])
+		if p.Restores != "" && !slices.Contains(doc.restored, p.Restores) {
+			doc.restored = append(doc.restored, p.Restores)
+		}
+		followed := w.settled.follow(doc, was, p.Changes)
+		switch {
+		case doc.Conflict && textVersion(doc.text) == doc.Disk:
+			doc.setBase(doc.text, doc.Disk, nil)
+		case !followed && clean && p.Base != nil && *p.Base != doc.base && *p.Base != doc.text:
+			doc.base, doc.made = *p.Base, textVersion(*p.Base)
 			doc.Dirty, doc.Conflict = true, doc.Disk != absent
 		}
 		return revised{Version: doc.version}, nil
@@ -331,32 +513,113 @@ func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParam
 }
 
 func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams) (wrote, error) {
-	return withDoc(w, string(p.Folder), p.Path, func(doc *document, at place) (wrote, error) {
-		expect := doc.made
+	return w.holding(ctx, string(p.Folder), p.Path, p.ID, func(doc *document, at place) (wrote, error) {
+		expect, text := doc.made, doc.text
 		switch {
 		case p.Overwrite:
 			expect = ""
 		case doc.Disk == absent:
 			expect = absent
 		}
-		text := doc.text
-		saved, err := w.store(ctx, at.tree, at.root, at.path, expect, strings.NewReader(text))
-		if err != nil {
-			if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeConflict {
-				doc.Conflict = true
-				doc.wake()
-			}
-			return wrote{}, err
+		saved, err := w.writeText(ctx, doc, at, expect, text)
+		if err == nil {
+			w.settled.chosen(doc.name, text)
 		}
-		doc.setBase(text, saved.Version, nil)
-		doc.wake()
-		return saved, nil
+		return saved, err
 	})
 }
 
+// Rewrite has change work out a document's text and its file's anew from what
+// they are at version, and writes both. The file goes to the Trash when both
+// are nil. Nothing is written when something else changed either, or when id
+// names the document of another file than the one at path.
+func (w *Workspace) Rewrite(ctx context.Context, folder, path, id string, version int, change func(text, file string) (newText, newFile *string, err error)) error {
+	_, err := w.holding(ctx, folder, path, id, func(doc *document, at place) (wrote, error) {
+		if at.path != filepath.Clean(path) {
+			return wrote{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the document with that id is at %s, not %s; look at it again", at.path, path)}
+		}
+		if _, ver, _, err := onDisk(at.root, at.path); err != nil || version != doc.version || ver != doc.made {
+			return wrote{}, cmp.Or(err, error(&api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s changed since version %d; look at it again", path, version)}))
+		}
+		text, file, err := change(doc.text, doc.base)
+		switch {
+		case err != nil:
+			return wrote{}, err
+		case file == nil:
+			if err := moveToTrash(ctx, []string{doc.key}); err != nil {
+				return wrote{}, err
+			}
+			w.review.Removed(ctx, doc.key)
+			return wrote{}, doc.drop(absent, nil)
+		case *file != doc.base:
+			if _, err := w.writeText(ctx, doc, at, doc.made, *file); err != nil {
+				return wrote{}, err
+			}
+		}
+		return wrote{}, doc.apply(replacing(doc.text, *text), "review")
+	})
+	return err
+}
+
+// holding has write change a document and its file with nothing else changing either.
+func (w *Workspace) holding(ctx context.Context, folder, path, id string, write func(doc *document, at place) (wrote, error)) (wrote, error) {
+	changed, err := w.startChange()
+	if err != nil {
+		return wrote{}, err
+	}
+	defer changed()
+	doc, at, done, err := w.document(folder, path, id)
+	if err != nil {
+		return wrote{}, err
+	}
+	defer done()
+	w.writing.Lock()
+	defer w.writing.Unlock()
+	if err := ctx.Err(); err != nil {
+		return wrote{}, err
+	}
+	doc.mu.Lock()
+	defer doc.mu.Unlock()
+	if err := doc.refuses(path, id); err != nil {
+		return wrote{}, err
+	}
+	if at.path, err = filepath.Rel(at.tree.root, doc.key); err != nil || !filepath.IsLocal(at.path) {
+		return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " moved out of the folder before it was saved"}
+	}
+	return write(doc, at)
+}
+
+func (w *Workspace) writeText(ctx context.Context, doc *document, at place, expect, text string) (wrote, error) {
+	spool, sum, err := spooled(at.root, at.path, strings.NewReader(text))
+	if err != nil {
+		return wrote{}, err
+	}
+	defer func() { _ = at.root.Remove(spool) }()
+	saved, err := w.replace(ctx, at.tree, at.root, at.path, expect, spool, sum)
+	if err != nil {
+		if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeConflict {
+			doc.Conflict = true
+			doc.wake()
+		}
+		return wrote{}, err
+	}
+	w.settled.saved(doc.name, doc.made, text, saved.Version)
+	doc.setBase(text, saved.Version, nil)
+	doc.wake()
+	return saved, nil
+}
+
 func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadParams) (revised, error) {
-	return withDoc(w, string(p.Folder), p.Path, func(doc *document, at place) (revised, error) {
+	return w.withDoc(string(p.Folder), p.Path, p.ID, func(doc *document, at place) (revised, error) {
+		if p.Version != 0 && p.Version != doc.version {
+			return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d, so its text was left as it is", p.Path, doc.version, p.Version)}
+		}
 		theirs, ver, info, err := onDisk(at.root, at.path)
+		if err != nil && doc.Dirty && !p.Merge {
+			dropped := doc.drop("", info)
+			doc.Unreadable = err.Error()
+			return revised{Version: doc.version}, dropped
+		}
 		if err != nil {
 			return revised{}, err
 		}
@@ -372,8 +635,8 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 					return revised{}, err
 				}
 			}
-			merged, mergeErr := ask(ctx, dir, nil, nil, "merge-file", "--stdout", "unsaved", "base", "disk")
-			if failed, ok := errors.AsType[*gitError](mergeErr); ok && failed.code < 127 {
+			merged, mergeErr := look(ctx, dir, nil, nil, "merge-file", "--stdout", "unsaved", "base", "disk")
+			if failed, ok := errors.AsType[*gitError](mergeErr); ok && failed.code <= mostConflicts {
 				mergeErr = nil
 			}
 			if mergeErr != nil {
@@ -381,10 +644,18 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 			}
 			text, origin = string(merged), "merge"
 		}
+		settled := answer{ID: doc.name, Before: textName(doc.text), Base: doc.base, Made: doc.made, After: textName(text), Theirs: theirs, Disk: ver}
+		if settled.Before == settled.After {
+			settled.Before, settled.After = textVersion(doc.text), textVersion(text)
+		}
+		conflict := doc.Dirty && ver != doc.made && ver != absent
 		if err := doc.apply(replacing(doc.text, text), origin); err != nil {
 			return revised{}, err
 		}
 		doc.setBase(theirs, ver, info)
+		if conflict {
+			w.settled.add(settled)
+		}
 		return revised{Version: doc.version}, nil
 	})
 }
@@ -417,7 +688,8 @@ func onDisk(root *os.Root, path string) (string, string, fs.FileInfo, error) {
 }
 
 func (d *document) apply(edits []Edit, origin string) error {
-	text, applied, err := splice(fmt.Sprintf("%s at version %d", d.path, d.version), d.text, edits)
+	path, _ := filepath.Rel(d.tree.root, d.key)
+	text, applied, err := splice(fmt.Sprintf("%s at version %d", path, d.version), d.text, edits)
 	if err != nil {
 		return err
 	}
@@ -493,20 +765,20 @@ func splice(name, text string, edits []Edit) (string, []Edit, error) {
 func (d *document) since(held Opened, folder string) ([]Opened, Opened, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now := Opened{Version: d.version, Path: held.Path, Base: new(d.base), docState: d.docState}
-	if path, err := filepath.Rel(folder, d.key); err == nil {
+	now := Opened{ID: d.name, Version: d.version, Path: held.Path, Base: new(d.base), docState: d.docState}
+	if path, err := filepath.Rel(folder, d.where); err == nil {
 		now.Path = path
 	}
 	var events []Opened
 	steps, ok := d.stepsAfter(held.Version)
 	switch {
 	case d.version == held.Version:
-		if held.docState == d.docState && held.Path == now.Path {
+		if held.docState == d.docState && held.Path == now.Path && held.ID == now.ID {
 			return nil, held, d.woken
 		}
 		events = []Opened{{Version: d.version, From: d.version, docState: d.docState}}
 	case !ok:
-		events = []Opened{{Version: d.version, Text: d.text, docState: d.docState}}
+		events = []Opened{{Version: d.version, Text: d.text, Restored: slices.Clone(d.restored), Kept: d.began, docState: d.docState}}
 	}
 	for _, s := range steps {
 		if n := len(events); n > 0 && events[n-1].Origin == s.origin {
@@ -525,6 +797,9 @@ func (d *document) since(held Opened, folder string) ([]Opened, Opened, <-chan s
 	last := &events[len(events)-1]
 	if now.Path != held.Path {
 		last.Path = now.Path
+	}
+	if now.ID != held.ID {
+		last.ID = now.ID
 	}
 	if d.Dirty && (held.Base == nil || *held.Base != d.base) {
 		last.Base = now.Base
@@ -570,6 +845,7 @@ func offset(text string, at Position) (int, Position) {
 func (d *document) setBase(base, made string, seen fs.FileInfo) {
 	d.base, d.made, d.seen = base, made, seen
 	d.docState = docState{Origin: d.Origin, Disk: made, Dirty: d.text != base}
+	d.letGo()
 }
 
 func (d *document) wake() {
@@ -616,29 +892,126 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-// moved takes documents along with a file that moved, or with a folder they are
-// in, and tells whoever follows them.
+// moved has the document of a file that moved, or of each file in a folder that
+// did, go along with it: its id, its unsaved text, and whoever follows it. At a
+// path that has unsaved text of its own, as of a file that was deleted, that
+// text and its id stay, and so does the document of the file that came there.
 func (w *Workspace) moved(from, to string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, doc := range slices.Collect(maps.Values(w.documents)) {
-		inside, err := filepath.Rel(from, doc.key)
-		if err != nil || !filepath.IsLocal(inside) {
-			continue
+	unsaved := map[string]bool{}
+	for file, doc := range w.documents {
+		doc.mu.Lock()
+		unsaved[file] = doc.Dirty
+		doc.mu.Unlock()
+	}
+	goes := func(file string) (string, bool) {
+		inside, ok := within(from, file)
+		there := filepath.Join(to, inside)
+		return there, ok && !unsaved[there]
+	}
+	maps.DeleteFunc(w.went, func(was, _ string) bool {
+		_, back := within(to, was)
+		return back
+	})
+	for was, now := range w.went {
+		if there, ok := goes(now); ok {
+			w.went[was] = there
 		}
-		key := filepath.Join(to, inside)
-		if w.documents[key] != nil {
+	}
+	names := maps.Clone(w.names)
+	maps.DeleteFunc(w.names, func(file, _ string) bool {
+		if _, ok := goes(file); ok {
+			return true
+		}
+		if _, there := within(to, file); !there || unsaved[file] {
+			return false
+		}
+		_, err := os.Lstat(file)
+		return err == nil
+	})
+	for file, name := range names {
+		if there, ok := goes(file); ok {
+			w.names[there] = name
+		}
+	}
+	docs := slices.Collect(maps.Values(w.documents))
+	for _, doc := range docs {
+		if there, ok := goes(doc.where); ok && there == doc.key {
+			doc.mu.Lock()
+			doc.where = there
+			doc.wake()
+			doc.mu.Unlock()
+		}
+	}
+	for _, doc := range docs {
+		if there, ok := goes(doc.where); ok {
+			doc.mu.Lock()
+			w.take(doc, there)
+			doc.mu.Unlock()
+		}
+	}
+	for file, doc := range w.documents {
+		_, was := within(from, file)
+		_, there := within(to, file)
+		if !was && !there || doc.left() {
 			continue
 		}
 		doc.mu.Lock()
-		delete(w.documents, doc.key)
-		doc.key, w.documents[key] = key, doc
-		if path, err := filepath.Rel(doc.tree.root, key); err == nil {
-			doc.path = path
-		}
+		doc.name = w.name(file)
 		doc.wake()
 		doc.mu.Unlock()
+		// The text goes with the id, so it isn't left for the next look.
+		root, err := os.OpenRoot(doc.tree.root)
+		if err != nil {
+			continue
+		}
+		_ = doc.look(doc.tree.root, root)
+		_ = root.Close()
 	}
+}
+
+func textVersion(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return version(sum[:])
+}
+
+func within(folder, file string) (string, bool) {
+	inside, err := filepath.Rel(folder, file)
+	return inside, err == nil && filepath.IsLocal(inside)
+}
+
+// take has a document go along with its file to where, which has no other
+// unsaved text. The caller holds w.mu and doc.mu.
+func (w *Workspace) take(doc *document, where string) {
+	w.went[doc.key] = where
+	doc.where = where
+	if there := w.documents[where]; doc.Dirty && (there == nil || there.left()) {
+		delete(w.documents, doc.key)
+		doc.key, w.documents[where] = where, doc
+		w.wakeDocuments()
+	} else if doc.Dirty {
+		there.receive(doc)
+		doc.base, doc.made, doc.Dirty, doc.Conflict = doc.text, "", false, false
+		if doc.followers == 0 {
+			w.forget(doc)
+			return
+		}
+	}
+	doc.wake()
+}
+
+// receive takes over the unsaved text of a document whose file came to this
+// one's path. It fits here, since it did there.
+func (d *document) receive(from *document) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.letGo()
+	d.store, d.began, from.store = from.store, from.began, ""
+	_ = d.apply(replacing(d.text, from.text), from.Origin)
+	d.base, d.made, d.seen, d.typed = from.base, from.made, nil, from.typed
+	d.restored, d.name = append(d.restored, from.restored...), from.name
+	d.Disk, d.Dirty, d.Conflict = from.Disk, true, from.Conflict
 }
 
 func (w *Workspace) Unsaved() []string {
@@ -655,23 +1028,6 @@ func (w *Workspace) Unsaved() []string {
 	}
 	slices.Sort(unsaved)
 	return unsaved
-}
-
-func (w *Workspace) Stopping(stop func(unsaved []string) error) error {
-	w.changing.Lock()
-	defer w.changing.Unlock()
-	err := stop(w.Unsaved())
-	w.stopping = w.stopping || err == nil
-	return err
-}
-
-func (w *Workspace) startChange() (changed func(), err error) {
-	w.changing.RLock()
-	if w.stopping {
-		w.changing.RUnlock()
-		return nil, &api.Error{Code: api.CodeCanceled, Message: "the server is stopping, so the document wasn't changed"}
-	}
-	return w.changing.RUnlock, nil
 }
 
 type Shared struct {

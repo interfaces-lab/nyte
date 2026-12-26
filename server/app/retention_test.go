@@ -118,8 +118,13 @@ func TestMaintenancePrunesSnapshotsOlderThanTheRetentionAndKeepsTheChangeCard(t 
 	}]("")
 
 	for _, run := range card.Runs {
-		if run.ID == old && (run.Changes == nil || len(run.Changes.Files) != 1 || run.Changes.Files[0].Added != 1 || run.Changes.Files[0].Removed != 1) {
+		if run.ID != old {
+			continue
+		}
+		if run.Changes == nil || len(run.Changes.Files) != 1 || run.Changes.Files[0].Added != 1 || run.Changes.Files[0].Removed != 1 {
 			t.Errorf("the run 40 days old reads the change card %+v after its snapshots were pruned, want notes.txt with a line added and removed", run.Changes)
 		}
+		return
 	}
+	t.Errorf("maintenance removed run %s, 40 days old: the chat's runs are %+v", old, card.Runs)
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -170,28 +171,54 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 		if err != nil {
 			return patchesResult{}, err
 		}
+		st := &status{}
+		if c.new == "worktree" {
+			if st, _, err = r.current(ctx); err != nil {
+				return patchesResult{}, err
+			}
+		}
 		var wanted []Changed
-		var paths []string
-		var tracked []int
+		var kept []string
+		// The paths asked for can be few enough for git to pair files that the
+		// whole listing left apart, so only the renames it listed are paired.
+		var renamed, unpaired diffed
 		for _, file := range listed {
 			if !slices.Contains(p.Paths, file.Path) && (file.From == "" || !slices.Contains(p.Paths, file.From)) {
 				continue
 			}
 			i := len(wanted)
 			wanted = append(wanted, file)
-			if !file.Untracked && file.Status != "conflicted" {
-				paths, tracked = append(paths, file.Path), append(tracked, i)
-				if file.From != "" {
-					paths = append(paths, file.From)
-				}
+			if file.Untracked || file.Status == "conflicted" {
+				continue
+			}
+			if known, _ := st.file(file.Path); known.Worktree == "untracked" {
+				kept = append(kept, file.Path)
+			}
+			if file.From != "" {
+				renamed.paths, renamed.at = append(renamed.paths, file.Path, file.From), append(renamed.at, i)
+			} else {
+				unpaired.paths, unpaired.at = append(unpaired.paths, file.Path), append(unpaired.at, i)
 			}
 		}
-		if len(tracked) > 0 {
-			args, err := r.diffArgs(ctx, c)
+		env, args := r.fetching(c), []string(nil)
+		if len(renamed.at)+len(unpaired.at) > 0 {
+			if args, err = r.diffArgs(ctx, c); err != nil {
+				return patchesResult{}, err
+			}
+		}
+		if len(kept) > 0 {
+			indexed, done, err := r.indexing(ctx, c, kept)
 			if err != nil {
 				return patchesResult{}, err
 			}
-			out, diffErr := r.git(ctx, slices.Concat(patchFlags, args, paths)...)
+			defer done()
+			env = indexed
+		}
+		for _, group := range []diffed{renamed, {unpaired.paths, unpaired.at, []string{"--no-renames"}}} {
+			if len(group.at) == 0 {
+				continue
+			}
+			out, diffErr := r.ask(ctx, env, nil, slices.Concat(patchFlags, group.flags, args, group.paths)...)
 			if diffErr != nil {
 				return patchesResult{}, unresolved(diffErr)
 			}
@@ -209,10 +236,10 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 				}
 				rest = rest[end:]
 			}
-			if len(texts) != len(tracked) {
-				return patchesResult{}, fmt.Errorf("git diff printed %d patches for %d files", len(texts), len(tracked))
+			if len(texts) != len(group.at) {
+				return patchesResult{}, fmt.Errorf("git diff printed %d patches for %d files", len(texts), len(group.at))
 			}
-			for n, i := range tracked {
+			for n, i := range group.at {
 				wanted[i].setPatch(texts[n])
 			}
 		}
@@ -241,6 +268,49 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 	})
 }
 
+type diffed struct {
+	paths []string
+	at    []int
+	flags []string
+}
+
+// indexing answers the environment of a git that has paths, which are sorted,
+// in its index as c.old has them, though the repository's index doesn't. git takes a file that is
+// missing from the index for deleted, even while it is in the folder.
+func (r *repository) indexing(ctx context.Context, c comparison, paths []string) ([]string, func(), error) {
+	old, err := r.base(ctx, c.old)
+	if err != nil {
+		return nil, nil, err
+	}
+	listed, err := r.ask(ctx, r.fetching(c), nil, "ls-tree", "-r", "-z", "--full-tree", old)
+	if err != nil {
+		return nil, nil, unresolved(err)
+	}
+	var entries []byte
+	for entry := range bytes.SplitSeq(listed, []byte{0}) {
+		if _, path, ok := bytes.Cut(entry, []byte{'\t'}); ok {
+			if _, wanted := slices.BinarySearch(paths, string(path)); wanted {
+				entries = append(append(entries, entry...), 0)
+			}
+		}
+	}
+	temporary, err := os.MkdirTemp(filepath.Dir(r.index), "diff-")
+	if err != nil {
+		return nil, nil, err
+	}
+	done := func() { _ = os.RemoveAll(temporary) }
+	index := filepath.Join(temporary, "index")
+	env := append(r.fetching(c), "GIT_INDEX_FILE="+index)
+	if err = copyIndex(filepath.Join(r.gitDir, "index"), index); err == nil {
+		_, err = r.ask(ctx, env, entries, "update-index", "-z", "--index-info")
+	}
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return env, done, nil
+}
+
 func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileResult, error) {
 	return withCompared(ctx, w, compareParams{Folder: p.Folder, Old: p.Old, New: p.New}, func(r *repository, c comparison) (fileResult, error) {
 		listed, err := r.changes(ctx, c)
@@ -251,14 +321,15 @@ func (w *Workspace) file(ctx context.Context, _ api.Owner, p fileParams) (fileRe
 		if at := slices.IndexFunc(listed, func(f Changed) bool { return f.Path == p.Path && f.From != "" }); at >= 0 {
 			from = listed[at].From
 		}
+		env := r.fetching(c)
 		if c.old, err = r.base(ctx, c.old); err != nil {
 			return fileResult{}, err
 		}
 		var result fileResult
-		if result.Old, err = r.read(ctx, c.old, from); err != nil {
+		if result.Old, err = r.read(ctx, env, c.old, from); err != nil {
 			return fileResult{}, err
 		}
-		result.New, err = r.read(ctx, c.new, p.Path)
+		result.New, err = r.read(ctx, env, c.new, p.Path)
 		return result, err
 	})
 }
@@ -273,6 +344,16 @@ func withCompared[T any](ctx context.Context, w *Workspace, p compareParams, fn 
 		return zero, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s can't be compared with %s: worktree is only ever new, and index is new against a revision or old against worktree", p.Old, p.New)}
 	}
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (T, error) { return fn(r, c) })
+}
+
+// fetching is the environment of the git commands that read a comparison. A
+// partial clone may have to fetch what a branch or commit the owner chose holds.
+// It has what HEAD and the index hold, which is compared without being asked for.
+func (r *repository) fetching(c comparison) []string {
+	if c.old == "HEAD" || c.old == "index" {
+		return slices.Clone(r.env)
+	}
+	return append(slices.Clone(r.env), "GIT_NO_LAZY_FETCH=0")
 }
 
 func (r *repository) base(ctx context.Context, rev string) (string, error) {
@@ -324,14 +405,26 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	if err != nil {
 		return nil, err
 	}
-	out, err := r.git(ctx, append([]string{"-c", "diff.autoRefreshIndex=false", "diff", "--raw", "--numstat", "-z", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", "-O/dev/null"}, args...)...)
+	args = append([]string{"-c", "diff.autoRefreshIndex=false", "diff", "--raw", "--numstat", "-z", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", "-O/dev/null"}, args...)
+	out, err := r.ask(ctx, r.fetching(c), nil, args...)
 	if err != nil {
 		return nil, unresolved(err)
 	}
 	st := &status{}
+	var kept []string
 	if c.new == "worktree" {
 		if st, _, err = r.current(ctx); err != nil {
 			return nil, err
+		}
+		if kept = keptOnDisk(string(out), st); len(kept) > 0 {
+			env, done, err := r.indexing(ctx, c, kept)
+			if err != nil {
+				return nil, err
+			}
+			defer done()
+			if out, err = r.ask(ctx, env, nil, args...); err != nil {
+				return nil, unresolved(err)
+			}
 		}
 	}
 	var listed []Changed
@@ -384,10 +477,11 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 		}
 	}
 	for _, file := range st.files {
+		_, tracked := slices.BinarySearch(kept, file.Path)
 		switch {
 		case file.Conflict != "":
 			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, st, file.Path)})
-		case file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/"):
+		case file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/") && !tracked:
 			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, st, file.Path)}
 			if file.stamp.size > patchLimit {
 				d.Limit = patchLimit
@@ -410,6 +504,23 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	return listed, nil
 }
 
+// keptOnDisk lists the files a raw diff calls deleted that are in the folder,
+// untracked.
+func keptOnDisk(raw string, st *status) []string {
+	var kept []string
+	tokens := strings.Split(raw, "\x00")
+	for i, record := range tokens[:len(tokens)-1] {
+		if !strings.HasPrefix(record, ":") || !strings.HasSuffix(record, " D") {
+			continue
+		}
+		if file, _ := st.file(tokens[i+1]); file.Worktree == "untracked" {
+			kept = append(kept, tokens[i+1])
+		}
+	}
+	slices.Sort(kept)
+	return kept
+}
+
 func changeID(c comparison, record string, st *status, path string) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%s\x00%t", record, c.ignoreWhitespace)
@@ -427,7 +538,7 @@ func (c *Changed) setPatch(text string) {
 	c.Patch = strings.ToValidUTF8(text, string(utf8.RuneError))
 }
 
-func (r *repository) read(ctx context.Context, rev, path string) (*Side, error) {
+func (r *repository) read(ctx context.Context, env []string, rev, path string) (*Side, error) {
 	var data []byte
 	var err error
 	if rev == "worktree" {
@@ -436,7 +547,7 @@ func (r *repository) read(ctx context.Context, rev, path string) (*Side, error) 
 		if rev == "index" {
 			rev = ""
 		}
-		data, err = askAtMost(ctx, r.root, r.env, nil, patchLimit+1, "cat-file", "blob", rev+":"+path)
+		data, err = r.askAtMost(ctx, env, nil, patchLimit+1, "cat-file", "blob", rev+":"+path)
 	}
 	if _, ok := errors.AsType[*gitError](err); ok || errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -460,7 +571,7 @@ func (w *Workspace) blob(ctx context.Context, _ api.Owner, p blobParams) (blobRe
 		return blobResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q isn't a blob's id; give its 40 or 64 hex digits", p.ID)}
 	}
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (blobResult, error) {
-		data, err := askAtMost(ctx, r.root, r.env, nil, patchLimit+1, "cat-file", "blob", p.ID)
+		data, err := r.askAtMost(ctx, r.env, nil, patchLimit+1, "cat-file", "blob", p.ID)
 		if err != nil {
 			return blobResult{}, unresolved(err)
 		}
@@ -537,7 +648,7 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 	}
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (logResult, error) {
 		limit := int(cmp.Or(p.Limit, logDefault))
-		out, err := r.git(ctx, "log", "-z", commitFormat, "--skip="+strconv.Itoa(int(p.Skip)), "--max-count="+strconv.Itoa(limit+1), cmp.Or(p.Rev, "HEAD"), "--")
+		out, err := r.git(ctx, "log", "--no-show-signature", "-z", commitFormat, "--skip="+strconv.Itoa(int(p.Skip)), "--max-count="+strconv.Itoa(limit+1), cmp.Or(p.Rev, "HEAD"), "--")
 		if _, ok := errors.AsType[*gitError](err); ok && p.Rev == "" {
 			return logResult{}, nil
 		}
@@ -566,13 +677,13 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 			return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is %d bytes, over the %d-byte blame limit", p.Path, info.Size(), blameLimit)}
 		}
 		bounded := func(input []byte, args ...string) ([]byte, error) {
-			out, err := askAtMost(ctx, r.root, r.env, input, blameLimit+1, args...)
+			out, err := r.askAtMost(ctx, r.env, input, blameLimit+1, args...)
 			if err == nil && len(out) > blameLimit {
 				return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("blame output for %q exceeds the %d-byte limit", p.Path, blameLimit)}
 			}
 			return out, err
 		}
-		out, err := bounded(nil, "blame", "--porcelain", "--", p.Path)
+		out, err := bounded(nil, "blame", "--no-textconv", "--porcelain", "--", p.Path)
 		if _, ok := errors.AsType[*gitError](err); ok {
 			return blameResult{}, notFound
 		}
@@ -583,6 +694,9 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 		var named []string
 		seen := map[string]struct{}{}
 		for line := range strings.Lines(string(out)) {
+			if line[0] == '\t' {
+				continue
+			}
 			commit, rest, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 			if !ok || len(commit) < 40 {
 				continue
@@ -611,7 +725,7 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 		if len(named) == 0 {
 			return result, nil
 		}
-		if out, err = bounded([]byte(strings.Join(named, "\n")+"\n"), "log", "--no-walk=unsorted", "-z", commitFormat, "--stdin"); err != nil {
+		if out, err = bounded([]byte(strings.Join(named, "\n")+"\n"), "log", "--no-show-signature", "--no-walk=unsorted", "-z", commitFormat, "--stdin"); err != nil {
 			return blameResult{}, err
 		}
 		result.Commits = describeCommits(out)

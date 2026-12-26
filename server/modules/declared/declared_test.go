@@ -1,6 +1,7 @@
 package declared_test
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -111,14 +112,13 @@ func TestADeclaredCheckersFindingsAreListedBesideALanguageServers(t *testing.T) 
 	}
 }
 
-func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) {
-	t.Parallel()
+func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) { //nolint:paralleltest // It sets the PATH.
 	dir := tree(t, map[string]string{
 		"package.json":    "{}\n",
 		"src/a.ts":        "bad type\n",
 		".nyte/code.json": `{"version": 1, "checkers": [{"name": "lint", "files": ["*.ts"], "command": "touch ran; echo 'src/a.ts:1:5: lint says no'", "reader": "lines"}]}`,
 	})
-	lsptest.Install(t, dir, "typescript-language-server")
+	lsptest.OnPath(t, "tsgo")
 	owner := nytetest.New(t).Owner()
 	ran := func() bool {
 		_, err := os.Stat(filepath.Join(dir, "ran"))
@@ -253,6 +253,32 @@ func TestACheckerIsToldThePathsAskedAsItsRowWritesThem(t *testing.T) {
 	}
 }
 
+func TestAReportAnEarlierRunLeftIsNotReadAndTheSpacesOfACommandStay(t *testing.T) {
+	t.Parallel()
+	const report = `{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "lint"}}, "results": [{"ruleId": "r", "level": "error", "message": {"text": "found"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "a.txt"}, "region": {"startLine": 1}}}]}]}]}`
+	dir := tree(t, map[string]string{
+		"a.txt":           "",
+		"report.json":     report,
+		".nyte/code.json": `{"version": 1, "checkers": [{"name": "lint", "files": ["*.txt"], "command": "echo 'two  spaces' > said; test -e crash || cp report.json out.sarif; exit 1", "reader": "sarif", "report": "out.sarif"}]}`,
+	})
+	owner := nytetest.New(t).Owner()
+	trust(owner, dir)
+
+	for range 2 {
+		got := check(t, owner, dir)
+		if got.Answer.State != code.Complete || len(got.Diagnostics) != 1 {
+			t.Errorf("a run that wrote its report ends %+v with %q, want its one finding", got.Answer, got.rows())
+		}
+	}
+	if said, _ := os.ReadFile(filepath.Join(dir, "said")); string(said) != "two  spaces\n" {
+		t.Errorf("the command said %q, want the two spaces its row has", said)
+	}
+	write(t, dir, map[string]string{"crash": ""})
+	got := check(t, owner, dir)
+	differ(t, "the findings of a run that crashed before it wrote", got.rows(), nil)
+	differ(t, "what was not checked", unchecked(got.Answer), []string{"lint (wrote no report; it exited 1)"})
+}
+
 func TestACheckerThatDoesNotRunToItsEndIsNamedAndNothingIsListedForIt(t *testing.T) {
 	t.Parallel()
 	const unfinished = `{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "half"}}, "invocations": [{"executionSuccessful": false, "toolExecutionNotifications": [{"level": "error", "message": {"text": "ran out of memory in rule 7"}}]}], "results": [{"ruleId": "r", "level": "error", "message": {"text": "found before it stopped"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "a.x5"}, "region": {"startLine": 1}}}]}]}]}`
@@ -313,12 +339,19 @@ func slow(t *testing.T) (dir, fifo string) {
 
 func started(t *testing.T, fifo string) []int {
 	t.Helper()
-	said, err := os.ReadFile(fifo)
+	// Opened to write as well, it does not wait for the end of what was
+	// written, which macOS may never tell of.
+	from, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = from.Close() }()
+	said, err := bufio.NewReader(from).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
 	var pids []int
-	for field := range strings.FieldsSeq(string(said)) {
+	for field := range strings.FieldsSeq(said) {
 		pid, _ := strconv.Atoi(field)
 		pids = append(pids, pid)
 	}
@@ -326,6 +359,21 @@ func started(t *testing.T, fifo string) []int {
 		t.Fatalf("the checker wrote %q, want the IDs of two processes that run", said)
 	}
 	return pids
+}
+
+// reaped waits until processes that were killed are gone, which they are once
+// the system has taken their exits.
+func reaped(t *testing.T, pids []int) {
+	t.Helper()
+	deadline := time.Now().Add(nytetest.Patience)
+	for _, pid := range pids {
+		for syscall.Kill(pid, 0) != syscall.ESRCH {
+			if time.Now().After(deadline) {
+				t.Fatalf("process %d is still there after %s", pid, nytetest.Patience)
+			}
+			runtime.Gosched()
+		}
+	}
 }
 
 func TestATimeoutEndsEverythingACheckerStartedAndNamesIt(t *testing.T) {
@@ -338,11 +386,7 @@ func TestATimeoutEndsEverythingACheckerStartedAndNamesIt(t *testing.T) {
 	pids := started(t, fifo)
 	app.Clock().Pass(7 * time.Second)
 	got := running.End().Decode[checked]("")
-	for _, pid := range pids {
-		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-			t.Errorf("process %d is still there once the call answered (%v)", pid, err)
-		}
-	}
+	reaped(t, pids)
 	differ(t, "what was not checked", unchecked(got.Answer), []string{"slow (timed out after 7 s)"})
 	if got.Answer.State != code.Partial || len(got.Diagnostics) != 0 || len(got.Checkers) != 0 {
 		t.Errorf("the answer is %+v with %q, want partial with nothing listed", got.Answer, got.rows())
@@ -364,11 +408,7 @@ func TestCancelingTheCallEndsEverythingACheckerStarted(t *testing.T) {
 			t.Fatalf("the canceled call still runs after %s", nytetest.Patience)
 		}
 	}
-	for _, pid := range pids {
-		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-			t.Errorf("process %d is still there once the canceled call ended (%v)", pid, err)
-		}
-	}
+	reaped(t, pids)
 }
 
 func TestUnsavedTextIsCheckedByADeclaredServerAndNamedAsNotCheckedByACommand(t *testing.T) {
@@ -560,8 +600,7 @@ func TestADeclaredRunnerIsTriedBeforeTheBuiltInRowsAndAPackageCanBeSaidToHaveNoT
 	}
 }
 
-func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot(t *testing.T) {
-	t.Parallel()
+func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot(t *testing.T) { //nolint:paralleltest // It sets the PATH.
 	dir := tree(t, map[string]string{
 		"pkg/package.json": "{}\n",
 		"pkg/a.ts":         "bad type\n",
@@ -572,7 +611,7 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 			"options": {"preferences": {"quotePreference": "single"}, "extra": true}}}}`,
 	})
 	log := filepath.Join(dir, "started.log")
-	lsptest.Install(t, filepath.Join(dir, "pkg"), "typescript-language-server", "NYTE_TEST_NAME=typescript-language-server", "NYTE_TEST_STARTED='"+log+"'")
+	lsptest.OnPath(t, "tsgo", "NYTE_TEST_NAME=tsgo", "NYTE_TEST_STARTED='"+log+"'")
 	owner := nytetest.New(t).Owner()
 	starts := func() []string {
 		t.Helper()
@@ -591,7 +630,7 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 		}
 		return lines
 	}
-	const plain, wrapped = "typescript-language-server wrapped= flag=, with the row's options", "typescript-language-server wrapped=yes flag=%s/flag, extra, single quotes, with the row's options"
+	const plain, wrapped = "tsgo wrapped= flag=, with the row's options", "tsgo wrapped=yes flag=%s/flag, extra, single quotes, with the row's options"
 
 	got := check(t, owner, dir)
 	differ(t, "the findings in a folder nobody trusted", got.rows(), []string{"pkg/a.ts:1:1 error by typescript: fake bad: type"})
@@ -617,9 +656,9 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 	differ(t, "the servers started after a second call", starts(), []string{plain, fmt.Sprintf(wrapped, dir)})
 
 	// A call that names the package as its folder has the same root and no
-	// declaration: it gets the server that was started without one.
+	// declaration: it gets one of its own, which runs in the trusted folder.
 	inside := check(t, owner, filepath.Join(dir, "pkg"))
-	differ(t, "the servers started for a folder that declares nothing", starts(), []string{plain, fmt.Sprintf(wrapped, dir)})
+	differ(t, "the servers started for a folder that declares nothing", starts(), []string{plain, fmt.Sprintf(wrapped, dir), plain})
 	if inside.Answer.Declared != "" || len(inside.Diagnostics) != 1 {
 		t.Errorf("the answer for the package's own folder is %+v with %q", inside.Answer, inside.rows())
 	}
@@ -627,23 +666,24 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 	// Another declaration is another server.
 	write(t, dir, map[string]string{".nyte/code.json": `{"version": 1, "providers": {"typescript": {"env": {"FLAG": "other"}}}}`})
 	check(t, owner, dir)
-	differ(t, "the servers started once the file declares something else", starts(), []string{plain, fmt.Sprintf(wrapped, dir), "typescript-language-server wrapped= flag=other, with the row's options"})
+	differ(t, "the servers started once the file declares something else", starts(), []string{plain, fmt.Sprintf(wrapped, dir), plain, "tsgo wrapped= flag=other, with the row's options"})
 }
 
 func TestAnUnavailableAnswerSaysWhatTheFolderDeclaresThatWasNotUsed(t *testing.T) {
-	t.Parallel()
-	dir := tree(t, map[string]string{
-		"package.json":            "{}\n",
-		"src/a.ts":                "bad type\n",
-		"go.mod":                  "module example.com/m\n",
-		"main.go":                 "package main\n",
-		"node_modules/.bin/gopls": "#!/bin/sh\necho no toolchain here >&2\nexit 3\n",
-		".nyte/code.json":         `{"version": 1, "providers": {"typescript": {"env": {"FLAG": "1"}}, "gopls": {"env": {"FLAG": "1"}}}}`,
-	})
-	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "gopls"), 0o755); err != nil {
+	bin := t.TempDir()
+	write(t, bin, map[string]string{"gopls": "#!/bin/sh\necho no toolchain here >&2\nexit 3\n"})
+	if err := os.Chmod(filepath.Join(bin, "gopls"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	lsptest.OnPath(t, "tsgo", "NYTE_TEST_LACKS=definitionProvider")
+	dir := tree(t, map[string]string{
+		"package.json":    "{}\n",
+		"src/a.ts":        "bad type\n",
+		"go.mod":          "module example.com/m\n",
+		"main.go":         "package main\n",
+		".nyte/code.json": `{"version": 1, "providers": {"typescript": {"env": {"FLAG": "1"}}, "gopls": {"env": {"FLAG": "1"}}}}`,
+	})
 	owner := nytetest.New(t).Owner()
 	defined := func(path string) code.Answer {
 		return owner.Call("code.definition", params{"folder": dir, "path": path, "line": 1, "column": 1}).Decode[code.Answer]("answer")
@@ -711,5 +751,37 @@ func TestStatusListsTheCheckersAFolderDeclaresForTheFilesAsked(t *testing.T) {
 	differ(t, "the checkers of the folder, trusted", declares(""), []string{"built 2", "lint 3"})
 	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
 		t.Error("code.status ran a checker; it only lists them")
+	}
+}
+
+func TestADeniedFolderIsLeftOutOfWhatATrustedOneRuns(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"package.json": "{}\n",
+		"a.ts":         "ok\n",
+		"sub/b.ts":     "ok\n",
+		".nyte/code.json": `{"version": 1, "checkers": [
+			{"name": "lint", "files": ["*.ts"], "command": "echo {paths} >> ran", "all": ".", "file": "{path}"},
+			{"name": "types", "files": ["*.ts"], "command": "echo types >> ran"}]}`,
+	})
+	lsptest.Install(t, dir, "tsgo")
+	owner := nytetest.New(t).Owner()
+	trust(owner, dir)
+	owner.Call("workspace.trust", params{"folder": filepath.Join(dir, "sub")}).AssertOK()
+
+	got := check(t, owner, dir)
+	ran, _ := os.ReadFile(filepath.Join(dir, "ran"))
+	if string(ran) != "a.ts\n" {
+		t.Errorf("the checker ran on %q, want a.ts alone", ran)
+	}
+	differ(t, "what was not checked", unchecked(got.Answer), []string{
+		"a.ts and 1 more (typescript is not started: the folder sub is not trusted, so nothing of the project around it is run, such as node_modules/.bin/tsgo; install typescript-language-server or tsgo or tsc outside of the project, on the PATH)",
+		"lint in sub (declared in .nyte/code.json, not run: the folder is not trusted)",
+		"types in . (declared in .nyte/code.json, not run: it can't be given single files, and a folder in this one is not trusted)",
+		"types in sub (declared in .nyte/code.json, not run: the folder is not trusted)",
+	})
+	status := owner.Call("code.status", params{"folder": dir, "path": "sub/b.ts"}).Decode[[]code.Provider]("providers")
+	if len(status) != 1 || status[0].State != "untrusted" || !strings.Contains(status[0].Message, "the folder sub is not trusted") {
+		t.Errorf("code.status says %+v of a file in the denied folder, want its server off and why", status)
 	}
 }

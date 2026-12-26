@@ -161,6 +161,50 @@ func TestGoTestEventsOfABenchmarkAreReadAsHowOftenItRanAndNotAsATest(t *testing.
 	}
 }
 
+// go test sends a line in pieces when it is longer than 4096 bytes, and a
+// benchmark's when the name was read before the result was written.
+func TestGoTestEventsThatHoldPiecesOfALineAreReadAsTheLine(t *testing.T) {
+	t.Parallel()
+	whole, err := os.ReadFile("testdata/go-bench.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const written = `"Test":"BenchmarkSum","Output":"BenchmarkSum-12    \t   10000\t    101758 ns/op\n"}`
+	if !strings.Contains(string(whole), written) {
+		t.Fatal("the captured run has no line of a result")
+	}
+	event := `{"Action":"output","Package":"example.com/hot",`
+	split := strings.Replace(string(whole), written, `"Test":"BenchmarkSum","Output":"BenchmarkSum-12    \t"}`+"\n"+
+		event+`"Test":"BenchmarkSum","Output":"   10000\t    101758 ns/op\n"}`, 1)
+	r, err := readGoTest(strings.NewReader(split), in("/scratch/hot", "go.mod=module example.com/hot\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.benchmarks) != 1 || r.benchmarks[0] != (benched{suite: ".", name: "BenchmarkSum", runs: 10000, each: "101758 ns/op"}) {
+		t.Errorf("the benchmarks are %+v, want the one that ran", r.benchmarks)
+	}
+
+	// What a test prints without ending the line is not part of what go
+	// writes next.
+	failed := strings.Join([]string{
+		`{"Action":"run","Package":"example.com/hot","Test":"TestLong"}`,
+		event + `"Test":"TestLong","Output":"    a_test.go:5: got xxx"}`,
+		event + `"Test":"TestLong","Output":"yyy"}`,
+		event + `"Test":"TestLong","Output":"zzz\n"}`,
+		event + `"Test":"TestLong","Output":"half"}`,
+		event + `"Test":"TestLong","Output":"    a_test.go:6: wrong\n","OutputType":"error"}`,
+		event + `"Test":"TestLong","Output":"more"}`,
+		event + `"Test":"TestLong","Output":"--- FAIL: TestLong (0.00s)\n"}`,
+		`{"Action":"fail","Package":"example.com/hot","Test":"TestLong"}`,
+		`{"Action":"fail","Package":"example.com/hot"}`,
+	}, "\n")
+	r, err = readGoTest(strings.NewReader(failed), in("/scratch/hot", "go.mod=module example.com/hot\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	differ(t, "the failure", r.rows(), []string{"test a_test.go:6:0 [.] TestLong | a_test.go:5: got xxxyyyzzz\nhalf\nwrong\nmore | +0"})
+}
+
 func TestJUnitIsReadAsEachRunnerNestsIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

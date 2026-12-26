@@ -223,8 +223,12 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]struct{}) (*listing, bool, error) {
 	var present []seenPath
 	for changed := range paths {
+		// What Lstat finds through a link is listed where it is, not here.
+		if throughLink(t.root, changed) {
+			continue
+		}
 		info, err := os.Lstat(joinRoot(t.root, changed))
-		if err != nil {
+		if err != nil || !ordinary(info.Mode()) {
 			continue
 		}
 		if info.IsDir() && hasSorted(prev.ignored, changed+"/") || !info.IsDir() && (hasSorted(prev.files, changed) || hasSorted(prev.ignored, changed)) {
@@ -281,6 +285,14 @@ func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]
 	return &listing{files: files, ignored: ignoredList, unreadable: unreadable, truncated: truncated}, true, nil
 }
 
+// throughLink says whether what is above path in root is no longer all folders.
+func throughLink(root, path string) bool {
+	return ancestorMatches(path, func(dir string) bool {
+		info, err := os.Lstat(joinRoot(root, strings.TrimSuffix(dir, "/")))
+		return err != nil || !info.IsDir()
+	})
+}
+
 func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]string, bool) {
 	merged := slices.DeleteFunc(slices.Clone(prev), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })
 	merged = append(merged, added...)
@@ -315,7 +327,7 @@ func systemDirs(root string) map[string]bool {
 }
 
 func Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
-	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
+	out, err := look(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
 	if _, ok := errors.AsType[*gitError](err); ok {
 		return nil, nil
 	}
@@ -404,7 +416,7 @@ func (l *listing) walk(root, start string, ignored map[string]bool, limit int) {
 func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]bool) {
 	if mode.IsDir() {
 		listed += "/"
-	} else if !mode.IsRegular() && mode&fs.ModeSymlink == 0 {
+	} else if !ordinary(mode) {
 		return
 	}
 	if ignored[listed] || ignored["./"] {

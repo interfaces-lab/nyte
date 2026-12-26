@@ -101,7 +101,7 @@ func TestReferencesListEveryUseInEveryPackageThatHasTheName(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	want := []string{
 		"app/main.ts:3:7 use host",
@@ -150,7 +150,7 @@ func TestAUseTheServerLeftOutIsFoundByAskingWhereTheNameLeads(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	got := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[referenced]("")
 	want := []string{
@@ -178,7 +178,7 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 				env = []string{"NYTE_TEST_FLAT=1"}
 			}
 			lsptest.Install(t, dir, "typescript-language-server", env...)
-			owner := nytetest.New(t).Owner()
+			owner := nytetest.Trusting(t)
 
 			several := owner.Call("code.definition", params{"folder": dir, "symbol": "host"}).AssertCode(api.CodeBadRequest).Err()
 			if want := "host names 2 symbols; address one by its name path as listed (with its file before it, path:Name, where two files declare one), or by path, line and column:\napp/other.ts:1:5 function host\nlib/host.ts:1:5 function host"; several == nil || several.Message != want {
@@ -235,7 +235,7 @@ func TestUnsavedTextCounts(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	opened := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.ts"})
 	owner.Call("documents.change", params{
@@ -263,7 +263,7 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	})
 	lsptest.Install(t, dir, "basedpyright-langserver")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// Python's server runs for a package, so it can't be shown another one.
 	got := owner.Call("code.references", params{"folder": dir, "symbol": "one/thing.py:thing"}).Decode[referenced]("")
@@ -323,7 +323,7 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 	dir := tree(t, workspace)
 	log := filepath.Join(t.TempDir(), "opened")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	opened := func() string {
 		t.Helper()
 		said, err := os.ReadFile(log)
@@ -403,7 +403,7 @@ func TestAnOperationAServerRegistersLaterIsOffered(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider", "NYTE_TEST_REGISTERS=textDocument/references")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
 	if len(status.Providers) != 1 || !offers(status.Providers[0], "definition", "references", "symbols") {
@@ -446,12 +446,10 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/src/host.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	typescriptReady(t, status)
 	if status.Providers[0].Root != dir || !offers(status.Providers[0], "definition", "references", "symbols", "check", "rename") {
 		t.Errorf("the provider of lib/src/host.ts is %+v, want it at the workspace's root, offering each operation", status.Providers[0])
 	}
@@ -474,7 +472,7 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 func TestAFileWhoseServerIsNotInstalledIsUnavailableWithWhatToInstall(t *testing.T) {
 	dir := tree(t, map[string]string{"thing.py": "def thing\n", "main.rs": "fn main() {}\n"})
 	t.Setenv("PATH", t.TempDir())
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for path, want := range map[string]code.Answer{
 		"thing.py": {State: code.Unavailable, Provider: "pyright", Reason: "pyright is not installed: install basedpyright-langserver or pyright-langserver"},
@@ -513,7 +511,7 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		"ext/ext.go":        "package ext\n\nimport \"example.com/lib\"\n\nfunc Run(h *lib.Host) { h.Serve() }\n",
 		"app/notes/note.go": "package notes\n\n// Serve is only written about here.\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	first := owner.Call("code.references", params{"folder": dir, "symbol": "Host.Serve"})
 	got := first.Decode[referenced]("")
@@ -573,7 +571,7 @@ func TestAFileThatIsNotThereIsNotFoundWhereverAPathIsAsked(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// A server asked about a file that is not there answers as it does for an
 	// empty one, which would read as a complete answer with no rows.

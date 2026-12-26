@@ -114,7 +114,7 @@ func needsGopls(t *testing.T) {
 func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	leaves := "gopls moves a declaration without its doc comment, which stays in the file it leaves"
 	for _, c := range []struct {
 		name, method string
@@ -258,7 +258,7 @@ func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 func TestGoplsMovesADeclarationAlikeWhateverItWorkedOutBefore(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	// Not shown the file, gopls takes what a declaration needs along when it
 	// has not yet checked the package, and leaves it once it has. It is
 	// shown the file, and then answers one way.
@@ -277,7 +277,7 @@ func TestGoplsPlansWhatItsCommandLinePrints(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
 	dir := repository(t, goods)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	plan := owner.Call("code.extract", params{"folder": dir, "path": "price.go", "line": 8, "column": 2, "end_line": 14, "end_column": 3, "plan": true}).Decode[acted]("")
 
 	// gopls prints the lines its edit replaces, also those it writes back
@@ -324,7 +324,7 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 	maps.Copy(tree, goods)
 	dir := repository(t, tree)
 	before := files(t, dir)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	call := func(method string, with params) acted {
 		t.Helper()
 		with["folder"] = dir
@@ -414,7 +414,7 @@ func TestGoplsExtractsInADocumentAndLeavesItUnsaved(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
 	dir := repository(t, goods)
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	unsaved := strings.Replace(goods["price.go"], "func Use() string {", "func Used() string {", 1)
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "price.go"})
@@ -456,7 +456,7 @@ func TestSignatureInfersParameterLabelsAfterMultibytePrefix(t *testing.T) {
 		"p/p.go": "package p\n\nfunc F(first, second int) int { return first }\n",
 		"use.go": "package mb\n\nimport 界 \"example.com/mb/p\"\n\nfunc useCJK() int { return 界.F(1, 2) }\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	cjk := owner.Call("code.signature", params{"folder": dir, "symbol": "p/p.go:F", "remove": []string{"second"}, "plan": true}).Decode[acted]("")
 	if cjk.Answer.State != code.Complete || !strings.Contains(diffs(cjk), "+func F(first int) int") {

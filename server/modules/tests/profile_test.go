@@ -114,6 +114,25 @@ func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(
 	owner.Call("profile.top", params{"folder": dir, "id": c.ID}).AssertCode(api.CodeNotFound)
 }
 
+func TestACaptureOfANameNothingHasSaysThatNothingRan(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, spinning)
+	owner := nytetest.New(t).Owner()
+	for _, tc := range []struct {
+		with params
+		why  string
+	}{
+		{params{"bench": "Nothing"}, ". (the report of go has no benchmark that Nothing matches)"},
+		{params{"run": "Nothing"}, ". (no test that Nothing matches ran)"},
+	} {
+		tc.with["folder"] = dir
+		got := owner.Call("profile.capture", tc.with).Decode[topped]("")
+		if got.Answer.State != code.Partial || !slices.Contains(unchecked(got.Answer), tc.why) {
+			t.Errorf("a capture with %v answered %+v, want it partial with %q", tc.with, got.Answer, tc.why)
+		}
+	}
+}
+
 // The numbers are those go tool pprof prints for the same profile with
 // -top, -peek and -list.
 func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *testing.T) {
@@ -189,6 +208,15 @@ func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *test
 	}
 	moved := owner.Call("profile.lines", params{"folder": dir, "id": id, "function": "example.com/spin.Spin"}).Decode[listed]("")
 	differ(t, "what was not checked once the file changed", unchecked(moved.Answer), []string{"spin.go (it changed after the profile was captured, so its lines may not be the ones measured)"})
+
+	first, rest, _ := strings.Cut(pproftest.Sources["spin.go"], "\n")
+	if err := os.WriteFile(filepath.Join(dir, "spin.go"), []byte(first+" // "+strings.Repeat("x", 70<<10)+"\n"+rest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	below := owner.Call("profile.lines", params{"folder": dir, "id": id, "function": "example.com/spin.Spin"}).Decode[listed]("")
+	if got := below.Functions[0].Lines[0].Text; got != "for i := range n {" {
+		t.Errorf("a line below one of 70 KB has the text %q, want its own", got)
+	}
 }
 
 func TestAHeapProfileSaysWhereMemoryWasAllocated(t *testing.T) {
@@ -271,6 +299,12 @@ func TestTheFilesARowNamesAreFoundWhereItsCommandRan(t *testing.T) {
 	}
 	if got := owner.Call("profile.capture", params{"folder": dir, "path": "pkg"}).Decode[topped]("").Answer; got.State != code.Complete {
 		t.Errorf("the capture answered %+v, want it complete", got)
+	}
+
+	refused := owner.Call("profile.capture", params{"folder": dir, "path": "pkg", "sample": "alloc_space"}).AssertCode(api.CodeBadRequest).Err()
+	saved := owner.Call("profile.saved", params{"folder": dir}).Decode[[]tests.Capture]("profiles")
+	if refused == nil || !slices.ContainsFunc(saved, func(c tests.Capture) bool { return strings.Contains(refused.Message, "it is saved as "+c.ID) }) {
+		t.Errorf("a capture with a sample its profile lacks is refused with %v, want it to name the profile it saved", refused)
 	}
 
 	// A report that was there before the command ran is another run's.

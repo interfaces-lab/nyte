@@ -39,6 +39,7 @@ type Change struct {
 	Waiting    int          `json:"waiting,omitzero"`
 	WaitingIDs []id.Entry   `json:"waiting_ids,omitzero"`
 	Live       *Live        `json:"live,omitzero"`
+	Withdrawn  []Withdrawn  `json:"withdrawn,omitzero" jsonschema:"the messages a stop took back that no client has in a draft yet, oldest first: put them in the chat's draft, and call inbox.release once it is kept. While the client that asked for the stop with keep is connected they are left to it"`
 }
 
 type ChatHeader struct {
@@ -151,7 +152,7 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap 
 	defer forget()
 
 	for p.After > 0 {
-		if seq, ok := c.store.ChatSequence(p.Chat); !ok || seq != p.After {
+		if seq, ok := c.store.ChatSequence(p.Chat); !ok || seq != p.After || len(c.unclaimed(p.Chat)) > 0 {
 			break
 		}
 		if _, live, err := store.LiveRun(ctx, c.store, p.Chat); err != nil {
@@ -532,7 +533,7 @@ func header(chat store.Chat, tokens int64) ChatHeader {
 func (v *view) overlay(ctx context.Context) error {
 	c := v.chats
 	var work *working
-	v.change.Live = nil
+	v.change.Live, v.change.Withdrawn = nil, c.unclaimed(v.chat)
 	if v.going != nil {
 		work = c.workOf(v.going.ID)
 		waiting, retry, err := c.waitingOf(ctx, v.going.ID, work)

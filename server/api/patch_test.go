@@ -48,19 +48,11 @@ func items(raw jsontext.Value) ([]jsontext.Value, error) {
 
 func normal(tb testing.TB, raw []byte) string {
 	tb.Helper()
-	dec := jsontext.NewDecoder(bytes.NewReader(raw))
-	var out bytes.Buffer
-	enc := jsontext.NewEncoder(&out)
-	for {
-		tok, err := dec.ReadToken()
-		if err != nil {
-			break
-		}
-		if err := enc.WriteToken(tok); err != nil {
-			tb.Fatal(err)
-		}
+	out, err := jsontext.AppendFormat(nil, raw)
+	if err != nil {
+		tb.Fatalf("%s isn't one JSON value: %v", raw, err)
 	}
-	return out.String()
+	return string(out)
 }
 
 func roundTrip(t *testing.T, base, next string) string {

@@ -2,8 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
+	"strings"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
@@ -37,6 +41,17 @@ type Mark struct {
 	Query    string
 	Sequence Sequence
 	Chat     id.Chat
+}
+
+// SQLite's own lower knows only ASCII letters. By upper case first, σ and ς are one letter.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		text, ok := args[0].(string)
+		if !ok {
+			return nil, fmt.Errorf("fold takes text, not %T", args[0])
+		}
+		return strings.ToLower(strings.ToUpper(text)), nil
+	})
 }
 
 var Top = Mark{Sequence: Sequence(1<<63 - 1)}

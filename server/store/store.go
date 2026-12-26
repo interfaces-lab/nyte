@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -298,6 +299,37 @@ func InUse(path string) bool {
 	}
 	defer file.Close()
 	return errors.Is(unix.Flock(int(file.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK)
+}
+
+// Holder reads which process has the database, from the lock it holds on it.
+// lock is nil when no process holds one: what the file names then is of a
+// process that is gone, and its ID may be another's by now. pid is 0 when the
+// lock names no process. The holder writes the name after it takes the lock, so
+// the process named has yet to be found with the lock open.
+func Holder(path string) (pid int, lock fs.FileInfo, err error) {
+	file, err := os.Open(filepath.Clean(path) + ".lock")
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil, nil
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	defer file.Close()
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_SH|unix.LOCK_NB); !errors.Is(err, unix.EWOULDBLOCK) {
+		return 0, nil, err
+	}
+	if lock, err = file.Stat(); err != nil {
+		return 0, nil, err
+	}
+	named, err := io.ReadAll(io.LimitReader(file, 256))
+	if err != nil {
+		return 0, nil, err
+	}
+	first, _, _ := strings.Cut(string(named), "\n")
+	if pid, err = strconv.Atoi(first); err != nil || pid <= 1 {
+		return 0, lock, nil
+	}
+	return pid, lock, nil
 }
 
 func unlock(file *os.File) error {

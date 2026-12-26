@@ -142,6 +142,41 @@ func TestCancelingRegistrationStopsInFlightToolCallAndRecordsUnknown(t *testing.
 	}
 }
 
+func TestAnAnswerCountsThoughItsRegistrationEndsRightAfter(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	answering := make(chan struct{})
+	ext := extensiontest.Register(app, params{"name": "hello", "tools": []params{greet("other")}}).Respond("greet", func(c *extensiontest.Call) any {
+		close(answering)
+		c.AwaitCancel()
+		return params{"output": "sign in first", "outcome": "error"}
+	})
+
+	_, called := callTool(app, "greet", params{"who": "ada"})
+	<-answering
+	ext.Cancel().AssertCode(api.CodeCanceled)
+
+	called.End().JSON().
+		Equals("entry.message.outcome", "error").
+		Equals("entry.message.parts.0.text", "sign in first")
+}
+
+func TestStoppingARunStopsItsExtensionsToolCall(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	ext := extensiontest.Register(app, params{"name": "slow", "tools": []params{greet("other")}}).Hang("greet")
+
+	run, called := callTool(app, "greet", params{"who": "ada"})
+	running := ext.Await("greet")
+
+	app.Owner().Call("runs.stop", params{"chat": run.Chat, "run": run.ID}).AssertOK()
+	running.AwaitCancel()
+
+	called.End().JSON().Equals("entry.message.outcome", "stopped")
+}
+
 func TestAToolNameIsTakenOnceAndARegistrationCanBeTakenOver(t *testing.T) {
 	t.Parallel()
 
@@ -525,7 +560,7 @@ func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
 	owner.Call("mcp.login", login("l0", "keyed")).AssertCode(api.CodeBadRequest)
 
 	unserved := owner.Watch("mcp.login", login("l0", "linear"))
-	unserved.Next().Equals("type", "failed").Where("message", func(m string) bool { return strings.Contains(m, "no engine") })
+	unserved.Next().Equals("type", "failed").Where("message", func(m string) bool { return strings.Contains(m, "engine isn't connected") })
 	unserved.End().AssertOK()
 
 	app.Engine().Call("mcp.report", params{"name": "linear", "state": "needs_sign_in"}).AssertOK()
@@ -665,12 +700,44 @@ func TestSavingAFailedMCPServerAsItWasStartsItAgain(t *testing.T) {
 	}
 }
 
+func TestSavingAnMCPServerThatWorksAsItWasLeavesItRunning(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	restarted := make(chan string, 1)
+	app.Engine().Serve(func(_ context.Context, method string, _ jsontext.Value, _ func(any) error) (any, error) {
+		restarted <- method
+		return params{}, nil
+	}, "mcp")
+	files := params{"name": "files", "command": "npx"}
+	save := func(when string) {
+		t.Helper()
+
+		owner.Call("mcp.add", files).AssertOK()
+		if len(restarted) != 0 {
+			t.Fatalf("saving a server %s started it again", when)
+		}
+	}
+
+	owner.Call("mcp.add", files).AssertOK()
+	app.Engine().Call("mcp.report", params{"name": "files", "state": "starting"}).AssertOK()
+	save("that is starting")
+
+	extensiontest.Register(app, params{"name": "mcp__files", "tools": []params{greet("other")}})
+	app.Engine().Watch("mcp.watch", params{}).Next().Equals("servers.0.state", "connected")
+	save("that is connected")
+
+	app.Engine().Call("mcp.report", params{"name": "files", "state": "failed", "error": "npx not found"}).AssertOK()
+	save("that failed and is connected again")
+}
+
 func TestSigningOutOfAnMCPServerOrRemovingItForgetsItsSignIn(t *testing.T) {
 	t.Parallel()
 
 	app := nytetest.New(t)
-	owner, engine := app.Owner(), app.Engine()
-	engine.Serve(func(context.Context, string, jsontext.Value, func(any) error) (any, error) { return params{}, nil }, "mcp")
+	owner := app.Owner()
+	engine := app.Engine().Serve(func(context.Context, string, jsontext.Value, func(any) error) (any, error) { return params{}, nil }, "mcp")
 	view := func() *nytetest.JSON { return app.Engine().Watch("mcp.watch", params{}).Next() }
 
 	key := func(name, url string) string {
@@ -690,6 +757,10 @@ func TestSigningOutOfAnMCPServerOrRemovingItForgetsItsSignIn(t *testing.T) {
 	owner.Call("mcp.logout", params{"name": "docs"}).AssertOK()
 	view().Missing("servers.0.signed_in").Equals("servers.1.signed_in", true)
 	owner.Call("mcp.logout", params{"name": "gone"}).AssertCode(api.CodeNotFound)
+
+	engine.Close()
+	owner.Call("mcp.logout", params{"name": "paper"}).AssertOK()
+	view().Missing("servers.1.signed_in")
 
 	signIn()
 	owner.Call("mcp.remove", params{"name": "docs"}).AssertOK()

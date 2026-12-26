@@ -32,6 +32,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
 	"github.com/interfaces-lab/nyte/server/modules/imports"
 	"github.com/interfaces-lab/nyte/server/modules/language"
+	"github.com/interfaces-lab/nyte/server/modules/launch"
 	"github.com/interfaces-lab/nyte/server/modules/models"
 	"github.com/interfaces-lab/nyte/server/modules/moves"
 	"github.com/interfaces-lab/nyte/server/modules/observe"
@@ -142,6 +143,8 @@ type services struct {
 	pausing sync.Mutex
 	sleeps  int
 	asleep  bool
+
+	asked stopAsked
 }
 
 const (
@@ -181,13 +184,15 @@ type versionResult struct {
 	Address string `json:"address,omitzero"`
 	Home    string `json:"home,omitzero"`
 
-	StartedAt time.Time `json:"started_at,omitzero"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	StoppingAt time.Time `json:"stopping_at,omitzero"`
+	UnsavedID  string    `json:"unsaved_id,omitzero"`
 
 	Revision     int `json:"revision"`
 	OldestClient int `json:"oldest_client"`
 }
 
-func New(ctx context.Context, opts Options) (*App, error) {
+func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	started := time.Now().UTC()
 	st, err := store.Open(ctx, opts.Database)
 	if err != nil {
@@ -214,16 +219,28 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		}
 	}
 
-	a.review = review.New(st, func(write func()) { a.files.Exclusive(write) })
+	a.review = review.New(st, func() review.Files { return a.files })
 	if err = a.review.Load(ctx); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
 	a.files = workspace.New(opts.Workspace, a.review)
+	defer func() {
+		if failed != nil {
+			failed = errors.Join(failed, a.files.Close())
+		}
+	}()
+	if err = a.files.Restore(); err != nil && opts.Log != nil {
+		opts.Log.Error("couldn't put back all the unsaved text the last server kept", "error", err)
+	}
 	a.models = models.New(st)
 	if err = a.models.Restore(ctx); err != nil && opts.Log != nil {
 		opts.Log.Error("couldn't bring back the providers the engine last published", "error", err)
 	}
 	a.resources = resources.New(st, opts.Home, a.addedPrompts)
+	if err = a.resources.Load(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	a.files.Trusts = a.resources.Trusts
 	a.workspaces = workspaces.New(st, opts.Home)
 	a.canvas = canvas.New(st)
 	if a.activity, err = activity.New(activity.Options{
@@ -282,7 +299,11 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	// What a folder declares in its .nyte/code.json is read in one place,
 	// which is also where the owner's trust of the folder is checked.
 	declares := declared.New(st, opts.Home)
-	a.language = language.New(a.files, a.Trees, observe.Starts(declares.Language))
+	a.language = language.New(a.files, a.Trees, observe.Starts(declares.Language), a.resources)
+	a.resources.TrustChanged = func() {
+		a.files.Recheck()
+		a.language.Recheck()
+	}
 	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, observe.Declares(declares.Code))
 	// What a run left in its folder is checked once it has ended, through
 	// code.check as a client calls it, and kept with the run for the owner.
@@ -308,7 +329,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	a.secrets = secrets.New(opts.Secrets)
 	if err := a.secrets.Expire(); err != nil {
-		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), a.files.Close(), st.Close())
+		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), st.Close())
 	}
 	a.tailscale = tailscale.New(tailscale.Options{
 		Dir:      opts.Tailscale,
@@ -433,7 +454,7 @@ func Manifest() api.Manifest {
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
 		imports:    imports.New(imports.Options{}),
-		language:   language.New(nil, nil, nil),
+		language:   language.New(nil, nil, nil, nil),
 		models:     models.New(nil),
 		moves:      moves.New(moves.Options{}),
 		ports:      ports.New(nil),
@@ -496,6 +517,7 @@ func (a *App) Close() error {
 	a.pausing.Lock()
 	a.chats.Close()
 	a.pausing.Unlock()
+	a.canvas.Close()
 
 	return errors.Join(a.Tailscale.Close(), a.debug.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
@@ -506,12 +528,12 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 	about := func() versionResult {
 		name, _ := s.name.now()
 		address, _ := s.tailscale.Address()
-		return versionResult{Version: opts.Version, Build: opts.Build, Schema: s.schemaHash(), ID: serverID, Name: name, Address: address, Home: opts.Home, StartedAt: s.started, Revision: revision.Number, OldestClient: revision.OldestClient}
+		return versionResult{Version: opts.Version, Build: opts.Build, Schema: s.schemaHash(), ID: serverID, Name: name, Address: address, Home: opts.Home, StartedAt: s.started, StoppingAt: s.asked.since(), UnsavedID: s.files.UnsavedID(), Revision: revision.Number, OldestClient: revision.OldestClient}
 	}
 
 	r := api.NewRegistry(slices.Concat(
 		[]api.Method{
-			api.Define("server.version", "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest. The revision counts the changes to what clients see of the API, and a server of an earlier version, which leaves it out, is at 0. A client knows from its generated types the revision each method and param came in, so it can turn off what this server lacks. oldest_client is the oldest revision a client can be generated from and still read every answer: an older one has to be updated. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out.", func(context.Context, api.Caller, api.None) (versionResult, error) {
+			api.Define("server.version", "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest. The revision counts the changes to what clients see of the API, and a server of an earlier version, which leaves it out, is at 0. A client knows from its generated types the revision each method and param came in, so it can turn off what this server lacks. oldest_client is the oldest revision a client can be generated from and still read every answer: an older one has to be updated. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out. stopping_at is when server.stop was called, while it hasn't refused: a stop takes well under 30 seconds to answer, so a server that still reports it after that hangs. unsaved_id names the unsaved text of documents that this server and those before it were given. It stays the same over a restart that kept all of it, and is another when some may be lost, as in a crash. So a client gives unsaved text that a server took back only to a server with another unsaved_id. A server of an earlier version leaves it out, and keeps no text when it stops.", func(context.Context, api.Caller, api.None) (versionResult, error) {
 				return about(), nil
 			}, api.Repeatable),
 			api.Stream("server.watch", "Follow what server.version reports. The first event is that, and another comes whenever the server's name or its tailnet address changes. A device that saved the server keeps both as the last event has them, so a server renamed on its machine reads the same everywhere and one whose address changed is still reached. Cancel the request to stop.", func(ctx context.Context, _ api.Caller, _ api.None, emit func(versionResult) error) (api.None, error) {
@@ -545,15 +567,19 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 			api.Define("server.memory", "Report what the server holds. footprint is the memory the system charges it, where the system can say. go_heap and go_held are the Go heap in use and what the Go runtime holds. sqlite, sqlite_peak and sqlite_limit are what SQLite holds now, the most it has held and the budget it keeps to. connections counts the connections open to the database. The rest is what the server runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. The server logs a warning when its footprint passes budget. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
 				return s.readMemory(), nil
 			}, api.Repeatable),
-			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
+			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. The server keeps that text as it stops, and the next one has it again as unsaved text. A server that is killed or crashes loses what was typed since it started: documents.save writes it to the file. debugging lists the programs under a debugger, which end with the server where they are. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the programs under a debugger, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
 				return s.work(ctx)
 			}, api.Repeatable),
-			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.", func(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
-				if p.IfSafe {
-					return api.None{}, s.stopIfSafe(ctx, opts)
-				}
-
-				return api.None{}, s.stop(ctx, p, opts)
+			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, the programs under a debugger are ended, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, a program is under a debugger, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. Unsaved text is kept: the server writes it to files of its own before it waits for anything, and the next one puts it back in the documents before it answers a call. A file that changed on disk meanwhile is then a conflict. With if_kept, the call fails with conflict and names the files when some of that text can't be written, and the server carries on; without it the server stops all the same, and lost names them. Once the server has begun to stop, a call that changes a document or its unsaved text is refused with canceled, so no text is taken and then lost, and none that was dropped comes back.", func(ctx context.Context, _ api.Owner, p stopParams) (stopResult, error) {
+				var result stopResult
+				err := s.asked.stop(func() (err error) {
+					if p.IfSafe {
+						return s.stopIfSafe(ctx, opts)
+					}
+					result, err = s.stop(ctx, p, opts)
+					return err
+				})
+				return result, err
 			}, api.Local),
 		},
 		s.activity.Methods(),
@@ -564,6 +590,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.extensions.Methods(),
 		s.secrets.Methods(),
 		capabilities.Methods(),
+		launch.Methods(),
 		s.canvas.Methods(),
 		s.files.Methods(),
 		s.review.Methods(),

@@ -1606,6 +1606,7 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 		turns   []string
 		waiting []string
 		held    bool
+		results []string
 	}{
 		{
 			name: "a running run with a call open goes back in the queue, and the call's result is unknown",
@@ -1616,6 +1617,7 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 			},
 			turns:   []string{"queued: first"},
 			waiting: []string{"later"},
+			results: []string{"unknown"},
 		},
 		{
 			name: "a stopping run is stopped and its inbox stays held",
@@ -1626,6 +1628,7 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 			turns:   []string{"stopped: first"},
 			waiting: []string{"later"},
 			held:    true,
+			results: []string{"unknown"},
 		},
 	}
 
@@ -1650,10 +1653,14 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 				t.Errorf("after a restart the inbox holds %q, held %t; want %q, held %t", got, seen.Chat.Held, c.waiting, c.held)
 			}
 
+			var results []string
 			for _, e := range s.path(s.chat) {
-				if e.Message.Role == "tool" && e.Message.Outcome != "unknown" {
-					t.Errorf("the call left open has the result %q, want unknown", e.line())
+				if e.Message.Role == "tool" {
+					results = append(results, e.Message.Outcome)
 				}
+			}
+			if !slices.Equal(results, c.results) {
+				t.Errorf("after a restart the calls have the results %q, want %q", results, c.results)
 			}
 		})
 	}

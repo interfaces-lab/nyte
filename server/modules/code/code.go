@@ -66,8 +66,9 @@ type Answer struct {
 	Provider  string      `json:"provider,omitzero" jsonschema:"the language server that answered, or that serves the file and could not; absent when none serves it or several answered"`
 	Checked   string      `json:"checked,omitzero" jsonschema:"a count of what was checked, where the method gives one; the method's description says what complete means"`
 	Unchecked []Unchecked `json:"unchecked,omitzero" jsonschema:"what a partial answer did not check, sorted"`
-	Reason    string      `json:"reason,omitzero" jsonschema:"why an answer is unavailable: the provider does not offer the operation, or it is not installed, with what to install, or it failed"`
+	Reason    string      `json:"reason,omitzero" jsonschema:"why an answer is unavailable: the provider does not offer the operation, or it is not installed, with what to install, or it failed, or it is not started because it would run what is in a folder that is not trusted"`
 	Declared  string      `json:"declared,omitzero" jsonschema:"what the folder's .nyte/code.json declares for the provider that it was started without, and why: the folder is not trusted, or the file can't be read. Absent when it declares nothing for it, or it was used"`
+	Untrusted string      `json:"untrusted,omitzero" jsonschema:"what of the folder's the provider ran without, such as the folder's own TypeScript, because the folder is not trusted. Only its owner can trust it, as workspace.trust says. Absent when nothing was left out"`
 }
 
 type Unchecked struct {
@@ -109,9 +110,9 @@ type Symbol struct {
 
 type Provider struct {
 	Name    string         `json:"name"`
-	State   language.State `json:"state" jsonschema:"ready, failed or missing; never starting, since the call waits"`
+	State   language.State `json:"state" jsonschema:"ready, failed, missing, or untrusted for one that is not started because it would run what is in a folder that is not trusted; never starting, since the call waits"`
 	Root    string         `json:"root,omitzero" jsonschema:"the absolute folder it runs for; absent when it isn't running"`
-	Message string         `json:"message,omitzero" jsonschema:"why it failed, or what to install"`
+	Message string         `json:"message,omitzero" jsonschema:"why it failed or is not started, what to install, or what it runs without because the folder is not trusted"`
 	Files   int            `json:"files,omitzero" jsonschema:"how many files it serves under the folder asked about; absent when one file was"`
 	Offers  []string       `json:"offers,omitzero" jsonschema:"the engine's operations it offers, among definition, references, symbols, check, rename, implementations, callers, callees, supertypes, subtypes, actions, extract, inline, move, signature, fix, format, imports, implement, generate, deps, upgrade and tidy"`
 	Lacks   []string       `json:"lacks,omitzero" jsonschema:"the engine's operations it does not offer"`
@@ -228,6 +229,9 @@ func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (def
 		found, err = q.places(t.server, defines.method, t.place, nil)
 		return err
 	})
+	if refused(err) {
+		return definitionResult{Answer: q.unavailable(t.server.Name(), firstLine(err.Error()))}, nil
+	}
 	if err != nil {
 		return definitionResult{}, err
 	}
@@ -309,6 +313,9 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 			found, err = q.outline(server, file)
 			return err
 		})
+		if refused(err) {
+			return symbolsResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
+		}
 		if err != nil {
 			return symbolsResult{}, err
 		}
@@ -429,15 +436,15 @@ func (q *query) providerStatus(file string) (Provider, error) {
 	server, err := q.serve(file)
 	if unavail, ok := errors.AsType[*unavailableError](err); ok {
 		state := language.StateMissing
-		if unavail.state == language.StateFailed {
-			state = language.StateFailed
+		if unavail.state == language.StateFailed || unavail.state == language.StateUntrusted {
+			state = unavail.state
 		}
 		return Provider{Name: unavail.answer.Provider, State: state, Message: unavail.answer.Reason}, nil
 	}
 	if err != nil {
 		return Provider{}, err
 	}
-	found := Provider{Name: server.Name(), State: language.StateReady, Root: server.Root()}
+	found := Provider{Name: server.Name(), State: language.StateReady, Root: server.Root(), Message: server.Without()}
 	for _, op := range operations {
 		if op.offeredBy(server) || op == checks && server.Checks() {
 			found.Offers = append(found.Offers, op.name)

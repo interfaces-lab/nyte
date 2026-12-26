@@ -295,3 +295,13 @@ func TestARenderAnswersWithTheLayoutFindingsOfTheVersionItKept(t *testing.T) {
 		t.Errorf("canvas.watch = %+v, want the canvas kept without an error", kept)
 	}
 }
+
+func TestAServerThatStopsFirstKeepsTheIslandsOfAReplyItSaved(t *testing.T) {
+	t.Parallel()
+
+	d := newDrawing(t)
+	d.claimed.Append(params{"type": "text", "text": "Here:\n\n```ui\n<Stat label=\"Runs\" value={3} />\n```\n"}).AssertOK()
+	d.app.Restart()
+
+	d.app.Owner().Watch("canvas.watch", params{"chat": d.chat}).Next().Count("canvases", 1).Missing("canvases.0.error")
+}

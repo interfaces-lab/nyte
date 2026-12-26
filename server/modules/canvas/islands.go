@@ -44,10 +44,19 @@ type replyDraft struct {
 	views []*IslandView
 }
 
+// Close waits until the islands of every reply saved so far are kept. The store
+// has to be open till then.
+func (s *Service) Close() { s.keeping.Wait() }
+
 func (s *Service) ReplyText(in chats.ReplyText) {
 	d := &s.drafts
 	if in.Item == "" {
-		go s.keepIslands(in.Chat, in.Entry, in.Text, d.takeReplies(in.Items))
+		finals := d.takeReplies(in.Items)
+		s.keeping.Go(func() {
+			if err := s.keepIslands(in.Chat, in.Entry, in.Text, finals); err != nil && s.records.Log != nil {
+				s.records.Log.Error("couldn't keep the ui islands of a reply", "chat", in.Chat, "entry", in.Entry, "error", err)
+			}
+		})
 		return
 	}
 	d.mu.Lock()
@@ -147,10 +156,10 @@ func (d *drafts) forgetReply(reply *replyDraft) {
 	}
 }
 
-func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals map[string]*IslandView) {
+func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals map[string]*IslandView) error {
 	islands := ExtractIslands(text)
 	if len(islands) == 0 {
-		return
+		return nil
 	}
 	kept := make([]store.Canvas, len(islands))
 	for i, island := range islands {
@@ -164,7 +173,7 @@ func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals 
 		kept[i].Code, kept[i].Runtime, kept[i].Error = code, runtime, strings.Join(errs, "\n")
 	}
 	ctx := context.Background()
-	_ = s.records.Write(ctx, func(tx *store.Tx) error {
+	return s.records.Write(ctx, func(tx *store.Tx) error {
 		if _, found, err := store.GetChat(ctx, tx, chat); err != nil || !found {
 			return err
 		}

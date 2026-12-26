@@ -76,15 +76,10 @@ func (s *services) work(ctx context.Context) (Work, error) {
 		return Work{}, err
 	}
 
-	work := Work{Runs: workRuns(going), Terminals: s.workTerminals(), Subagents: s.workSubagents(), Documents: []WorkDocument{}}
+	work := Work{Runs: workRuns(going), Terminals: s.workTerminals(), Subagents: s.workSubagents(), Documents: []WorkDocument{}, Debugging: s.workDebugging()}
 
 	for _, path := range s.files.Unsaved() {
 		work.Documents = append(work.Documents, WorkDocument{Path: path})
-	}
-
-	work.Debugging = []WorkDebug{}
-	for _, going := range s.debug.Sessions(nil) {
-		work.Debugging = append(work.Debugging, WorkDebug{Session: going.ID, Target: going.Target, Folder: going.Folder, Chat: going.Chat})
 	}
 
 	return work, nil
@@ -122,6 +117,16 @@ func (s *services) workSubagents() []WorkSubagent {
 	}
 
 	return subagents
+}
+
+func (s *services) workDebugging() []WorkDebug {
+	debugging := []WorkDebug{}
+
+	for _, going := range s.debug.Sessions(nil) {
+		debugging = append(debugging, WorkDebug{Session: going.ID, Target: going.Target, Folder: going.Folder, Chat: going.Chat})
+	}
+
+	return debugging
 }
 
 func (s *services) workTerminals() []WorkTerminal {

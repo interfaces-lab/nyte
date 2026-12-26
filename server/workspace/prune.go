@@ -105,7 +105,7 @@ func (w *Workspace) pruneObjects(ctx context.Context, dir string, roots []string
 	if size == 64 {
 		format = "sha256"
 	}
-	if _, err = ask(ctx, scratch, nil, nil, "init", "-q", "--bare", "--object-format="+format, scratch); err != nil {
+	if _, err = look(ctx, scratch, nil, nil, "init", "-q", "--bare", "--object-format="+format, scratch); err != nil {
 		return err
 	}
 	var named []byte
@@ -114,7 +114,7 @@ func (w *Workspace) pruneObjects(ctx context.Context, dir string, roots []string
 			named = append(append(named, root...), '\n')
 		}
 	}
-	out, err := ask(ctx, scratch, []string{"GIT_DIR=" + scratch, "GIT_OBJECT_DIRECTORY=" + dir}, named, "rev-list", "--objects", "--missing=allow-any", "--ignore-missing", "--stdin")
+	out, err := look(ctx, scratch, []string{"GIT_DIR=" + scratch, "GIT_OBJECT_DIRECTORY=" + dir}, named, "rev-list", "--objects", "--missing=allow-any", "--ignore-missing", "--stdin")
 	if err != nil {
 		return err
 	}

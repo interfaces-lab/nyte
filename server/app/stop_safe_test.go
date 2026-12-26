@@ -44,6 +44,19 @@ func startSleep(t *testing.T, r *nytetest.App) string {
 	return term
 }
 
+// debugged starts a program under a debugger. It returns the program's file.
+func debugged(t *testing.T, r *nytetest.App) string {
+	t.Helper()
+
+	folder, program := t.TempDir(), "worker.silent"
+	if err := os.WriteFile(filepath.Join(folder, program), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.Owner().Call("debug.launch", params{"folder": folder, "kind": "program", "path": program, "wait": 0}).AssertOK()
+
+	return program
+}
+
 // assertClaims fails the test unless the engine claims every run in runs again,
 // and one for a message sent now, and can finish them.
 func assertClaims(t *testing.T, r *nytetest.App, claims *claims, runs ...string) {
@@ -141,6 +154,62 @@ func TestAStopIfSavedIsRefusedOnlyForUnsavedTextAndAStoppingServerTakesNone(t *t
 	stopping.End().AssertOK()
 }
 
+func TestNothingChangesUnsavedTextBetweenItsKeepingAndTheStop(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	folder := t.TempDir()
+	unsaved(t, r, folder, "notes.txt")
+	unsaved(t, r, folder, "dropped.txt")
+
+	sendTo(t, r, newChat(r))
+	held := claims.take()
+	openCall(t, r.Engine(), held.Run.ID, "call_push")
+	at := func(path string, more params) params {
+		more["folder"], more["path"] = folder, path
+		return more
+	}
+	r.Owner().Call("documents.change", at("notes.txt", params{"version": 2, "changes": []params{{"text": "at the last moment"}}})).AssertOK()
+	r.Owner().Call("documents.reload", at("dropped.txt", params{})).AssertOK()
+
+	r.Owner().Call("server.stop", params{"if_saved": true}).AssertCode(api.CodeConflict)
+	r.Owner().Call("server.version", nil).JSON().Missing("stopping_at")
+	stopping := r.Owner().Watch("server.stop", params{"if_kept": true})
+	refused := func(method string, p params) {
+		t.Helper()
+
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			if err := r.Owner().Call(method, p).Err(); err != nil {
+				if err.Code != api.CodeCanceled {
+					t.Errorf("%s while the server stops fails with %v, want canceled", method, err)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s is still taken while the server stops", method)
+			}
+		}
+	}
+	refused("documents.change", at("clean.txt", params{"version": 1, "changes": []params{}}))
+	refused("documents.change", at("notes.txt", params{"version": 3, "changes": []params{{"text": "late"}}}))
+	refused("documents.reload", at("notes.txt", params{}))
+	refused("documents.save", at("notes.txt", params{}))
+	refused("files.move", params{"folder": folder, "from": "notes.txt", "to": "moved.txt"})
+	if at := r.Owner().Call("server.version", nil).Decode[time.Time]("stopping_at"); at.IsZero() {
+		t.Error("server.version doesn't say that the server is stopping")
+	}
+	if stopping.Answered() {
+		t.Error("the server stopped without waiting for the open tool call")
+	}
+	r.Clock().Pass(10 * time.Second)
+	stopping.End().AssertOK()
+
+	r.Restart()
+	r.Owner().Call("documents.read", at("notes.txt", params{})).JSON().Equals("text", "at the last moment").Equals("dirty", true)
+	r.Owner().Call("documents.read", at("dropped.txt", params{})).JSON().Equals("text", "saved").Missing("dirty")
+}
+
 func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 	t.Parallel()
 
@@ -190,6 +259,15 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 				if work := r.Owner().Call("server.work", nil).Decode[workRead](""); len(work.Terminals) != 1 || work.Terminals[0].ID != term {
 					t.Errorf("after the refused stop the terminals are %+v, want %s still running its command", work.Terminals, term)
 				}
+			}
+		}},
+		{"a program under a debugger", func(t *testing.T, r *nytetest.App, _ *claims) (string, func()) {
+			t.Helper()
+
+			program := debugged(t, r)
+
+			return `"` + program + `" is under a debugger and would end`, func() {
+				r.Owner().Call("server.work", nil).JSON().Count("debugging", 1).Equals("debugging.0.target", program)
 			}
 		}},
 		{"a document's unsaved text", func(t *testing.T, r *nytetest.App, _ *claims) (string, func()) {
@@ -290,6 +368,11 @@ func TestWorkThatStartsWhileASafeStopLooksRefusesIt(t *testing.T) {
 			startSleep(t, r)
 
 			return "would end", true
+		}},
+		{"a program under a debugger", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
+			t.Helper()
+
+			return debugged(t, r), true
 		}},
 		{"a document's change", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
 			t.Helper()

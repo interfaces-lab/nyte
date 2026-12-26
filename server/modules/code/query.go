@@ -79,9 +79,11 @@ type query struct {
 }
 
 type queryResources struct {
-	serversMu  sync.Mutex
-	servers    []*language.Server
-	dirKeys    map[dirRow]language.ProviderKey
+	serversMu sync.Mutex
+	servers   []*language.Server
+	dirKeys   map[dirRow]language.ProviderKey
+	// guarded is what providers ran without because a folder isn't trusted.
+	guarded    []string
 	texts      map[string][]string
 	unloadedMu sync.Mutex
 	// unloaded is the files a server refused until shown in this query; findTwins trusts only these when the server is whole.
@@ -160,7 +162,7 @@ func (q *query) providerKey(file string) (language.ProviderKey, error) {
 	if err != nil {
 		return language.ProviderKey{}, err
 	}
-	key, err := q.code.language.ProviderFor(q.folder, rel)
+	key, err := q.code.language.ProviderFor(q.ctx, q.folder, rel)
 	if err != nil {
 		return language.ProviderKey{}, err
 	}
@@ -225,11 +227,17 @@ func (q *query) serve(file string) (*language.Server, error) {
 		return nil, err
 	}
 	q.hold(server)
+	if without := server.Without(); without != "" {
+		if note := server.Name() + " " + without; !slices.Contains(q.guarded, note) {
+			q.guarded = append(q.guarded, note)
+			slices.Sort(q.guarded)
+		}
+	}
 	return server, q.noteDeclarationUnused(server.Name())
 }
 
 func (q *query) unavailable(provider, reason string) Answer {
-	return Answer{State: Unavailable, Provider: provider, Reason: q.relativeIn(reason), Declared: q.unused}
+	return Answer{State: Unavailable, Provider: provider, Reason: q.relativeIn(reason), Declared: q.unused, Untrusted: strings.Join(q.guarded, "; ")}
 }
 
 func (q *query) relativeIn(reason string) string {
@@ -260,6 +268,8 @@ func (q *query) unservedAnswer(unserved *language.UnservedError) Answer {
 		return q.unavailable("", unserved.Error())
 	case unserved.State == language.StateMissing:
 		return q.unavailable(unserved.Server, fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why))
+	case unserved.State == language.StateUntrusted:
+		return q.unavailable(unserved.Server, fmt.Sprintf("%s is not started: %s", unserved.Server, unserved.Why))
 	}
 	return q.unavailable(unserved.Server, firstLine(unserved.Why))
 }
@@ -382,10 +392,10 @@ func (q *query) answer(provider, checked string) Answer {
 		checked += q.other
 	}
 	if len(q.gaps) == 0 {
-		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
+		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused, Untrusted: strings.Join(q.guarded, "; ")}
 	}
 	slices.SortFunc(q.gaps, Unchecked.Compare)
-	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.CompactFunc(q.gaps, Unchecked.Same), Declared: q.unused}
+	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.CompactFunc(q.gaps, Unchecked.Same), Declared: q.unused, Untrusted: strings.Join(q.guarded, "; ")}
 }
 
 func (q *query) gap(what, why string, files ...string) {

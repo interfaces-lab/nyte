@@ -67,20 +67,6 @@ func (w *Workspace) Exclusive(fn func()) {
 	fn()
 }
 
-func Fold(ctx context.Context, base, prev, next []byte) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "nyte-fold-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	for name, body := range map[string][]byte{"base": base, "prev": prev, "next": next} {
-		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
-			return nil, err
-		}
-	}
-	return ask(ctx, dir, nil, nil, "merge-file", "-p", "--ours", "base", "prev", "next")
-}
-
 func readWithin(root *os.Root, path string) ([]byte, bool) {
 	switch info, err := root.Stat(path); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -98,7 +84,7 @@ func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byt
 		if !ok {
 			return ""
 		}
-		out, err := ask(within, r.root, r.ownObjects(), content, "hash-object", "-w", "--stdin", "--path="+inside)
+		out, err := r.ask(within, r.ownObjects(), content, "hash-object", "-w", "--stdin", "--path="+inside)
 		if err != nil {
 			return ""
 		}
@@ -127,11 +113,11 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 			listed = fmt.Appendf(listed, "%s %s\t%s\x00", mode, id, inside)
 		}
 		if len(listed) > 0 {
-			if _, err := ask(within, r.root, env, listed, "update-index", "-z", "--index-info"); err != nil {
+			if _, err := r.ask(within, env, listed, "update-index", "-z", "--index-info"); err != nil {
 				return ""
 			}
 		}
-		out, err := ask(within, r.root, env, nil, "write-tree")
+		out, err := r.ask(within, env, nil, "write-tree")
 		if err != nil {
 			return ""
 		}

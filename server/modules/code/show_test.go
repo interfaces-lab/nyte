@@ -41,7 +41,7 @@ func TestShowIsTheWholeDeclarationAndEachThatUsesItOnce(t *testing.T) {
 		"app/main.ts":      "import ../lib/host.ts\nuse host\n",
 	})
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	first := owner.Call("code.show", params{"folder": dir, "symbol": "host", "uses": true})
 	got := first.Decode[shown]("")
@@ -66,7 +66,7 @@ func TestShowFindsAMethodByItsOwnNameAsCodeWritesIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	open := []string{`lib/host.ts:3-3 Box.open [] "  def open"`}
 	for _, name := range []string{"open", "Box.open", "(*Box).open", "open()", "lib/host.ts:open"} {
@@ -78,10 +78,14 @@ func TestShowFindsAMethodByItsOwnNameAsCodeWritesIt(t *testing.T) {
 	if want := []string{`app/other.ts:1-1 host [] "def host"`, `lib/host.ts:1-1 host [] "def host"`}; !slices.Equal(blocks(both.Declarations), want) {
 		t.Errorf("code.show of a name two functions have answers\n%s\nwant both\n%s", strings.Join(blocks(both.Declarations), "\n"), strings.Join(want, "\n"))
 	}
-	for _, user := range both.Users {
-		if user.Path == "app/other.ts" != slices.Equal(user.Uses[0].Of, []int{0}) {
-			t.Errorf("the use at %s:%d is of %v, want app/other.ts to use the first host and the others the second", user.Path, user.Uses[0].Line, user.Uses[0].Of)
-		}
+	users := []string{
+		`app/main.ts:3-3  [{3 7 [1]}] "  use host"`,
+		`app/other.ts:2-2  [{2 5 [0]}] "use host"`,
+		`lib/host.ts:5-5  [{5 5 [1]}] "use host"`,
+		`lib/index.ts:2-2 host [{2 7 [1]}] "alias host"`,
+	}
+	if !slices.Equal(blocks(both.Users), users) {
+		t.Errorf("what uses the two is\n%s\nwant app/other.ts to use the first host and the others the second\n%s", strings.Join(blocks(both.Users), "\n"), strings.Join(users, "\n"))
 	}
 	owner.Call("code.show", params{"folder": dir, "symbol": "nowhere"}).AssertCode("not_found")
 }
@@ -99,7 +103,7 @@ func TestWhatIsNotCheckedOfOneSymbolIsNotSaidOfAnother(t *testing.T) {
 	})
 	lsptest.Install(t, dir, "typescript-language-server")
 	lsptest.Install(t, dir, "basedpyright-langserver")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	got := owner.Call("code.show", params{"folder": dir, "symbol": "host", "uses": true}).Decode[shown]("")
 	left := []code.Unchecked{{What: "1 file in .", Why: "outside two, the root of pyright", Files: []string{"three/uses.py"}}}
@@ -124,7 +128,7 @@ func TestCodeThatCannotBeReadIsNotChecked(t *testing.T) {
 				}
 			}
 			lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_HOLD=textDocument/documentSymbol", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
-			owner := nytetest.New(t).Owner()
+			owner := nytetest.Trusting(t)
 
 			// The first outline finds host. Its file is changed before the second,
 			// and the pipes are gone, which hold no request after that.
@@ -154,7 +158,7 @@ func TestAnOutlineTheServerRefusesIsNotChecked(t *testing.T) {
 		"main.ts":      "import closed.ts\nuse boot\n",
 	})
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_CLOSED=closed")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	left := []code.Unchecked{{What: "the outline of closed.ts", Why: "typescript: no outline for closed.ts"}}
 
 	// Without its outline, a call in boot reads as one outside any declaration.

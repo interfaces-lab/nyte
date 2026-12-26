@@ -23,10 +23,15 @@ const (
 	reportTail = 3 << 10
 )
 
-func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, command string) (string, chats.Outcome) {
+func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, command string, within time.Duration) (string, chats.Outcome) {
 	chat, run, job := call.Chat(), call.Run(), id.NewTerminal()
 	if err := b.terminals.Start(context.WithoutCancel(ctx), terminals.Terminal{ID: job, Folder: dir, Command: command, Chat: &chat, Columns: jobColumns, Rows: jobRows}); err != nil {
 		return "Couldn't start the job: " + err.Error(), chats.OutcomeError
+	}
+
+	var limit <-chan time.Time
+	if within > 0 {
+		limit = time.After(within)
 	}
 
 	returned, exited, err := b.terminals.Exited(job)
@@ -55,7 +60,7 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 		return "Couldn't report the job: " + err.Error(), chats.OutcomeError
 	}
 
-	go b.followJob(context.WithoutCancel(ctx), chats.Job{ID: job, Command: record.Title}, holder, record, exited)
+	go b.followJob(context.WithoutCancel(ctx), chats.Job{ID: job, Command: record.Title}, holder, record, exited, limit)
 
 	text, _, err := b.terminals.Text(job)
 	if err != nil {
@@ -64,7 +69,7 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 	return fmt.Sprintf("Running in the background as job %s. Its result will arrive as a message once it ends; until then, read it or stop it with job. So far it printed:\n%s", job, clip(text)), chats.OutcomeOK
 }
 
-func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.Holder, record activity.Record, exited <-chan struct{}) {
+func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.Holder, record activity.Record, exited <-chan struct{}, limit <-chan time.Time) {
 	acting, stopActing := context.WithCancel(ctx)
 	go func() {
 		for {
@@ -76,7 +81,14 @@ func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.
 		}
 	}()
 
-	<-exited
+	timedOut := false
+	select {
+	case <-exited:
+	case <-limit:
+		timedOut = true
+		_ = b.terminals.Stop(ctx, job.ID)
+		<-exited
+	}
 	stopActing()
 
 	defer holder.Release()
@@ -86,12 +98,15 @@ func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.
 		return
 	}
 	record.State, record.Actions, record.Msg = activity.StateDone, nil, exitNote(*exit.Code)
+	if timedOut {
+		record.Msg = "Ended at its time limit."
+	}
 	if *exit.Code != 0 {
 		record.State = activity.StateError
 	}
 	holder.Update(record)
 
-	if ended, _ := b.terminals.Job(job.ID); ended.Stopped {
+	if ended, _ := b.terminals.Job(job.ID); ended.Stopped && !timedOut {
 		return
 	}
 	printed := supervisor.Clip{Head: reportHead, Tail: reportTail}

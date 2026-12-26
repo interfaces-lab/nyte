@@ -34,7 +34,7 @@ func (w *Workspace) Worktree(ctx context.Context, folder, name, branch, from str
 		if from == "" {
 			from = "HEAD"
 		}
-		if _, err := runGit(ctx, source.root, "worktree", "add", "-q", "-b", branch, "--", root, from); err != nil {
+		if _, err := source.run(ctx, "worktree", "add", "-q", "-b", branch, "--", root, from); err != nil {
 			return "", err
 		}
 		return filepath.Join(root, inside), nil

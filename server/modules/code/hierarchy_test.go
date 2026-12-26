@@ -78,7 +78,7 @@ func TestCallersAreEveryCallWithTheFunctionItIsIn(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, calls)
 	lsptest.Install(t, dir, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	want := []string{
 		"app/main.ts:3:8 call host, in function start",
@@ -112,7 +112,7 @@ func TestACallInAnotherViewIsFoundFromTheFunctionAroundIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, calls)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	got := owner.Call("code.callers", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[called]("")
 	differ(t, "the callers of lib/host.ts:host", sites(got.Callers), []string{
@@ -132,7 +132,7 @@ func TestCalleesAreNeverNoneForAFunctionThatCalls(t *testing.T) {
 	lsptest.Install(t, dir, "typescript-language-server")
 	blind := tree(t, calls)
 	lsptest.Install(t, blind, "typescript-language-server", "NYTE_TEST_LACKS=signatureHelpProvider")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	host := []string{"lib/host.ts:1:5 function host"}
 	for _, each := range []struct {
@@ -175,7 +175,7 @@ func TestImplementationsAndTheTypesAboveAndBelow(t *testing.T) {
 	files["pyproject.toml"] = ""
 	dir := tree(t, files)
 	lsptest.Install(t, dir, "basedpyright-langserver")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	under := []string{"round.py:2:7 class Circle", "shape.py:3:7 class Square"}
 	answer := code.Answer{State: code.Complete, Provider: "pyright", Checked: "3 files mention Shape; asked about 1 mention it did not list"}
@@ -206,7 +206,7 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 	files["package.json"] = "{}\n"
 	dir := tree(t, files)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// The row of the TypeScript servers says what their answer leaves out.
 	got := owner.Call("code.implementations", params{"folder": dir, "symbol": "Shape"}).Decode[implemented]("")
@@ -247,7 +247,7 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 	// The server asks to hear of changes on disk, so what it has loaded
 	// stays known between calls.
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log, "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// The server lists a kind in a file it loads only once asked about it,
 	// whether or not it was asked before. The file it refuses is named.
@@ -297,7 +297,7 @@ func TestAFileAnEditorShowsIsNotTakenForOneTheServerLoadedAtTheStart(t *testing.
 	t.Parallel()
 	dir := tree(t, spread)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	owner.Watch("documents.open", params{"folder": dir, "path": "app/box.go"}).Next()
 	got := owner.Call("code.implementations", params{"folder": dir, "symbol": "Shape"}).Decode[implemented]("")
@@ -324,7 +324,7 @@ func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *te
 	})
 	folder, deps := filepath.Join(dir, "repo"), filepath.Join(dir, "deps", "shape.ts")
 	lsptest.Install(t, folder, "typescript-language-server")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 	type counted struct {
 		Outside int `json:"outside"`
 	}
@@ -394,7 +394,7 @@ func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
 		"app/only_foreign.go": "import ../lib/host.go\ndef far\n  call host\n\ncall host\n",
 	})
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	for symbol, twin := range map[string]string{"lib/host.go:host": "lib/host_foreign.go:1", "lib/host_foreign.go:host": "lib/host.go:1"} {
 		first := owner.Call("code.callers", params{"folder": dir, "symbol": symbol})
@@ -435,7 +435,7 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		"ext/go.mod":       "module example.com/ext\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 		"ext/ext.go":       "package ext\n\nimport \"example.com/lib\"\n\ntype Outside struct{}\n\nfunc (Outside) Read() string { return \"\" }\n\nfunc Run() string { return lib.Use(Outside{}, nil) }\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/lib.go"}).Decode[served]("")
 	if len(status.Providers) != 1 || !offers(status.Providers[0], "implementations", "callers", "callees", "supertypes", "subtypes") {
@@ -541,7 +541,7 @@ func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 		"cmd/app/main.go":       "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/tw/power\"\n)\n\nfunc main() { fmt.Println(power.Online()) }\n",
 		"cmd/app/shut.go":       "package main\n\nimport \"io\"\n\ntype door struct{}\n\nfunc (door) Close() error { return nil }\n\nvar _ io.Closer = door{}\n",
 	})
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	// The standard library has many types that close, and the folder one.
 	type counted struct {
@@ -615,12 +615,10 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	owner := nytetest.New(t).Owner()
+	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/src/shape.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || status.Providers[0].State != "ready" {
-		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
-	}
+	typescriptReady(t, status)
 	if !offers(status.Providers[0], "implementations", "callers", "callees", "actions", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
 		t.Errorf("the provider of lib/src/shape.ts is %+v, want it to offer implementations, callers, callees, actions and what the engine knows its actions for, and to lack supertypes, subtypes and the rest", status.Providers[0])
 	}
