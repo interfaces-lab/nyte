@@ -94,6 +94,8 @@ const UNANSWERED =
   "The connection dropped before the server answered, so this may have gone through.";
 const CUT_SHORT = "The connection dropped before this finished.";
 
+const STARTING: ReadonlySet<Method> = new Set<Method>(["tests.follow"]);
+
 const WAITING: ReadonlySet<Method> = new Set<Method>([
   "blobs.read",
   "canvas.read",
@@ -635,7 +637,10 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         live =
           methods[method].repeatable === true
             ? await repeatableServer(opts?.signal)
-            : await connected(opts?.signal);
+            : await connected(
+                opts?.signal,
+                STARTING.has(method) ? new ServerError("unavailable", UNSENT) : undefined,
+              );
         const nextParams = watchParams(method, params, lastSequence, clearAfter);
         const iter = live.watch(method, nextParams, opts)[Symbol.asyncIterator]();
         try {

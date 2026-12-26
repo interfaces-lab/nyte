@@ -437,6 +437,11 @@ func (t *Terminals) launch(ctx context.Context, listed Terminal, dir, program st
 	if err != nil {
 		screen.Close()
 
+		// A process that can't start in its folder blames its program.
+		if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
+			return nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("The folder %s isn't there", dir)}
+		}
+
 		return nil, err
 	}
 

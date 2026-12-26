@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 type scripted struct {
@@ -24,6 +26,7 @@ type scripted struct {
 	next       int
 	waiting    map[string]chan jsontext.Value
 	texts      map[string]heldText
+	wholes     int
 	started    jsontext.Value
 	asked      jsontext.Value
 	pushed     jsontext.Value
@@ -55,20 +58,9 @@ type (
 	}
 )
 
-func scriptedServer(t *testing.T, dir, path string, sections []string, willRename string) {
+func scriptedServer(t *testing.T, dir, command string, sections []string, willRename string) {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(dir, path)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := fmt.Sprintf("#!/bin/sh\nNYTE_TEST_LANGUAGE_SERVER=scripted NYTE_TEST_SECTIONS='%s' NYTE_TEST_WILL_RENAME='%s' exec '%s'\n", strings.Join(sections, ","), willRename, self)
-	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	lsptest.Install(t, dir, command, "NYTE_TEST_LANGUAGE_SERVER=scripted", "NYTE_TEST_SECTIONS='"+strings.Join(sections, ",")+"'", "NYTE_TEST_WILL_RENAME='"+willRename+"'")
 }
 
 func serveScripted(in io.Reader, out io.Writer) {
@@ -188,6 +180,7 @@ func (s *scripted) notified(m rpc) {
 		held := s.texts[uri]
 		for _, change := range p.ContentChanges {
 			if change.Range == nil {
+				s.wholes++
 				held.Text = change.Text
 				continue
 			}
@@ -228,8 +221,19 @@ func (s *scripted) request(m rpc) {
 			return
 		}
 	case "textDocument/diagnostic":
+		var p struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
 		s.mu.Lock()
 		items := []any{}
+		for line, text := range strings.Split(s.texts[p.TextDocument.URI].Text, "\n") {
+			if strings.Contains(text, "wrong") {
+				items = append(items, map[string]any{"range": span(line, 0, line, 0), "message": fmt.Sprintf("wrong, after %d whole texts", s.wholes)})
+			}
+		}
 		if s.diagnosis != "" {
 			items = append(items, map[string]any{"range": span(0, 0, 0, 0), "message": s.diagnosis})
 		}

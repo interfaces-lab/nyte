@@ -132,7 +132,6 @@ type fakeRequest struct {
 	Seq       int    `json:"seq"`
 	Type      string `json:"type"`
 	Command   string `json:"command"`
-	Success   bool   `json:"success"`
 	Arguments struct {
 		Name    string   `json:"name"`
 		Value   string   `json:"value"`

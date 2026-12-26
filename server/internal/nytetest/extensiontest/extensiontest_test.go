@@ -1,41 +1,20 @@
 package extensiontest
 
 import (
-	"fmt"
-	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-type failures struct {
-	testing.TB
-
-	said string
-}
-
-func (f *failures) Helper() {}
-
-func (f *failures) Fatalf(format string, args ...any) {
-	f.said = fmt.Sprintf(format, args...)
-	runtime.Goexit()
-}
-
 func answerAgain(t *testing.T, call *Call) string {
 	t.Helper()
 
-	f := &failures{TB: t}
-	call.t = f
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
+	return strings.Join(nytetest.Failed(t, func(tb testing.TB) {
+		tb.Helper()
+		call.t = tb
 		call.Answer(nytetest.Params{"notice": "again"})
-	}()
-
-	<-done
-
-	return f.said
+	}), "\n")
 }
 
 func TestAnsweringACallThatHasItsAnswerFailsTheTest(t *testing.T) {

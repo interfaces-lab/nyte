@@ -24,8 +24,11 @@ type topped struct {
 	Measure   tests.Measure    `json:"measure"`
 	Profile   *tests.Capture   `json:"profile"`
 	Evicted   []string         `json:"evicted"`
-	Output    string           `json:"output"`
 	Answer    code.Answer      `json:"answer"`
+}
+
+type removed struct {
+	Removed []string `json:"removed"`
 }
 
 // spinning is a Go module whose time is in one function and whose memory is
@@ -105,9 +108,6 @@ func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(
 		t.Errorf("the saved profile's top is %+v of %d, %+v; want the rows the capture answered, and the same capture named", top.Functions, top.Of, top.Answer)
 	}
 
-	type removed struct {
-		Removed []string `json:"removed"`
-	}
 	if gone := owner.Call("profile.remove", params{"ids": []string{c.ID, "00000000"}}).Decode[removed](""); !slices.Equal(gone.Removed, []string{c.ID}) {
 		t.Errorf("removing the profile and one that is not there removed %v", gone.Removed)
 	}
@@ -160,7 +160,6 @@ func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *test
 
 	type peeked struct {
 		Functions []tests.Peek `json:"functions"`
-		Answer    code.Answer  `json:"answer"`
 	}
 	around := owner.Call("profile.peek", params{"folder": dir, "id": id, "function": "example.com/spin.Spin"}).Decode[peeked]("")
 	if len(around.Functions) != 1 || !slices.Equal(around.Functions[0].Callers, []tests.Edge{{Name: "example.com/spin.BenchmarkSpin", Path: "spin_test.go", Line: 11, Value: hot.Cum}}) || !slices.Equal(around.Functions[0].Callees, []tests.Edge{{Name: "runtime.asyncPreempt", Path: "runtime/preempt_arm64.s", Line: 6, Value: 50 * ms}}) {
@@ -432,9 +431,6 @@ func TestTheServerKeepsTwentyProfilesAndACaptureSaysWhichItEvicted(t *testing.T)
 		t.Errorf("the capture's tree is %q once a tracked file changed, want the commit and -dirty", dirty.Profile.Tree)
 	}
 
-	type removed struct {
-		Removed []string `json:"removed"`
-	}
 	if gone := owner.Call("profile.remove", params{"all": true}).Decode[removed](""); len(gone.Removed) != 20 {
 		t.Errorf("removing every profile removed %d, want twenty", len(gone.Removed))
 	}

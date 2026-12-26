@@ -2,6 +2,7 @@ import type { Connection } from "../connect/index.ts";
 import { ServerError } from "../server/client.ts";
 import type {
   IdPush,
+  Result,
   WorkspaceGitHub,
   WorkspacePullRequestOpened,
   WorkspacePush,
@@ -60,7 +61,78 @@ export function actionFailureMessage(cause: unknown): GitActionResult {
     };
   }
 
+  if (answerLost(cause)) {
+    return {
+      tone: "error",
+      text: "The connection dropped before the server answered, so this may have gone through. Check before you try again.",
+    };
+  }
+
   return { tone: "error", text: "The action didn’t go through.", detail: errorMessage(cause) };
+}
+
+function answerLost(cause: unknown): boolean {
+  return cause instanceof ServerError && cause.code === "unknown";
+}
+
+/**
+ * Commits what is staged. With stage, those paths are staged first, `.` for the whole repository, and
+ * unstaged again when the commit is refused.
+ */
+export async function commitChanges(
+  connection: Pick<Connection, "call">,
+  folder: string,
+  message: string,
+  stage?: readonly string[],
+): Promise<GitActionResult> {
+  try {
+    await connection.call("git.commit", {
+      folder,
+      message,
+      ...(stage === undefined ? {} : { stage: [...stage] }),
+    });
+
+    return { tone: "success", text: "Committed." };
+  } catch (cause) {
+    const refused = refusedMessage(cause, "The commit");
+
+    if (refused !== undefined) return refused;
+    if (!answerLost(cause)) return actionFailureMessage(cause);
+
+    const latest = await connection.call("git.log", { folder, limit: 1 }).then(
+      (log) => log.commits[0],
+      () => undefined,
+    );
+
+    return latest === undefined
+      ? actionFailureMessage(cause)
+      : {
+          tone: "error",
+          text: "The connection dropped before the server answered the commit.",
+          detail: `The latest commit is now ${latest.id.slice(0, 7)}, “${latest.subject}”.`,
+        };
+  }
+}
+
+/** A pull request pushes its branch first, so a branch that pushes to the default one can't have one. */
+export function defaultBranchBlocker(refs: Result<"git.refs">): string | undefined {
+  const { branch, default: base } = refs;
+
+  if (branch === undefined || base === undefined) return undefined;
+  const named = (ref: string): string => ref.slice(ref.indexOf("/") + 1);
+  const upstream = refs.branches.find((known) => known.name === branch)?.upstream;
+  const remote = base.includes("/");
+
+  const same =
+    upstream === undefined
+      ? branch === (remote ? named(base) : base)
+      : remote
+        ? upstream === base
+        : named(upstream) === base;
+
+  return same
+    ? `This branch pushes to ${named(base)}, the default branch. Create a branch to open a pull request.`
+    : undefined;
 }
 
 export function pushResultMessage(result: WorkspacePush): GitActionResult {

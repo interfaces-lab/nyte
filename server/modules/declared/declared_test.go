@@ -600,6 +600,13 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 		t.Errorf("the answer is %+v, want complete and declared %q", got.Answer, want)
 	}
 
+	status := func() string {
+		return owner.Call("language.status", params{"folder": dir, "path": "pkg/a.ts"}).Decode[string]("servers.0.declared")
+	}
+	if said, want := status(), got.Answer.Declared; said != want {
+		t.Errorf("language.status says %q of what is declared, want %q", said, want)
+	}
+
 	trust(owner, dir)
 	got = check(t, owner, dir)
 	differ(t, "the servers started once the owner trusts the folder", starts(), []string{plain, fmt.Sprintf(wrapped, dir)})

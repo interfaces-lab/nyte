@@ -12,6 +12,7 @@ import type {
   IdEntry,
   StoreEnd,
   StoreJob,
+  StoreModel,
 } from "../server/client.ts";
 import { cachedIndex } from "./cached-index.ts";
 import { parseTimestampMs } from "./format.ts";
@@ -36,12 +37,13 @@ export interface LiveRowFacts {
 
 export type MessageSource =
   | { readonly kind: "owner" }
+  | { readonly kind: "agent"; readonly model: StoreModel | undefined }
   | { readonly kind: "report"; readonly from: IdChat; readonly end: StoreEnd | undefined }
   | { readonly kind: "job"; readonly command: string; readonly end: StoreEnd | undefined }
   | { readonly kind: "answer"; readonly question: string };
 
 export function messageSource(
-  message: Pick<ChatsTurn, "from" | "end" | "job" | "answers">,
+  message: Pick<ChatsTurn, "from" | "end" | "job" | "answers" | "sent_by">,
 ): MessageSource {
   if (message.from !== undefined) return { kind: "report", from: message.from, end: message.end };
 
@@ -49,6 +51,8 @@ export function messageSource(
     return { kind: "job", command: message.job.command, end: message.end };
   }
   if (message.answers !== undefined) return { kind: "answer", question: message.answers.question };
+
+  if (message.sent_by !== undefined) return { kind: "agent", model: message.sent_by.model };
 
   return { kind: "owner" };
 }
@@ -190,9 +194,16 @@ function buildTurnView(
   const working = latest && state === "running";
   const liveItems = live?.items ?? EMPTY_LIVE;
   const readySteps = steps ?? EMPTY_STEPS;
-  const answer = turn.answer;
+  const newest = turn.answer;
   const said =
-    answer && readySteps.find((step) => step.kind === "text" && step.entry === answer.id);
+    newest && readySteps.find((step) => step.kind === "text" && step.entry === newest.id);
+  // The run went on after the text it saved last, so that text is a step of the work and not its answer.
+  const wentOn = working && said !== undefined && liveItems.length > 0;
+  const answer = wentOn ? undefined : newest;
+  const texts =
+    wentOn && newest !== undefined && said.clipped !== undefined
+      ? new Map(whole).set(said.key, whole?.get(newest.id) ?? newest.text)
+      : whole;
   const parts =
     steps !== undefined
       ? turnParts({
@@ -207,7 +218,7 @@ function buildTurnView(
           canvases,
           drafts,
           turn: turn.id,
-          whole,
+          whole: texts,
         })
       : EMPTY_PARTS;
   const groups = turnGroups(parts);
@@ -461,9 +472,13 @@ export function promptSpans(views: readonly TurnView[]): readonly PromptSpan[] {
 
   for (const view of views) {
     const open = spans.at(-1);
+    const { kind } = view.source;
 
-    if (open !== undefined && view.joins && view.source.kind !== "owner") open.turns.push(view);
-    else spans.push({ id: view.turn.id, joins: view.joins, turns: [view] });
+    if (open !== undefined && view.joins && kind !== "owner" && kind !== "agent") {
+      open.turns.push(view);
+    } else {
+      spans.push({ id: view.turn.id, joins: view.joins, turns: [view] });
+    }
   }
 
   return spans;

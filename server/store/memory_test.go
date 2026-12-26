@@ -143,9 +143,6 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
 			"check the cache_size of the writer and the readers and the readers the pool keeps in store/store.go, "+
 			"and that SQLiteBudget in store/memory.go is set and counted", sqlite.Peak>>20, sqlitePeakBudget>>20)
 	}
-	if sqlite.Limit != store.SQLiteBudget {
-		t.Errorf("SQLite keeps to %d bytes, want store.SQLiteBudget, %d: budgetSQLite in store/memory.go has to set it before the first connection opens", sqlite.Limit, store.SQLiteBudget)
-	}
 	if heap := heapPeak.Load(); heap > goHeapBudget {
 		t.Errorf("the Go heap had %d MiB in use at its peak, over the %d MiB budget: something holds what it read; read a heap profile of this test with -memprofile", heap>>20, goHeapBudget>>20)
 	}

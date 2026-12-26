@@ -60,10 +60,7 @@ export type SaveDecision =
   | { readonly kind: "empty"; readonly edit: UserEditState }
   | { readonly kind: "send"; readonly edit: UserEditState; readonly choice: BranchModelChoice };
 
-export function beginEdit(
-  content: UserContent,
-  branch: BranchModelPicker | undefined,
-): UserEditState {
+export function beginEdit(content: UserContent): UserEditState {
   const { text } = content;
 
   return {
@@ -74,25 +71,19 @@ export function beginEdit(
     attachmentError: undefined,
     saving: false,
     error: undefined,
-    model: branch?.model,
-    thinkingLevel: branch?.thinkingLevel,
+    model: undefined,
+    thinkingLevel: undefined,
   };
 }
 
-export function dismissible(
-  edit: UserEditState,
-  content: UserContent,
-  branch: BranchModelPicker | undefined,
-): boolean {
+export function dismissible(edit: UserEditState, content: UserContent): boolean {
   return (
     !edit.saving &&
     edit.attachmentReads === 0 &&
     edit.document.text === content.text &&
     edit.attachments.length === 0 &&
     edit.kept.length === content.files.length &&
-    edit.model?.provider === branch?.model?.provider &&
-    edit.model?.id === branch?.model?.id &&
-    edit.thinkingLevel === branch?.thinkingLevel
+    edit.model === undefined
   );
 }
 

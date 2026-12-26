@@ -250,10 +250,12 @@ export function workedFor(ms: number): string {
   return `Worked for ${formatWholeDuration(Math.ceil(ms / 1000) * 1000)}`;
 }
 
-export type Recovery = "compact" | "sign-in" | "switch-model";
+export type Recovery = "compact" | "sign-in" | "switch-model" | "new-chat";
 
 export interface FailureNotice {
   readonly text: string;
+  /** What the provider or the agent said, when `text` doesn't have it. */
+  readonly detail?: string;
   readonly tone: "neutral" | "danger";
   readonly recovery: Recovery | undefined;
 }
@@ -270,18 +272,38 @@ function oneLine(message: string): string | undefined {
     : `${compact.slice(0, NOTICE_LIMIT - 1).trimEnd()}…`;
 }
 
-function danger(notice: string, recovery?: Recovery): FailureNotice {
-  return { text: notice, tone: "danger", recovery };
-}
+// The words of `packages/agent/src/api/loop.ts` for a chat that a summary didn't make fit.
+const STILL_TOO_LONG = /, even shortened\./u;
 
-export function failureNotice(failure: Failure, now = Date.now()): FailureNotice {
+const NOT_STARTED = /\bspawn\b|\bE(?:NOENT|ACCES)\b/u;
+
+export function failureNotice(
+  failure: Failure,
+  now = Date.now(),
+  agent = "The agent",
+): FailureNotice {
+  const said = oneLine(failure.message);
+
+  const danger = (text: string, recovery?: Recovery): FailureNotice => ({
+    text,
+    ...(said === undefined ? {} : { detail: said }),
+    tone: "danger",
+    recovery,
+  });
+
   switch (failure.class) {
     case "aborted":
       return { text: "Run stopped.", tone: "neutral", recovery: undefined };
     case "rate_limit":
       return danger("Rate limit reached. Try again shortly.");
     case "context_window":
-      return danger("This chat no longer fits the model's context window.", "compact");
+      return STILL_TOO_LONG.test(failure.message)
+        ? {
+            text: "This chat is too long for the model, even after a summary. Start a new chat to go on.",
+            tone: "danger",
+            recovery: "new-chat",
+          }
+        : danger("This chat no longer fits the model's context window.", "compact");
     case "quota":
       return danger(
         failure.resetsAt !== undefined && failure.resetsAt > now
@@ -295,15 +317,25 @@ export function failureNotice(failure: Failure, now = Date.now()): FailureNotice
       return danger("The model is temporarily unavailable. Try again shortly.");
     case "network":
       return danger("Connection lost. Check your network and try again.");
-    case "provider":
     case "runner":
-      return danger(oneLine(failure.message) ?? "Request failed.");
+      return danger(
+        NOT_STARTED.test(failure.message)
+          ? `${agent} couldn't be started. Check that it's installed.`
+          : `${agent} stopped with an error.`,
+      );
+    case "provider":
+      return { text: said ?? "Request failed.", tone: "danger", recovery: undefined };
     default: {
       const _exhaustive: never = failure.class;
 
       return _exhaustive;
     }
   }
+}
+
+/** The notice as one line, for places with no room for its detail. */
+export function failureLine(notice: FailureNotice): string {
+  return notice.detail === undefined ? notice.text : `${notice.text} ${notice.detail}`;
 }
 
 export const PLANNING_LABEL = "Planning next moves";

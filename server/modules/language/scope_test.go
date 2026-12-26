@@ -23,8 +23,7 @@ func served(t *testing.T, owner *nytetest.Client, dir, path string) language.Sta
 
 func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 	t.Parallel()
-	dir := workspaceDir(t, nil)
-	for name, text := range map[string]string{
+	dir := workspaceDir(t, map[string]string{
 		"package.json":          "{}\n",
 		"pkg/a/package.json":    "{}\n",
 		"pkg/a/src/a.ts":        "export const a = 1;\n",
@@ -35,11 +34,9 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 		"py/two/setup.py":       "",
 		"py/two/y.py":           "y = 2\n",
 		"loose/z.py":            "z = 3\n",
-	} {
-		writeFile(t, dir, name, text)
-	}
-	scriptedServer(t, dir, "node_modules/.bin/typescript-language-server", nil, "")
-	scriptedServer(t, dir, "node_modules/.bin/basedpyright-langserver", nil, "")
+	})
+	scriptedServer(t, dir, "typescript-language-server", nil, "")
+	scriptedServer(t, dir, "basedpyright-langserver", nil, "")
 	// A package's own command loses to the workspace's. This one can't start.
 	broken := filepath.Join(dir, "pkg", "a", "node_modules", ".bin", "typescript-language-server")
 	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
@@ -73,15 +70,12 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 
 func TestACommandOnlyAPackageCarriesServesItsFiles(t *testing.T) {
 	t.Parallel()
-	dir := workspaceDir(t, nil)
-	for name, text := range map[string]string{
+	dir := workspaceDir(t, map[string]string{
 		"package.json":       "{}\n",
 		"pkg/a/package.json": "{}\n",
 		"pkg/a/src/a.ts":     "export const a = 1;\n",
-	} {
-		writeFile(t, dir, name, text)
-	}
-	scriptedServer(t, dir, "pkg/a/node_modules/.bin/typescript-language-server", nil, "")
+	})
+	scriptedServer(t, filepath.Join(dir, "pkg", "a"), "typescript-language-server", nil, "")
 	owner := nytetest.New(t).Owner()
 
 	if got := served(t, owner, dir, "pkg/a/src/a.ts"); got.Root != dir || got.State != language.StateReady {

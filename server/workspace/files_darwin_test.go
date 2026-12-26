@@ -305,6 +305,63 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 }
 
+func TestARemovalSaysInItsOwnWordsWhatStayed(t *testing.T) {
+	bin, trashed := t.TempDir(), t.TempDir()
+	fake := func(tool, script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := gittest.New(t)
+	r.Write("a.txt", "a\n")
+	r.Write("b.txt", "b\n")
+	r.Write("held/c.txt", "c\n")
+	server := nytetest.New(t).Owner()
+	server.Call("git.status", params{"folder": r.Dir}).AssertOK()
+	// Without /usr/bin, whose trash and osascript would reach the real Trash.
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/bin")
+
+	remove := func(paths ...string) *nytetest.Result {
+		return server.Call("files.remove", params{"folder": r.Dir, "paths": paths})
+	}
+	refused := func(want string, paths ...string) {
+		t.Helper()
+		if said := remove(paths...).AssertCode(api.CodeConflict).Err().Message; said != want {
+			t.Errorf("removing %q was refused with %q, want %q", paths, said, want)
+		}
+	}
+
+	refused("this system has no Trash that Nyte can move files to", "a.txt")
+
+	fake("osascript", "shift 4\nexec mv \"$@\" '"+trashed+"'")
+	remove("a.txt").AssertOK()
+	if _, err := os.Stat(filepath.Join(trashed, "a.txt")); err != nil {
+		t.Errorf("without a trash command a.txt isn't in the trash: %v", err)
+	}
+
+	fake("trash", "echo 'trash[7:9] # Error Domain=NSCocoaErrorDomain Code=513'\nmv \"$@\" '"+trashed+"' || exit 5")
+	held := filepath.Join(r.Dir, "held")
+	if err := os.Chmod(held, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(held, 0o755) })
+	refused("you don't have permission to change the folder held, which holds c.txt", "held/c.txt")
+
+	fake("trash", "exit 5")
+	refused("the system didn't move b.txt to the Trash", "b.txt")
+}
+
+func TestAWriteToAPathThatNamesAFolderMakesNothing(t *testing.T) {
+	t.Parallel()
+	dir := realTempDir(t)
+	server := nytetest.New(t).Owner()
+	server.Call("files.write", params{"folder": dir, "path": "notes/", "text": "", "expect": "absent"}).AssertCode(api.CodeBadRequest)
+	if _, err := os.Stat(filepath.Join(dir, "notes")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a refused write left the folder notes: %v", err)
+	}
+}
+
 func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
@@ -436,6 +493,53 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 		server.Call("git.status", params{"folder": r.Dir}).AssertOK()
 		t.Setenv("PATH", t.TempDir())
 
+		search(t)
+	})
+}
+
+func TestAPatternFindsTheSameWithEitherTool(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	r := gittest.New(t)
+	r.Write("a.txt", "nothing\nabc café 12\n")
+
+	server := nytetest.New(t).Owner()
+	server.Call("git.status", params{"folder": r.Dir}).AssertOK()
+
+	columns := map[string]int{
+		`\d+`:       10,
+		`\w+ \d`:    5,
+		`\bcaf`:     5,
+		`(?:caf)`:   5,
+		`c.*?f`:     3,
+		`[0-9]{2}$`: 10,
+		`\sÉ|É\s`:   8,
+	}
+
+	search := func(t *testing.T) {
+		t.Helper()
+
+		for pattern, column := range columns {
+			t.Log(pattern)
+			search := server.Watch("files.search", params{"folder": r.Dir, "query": pattern, "regex": true})
+			got := search.Next().Decode[workspace.Found]("")
+			search.End().AssertOK()
+			if got.Path != "a.txt" || len(got.Matches) != 1 || got.Matches[0].Line != 2 || got.Matches[0].Column != column {
+				t.Errorf("a search for %s found %+v, want line 2 of a.txt at column %d", pattern, got, column)
+			}
+		}
+		refused := server.Watch("files.search", params{"folder": r.Dir, "query": "(foo", "regex": true}).End().AssertCode(api.CodeBadRequest)
+		if said := refused.Err().Message; said != "Invalid pattern" {
+			t.Errorf("a pattern that isn't one was refused with %q, want Invalid pattern", said)
+		}
+	}
+	t.Run("ripgrep", func(t *testing.T) { //nolint:paralleltest // Its parent sets LC_ALL with t.Setenv.
+		if _, err := exec.LookPath("rg"); err != nil {
+			t.Skip("this machine has no ripgrep")
+		}
+		search(t)
+	})
+	t.Run("git grep", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
 		search(t)
 	})
 }
@@ -707,6 +811,192 @@ func TestAFileThatLeavesAndComesBackIsNoConflict(t *testing.T) {
 	write("two\n")
 	if back := opened.Next().Decode[workspace.Opened](""); back.Dirty || back.Conflict || back.Disk == workspace.Absent {
 		t.Errorf("the file came back as %+v, want its text with no conflict", back)
+	}
+}
+
+func opensDocument(t *testing.T, server *nytetest.Client, folder, path, text string) (*nytetest.Stream, params, func(string)) {
+	t.Helper()
+
+	file := filepath.Join(folder, path)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(text)
+	at := params{"folder": folder, "path": path}
+	opened := server.Watch("documents.open", at)
+	opened.Next().Equals("text", text)
+
+	return opened, at, write
+}
+
+func with(at, more params) params {
+	merged := maps.Clone(at)
+	maps.Copy(merged, more)
+
+	return merged
+}
+
+func untilDocument(opened *nytetest.Stream, is func(workspace.Opened) bool) {
+	opened.Until(func(j *nytetest.JSON) bool { return is(j.Decode[workspace.Opened]("")) })
+}
+
+func TestTextFromBeforeARestartIsInConflictWithAFileThatChangedSince(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	opened, at, write := opensDocument(t, server, realTempDir(t), "a.txt", "one\ntheirs\n")
+	server.Call("documents.change", with(at, params{"version": 1, "base": "one\ntwo\n", "changes": []params{{"text": "mine\ntwo\n"}}})).AssertOK()
+	opened.Next().Equals("conflict", true).Equals("dirty", true).Equals("base", "one\ntwo\n")
+
+	server.Call("documents.save", at).AssertCode(api.CodeConflict)
+	server.Call("documents.reload", with(at, params{"merge": true})).AssertOK()
+	server.Call("documents.read", at).JSON().Equals("text", "<<<<<<< unsaved\nmine\ntwo\n=======\none\ntheirs\n>>>>>>> disk\n").Missing("conflict")
+
+	server.Call("documents.reload", at).AssertOK()
+	write("one\ntwo\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return !now.Dirty && now.Origin == "disk" })
+	version := server.Call("documents.read", at).Decode[int]("version")
+	server.Call("documents.change", with(at, params{"version": version, "base": "one\ntwo\n", "changes": []params{{"text": "mine\ntwo\n"}}})).AssertOK()
+	server.Call("documents.save", at).AssertOK()
+}
+
+func TestAConflictEndsWhenTheFileIsAsItWas(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	opened, at, write := opensDocument(t, server, realTempDir(t), "a.txt", "one\ntwo\nthree\n")
+	file := filepath.Join(at["folder"].(string), "a.txt")
+	server.Call("documents.change", with(at, params{"version": 1, "changes": []params{{"text": "ONE\ntwo\nthree\n"}}})).AssertOK()
+
+	write("one\ntwo\nTHREE\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Conflict })
+	write("one\ntwo\nthree\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return !now.Conflict && now.Dirty })
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Disk == workspace.Absent && !now.Conflict && now.Dirty })
+	write("one\ntwo\nTHREE\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Disk != workspace.Absent && now.Conflict })
+
+	server.Call("documents.reload", with(at, params{"merge": true})).AssertOK()
+	server.Call("documents.read", at).JSON().Equals("text", "ONE\ntwo\nTHREE\n").Missing("conflict")
+}
+
+func TestADocumentFollowsItsFileThroughATimeItCantBeRead(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	opened, at, write := opensDocument(t, server, realTempDir(t), "a.txt", "one\n")
+
+	for text, why := range map[string]string{
+		"\x00\x01":                        "a.txt is a binary file, not text",
+		"caf\xe9\n":                       "a.txt is not in UTF-8, the only encoding a document can have",
+		strings.Repeat("a", 8<<20) + "\n": "a.txt is over 8 MB, the most a document holds",
+	} {
+		write(text)
+		untilDocument(opened, func(now workspace.Opened) bool { return now.Unreadable == why })
+		server.Call("documents.read", at).JSON().Equals("text", "one\n")
+		write("one\n")
+		untilDocument(opened, func(now workspace.Opened) bool { return now.Unreadable == "" })
+	}
+
+	write("\x00")
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Unreadable != "" })
+	write("two\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Unreadable == "" && now.Origin == "disk" })
+	server.Call("documents.read", at).JSON().Equals("text", "two\n")
+}
+
+func TestWhoeverFollowsADocumentIsToldWhereItsFileMoved(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	folder := realTempDir(t)
+	if err := os.MkdirAll(filepath.Join(folder, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	saved, _, _ := opensDocument(t, server, folder, "src/saved.txt", "saved\n")
+	unsaved, at, _ := opensDocument(t, server, folder, "src/unsaved.txt", "one\n")
+	server.Call("documents.change", with(at, params{"version": 1, "changes": []params{{"text": "mine\n"}}})).AssertOK()
+	unsaved.Next().Missing("path")
+
+	server.Call("files.move", params{"folder": folder, "from": "src", "to": "lib"}).AssertOK()
+	saved.Next().Equals("path", "lib/saved.txt").Missing("dirty")
+	unsaved.Next().Equals("path", "lib/unsaved.txt").Equals("dirty", true)
+
+	server.Call("documents.change", params{"folder": folder, "path": "lib/unsaved.txt", "version": 2, "changes": []params{{"text": "more\n"}}}).AssertOK()
+	unsaved.Next().Missing("path").Equals("version", 3)
+}
+
+func TestUnsavedTextIsListedWithNobodyFollowingIt(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	folder := realTempDir(t)
+	if err := os.WriteFile(filepath.Join(folder, "read.txt"), []byte("read\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opened, at, _ := opensDocument(t, server, folder, "typed.txt", "one\n")
+	server.Call("documents.change", with(at, params{"version": 1, "changes": []params{{"text": "mine\n"}}})).AssertOK()
+	opened.Cancel()
+
+	disk := server.Call("documents.read", params{"folder": folder, "path": "read.txt"}).Decode[string]("disk")
+	states := server.Call("documents.states", params{"folder": folder, "paths": []string{"read.txt", "gone.txt"}}).JSON()
+	states.Count("documents", 3).
+		Equals("documents.0", params{"path": "gone.txt", "disk": "absent"}).
+		Equals("documents.1", params{"path": "read.txt", "disk": disk}).
+		Equals("documents.2.path", "typed.txt").
+		Equals("documents.2.dirty", true)
+
+	server.Call("documents.save", at).AssertOK()
+	server.Call("documents.states", params{"folder": folder}).JSON().Count("documents", 0)
+}
+
+func TestADocumentFollowsItsFolderAwayAndBack(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	folder := filepath.Join(realTempDir(t), "app")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opened, _, write := opensDocument(t, server, folder, "a.txt", "one\n")
+	listed := server.Watch("files.watch", params{"folder": folder})
+	listed.Next()
+
+	if err := os.Rename(folder, folder+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Disk == workspace.Absent })
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("two\n")
+	untilDocument(opened, func(now workspace.Opened) bool { return now.Disk != workspace.Absent && now.Origin == "disk" })
+}
+
+func TestADocumentIsTheSameFromAFolderInsideAnother(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	folder := realTempDir(t)
+	if err := os.Mkdir(filepath.Join(folder, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opensDocument(t, server, folder, "app/a.txt", "one\n")
+	within := server.Watch("documents.open", params{"folder": filepath.Join(folder, "app"), "path": "a.txt"})
+	within.Next().Equals("text", "one\n").Missing("path").Missing("conflict")
+	at := params{"folder": filepath.Join(folder, "app"), "path": "a.txt"}
+	server.Call("documents.change", with(at, params{"version": 1, "changes": []params{{"text": "two\n"}}})).AssertOK()
+	server.Call("documents.save", at).AssertOK()
+
+	if saved, err := os.ReadFile(filepath.Join(folder, "app", "a.txt")); err != nil || string(saved) != "two\n" {
+		t.Errorf("the file holds %q, %v; want what was saved from the folder inside", saved, err)
 	}
 }
 
@@ -986,7 +1276,24 @@ func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	if !matches(owner.First("files.watch", params{"folder": r.Dir}).JSON()) {
 		t.Errorf("a new files.watch began with %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
 	}
-	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
+}
+
+func TestFilesWatchNamesTheFoldersItCannotRead(t *testing.T) {
+	t.Parallel()
+	folder := realTempDir(t)
+	secret := filepath.Join(folder, "secret")
+	if err := errors.Join(os.Mkdir(secret, 0o700), os.WriteFile(filepath.Join(secret, "key.txt"), []byte("key"), 0o600), os.Chmod(secret, 0)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(secret, 0o700) })
+
+	tree := nytetest.New(t).Owner().Watch("files.watch", params{"folder": folder})
+	tree.Next().Equals("files", []string{"secret/"}).Equals("unreadable", []string{"secret/"})
+
+	if err := os.Chmod(secret, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tree.Next().Equals("files", []string{"secret/key.txt"}).Missing("unreadable")
 }
 
 func TestAHomeFolderListsItsLibraryWithoutReadingIt(t *testing.T) {

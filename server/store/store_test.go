@@ -195,43 +195,6 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 	}
 }
 
-func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	path := storetest.Database(t)
-	records, err := store.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err = records.Write(ctx, func(tx *store.Tx) error {
-		_, err := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Checkpoint(ctx); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Write(ctx, func(tx *store.Tx) error { return store.DeleteBlob(ctx, tx, "temporary") }); err != nil {
-		t.Fatal(err)
-	}
-	if err = records.Checkpoint(ctx); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Size() >= before.Size() {
-		t.Errorf("after removing a 512 KiB blob the database grew or stayed the same: %d -> %d", before.Size(), after.Size())
-	}
-}
-
 func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

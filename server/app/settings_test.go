@@ -45,11 +45,6 @@ func TestEveryServerSettingSaysWhichPageItGoesOn(t *testing.T) {
 			t.Errorf("%s is on the page %q, want %s", id, got, page)
 		}
 	}
-	for _, gone := range []string{"agents.keep_awake", "agents.pause_on_sleep", "notifications.enabled", "notifications.waiting", "notifications.failed", "notifications.done", "terminal.theme"} {
-		if _, ok := listed[gone]; ok {
-			t.Errorf("settings.watch still lists %s", gone)
-		}
-	}
 
 	when := listed["notifications.when"]
 	var choices []string

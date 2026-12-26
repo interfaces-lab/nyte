@@ -77,7 +77,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		if err := store.InsertChat(ctx, tx, child); err != nil {
 			return err
 		}
-		if err := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); err != nil {
+		if err := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task, SentBy: &Sender{Chat: parent.ID, Model: call.work.model}}); err != nil {
 			return err
 		}
 		delegated.Run, _, err = store.LiveRun(ctx, tx, child.ID)

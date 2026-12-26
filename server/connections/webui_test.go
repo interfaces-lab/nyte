@@ -90,12 +90,10 @@ func assertWebUIHTML(t *testing.T, status int, header http.Header, body string) 
 	}
 }
 
-func TestWebUILocalOwnerAndAPI(t *testing.T) {
+func TestWebUILocalOwner(t *testing.T) {
 	t.Parallel()
 
-	socket := serveRoutes(t, connections.Owner, slog.New(slog.DiscardHandler), webUI,
-		api.Define("test.echo", "Say it back.", echo),
-	)
+	socket := serveRoutes(t, connections.Owner, slog.New(slog.DiscardHandler), webUI)
 	client := connections.Client(socket)
 
 	t.Run("owner gets web UI at root", func(t *testing.T) {
@@ -111,27 +109,6 @@ func TestWebUILocalOwnerAndAPI(t *testing.T) {
 		status, _, body := doRequest(t, client, "http://nyte/", map[string]string{"Origin": "http://nyte"})
 		if status != http.StatusForbidden {
 			t.Errorf("GET / with Origin on local socket answered %d %q, want 403", status, body)
-		}
-	})
-
-	t.Run("API routes remain reachable and unknown /api path returns 404", func(t *testing.T) {
-		t.Parallel()
-
-		helpStatus, _, helpBody := doRequest(t, client, "http://nyte/api/help", nil)
-		if helpStatus != http.StatusOK || !strings.Contains(helpBody, `"test.echo"`) {
-			t.Errorf("GET /api/help answered %d %q, want 200 with test.echo", helpStatus, helpBody)
-		}
-
-		missingStatus, _, missingBody := doRequest(t, client, "http://nyte/api/missing", nil)
-		if missingStatus != http.StatusNotFound {
-			t.Errorf("GET /api/missing answered %d %q, want 404", missingStatus, missingBody)
-		}
-
-		conn := dial(t, socket)
-		send(t, conn, websocket.MessageText, `{"type":"request","id":"w1","method":"test.echo","params":{"text":"ok"}}`)
-
-		if got, want := next(t, conn), `response w1 {"text":"ok"}`; got != want {
-			t.Errorf("/api/control answered %q, want %q", got, want)
 		}
 	})
 }

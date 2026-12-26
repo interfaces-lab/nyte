@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,7 +78,8 @@ func TestTheCatalogHoldsEverySkillAndTheFoldersContextFilesOnlyOnceTrusted(t *te
 		{Name: "review", Description: "Reviews diffs.", Scope: resources.ScopeUser, Path: w.home + "/.nyte/skills/review/SKILL.md"},
 		{Name: "shared", Description: "The project's.", Scope: resources.ScopeProject, Path: w.project + "/.agents/skills/shared/SKILL.md"},
 	}
-	untrusted := resources.Catalog{Home: w.home, ContextFiles: contexts[:1], Skills: skills}
+	both := append(slices.Clone(skills), resources.Skill{Name: "shared", Description: "The home's, folded.", Scope: resources.ScopeUser, Path: w.home + "/.agents/skills/shared/SKILL.md"})
+	untrusted := resources.Catalog{Home: w.home, ContextFiles: contexts[:1], Skills: both}
 	trusted := resources.Catalog{Home: w.home, Trusted: true, ContextFiles: contexts, Skills: skills}
 
 	got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
@@ -116,7 +118,7 @@ func TestTheCatalogWatchSendsAgainWhenTrustOrASkillChanges(t *testing.T) {
 		return named
 	}
 
-	if first := events.Next().Decode[resources.Catalog](""); first.Trusted || len(first.ContextFiles) != 1 || !reflect.DeepEqual(names(first), []string{"project lint", "user review", "project shared"}) {
+	if first := events.Next().Decode[resources.Catalog](""); first.Trusted || len(first.ContextFiles) != 1 || !reflect.DeepEqual(names(first), []string{"project lint", "user review", "project shared", "user shared"}) {
 		t.Fatalf("the first event is %+v, want the untrusted catalog", first)
 	}
 
@@ -209,6 +211,7 @@ func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 		{Name: "review", Description: "Reviews diffs.", Scope: resources.ScopeUser, Path: w.home + "/.nyte/skills/review/SKILL.md"},
 		{Name: "review/references/strict", Description: "Reviews strictly.", Scope: resources.ScopeUser, Path: w.home + "/.nyte/skills/review/references/strict/SKILL.md"},
 		{Name: "shared", Description: "The project's.", Scope: resources.ScopeProject, Path: w.project + "/.agents/skills/shared/SKILL.md"},
+		{Name: "shared", Description: "The home's, folded.", Scope: resources.ScopeUser, Path: w.home + "/.agents/skills/shared/SKILL.md"},
 		{Name: "tools/format", Scope: resources.ScopeUser, Path: w.home + "/.agents/skills/tools/format/SKILL.md"},
 	}
 	if !reflect.DeepEqual(got.Skills, want) {
@@ -237,6 +240,54 @@ func TestAWorktreeInsideItsCheckoutLoadsOnlyItsOwnCopyOfTheContextFile(t *testin
 	want = []resources.ContextFile{{ID: "context:ancestor:" + main.Dir + "/AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeAncestor, Path: main.Dir + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("a folder of the checkout outside the worktree has the context files %+v, want the checkout's %+v", got.ContextFiles, want)
+	}
+}
+
+func TestAWorktreeIsTrustedAsItsMainCheckoutIsUntilItIsDecidedOnItself(t *testing.T) {
+	t.Parallel()
+	main := gittest.New(t)
+	main.Write("AGENTS.md", "Main rules.\n")
+	main.Commit("Add the rules")
+	worktree := t.TempDir() + "/side"
+	main.Git("worktree", "add", "-q", "-b", "side", worktree)
+	forged := t.TempDir()
+	link, err := os.ReadFile(worktree + "/.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, forged+"/.git", string(link))
+	put(t, forged+"/AGENTS.md", "Forged rules.\n")
+
+	owner := nytetest.New(t).Owner()
+	trusted := func(folder string) bool {
+		t.Helper()
+		return owner.First("catalog.watch", params{"folder": folder}).Decode[resources.Catalog]("").Trusted
+	}
+
+	if trusted(worktree) {
+		t.Error("a worktree is trusted before its main checkout is")
+	}
+	owner.Call("workspace.trust", params{"folder": main.Dir, "trusted": true}).AssertOK()
+	if !trusted(worktree) {
+		t.Error("a worktree of a trusted checkout is not trusted")
+	}
+	if trusted(forged) {
+		t.Error("a folder that only says it is a worktree of a trusted checkout is trusted")
+	}
+
+	type folders struct {
+		Folders []string `json:"folders"`
+	}
+	if got := owner.Call("workspace.trusted", nil).Decode[folders](""); !slices.Equal(got.Folders, []string{main.Dir}) {
+		t.Errorf("the trusted folders are %q, want only %q", got.Folders, main.Dir)
+	}
+	owner.Call("workspace.trust", params{"folder": worktree}).AssertOK()
+	if trusted(worktree) {
+		t.Error("a worktree stays trusted after the owner took it back")
+	}
+	owner.Call("workspace.trust", params{"folder": main.Dir}).AssertOK()
+	if got := owner.Call("workspace.trusted", nil).Decode[folders](""); len(got.Folders) != 0 {
+		t.Errorf("the trusted folders are %q after each was taken back, want none", got.Folders)
 	}
 }
 

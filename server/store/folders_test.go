@@ -108,9 +108,10 @@ func TestFolderCountsAreThoseAFreshQueryGives(t *testing.T) {
 		{name: "a subagent asked again", held: true, write: func(tx *store.Tx) error {
 			return store.SetParent(ctx, tx, child.ID, store.Parent{Chat: root.ID, Run: run.ID, Call: "again"})
 		}},
-		{name: "a rename, a pin and an archive", held: true, write: func(tx *store.Tx) error {
-			return errors.Join(store.RenameChat(ctx, tx, root.ID, "new"), store.PinChat(ctx, tx, root.ID, new(true)), store.SetArchived(ctx, tx, second.ID, true))
+		{name: "a rename and a pin", held: true, write: func(tx *store.Tx) error {
+			return errors.Join(store.RenameChat(ctx, tx, root.ID, "new"), store.PinChat(ctx, tx, root.ID, new(true)))
 		}},
+		{name: "an archive", write: func(tx *store.Tx) error { return store.SetArchived(ctx, tx, second.ID, true) }},
 		{name: "a root taken back", held: true, fails: undo, write: func(tx *store.Tx) error {
 			return errors.Join(store.InsertChat(ctx, tx, inFolder("/code/a")), undo)
 		}},
@@ -289,14 +290,14 @@ func TestOnlyTheQueriesThatRecountMoveAChatBetweenFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moves := regexp.MustCompile(`(?is)\bINSERT\s+(OR\s+\w+\s+)?INTO\s+chats\b|\bDELETE\s+FROM\s+chats\b|\bUPDATE\s+(OR\s+\w+\s+)?chats\s+SET\b[^;]*?\b(folder|project_folder|parent)\s*=`)
+	moves := regexp.MustCompile(`(?is)\bINSERT\s+(OR\s+\w+\s+)?INTO\s+chats\b|\bDELETE\s+FROM\s+chats\b|\bUPDATE\s+(OR\s+\w+\s+)?chats\s+SET\b[^;]*?\b(folder|project_folder|parent|archived)\s*=`)
 	found := map[string]bool{}
 	for _, query := range regexp.MustCompile(`(?ms)^-- name: (\w+) :\w+\n(.*?;)`).FindAllSubmatch(source, -1) {
 		if moves.Match(query[2]) {
 			found[string(query[1])] = true
 		}
 	}
-	if want := map[string]bool{"InsertChat": true, "DeleteChats": true}; !maps.Equal(found, want) {
-		t.Errorf("%v add, remove or move chats, want %v: a write that does has to set tx.recount, or ChatsByFolder in store/chats.go keeps old counts", found, want)
+	if want := map[string]bool{"InsertChat": true, "DeleteChats": true, "SetArchived": true}; !maps.Equal(found, want) {
+		t.Errorf("%v add, remove, archive or move chats, want %v: a write that does has to set tx.recount, or ChatsByFolder in store/chats.go keeps old counts", found, want)
 	}
 }

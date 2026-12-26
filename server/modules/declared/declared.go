@@ -28,6 +28,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/trust"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/modules/tests"
@@ -127,7 +128,11 @@ func (d *Declared) For(ctx context.Context, folder string) (Declarations, error)
 		decisions, err = store.GetTrust(ctx, from)
 		return err
 	})
-	return Declarations{File: file, Untrusted: !store.Trusted(decisions, folder, d.home)}, err
+	if err != nil {
+		return Declarations{}, err
+	}
+	trusted, err := trust.Of(ctx, decisions, folder, d.home)
+	return Declarations{File: file, Untrusted: !trusted}, err
 }
 
 // read reads the file's text, and says why it can't be used.

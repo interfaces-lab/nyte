@@ -211,7 +211,7 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 		}
 	}
 	for file, reason := range map[string]string{
-		"other/a.test.js": "the row of script does not say how the tests of a file are found",
+		"other/a.test.js": "the tests of a file can't be listed for its test script",
 		"docs/readme.md":  "no test runner serves it",
 	} {
 		got := owner.Call("tests.list", params{"folder": dir, "path": file}).Decode[listed]("")

@@ -49,7 +49,7 @@ const typescriptOptions = `{
 		"organizeImportsCollation": "ordinal",
 		"allowTextChangesInNewFiles": true,
 		"allowRenameOfImportPath": true,
-		"providePrefixAndSuffixTextForRename": true,
+		"providePrefixAndSuffixTextForRename": false,
 		"provideRefactorNotApplicableReason": true,
 		"includeInlayParameterNameHints": "all",
 		"includeInlayParameterNameHintsWhenArgumentMatchesName": false,

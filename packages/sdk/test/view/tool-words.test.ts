@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { condensedCommand, failureNotice, workedFor } from "../../src/view/tool-words.ts";
+import { condensedCommand, failureLine, failureNotice, workedFor } from "../../src/view/tool-words.ts";
 
 test.each<[string, string]>([
   ["/bin/zsh -lc 'pnpm test'", "pnpm test"],
@@ -27,6 +27,35 @@ test("names a recovery step for the failures the user can fix", () => {
   expect(failureNotice({ class: "provider", message: "  bad\n  gateway " }).text).toBe(
     "bad gateway",
   );
+});
+
+test("a failure keeps what the provider or the agent said beside its own sentence", () => {
+  expect(
+    failureNotice({ class: "rate_limit", message: "Too many requests, try again in 20 seconds" }),
+  ).toMatchObject({
+    text: "Rate limit reached. Try again shortly.",
+    detail: "Too many requests, try again in 20 seconds",
+  });
+
+  const missing = { class: "runner", message: "spawn ENOENT" } as const;
+
+  expect(failureNotice(missing, 0, "Claude Code")).toMatchObject({
+    text: "Claude Code couldn't be started. Check that it's installed.",
+    detail: "spawn ENOENT",
+  });
+  expect(failureLine(failureNotice({ class: "runner", message: "exit code 3" }))).toBe(
+    "The agent stopped with an error. exit code 3",
+  );
+});
+
+test("a chat that a summary didn't make fit offers a new chat, not the same summary", () => {
+  const message =
+    "The chat doesn't fit in the model's context window, even shortened. Start a new chat to go on. The provider said: too long";
+
+  expect(failureNotice({ class: "context_window", message })).toMatchObject({
+    text: "This chat is too long for the model, even after a summary. Start a new chat to go on.",
+    recovery: "new-chat",
+  });
 });
 
 test("Worked for rounds a turn's time up to the second and counts hours", () => {

@@ -77,6 +77,7 @@ function keepRows<Row extends { readonly id: string }>(
 const IDLE_RETENTION_MS = 5 * 60_000;
 const MAX_RETAINED_IDLE = 16;
 const MAX_KEPT = 128;
+const GIT_RETRY_MS = 5000;
 const ENDED_EMPTY = "The watch ended before it sent anything.";
 
 type Retained = Pick<SharedEntry<never>, "listeners" | "dispose" | "restart">;
@@ -169,6 +170,7 @@ interface PoolRules<T> {
   readonly idle?: Idle;
   readonly paint?: Paint;
   readonly sequence?: (data: T) => number;
+  readonly retryMs?: number;
 }
 
 interface Follow<T> {
@@ -222,7 +224,7 @@ interface FeedPool<T> {
 
 function createFeedPool<T>(
   openStream: OpenStream<T>,
-  { idle = "open", paint = "always", sequence = () => 0 }: PoolRules<T> = {},
+  { idle = "open", paint = "always", sequence = () => 0, retryMs }: PoolRules<T> = {},
 ): FeedPool<T> {
   const byConnection = new WeakMap<Connection, Map<string, SharedEntry<T>>>();
 
@@ -233,6 +235,7 @@ function createFeedPool<T>(
     target: string,
   ): SharedEntry<T> => {
     let stop: () => void = () => undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const announce = (): void => {
       for (const listener of entry.listeners) listener();
     };
@@ -244,6 +247,7 @@ function createFeedPool<T>(
       entry.state.status === "ready" ? entry.state.data : undefined;
     const start = (): void => {
       stop();
+      clearTimeout(retry);
       entry.stream = "open";
       stop = follow((signal) => openStream(connection, target, signal, held()), held, {
         update: (data) => entry.write(data, "watch"),
@@ -252,6 +256,10 @@ function createFeedPool<T>(
           if (message !== undefined) {
             retention.failed.add(entry);
             set({ status: "error", message });
+            if (retryMs !== undefined && entry.listeners.size > 0) {
+              retry = setTimeout(start, retryMs);
+              unref(retry);
+            }
           } else if (entry.state.status === "loading") {
             set({ status: "error", message: ENDED_EMPTY });
           }
@@ -270,6 +278,7 @@ function createFeedPool<T>(
           const ahead = sequence(data) - sequence(last);
           if (ahead < 0 || (ahead === 0 && from === "read")) return;
         }
+        retention.failed.delete(entry);
         entry.state = { status: "ready", data };
         if (last === undefined || paint === "always") announce();
         else whenSeen(announce);
@@ -277,6 +286,7 @@ function createFeedPool<T>(
       },
       dispose: () => {
         clearTimeout(entry.idleTimer);
+        clearTimeout(retry);
         for (const set of [retention.all, retention.idle, retention.kept, retention.failed]) {
           set.delete(entry);
         }
@@ -425,8 +435,9 @@ const settingsPool = createFeedPool<Events<"settings.watch">>((connection, _, si
 const workspacesPool = createFeedPool<WorkspacesWorkspaceList>((connection, _, signal) =>
   connection.watch("workspaces.watch", {}, { signal }),
 );
-const gitPool = createFeedPool<WorkspaceChange>((connection, folder, signal) =>
-  connection.watch("git.watch", { folder }, { signal }),
+const gitPool = createFeedPool<WorkspaceChange>(
+  (connection, folder, signal) => connection.watch("git.watch", { folder }, { signal }),
+  { retryMs: GIT_RETRY_MS },
 );
 
 export function subscribeSnapshot<T>(
@@ -627,6 +638,7 @@ export function useWorkspacesFeed(connection: Connection): FeedState<WorkspacesW
 export function useGitFeed(
   connection: Connection,
   folder: string | undefined,
+  attempt = 0,
 ): FeedState<WorkspaceChange> {
-  return useSharedSnapshotFeed(gitPool, connection, folder);
+  return useSharedSnapshotFeed(gitPool, connection, folder, attempt);
 }

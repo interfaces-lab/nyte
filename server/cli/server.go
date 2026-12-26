@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ const (
 	// startWithin leaves a server time to migrate a big database: an index of a
 	// few gigabytes of chats takes seconds to drop.
 	startWithin = 50 * time.Second
+	forceAfter  = 10 * time.Second
 )
 
 type serverInfo struct {
@@ -101,7 +103,7 @@ func (*logLevel) Type() string     { return "level" }
 
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
-	ifSafe, ifSaved := false, false
+	ifSafe, ifSaved, force := false, false, false
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the server is running, and where",
@@ -121,11 +123,23 @@ func serverCommand(e *env) *cobra.Command {
 			"claude.\n\n" +
 			"With --if-safe, a server that would lose something keeps running. The\n" +
 			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
-			"server is too old to tell. No other failure exits 3.",
+			"server is too old to tell. No other failure exits 3.\n\n" +
+			"With --force, a server that doesn't answer within 10 s is killed. Its runs\n" +
+			"pick up where they left off, and unsaved text in open documents is lost.",
 		Args: noArgs,
-		RunE: func(*cobra.Command, []string) error { return e.restart(opts, ifSafe) },
+		RunE: func(*cobra.Command, []string) error {
+			switch {
+			case ifSafe:
+				return e.restart(opts, stopServerIfSafe)
+			case force:
+				return e.restart(opts, stopServerByForce)
+			}
+			return e.restart(opts, stopServer)
+		},
 	})
 	restart.Flags().BoolVar(&ifSafe, "if-safe", false, "restart only when nothing would be lost; otherwise leave the server running and exit 3")
+	restart.Flags().BoolVar(&force, "force", false, "kill a server that doesn't answer within 10 s")
+	restart.MarkFlagsMutuallyExclusive("if-safe", "force")
 
 	stop := &cobra.Command{
 		Use:   "stop",
@@ -474,7 +488,7 @@ func (e *env) stop(stop func(paths) error) error {
 	return nil
 }
 
-func (e *env) restart(opts *runOptions, ifSafe bool) error {
+func (e *env) restart(opts *runOptions, stop func(paths) error) error {
 	if err := opts.resolveNode("restart"); err != nil {
 		return err
 	}
@@ -484,10 +498,7 @@ func (e *env) restart(opts *runOptions, ifSafe bool) error {
 	}
 	e.note("Restarting the Nyte server…")
 
-	stop, receipt := stopServer, "Restarted the Nyte server"
-	if ifSafe {
-		stop = stopServerIfSafe
-	}
+	receipt := "Restarted the Nyte server"
 	if err = stop(p); notRunning(err) {
 		receipt, err = "Started the Nyte server; it wasn't running", nil
 	}
@@ -682,6 +693,37 @@ func stopServer(p paths) error {
 		return err
 	}
 	return awaitStopped(p)
+}
+
+// stopServerByForce kills a server that doesn't answer. It finds the process by
+// the command startServer runs, so nothing else on the socket is ever killed.
+func stopServerByForce(p paths) error {
+	_, err := call(context.Background(), p, "server.version", nil, forceAfter, nil)
+	if err == nil {
+		return stopServer(p)
+	}
+	if notRunning(err) {
+		return err
+	}
+	own, err := procinfo.Own()
+	if err != nil {
+		return err
+	}
+	for _, pid := range own {
+		argv, err := procinfo.Argv(pid)
+		if err != nil || len(argv) < 5 || !slices.Equal(argv[1:5], []string{"server", "run", "--home", p.home}) {
+			continue
+		}
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			return err
+		}
+		return awaitStopped(p)
+	}
+	return &failure{
+		reason:   "failed",
+		headline: "Can't end the Nyte server that doesn't answer: nyte server start didn't start it",
+		rows:     []row{{"Home", p.home}},
+	}
 }
 
 func stopServerIfSafe(p paths) error {

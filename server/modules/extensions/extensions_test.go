@@ -2,6 +2,8 @@ package extensions_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -655,6 +657,71 @@ func TestReconnectingAnMCPServerRestartsItOnTheEngine(t *testing.T) {
 	if app.Engine().Call("mcp.reconnect", params{"name": "paper"}).Err() == nil {
 		t.Error("the engine called the owner's mcp.reconnect")
 	}
+}
+
+func TestSavingAFailedMCPServerAsItWasStartsItAgain(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	restarted := make(chan string, 1)
+	app.Engine().Serve(func(_ context.Context, method string, _ jsontext.Value, _ func(any) error) (any, error) {
+		restarted <- method
+		return params{}, nil
+	}, "mcp")
+	state := func() *nytetest.JSON { return app.Engine().Watch("mcp.watch", params{}).Next() }
+
+	owner.Call("mcp.add", params{"name": "files", "command": "npx", "exposure": "codemode"}).AssertOK()
+	app.Engine().Call("mcp.report", params{"name": "files", "state": "failed", "error": "npx not found"}).AssertOK()
+
+	owner.Call("mcp.add", params{"name": "files", "command": "npx"}).AssertOK()
+	select {
+	case got := <-restarted:
+		if got != "mcp.reconnect" {
+			t.Errorf("the engine was called with %q, want mcp.reconnect", got)
+		}
+	default:
+		t.Error("saving the server as it was didn't start it again")
+	}
+	state().Equals("servers.0.state", "failed").Equals("servers.0.error", "npx not found")
+
+	owner.Call("mcp.add", params{"name": "files", "command": "bunx"}).AssertOK()
+	state().Equals("servers.0.state", "starting")
+	if len(restarted) != 0 {
+		t.Error("a server whose settings changed was also restarted by a call")
+	}
+}
+
+func TestSigningOutOfAnMCPServerOrRemovingItForgetsItsSignIn(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner, engine := app.Owner(), app.Engine()
+	engine.Serve(func(context.Context, string, jsontext.Value, func(any) error) (any, error) { return params{}, nil }, "mcp")
+	view := func() *nytetest.JSON { return app.Engine().Watch("mcp.watch", params{}).Next() }
+
+	key := func(name, url string) string {
+		hash := sha256.Sum256([]byte(url))
+		return "oauth:" + name + ":" + hex.EncodeToString(hash[:])[:16]
+	}
+	docs, paper := "https://docs.example/mcp", "https://paper.example/mcp"
+	signIn := func() {
+		app.Engine().Call("blobs.write", params{"name": "mcp-auth", "value": fmt.Sprintf(`{%q:{"serverUrl":%q,"tokens":{"access_token":"a"}},%q:{"serverUrl":%q,"tokens":{"access_token":"b"}}}`, key("docs", docs), docs, key("paper", paper), paper)}).AssertOK()
+	}
+
+	signIn()
+	owner.Call("mcp.add", params{"name": "docs", "url": docs}).AssertOK()
+	owner.Call("mcp.add", params{"name": "paper", "url": paper}).AssertOK()
+	view().Equals("servers.0.signed_in", true).Equals("servers.1.signed_in", true)
+
+	owner.Call("mcp.logout", params{"name": "docs"}).AssertOK()
+	view().Missing("servers.0.signed_in").Equals("servers.1.signed_in", true)
+	owner.Call("mcp.logout", params{"name": "gone"}).AssertCode(api.CodeNotFound)
+
+	signIn()
+	owner.Call("mcp.remove", params{"name": "docs"}).AssertOK()
+	owner.Call("mcp.add", params{"name": "docs", "url": docs}).AssertOK()
+	view().Equals("servers.0.signed_in", true).Missing("servers.1.signed_in")
 }
 
 func TestAPairedDeviceSeesAndKeepsMCPSecretsItCannotRead(t *testing.T) {

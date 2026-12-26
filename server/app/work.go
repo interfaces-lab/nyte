@@ -16,6 +16,7 @@ type Work struct {
 
 	Runs      []WorkRun      `json:"runs" jsonschema:"every run queued, running or stopping, in every chat, archived ones included, oldest first"`
 	Terminals []WorkTerminal `json:"terminals" jsonschema:"every terminal a command runs in, sorted by ID"`
+	Subagents []WorkSubagent `json:"subagents" jsonschema:"every subagent working inside an agent such as Claude Code, which no run holds and which ends with the server, in the order they started"`
 	Documents []WorkDocument `json:"documents" jsonschema:"every open document with unsaved text, which goes with the server when it stops, sorted by path"`
 	Debugging []WorkDebug    `json:"debugging" jsonschema:"every program under a debugger, which ends with the server where it is, sorted by the ID of its session"`
 }
@@ -38,6 +39,11 @@ type WorkTerminal struct {
 	Name    string      `json:"name" jsonschema:"what the owner knows the terminal by: the title terminals.rename gave it, else the command it was started with, else the command line of the program in its foreground, such as pnpm dev; empty when none can be read"`
 	Chat    *id.Chat    `json:"chat,omitzero" jsonschema:"the chat the terminal was started in, as for an agent's background job"`
 	Resumes bool        `json:"resumes,omitzero" jsonschema:"the next server starts the terminal's program again, as terminals.watch's resume says; without it the command ends with the server"`
+}
+
+type WorkSubagent struct {
+	Chat id.Chat `json:"chat" jsonschema:"the chat whose agent started it"`
+	Name string  `json:"name"`
 }
 
 type WorkDebug struct {
@@ -70,7 +76,7 @@ func (s *services) work(ctx context.Context) (Work, error) {
 		return Work{}, err
 	}
 
-	work := Work{Runs: workRuns(going), Terminals: s.workTerminals(), Documents: []WorkDocument{}}
+	work := Work{Runs: workRuns(going), Terminals: s.workTerminals(), Subagents: s.workSubagents(), Documents: []WorkDocument{}}
 
 	for _, path := range s.files.Unsaved() {
 		work.Documents = append(work.Documents, WorkDocument{Path: path})
@@ -106,6 +112,16 @@ func workRuns(going []chats.Going) []WorkRun {
 	}
 
 	return runs
+}
+
+func (s *services) workSubagents() []WorkSubagent {
+	subagents := []WorkSubagent{}
+
+	for _, working := range s.activity.Subagents() {
+		subagents = append(subagents, WorkSubagent{Chat: *working.Chat, Name: working.Title})
+	}
+
+	return subagents
 }
 
 func (s *services) workTerminals() []WorkTerminal {

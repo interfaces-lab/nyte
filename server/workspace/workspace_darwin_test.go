@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -48,6 +49,18 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	}
+
+	// WARNING: git.discard moves files to the Trash, which must never be the one of whoever runs the tests.
+	bin := filepath.Join(home, "bin")
+	if err := errors.Join(
+		os.MkdirAll(filepath.Join(home, "trash"), 0o755),
+		os.Mkdir(bin, 0o755),
+		os.WriteFile(filepath.Join(bin, "trash"), []byte("#!/bin/sh\nexec mv \"$@\" '"+filepath.Join(home, "trash")+"'\n"), 0o755),
+		os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")),
+	); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	code := m.Run()
@@ -574,6 +587,222 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 	}
 
 	server.Call("git.status", params{"folder": "relative"}).AssertCode(api.CodeBadRequest)
+}
+
+func TestDiscardingKeepsARepositoryInsideTheFolderAndTrashesAFile(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("a.txt", "a\n")
+	r.Commit("first")
+	r.Write("a.txt", "a changed\n")
+	loose := nytetest.NewID("loose")
+	r.Write(loose, "loose\n")
+	nested := gittest.At(t, filepath.Join(r.Dir, "nested"))
+	nested.Write("n.txt", "n\n")
+	r.Git("init", "-q", nested.Dir)
+	nested.Commit("inside")
+
+	server := nytetest.New(t).Owner()
+	refused := server.Call("git.discard", params{"folder": r.Dir, "paths": []string{"a.txt", "nested/"}}).AssertCode(api.CodeConflict).Err()
+
+	if refused == nil || head(nested, "HEAD") == "" || !strings.Contains(refused.Message, "nested is a Git repository") {
+		t.Errorf("discarding a repository answered %v", refused)
+	}
+	if got, want := porcelain(r), " M a.txt\n?? "+loose+"\n?? nested/\n"; got != want {
+		t.Errorf("the refused discard left\n%s\nwant\n%s", got, want)
+	}
+
+	server.Call("git.discard", params{"folder": r.Dir, "paths": []string{loose}}).AssertOK()
+
+	if kept, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "trash", loose)); err != nil || string(kept) != "loose\n" {
+		t.Errorf("the discarded file in the Trash holds %q (%v)", kept, err)
+	}
+}
+
+func TestStagingTakesPathsThatAreGoneAndStaged(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("moved.txt", "one\ntwo\nthree\n")
+	r.Write("removed.txt", "removed\n")
+	r.Write("changed.txt", "changed\n")
+	r.Commit("first")
+	r.Git("mv", "moved.txt", "new.txt")
+	r.Git("rm", "-q", "removed.txt")
+	r.Write("changed.txt", "changed again\n")
+
+	server := nytetest.New(t).Owner()
+	paths := []string{"changed.txt", "new.txt", "moved.txt", "removed.txt"}
+	server.Call("git.stage", params{"folder": r.Dir, "paths": paths}).AssertOK()
+
+	if got, want := porcelain(r), "M  changed.txt\nR  moved.txt -> new.txt\nD  removed.txt\n"; got != want {
+		t.Errorf("after git.stage git says\n%s\nwant\n%s", got, want)
+	}
+
+	server.Call("git.stage", params{"folder": r.Dir, "paths": paths}).AssertOK()
+	server.Call("git.stage", params{"folder": r.Dir, "paths": []string{"never.txt"}}).AssertCode(api.CodeConflict)
+}
+
+func TestACommitStagesItsPathsAndUnstagesThemWhenItFails(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("src/a.txt", "a\n")
+	r.Write("docs/d.txt", "d\n")
+	r.Write("gone.txt", "gone\n")
+	r.Commit("first")
+	r.Git("rm", "-q", "gone.txt")
+	r.Write("src/a.txt", "staged\n")
+	r.Git("add", "src/a.txt")
+	r.Write("src/a.txt", "changed later\n")
+	r.Write("src/new.txt", "new\n")
+	r.Write("docs/d.txt", "d changed\n")
+
+	refuses := filepath.Join(r.Dir, ".git", "hooks", "pre-commit")
+	hook(t, refuses, "exit 1\n")
+
+	server := nytetest.New(t).Owner()
+	was, first := porcelain(r), head(r, "HEAD")
+	server.Call("git.commit", params{"folder": r.Dir, "message": "second", "stage": []string{"."}}).AssertCode(api.CodeConflict)
+
+	if now := porcelain(r); now != was || head(r, "HEAD") != first {
+		t.Errorf("a refused commit left\n%s\nwant what was staged before\n%s", now, was)
+	}
+
+	if err := os.Remove(refuses); err != nil {
+		t.Fatal(err)
+	}
+
+	server.Call("git.commit", params{"folder": r.Dir, "message": "second", "stage": []string{"src"}}).AssertOK()
+
+	if now := porcelain(r); now != " M docs/d.txt\n" {
+		t.Errorf("committing src left\n%s\nwant only docs changed", now)
+	}
+
+	server.Call("git.commit", params{"folder": r.Dir, "message": "third", "stage": []string{"."}}).AssertOK()
+
+	if now := porcelain(r); now != "" {
+		t.Errorf("committing everything left\n%s", now)
+	}
+}
+
+func TestACommitIsRefusedWhileAFileIsConflicted(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("f.txt", "base\n")
+	r.Commit("first")
+	r.Git("switch", "-q", "-c", "other")
+	r.Write("f.txt", "theirs\n")
+	r.Commit("theirs")
+	r.Git("switch", "-q", "main")
+	r.Write("f.txt", "ours\n")
+	r.Commit("ours")
+	if _, err := r.Try("merge", "other"); err == nil {
+		t.Fatal("the merge didn't stop on a conflict")
+	}
+
+	server := nytetest.New(t).Owner()
+	ours := head(r, "HEAD")
+
+	refused := server.Call("git.commit", params{"folder": r.Dir, "message": "merge", "stage": []string{"."}}).AssertCode(api.CodeConflict).Err()
+
+	if refused == nil || !strings.Contains(refused.Message, "f.txt") || head(r, "HEAD") != ours || porcelain(r) != "UU f.txt\n" {
+		t.Errorf("committing a conflict answered %v and left\n%s", refused, porcelain(r))
+	}
+
+	r.Write("f.txt", "both\n")
+	server.Call("git.stage", params{"folder": r.Dir, "paths": []string{"f.txt"}}).AssertOK()
+	server.Call("git.commit", params{"folder": r.Dir, "message": "merge"}).AssertOK()
+
+	if parents := strings.Fields(string(r.Git("log", "-1", "--format=%P"))); len(parents) != 2 {
+		t.Errorf("the resolved merge has the parents %v, want two", parents)
+	}
+}
+
+// A client reverts a file to the last commit by unstaging it and then discarding it.
+func TestUnstagingThenDiscardingGoesBackToTheLastCommit(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	server := nytetest.New(t).Owner()
+	r.Write("both.txt", "base\n")
+	r.Write("dropped.txt", "base\n")
+	r.Write("uncached.txt", "kept\n")
+	r.Commit("first")
+	r.Git("switch", "-q", "-c", "other")
+	r.Write("both.txt", "theirs\n")
+	r.Write("dropped.txt", "theirs\n")
+	r.Commit("theirs")
+	r.Git("switch", "-q", "main")
+	r.Write("both.txt", "ours\n")
+	r.Git("rm", "-q", "dropped.txt")
+	r.Commit("ours")
+	if _, err := r.Try("merge", "other"); err == nil {
+		t.Fatal("the merge didn't stop on a conflict")
+	}
+	r.Git("rm", "-q", "--cached", "uncached.txt")
+	r.Write("vanished.txt", "new\n")
+	r.Git("add", "vanished.txt")
+	if err := os.Remove(filepath.Join(r.Dir, "vanished.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"both.txt", "dropped.txt", "uncached.txt", "vanished.txt"} {
+		at := params{"folder": r.Dir, "paths": []string{path}}
+		server.Call("git.unstage", at).AssertOK()
+		server.Call("git.discard", at).AssertOK()
+	}
+
+	if got := porcelain(r); got != "" {
+		t.Errorf("after reverting every file git says\n%s", got)
+	}
+	if text, err := os.ReadFile(filepath.Join(r.Dir, "uncached.txt")); err != nil || string(text) != "kept\n" {
+		t.Errorf("the file taken out of git holds %q (%v), want it as committed", text, err)
+	}
+}
+
+func TestABranchIsSwitchedOnlyAfterTheCommitBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("a.txt", "a\n")
+	r.Commit("first")
+	r.Git("branch", "topic")
+	first := head(r, "HEAD")
+	r.Write("a.txt", "a changed\n")
+	r.Git("add", "a.txt")
+
+	inHook, goOn := filepath.Join(realTempDir(t), "in"), filepath.Join(realTempDir(t), "on")
+	for _, pipe := range []string{inHook, goOn} {
+		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook(t, filepath.Join(r.Dir, ".git", "hooks", "pre-commit"), "echo in > '"+inHook+"'\ncat '"+goOn+"'\n")
+
+	server := nytetest.New(t).Owner()
+	var both sync.WaitGroup
+	both.Go(func() {
+		server.Call("git.commit", params{"folder": r.Dir, "message": "second"}).AssertOK()
+	})
+	if _, err := os.ReadFile(inHook); err != nil {
+		t.Fatal(err)
+	}
+	both.Go(func() {
+		server.Call("git.checkout", params{"folder": r.Dir, "branch": "topic"}).AssertOK()
+	})
+	// A switch that didn't wait would have landed by the time a read sent after it answers.
+	server.Call("git.refs", params{"folder": r.Dir}).AssertOK()
+	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	both.Wait()
+
+	if head(r, "topic") != first || head(r, "main") == first {
+		t.Errorf("main is at %s and topic at %s, want the commit on main only", head(r, "main"), head(r, "topic"))
+	}
 }
 
 func TestARepositorysFSMonitorNeverRuns(t *testing.T) {

@@ -49,6 +49,15 @@ export function hasStagedChanges(file: WorkspaceFile): boolean {
   return file.index !== undefined && file.index !== "";
 }
 
+export type StagedState = "staged" | "partly" | "unstaged" | "conflicted";
+
+export function stagedState(file: WorkspaceFile): StagedState {
+  if (file.conflict !== undefined) return "conflicted";
+  if (!hasStagedChanges(file)) return "unstaged";
+
+  return file.worktree === undefined || file.worktree === "" ? "staged" : "partly";
+}
+
 export type PatchContent =
   | { readonly kind: "text"; readonly patch: string }
   | { readonly kind: "binary" }
@@ -141,35 +150,78 @@ export function runComparison(run: ChatsRunView): GitComparison | undefined {
   return before === undefined || after === undefined ? undefined : { old: before, new: after };
 }
 
-export function threadComparison(runs: readonly ChatsRunView[]): GitComparison | undefined {
-  const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
-  const first = ordered.map(runComparison).find((comparison) => comparison !== undefined);
-  const last = ordered.map(runComparison).findLast((comparison) => comparison !== undefined);
-
-  return first === undefined || last === undefined ? undefined : { old: first.old, new: last.new };
-}
-
 export interface RevertTarget {
   readonly path: string;
   readonly untracked: boolean;
   readonly added?: boolean;
+  /** The file is unstaged first, so it goes back to the last commit and not to what is staged. */
   readonly staged: boolean;
   readonly from?: string;
+  readonly conflicted?: boolean;
+  /** The staged version stays, and only what changed after it is lost. */
+  readonly keepsStaged?: boolean;
+}
+
+/** git lists an untracked folder with a repository of its own as one path that ends in a slash. */
+export function namesRepository(path: string): boolean {
+  return path.endsWith("/");
+}
+
+const NOT_IN_HEAD: ReadonlySet<string> = new Set(["added_by_them", "deleted_by_us"]);
+
+export function revertTarget(file: WorkspaceFile, scope: WorktreeScope): RevertTarget {
+  const { path, conflict } = file;
+
+  if (conflict !== undefined) {
+    return {
+      path,
+      untracked: false,
+      added: NOT_IN_HEAD.has(conflict),
+      staged: true,
+      conflicted: true,
+    };
+  }
+
+  const addedWithoutContent = file.worktree === "added";
+
+  if (scope === "unstaged" && !addedWithoutContent) {
+    return {
+      path,
+      untracked: file.worktree === "untracked",
+      staged: false,
+      keepsStaged: hasStagedChanges(file),
+    };
+  }
+
+  return {
+    path,
+    untracked: file.status === "untracked",
+    added: file.status === "added",
+    staged: hasStagedChanges(file) || addedWithoutContent,
+    ...(file.from === undefined ? {} : { from: file.from }),
+  };
 }
 
 export function revertConfirmation(target: RevertTarget) {
   if (target.untracked || target.added === true) {
     return {
       title: "Delete File",
-      description: `${target.path} ${target.untracked ? "is untracked" : "is new since the last commit"}, so reverting it deletes the file permanently. This can’t be undone.`,
+      description: `${target.path} ${target.untracked ? "is untracked" : "isn’t in the last commit"}, so reverting it moves the file to the Trash.`,
       confirmLabel: "Delete File",
       pendingLabel: "Deleting…",
     };
   }
 
+  const back =
+    target.keepsStaged === true
+      ? "goes back to its staged version, and what changed after it was staged is lost"
+      : target.conflicted === true
+        ? "goes back to the last commit, and both the conflict and the incoming changes are dropped"
+        : "goes back to the last commit, and its changes are lost";
+
   return {
     title: "Revert Changes",
-    description: `${target.path} goes back to the last commit, and its changes are lost. This can’t be undone.`,
+    description: `${target.path} ${back}. This can’t be undone.`,
     confirmLabel: "Revert Changes",
     pendingLabel: "Reverting…",
   };

@@ -233,10 +233,9 @@ func TestABreakpointStopsOnlyWhenItsConditionHoldsAndAtTheHitAskedFor(t *testing
 		t.Errorf("the answer is %+v, want complete", held.Answer)
 	}
 
-	// Every line of a loop is one line here: the third time it is reached.
 	loop := tree(t, map[string]string{"loop.fake": "set i 0\nenter a\nleave\nenter a\nleave\n"})
-	hit := owner.Call("debug.launch", params{"folder": loop, "kind": "program", "path": "loop.fake", "breakpoints": []params{{"path": "loop.fake", "line": 3, "hits": 1}, {"path": "loop.fake", "line": 5, "hits": 2}}}).Decode[outcome]("")
-	differ(t, "the stop at the first hit", place(hit.Session.Stop), "loop.fake:3 in a on breakpoint")
+	hit := owner.Call("debug.launch", params{"folder": loop, "kind": "program", "path": "loop.fake", "breakpoints": []params{{"path": "loop.fake", "line": 3, "hits": 2}, {"path": "loop.fake", "line": 5, "hits": 1}}}).Decode[outcome]("")
+	differ(t, "the stop at the hit asked for", place(hit.Session.Stop), "loop.fake:5 in a on breakpoint")
 }
 
 func TestAProgramThatEndsBeforeAnyBreakpointAnswersWithItsExitCodeAndABreakpointOnNoCodeIsSaid(t *testing.T) {

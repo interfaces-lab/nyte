@@ -1,14 +1,9 @@
 package language_test
 
 import (
-	"bufio"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,9 +28,7 @@ func workspaceDir(t *testing.T, files map[string]string) string {
 		t.Fatal(err)
 	}
 	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, dir, name, text)
 	}
 	return dir
 }
@@ -67,12 +60,11 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 	})
 
 	owner := nytetest.New(t).Owner()
-	uri := func(name string) string { return (&url.URL{Scheme: "file", Path: filepath.Join(dir, name)}).String() }
 	definition := func(at position) location {
 		t.Helper()
 		answer := owner.Call("language.request", params{
 			"folder": dir, "path": "main.go", "method": "textDocument/definition",
-			"params": params{"textDocument": params{"uri": uri("main.go")}, "position": at},
+			"params": params{"textDocument": params{"uri": fileURL(dir, "main.go")}, "position": at},
 		}).Decode[struct {
 			Result []location `json:"result"`
 		}]("")
@@ -82,7 +74,7 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 		return answer.Result[0]
 	}
 
-	if found := definition(position{Line: 3, Character: 2}); found.URI != uri("greet.go") || found.Range.Start.Line != 3 {
+	if found := definition(position{Line: 3, Character: 2}); found.URI != fileURL(dir, "greet.go") || found.Range.Start.Line != 3 {
 		t.Errorf("greet is defined at %+v, want line 3 of greet.go", found)
 	}
 
@@ -126,11 +118,7 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	switch os.Getenv("NYTE_TEST_LANGUAGE_SERVER") {
-	case "pull":
-		servePulledDiagnostics(os.Stdin, os.Stdout)
-		return
-	case "scripted":
+	if os.Getenv("NYTE_TEST_LANGUAGE_SERVER") == "scripted" {
 		serveScripted(os.Stdin, os.Stdout)
 		return
 	}
@@ -140,97 +128,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func servePulledDiagnostics(in io.Reader, out io.Writer) {
-	type message struct {
-		ID     jsontext.Value `json:"id,omitzero"`
-		Method string         `json:"method"`
-		Params struct {
-			TextDocument struct {
-				URI  string `json:"uri"`
-				Text string `json:"text"`
-			} `json:"textDocument"`
-			ContentChanges []struct {
-				Range *struct {
-					Start position `json:"start"`
-					End   position `json:"end"`
-				} `json:"range"`
-				Text string `json:"text"`
-			} `json:"contentChanges"`
-		} `json:"params"`
-	}
-	texts := map[string]string{}
-	wholes := 0
-	reader := bufio.NewReader(in)
-	for {
-		body, err := readFrame(reader)
-		if err != nil {
-			return
-		}
-		var got message
-		if err := json.Unmarshal(body, &got); err != nil {
-			return
-		}
-		var result any
-		switch got.Method {
-		case "exit":
-			return
-		case "initialize":
-			result = map[string]any{"capabilities": map[string]any{"textDocumentSync": map[string]any{"openClose": true, "change": 2}, "diagnosticProvider": map[string]any{}}}
-		case "textDocument/didOpen":
-			texts[got.Params.TextDocument.URI] = got.Params.TextDocument.Text
-		case "textDocument/didChange":
-			for _, change := range got.Params.ContentChanges {
-				text := texts[got.Params.TextDocument.URI]
-				if change.Range == nil {
-					wholes++
-					texts[got.Params.TextDocument.URI] = change.Text
-					continue
-				}
-				texts[got.Params.TextDocument.URI] = text[:utf16Offset(text, change.Range.Start)] + change.Text + text[utf16Offset(text, change.Range.End):]
-			}
-		case "textDocument/diagnostic":
-			items := []any{}
-			for line, text := range strings.Split(texts[got.Params.TextDocument.URI], "\n") {
-				if strings.Contains(text, "wrong") {
-					at := map[string]int{"line": line, "character": 0}
-					items = append(items, map[string]any{"range": map[string]any{"start": at, "end": at}, "message": fmt.Sprintf("wrong, after %d whole texts", wholes)})
-				}
-			}
-			result = map[string]any{"kind": "full", "items": items}
-		}
-		if len(got.ID) == 0 {
-			continue
-		}
-		reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": got.ID, "result": result})
-		if _, err := fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(reply), reply); err != nil {
-			return
-		}
-	}
-}
-
 func TestDiagnosticsFollowUnsavedTextAnEditorSharesAfterTheyBegan(t *testing.T) {
 	t.Parallel()
-	dir := workspaceDir(t, nil)
-	bin := filepath.Join(dir, "node_modules", ".bin")
-	if err := os.MkdirAll(filepath.Join(dir, "app"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, text := range map[string]string{
-		filepath.Join(bin, "gopls"):          "#!/bin/sh\nNYTE_TEST_LANGUAGE_SERVER=pull exec '" + self + "'\n",
-		filepath.Join(dir, "app", "go.mod"):  "module example.com/app\n",
-		filepath.Join(dir, "app", "main.go"): "package main\n",
-	} {
-		if err := os.WriteFile(name, []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := workspaceDir(t, map[string]string{"app/go.mod": "module example.com/app\n", "app/main.go": "package main\n"})
+	scriptedServer(t, dir, "gopls", nil, "")
 
 	type said struct {
 		Diagnostics []struct {

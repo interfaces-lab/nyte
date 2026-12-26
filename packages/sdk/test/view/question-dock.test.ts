@@ -89,6 +89,17 @@ test("dismissing needs no answer", () => {
   expect(play([{ kind: "dismiss" }]).outcome).toEqual({ kind: "send", answers: null });
 });
 
+test("with every question answered, only Submit is left on the last step", () => {
+  const answered = [
+    { kind: "select", label: "A" },
+    advance,
+    { kind: "select", label: "Two" },
+  ] as const;
+
+  expect(play(answered).view.leave).toBe("none");
+  expect(play([...answered, { kind: "jump", index: 0 }]).view.leave).toBe("send-answered");
+});
+
 test("a way to dismiss among a question's actions is what Dismiss sends, not a choice", () => {
   const chosen: ActivityRecord = {
     id: "q2",

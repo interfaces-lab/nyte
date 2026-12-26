@@ -152,3 +152,21 @@ test("typing and edits to a document wait for the server, so none is left out", 
   await expect(typed).resolves.toEqual({});
   connection.close();
 });
+
+test("a stream that starts something is given up after 10 s, instead of starting it later", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+
+  await tick(6000);
+  host.reachable = false;
+  host.sockets[0]?.close();
+  const run = connection.watch("tests.follow", { folder: "/repo" });
+  const started = expect(run[Symbol.asyncIterator]().next()).rejects.toMatchObject(UNSENT);
+
+  await tick(10_000);
+  await started;
+  host.reachable = true;
+  await tick(6000);
+  expect(asked(host.sockets.at(-1), "tests.follow")).toBe(0);
+  connection.close();
+});

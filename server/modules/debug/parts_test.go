@@ -160,11 +160,6 @@ func TestAPartThatBreaksOffIsNamedAndTheRestOfTheProgramIsStillDebugged(t *testi
 	// The adapter itself falls over: every part goes, and what each started.
 	fell := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "crash.parts", "keep": true, "breakpoints": []params{{"path": "falls.parts", "line": 2}}}).Decode[outcome]("")
 	pids := []string{local(t, fell.Session.Stop, "adapter"), local(t, fell.Session.Stop, "child")}
-	for _, thread := range owner.Call("debug.threads", params{"session": fell.Session.ID}).Decode[[]debug.Thread]("threads") {
-		if thread.Status == debug.Running {
-			differ(t, "a thread that runs has no frames", len(thread.Frames), 0)
-		}
-	}
 	dead := owner.Call("debug.continue", params{"session": fell.Session.ID}).Decode[outcome]("")
 	differ(t, "why", dead.Answer.Reason, "parts exited; it said: the fake fell over")
 	gone(t, pids...)

@@ -69,6 +69,7 @@ type (
 		Diagnostics []Diagnostic `json:"diagnostics"`
 		Counts      Counts       `json:"counts" jsonschema:"every finding in what was checked, listed or not"`
 		Checkers    []Checker    `json:"checkers" jsonschema:"each checker that ran, sorted by name"`
+		Published   []string     `json:"published,omitzero" jsonschema:"the files left unchecked because their provider can't be asked what it finds and only publishes it, relative to folder, in path order: language.diagnostics follows what it publishes"`
 		Answer      Answer       `json:"answer"`
 	}
 )
@@ -228,10 +229,13 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		}
 		toRoute = append(toRoute, file)
 	}
+	unasked := map[string]bool{}
 	asks, unread, unservedByKey, err := q.route(toRoute, routePolicy{
 		supports: func(server *language.Server) *Answer {
 			if !server.Checks() {
-				return new(q.lacks(server, checks))
+				because := q.lacks(server, checks)
+				unasked[because.Reason] = true
+				return &because
 			}
 			return nil
 		},
@@ -239,7 +243,9 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			if !server.Pulls(file) && !server.Tells() {
 				// What a server doesn't check is outside every scope except one that names it.
 				if given[file] {
-					return server.Name() + " doesn't check a file of this kind", true
+					why := server.Name() + " doesn't check a file of this kind"
+					unasked[why] = true
+					return why, true
 				}
 				return "", true
 			}
@@ -251,6 +257,13 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	if err != nil {
 		return checkResult{}, err
 	}
+	var result checkResult
+	for why := range unasked {
+		for _, file := range unread[why] {
+			result.Published = append(result.Published, q.rel(file))
+		}
+	}
+	slices.Sort(result.Published)
 	if len(unservedFiles) > 0 {
 		unread["no language server serves it"] = unservedFiles
 	}
@@ -292,7 +305,6 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 	q.skipByFolder(tally.apart)
 
-	var result checkResult
 	for _, f := range allFindings {
 		switch f.severity {
 		case 0:

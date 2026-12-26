@@ -181,8 +181,8 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 }
 
 // folderCounts holds what ChatsByFolder last counted, until a write with
-// recount set, which adds or removes a chat, commits. No chat changes its
-// folder, project or parent.
+// recount set, which adds, removes, archives or restores a chat, commits. No chat
+// changes its folder, project or parent.
 type folderCounts struct {
 	mu     sync.Mutex
 	counts map[string]int
@@ -198,6 +198,7 @@ func (f *folderCounts) forget() {
 	f.epoch++
 }
 
+// ChatsByFolder counts the chats of each folder that aren't archived.
 func (s *Store) ChatsByFolder(ctx context.Context) (map[string]int, error) {
 	s.folders.mu.Lock()
 	held, epoch := maps.Clone(s.folders.counts), s.folders.epoch

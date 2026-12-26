@@ -41,6 +41,13 @@ type Answers struct {
 	Question string `json:"question" jsonschema:"what was asked: the question when its record asked one, the record's title otherwise"`
 }
 
+// Sender is the agent that sent a message, by its chat and the model it ran on
+// when it did.
+type Sender struct {
+	Chat  id.Chat `json:"chat"`
+	Model *Model  `json:"model,omitzero"`
+}
+
 type Item struct {
 	ID       id.Entry `json:"id"`
 	Delivery Delivery `json:"delivery"`
@@ -50,6 +57,7 @@ type Item struct {
 	End      End      `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended; with job, how the job did"`
 	Job      *Job     `json:"job,omitzero" jsonschema:"on the server's report that a background job ended, the job; absent on any other message"`
 	Answers  *Answers `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
+	SentBy   *Sender  `json:"sent_by,omitzero" jsonschema:"on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"`
 	Files    []File   `json:"files,omitzero"`
 }
 
@@ -83,7 +91,15 @@ func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 		}
 		job = string(encoded)
 	}
-	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Ended: string(item.End), Question: question, Job: job, Files: files})
+	sender := ""
+	if item.SentBy != nil {
+		encoded, err := json.Marshal(item.SentBy)
+		if err != nil {
+			return err
+		}
+		sender = string(encoded)
+	}
+	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Ended: string(item.End), Question: question, Job: job, SentBy: sender, Files: files})
 }
 
 func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
@@ -122,6 +138,9 @@ func itemFrom(row db.Inbox) (Item, error) {
 		item.Answers = &Answers{Question: row.Question.String}
 	}
 	if item.Job, err = decodeJSON[Job](row.Job); err != nil {
+		return Item{}, fmt.Errorf("waiting message %s: %w", row.ID, err)
+	}
+	if item.SentBy, err = decodeJSON[Sender](row.SentBy); err != nil {
 		return Item{}, fmt.Errorf("waiting message %s: %w", row.ID, err)
 	}
 	return item, nil

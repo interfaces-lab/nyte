@@ -142,13 +142,6 @@ local discount int = 10
 	if _, err := exec.LookPath("js-debug-adapter"); err != nil && (code != 5 || stderr != "" || stdout != "unavailable: js-debug is not installed: js-debug-adapter is not on the PATH of the Nyte server; nyte debug adapters --install js-debug fetches version 1.151.0, 1.3 MB\n") {
 		t.Errorf("nyte debug run cart.ts = exit %d, stderr %q, stdout %q; want exit 5 and the command that fetches js-debug", code, stderr, stdout)
 	}
-	stdout, stderr, code = runIn(t, module, home, "debug", "adapters", "--install", "dlv")
-	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "complete: fetched nothing, since dlv is there: /") {
-		t.Errorf("nyte debug adapters --install dlv = exit %d, stderr %q, stdout %q; want where dlv is", code, stderr, stdout)
-	}
-	if stdout, stderr, code = runIn(t, module, home, "debug", "adapters", "--remove", "js-debug"); code != 1 || stdout != "" || !strings.Contains(stderr, "Nyte has fetched no build of js-debug") {
-		t.Errorf("nyte debug adapters --remove js-debug = exit %d, stdout %q, stderr %q; want exit 1, since none was fetched", code, stdout, stderr)
-	}
 	stdout, stderr, code = runIn(t, module, home, "debug", "test", "--run", "^TestTotal$", "--break", "price.go:12", "--json")
 	if code != 0 || stderr != "" || !regexp.MustCompile(`^\{"session":\{"id":"[a-z0-9]{6}","status":"ended","adapter":"dlv","kind":"test","target":"go","folder":"[^"]+","stop":\{"number":1,"reason":"breakpoint","path":"go/price.go","line":12,"function":"shop.Total","text":"sum \+= price",`).MatchString(stdout) {
 		t.Errorf("nyte debug test --json = exit %d, stderr %q, stdout %s; want the server's result, with paths relative to the folder", code, stderr, stdout)
@@ -211,7 +204,9 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 		{[]string{"debug", "adapters", "--install", "dlv"}, "complete: fetched nothing, since dlv is there: /", "", 0},
 		{[]string{"debug", "adapters", "--remove", "js-debug"}, "", "Nyte has fetched no build of js-debug", 1},
 	} {
-		if stdout, stderr, code := as(mine, tc.args...); code != tc.code || !strings.HasPrefix(stdout, tc.stdout) || !strings.Contains(stderr, tc.stderr) {
+		stdout, stderr, code := as(mine, tc.args...)
+		if code != tc.code || !strings.HasPrefix(stdout, tc.stdout) || !strings.Contains(stderr, tc.stderr) ||
+			tc.stdout == "" && stdout != "" || tc.stderr == "" && stderr != "" {
 			t.Errorf("nyte %v in a chat's shell = exit %d, stdout %q, stderr %q; want exit %d, %q and %q", tc.args, code, stdout, stderr, tc.code, tc.stdout, tc.stderr)
 		}
 	}

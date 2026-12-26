@@ -14,11 +14,8 @@ import (
 
 func scriptedProject(t *testing.T, files map[string]string) string {
 	t.Helper()
-	dir := workspaceDir(t, nil)
-	for name, text := range files {
-		writeFile(t, dir, name, text)
-	}
-	scriptedServer(t, dir, "node_modules/.bin/tsc", []string{"js/ts", "typescript", "javascript", "editor", "nothing.here"}, "**/*.ts")
+	dir := workspaceDir(t, files)
+	scriptedServer(t, dir, "tsc", []string{"js/ts", "typescript", "javascript", "editor", "nothing.here"}, "**/*.ts")
 	return dir
 }
 
@@ -58,7 +55,7 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 	t.Parallel()
 	ts := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n"})
 	golang := workspaceDir(t, map[string]string{"go.mod": "module example.com/m\n", "main.go": "package main\n"})
-	scriptedServer(t, golang, "node_modules/.bin/gopls", []string{"gopls"}, "")
+	scriptedServer(t, golang, "gopls", []string{"gopls"}, "")
 	owner := nytetest.New(t).Owner()
 
 	started := command(owner, ts, "a.ts", "started")
@@ -83,7 +80,9 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 		preferences.Equals("includeCompletionsForModuleExports", true).
 			Equals("includeCompletionsWithSnippetText", true).
 			Equals("includeInlayParameterNameHints", "all").
-			Equals("includeInlayFunctionLikeReturnTypeHints", true)
+			Equals("includeInlayFunctionLikeReturnTypeHints", true).
+			// A rename at a use of an import renames the symbol, and not only the import.
+			Equals("providePrefixAndSuffixTextForRename", false)
 	})
 	started.Scope("result.asked", func(asked *nytetest.JSON) {
 		asked.Count("", 5).

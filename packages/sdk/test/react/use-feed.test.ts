@@ -7,7 +7,7 @@ import type { Document } from "happy-dom";
 import { Activity, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   readTurns,
   subscribeSnapshot,
@@ -38,7 +38,6 @@ interface ControlledStream<T> {
   readonly push: (value: T) => void;
   readonly fail: (error: Error) => void;
   readonly finish: () => void;
-  readonly ended: Promise<void>;
   readonly aborted: () => boolean;
   readonly iterable: AsyncIterable<T>;
 }
@@ -51,7 +50,6 @@ function createControlledStream<T>(signal?: AbortSignal): ControlledStream<T> {
   let failure: Error | undefined;
   let finished = false;
   let aborted = signal?.aborted === true;
-  const ended = Promise.withResolvers<void>();
 
   signal?.addEventListener("abort", () => {
     aborted = true;
@@ -95,7 +93,6 @@ function createControlledStream<T>(signal?: AbortSignal): ControlledStream<T> {
     },
     fail(error) {
       failure = error;
-      ended.resolve();
       if (waiting !== undefined) {
         const target = waiting;
         waiting = undefined;
@@ -104,31 +101,15 @@ function createControlledStream<T>(signal?: AbortSignal): ControlledStream<T> {
     },
     finish() {
       finished = true;
-      ended.resolve();
       if (waiting !== undefined) {
         const target = waiting;
         waiting = undefined;
         target.resolve({ value: undefined, done: true });
       }
     },
-    ended: ended.promise,
     aborted: () => aborted,
     iterable,
   };
-}
-
-function createStubConnection(): Connection {
-  const stub = {
-    state: {
-      get: () => ({ kind: "open" as const }),
-      subscribe: () => () => undefined,
-    },
-    call: async () => ({}),
-    watch: () => createControlledStream<unknown>().iterable,
-    close: () => undefined,
-  };
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for SSR hook render checks.
-  return stub as unknown as Connection;
 }
 
 async function flush(): Promise<void> {
@@ -207,32 +188,10 @@ describe("subscribeSnapshot", () => {
 });
 
 function turnsRig() {
-  const state = cell<object>({ kind: "open" });
-  const opened = new Map<string, Record<string, unknown>>();
-  const asked: Record<string, unknown>[] = [];
-  const streams = new Map<string, ControlledStream<object>>();
-  const stub = {
-    state,
-    call: async () => ({}),
-    watch: (method: string, params: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
-      const stream = createControlledStream<object>(opts?.signal);
-      const chat = typeof params["chat"] === "string" ? params["chat"] : "";
-      if (method === "turns.watch") {
-        asked.push(params);
-        opened.set(chat, params);
-        streams.set(chat, stream);
-        const forget = (): void => {
-          if (streams.get(chat) === stream) opened.delete(chat);
-        };
-        opts?.signal?.addEventListener("abort", forget, { once: true });
-        stream.ended.then(forget, forget);
-      }
-      return stream.iterable;
-    },
-    close: () => state.set({ kind: "closed" }),
-  };
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for shared feed lifecycle tests.
-  const connection = stub as unknown as Connection;
+  const { connection, opened, live } = poolConnection();
+  const watches = (): Opened[] => opened.filter((each) => each.method === "turns.watch");
+  const stream = (chatId: string) =>
+    watches().findLast((each) => each.params["chat"] === chatId)?.stream;
   const frames: string[] = [];
 
   function Screen({ chatId }: { readonly chatId: string }) {
@@ -257,16 +216,16 @@ function turnsRig() {
     await act(async () => root.render(createElement(Screen, { key: chatId, chatId })));
   };
   const push = async (chatId: string, sequence: string, status?: string): Promise<void> => {
-    await act(async () => streams.get(chatId)?.push(snapshot(chatId, sequence, status)));
+    await act(async () => stream(chatId)?.push(snapshot(chatId, sequence, status)));
   };
 
   return {
     frames,
-    asked,
-    streams,
+    asked: () => watches().map((each) => each.params),
+    stream,
     show,
     push,
-    open: () => Object.fromEntries([...opened].toSorted(([a], [b]) => a.localeCompare(b))),
+    open: () => live("turns.watch").map((each) => each.params["chat"]),
     visit: async (chatId: string, sequence: string, status?: string): Promise<void> => {
       await show(chatId);
       await push(chatId, sequence, status);
@@ -377,7 +336,7 @@ describe("a hidden window", () => {
     const rig = turnsRig();
     try {
       await rig.visit("a", "1", "running");
-      await act(async () => rig.streams.get("a")?.fail(new Error("gone")));
+      await act(async () => rig.stream("a")?.fail(new Error("gone")));
       expect(rig.frames.at(-1)).toBe("a error");
     } finally {
       page.restore();
@@ -388,7 +347,7 @@ describe("a hidden window", () => {
 
 describe("feed hooks initial states", () => {
   it("returns idle when optional keys are absent and loading when active", () => {
-    const connection = createStubConnection();
+    const { connection } = poolConnection();
     const observed: Record<string, string> = {};
 
     function Probe() {
@@ -434,12 +393,12 @@ describe("shared feed registry", () => {
     await rig.visit("chat_still", "2");
     await rig.show("chat_other");
 
-    expect(Object.keys(rig.open())).toEqual(["chat_other"]);
+    expect(rig.open()).toEqual(["chat_other"]);
     rig.frames.length = 0;
     await rig.show("chat_run");
     await rig.show("chat_still");
     expect(rig.frames).toEqual(["chat_run@1", "chat_still@2"]);
-    expect(rig.asked.slice(-2)).toEqual([
+    expect(rig.asked().slice(-2)).toEqual([
       { chat: "chat_run", after: "1" },
       { chat: "chat_still", after: "2" },
     ]);
@@ -474,24 +433,12 @@ describe("shared feed registry", () => {
   });
 
   it("a switch away and back shows the chat at once and never drops a feed both chats read", async () => {
-    const state = cell<object>({ kind: "open" });
-    const opened: string[] = [];
-    const streams = new Map<string, ControlledStream<object>>();
-    const stub = {
-      state,
-      call: async () => ({}),
-      watch: (method: string, params: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
-        const stream = createControlledStream<object>(opts?.signal);
-        const target = params["chat"] ?? params["folder"];
-        const key = `${method}:${typeof target === "string" ? target : ""}`;
-        opened.push(key);
-        streams.set(key, stream);
-        return stream.iterable;
-      },
-      close: () => state.set({ kind: "closed" }),
-    };
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for shared feed lifecycle tests.
-    const connection = stub as unknown as Connection;
+    const { connection, opened } = poolConnection();
+    const watches = (method: string, target: string): Opened[] =>
+      opened.filter(
+        ({ method: name, params }) =>
+          name === method && (params["chat"] ?? params["folder"]) === target,
+      );
     const firstFrames: string[] = [];
 
     function Screen({ chatId }: { readonly chatId: string }) {
@@ -507,9 +454,9 @@ describe("shared feed registry", () => {
     const show = async (chatId: string): Promise<void> => {
       await act(async () => root.render(createElement(Screen, { key: chatId, chatId })));
       await act(async () =>
-        streams
-          .get(`turns.watch:${chatId}`)
-          ?.push({ chat: { id: chatId }, sequence: "1", runs: [] }),
+        watches("turns.watch", chatId)
+          .at(-1)
+          ?.stream.push({ chat: { id: chatId }, sequence: "1", runs: [] }),
       );
     };
 
@@ -519,32 +466,15 @@ describe("shared feed registry", () => {
     await act(async () => root.render(createElement(Screen, { key: "chat_a", chatId: "chat_a" })));
 
     expect(firstFrames[0]).toBe("chat_a ready");
-    expect(opened.filter((key) => key === "turns.watch:chat_a")).toHaveLength(2);
-    expect(opened.filter((key) => key === "catalog.watch:/repo")).toHaveLength(1);
-    expect(opened.filter((key) => key === "git.watch:/repo")).toHaveLength(1);
+    expect(watches("turns.watch", "chat_a")).toHaveLength(2);
+    expect(watches("catalog.watch", "/repo")).toHaveLength(1);
+    expect(watches("git.watch", "/repo")).toHaveLength(1);
     await act(async () => root.unmount());
     connection.close();
   });
 
   it("deduplicates mounted feeds, retains idle snapshots across remounts, and aborts on connection close", async () => {
-    const state = cell<object>({ kind: "open" });
-    const opened: {
-      readonly key: string;
-      readonly stream: ControlledStream<{ readonly id: string }>;
-    }[] = [];
-    const stub = {
-      state,
-      call: async () => ({}),
-      watch: (method: string, params: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
-        const stream = createControlledStream<{ readonly id: string }>(opts?.signal);
-        const chat = typeof params["chat"] === "string" ? params["chat"] : "";
-        opened.push({ key: `${method}:${chat}`, stream });
-        return stream.iterable;
-      },
-      close: () => state.set({ kind: "closed" }),
-    };
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for shared feed lifecycle tests.
-    const connection = stub as unknown as Connection;
+    const { connection, opened } = poolConnection();
 
     const seenA: unknown[] = [];
     const seenB: unknown[] = [];
@@ -669,6 +599,33 @@ describe("the shared feed pool", () => {
     await act(async () => pool.opened[1]?.stream.push({ chats: [] }));
     expect(seen.at(-1)).toBe("ready");
     await act(async () => root.unmount());
+  });
+
+  it("a git feed that failed says why, follows again by itself, and shows what it hears", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { connection, live, opened } = poolConnection();
+      const seen: string[] = [];
+      function Probe() {
+        const git = useGitFeed(connection, "/r");
+        seen.push(git.status === "error" ? git.message : git.status);
+        return null;
+      }
+      const root = createRoot(document.createElement("div"));
+      await act(async () => root.render(createElement(Probe)));
+      await act(async () => opened[0]?.stream.fail(new Error("index file corrupt")));
+      expect(seen.at(-1)).toBe("index file corrupt");
+
+      await act(async () => vi.advanceTimersByTime(5000));
+      expect(opened).toHaveLength(2);
+      expect(seen.at(-1)).toBe("index file corrupt");
+      await act(async () => live("git.watch").at(-1)?.stream.push({ cursor: "2", files: [] }));
+      expect(seen.at(-1)).toBe("ready");
+
+      await act(async () => root.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a feed moved to another connection reads that connection's watch, not the last one's snapshot", async () => {

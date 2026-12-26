@@ -262,3 +262,40 @@ func NewID(kind string) string {
 }
 
 func (a *App) T() testing.TB { return a.t }
+
+type failures struct {
+	testing.TB
+
+	mu   sync.Mutex
+	said []string
+}
+
+func (f *failures) Errorf(format string, args ...any) {
+	f.mu.Lock()
+	f.said = append(f.said, fmt.Sprintf(format, args...))
+	f.mu.Unlock()
+}
+
+func (f *failures) Fatalf(format string, args ...any) {
+	f.Errorf(format, args...)
+	runtime.Goexit()
+}
+
+func (f *failures) Helper() {}
+
+// Failed runs assert against a TB that records its failures, and answers with them.
+func Failed(t *testing.T, assert func(tb testing.TB)) []string {
+	t.Helper()
+
+	f := &failures{TB: t}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		assert(f)
+	}()
+
+	<-done
+
+	return f.said
+}

@@ -4,46 +4,12 @@ import (
 	"bytes"
 	"sync"
 	"testing"
-	"time"
-
-	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 )
 
-func newBenchTerminal(b *testing.B) *terminal {
-	b.Helper()
-
-	screen, err := libghostty.NewTerminal(
-		libghostty.WithSize(120, 40),
-		libghostty.WithMaxScrollbackBytes(logLimit),
-		libghostty.WithContinuationMaxBytes(continuationLimit),
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-	})
-
-	term := &terminal{
-		Columns: 120, Rows: 40, Epoch: 1,
-		ring:   newRingBuf(logLimit),
-		screen: screen,
-		wrote:  make(chan struct{}),
-		settle: time.AfterFunc(time.Hour, func() {}),
-	}
-	b.Cleanup(func() {
-		term.stopSettle()
-		term.mu.Lock()
-		term.closeResources()
-		term.mu.Unlock()
-	})
-
-	return term
-}
-
 func BenchmarkRecordFlood(b *testing.B) {
-	term := newBenchTerminal(b)
+	term := printed(b, nil)
 	chunk := bytes.Repeat([]byte("0123456789abcdef0123456789abcdef\r\n"), 120)
 
 	b.SetBytes(int64(len(chunk)))
@@ -59,7 +25,7 @@ func BenchmarkParallelTerminalsRecord(b *testing.B) {
 	mgr := New(nil, nil, nil, "", agentenv.Env{}, nil)
 	terms := make([]*terminal, numTerms)
 	for i := range terms {
-		terms[i] = newBenchTerminal(b)
+		terms[i] = printed(b, nil)
 	}
 	chunk := bytes.Repeat([]byte("line output from parallel build worker\r\n"), 200)
 
@@ -85,7 +51,7 @@ func (t *Terminals) recordLocked(term *terminal, chunk []byte) {
 }
 
 func BenchmarkInputKeyEncode(b *testing.B) {
-	term := newBenchTerminal(b)
+	term := printed(b, nil)
 	parts := []InputPart{{Key: &Key{Name: "key_a", Mods: []Mod{ModCtrl}}}}
 
 	b.ReportAllocs()
@@ -99,7 +65,7 @@ func BenchmarkInputKeyEncode(b *testing.B) {
 }
 
 func BenchmarkLaneFrameData(b *testing.B) {
-	term := newBenchTerminal(b)
+	term := printed(b, nil)
 	chunk := bytes.Repeat([]byte("log line with ansi \x1b[32mgreen\x1b[0m text\r\n"), 500)
 	for range 20 {
 		term.record(chunk)

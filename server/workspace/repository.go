@@ -28,6 +28,7 @@ type repository struct {
 	status                    *status
 	cursor                    Cursor
 	woken, looked             chan struct{}
+	writes                    chan struct{}
 	rested                    time.Time
 	pause                     time.Duration
 	stale                     bool
@@ -51,7 +52,7 @@ func (r *repository) follow(dir string) error {
 	r.snapshots, r.index = filepath.Join(dir, "objects", key(r.commonDir)), filepath.Join(dir, "indexes", key(r.gitDir))
 	r.env, r.inside = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + r.snapshots, "GIT_LITERAL_PATHSPECS=1"}, slices.Compact([]string{r.gitDir, r.commonDir})
 	r.cursor, r.compared = Cursor(time.Now().UnixNano()), map[comparison][]Changed{}
-	r.woken, r.looked = make(chan struct{}), make(chan struct{})
+	r.woken, r.looked, r.writes = make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
 	for _, folder := range []string{r.snapshots, filepath.Dir(r.index)} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err

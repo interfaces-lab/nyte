@@ -377,7 +377,6 @@ func TestOnlyTheCallerAServiceNamesMayServeIt(t *testing.T) {
 	api.DefineCallback[text, text](engineOnly, "engine_only.say", "Say it.")
 
 	socket, _ := serve(t, echoSvc.Method(), engineOnly.Method(), api.Define("test.echo", "Say it back.", echo))
-	dial(t, socket)
 
 	for _, services := range [][]string{{"engine_only"}, {"nothing_here"}, {"echo", "engine_only"}, {"echo", "nothing_here"}} {
 		if c, err := connections.Dial(t.Context(), socket, services...); err == nil {

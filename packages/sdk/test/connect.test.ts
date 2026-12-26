@@ -10,6 +10,7 @@ import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server
 import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
+import { fakeHost, INFO } from "./fake-host.ts";
 
 let rig: TestServer;
 let scratch: string;
@@ -553,14 +554,12 @@ test("files.search returns its final truncated result through both Server.watch 
     );
     expect(fullServer.events).toHaveLength(2);
     expect(fullServer.result).toEqual({});
-    expect(Boolean(fullServer.result?.truncated)).toBe(false);
 
     const fullConnection = await drain(
       connection.watch("files.search", { folder: repo.dir, query: "needle", limit: 10 }),
     );
     expect(fullConnection.events).toHaveLength(2);
     expect(fullConnection.result).toEqual({});
-    expect(Boolean(fullConnection.result?.truncated)).toBe(false);
   } finally {
     connection.close();
     rmSync(repo.dir, { recursive: true, force: true });
@@ -579,173 +578,40 @@ test("a stream the server refuses ends with its error instead of opening again",
   connection.close();
 });
 
-type Listener = (event: { readonly data: unknown }) => void;
-
-interface Listeners {
-  readonly open: Listener[];
-  readonly close: Listener[];
-  readonly message: Listener[];
-}
-
-interface FakeServer {
-  readonly dial: () => ServerSocket;
-  readonly asked: string[];
-  readonly bothAsked: Promise<void>;
-  drop(): void;
-  die(): void;
-}
-
-function holdingServer(
-  api: { readonly revision?: number; readonly oldest_client?: number } = {},
-): FakeServer {
+function holdingServer(api: { readonly revision?: number; readonly oldest_client?: number } = {}) {
+  const host = fakeHost();
   const asked: string[] = [];
   const bothAsked = Promise.withResolvers<void>();
-  let sockets = 0;
-  let dropCurrent = (): void => undefined;
-  let killCurrent = (): void => undefined;
+  host.reply = (socket, { id, method }) => {
+    if (method === "server.version") return socket.answer(id, { ...INFO, ...api });
+    asked.push(method);
+    if (asked.length === 2) bothAsked.resolve();
+    if (socket !== host.sockets[0]) socket.answer(id, {});
+  };
 
   return {
+    dial: host.dial,
     asked,
     bothAsked: bothAsked.promise,
-    drop: () => dropCurrent(),
-    die: () => killCurrent(),
-    dial() {
-      const answersHeldCalls = sockets > 0;
-      sockets += 1;
-      const listeners: Listeners = { open: [], close: [], message: [] };
-      let readyState = 0;
-      let dead = false;
-      const reply = (id: unknown, result: object): void => {
-        for (const listener of listeners.message) {
-          listener({ data: JSON.stringify({ type: "response", id, result }) });
-        }
-      };
-      const socket: ServerSocket = {
-        get readyState() {
-          return readyState;
-        },
-        send(data) {
-          if (dead) return;
-          const frame: unknown = JSON.parse(String(data));
-
-          if (typeof frame !== "object" || frame === null) return;
-          if (!("method" in frame) || !("id" in frame)) return;
-          const method = String(frame.method);
-
-          if (method === "server.version") {
-            reply(frame.id, {
-              version: "fake",
-              build: "fake",
-              id: "server_fake",
-              name: "fake",
-              ...api,
-            });
-
-            return;
-          }
-
-          asked.push(method);
-
-          if (asked.length === 2) bothAsked.resolve();
-
-          if (answersHeldCalls) queueMicrotask(() => reply(frame.id, {}));
-        },
-        close() {
-          if (readyState === 3 || dead) return;
-          readyState = 3;
-
-          for (const listener of listeners.close) listener({ data: null });
-        },
-        addEventListener(type: keyof Listeners, listener: Listener) {
-          listeners[type].push(listener);
-        },
-      };
-
-      dropCurrent = () => socket.close();
-      killCurrent = () => {
-        dead = true;
-      };
-      queueMicrotask(() => {
-        readyState = 1;
-
-        for (const listener of listeners.open) listener({ data: null });
-      });
-
-      return socket;
-    },
+    drop: () => host.sockets.at(-1)?.close(),
+    die: () => host.sockets.at(-1)?.die(),
   };
 }
 
-interface AnsweringServer {
-  readonly dial: () => ServerSocket;
-  readonly sent: { readonly method: string; readonly params: unknown }[];
-}
-
-function answeringServer(options: { readonly denyVersion?: boolean } = {}): AnsweringServer {
-  const sent: { method: string; params: unknown }[] = [];
-
-  return {
-    sent,
-    dial() {
-      const listeners: Listeners = { open: [], close: [], message: [] };
-      let readyState = 0;
-      const answer = (frame: object): void => {
-        for (const listener of listeners.message) listener({ data: JSON.stringify(frame) });
-      };
-      const socket: ServerSocket = {
-        get readyState() {
-          return readyState;
-        },
-        send(data) {
-          const frame: unknown = JSON.parse(String(data));
-
-          if (typeof frame !== "object" || frame === null) return;
-          if (!("method" in frame) || !("id" in frame)) return;
-          const method = String(frame.method);
-          const id = frame.id;
-
-          if (method === "server.version") {
-            queueMicrotask(() =>
-              answer(
-                options.denyVersion === true
-                  ? {
-                      type: "response",
-                      id,
-                      error: { code: "denied", message: "this device isn't paired" },
-                    }
-                  : {
-                      type: "response",
-                      id,
-                      result: { version: "fake", build: "fake", id: "server_fake", name: "fake" },
-                    },
-              ),
-            );
-
-            return;
-          }
-          sent.push({ method, params: "params" in frame ? frame.params : undefined });
-          queueMicrotask(() => answer({ type: "response", id, result: {} }));
-        },
-        close() {
-          if (readyState === 3) return;
-          readyState = 3;
-
-          for (const listener of listeners.close) listener({ data: null });
-        },
-        addEventListener(type: keyof Listeners, listener: Listener) {
-          listeners[type].push(listener);
-        },
-      };
-
-      queueMicrotask(() => {
-        readyState = 1;
-
-        for (const listener of listeners.open) listener({ data: null });
-      });
-
-      return socket;
-    },
+function answeringServer(options: { readonly denyVersion?: boolean } = {}) {
+  const host = fakeHost();
+  const sent: { readonly method: string; readonly params: unknown }[] = [];
+  host.reply = (socket, { id, method, params }) => {
+    if (method === "server.version") {
+      if (options.denyVersion === true) socket.refuse(id, "denied", "this device isn't paired");
+      else socket.answer(id, INFO);
+      return;
+    }
+    sent.push({ method, params });
+    socket.answer(id, {});
   };
+
+  return { dial: host.dial, sent };
 }
 
 test("a call the connection drops under is sent again only when the schema says it may be", async () => {

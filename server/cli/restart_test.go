@@ -15,6 +15,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 )
 
 type stopParams struct {
@@ -195,4 +196,52 @@ func TestRestartIfSafeStartsAServerWhenNoneRuns(t *testing.T) {
 		t.Fatalf("nyte server restart --if-safe with no server = exit %d, %q", code, stderr)
 	}
 	stopOnExit(t, home)
+}
+
+func TestRestartByForceEndsAServerThatDoesNotAnswerAndNoOther(t *testing.T) {
+	t.Parallel()
+
+	home := shortHome(t, "nk-")
+	startBackground(t, home)
+	hung := serverPID(t, home)
+	if err := syscall.Kill(hung, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, stderr, code := runNyte(t, home, "server", "restart", "--force", "--engine=false"); code != 0 {
+		_ = syscall.Kill(hung, syscall.SIGCONT)
+		t.Fatalf("nyte server restart --force = exit %d, %q", code, stderr)
+	}
+	if err := syscall.Kill(hung, 0); err == nil {
+		t.Errorf("the server that didn't answer still runs as %d", hung)
+	}
+	if now := serverPID(t, home); now == hung {
+		t.Errorf("the server still runs as %d", now)
+	}
+
+	other := serveOnly(t, func(*standIn) api.Method {
+		return api.Define("server.other", "Stand in.", func(context.Context, api.Owner, api.None) (api.None, error) {
+			return api.None{}, nil
+		})
+	})
+	if _, stderr, code := runNyte(t, other.home, "server", "restart", "--force", "--engine=false"); code != 1 || !strings.Contains(stderr, "Can't end the Nyte server") {
+		t.Errorf("nyte server restart --force against another program = exit %d, %q; want exit 1", code, stderr)
+	}
+}
+
+func serverPID(t *testing.T, home string) int {
+	t.Helper()
+
+	own, err := procinfo.Own()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range own {
+		if argv, err := procinfo.Argv(pid); err == nil && len(argv) > 4 && argv[2] == "run" && argv[4] == home {
+			return pid
+		}
+	}
+	t.Fatalf("no server runs in %s", home)
+
+	return 0
 }

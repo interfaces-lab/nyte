@@ -196,6 +196,9 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if status == RunUnresponsive {
 		status = RunStopping
 	}
+	if status == RunQueued {
+		tx.queuedRun = true
+	}
 	if err := tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, Failure: string(failure), EndedAt: ended, Sequence: sequence}); err != nil {
 		return err
 	}

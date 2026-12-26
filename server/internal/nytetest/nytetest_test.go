@@ -1,50 +1,11 @@
 package nytetest_test
 
 import (
-	"fmt"
-	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
-
-type failures struct {
-	testing.TB
-
-	mu   sync.Mutex
-	said []string
-}
-
-func (f *failures) Errorf(format string, args ...any) {
-	f.mu.Lock()
-	f.said = append(f.said, fmt.Sprintf(format, args...))
-	f.mu.Unlock()
-}
-
-func (f *failures) Fatalf(format string, args ...any) {
-	f.Errorf(format, args...)
-	runtime.Goexit()
-}
-
-func (f *failures) Helper() {}
-
-func failed(t *testing.T, assert func(tb testing.TB)) []string {
-	t.Helper()
-
-	f := &failures{TB: t}
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
-		assert(f)
-	}()
-
-	<-done
-
-	return f.said
-}
 
 func TestAFailureNamesThePathThatDidNotMatch(t *testing.T) {
 	t.Parallel()
@@ -67,7 +28,7 @@ func TestAFailureNamesThePathThatDidNotMatch(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		messages := failed(t, func(tb testing.TB) {
+		messages := nytetest.Failed(t, func(tb testing.TB) {
 			tb.Helper()
 			c.assert(nytetest.NewJSON(tb, "the read", []byte(read)))
 		})
@@ -77,7 +38,7 @@ func TestAFailureNamesThePathThatDidNotMatch(t *testing.T) {
 		}
 	}
 
-	if messages := failed(t, func(tb testing.TB) {
+	if messages := nytetest.Failed(t, func(tb testing.TB) {
 		tb.Helper()
 		nytetest.NewJSON(tb, "the read", []byte(read)).Equals("chat", map[string]any{"title": "Plans"}).Count("runs", 2).Where("runs.0.status", func(s string) bool { return s == "completed" })
 	}); len(messages) != 0 {

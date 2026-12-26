@@ -217,7 +217,11 @@ func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 // Apply applies an edit as language.apply applies one, if every file is
 // still as the plan read it. When one isn't, the call is a conflict and
 // nothing is changed. A file a document holds changes in the document and
-// stays unsaved, and any other changes on disk.
+// stays unsaved, and any other changes on disk. A call that is canceled
+// before this changes nothing, and one canceled during it is applied whole.
 func (s *Server) Apply(ctx context.Context, e *Edit, planned []Planned) error {
-	return refusal(s.in.apply(ctx, e.steps, planned))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return refusal(s.in.apply(context.WithoutCancel(ctx), e.steps, planned))
 }

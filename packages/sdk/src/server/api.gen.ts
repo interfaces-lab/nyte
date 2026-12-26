@@ -70,6 +70,7 @@ export interface AppMemory {
 export interface AppWork {
   runs: AppWorkRun[];
   terminals: AppWorkTerminal[];
+  subagents?: AppWorkSubagent[];
   documents?: AppWorkDocument[];
   debugging?: AppWorkDebug[];
 }
@@ -93,6 +94,10 @@ export interface AppWorkRun {
   calling?: boolean;
   waiting?: boolean;
   fate: AppFate;
+}
+export interface AppWorkSubagent {
+  chat: IdChat;
+  name: string;
 }
 export interface AppWorkTerminal {
   id: IdTerminal;
@@ -329,6 +334,7 @@ export interface ChatsMessage {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   usage?: StoreUsage;
   calls?: ChatsNestedCall[];
   more_calls?: number;
@@ -447,6 +453,7 @@ export interface ChatsRow {
   error?: string;
   failure?: StoreFailure;
   new?: boolean;
+  last_failed?: IdRun;
   activity?: ChatsActivity;
 }
 export interface ChatsRunView {
@@ -515,6 +522,7 @@ export interface ChatsTurn {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   text?: string;
   clipped?: number;
   branch?: ChatsBranch;
@@ -1004,6 +1012,7 @@ export interface ExtensionsMCPView {
   state: ExtensionsMCPState;
   error?: string;
   tools: string[];
+  signed_in?: boolean;
 }
 export interface ExtensionsManifest {
   name: ExtensionsName;
@@ -1064,6 +1073,35 @@ export type IdPush = string;
 export type IdRun = string;
 export type IdTerminal = string;
 export type IdWorkspace = string;
+export interface ImportsFailed {
+  provider: string;
+  id: string;
+  message: string;
+}
+export interface ImportsMade {
+  provider: string;
+  id: string;
+  chat: IdChat;
+}
+export interface ImportsNamed {
+  provider: string;
+  id: string;
+}
+export interface ImportsSaid {
+  at: number;
+  role: ChatsRole;
+  parts: ChatsPart[];
+  call?: string;
+  outcome?: ChatsOutcome;
+}
+export interface ImportsSession {
+  provider: string;
+  id: string;
+  folder: string;
+  title: string;
+  updated_at: number;
+  continuable: boolean;
+}
 export type LanguageCoverage = "complete" | "partial" | "unavailable";
 export interface LanguageProgress {
   title: string;
@@ -1078,6 +1116,7 @@ export interface LanguageStatus {
   state: LanguageState;
   message?: string;
   progress?: LanguageProgress;
+  declared?: string;
 }
 export interface LanguageUse {
   path: string;
@@ -1327,6 +1366,7 @@ export interface StoreItem {
   end?: StoreEnd;
   job?: StoreJob;
   answers?: StoreAnswers;
+  sent_by?: StoreSender;
   files?: StoreFile[];
 }
 export interface StoreJob {
@@ -1364,6 +1404,10 @@ export interface StoreRun {
   usage?: StoreUsage;
 }
 export type StoreRunStatus = "queued" | "running" | "stopping" | "unresponsive" | "completed" | "failed" | "stopped";
+export interface StoreSender {
+  chat: IdChat;
+  model?: StoreModel;
+}
 export type StoreSequence = string;
 export interface StoreSide {
   chat: IdChat;
@@ -1526,6 +1570,7 @@ export interface TestsFailure {
   name?: string;
   suite?: string;
   message: string;
+  error?: string;
   cut?: number;
 }
 export interface TestsFunction {
@@ -1686,6 +1731,7 @@ export interface WorkspaceFilesChange {
   files?: string[];
   ignored?: string[];
   removed?: string[];
+  unreadable?: string[];
   truncated?: boolean;
 }
 export interface WorkspaceFound {
@@ -1717,10 +1763,13 @@ export interface WorkspaceOpened {
   text?: string;
   from?: number;
   edits?: WorkspaceEdit[];
+  path?: string;
+  base?: string;
   origin?: string;
   disk: string;
   dirty?: boolean;
   conflict?: boolean;
+  unreadable?: string;
 }
 export type WorkspaceOpenedOutcome = "created" | "exists";
 export type WorkspaceOutcome = "pushed" | "up_to_date" | "rejected" | "failed" | "unknown";
@@ -1775,6 +1824,7 @@ export interface WorkspaceRevision {
   disk: string;
   dirty?: boolean;
   conflict?: boolean;
+  unreadable?: string;
 }
 export interface WorkspaceSide {
   text?: string;
@@ -1956,6 +2006,16 @@ export interface Methods {
     };
     result: {};
   };
+  "chats.changes": {
+    params: {
+      chat: IdChat;
+    };
+    result: {
+      runs: IdRun[];
+      before?: string;
+      after?: string;
+    };
+  };
   "chats.compact": {
     params: {
       chat: IdChat;
@@ -1996,6 +2056,8 @@ export interface Methods {
       entry: IdEntry;
       text?: string;
       files?: ChatsAttachment[];
+      model?: StoreModel;
+      thinking?: StoreThinking;
     };
     result: {};
   };
@@ -2162,6 +2224,7 @@ export interface Methods {
       diagnostics: CodeDiagnostic[];
       counts: CodeCounts;
       checkers: CodeChecker[];
+      published?: string[];
       answer: CodeAnswer;
     };
   };
@@ -2948,6 +3011,7 @@ export interface Methods {
       version: number;
       changes: WorkspaceEdit[];
       origin?: string;
+      base?: string;
     };
     result: {
       version: number;
@@ -2987,6 +3051,19 @@ export interface Methods {
     result: {
       cursor: ApiCursor;
       version: string;
+    };
+  };
+  "documents.states": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+    };
+    result: {
+      documents: {
+        path: string;
+        disk: string;
+        dirty?: boolean;
+      }[];
     };
   };
   "engine.hello": {
@@ -3180,6 +3257,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       message: string;
+      stage?: string[];
     };
     result: {
       cursor: ApiCursor;
@@ -3294,6 +3372,23 @@ export interface Methods {
       folder: AbsPath;
     };
     result: WorkspaceGitHub;
+  };
+  "imports.run": {
+    params: {
+      sessions: ImportsNamed[];
+    };
+    result: {
+      chats: ImportsMade[];
+      failed: ImportsFailed[];
+    };
+  };
+  "imports.scan": {
+    params: {
+      since?: number;
+    };
+    result: {
+      sessions: ImportsSession[];
+    };
   };
   "inbox.deliver": {
     params: {
@@ -3442,6 +3537,12 @@ export interface Methods {
       browser?: string;
     };
     events: ModelsStep;
+    result: {};
+  };
+  "mcp.logout": {
+    params: {
+      name: ExtensionsMCPName;
+    };
     result: {};
   };
   "mcp.reconnect": {
@@ -3825,6 +3926,13 @@ export interface Methods {
     result: {
       entry: ChatsEntry;
     };
+  };
+  "runs.retry": {
+    params: {
+      chat: IdChat;
+      run: IdRun;
+    };
+    result: {};
   };
   "runs.send_observation": {
     params: {
@@ -4258,6 +4366,12 @@ export interface Methods {
     };
     result: {};
   };
+  "workspace.trusted": {
+    params: {};
+    result: {
+      folders: string[];
+    };
+  };
   "workspaces.add": {
     params: {
       id: IdWorkspace;
@@ -4354,6 +4468,20 @@ export interface Services {
       result: {
         send?: string;
         notice?: string;
+      };
+    };
+  };
+  imports: {
+    "imports.read": {
+      params: {
+        provider: string;
+        id: string;
+        path: string;
+        folder: string;
+      };
+      events: ImportsSaid;
+      result: {
+        model?: string;
       };
     };
   };
@@ -4516,6 +4644,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "ordered": true
   },
+  "chats.changes": {
+    "since": 18,
+    "repeatable": true
+  },
   "chats.compact": {
     "repeatable": true
   },
@@ -4531,6 +4663,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "ordered": true
   },
   "chats.edit": {
+    "params": {
+      "model": 18,
+      "thinking": 18
+    },
     "repeatable": true,
     "ordered": true
   },
@@ -4790,7 +4926,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "documents.change": {},
+  "documents.change": {
+    "params": {
+      "base": 18
+    }
+  },
   "documents.open": {
     "repeatable": true,
     "stream": true
@@ -4800,6 +4940,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "documents.reload": {},
   "documents.save": {},
+  "documents.states": {
+    "since": 20,
+    "repeatable": true
+  },
   "engine.hello": {},
   "engine.publish": {},
   "entries.list": {
@@ -4848,7 +4992,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "git.checkout": {},
-  "git.commit": {},
+  "git.commit": {
+    "params": {
+      "stage": 18
+    }
+  },
   "git.discard": {},
   "git.file": {
     "repeatable": true
@@ -4878,6 +5026,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "github.status": {
+    "repeatable": true
+  },
+  "imports.run": {
+    "since": 17,
+    "repeatable": true
+  },
+  "imports.scan": {
+    "since": 17,
     "repeatable": true
   },
   "inbox.deliver": {
@@ -4920,6 +5076,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "mcp.login": {
     "repeatable": true,
     "stream": true
+  },
+  "mcp.logout": {
+    "since": 18
   },
   "mcp.reconnect": {},
   "mcp.remove": {},
@@ -4996,6 +5155,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "runs.report": {},
   "runs.result": {},
+  "runs.retry": {
+    "since": 23,
+    "repeatable": true
+  },
   "runs.send_observation": {
     "since": 11,
     "repeatable": true,
@@ -5125,6 +5288,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "workspace.trust": {},
+  "workspace.trusted": {
+    "since": 19,
+    "repeatable": true
+  },
   "workspaces.add": {
     "repeatable": true
   },
@@ -5142,4 +5309,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":16,"oldestServer":0} as const;
+export const api = {"revision":23,"oldestServer":0} as const;

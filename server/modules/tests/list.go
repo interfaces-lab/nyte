@@ -67,7 +67,7 @@ func (t *Tests) list(ctx context.Context, _ api.Owner, p listParams) (listResult
 	u := units[at]
 	finds := u.row.finds()
 	if finds == nil {
-		return unavailable(u.row.Name, "the row of "+u.row.Name+" does not say how the tests of a file are found")
+		return unavailable(u.row.Name, "the tests of a file can't be listed for "+u.row.spoken())
 	}
 
 	r := listResult{Runner: u.row.Name, Folder: a.shown(u.dir), Tests: []Declares{}, Inside: " > ", Answer: code.Answer{State: code.Complete, Provider: u.row.Name}}

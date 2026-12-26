@@ -139,7 +139,12 @@ func readGoTest(in io.Reader, src source) (report, error) {
 			r.tests = append(r.tests, tested{suite: suite, name: t.name, outcome: outcome})
 			if outcome == Failed {
 				failed++
-				r.failures = append(r.failures, goFailed(src, suite, t.name, own))
+				f := goFailed(src, suite, t.name, own)
+				if t.ended == "" && len(f.message) == 0 {
+					// go test says nothing of a test whose code ends the process.
+					f.message = []string{"the process ended while the test ran, as os.Exit ends it"}
+				}
+				r.failures = append(r.failures, f)
 			}
 		}
 		said := slices.DeleteFunc(slices.Clone(p.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
@@ -263,14 +268,18 @@ func goFailed(src source, suite, name string, said []goSaid) failure {
 	}
 	if at >= 0 {
 		place(at)
+		f.says = f.message[at]
 	}
 
 	var calls []string
 	trace := slices.IndexFunc(f.message, goTrace.MatchString)
-	panicked := slices.ContainsFunc(f.message, func(line string) bool {
+	panicked := slices.IndexFunc(f.message, func(line string) bool {
 		return strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ")
 	})
-	if panicked && trace >= 0 {
+	if panicked >= 0 {
+		f.says = f.message[panicked]
+	}
+	if panicked >= 0 && trace >= 0 {
 		for i, line := range f.message[trace:] {
 			called := goCalled.FindStringSubmatch(line)
 			if len(called) == 0 || !src.has(src.local(called[1])) {
@@ -294,8 +303,25 @@ func goFailed(src source, suite, name string, said []goSaid) failure {
 		f.file, f.line, f.column, _ = src.place(calls[0])
 	case first >= 0:
 		place(first)
+	case name != "" && suite != "":
+		f.declared(src)
 	}
 	return f
+}
+
+// declared places a failure that wrote no place where its test is declared.
+func (f *failure) declared(src source) {
+	name, _, _ := strings.Cut(f.name, "/")
+	files, _ := fs.Glob(src.files, path.Join(f.suite, "*_test.go"))
+	for _, file := range files {
+		text, _ := fs.ReadFile(src.files, file)
+		for _, test := range (&Runner{Name: "go"}).finds().find(string(text)) {
+			if len(test.names) == 1 && test.names[0] == name {
+				f.file, f.line = file, test.line
+				return
+			}
+		}
+	}
 }
 
 // goModule reads the module's path from the go.mod of the source's folder.

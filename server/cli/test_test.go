@@ -51,8 +51,8 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		// A script no row reads runs, and the answer is partial with its exit
 		// code and what it printed.
 		{repo, []string{"test", "js"}, "js script exited 7, and printed:\n  checked by hand\npartial: no tests ran; script in js; not checked: js (no reader for what script prints; it exited 7)\n", 4},
-		{filepath.Join(repo, "js"), []string{"test", "--run", "one"}, "unavailable: .: script has no way to select tests by name\n", 5},
-		{repo, []string{"test", "docs"}, "unavailable: docs: no test runner serves it: no go.mod or package.json a runner's row matches is at or above it in the folder\n", 5},
+		{filepath.Join(repo, "js"), []string{"test", "--run", "one"}, "unavailable: .: its test script can't run tests by name\n", 5},
+		{repo, []string{"test", "docs"}, "unavailable: docs: no test runner serves it: that takes a go.mod or a package.json with a test script, in its folder or one above it\n", 5},
 	} {
 		stdout, stderr, code := runIn(t, tc.dir, home, tc.args...)
 		if code != tc.code || stderr != "" || stdout != tc.want {

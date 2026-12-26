@@ -65,7 +65,7 @@ func EngineError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, api.ErrNotServed):
-		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server"}
+		return &api.Error{Code: api.CodeConflict, Message: "The engine isn't connected yet. Try again in a moment."}
 	case errors.Is(err, api.ErrAnswererGone):
 		return &api.Error{Code: api.CodeConflict, Message: "The engine went away before it answered."}
 	case ok:

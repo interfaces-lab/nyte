@@ -204,10 +204,9 @@ func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newer.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {
+	if _, err := newer.ExecContext(ctx, "INSERT INTO schema_migrations (name, applied_at) VALUES ('9999_from_the_future.sql', '2027-01-01')"); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = newer.ExecContext(ctx, "INSERT INTO schema_migrations (name, applied_at) VALUES ('9999_from_the_future.sql', '2027-01-01')")
 	if err := newer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +226,7 @@ func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
 		_ = s.Close()
 		t.Fatal("a database a newer server migrated opened")
 	}
-	if !strings.Contains(err.Error(), "9999_from_the_future.sql") && !strings.Contains(err.Error(), "99") {
+	if !strings.Contains(err.Error(), "9999_from_the_future.sql") {
 		t.Errorf("opening it says %q, which doesn't name the migration this server doesn't know", err)
 	}
 	if !bytes.Equal(sums(), before) {

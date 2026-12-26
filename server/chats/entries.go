@@ -79,6 +79,7 @@ type Message struct {
 	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended; with job, how the job did"`
 	Job       *Job         `json:"job,omitzero" jsonschema:"on the server's report that a background job ended, the job; absent on any other message"`
 	Answers   *Answers     `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
+	SentBy    *Sender      `json:"sent_by,omitzero" jsonschema:"on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"`
 	Usage     *Usage       `json:"usage,omitzero"`
 	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
 	MoreCalls int          `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
@@ -94,6 +95,8 @@ type Span struct {
 type Usage = store.Usage
 
 type Answers = store.Answers
+
+type Sender = store.Sender
 
 type Job = store.Job
 
@@ -117,11 +120,13 @@ type sendParams struct {
 
 type editParams struct {
 	api.Object
-	Chat  id.Chat      `json:"chat"`
-	ID    id.Entry     `json:"id"`
-	Entry id.Entry     `json:"entry"`
-	Text  string       `json:"text,omitzero"`
-	Files []Attachment `json:"files,omitzero"`
+	Chat     id.Chat        `json:"chat"`
+	ID       id.Entry       `json:"id"`
+	Entry    id.Entry       `json:"entry"`
+	Text     string         `json:"text,omitzero"`
+	Files    []Attachment   `json:"files,omitzero"`
+	Model    *store.Model   `json:"model,omitzero"`
+	Thinking store.Thinking `json:"thinking,omitzero"`
 }
 
 type entryParams struct {
@@ -180,6 +185,9 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, apiErr(api.CodeBadRequest, "chats.edit: the message is empty; give text, files or both")
 	}
+	if err := c.offered(p.Model); err != nil {
+		return api.None{}, err
+	}
 	var paths []string
 	var again, running bool
 	var live store.Run
@@ -224,6 +232,9 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		}
 		files, err := describeFiles(paths)
 		if err != nil {
+			return err
+		}
+		if err := setModel(ctx, tx, p.Chat, p.Model, p.Thinking); err != nil {
 			return err
 		}
 		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text, Files: files}})

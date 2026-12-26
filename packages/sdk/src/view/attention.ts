@@ -61,6 +61,22 @@ const ENDED = "ended:";
 
 const BACKGROUND = "background";
 
+const FAILED_RUN = " failed:";
+
+function seenKey(row: ChatsRow, alert: ChatAlert): string {
+  return row.last_failed === undefined ? alert.key : `${alert.key}${FAILED_RUN}${row.last_failed}`;
+}
+
+function readSeen(seen: string): { readonly key: string; readonly failedRun: string | undefined } {
+  const at = seen.lastIndexOf(FAILED_RUN);
+
+  return at === -1
+    ? { key: seen, failedRun: undefined }
+    : { key: seen.slice(0, at), failedRun: seen.slice(at + FAILED_RUN.length) };
+}
+
+const FAILED = { key: `${ENDED}failed`, state: "failed", body: "Failed" } as const;
+
 function chatAlert(
   row: ChatsRow,
   ask: string | undefined,
@@ -84,7 +100,7 @@ function ownAlert(row: ChatsRow, ask: string | undefined, worksBelow: boolean): 
     case "unresponsive":
       return { key: "working", state: undefined };
     case "failed":
-      return { key: `${ENDED}failed`, state: "failed", body: "Failed" };
+      return FAILED;
     case "stopped":
       return { key: `${ENDED}stopped`, state: undefined };
     case "completed":
@@ -193,39 +209,50 @@ export function planAttention(input: {
   );
 
   const deliveries = attended.flatMap(({ row, alert }) => {
-    const before = previous?.get(row.id);
-
-    if (previous === undefined || alert.state === undefined) return [];
+    if (previous === undefined) return [];
+    const told = previous.get(row.id);
+    const before = told === undefined ? undefined : readSeen(told);
+    const failedAgain =
+      before !== undefined &&
+      row.last_failed !== undefined &&
+      row.last_failed !== before.failedRun;
 
     const moved =
       before === undefined
         ? alert.state === "waiting" && parseTimestampMs(row.created_at) >= input.since
-        : alertNews(before, alert);
+        : alertNews(before.key, alert);
 
-    const counted =
+    const news: readonly ChatAlert[] = [
+      ...(moved && !(failedAgain && alert.state === "failed") ? [alert] : []),
+      ...(failedAgain ? [FAILED] : []),
+    ];
+
+    return news.flatMap((each) =>
+      each.state !== undefined &&
+      settings.notifications &&
+      settings[each.state] &&
       row.archived !== true &&
       alertsOnChat(
         row,
-        alert,
+        each,
         row.parent !== undefined && asking.has(row.parent),
         settings.subagents,
-      );
-
-    if (!moved || !counted || !settings.notifications || !settings[alert.state]) return [];
-
-    return [
-      {
-        chat: row.id,
-        state: alert.state,
-        title: chatDisplayTitle(row),
-        body: alert.body,
-        sound: alert.state !== "done",
-      },
-    ];
+      )
+        ? [
+            {
+              chat: row.id,
+              state: each.state,
+              title: chatDisplayTitle(row),
+              body: each.body,
+              sound: each.state !== "done",
+            },
+          ]
+        : [],
+    );
   });
 
   return {
-    seen: new Map(attended.map(({ row, alert }) => [row.id, alert.key])),
+    seen: new Map(attended.map(({ row, alert }) => [row.id, seenKey(row, alert)])),
     deliveries,
   };
 }

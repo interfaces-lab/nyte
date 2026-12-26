@@ -3,9 +3,11 @@ package review
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,12 +27,23 @@ type Review struct {
 
 	mu      sync.Mutex
 	entries map[string]store.ReviewFile
+	before  map[string][]reviewed
 	version int64
 	changed chan struct{}
 }
 
+// reviewed is what waited for review while a file held a text, noted before
+// each of the owner's saves. An undo of the owner's that brings the text back
+// brings back what waited in it.
+type reviewed struct {
+	text [sha256.Size]byte
+	file store.ReviewFile
+}
+
+const beforeKept = 16
+
 func New(s *store.Store, exclusive func(write func())) *Review {
-	return &Review{store: s, exclusive: exclusive, entries: map[string]store.ReviewFile{}, changed: make(chan struct{})}
+	return &Review{store: s, exclusive: exclusive, entries: map[string]store.ReviewFile{}, before: map[string][]reviewed{}, changed: make(chan struct{})}
 }
 
 func (r *Review) Load(ctx context.Context) error {
@@ -154,8 +167,10 @@ func (r *Review) keep(ctx context.Context, _ api.Owner, p keepParams) (keptFile,
 		case f.Version != p.Version:
 			err = &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; review what changed and keep it again", p.Path, f.Version, p.Version)}
 		case p.Base == nil:
+			delete(r.before, path)
 			err = r.drop(ctx, path)
 		default:
+			delete(r.before, path)
 			f.Base = p.Base
 			err = r.commit(ctx, f)
 			kept.Version = r.entries[path].Version
@@ -173,6 +188,7 @@ func (r *Review) keepAll(ctx context.Context, _ api.Owner, p folderParams) (kept
 		defer r.mu.Unlock()
 		gone := r.under(folder)
 		kept.Kept = len(gone)
+		r.forget(folder)
 		err = r.drop(ctx, gone...)
 	})
 	return kept, err
@@ -193,6 +209,7 @@ func (r *Review) Written(ctx context.Context, chat id.Chat, path string, oldText
 			}
 			f = store.ReviewFile{Path: path, Base: oldText, Created: oldText == nil}
 		}
+		delete(r.before, path)
 		if !slices.Contains(f.Chats, chat) {
 			f.Chats = append(slices.Clone(f.Chats), chat)
 		}
@@ -205,7 +222,7 @@ func (r *Review) Reviewing(path string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.entries[path]
-	return ok
+	return ok || len(r.before[path]) > 0
 }
 
 func (r *Review) Saved(ctx context.Context, path string, prev, next []byte) {
@@ -213,9 +230,18 @@ func (r *Review) Saved(ctx context.Context, path string, prev, next []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	f, ok := r.entries[path]
+	back := sha256.Sum256(next)
+	if i := slices.IndexFunc(r.before[path], func(b reviewed) bool { return b.text == back }); i >= 0 {
+		f = r.before[path][i].file
+		r.before[path] = r.before[path][:i]
+		_ = r.commit(ctx, f)
+		return
+	}
 	if !ok {
 		return
 	}
+	noted := append(r.before[path], reviewed{sha256.Sum256(prev), f})
+	r.before[path] = noted[max(0, len(noted)-beforeKept):]
 	var base []byte
 	if f.Base != nil {
 		base = []byte(*f.Base)
@@ -230,6 +256,7 @@ func (r *Review) Moved(ctx context.Context, from, to string) {
 	ctx, from, to = context.WithoutCancel(ctx), canonical(from), canonical(to)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.forget(from)
 	moved := r.under(from)
 	if len(moved) == 0 {
 		return
@@ -270,7 +297,15 @@ func (r *Review) Removed(ctx context.Context, path string) {
 	path = canonical(path)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.forget(path)
 	_ = r.drop(ctx, r.under(path)...)
+}
+
+func (r *Review) forget(path string) {
+	maps.DeleteFunc(r.before, func(at string, _ []reviewed) bool {
+		_, ok := inside(path, at)
+		return ok || at == path
+	})
 }
 
 func (r *Review) under(path string) []string {

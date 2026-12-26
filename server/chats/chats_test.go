@@ -945,6 +945,26 @@ func TestEditing(t *testing.T) {
 		}
 	})
 
+	t.Run("an edit answers with the thinking level it names, and a refused one leaves the chat's", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		first := s.say("first", "steer")
+		s.claims()
+		s.held.Finish()
+
+		thinking := func(entry, thinking string) string {
+			s.Owner().Call("chats.edit", params{"chat": s.chat, "id": newID("entry"), "entry": entry, "text": "reworded", "thinking": thinking})
+			return s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[string]("chat.thinking")
+		}
+		if got := thinking(first, "high"); got != "high" {
+			t.Errorf("after an edit with high thinking the chat's is %q", got)
+		}
+		if got := thinking(newID("entry"), "low"); got != "high" {
+			t.Errorf("after a refused edit the chat's thinking is %q, want high", got)
+		}
+	})
+
 	t.Run("only your messages can be edited", func(t *testing.T) {
 		t.Parallel()
 
@@ -1153,12 +1173,6 @@ func TestOnlyTheClaimingConnectionWritesTheRun(t *testing.T) {
 	if got, want := turns(s.read(s.chat)), []string{"completed: go"}; !slices.Equal(got, want) {
 		t.Errorf("after the refusals the runs are %q, want %q", got, want)
 	}
-}
-
-func TestClaimWithoutWaitAnswersAtOnce(t *testing.T) {
-	t.Parallel()
-
-	start(t).engine.Call("runs.claim", params{}).JSON().Missing("run")
 }
 
 func TestStopOnlyStopsTheRunItNames(t *testing.T) {

@@ -157,6 +157,53 @@ func resumes(run store.Run, written []store.Node[Message]) bool {
 	return !run.Inner && (run.Compact != nil || slices.ContainsFunc(written, func(node store.Node[Message]) bool { return node.ID == run.Input }))
 }
 
+type retryParams struct {
+	api.Object
+	Chat id.Chat `json:"chat"`
+	Run  id.Run  `json:"run"`
+}
+
+func (c *Chats) retryRun(ctx context.Context, _ api.Owner, p retryParams) (api.None, error) {
+	return c.write(ctx, func(tx *store.Tx) error {
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+		run, found, err := store.LatestRun(ctx, tx, p.Chat)
+		if err != nil {
+			return err
+		}
+		if found && run.ID == p.Run && run.Status.Live() {
+			return nil
+		}
+		if !found || run.ID != p.Run || run.Status != store.RunFailed || chat.Parent != nil {
+			return apiErr(api.CodeConflict, "Only the newest run of a chat can be tried again, once it has failed.")
+		}
+		written, err := store.RunEntries[Message](ctx, tx, run.ID)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(written, func(node store.Node[Message]) bool { return node.ID == *chat.Head })
+		if !resumes(run, written) || at < 0 && run.Compact == nil {
+			return apiErr(api.CodeConflict, "This run can't be tried again. Send a message instead.")
+		}
+		// Some models refuse a history that ends in a reply of their own.
+		if at >= 0 && !run.External && written[at].Parent != nil && cutShort(written[at].Body) {
+			if err := store.MoveHead(ctx, tx, chat.ID, *written[at].Parent); err != nil {
+				return err
+			}
+		}
+		c.mu.Lock()
+		delete(c.failed, chat.ID)
+		c.mu.Unlock()
+		return store.SetRunStatus(ctx, tx, run, store.RunQueued, "", "")
+	})
+}
+
+func cutShort(message Message) bool {
+	return message.Role == RoleAssistant && !slices.ContainsFunc(message.Parts, func(part Part) bool { return part.Type == PartToolCall })
+}
+
 func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (stopResult, error) {
 	var live *store.Run
 	var again stopResult
@@ -559,6 +606,12 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		if err := store.SetArchived(ctx, tx, chat.ID, false); err != nil {
 			return nil, err
 		}
+	}
+
+	if end.outcome == store.RunFailed {
+		c.mu.Lock()
+		c.failed[chat.ID] = run.ID
+		c.mu.Unlock()
 	}
 
 	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure

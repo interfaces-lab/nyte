@@ -54,7 +54,9 @@ type Row struct {
 	Error     string          `json:"error,omitzero" jsonschema:"with status failed, the error that ended the run, at most 512 bytes"`
 	Failure   store.Failure   `json:"failure,omitzero" jsonschema:"with status failed, the class of error that ended the run, when its engine gave one"`
 	New       bool            `json:"new,omitzero" jsonschema:"the chat has never run"`
-	Activity  *Activity       `json:"activity,omitzero" jsonschema:"on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"`
+	// LastFailed is how a client learns of a failure that a waiting message followed at once.
+	LastFailed id.Run    `json:"last_failed,omitzero" jsonschema:"the chat's latest run that failed since the server started, also while a later run is going"`
+	Activity   *Activity `json:"activity,omitzero" jsonschema:"on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"`
 }
 
 type ListChange struct {
@@ -121,6 +123,11 @@ func (c *Chats) rowsWith(rows []store.Row, retrying map[id.Chat]bool, now map[id
 			shown[i].Error, _ = clip(row.Error, errorSize)
 			shown[i].Failure = row.Failure
 		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range shown {
+		shown[i].LastFailed = c.failed[shown[i].ID]
 	}
 	return shown
 }

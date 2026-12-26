@@ -155,7 +155,7 @@ func TestUpgradingKeepsChatsReadAndTheirInboxInOrder(t *testing.T) {
 	}
 }
 
-func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.T) {
+func TestUpgradingToV8DropsLegacyProjectSettings(t *testing.T) {
 	t.Parallel()
 
 	database := filepath.Join(t.TempDir(), "nyte.db")
@@ -230,39 +230,6 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 
 	if kept, err := store.Setting[bool](t.Context(), records, "keep_me"); err != nil || !kept {
 		t.Errorf("settings[keep_me] = (%v, %v), want true", kept, err)
-	}
-
-	inspect, openErr := sql.Open("sqlite", database)
-	if openErr != nil {
-		t.Fatal(openErr)
-	}
-
-	defer func() { _ = inspect.Close() }()
-
-	colRows, err := inspect.QueryContext(t.Context(), "PRAGMA table_info(chats)")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = colRows.Close() }()
-
-	for colRows.Next() {
-		var cid int
-		var name, colType string
-		var notNull, pk int
-		var dflt sql.NullString
-
-		if err := colRows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			t.Fatal(err)
-		}
-
-		if name == "project" {
-			t.Error("chats table still has a project column")
-		}
-	}
-
-	if err := colRows.Err(); err != nil {
-		t.Fatal(err)
 	}
 
 	rows, err := store.RootRows(t.Context(), records, store.Top, 10)

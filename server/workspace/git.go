@@ -143,6 +143,37 @@ func MainFolder(ctx context.Context, folder string) (string, error) {
 	return filepath.Join(main, inside), nil
 }
 
+// WorktreeOf is the folder in the main checkout that a folder of a linked
+// worktree stands for, or nothing for any other folder. The repository has to
+// name the worktree as its own: a .git file alone can claim any repository.
+func WorktreeOf(ctx context.Context, folder string) (string, error) {
+	g, err := GitOf(ctx, folder)
+	if err != nil || g.Top == "" || g.Dir == g.Common {
+		return "", err
+	}
+	named, err := os.ReadFile(filepath.Join(g.Dir, "gitdir"))
+	if err != nil {
+		return "", nil //nolint:nilerr // A repository that names no worktree here has none.
+	}
+	link := strings.TrimSpace(string(named))
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(g.Dir, link)
+	}
+	theirs, err := os.Stat(link)
+	if err != nil {
+		return "", nil //nolint:nilerr // The worktree it names is elsewhere, or gone.
+	}
+	ours, err := os.Stat(filepath.Join(g.Top, ".git"))
+	if err != nil || !os.SameFile(theirs, ours) {
+		return "", nil //nolint:nilerr // As above.
+	}
+	main, err := MainFolder(ctx, folder)
+	if err != nil || main == folder {
+		return "", err
+	}
+	return main, nil
+}
+
 type gitError struct {
 	code int
 	said string

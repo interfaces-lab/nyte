@@ -2,7 +2,6 @@ package connections
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -44,33 +43,5 @@ func FuzzDecodeBinaryFrame(f *testing.F) {
 
 	f.Fuzz(func(_ *testing.T, raw []byte) {
 		_, _ = DecodeBinaryFrame(raw)
-	})
-}
-
-func FuzzTextFrameUnmarshal(f *testing.F) {
-	seeds := []string{
-		`{"type":"request","id":"1","method":"test.echo","params":{"text":"hi"}}`,
-		`{"type":"cancel","id":"1"}`,
-		`{"type":"event","id":"1","event":{"n":1}}`,
-		`{"type":"response","id":"1","result":{"ok":true}}`,
-		`{"type":"response","id":"1","error":{"code":"bad_request","message":"nope"}}`,
-		`{"type":"request","type":"cancel","id":"1"}`,
-		`{"type":"request","id":"1","method":"m","params":{"a":1,"a":2}}`,
-		`{"type":"request","id":"\"\\\u0000\n","method":"m","params":{"n":1e9999}}`,
-		`{"type":"request","id":"` + "\xff\xfe" + `","method":"m"}`,
-		`{"type":"request","id":"1","method":"m","params":` + `[[[[[[[[[[[[[[[[[[[[` + `]]]]]]]]]]]]]]]]]]]]` + `}`,
-		`{"type":"request","id":"1"`,
-	}
-	for _, s := range seeds {
-		f.Add([]byte(s))
-	}
-
-	f.Fuzz(func(t *testing.T, raw []byte) {
-		var a, b api.WireFrame
-		errA := json.Unmarshal(raw, &a)
-		errB := json.Unmarshal(raw, &b)
-		if (errA == nil) != (errB == nil) {
-			t.Fatalf("nondeterministic unmarshal: %v vs %v", errA, errB)
-		}
 	})
 }

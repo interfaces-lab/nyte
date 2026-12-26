@@ -12,6 +12,7 @@ import (
 var (
 	tapResult    = regexp.MustCompile(`^(not )?ok\b(?: +\d+)?(?: +- +| +)?(.*)$`)
 	tapDirective = regexp.MustCompile(`(?i)\s+#\s*(skip|todo)\b.*$`)
+	tapThrown    = regexp.MustCompile(`^\w*Error\b.*: `)
 	tapKey       = regexp.MustCompile(`^([\w-]+):(?: (.*))?$`)
 )
 
@@ -92,6 +93,11 @@ func readTAP(in io.Reader, src source) (report, error) {
 		}
 		if located && src.local(t.name) == at {
 			f.kind, f.name = Ran, ""
+			// Of a file that did not load node says that it failed, and
+			// what it printed says why.
+			if thrown := slices.IndexFunc(t.said, tapThrown.MatchString); thrown >= 0 {
+				f.says = t.said[thrown]
+			}
 		} else {
 			r.tests = append(r.tests, tested{suite: at, name: name, outcome: Failed})
 		}

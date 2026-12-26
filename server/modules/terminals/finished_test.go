@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-func printed(t *testing.T, output []byte) *terminal {
-	t.Helper()
+func printed(tb testing.TB, output []byte) *terminal {
+	tb.Helper()
 
 	screen, err := newScreen(120, 40)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
-	term := &terminal{screen: screen, ring: newRingBuf(logLimit), wrote: make(chan struct{})}
-	t.Cleanup(term.closeResources)
+	term := &terminal{Columns: 120, Rows: 40, Epoch: 1, screen: screen, ring: newRingBuf(logLimit), wrote: make(chan struct{})}
+	tb.Cleanup(term.closeResources)
 	term.record(output)
 
 	return term

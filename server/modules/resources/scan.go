@@ -158,11 +158,14 @@ func (r *Resources) scan(folder string, trust trustMode, mode scanMode, extended
 	}
 	seen := map[string]bool{}
 	skills = slices.DeleteFunc(append(skills, extended...), func(s Skill) bool {
+		if s.Scope == ScopeProject && trust != trusted {
+			return false
+		}
 		dup := seen[s.Name]
 		seen[s.Name] = true
 		return dup
 	})
-	slices.SortFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortStableFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
 
 	if mode == scanCatalog {
 		found.skills = skills

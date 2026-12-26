@@ -330,6 +330,39 @@ test("a command left running, such as a dev server, doesn't hold a chat's Done",
   ).toEqual([[], ["parent done"]]);
 });
 
+test("a run that fails with a message waiting behind it is told once, and so is the next that fails", () => {
+  const running = (last?: string): ChatsRow =>
+    chat("own", "running", last === undefined ? {} : { last_failed: `run_${last}` });
+
+  expect(
+    told(
+      { rows: [running()] },
+      { rows: [running("a")] },
+      { rows: [running("a")] },
+      { rows: [running("b")] },
+      { rows: [chat("own", "failed", { last_failed: "run_c" })] },
+      { rows: [running("c")] },
+      { rows: [chat("own", undefined, { last_failed: "run_c" })] },
+      { rows: [chat("own", "failed", { last_failed: "run_d" })] },
+    ),
+  ).toEqual([
+    [],
+    ["own failed"],
+    [],
+    ["own failed"],
+    ["own failed"],
+    [],
+    ["own done"],
+    ["own failed"],
+  ]);
+});
+
+test("a chat first seen with a run that failed before isn't told", () => {
+  const rows = [chat("own", "running", { last_failed: "run_a" })];
+
+  expect(told({ rows }, { rows })).toEqual([[], []]);
+});
+
 test("a report's run that fails at once is told", () => {
   expect(
     told(

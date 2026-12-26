@@ -46,7 +46,7 @@ func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text 
 		if err := store.SetParent(ctx, tx, child, store.Parent{Chat: chat.Parent.Chat, Run: call.work.run, Call: call.ID, Background: true}); err != nil {
 			return err
 		}
-		return enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text})
+		return enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, SentBy: &Sender{Chat: call.work.chat, Model: call.work.model}})
 	})
 	if err == nil {
 		call.delegatedTo(child)

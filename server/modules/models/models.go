@@ -352,6 +352,25 @@ func plain(name string) string {
 	return strings.NewReplacer(" ", "-", ".", "-").Replace(strings.ToLower(name))
 }
 
+// Listed answers with the IDs of the models a provider offers now, in the order
+// it lists them, leaving out those deprecated or in beta.
+func (m *Models) Listed(provider string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	for _, listed := range m.providers {
+		if listed.ID != provider {
+			continue
+		}
+		for _, offered := range listed.Models {
+			if offered.Status == "" {
+				ids = append(ids, offered.ID)
+			}
+		}
+	}
+	return ids
+}
+
 func (m *Models) offers(model store.Model) bool {
 	return slices.ContainsFunc(m.providers, func(provider Provider) bool {
 		return provider.ID == model.Provider && slices.ContainsFunc(provider.Models, func(offered Model) bool { return offered.runs(model.ID) })

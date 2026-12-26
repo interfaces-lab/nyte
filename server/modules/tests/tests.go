@@ -114,6 +114,7 @@ type Failure struct {
 	Name    string `json:"name,omitzero" jsonschema:"the test, as its runner names it; absent for build and run"`
 	Suite   string `json:"suite,omitzero" jsonschema:"what the runner groups the test in, as a path relative to folder: a Go package's folder, a test file"`
 	Message string `json:"message" jsonschema:"what the runner wrote about the failure, as its reader takes it"`
+	Error   string `json:"error,omitzero" jsonschema:"the line that says what failed, where message begins with something else, as what the test printed before it failed"`
 	Cut     int    `json:"cut,omitzero" jsonschema:"how many lines the runner wrote beyond message; full gives them"`
 }
 
@@ -331,11 +332,12 @@ func (t *Tests) answer(ctx context.Context, p runParams, told *telling) (runResu
 		case ctx.Err() != nil:
 			return runResult{}, ctx.Err()
 		case p.Run != "" && u.row.Run == "":
-			a.gap(where, u.row.Name+" has no way to select tests by name")
+			a.gap(where, u.row.spoken()+" can't run tests by name")
 		case a.p.Cover && u.row.Cover == nil:
-			a.gap(where, u.row.Name+" measures no coverage")
+			a.gap(where, u.row.spoken()+" can't measure coverage")
 		case a.p.Cover && !u.measures(a.folder):
-			a.gap(where, fmt.Sprintf("%s measures coverage with %s, which is not there; without cover its tests run", u.row.Name, strings.Join(u.row.Cover.Needs, " or ")))
+			need := strings.TrimPrefix(u.row.Cover.Needs[0], "node_modules/")
+			a.gap(where, fmt.Sprintf("%s measures coverage with %s, which is not installed: run %s %s. Its tests run without coverage", u.row.Name, need, u.adds(a.folder), need))
 		case !installed:
 			a.gap(where, u.row.Needs+" is not installed: it is not on the PATH of the Nyte server")
 		default:
@@ -493,12 +495,12 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 	// runs: a folder of a Go module inside a JavaScript package is the
 	// module's.
 	around := func(what asked, here map[string]bool) bool {
-		in := map[string]string{}
+		in, fits := map[string]string{}, map[string]int{}
 		for _, marker := range marks {
 			for dir := filepath.Dir(what.path); !here[marker] && what.path != a.folder; dir = filepath.Dir(dir) {
 				if _, err := os.Lstat(filepath.Join(dir, marker)); err == nil {
 					if found, _ := row(dir, marker, &what); found != nil {
-						in[marker] = dir
+						in[marker], fits[marker] = dir, found.fits(what)
 					}
 					break
 				}
@@ -507,21 +509,25 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 				}
 			}
 		}
-		nearest := ""
-		for _, dir := range in {
+		nearest, best := "", 0
+		for marker, dir := range in {
 			if len(dir) > len(nearest) {
-				nearest = dir
+				nearest, best = dir, 0
+			}
+			if dir == nearest {
+				best = max(best, fits[marker])
 			}
 		}
+		// Of two runners of one package, a file is run by the one it is for.
 		for marker, dir := range in {
-			if dir == nearest {
+			if dir == nearest && fits[marker] == best {
 				serve(dir, marker, &what)
 			}
 		}
 		return len(in) > 0
 	}
 
-	unserved := "no test runner serves it: no " + strings.Join(marks, " or ") + " a runner's row matches is at or above it in the folder"
+	unserved := "no test runner serves it: that takes a " + strings.ReplaceAll(strings.Join(marks, " or a "), "package.json", "package.json with a test script") + ", in its folder or one above it"
 	for _, given := range a.p.Paths {
 		if !filepath.IsLocal(given) {
 			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a path is %q; give paths inside the folder", given)}
@@ -799,9 +805,13 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	}
 	for _, f := range got.failures {
 		message, cut := bounded(f.message, a.p.Full)
+		said, _ := bounded([]string{f.says}, false)
+		if strings.HasPrefix(message, said) {
+			said = ""
+		}
 		a.result.Failures = append(a.result.Failures, Failure{
 			Path: cmp.Or(inFolder(f.file), run.Folder), Line: f.line, Column: f.column,
-			Kind: f.kind, Name: f.name, Suite: inFolder(f.suite), Message: message, Cut: cut + f.left,
+			Kind: f.kind, Name: f.name, Suite: inFolder(f.suite), Message: message, Error: said, Cut: cut + f.left,
 		})
 	}
 

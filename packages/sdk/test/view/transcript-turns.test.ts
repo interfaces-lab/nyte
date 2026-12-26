@@ -120,13 +120,16 @@ test("a turn's replies carry their sequences and rows, with its answer last", ()
   ]);
 });
 
-test("only the owner's own message is a prompt: a report, a job's end and a late answer say what they are", () => {
+test("a message says who it is from: the owner, an agent, a report, a job's end or a late answer", () => {
   const views = transcriptTurns({
     turns: [
       turn("entry_1", "run_1"),
       turn("entry_2", "run_1", { from: "chat_child", end: "failed" }),
       turn("entry_3", "run_2", { answers: { question: "Which branch?" } }),
       turn("entry_4", "run_2", { job: { id: "term_1", command: "pnpm test" }, end: "failed" }),
+      turn("entry_5", "run_2", {
+        sent_by: { chat: "chat_parent", model: { provider: "anthropic", id: "claude-opus" } },
+      }),
     ],
     runs: [run("run_1", "completed"), run("run_2", "completed")],
     work: new Map(),
@@ -138,6 +141,7 @@ test("only the owner's own message is a prompt: a report, a job's end and a late
     { kind: "report", from: "chat_child", end: "failed" },
     { kind: "answer", question: "Which branch?" },
     { kind: "job", command: "pnpm test", end: "failed" },
+    { kind: "agent", model: { provider: "anthropic", id: "claude-opus" } },
   ]);
 });
 
@@ -223,6 +227,26 @@ test("a thought, a narration and the reply keep their rows from the first stream
   expect(shown([...first, said("entry_4", 0, "text")], [], { answer }, "completed")).toEqual(
     replying,
   );
+});
+
+test("work that follows a saved reply in a run that goes on is shown after it, and the reply stays whole", () => {
+  const saved = { ...reply, clipped: 40 };
+  const answer = { id: "entry_r", created_at: AT, text: "Here is what I found, in full." };
+  const [shown] = transcriptTurns({
+    turns: [turn("entry_1", "run_1", { answer })],
+    runs: [run("run_1", "running")],
+    work: new Map([["entry_1", steps(saved)]]),
+    live: { run: "run_1", items: [{ id: "t", kind: "thinking", text: "What else?" }] },
+  });
+
+  expect(shown?.reply).toBeUndefined();
+  expect(
+    shown?.parts.map((part) => [part.kind, "markdown" in part ? part.markdown : undefined]),
+  ).toEqual([
+    ["text", answer.text],
+    ["thinking", "What else?"],
+  ]);
+  expect(shown?.replies.map(({ id }) => id)).toEqual(["text:1"]);
 });
 
 test("Worked for runs from the message that opened the run to where its last reply began", () => {

@@ -87,6 +87,9 @@ type failure struct {
 	line        int
 	column      int
 	message     []string
+	// says is the line of message that says what failed, when the reader
+	// knows it.
+	says string
 	// left counts the lines of what the runner wrote that the reader left
 	// out of message.
 	left int

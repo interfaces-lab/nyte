@@ -49,7 +49,7 @@ func (c *Chats) compactChat(ctx context.Context, _ api.Owner, p compactionParams
 			case found:
 				return apiErrf(api.CodeConflict, "the compaction run %s without saving a compaction", run.Status)
 			case chat.Head == nil:
-				return apiErrf(api.CodeBadRequest, "chat %s has nothing to compact yet", p.Chat)
+				return apiErr(api.CodeBadRequest, "The chat has nothing to compact yet.")
 			}
 			if _, live, err := store.LiveRun(ctx, tx, p.Chat); err != nil {
 				return err

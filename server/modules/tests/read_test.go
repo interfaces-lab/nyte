@@ -282,6 +282,9 @@ func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 	if len(rows) != 3 || !strings.HasPrefix(rows[0], "run scripts/broken.test.mjs:1:1 [scripts/broken.test.mjs]  | test failed\n"+loaded) {
 		t.Errorf("the file that did not load is read as\n%s\nwant a row for the file at its first line with what node printed for it", strings.Join(rows, "\n"))
 	}
+	if said := r.failures[0].says; !strings.HasPrefix(said, "Error [ERR_MODULE_NOT_FOUND]: ") {
+		t.Errorf("why the file did not load is %q, want what node says of the module", said)
+	}
 	differ(t, "the tests that failed", rows[min(1, len(rows)):], []string{
 		"test scripts/calc.test.mjs:10:12 [scripts/calc.test.mjs] calc > compares wrongly | Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   a: 1,\n-   a: 2,\n    b: [\n      1,\n      2\n    ]\n  } | +26",
 		"test scripts/calc.test.mjs:14:11 [scripts/calc.test.mjs] calc > throws <&> fails | boom \"quoted\" | +13",

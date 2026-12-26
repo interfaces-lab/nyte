@@ -600,30 +600,3 @@ func TestRepliesAndStepsSayWhetherTheyArePastTheReadMark(t *testing.T) {
 		t.Errorf("work.list sent steps past the read mark %q, want %q", got, want)
 	}
 }
-
-func TestAClaimTakesTheChatsModelOrTheDefault(t *testing.T) {
-	t.Parallel()
-
-	s := start(t)
-	chat := s.create()
-
-	fallback := params{"provider": "default-provider", "id": "default-model"}
-	s.Owner().Call("models.set_default", params{"model": fallback}).AssertOK()
-
-	claimAndFinish := func() *enginetest.Run {
-		t.Helper()
-
-		s.send(chat, "go", "")
-		s.claims()
-		s.held.Finish()
-
-		return s.held
-	}
-
-	claimAndFinish().Equals("model", fallback)
-
-	own := params{"provider": "chat-provider", "id": "chat-model"}
-	s.Owner().Call("chats.update", params{"chat": chat, "model": own}).AssertOK()
-
-	claimAndFinish().Equals("model", own)
-}

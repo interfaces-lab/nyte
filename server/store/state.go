@@ -12,6 +12,7 @@ import (
 
 func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error {
 	tx.touch(chat)
+	tx.recount = true
 	if err := tx.write.SetArchived(ctx, db.SetArchivedParams{ID: chat, Archived: archived}); err != nil || !archived {
 		return err
 	}

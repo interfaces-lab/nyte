@@ -12,7 +12,9 @@ interface Request {
 export interface FakeSocket extends ServerSocket {
   readonly requests: Request[];
   answer(id: string, result: object): void;
+  refuse(id: string, code: string, message: string): void;
   emit(id: string, event: object): void;
+  die(): void;
 }
 
 export interface FakeHost {
@@ -43,12 +45,14 @@ export function fakeHost(): FakeHost {
         message: [],
       };
       let readyState = 0;
+      let dead = false;
       const socket: FakeSocket = {
         requests: [],
         get readyState() {
           return readyState;
         },
         send(data) {
+          if (dead) return;
           const frame: unknown = JSON.parse(String(data));
           if (typeof frame !== "object" || frame === null) return;
           if (!("method" in frame) || !("id" in frame)) return;
@@ -61,7 +65,7 @@ export function fakeHost(): FakeHost {
           queueMicrotask(() => host.reply(socket, request));
         },
         close() {
-          if (readyState === 3) return;
+          if (readyState === 3 || dead) return;
           readyState = 3;
           for (const listener of listeners.close) listener({ data: null });
         },
@@ -73,10 +77,18 @@ export function fakeHost(): FakeHost {
           const data = JSON.stringify({ type: "response", id, result });
           for (const listener of listeners.message) listener({ data });
         },
+        refuse(id, code, message) {
+          if (readyState !== 1) return;
+          const data = JSON.stringify({ type: "response", id, error: { code, message } });
+          for (const listener of listeners.message) listener({ data });
+        },
         emit(id, event) {
           if (readyState !== 1) return;
           const data = JSON.stringify({ type: "event", id, event });
           for (const listener of listeners.message) listener({ data });
+        },
+        die() {
+          dead = true;
         },
       };
       host.sockets.push(socket);

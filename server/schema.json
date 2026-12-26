@@ -348,7 +348,7 @@
         "events": { "$ref": "#/$defs/resources.Catalog" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed: replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project). A file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user). Its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. home is the owner's home folder, the one the user skills are found in, so a client can show those paths from it and make a skill there; it is absent when the server has none. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list. skills lists them either way. Cancel the request to stop. folder is the chat's absolute path. Without one, only the home's are found.",
+      "description": "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed: replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project). A file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user). Its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name once the folder is trusted; until then a run is given the home one, and skills lists both. home is the owner's home folder, the one the user skills are found in, so a client can show those paths from it and make a skill there; it is absent when the server has none. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list. skills lists them either way. Cancel the request to stop. folder is the chat's absolute path. Without one, only the home's are found.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -376,6 +376,31 @@
       "additionalProperties": false,
       "callers": ["owner"],
       "ordered": true,
+      "repeatable": true
+    },
+    "chats.changes": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "runs": { "type": "array", "items": { "$ref": "#/$defs/id.Run" } },
+            "before": { "type": "string" },
+            "after": { "type": "string" }
+          },
+          "required": ["runs"]
+        }
+      },
+      "description": "Say what the whole chat changed. before and after are snapshots for git.changes and git.patches that hold only the files the agent wrote on the chat's path, as each was before its first write and after its last. They are absent when it wrote none, or none in the folder's repository. runs lists every run on the path, oldest first, so a client that holds only the latest ones can number them.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
       "repeatable": true
     },
     "chats.compact": {
@@ -485,14 +510,16 @@
             "id": { "$ref": "#/$defs/id.Entry" },
             "entry": { "$ref": "#/$defs/id.Entry" },
             "text": { "type": "string" },
-            "files": { "type": "array", "items": { "$ref": "#/$defs/chats.Attachment" } }
+            "files": { "type": "array", "items": { "$ref": "#/$defs/chats.Attachment" } },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" }
           },
           "required": ["chat", "id", "entry"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would, except that it takes nothing back and starts nothing waiting. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would, except that it takes nothing back and starts nothing waiting. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them. model and thinking, when given, become the chat's, as chats.update sets them, and answer the new run; an edit that is refused changes neither. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -973,6 +1000,11 @@
               "type": "array",
               "items": { "$ref": "#/$defs/code.Checker" },
               "description": "each checker that ran, sorted by name"
+            },
+            "published": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "the files left unchecked because their provider can't be asked what it finds and only publishes it, relative to folder, in path order: language.diagnostics follows what it publishes"
             },
             "answer": { "$ref": "#/$defs/code.Answer" }
           },
@@ -3479,7 +3511,11 @@
             "path": { "type": "string" },
             "version": { "type": "integer" },
             "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
-            "origin": { "type": "string" }
+            "origin": { "type": "string" },
+            "base": {
+              "type": "string",
+              "description": "the text of the file that the unsaved text was made from, to send with text another server held. The document is in conflict when its file holds another text now"
+            }
           },
           "required": ["folder", "path", "version", "changes"],
           "additionalProperties": false
@@ -3490,7 +3526,7 @@
           "required": ["version"]
         }
       },
-      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end of the line, before the line break, and documents.open sends the edit with the character where it landed. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end of the line, before the line break, and documents.open sends the edit with the character where it landed. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. Pass base when you send unsaved text that a server which has ended held, or that was typed while it was away: base is the file's text that the unsaved text was made from, and when the file holds another by now the document is in conflict. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3507,7 +3543,7 @@
         "events": { "$ref": "#/$defs/workspace.Opened" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only disk, dirty or conflict. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only what else it says. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file on disk, or absent; dirty says the text differs from the file it was made from, and conflict that the file holds another text by now. base is that file, sent with unsaved text to a follower that can't know it: a client that keeps it can send its unsaved text to a server that restarted. The conflict ends when the file is again as it was. unreadable says why a file that is there can't be read as text for now, and the text stays. path is where files.move took the file, relative to folder, and the document goes along. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3580,6 +3616,54 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
+    },
+    "documents.states": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "paths": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "files to answer for whether they have unsaved text or not"
+            }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": { "type": "string", "description": "relative to folder" },
+                  "disk": {
+                    "type": "string",
+                    "description": "the version of the file on disk, or absent"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "the text its editors share differs from the file"
+                  }
+                },
+                "required": ["path", "disk"]
+              },
+              "description": "in path order"
+            }
+          },
+          "required": ["documents"]
+        }
+      },
+      "description": "Say which files of a folder have unsaved text, whoever has them open and also when nobody does, and what each file on disk is now. documents has every document of the folder with unsaved text, and each of paths beside them, but for one that can't be read as text. folder is an absolute path and paths are relative to it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
     },
     "engine.hello": {
       "type": "object",
@@ -3880,7 +3964,7 @@
         "events": { "$ref": "#/$defs/workspace.FilesChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files in a folder. The first event lists the whole folder in files, ignored and truncated, with every write answered before the call. Each event after it has from, the cursor of the event before, and lists only what changed since then: files has the paths that became listed, ignored the paths that became ignored, and removed the paths that are in neither list any more. A path that moves from one list to the other is named only in the list it joined. Paths are relative to root, which is the folder, use slashes, and end in a slash for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.",
+      "description": "Follow the files in a folder. The first event lists the whole folder in files, ignored and truncated, with every write answered before the call. Each event after it has from, the cursor of the event before, and lists only what changed since then: files has the paths that became listed, ignored the paths that became ignored, and removed the paths that are in neither list any more. A path that moves from one list to the other is named only in the list it joined. Paths are relative to root, which is the folder, use slashes, and end in a slash for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. unreadable names, in every event, the folders in files that the system keeps the server out of. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3975,7 +4059,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Create a branch at HEAD and switch to it. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Create a branch at HEAD and switch to it. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4026,7 +4110,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Switch to a branch. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Switch to a branch. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4038,7 +4122,8 @@
           "type": "object",
           "properties": {
             "folder": { "$ref": "#/$defs/abs.Path" },
-            "message": { "type": "string" }
+            "message": { "type": "string" },
+            "stage": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "message"],
           "additionalProperties": false
@@ -4049,7 +4134,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Commit what is staged, with the user's git, so their hooks, signing and identity apply. To commit everything, stage it first. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Commit what is staged, with the user's git, so their hooks, signing and identity apply. stage has paths to stage first, as git.stage takes them: a folder stands for all that changed in it, and . for the whole repository. When the commit fails, what stage added is unstaged again. A commit while a file is conflicted is refused and names the files. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4072,7 +4157,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is moved to the user's Trash. An untracked folder that is a repository of its own is refused, and nothing is discarded. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4231,7 +4316,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Stage files: record them in the index as they are in the work tree, deletions included. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Stage files: record them in the index as they are in the work tree, deletions included. A path that is staged as it is stays so. Staging a conflicted file marks it resolved. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4271,7 +4356,7 @@
           "required": ["cursor"]
         }
       },
-      "description": "Unstage files: make the index match HEAD for them. The work tree is not changed. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "description": "Unstage files: make the index match HEAD for them. The work tree is not changed. The answer is the repository's cursor after the change: a git.watch that has reached it has seen the change. What git refuses comes back as a conflict that carries what git said. A repository takes one change at a time, and the next waits for a commit's hooks. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4328,6 +4413,59 @@
         "result": { "$ref": "#/$defs/workspace.GitHub" }
       },
       "description": "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to. gh is ready, with that account's login; missing when gh isn't installed; signed_out when it has no github.com account; or failed, with problem saying why. repository is the GitHub repository a remote points at, upstream, github and origin before any other, and is absent when no remote points at github.com. pull_request is the branch's pull request as gh pr view finds it, open or the latest closed or merged one, with its checks, each pending, passed, failed or skipped; the branch is HEAD's, as owner:branch when it tracks a fork. It is absent when gh isn't ready, there is no repository, HEAD is on no branch, or the branch has none; problem says why when gh couldn't read it. Nothing is cached: each call asks GitHub again. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "imports.run": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "sessions": { "type": "array", "items": { "$ref": "#/$defs/imports.Named" } }
+          },
+          "required": ["sessions"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "chats": { "type": "array", "items": { "$ref": "#/$defs/imports.Made" } },
+            "failed": { "type": "array", "items": { "$ref": "#/$defs/imports.Failed" } }
+          },
+          "required": ["chats", "failed"]
+        }
+      },
+      "description": "Bring sessions imports.scan lists into Nyte, each by its provider and ID, as a chat of its own in the session's folder, titled as imports.scan titles it and read through. The chat holds what was said in the session, as a run of its agent would have saved it: the owner's messages, each starting a run, completed, and the agent's replies, thinking and tool calls with their results, without the files they wrote. It answers with the session's agent, on the model the session used while the agent offers it, or else the agent's first model, and its next run goes on in that same session, so the agent has all of it in context. Each chat's folder is added to the workspaces, as workspaces.add adds it, unless a workspace has it or a folder above it. Answers with the chats made, each with the session's provider and ID, in chats, and the sessions that weren't brought in, with why, in failed: one that isn't on the machine, isn't continuable, ran in one of Nyte's chats, is no chat, or whose chat was deleted, and one the engine couldn't read. The engine reads each session, so without one connected every session fails. A session imported already answers with its chat again and changes nothing, so the call is safe to send again.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "imports.scan": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": "integer",
+              "description": "in milliseconds since the epoch; 30 days ago when left out"
+            }
+          },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "sessions": { "type": "array", "items": { "$ref": "#/$defs/imports.Session" } }
+          },
+          "required": ["sessions"]
+        }
+      },
+      "description": "List the Claude Code and Codex sessions on the server's machine that changed since since, in milliseconds since the epoch, or in the last 30 days without it, newest first, to bring into Nyte with imports.run. Each has provider, the agent that ran it as models.watch names it, id, the agent's own ID for it, folder, the absolute path it ran in, title, the title the agent gave it or else its first message, on one line of at most 60 characters, and updated_at, when it last changed. continuable is false for a session Nyte can't go on with, because its folder is gone or is temporary, as the system's temporary folder and the folders Nyte makes in it to hand a chat over are. Claude Code's sessions are read from CLAUDE_CONFIG_DIR, or ~/.claude without it, and Codex's from CODEX_HOME, or ~/.codex without it, archived ones included. Left out are the sessions Nyte's own chats ran, those imported already, even when their chat was deleted since, subagents' sessions, sessions nobody wrote in, and runs that are no chat: claude -p and the Agent SDK, codex exec and Codex serving another agent.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4534,7 +4672,7 @@
           "required": ["applied", "files", "places", "others", "state"]
         }
       },
-      "description": "Rename what is named at a place wherever it is used, as the server for the file answers textDocument/rename once it has been shown the files language.uses shows it. A complete rename is applied as language.apply applies an edit, if every file is still as the server read it, and applied says so. A partial one, and one that changes nothing, is not applied: id names the edit, which changes that many places in that many files, and a call with expect set to the id applies it if it is still that edit. others lists the files that have the old name and are left as they are, and unchecked, state and why are as language.uses has them, but that the name is asked about at every place a file has it at, its first 1000, until one makes the file unchecked: an edit is written, and a file that has another name first and this one further down is then not passed over. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Rename what is named at a place wherever it is used, as the server for the file answers textDocument/rename once it has been shown the files language.uses shows it. A complete rename is applied as language.apply applies an edit, if every file is still as the server read it, and applied says so. A partial one, and one that changes nothing, is not applied: id names the edit, which changes that many places in that many files, and a call with expect set to the id applies it if it is still that edit. others lists the files that have the old name and are left as they are, and unchecked, state and why are as language.uses has them, but that the name is asked about at every place a file has it at, its first 1000, until one makes the file unchecked: an edit is written, and a file that has another name first and this one further down is then not passed over. A call canceled before the edit is applied changes nothing, and one canceled while it is applied is applied whole. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4577,7 +4715,7 @@
           "required": ["servers"]
         }
       },
-      "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
+      "description": "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4729,6 +4867,22 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "mcp.logout": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Forget the sign-in kept for an MCP server the owner added, and start the server again without it. One that was never signed in to is only started again.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "mcp.reconnect": {
       "type": "object",
       "properties": {
@@ -4756,7 +4910,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Remove an MCP server. The engine stops it and its tools leave tools.list. Removing one that isn't there changes nothing.",
+      "description": "Remove an MCP server. The engine stops it, its tools leave tools.list, and its sign-in is forgotten. Removing one that isn't there changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -5697,6 +5851,26 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "runs.retry": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "run": { "$ref": "#/$defs/id.Run" }
+          },
+          "required": ["chat", "run"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Go on with the chat's newest run after it failed: the same run goes back in the queue and is claimed again from the entries it saved, with the chat's model as it is now. A reply it was cut off in is left off the chat's path. A run that is queued or going already isn't changed. A run that didn't fail, isn't the newest, or that the chat has moved away from is refused as a conflict, and so is a subagent's.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "runs.send_observation": {
       "type": "object",
       "properties": {
@@ -6030,7 +6204,7 @@
           "properties": {
             "if_safe": {
               "type": "boolean",
-              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
+              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, no subagent an agent runs itself, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
             },
             "if_saved": {
               "type": "boolean",
@@ -6041,7 +6215,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.",
+      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, a subagent works inside an agent, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. With if_saved, only a document with unsaved text keeps the server from stopping: the call then fails with conflict before anything is paused. However it stops, a document change that arrives once it has begun to is refused with canceled, so no text is taken and then lost.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6157,7 +6331,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Work" }
       },
-      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
+      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. subagents lists those working inside an agent such as Claude Code after the run that started them ended. They end with the server, and their chat is told, which starts a run on the next one. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the subagents, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6851,10 +7025,26 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say whether the owner trusts a folder, which decides two things. One is what the folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. The other is what the folder may have started: the commands and language servers its .nyte/code.json declares, as checkers for code.check, as test runners for tests.run, and as the way a built-in language server is started there. In a folder that is not trusted none of those is started, and each answer that would have used one says so. Nothing in the file can make its folder trusted: only this call does, and the file is read again by each call, as it is then. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.",
+      "description": "Say whether the owner trusts a folder, which decides two things. One is what the folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. The other is what the folder may have started: the commands and language servers its .nyte/code.json declares, as checkers for code.check, as test runners for tests.run, and as the way a built-in language server is started there. In a folder that is not trusted none of those is started, and each answer that would have used one says so. Nothing in the file can make its folder trusted: only this call does, and the file is read again by each call, as it is then. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted, except a linked worktree, which is trusted as its repository's main checkout is. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
+    },
+    "workspace.trusted": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": {
+          "type": "object",
+          "properties": { "folders": { "type": "array", "items": { "type": "string" } } },
+          "required": ["folders"]
+        }
+      },
+      "description": "List the folders the owner trusts, by path, as workspace.trust decided. A folder below one of them is trusted too unless workspace.trust decided otherwise for it, and is listed only when it was decided on by itself. Call workspace.trust for a folder without trusted to take its trust back.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
     },
     "workspaces.add": {
       "type": "object",
@@ -6941,7 +7131,7 @@
         "events": { "$ref": "#/$defs/workspaces.WorkspaceList" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it, or its project's when its row in chats.list has one, as a chat in a linked worktree does. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.",
+      "description": "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it, without the archived ones. A chat works in the workspace whose path is its folder or the nearest folder above it, or its project's when its row in chats.list has one, as a chat in a linked worktree does. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7138,6 +7328,11 @@
           "items": { "$ref": "#/$defs/app.WorkTerminal" },
           "description": "every terminal a command runs in, sorted by ID"
         },
+        "subagents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/app.WorkSubagent" },
+          "description": "every subagent working inside an agent such as Claude Code, which no run holds and which ends with the server, in the order they started"
+        },
         "documents": {
           "type": "array",
           "items": { "$ref": "#/$defs/app.WorkDocument" },
@@ -7149,7 +7344,7 @@
           "description": "every program under a debugger, which ends with the server where it is, sorted by the ID of its session"
         }
       },
-      "required": ["runs", "terminals", "documents", "debugging"]
+      "required": ["runs", "terminals", "subagents", "documents", "debugging"]
     },
     "app.WorkDebug": {
       "type": "object",
@@ -7204,6 +7399,14 @@
         "fate": { "$ref": "#/$defs/app.Fate" }
       },
       "required": ["id", "chat", "title", "status", "fate"]
+    },
+    "app.WorkSubagent": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat", "description": "the chat whose agent started it" },
+        "name": { "type": "string" }
+      },
+      "required": ["chat", "name"]
     },
     "app.WorkTerminal": {
       "type": "object",
@@ -7785,6 +7988,10 @@
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
         },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
+        },
         "usage": { "$ref": "#/$defs/store.Usage" },
         "calls": {
           "type": "array",
@@ -8053,6 +8260,10 @@
           "description": "with status failed, the class of error that ended the run, when its engine gave one"
         },
         "new": { "type": "boolean", "description": "the chat has never run" },
+        "last_failed": {
+          "$ref": "#/$defs/id.Run",
+          "description": "the chat's latest run that failed since the server started, also while a later run is going"
+        },
         "activity": {
           "$ref": "#/$defs/chats.Activity",
           "description": "on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"
@@ -8210,6 +8421,10 @@
         "answers": {
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
+        },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
         },
         "text": { "type": "string" },
         "clipped": { "type": "integer" },
@@ -9610,6 +9825,10 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "the names of the tools it offers, as tools.list has them"
+        },
+        "signed_in": {
+          "type": "boolean",
+          "description": "whether a sign-in mcp.login made is kept for it, for mcp.logout to forget"
         }
       },
       "required": ["name", "state", "tools"]
@@ -9795,6 +10014,61 @@
       "description": "workspace_ followed by a lowercase UUID, as in workspace_01890a5d-ac96-774b-bcce-b302099a8057",
       "format": "workspace-id"
     },
+    "imports.Failed": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "id": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["provider", "id", "message"]
+    },
+    "imports.Made": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "id": { "type": "string" },
+        "chat": { "$ref": "#/$defs/id.Chat" }
+      },
+      "required": ["provider", "id", "chat"]
+    },
+    "imports.Named": {
+      "type": "object",
+      "properties": { "provider": { "type": "string" }, "id": { "type": "string" } },
+      "required": ["provider", "id"]
+    },
+    "imports.Said": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "description": "when it was written, in milliseconds since the epoch"
+        },
+        "role": { "$ref": "#/$defs/chats.Role" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/chats.Part" } },
+        "call": { "type": "string", "description": "on a tool result, the ID of its call" },
+        "outcome": { "$ref": "#/$defs/chats.Outcome" }
+      },
+      "required": ["at", "role", "parts"]
+    },
+    "imports.Session": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "the agent that ran it, as models.watch names it: claude-code or codex-cli"
+        },
+        "id": { "type": "string", "description": "the agent's own ID for the session" },
+        "folder": { "type": "string", "description": "the absolute path it ran in" },
+        "title": { "type": "string" },
+        "updated_at": {
+          "type": "integer",
+          "description": "when it last changed, in milliseconds since the epoch"
+        },
+        "continuable": { "type": "boolean" }
+      },
+      "required": ["provider", "id", "folder", "title", "updated_at", "continuable"]
+    },
     "language.Coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
     "language.Progress": {
       "type": "object",
@@ -9817,7 +10091,11 @@
         "root": { "type": "string" },
         "state": { "$ref": "#/$defs/language.State" },
         "message": { "type": "string" },
-        "progress": { "$ref": "#/$defs/language.Progress" }
+        "progress": { "$ref": "#/$defs/language.Progress" },
+        "declared": {
+          "type": "string",
+          "description": "what the folder's .nyte/code.json declares for the server that it runs without, and why; absent when it declares nothing for it, or it is used"
+        }
       },
       "required": ["name", "root", "state"]
     },
@@ -10409,6 +10687,10 @@
           "$ref": "#/$defs/store.Answers",
           "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
         },
+        "sent_by": {
+          "$ref": "#/$defs/store.Sender",
+          "description": "on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"
+        },
         "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } }
       },
       "required": ["id", "delivery", "text"]
@@ -10470,6 +10752,14 @@
     "store.RunStatus": {
       "type": "string",
       "enum": ["queued", "running", "stopping", "unresponsive", "completed", "failed", "stopped"]
+    },
+    "store.Sender": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "model": { "$ref": "#/$defs/store.Model" }
+      },
+      "required": ["chat"]
     },
     "store.Sequence": { "type": "string", "pattern": "^[0-9]+$" },
     "store.Side": {
@@ -10876,6 +11166,10 @@
           "type": "string",
           "description": "what the runner wrote about the failure, as its reader takes it"
         },
+        "error": {
+          "type": "string",
+          "description": "the line that says what failed, where message begins with something else, as what the test printed before it failed"
+        },
         "cut": {
           "type": "integer",
           "description": "how many lines the runner wrote beyond message; full gives them"
@@ -11260,6 +11554,11 @@
           "items": { "type": "string" },
           "description": "the paths neither listed nor ignored any more"
         },
+        "unreadable": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "every folder in files that couldn't be read, so what it holds isn't listed"
+        },
         "truncated": { "type": "boolean" }
       },
       "required": ["cursor", "root"]
@@ -11318,10 +11617,22 @@
           "items": { "$ref": "#/$defs/workspace.Edit" },
           "description": "the edits that turn the text at version from into the text at version, applied in order as documents.change applies changes"
         },
+        "path": {
+          "type": "string",
+          "description": "where the file is now, relative to folder, once files.move took it from the path it was opened at"
+        },
+        "base": {
+          "type": "string",
+          "description": "the text of the file that unsaved text was made from, when the events so far don't tell it"
+        },
         "origin": { "type": "string" },
         "disk": { "type": "string" },
         "dirty": { "type": "boolean" },
-        "conflict": { "type": "boolean" }
+        "conflict": { "type": "boolean" },
+        "unreadable": {
+          "type": "string",
+          "description": "why the file can't be read as text now, while the text stays as it was"
+        }
       },
       "required": ["version", "disk"]
     },
@@ -11403,7 +11714,11 @@
         "origin": { "type": "string" },
         "disk": { "type": "string" },
         "dirty": { "type": "boolean" },
-        "conflict": { "type": "boolean" }
+        "conflict": { "type": "boolean" },
+        "unreadable": {
+          "type": "string",
+          "description": "why the file can't be read as text now, while the text stays as it was"
+        }
       },
       "required": ["version", "text", "disk"]
     },
@@ -11482,6 +11797,7 @@
     "canvas.watch",
     "catalog.watch",
     "chats.archive",
+    "chats.changes",
     "chats.compact",
     "chats.create",
     "chats.delete",
@@ -11552,6 +11868,7 @@
     "documents.read",
     "documents.reload",
     "documents.save",
+    "documents.states",
     "engine.hello",
     "engine.publish",
     "entries.list",
@@ -11586,6 +11903,8 @@
     "git.watch",
     "github.create_pull_request",
     "github.status",
+    "imports.run",
+    "imports.scan",
     "inbox.deliver",
     "inbox.edit",
     "inbox.move",
@@ -11602,6 +11921,7 @@
     "mcp.answer",
     "mcp.cancel",
     "mcp.login",
+    "mcp.logout",
     "mcp.reconnect",
     "mcp.remove",
     "mcp.report",
@@ -11636,6 +11956,7 @@
     "runs.read",
     "runs.report",
     "runs.result",
+    "runs.retry",
     "runs.send_observation",
     "runs.stop",
     "runs.take",
@@ -11684,6 +12005,7 @@
     "work.list",
     "work.watch",
     "workspace.trust",
+    "workspace.trusted",
     "workspaces.add",
     "workspaces.remove",
     "workspaces.update",
@@ -11763,7 +12085,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "32ee12297df8",
+  "hash": "f48c195de5f2",
   "services": {
     "type": "object",
     "properties": {
@@ -11922,6 +12244,36 @@
         },
         "description": "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.",
         "required": ["extension.tool", "extension.command"],
+        "additionalProperties": false,
+        "callers": ["engine"]
+      },
+      "imports": {
+        "type": "object",
+        "properties": {
+          "imports.read": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "id": { "type": "string" },
+                  "path": { "type": "string" },
+                  "folder": { "type": "string" }
+                },
+                "required": ["provider", "id", "path", "folder"]
+              },
+              "events": { "$ref": "#/$defs/imports.Said" },
+              "result": { "type": "object", "properties": { "model": { "type": "string" } } }
+            },
+            "description": "Read one session of Claude Code or Codex for imports.run: provider names the agent, id is the agent's own ID for the session, path the file the server found it in and folder where it ran. Send what was said in it as events, oldest first, the way a run of that agent would have saved it, each a message with at, when it was written in milliseconds since the epoch: the owner's messages as user, the agent's text, thinking and tool calls as assistant, each call's result as tool with the call's ID in call, and a summary the agent went on from as compaction. Leave out what the agent wrote there for itself, such as a command's output or its own instructions. Answer with model, the ID of the model the session last answered with, when it says. Fail with the reason when the session can't be read.",
+            "required": ["params", "events", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          }
+        },
+        "description": "What the engine does to bring the owner's Claude Code and Codex chats into Nyte with imports.run. The server finds each session's file, and the latest engine connection that serves imports reads it.",
+        "required": ["imports.read"],
         "additionalProperties": false,
         "callers": ["engine"]
       },
@@ -12173,7 +12525,7 @@
         "callers": ["engine"]
       }
     },
-    "required": ["browser", "canvas", "extension", "mcp", "models"],
+    "required": ["browser", "canvas", "extension", "imports", "mcp", "models"],
     "additionalProperties": false
   }
 }

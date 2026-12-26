@@ -368,11 +368,11 @@ func TestALateQuestionsAnswerReachesItsChatAfterTheAskerHasGone(t *testing.T) {
 
 	worker.Close()
 
-	owner.Call("activity.act", params{"id": "ask/late", "answers": [][]string{{"main"}, {"Test", "Lint"}}}).AssertOK()
+	owner.Call("activity.act", params{"id": "ask/late", "answers": [][]string{{""}, {"Test", "Lint"}}}).AssertOK()
 	until(seen, lacks("ask/late"))
 	owner.Call("activity.act", params{"id": "ask/late", "dismiss": true}).AssertCode(api.CodeNotFound)
 
-	said := "The user answered your earlier question:\nWhich branch?: main\nWhich checks?: Lint, Test"
+	said := "The user answered your earlier question:\nWhich branch?: Unanswered\nWhich checks?: Lint, Test"
 	owner.Call("chats.read", params{"chat": chat}).JSON().Count("inbox", 1).Equals("inbox.0.text", said).Equals("inbox.0.delivery", "steer").
 		Equals("inbox.0.answers.question", "Branch, Checks")
 

@@ -78,13 +78,18 @@ interface DockView {
   readonly error: string | undefined;
   readonly answered: readonly boolean[];
   readonly sendWaits: string | undefined;
+  readonly leave: DockLeave;
 }
+
+/** `none` is the last step with every question answered, where Submit already sends them all. */
+export type DockLeave = "dismiss" | "send-answered" | "none";
 
 export type DockEvent =
   | { readonly kind: "select"; readonly label: string }
   | { readonly kind: "document"; readonly document: ComposerDocumentState }
   | { readonly kind: "jump"; readonly index: number }
   | { readonly kind: "advance"; readonly document: ComposerDocumentState | undefined }
+  | { readonly kind: "send-answered" }
   | { readonly kind: "dismiss" };
 
 export type DockOutcome =
@@ -136,6 +141,8 @@ export function dockView(
 
   const pending = reply.kind === "pending";
   const customVisible = selected.kind === "multiple" || selected.selection.kind === "custom";
+  const last = draft.current === draft.fields.length - 1;
+  const answered = draft.fields.map((value) => fieldAnswers(value).length > 0);
 
   return {
     asks,
@@ -147,13 +154,19 @@ export function dockView(
     document: customVisible ? selected.document : EMPTY_DOCUMENT,
     customVisible,
     chosen: chosenLabels(selected),
-    last: draft.current === draft.fields.length - 1,
+    last,
     pending,
     settled,
     blocked: pending || settled,
     error: reply.kind === "failed" && reply.id === ask.id ? reply.message : undefined,
-    answered: draft.fields.map((value) => fieldAnswers(value).length > 0),
-    sendWaits: draft.current === draft.fields.length - 1 ? answersWait(draft.fields) : undefined,
+    answered,
+    sendWaits: last ? answersWait(draft.fields) : undefined,
+    leave:
+      answered.length === 1 || !answered.includes(true)
+        ? "dismiss"
+        : last && !answered.includes(false)
+          ? "none"
+          : "send-answered",
   };
 }
 
@@ -226,8 +239,13 @@ export function stepDock(
       };
     }
 
+    case "send-answered":
+      return { drafts, outcome: { kind: "send", answers: draft.fields.map(fieldAnswers) } };
     case "dismiss":
-      return { drafts, outcome: { kind: "send", answers: null } };
+      return {
+        drafts,
+        outcome: view.leave === "dismiss" ? { kind: "send", answers: null } : { kind: "blocked" },
+      };
     default: {
       const exhaustive: never = event;
 

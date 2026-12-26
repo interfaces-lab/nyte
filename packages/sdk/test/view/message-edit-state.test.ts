@@ -2,7 +2,6 @@ import type { StoreModel } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
 import { beginEdit, decideSave, dismissible, nextEdit } from "../../src/view/message-edit-state.ts";
 import type {
-  BranchModelPicker,
   UserContent,
   UserEditEvent,
   UserEditState,
@@ -21,12 +20,6 @@ const file = {
 
 const content: UserContent = { text: "Fix the build.", files: [file] };
 
-const branch: BranchModelPicker = {
-  catalog: undefined,
-  model: model("sonnet"),
-  thinkingLevel: "off",
-};
-
 const image = {
   kind: "image",
   id: "i1",
@@ -35,16 +28,16 @@ const image = {
   upload: { path: "/uploads/shot.png", name: "shot.png", mime: "image/png", size: 3 },
 } as const;
 
-const opened = beginEdit(content, branch);
+const opened = beginEdit(content);
 
 const draft = (text: string) => ({ text, attachments: [], files: [] });
 
-test("an edit opens on the message's text with the caret at its end, its files kept and the branch's model", () => {
+test("an edit opens on the message's text with the caret at its end, its files kept and no model chosen", () => {
   expect(opened).toMatchObject({
     document: { text: "Fix the build.", selectionStart: 14, selectionEnd: 14 },
     kept: [file],
-    model: branch.model,
-    thinkingLevel: "off",
+    model: undefined,
+    thinkingLevel: undefined,
     saving: false,
   });
 });
@@ -90,30 +83,25 @@ test.each<[string, readonly UserEditEvent[], boolean]>([
     true,
   ],
   [
-    "another model keeps it open",
+    "a chosen model keeps it open",
     [{ kind: "model", change: { option: model("opus"), thinkingLevel: "off" } }],
-    false,
-  ],
-  [
-    "another thinking level keeps it open",
-    [{ kind: "model", change: { option: model("sonnet"), thinkingLevel: "high" } }],
     false,
   ],
   ["a failed save with nothing changed closes", [{ kind: "failed", error: "Offline." }], true],
 ])("%s", (_name, events, closes) => {
-  expect(dismissible(events.reduce(nextEdit, opened), content, branch)).toBe(closes);
+  expect(dismissible(events.reduce(nextEdit, opened), content)).toBe(closes);
 });
 
 test("a save underway keeps the edit open and ignores another save", () => {
   const saving: UserEditState = { ...opened, saving: true };
 
-  expect([dismissible(saving, content, branch), decideSave(saving, draft("Again")).kind]).toEqual([
+  expect([dismissible(saving, content), decideSave(saving, draft("Again")).kind]).toEqual([
     false,
     "busy",
   ]);
 });
 
-test("an empty message says so and stays open; a message sends with the edit's model and clears the error", () => {
+test("an empty message says so and stays open; a message sends with the model chosen in it, if one was, and clears the error", () => {
   const empty = decideSave(opened, draft(""));
 
   const picked = nextEdit(opened, {
@@ -123,6 +111,10 @@ test("an empty message says so and stays open; a message sends with the edit's m
 
   const sent = decideSave({ ...picked, error: "A message cannot be empty." }, draft("Fix it."));
 
+  expect(decideSave(opened, draft("Fix it."))).toMatchObject({
+    kind: "send",
+    choice: { model: undefined, thinkingLevel: undefined },
+  });
   expect(empty).toEqual({
     kind: "empty",
     edit: { ...opened, error: "A message cannot be empty." },

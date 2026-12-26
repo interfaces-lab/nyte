@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
 )
@@ -49,6 +51,7 @@ type Content struct {
 	Size    int64  `json:"size"`
 	Version string `json:"version,omitzero"`
 	Limit   int    `json:"limit,omitzero"`
+	encoded bool
 }
 
 type followParams struct {
@@ -165,8 +168,10 @@ func (p readParams) read(root *os.Root) (Content, fs.FileInfo, error) {
 	switch {
 	case p.Base64:
 		read.Base64 = base64.StdEncoding.EncodeToString(data)
-	case binary(data) || !utf8.Valid(data):
+	case binary(data):
 		read.Binary = true
+	case !utf8.Valid(data):
+		read.Binary, read.encoded = true, true
 	default:
 		read.Text = string(data)
 	}
@@ -201,6 +206,9 @@ func (w *Workspace) put(ctx context.Context, folder, path, expect string, body i
 }
 
 func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, expect string, body io.Reader) (wrote, error) {
+	if strings.HasSuffix(path, "/") {
+		return wrote{}, &api.Error{Code: api.CodeBadRequest, Message: path + " names a folder, and a file was to be written"}
+	}
 	if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return wrote{}, refusal(err, path)
 	}
@@ -349,7 +357,7 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		if err := root.Rename(p.From, p.To); err != nil {
 			return refusal(err, p.To)
 		}
-		w.movedUnsaved(filepath.Join(dir, p.From), filepath.Join(dir, p.To))
+		w.moved(filepath.Join(dir, p.From), filepath.Join(dir, p.To))
 		w.review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
 		return nil
 	})
@@ -425,10 +433,6 @@ func copyEntry(root *os.Root, from, to string) error {
 
 func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
 	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
-		trash, err := exec.LookPath("trash")
-		if err != nil {
-			return &api.Error{Code: api.CodeConflict, Message: "this system has no trash command to remove files with"}
-		}
 		gone := make([]string, 0, len(p.Paths))
 		for _, path := range p.Paths {
 			if _, err := root.Lstat(path); err != nil {
@@ -436,14 +440,51 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 			}
 			gone = append(gone, filepath.Join(dir, path))
 		}
-		if out, err := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); err != nil { //nolint:gosec // G204: the paths were each found inside the folder.
-			return &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
-		}
+		trashed := moveToTrash(ctx, gone)
 		for _, path := range gone {
-			w.review.Removed(ctx, path)
+			if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+				w.review.Removed(ctx, path)
+			}
 		}
-		return nil
+		return trashed
 	})
+}
+
+// trashScript moves files to the Trash through the system's own call, for a
+// macOS before 15, which has no trash command.
+const trashScript = `ObjC.import("Foundation");
+function run(paths) {
+  const files = $.NSFileManager.defaultManager;
+  const kept = paths.filter((path) => !files.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(path), null, null));
+  if (kept.length > 0) throw new Error("not moved: " + kept.join(", "));
+}`
+
+func moveToTrash(ctx context.Context, paths []string) error {
+	args := paths
+	tool, err := exec.LookPath("trash")
+	if err != nil {
+		args = append([]string{"-l", "JavaScript", "-e", trashScript}, paths...)
+		if tool, err = exec.LookPath("osascript"); err != nil {
+			return &api.Error{Code: api.CodeConflict, Message: "this system has no Trash that Nyte can move files to"}
+		}
+	}
+	if err := exec.CommandContext(ctx, tool, args...).Run(); err == nil { //nolint:gosec // G204: each path was found inside its folder.
+		return nil
+	}
+	var kept []string
+	for _, path := range paths {
+		if _, err := os.Lstat(path); err != nil {
+			continue
+		}
+		if dir := filepath.Dir(path); unix.Access(dir, unix.W_OK) != nil {
+			return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("you don't have permission to change the folder %s, which holds %s", filepath.Base(dir), filepath.Base(path))}
+		}
+		kept = append(kept, filepath.Base(path))
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return &api.Error{Code: api.CodeConflict, Message: "the system didn't move " + strings.Join(kept, ", ") + " to the Trash"}
 }
 
 func (w *Workspace) opened(folder string) (*tree, *os.Root, func(), error) {

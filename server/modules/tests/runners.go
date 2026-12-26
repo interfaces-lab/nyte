@@ -249,6 +249,29 @@ func (r *Runner) takes(file string) bool {
 	})
 }
 
+// fits says how surely a path is this row's among others that would take it:
+// a file named as its tests are, a file of a kind it names, or any path.
+func (r *Runner) fits(what asked) int {
+	switch finds := r.finds(); {
+	case !what.file:
+		return 0
+	case finds != nil && finds.holds(what.path):
+		return 2
+	case len(r.Files) > 0:
+		return 1
+	}
+	return 0
+}
+
+// spoken is the row's name in a sentence. The last row stands for whatever a
+// package's own test script runs.
+func (r *Runner) spoken() string {
+	if r.Name == "script" {
+		return "its test script"
+	}
+	return r.Name
+}
+
 // unit is one run: a row, the package it serves, and what of it was asked.
 type unit struct {
 	row  *Runner
@@ -384,6 +407,21 @@ func (u *unit) path(folder, base string) string {
 		}
 	}
 	return strings.Join(append(dirs, base), string(os.PathListSeparator))
+}
+
+// adds is the command that adds a package for development with the manager
+// whose lockfile is the nearest at or above the unit's folder.
+func (u *unit) adds(folder string) string {
+	for dir := u.dir; ; dir = filepath.Dir(dir) {
+		for _, manager := range [][2]string{{"pnpm-lock.yaml", "pnpm add -D"}, {"yarn.lock", "yarn add -D"}, {"bun.lock", "bun add -d"}, {"bun.lockb", "bun add -d"}} {
+			if _, err := os.Stat(filepath.Join(dir, manager[0])); err == nil {
+				return manager[1]
+			}
+		}
+		if dir == folder || dir == filepath.Dir(dir) {
+			return "npm install -D"
+		}
+	}
 }
 
 // measures says whether one of what the row's coverage needs is there, in

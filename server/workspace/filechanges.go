@@ -9,13 +9,14 @@ import (
 
 type FilesChange struct {
 	api.Object
-	Cursor    Cursor   `json:"cursor"`
-	From      Cursor   `json:"from,omitzero" jsonschema:"the cursor of the event before, whose listing this event changes; absent when the event lists the whole folder"`
-	Root      string   `json:"root"`
-	Files     []string `json:"files,omitzero" jsonschema:"the paths listed now that weren't, or every path listed when from is absent"`
-	Ignored   []string `json:"ignored,omitzero" jsonschema:"the paths ignored now that weren't, or every path ignored when from is absent"`
-	Removed   []string `json:"removed,omitzero" jsonschema:"the paths neither listed nor ignored any more"`
-	Truncated bool     `json:"truncated,omitzero"`
+	Cursor     Cursor   `json:"cursor"`
+	From       Cursor   `json:"from,omitzero" jsonschema:"the cursor of the event before, whose listing this event changes; absent when the event lists the whole folder"`
+	Root       string   `json:"root"`
+	Files      []string `json:"files,omitzero" jsonschema:"the paths listed now that weren't, or every path listed when from is absent"`
+	Ignored    []string `json:"ignored,omitzero" jsonschema:"the paths ignored now that weren't, or every path ignored when from is absent"`
+	Removed    []string `json:"removed,omitzero" jsonschema:"the paths neither listed nor ignored any more"`
+	Unreadable []string `json:"unreadable,omitzero" jsonschema:"every folder in files that couldn't be read, so what it holds isn't listed"`
+	Truncated  bool     `json:"truncated,omitzero"`
 }
 
 func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
@@ -36,7 +37,7 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 			leftIgnored, ignored := difference(sent.ignored, now.ignored)
 			gone, _ := difference(leftFiles, ignored)
 			goneIgnored, _ := difference(leftIgnored, files)
-			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Truncated: now.truncated}
+			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Unreadable: now.unreadable, Truncated: now.truncated}
 			slices.Sort(event.Removed)
 			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 {
 				if err := emit(event); err != nil {

@@ -127,6 +127,7 @@ type Inbox struct {
 	Ended    string
 	Question sql.NullString
 	Job      string
+	SentBy   string
 }
 
 type ReviewFile struct {

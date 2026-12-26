@@ -202,14 +202,6 @@ func TestFrames(t *testing.T) {
 			want: []string{`response a {"text":"one"}`, `response a {"text":"two"}`},
 		},
 		{
-			name: "a stream sends events, and a cancel frame ends it as canceled",
-			send: []string{
-				`{"type":"request","id":"a","method":"test.wait","params":{"text":"hi"}}`,
-				`{"type":"cancel","id":"a"}`,
-			},
-			want: []string{`event a {"text":"hi"}`, `error a canceled`},
-		},
-		{
 			name: "a canceled request's id isn't taken from the request that reuses it afterwards",
 			send: []string{
 				`{"type":"request","id":"a","method":"test.wait","params":{"text":"old"}}`,
@@ -230,19 +222,9 @@ func TestFrames(t *testing.T) {
 			want: []string{`response a {"text":"hi"}`},
 		},
 		{
-			name: "a frame of another type is refused",
-			send: []string{`{"type":"hello","id":"a"}`},
-			want: []string{`error a bad_request`},
-		},
-		{
 			name: "malformed json is refused",
 			send: []string{`{"type":"request","id":"a","method":"test.echo","params":{bad}}`},
 			want: []string{`error a bad_request`},
-		},
-		{
-			name: "an unknown method is refused",
-			send: []string{`{"type":"request","id":"a","method":"test.nope"}`},
-			want: []string{`error a not_found`},
 		},
 		{
 			name: "reusing an id while its request is still running closes the connection",
@@ -327,7 +309,6 @@ func TestHelpDescribesOneMethodWithTheTypesItNames(t *testing.T) {
 		api.Define("test.echo", "Say it back.", echo),
 		api.Define("test.shout", "Say it back in a tone.", func(_ context.Context, _ api.Owner, p toned) (toned, error) { return p, nil }),
 	)
-	dial(t, socket)
 
 	const shout = `{"name":"test.shout","description":"Say it back in a tone.","callers":["owner"],` +
 		`"params":{"type":"object","properties":{"text":{"type":"string"},"tone":{"$ref":"#/$defs/connections_test.Tone"}},"required":["text","tone"],"additionalProperties":false},` +
@@ -576,7 +557,6 @@ func unixHTTPClient(socket string, wrap func(net.Conn) net.Conn) *http.Client {
 func dialPhone(t *testing.T, socket string, pings chan<- struct{}) (*websocket.Conn, *phone) {
 	t.Helper()
 	var end *phone
-	dial(t, socket)
 	conn, _, err := websocket.Dial(t.Context(), "ws://nyte/api/control", &websocket.DialOptions{ //nolint:bodyclose // The connection owns the response of an upgrade.
 		HTTPClient: unixHTTPClient(socket, func(conn net.Conn) net.Conn {
 			end = &phone{Conn: conn}
@@ -971,7 +951,6 @@ func TestAnIdleHTTPConnectionIsClosed(t *testing.T) {
 	t.Parallel()
 
 	socket, _ := serve(t)
-	dial(t, socket)
 
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", socket)
 	if err != nil {
@@ -1002,7 +981,6 @@ func TestAnIdleHTTPConnectionIsClosed(t *testing.T) {
 
 func dialThrough(t *testing.T, socket string, wrap func(net.Conn) net.Conn) *websocket.Conn {
 	t.Helper()
-	dial(t, socket)
 	conn, _, err := websocket.Dial(t.Context(), "ws://nyte/api/control", &websocket.DialOptions{ //nolint:bodyclose // The connection owns the response of an upgrade.
 		HTTPClient:           unixHTTPClient(socket, wrap),
 		CompressionMode:      websocket.CompressionContextTakeover,

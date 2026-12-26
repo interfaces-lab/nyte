@@ -253,6 +253,45 @@ func TestTheOwnersSavesAreFoldedIntoTheBase(t *testing.T) {
 	}
 }
 
+func TestAnUndoThatBringsAnAgentsEditBackBringsItsReviewBack(t *testing.T) {
+	t.Parallel()
+	app := nytetest.New(t)
+	folder := t.TempDir()
+	path := filepath.Join(folder, "a.txt")
+	before, both, first := lines(nil), lines(map[int]string{2: "AGENT", 8: "ALSO"}), lines(map[int]string{2: "AGENT"})
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report(t, agent(t, app, folder), path, before, both)
+	save := func(text string) {
+		t.Helper()
+		app.Owner().Call("files.write", params{"folder": folder, "path": "a.txt", "text": text}).AssertOK()
+	}
+
+	save(first)
+	save(before)
+	if left := pending(t, app, folder); len(left) != 0 {
+		t.Fatalf("with every edit undone, review.watch lists %+v, want nothing", left)
+	}
+
+	save(first)
+	if back := only(t, pending(t, app, folder), "a.txt"); back.Base == nil || *back.Base != before {
+		t.Errorf("after one edit came back the base is %v, want the text from before the agent", back.Base)
+	}
+	save(both)
+	back := only(t, pending(t, app, folder), "a.txt")
+	if back.Base == nil || *back.Base != before {
+		t.Errorf("after both edits came back the base is %v, want the text from before the agent", back.Base)
+	}
+
+	app.Owner().Call("review.keep", params{"folder": folder, "path": "a.txt", "version": back.Version}).AssertOK()
+	save(first)
+	save(both)
+	if left := pending(t, app, folder); len(left) != 0 {
+		t.Errorf("after the owner kept the edits, review.watch lists %+v, want nothing", left)
+	}
+}
+
 func TestTheLedgerOutlivesTheServer(t *testing.T) {
 	t.Parallel()
 	app := nytetest.New(t)

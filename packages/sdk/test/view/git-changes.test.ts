@@ -1,12 +1,15 @@
 import { expect, test } from "vitest";
-import type { ChatsRunView, WorkspaceChange } from "../../src/server/client.ts";
+import type { ChatsRunView, WorkspaceChange, WorkspaceFile } from "../../src/server/client.ts";
 import {
   changedStatus,
   EMPTY_TREE,
+  namesRepository,
   patchContent,
+  revertConfirmation,
+  revertPaths,
+  revertTarget,
   runComparison,
   scopeFiles,
-  threadComparison,
   worktreeComparison,
 } from "../../src/view/git-changes.ts";
 
@@ -22,6 +25,12 @@ const SNAPSHOT: WorkspaceChange = {
 };
 
 test("a working-tree scope lists the files git.watch puts in it", () => {
+  expect(scopeFiles(SNAPSHOT, "uncommitted")).toEqual([
+    { path: "staged.ts", kind: "modified" },
+    { path: "both.ts", kind: "modified" },
+    { path: "new.ts", kind: "untracked" },
+    { path: "clash.ts", kind: "conflicted" },
+  ]);
   expect(scopeFiles(SNAPSHOT, "staged")?.map((file) => file.path)).toEqual([
     "staged.ts",
     "both.ts",
@@ -54,7 +63,7 @@ test("a patch says why it has no text", () => {
   expect(changedStatus({ status: "added", untracked: true })).toBe("untracked");
 });
 
-test("a chat compares its first run's before with its last run's after", () => {
+test("a run compares its before with its after once it has both", () => {
   const run = (id: string, at: string, before?: string, after?: string): ChatsRunView => ({
     id,
     created_at: at,
@@ -66,8 +75,65 @@ test("a chat compares its first run's before with its last run's after", () => {
 
   expect(runComparison(second)).toEqual({ old: "t2", new: "t3" });
   expect(runComparison(running)).toBeUndefined();
-  expect(threadComparison([second, run("a", "1", "t1", "t2"), running])).toEqual({
-    old: "t1",
-    new: "t3",
+});
+
+const changed = (file: Partial<WorkspaceFile>): WorkspaceFile => ({
+  id: "1",
+  path: "a.ts",
+  status: "modified",
+  ...file,
+});
+
+test("reverting under Unstaged keeps the staged version", () => {
+  const both = changed({ index: "modified", worktree: "modified" });
+  const unstaged = revertTarget(both, "unstaged");
+
+  expect(unstaged).toMatchObject({ staged: false, keepsStaged: true });
+  expect(revertConfirmation(unstaged).description).toBe(
+    "a.ts goes back to its staged version, and what changed after it was staged is lost. This can’t be undone.",
+  );
+
+  const whole = revertTarget(both, "uncommitted");
+
+  expect(whole.staged).toBe(true);
+  expect(revertConfirmation(whole).description).toContain("goes back to the last commit");
+  expect(revertTarget(changed({ worktree: "modified" }), "unstaged")).toMatchObject({
+    keepsStaged: false,
   });
+});
+
+test("reverting a conflicted, renamed or uncached file unstages it first", () => {
+  const clash = revertTarget(
+    changed({ status: "conflicted", conflict: "both_modified" }),
+    "unstaged",
+  );
+
+  expect(clash.staged).toBe(true);
+  expect(revertConfirmation(clash).description).toContain("the incoming changes are dropped");
+  expect(
+    revertConfirmation(
+      revertTarget(changed({ status: "conflicted", conflict: "deleted_by_us" }), "uncommitted"),
+    ).title,
+  ).toBe("Delete File");
+
+  const renamed = revertTarget(
+    changed({ status: "renamed", index: "renamed", from: "old.ts" }),
+    "uncommitted",
+  );
+
+  expect(renamed.staged).toBe(true);
+  expect(revertPaths(renamed)).toEqual(["a.ts", "old.ts"]);
+
+  const uncached = revertTarget(
+    changed({ index: "deleted", worktree: "untracked" }),
+    "uncommitted",
+  );
+
+  expect(uncached).toMatchObject({ staged: true, untracked: false });
+  expect(revertConfirmation(uncached).title).toBe("Revert Changes");
+});
+
+test("an untracked repository is told apart by its slash", () => {
+  expect(namesRepository("nested/")).toBe(true);
+  expect(namesRepository("nested/a.ts")).toBe(false);
 });

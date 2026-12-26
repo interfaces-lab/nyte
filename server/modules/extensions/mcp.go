@@ -3,6 +3,10 @@ package extensions
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"maps"
 	"slices"
 	"strings"
@@ -64,6 +68,8 @@ type MCPView struct {
 	State MCPState `json:"state" jsonschema:"starting, connected, needs_sign_in when the server asks for an OAuth sign-in that mcp.login does, failed, or off when it is disabled"`
 	Error string   `json:"error,omitzero" jsonschema:"why it failed"`
 	Tools []string `json:"tools" jsonschema:"the names of the tools it offers, as tools.list has them"`
+	// SignedIn is about the address it has now: a sign-in is kept for one address.
+	SignedIn bool `json:"signed_in,omitzero" jsonschema:"whether a sign-in mcp.login made is kept for it, for mcp.logout to forget"`
 }
 
 type mcpResult struct {
@@ -89,7 +95,18 @@ func (e *Extensions) mcpWatch(ctx context.Context, caller api.Caller, _ api.None
 		changed := e.changed
 		e.mu.Unlock()
 
-		servers, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
+		var (
+			servers []MCPServer
+			kept    map[string]jsontext.Value
+		)
+		err := e.store.Read(ctx, func(from *store.Snapshot) error {
+			var err error
+			if servers, err = store.Setting[[]MCPServer](ctx, from, mcpKept); err != nil {
+				return err
+			}
+			kept, err = mcpSignIns(ctx, from)
+			return err
+		})
 		if err != nil {
 			return api.None{}, err
 		}
@@ -97,7 +114,7 @@ func (e *Extensions) mcpWatch(ctx context.Context, caller api.Caller, _ api.None
 		e.mu.Lock()
 		views := make([]MCPView, len(servers))
 		for i, s := range servers {
-			view := MCPView{MCPServer: s, State: MCPStarting}
+			view := MCPView{MCPServer: s, State: MCPStarting, SignedIn: signedIn(kept[s.signInKey()])}
 			view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
 			if onDevice(caller) {
 				view.Env, view.Headers = withoutValues(s.Env), withoutValues(s.Headers)
@@ -164,44 +181,137 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 	case s.Command != "" && s.URL != "":
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
 	}
-	return api.None{}, e.keepMCP(ctx, s.Name, func(servers []MCPServer) ([]MCPServer, error) {
+	same := false
+	if err := e.keepMCP(ctx, func(_ *store.Tx, servers []MCPServer) ([]MCPServer, error) {
 		if at := slices.IndexFunc(servers, func(old MCPServer) bool { return old.Name == s.Name }); at >= 0 {
 			if onDevice(caller) {
 				if err := s.keepValues(servers[at]); err != nil {
 					return nil, err
 				}
 			}
+			same = s.startsAs(servers[at])
 			servers[at] = s
 			return servers, nil
 		}
 		return append(servers, s), nil
-	})
+	}); err != nil {
+		return api.None{}, err
+	}
+
+	if !same {
+		e.forgetReport(s.Name)
+		return api.None{}, nil
+	}
+	e.mu.Lock()
+	_, reported := e.reports[s.Name]
+	e.mu.Unlock()
+	if reported && !s.Disabled {
+		// The engine restarts a server only when its settings change, so a save
+		// that means try again asks for it. Without an engine there is none to ask.
+		_, _ = e.mcpEngine.reconnect.Call(ctx, mcpNameParams{Name: s.Name}, nil)
+	}
+	return api.None{}, nil
+}
+
+// startsAs says whether the engine would start s as it started old.
+func (s MCPServer) startsAs(old MCPServer) bool {
+	return s.Disabled == old.Disabled && s.Command == old.Command && s.Dir == old.Dir && s.URL == old.URL &&
+		slices.Equal(s.Args, old.Args) && maps.Equal(s.Env, old.Env) && maps.Equal(s.Headers, old.Headers) &&
+		cmp.Or(s.Exposure, MCPCodemode) == cmp.Or(old.Exposure, MCPCodemode)
 }
 
 func (e *Extensions) mcpRemove(ctx context.Context, _ api.Owner, p mcpNameParams) (api.None, error) {
-	return api.None{}, e.keepMCP(ctx, p.Name, func(servers []MCPServer) ([]MCPServer, error) {
-		return slices.DeleteFunc(servers, func(old MCPServer) bool { return old.Name == p.Name }), nil
-	})
+	if err := e.keepMCP(ctx, func(tx *store.Tx, servers []MCPServer) ([]MCPServer, error) {
+		return slices.DeleteFunc(servers, func(old MCPServer) bool { return old.Name == p.Name }), forgetSignIns(ctx, tx, p.Name)
+	}); err != nil {
+		return api.None{}, err
+	}
+	e.forgetReport(p.Name)
+	return api.None{}, nil
 }
 
-func (e *Extensions) keepMCP(ctx context.Context, name MCPName, change func([]MCPServer) ([]MCPServer, error)) error {
-	if err := e.store.Write(ctx, func(tx *store.Tx) error {
+func (e *Extensions) mcpLogout(ctx context.Context, _ api.Owner, p mcpNameParams) (api.None, error) {
+	s, err := e.keptMCP(ctx, p.Name)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err := e.store.Write(ctx, func(tx *store.Tx) error { return forgetSignIns(ctx, tx, p.Name) }); err != nil {
+		return api.None{}, err
+	}
+	if s.Disabled {
+		e.mu.Lock()
+		e.wake()
+		e.mu.Unlock()
+		return api.None{}, nil
+	}
+	e.forgetReport(p.Name)
+	_, err = e.mcpEngine.reconnect.Call(ctx, p, nil)
+	return api.None{}, models.EngineError(err)
+}
+
+// The engine keeps its MCP sign-ins in one blob, by server name and address.
+const mcpSignInBlob = "mcp-auth"
+
+func (s MCPServer) signInKey() string {
+	hash := sha256.Sum256([]byte(s.URL))
+	return signInPrefix(s.Name) + hex.EncodeToString(hash[:])[:16]
+}
+
+func signInPrefix(name MCPName) string { return "oauth:" + string(name) + ":" }
+
+func mcpSignIns(ctx context.Context, from store.Reader) (map[string]jsontext.Value, error) {
+	blob, found, err := store.GetBlob(ctx, from, mcpSignInBlob)
+	if err != nil || !found {
+		return nil, err
+	}
+	var kept map[string]jsontext.Value
+	err = json.Unmarshal([]byte(blob.Value), &kept)
+	return kept, err
+}
+
+func signedIn(kept jsontext.Value) bool {
+	var state struct {
+		Tokens jsontext.Value `json:"tokens"`
+	}
+	return len(kept) > 0 && json.Unmarshal(kept, &state) == nil && len(state.Tokens) > 0
+}
+
+func forgetSignIns(ctx context.Context, tx *store.Tx, name MCPName) error {
+	kept, err := mcpSignIns(ctx, tx)
+	if err != nil {
+		return err
+	}
+	before := len(kept)
+	maps.DeleteFunc(kept, func(key string, _ jsontext.Value) bool { return strings.HasPrefix(key, signInPrefix(name)) })
+	if len(kept) == before {
+		return nil
+	}
+	value, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	_, err = store.PutBlob(ctx, tx, mcpSignInBlob, string(value))
+	return err
+}
+
+func (e *Extensions) keepMCP(ctx context.Context, change func(*store.Tx, []MCPServer) ([]MCPServer, error)) error {
+	return e.store.Write(ctx, func(tx *store.Tx) error {
 		servers, err := store.Setting[[]MCPServer](ctx, tx, mcpKept)
 		if err != nil {
 			return err
 		}
-		if servers, err = change(servers); err != nil {
+		if servers, err = change(tx, servers); err != nil {
 			return err
 		}
 		return store.PutSetting(ctx, tx, mcpKept, servers)
-	}); err != nil {
-		return err
-	}
+	})
+}
+
+func (e *Extensions) forgetReport(name MCPName) {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	delete(e.reports, name)
 	e.wake()
-	e.mu.Unlock()
-	return nil
 }
 
 func (e *Extensions) mcpReport(_ context.Context, _ api.Engine, p mcpReportParams) (api.None, error) {

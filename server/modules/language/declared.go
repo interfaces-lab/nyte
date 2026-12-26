@@ -65,6 +65,22 @@ type Declared struct {
 	Unused string
 }
 
+// without says what the folder declares for a server that it runs without,
+// and why, as an answer about it says. It is empty when nothing is.
+func (d Declared) without(name string) string {
+	_, declares := d.Providers[name]
+	switch {
+	case d.Unused == "":
+		return ""
+	case declares:
+		return ".nyte/code.json declares how " + name + " starts, not used: " + d.Unused
+	case len(d.Providers) == 0:
+		// A file that can't be read declares nothing that is known.
+		return ".nyte/code.json not used: " + d.Unused
+	}
+	return ""
+}
+
 // starts is what a row a folder declared something for has beside the
 // table's.
 type starts struct {

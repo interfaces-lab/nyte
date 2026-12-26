@@ -256,6 +256,37 @@ func TestAnExternalRunResumesUnderTheSameIDAfterAStop(t *testing.T) {
 	}
 }
 
+func TestASubagentCutOffByAStopIsReportedToItsChatOnTheNextServer(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	chat := newChat(r)
+
+	sendTo(t, r, chat)
+	r.Engine().Call("runs.finish", params{"run": claims.take().Run.ID}).AssertOK()
+
+	subagent := func(name, state string) {
+		r.Engine().Watch("activity.notify", params{"id": chat + name, "app": "subagent", "state": state, "title": name, "chat": chat})
+	}
+	records := r.Owner().Watch("activity.watch", nil)
+	subagent("Parser", "working")
+	subagent("Wrapper", "done")
+	records.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("records")) == 2 })
+
+	assertRefused(t, r.Owner().Call("server.stop", ifSafe), `the subagent "Parser" would be cut off`)
+
+	r.Owner().Call("server.work", nil).JSON().Count("subagents", 1).Equals("subagents.0.name", "Parser").Equals("subagents.0.chat", chat)
+	r.Owner().Call("server.stop", nil).AssertOK()
+	r.Restart()
+
+	told := r.Engine().Watch("runs.claim", params{"wait": true}).Next().Decode[claimedAgain]("")
+	last := told.History[len(told.History)-1].Message
+	if last.Role != "user" || !strings.Contains(last.Parts[0].Text, "Parser") || strings.Contains(last.Parts[0].Text, "Wrapper") {
+		t.Errorf("after the restart the chat was told %+v, want that Parser, and not Wrapper, was cut off", last)
+	}
+}
+
 func TestServerWorkCountsArchivedChatsJobsAndWhenTheServerStarted(t *testing.T) {
 	t.Parallel()
 

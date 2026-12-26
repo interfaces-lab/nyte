@@ -1,7 +1,6 @@
 package language_test
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,13 +11,7 @@ func TestAFilesPackageIsFoundWithoutAServer(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	for _, marker := range []string{"package.json", "pkg/a/tsconfig.json", "svc/go.mod"} {
-		file := filepath.Join(dir, filepath.FromSlash(marker))
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte("{}\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, dir, marker, "{}\n")
 	}
 	for file, want := range map[string]string{
 		"pkg/a/src/deep/a.ts": "pkg/a",

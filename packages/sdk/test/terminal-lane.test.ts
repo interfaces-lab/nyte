@@ -4,14 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
 import { first } from "../src/server/client.ts";
-import {
-  DATA_PATH,
-  decodeFrame,
-  encodeHello,
-  encodeSize,
-  TERMINAL_SUBPROTOCOL,
-  TerminalLane,
-} from "../src/server/terminal.ts";
+import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "../src/server/terminal.ts";
 import type { LaneSocket, TerminalFrame } from "../src/server/terminal.ts";
 import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
@@ -124,22 +117,4 @@ test("a fresh lane starts with the screen, and a take is answered with who owns 
   });
   lane.close();
   await rig.server.call("terminals.stop", { id });
-});
-
-test("frames decode as the server lays them out", () => {
-  expect(decodeFrame(encodeSize(52, 21, "give").map((b, i) => (i === 5 ? 3 : b)))).toEqual({
-    type: "size",
-    columns: 52,
-    rows: 21,
-    yours: true,
-    answer: true,
-    name: "",
-  });
-  const hello = encodeHello({
-    ticket: "AAAAAAAAAAAAAAAAAAAAAA",
-    terminal: "term_x",
-    client: "c",
-    name: "",
-  });
-  expect(hello.length).toBe(1 + 16 + 16 + 1 + 1 + 1 + "term_x".length);
 });

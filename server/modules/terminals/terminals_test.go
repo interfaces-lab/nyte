@@ -504,8 +504,7 @@ func TestWatchReplacesTheWholeSortedList(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	events := r.Watch("terminals.watch", params{})
-	initial := events.Next().Missing("snapshot").Missing("removed").Count("terminals", 0)
-	r.Watch("terminals.watch", params{"after": initial.String("cursor")}).End().AssertCode(api.CodeBadRequest)
+	events.Next().Missing("snapshot").Missing("removed").Count("terminals", 0)
 	ids := []string{newID(), newID()}
 	slices.Sort(ids)
 	for _, term := range []string{ids[1], ids[0]} {
@@ -1158,5 +1157,16 @@ func TestAStoppingServerSaysWhichTerminalsItHungUp(t *testing.T) {
 	}
 	if got := listed[quit].Exit; got == nil || got.Code == nil {
 		t.Errorf("the shell that quit has exit %+v after a restart, want its code", got)
+	}
+}
+
+func TestStartInAMissingFolder(t *testing.T) {
+	t.Parallel()
+
+	gone := filepath.Join(t.TempDir(), "gone")
+	refused := start(t).Call("terminals.start", params{"id": newID(), "folder": gone, "columns": 80, "rows": 24}).AssertCode(api.CodeNotFound).Err()
+
+	if want := "The folder " + gone + " isn't there"; refused.Message != want {
+		t.Errorf("the start was refused with %q, want %q", refused.Message, want)
 	}
 }

@@ -4,6 +4,7 @@ import type { ComposerDocumentState } from "../view/composer-document.ts";
 import { dockView, stepDock } from "../view/question-dock.ts";
 import type {
   DockEvent,
+  DockLeave,
   DockOutcome,
   QuestionAnswers,
   QuestionInfo,
@@ -30,7 +31,10 @@ export function answerParams(
   }
 
   if ((record.questions ?? []).length > 0) {
-    return { id: record.id, answers: answers.map((field) => [...field]) };
+    return {
+      id: record.id,
+      answers: answers.map((field) => (field.length === 0 ? [""] : [...field])),
+    };
   }
 
   const chosen = answers[0]?.[0] ?? "";
@@ -63,11 +67,13 @@ export interface QuestionDock {
   readonly error: string | undefined;
   readonly answered: readonly boolean[];
   readonly sendWaits: string | undefined;
+  readonly leave: DockLeave;
   readonly isSelected: (label: string) => boolean;
   readonly select: (label: string) => void;
   readonly changeDocument: (document: ComposerDocumentState) => void;
   readonly jump: (index: number) => void;
   readonly advance: (document?: ComposerDocumentState) => Promise<QuestionOutcome>;
+  readonly sendAnswered: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
   readonly dismiss: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
 }
 
@@ -141,6 +147,7 @@ export function useQuestionDock(
     error: view.error,
     answered: view.answered,
     sendWaits: view.sendWaits,
+    leave: view.leave,
     isSelected: (label) => view.chosen.includes(label),
     select: (label) => {
       if (!submitting.current) step({ kind: "select", label });
@@ -157,6 +164,11 @@ export function useQuestionDock(
       const outcome = step({ kind: "advance", document });
 
       return outcome.kind === "next" ? { kind: "next" } : sendReply(outcome);
+    },
+    sendAnswered: async () => {
+      if (submitting.current) return BLOCKED;
+
+      return sendReply(step({ kind: "send-answered" }));
     },
     dismiss: async () => {
       if (submitting.current) return BLOCKED;

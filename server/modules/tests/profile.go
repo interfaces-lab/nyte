@@ -488,7 +488,7 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	case p.Seconds > 0 && u.row.Profile.Long == "":
 		a.gap(where, u.row.Name+" has no way to run a benchmark for longer")
 	case p.Run != "" && u.row.Run == "":
-		a.gap(where, u.row.Name+" has no way to select tests by name")
+		a.gap(where, u.row.spoken()+" can't run tests by name")
 	case !installed:
 		a.gap(where, u.row.Needs+" is not installed: it is not on the PATH of the Nyte server")
 	}

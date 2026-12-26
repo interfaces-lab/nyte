@@ -63,6 +63,7 @@ describe("rowFailure", () => {
 
     expect(rowFailure(failed, "failed")).toEqual({
       text: "This chat no longer fits the model's context window.",
+      detail: "prompt is too long",
       tone: "danger",
       recovery: "compact",
     });

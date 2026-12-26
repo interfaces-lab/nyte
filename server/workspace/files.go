@@ -41,7 +41,9 @@ type tree struct {
 
 type listing struct {
 	files, ignored []string
-	truncated      bool
+	// unreadable is the folders in files that the system keeps the server out of.
+	unreadable []string
+	truncated  bool
 }
 
 type seenPath struct {
@@ -196,9 +198,10 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 				read.walk(t.root, ".", ignored, listLimit)
 				slices.Sort(read.files)
 				slices.Sort(read.ignored)
+				slices.Sort(read.unreadable)
 				read.files, read.ignored = slices.Compact(read.files), slices.Compact(read.ignored)
 				t.rested = time.Now().Add(restFor * time.Since(began))
-				changed = last == nil || last.truncated != read.truncated || !slices.Equal(last.files, read.files) || !slices.Equal(last.ignored, read.ignored)
+				changed = last == nil || last.truncated != read.truncated || !slices.Equal(last.files, read.files) || !slices.Equal(last.ignored, read.ignored) || !slices.Equal(last.unreadable, read.unreadable)
 			}
 		}
 	} else {
@@ -267,11 +270,15 @@ func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]
 	}
 	files, filesChanged := mergeListing(prev.files, paths, delta.files)
 	ignoredList, ignoredChanged := mergeListing(prev.ignored, paths, delta.ignored)
+	unreadable, unreadableChanged := mergeListing(prev.unreadable, paths, delta.unreadable)
+	if len(unreadable) == 0 {
+		unreadable = nil
+	}
 	truncated := prev.truncated || delta.truncated
-	if !filesChanged && !ignoredChanged && truncated == prev.truncated {
+	if !filesChanged && !ignoredChanged && !unreadableChanged && truncated == prev.truncated {
 		return prev, false, nil
 	}
-	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
+	return &listing{files: files, ignored: ignoredList, unreadable: unreadable, truncated: truncated}, true, nil
 }
 
 func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]string, bool) {
@@ -369,7 +376,10 @@ func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 func (l *listing) walk(root, start string, ignored map[string]bool, limit int) {
 	for queue := []string{start}; len(queue) > 0; queue = queue[1:] {
 		dir := queue[0]
-		entries, _ := os.ReadDir(joinRoot(root, dir))
+		entries, err := os.ReadDir(joinRoot(root, dir))
+		if errors.Is(err, fs.ErrPermission) && dir != "." {
+			l.unreadable = append(l.unreadable, dir+"/")
+		}
 		for _, entry := range entries {
 			name := entry.Name()
 			if name == ".git" {

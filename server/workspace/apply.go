@@ -28,7 +28,7 @@ func (w *Workspace) Change(ctx context.Context, folder, path, version string, ed
 		defer w.release(doc)
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		if version != "" && version != doc.versionName() && (doc.dirty || version != doc.disk) {
+		if version != "" && version != doc.versionName() && (doc.Dirty || version != doc.Disk) {
 			return &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
 		}
 		return doc.apply(edits, origin)

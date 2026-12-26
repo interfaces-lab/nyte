@@ -162,6 +162,44 @@ func TestAPathRunsThePackageItIsInForThatPathAndNothingElse(t *testing.T) {
 	differ(t, "the failures of a module whose tests do not build", rows(named.Failures), []string{"build price_test.go:13:9 : undefined: strconv"})
 }
 
+func TestAFileInAPackageOfTwoRunnersIsRunByTheOneItIsFor(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":        "module example.com/both\n\ngo 1.24\n",
+		"package.json":  `{"scripts": {"test": "echo ran; exit 1"}}`,
+		"both.go":       "package both\n",
+		"both_test.go":  "package both\n\nimport \"testing\"\n\nfunc TestBoth(t *testing.T) {}\n",
+		"both.test.mjs": "",
+	})
+	owner := nytetest.New(t).Owner()
+	for file, runner := range map[string]string{"both_test.go": "go", "both.go": "go", "both.test.mjs": "script"} {
+		got := owner.Call("tests.run", params{"folder": dir, "paths": []string{file}}).Decode[ran]("")
+		if len(got.Runs) != 1 || got.Runs[0].Runner != runner || runner == "go" && got.Answer.State != code.Complete {
+			t.Errorf("%s ran %+v and answered %+v, want %s alone", file, got.Runs, got.Answer, runner)
+		}
+	}
+	if got := owner.Call("tests.run", params{"folder": dir}).Decode[ran](""); len(got.Runs) != 2 {
+		t.Errorf("the folder ran %+v, want both", got.Runs)
+	}
+}
+
+func TestAFailureIsPlacedAndExplainedWhenItsTestSaysLittleOrMuch(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":            "module example.com/odd\n\ngo 1.24\n",
+		"out/out_test.go":   "package out\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestOut(t *testing.T) { os.Exit(4) }\n",
+		"loud/loud_test.go": "package loud\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestLoud(t *testing.T) {\n\tfmt.Println(\"printed first\")\n\tt.Error(\"case three\")\n}\n",
+	})
+	got := nytetest.New(t).Owner().Call("tests.run", params{"folder": dir}).Decode[ran]("")
+	differ(t, "the failures", rows(got.Failures), []string{
+		"test loud/loud_test.go:10:0 TestLoud: printed first\ncase three",
+		"test out/out_test.go:8:0 TestOut: the process ended while the test ran, as os.Exit ends it",
+	})
+	if len(got.Failures) == 2 && (got.Failures[0].Error != "case three" || got.Failures[1].Error != "") {
+		t.Errorf("the errors are %q and %q, want the line reported after what was printed, and none where the message is it", got.Failures[0].Error, got.Failures[1].Error)
+	}
+}
+
 func TestTheRowsOfAModuleWhoseTestsDoNotBuildAreTheCompilersErrors(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{

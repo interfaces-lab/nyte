@@ -53,6 +53,43 @@ func (q *Queries) AttachedFile(ctx context.Context, arg AttachedFileParams) (Att
 	return i, err
 }
 
+const blobsBetween = `-- name: BlobsBetween :many
+SELECT name, value FROM blobs WHERE name >= ?1 AND name < ?2 ORDER BY name
+`
+
+type BlobsBetweenParams struct {
+	First string
+	Last  string
+}
+
+type BlobsBetweenRow struct {
+	Name  string
+	Value string
+}
+
+func (q *Queries) BlobsBetween(ctx context.Context, arg BlobsBetweenParams) ([]BlobsBetweenRow, error) {
+	rows, err := q.db.QueryContext(ctx, blobsBetween, arg.First, arg.Last)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BlobsBetweenRow
+	for rows.Next() {
+		var i BlobsBetweenRow
+		if err := rows.Scan(&i.Name, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const busyChildRows = `-- name: BusyChildRows :many
 SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, settled, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NOT NULL
@@ -245,7 +282,7 @@ func (q *Queries) ChatSequences(ctx context.Context) ([]ChatSequencesRow, error)
 }
 
 const chatsByFolder = `-- name: ChatsByFolder :many
-SELECT CAST(iif(project_folder != '', project_folder, folder) AS TEXT) AS project, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY 1
+SELECT CAST(iif(project_folder != '', project_folder, folder) AS TEXT) AS project, count(*) AS chats FROM chats WHERE parent IS NULL AND archived = 0 AND folder != '' GROUP BY 1
 `
 
 type ChatsByFolderRow struct {
@@ -822,9 +859,9 @@ func (q *Queries) EditWaiting(ctx context.Context, arg EditWaitingParams) error 
 }
 
 const enqueue = `-- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, files, place)
+INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, sent_by, files, place)
 VALUES (
-	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = ?2)
 )
 `
@@ -838,6 +875,7 @@ type EnqueueParams struct {
 	Ended    string
 	Question sql.NullString
 	Job      string
+	SentBy   string
 	Files    string
 }
 
@@ -851,6 +889,7 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 		arg.Ended,
 		arg.Question,
 		arg.Job,
+		arg.SentBy,
 		arg.Files,
 	)
 	return err
@@ -1170,7 +1209,7 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 }
 
 const inbox = `-- name: Inbox :many
-SELECT position, id, chat, delivery, text, source, files, place, ended, question, job FROM inbox WHERE chat = ?1 ORDER BY place, position
+SELECT position, id, chat, delivery, text, source, files, place, ended, question, job, sent_by FROM inbox WHERE chat = ?1 ORDER BY place, position
 `
 
 func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
@@ -1194,6 +1233,7 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 			&i.Ended,
 			&i.Question,
 			&i.Job,
+			&i.SentBy,
 		); err != nil {
 			return nil, err
 		}
@@ -1302,6 +1342,36 @@ type InsertDeletedParams struct {
 
 func (q *Queries) InsertDeleted(ctx context.Context, arg InsertDeletedParams) error {
 	_, err := q.db.ExecContext(ctx, insertDeleted, arg.ID, arg.Sequence)
+	return err
+}
+
+const insertEndedRun = `-- name: InsertEndedRun :exec
+INSERT INTO runs (id, chat, input, status, created_at, ended_at, sequence, compact, external, provider, model)
+VALUES (?1, ?2, ?3, 'completed', ?4, ?5, ?6, '', 1, ?7, ?8)
+`
+
+type InsertEndedRunParams struct {
+	ID        id.Run
+	Chat      id.Chat
+	Input     id.Entry
+	CreatedAt string
+	EndedAt   string
+	Sequence  int64
+	Provider  string
+	Model     string
+}
+
+func (q *Queries) InsertEndedRun(ctx context.Context, arg InsertEndedRunParams) error {
+	_, err := q.db.ExecContext(ctx, insertEndedRun,
+		arg.ID,
+		arg.Chat,
+		arg.Input,
+		arg.CreatedAt,
+		arg.EndedAt,
+		arg.Sequence,
+		arg.Provider,
+		arg.Model,
+	)
 	return err
 }
 
@@ -3324,7 +3394,7 @@ func (q *Queries) UserSiblings(ctx context.Context, arg UserSiblingsParams) ([]E
 }
 
 const waiting = `-- name: Waiting :one
-SELECT position, id, chat, delivery, text, source, files, place, ended, question, job FROM inbox WHERE id = ?1
+SELECT position, id, chat, delivery, text, source, files, place, ended, question, job, sent_by FROM inbox WHERE id = ?1
 `
 
 func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
@@ -3342,6 +3412,7 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 		&i.Ended,
 		&i.Question,
 		&i.Job,
+		&i.SentBy,
 	)
 	return i, err
 }

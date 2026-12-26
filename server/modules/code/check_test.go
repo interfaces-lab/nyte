@@ -20,6 +20,7 @@ type checked struct {
 	Diagnostics []code.Diagnostic `json:"diagnostics"`
 	Counts      code.Counts       `json:"counts"`
 	Checkers    []code.Checker    `json:"checkers"`
+	Published   []string          `json:"published"`
 	Answer      code.Answer       `json:"answer"`
 }
 
@@ -135,15 +136,15 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	}
 
 	lacking := check("web/main.ts")
-	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no diagnosticProvider"}); !same(lacking.Answer, want) || len(lacking.Diagnostics) != 0 {
-		t.Errorf("a check with a server that answers no diagnostics ends %+v, want %+v", lacking.Answer, want)
+	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no diagnosticProvider"}); !same(lacking.Answer, want) || len(lacking.Diagnostics) != 0 || !slices.Equal(lacking.Published, []string{"web/main.ts"}) {
+		t.Errorf("a check with a server that answers no diagnostics ends %+v, published %q, want %+v and web/main.ts published", lacking.Answer, lacking.Published, want)
 	}
 
 	folder := check()
 	if want := []string{"app/main.go:3:5 error fake undefined: undefined: gone | use gone"}; !slices.Equal(folder.found(), want) || !slices.Equal(folder.Checkers, []code.Checker{{Name: "gopls", Files: 2}}) {
 		t.Errorf("a check of the folder finds %q with %+v, want %q from gopls for its two Go files", folder.found(), folder.Checkers, want)
 	}
-	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.EqualFunc(folder.Answer.Unchecked, want, code.Unchecked.Same) {
+	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.Equal(folder.Published, []string{"web/main.ts"}) || !slices.EqualFunc(folder.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Errorf("a check of the folder ends %+v, want it partial, without %+v and no word of go.mod", folder.Answer, want)
 	}
 	// A file gopls has in a package it loaded is asked about as it is.
@@ -152,7 +153,7 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	}
 
 	manifest := check("go.mod")
-	if want := []code.Unchecked{{What: "go.mod", Why: "gopls doesn't check a file of this kind"}}; manifest.Answer.State != code.Partial || !slices.EqualFunc(manifest.Answer.Unchecked, want, code.Unchecked.Same) {
+	if want := []code.Unchecked{{What: "go.mod", Why: "gopls doesn't check a file of this kind"}}; manifest.Answer.State != code.Partial || !slices.Equal(manifest.Published, []string{"go.mod"}) || !slices.EqualFunc(manifest.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Errorf("a check of go.mod ends %+v, want it partial, without %+v", manifest.Answer, want)
 	}
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.go"}).Decode[served]("")

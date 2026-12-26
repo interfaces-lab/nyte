@@ -389,6 +389,61 @@ func TestAnEditsStepNamesTheBlobsGitBlobReadsBack(t *testing.T) {
 	}
 }
 
+func TestAChatsChangesHoldEveryFileItsRunsWrote(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t)
+	repo.Write("untouched.txt", "the owner's\n")
+	s := start(t)
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": repo.Dir}).AssertOK()
+
+	type changes struct {
+		Runs   []string `json:"runs"`
+		Before string   `json:"before"`
+		After  string   `json:"after"`
+	}
+	read := func() changes {
+		return s.Owner().Call("chats.changes", params{"chat": s.chat}).Decode[changes]("")
+	}
+	if empty := read(); len(empty.Runs) != 0 || empty.Before != "" || empty.After != "" {
+		t.Errorf("a chat that never ran changed %+v, want nothing", empty)
+	}
+
+	var runs []string
+	turn := func(edits ...params) {
+		s.say("go on", "steer")
+		s.claims()
+		runs = append(runs, s.held.ID)
+		if len(edits) > 0 {
+			s.held.Append(enginetest.ToolCall("edit", "edit", params{"path": "a.txt"})).AssertOK()
+			s.held.Call("runs.result", params{"call": "edit", "text": "edited", "edits": edits}).AssertOK()
+		}
+		s.held.Finish()
+	}
+	a, b := filepath.Join(repo.Dir, "a.txt"), filepath.Join(repo.Dir, "b.txt")
+	turn(params{"path": a, "old_text": "one\n", "new_text": "two\n"})
+	turn(params{"path": b, "old_text": "b\n", "new_text": "b2\n"}, params{"path": a, "old_text": "two\n", "new_text": "three\n"})
+	turn(params{"path": b, "old_text": "b2\n", "new_text": "b3\n"})
+	turn()
+
+	got := read()
+	if !slices.Equal(got.Runs, runs) {
+		t.Errorf("the chat's runs are %q, want %q", got.Runs, runs)
+	}
+
+	type changed struct {
+		Path    string `json:"path"`
+		Status  string `json:"status"`
+		Added   int    `json:"added"`
+		Removed int    `json:"removed"`
+	}
+	files := s.Owner().Call("git.changes", params{"folder": repo.Dir, "old": got.Before, "new": got.After}).Decode[[]changed]("files")
+	if want := []changed{{"a.txt", "modified", 1, 1}, {"b.txt", "modified", 1, 1}}; !slices.Equal(files, want) {
+		t.Errorf("the chat changed %+v, want %+v", files, want)
+	}
+}
+
 type marked struct {
 	ID   string `json:"id"`
 	Run  string `json:"run"`
