@@ -177,8 +177,7 @@ jobs:
     if: ${{ !inputs.skip_verify }}
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 75
-    env:
-      NYTE_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    # No NYTE_RELEASE_VERSION: a server with a version refuses the engine the tests run from source.
     defaults:
       run:
         shell: bash

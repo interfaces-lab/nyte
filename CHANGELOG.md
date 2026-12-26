@@ -100,7 +100,7 @@ Nyte 0.4.0 is a new app on a new server. It installs over 0.3.x, retires the old
 
 ### Providers and agents
 
-- Add Provider searches the providers, and adds a custom provider by its wire format.
+- Add Provider searches the providers.
 - The API engine is rewritten and reads your models.json. Claude Code and Codex run as harnesses, and Antigravity and OpenCode run through ACP.
 - MCP servers sign in with OAuth and reconnect from Customize.
 

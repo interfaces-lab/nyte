@@ -28,6 +28,7 @@ Lint enforces bans on `sendInputEvent` in main/renderer and `electron` imports i
 - `placeGuest` reports only visibility (`setShown`), never coordinates. Displaying a page in a different window transfers ownership and increments `generation` (reloading the guest).
 - Park hidden pages off-screen (`PARKED_OFFSET`) at their last layout dimensions. Never detach a guest or apply `display: none` / `visibility: hidden`, which can permanently blank compositing on macOS.
 - While `painting` is active, a parked page stays at the window origin with `opacity: 0` behind all layers so frame capture does not time out. Track new capture or agent operations in `captures` / `operations` to prevent premature reclamation.
+- A Browser tab whose panel is unmounted keeps its page (`leaveBrowserSurface`), up to `CLOSED_PANEL_PAGES`, until the tab leaves the workbench. An agent's page is let go of instead and stays in the warm pool.
 - In HTML fullscreen, guests render at `layer.fullscreenPage` covering the window.
 
 ## Layering, pointer, and focus
@@ -43,13 +44,13 @@ Lint enforces bans on `sendInputEvent` in main/renderer and `electron` imports i
 
 - Only main app windows enable `webviewTag` (Nyte Code windows disable it). `hostGuests` (`will-attach-webview`) rejects any initial `src` other than `about:blank` and any unhosted partition, and overwrites `webPreferences` with a hardcoded allowlist. Modify preferences there, not on the `<webview>` tag.
 - Set `partition` before mounting the element. Call `attach({ surface, webContentsId, generation })` on the first `dom-ready` (`getWebContentsId()` throws at `did-attach`). Main destroys guests still unbound after `UNBOUND_GUEST_MS`.
-- All pages share one guest session (`persist:nyte-agent`) with the page preload registered on it. Visit history is scoped per owner (workspace directory or Home). Main reapplies per-page `zoom` on bind and on `windowZoomed`.
+- All pages share one guest session (`persist:nyte-agent`) with the page preload registered on it. Visit history is scoped per owner (workspace directory or Home); an agent's page belongs to its chat's folder. Main reapplies per-page `zoom` on bind and on `windowZoomed`.
 - On window close or crash, `releaseWindow` drops window holders, closing unreferenced pages and migrating shared ones. On window reload (`did-navigate`), `reloadWindow` preserves pages with a bumped `generation`; Browser tabs not reopened within `REOPEN_MS` are released. Agent operations wait up to `GUEST_WAIT_MS` for guest attachment. Hidden agent-only pages are evicted beyond `WARM_POOL_LIMIT`.
 - The person shares a Browser tab with the agents of its folder through `surface.shared`, a name that changes each time they share it. A shared tab has no session holder: closing it ends the sharing, agents can't close it, and it keeps the person's unsaved changes when an agent tries to leave (`stayed`).
 - `surface.emulation` (screen size, light or dark) is set over the debugger by `applyEmulation` and reapplied on bind. Never reattach the debugger when it detaches: a closing page detaches it too, and the app then can't quit. The renderer places the guest at the same size with `placePage`, so change both together.
 - A workspace file opens at `nyte-file://<folder in hex>/<path>` (`shared/file-preview.ts`), which main serves from the server's `GET /api/files` (`file-preview.ts`), never a path with a hidden part. `mayLoad` decides who may load one: only a page of the same folder. Links, redirects, popups and the requests a page makes each ask it, so a new way to load a page must too. The person opens one from the Editor; agents can't.
 - Draw anything the person types about a page, such as a Design Mode comment, in the app over the guest, never in the page.
-- Permissions follow the allowlist in `browser-policy.ts`. Only pages held by a Browser tab (`followsTabPolicy`) may download, emit `browser_open_tab`, or open hardened `window.open` child windows; downloads are blocked while an agent session also holds the page. Certificate overrides are limited to local-network hosts and scoped to the current session.
+- Permissions follow the allowlist in `browser-policy.ts`. Only pages held by a Browser tab (`followsTabPolicy`) may download, emit `browser_open_tab`, or open hardened `window.open` child windows; on a page an agent also uses, `mayDownload` lets through only what the person clicks, and the tab shows the rest as Blocked with a way to download it. Certificate overrides are limited to local-network hosts and scoped to the current session.
 
 ## Testing
 

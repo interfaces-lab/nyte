@@ -41,7 +41,7 @@ Do not mix surface conventions across contexts. Settings pages are not dashboard
 
 - Use desktop rhythm tokens: `row.gap` (within a unit), `sidebar.listGap` and `conversation.rowGap` (list items), `settings.cardGap` (groups), and `settings.sectionGap` / `conversation.turnGap` (sections).
 - Titles leading by font size use `type.weightMedium` (`settingsPatterns.pageTitle`). Body-size section headings and primary lead metrics (`amount` in `settings/usage-spend.tsx`) use `type.weightSemibold` (`settingsPatterns.sectionTitle`).
-- Constrain prose to the surface measure (`conversation.measure` or `settings.contentWidth`).
+- Constrain prose to the surface measure (`conversation.measure` or `settings.contentWidth`). `Markdown` caps its text at `type.proseMeasure` inside that; code blocks and tables fill the surface.
 - Separate rows inside a card with `hairline.tableCell`.
 
 ## Settings and usage components
