@@ -4,15 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceRepository } from "@nyte-ai/sdk/server";
-import {
-  actionFailureMessage,
-  openPullRequest,
-  pullRequestBlocker,
-  pushBranch,
-} from "@nyte-ai/sdk/view";
+import { pullRequestBlocker, pullRequestPushBlocker } from "@nyte-ai/sdk/view";
 import type { GitActionResult } from "@nyte-ai/sdk/view";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
+import { createPullRequest } from "./create-pull-request.ts";
 
 const PENDING_CHECKS_EVERY_MS = 15_000;
 
@@ -57,6 +53,12 @@ export function usePullRequest({
         : false,
   });
 
+  const refs = useQuery({
+    queryKey: ["git-refs", folder, repository],
+    enabled: folder !== undefined && repository !== undefined && refusal === undefined,
+    queryFn: ({ signal }) => connection.call("git.refs", { folder: folder ?? "" }, { signal }),
+  });
+
   const github = status.data;
 
   if (folder === undefined || repository === undefined || github === undefined) {
@@ -78,10 +80,24 @@ export function usePullRequest({
   const blocker = pullRequestBlocker(github) ?? branchBlocker(repository);
 
   if (blocker !== undefined) return { kind: "blocked", reason: blocker };
+  const remote = github.repository?.remote;
+
+  if (remote === undefined || refs.isPending) return { kind: "hidden" };
+
+  const pushBlocker =
+    refs.data === undefined ? undefined : pullRequestPushBlocker(refs.data, remote);
+
+  if (pushBlocker !== undefined) return { kind: "blocked", reason: pushBlocker };
 
   const create = async (draft: boolean) => {
     setCreating(true);
-    const result = await createPullRequest(connection, folder, draft);
+    const result = await createPullRequest(connection, {
+      folder,
+      branch,
+      remote,
+      draft,
+      push: `push_${randomUUID()}`,
+    });
     setCreating(false);
     void status.refetch();
     showResult(result, openUrl);
@@ -100,18 +116,6 @@ export function usePullRequest({
         ],
       ),
   };
-}
-
-async function createPullRequest(
-  connection: Connection,
-  folder: string,
-  draft: boolean,
-): Promise<GitActionResult> {
-  const pushed = await pushBranch(connection, folder, `push_${randomUUID()}`);
-
-  if (pushed.tone === "error") return pushed;
-
-  return openPullRequest(connection, folder, draft ? { draft } : {}).catch(actionFailureMessage);
 }
 
 function showResult(result: GitActionResult, openUrl: (url: string) => void): void {

@@ -2,7 +2,7 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { IdChat, Result, StoreFile, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ChatsWithdrawn, IdChat, StoreFile, StoreThinking } from "@nyte-ai/sdk/server";
 import { draftWithReturned, takenBack } from "@nyte-ai/sdk/view";
 import { parseStagedFiles } from "../media/staged-files.ts";
 import { parseJson } from "../store/saved.ts";
@@ -49,16 +49,28 @@ export function returnToDraft(
   records.set(files, JSON.stringify([...returned, ...parseStagedFiles(records.getString(files))]));
 }
 
-/** Puts a message a Stop took out of the chat back in the composer. */
+function returnedKey(chat: IdChat): string {
+  return JSON.stringify(["returned", chat]);
+}
+
+const ReturnedSchema = Type.Array(Type.String());
+
+/** Puts messages a Stop took out of the chat back in the composer, each one once. */
 export function takeBack(
   connection: { readonly outbox: Pick<Connection["outbox"], "discard"> },
   records: KeyValue,
   chat: IdChat,
-  stopped: Result<"runs.stop">,
+  messages: readonly ChatsWithdrawn[],
 ): void {
-  const back = takenBack(stopped);
+  const saved = parseJson(records.getString(returnedKey(chat)) ?? "[]");
+  const returned = Value.Check(ReturnedSchema, saved) ? saved : [];
+  const fresh = messages.filter(({ id }) => !returned.includes(id));
+  const back = takenBack(fresh);
 
   if (back === undefined) return;
-  for (const { id } of stopped.withdrawn ?? []) connection.outbox.discard(id);
+  const ids = fresh.map(({ id }) => id);
+
+  for (const id of ids) connection.outbox.discard(id);
   returnToDraft(records, chat, back);
+  records.set(returnedKey(chat), JSON.stringify([...returned, ...ids]));
 }

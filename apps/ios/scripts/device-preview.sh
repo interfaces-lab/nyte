@@ -205,7 +205,7 @@ if ! $install_only; then
   mkdir -p ios/build
   : >"$LOG"
 
-  if [ ! -f ../../packages/canvas/dist/shell-inline.js ] && [ ! -d ../../packages/canvas/dist ]; then
+  if [ ! -f ../../packages/canvas/dist/shell-inline.js ]; then
     note "Building the canvas bundle…"
     if ! pnpm canvas:build >>"$LOG" 2>&1; then
       fail_line "Couldn't build the canvas bundle the app embeds."

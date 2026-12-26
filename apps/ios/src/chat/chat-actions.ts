@@ -6,8 +6,9 @@ import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
 import {
   EDIT_ENDED_NOTICES,
+  releaseWithdrawn,
   steerQueued,
-  stopParams,
+  stopRun,
   wholeQueued,
   wholeSent,
 } from "@nyte-ai/sdk/view";
@@ -144,14 +145,12 @@ function inboxChoices(
           steerQueued(connection, chat, item, row.delivery.kind === "held"),
         )
       : row.delivery.kind === "joining" && run !== undefined
-        ? onServer("Couldn't send", async () =>
-            takeBack(
-              connection,
-              records,
-              chat,
-              await connection.call("runs.stop", stopParams(chat, run)),
-            ),
-          )
+        ? onServer("Couldn't send", async () => {
+            const withdrawn = await stopRun(connection, chat, run);
+
+            takeBack(connection, records, chat, withdrawn);
+            releaseWithdrawn(connection, chat, withdrawn);
+          })
         : undefined;
   const before = row.queuedBefore;
 

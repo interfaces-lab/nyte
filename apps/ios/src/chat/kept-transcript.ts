@@ -21,7 +21,10 @@ type SettledKey =
   | "waiting"
   | "waiting_ids";
 
-type SettledSnapshot = ChatsChange & Record<Exclude<keyof ChatsChange, SettledKey | "live">, never>;
+type PassingKey = "live" | "withdrawn";
+
+type SettledSnapshot = ChatsChange &
+  Record<Exclude<keyof ChatsChange, SettledKey | PassingKey>, never>;
 
 export function sameSettledSnapshot(a: SettledSnapshot, b: SettledSnapshot): boolean {
   return (
@@ -84,7 +87,7 @@ export function writeKeptTranscript(
   snapshot: ChatsChange,
   maxBytes = KEPT_TRANSCRIPT_BYTES,
 ): boolean {
-  const { live: _streaming, earlier, turns, ...rest } = snapshot;
+  const { live: _streaming, withdrawn: _back, earlier, turns, ...rest } = snapshot;
   const frame = JSON.stringify({ ...rest, turns: [] });
   const frameBytes = utf8Bytes(frame);
   let room = maxBytes - frameBytes - FRAME_SLACK;

@@ -7,6 +7,7 @@ import { queuedSendCopy } from "../computers/host-status.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { stayingPhotos } from "./attachment-selection.ts";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
 import type { Suggestion } from "./completions.ts";
 import {
@@ -94,6 +95,8 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     card,
   });
 
+  const staying = stayingPhotos(photos, attachments.leaving);
+
   const lost =
     chat !== undefined &&
     edit !== undefined &&
@@ -125,7 +128,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const send = useSubmit({
     target,
     draft,
-    photos,
+    photos: staying,
     files,
     edit,
     commands,
@@ -141,11 +144,13 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const submit = (how?: StoreDelivery) => {
     attachments.dismiss();
 
-    if (answering === undefined) send(how);
-    else if (!answering.blocked && answering.waits === undefined) answering.submit();
+    if (answering === undefined) {
+      attachments.finishRemovals();
+      send(how);
+    } else if (!answering.blocked && answering.waits === undefined) answering.submit();
   };
 
-  const attached = photos.length + files.length;
+  const attached = staying.length + files.length;
   const preparing = attachments.preparing;
   const hasContent =
     answering === undefined

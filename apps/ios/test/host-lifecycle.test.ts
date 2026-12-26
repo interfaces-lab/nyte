@@ -10,6 +10,7 @@ import {
   sameStatus,
   tailnetGate,
   settledRoute,
+  waitForGate,
 } from "../src/computers/tailnet-gate.ts";
 import type { TailnetGates } from "../src/computers/tailnet-gate.ts";
 import { tailnetSocket } from "../src/computers/tailnet-socket.ts";
@@ -136,6 +137,19 @@ describe("the host connection's gate", () => {
     tailnet.set(RUNNING);
     await flush();
     expect(sockets).toEqual(["wss://mini.tail1234.ts.net/api/control"]);
+  });
+
+  it("waits for nothing once the host is closed", async () => {
+    const tailnet = fakeTailnet();
+    const waited = waitForGate(
+      tailnet,
+      STUDIO.address,
+      AbortSignal.abort(),
+      (gate) => gate.kind === "ready",
+    );
+
+    expect(tailnet.listeners.size).toBe(0);
+    await expect(waited).resolves.toBeUndefined();
   });
 
   it("takes a new status object that says the same as the same status", () => {

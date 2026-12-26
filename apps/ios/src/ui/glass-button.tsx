@@ -30,7 +30,7 @@ export function GlassButton(
     label: string;
     systemImage?: SFSymbol;
     iconOnly?: boolean;
-    size?: "regular" | "target" | "large";
+    size?: "regular" | "target" | "bar" | "large";
     prominent?: boolean;
     tint?: string;
     tone?: "neutral" | "danger";
@@ -145,8 +145,10 @@ export function GlassButton(
   );
 }
 
-function diameterFor(size: "regular" | "target" | "large" | undefined): number {
+function diameterFor(size: "regular" | "target" | "bar" | "large" | undefined): number {
   if (size === "large") return sizes.screenButton;
+
+  if (size === "bar") return sizes.target + space.tight;
 
   return size === "target" ? sizes.target : sizes.target - space.control;
 }

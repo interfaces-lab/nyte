@@ -148,7 +148,7 @@ export function changeFolderTrust(
 
   Alert.alert(
     `Trust ${name}?`,
-    "Its context files, system prompt and skills go into every agent’s prompt in this folder. Trust only folders you know.",
+    "Its context files, system prompt and skills go into every agent’s prompt in this folder. Codex trusts it too and starts the MCP servers of its config. Trust only folders you know.",
     [
       { text: "Cancel", style: "cancel" },
       { text: "Trust", isPreferred: true, onPress: () => void send() },

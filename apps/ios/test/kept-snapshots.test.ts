@@ -274,6 +274,9 @@ describe("a kept transcript", () => {
     const updatedTurns = { ...base, turns: [...base.turns] };
 
     expect(sameSettledSnapshot(base, streaming)).toBe(true);
+    expect(
+      sameSettledSnapshot(base, { ...base, withdrawn: [{ id: "entry_9", text: "Back" }] }),
+    ).toBe(true);
     expect(sameSettledSnapshot(base, updatedTurns)).toBe(false);
     expect(sameSettledSnapshot(base, { ...base, read_through: "4" })).toBe(false);
     expect(sameSettledSnapshot(base, { ...base, sequence: "9" })).toBe(false);

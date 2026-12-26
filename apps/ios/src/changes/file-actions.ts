@@ -79,15 +79,15 @@ export function useFileActions({
         style: "destructive",
         onPress: () =>
           void discardFile(connection, folder, revertPaths(target), target.staged).then(
-            (outcome) => {
-              if (outcome.kind === "done") {
+            (failure) => {
+              if (failure === undefined) {
                 haptic("success");
 
                 return;
               }
 
               haptic("error");
-              toast.error(`Couldn\u2019t discard ${pathLeaf(target.path)}`, outcome.reason);
+              toast.error(`Couldn\u2019t discard ${pathLeaf(target.path)}`, failure);
             },
           ),
       },

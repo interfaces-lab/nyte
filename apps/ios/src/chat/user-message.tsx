@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import { css, html } from "react-strict-dom";
+import { shownText } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { queuedSendCopy } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
@@ -20,6 +21,7 @@ export function UserMessage({ row }: { row: UserRow }) {
   const presentation = useChatPresentation();
   const label = deliveryLabel(row.delivery);
   const choices = useMessageChoices(row);
+  const text = shownText(row.text);
 
   return (
     <Inset start="text" end="composer" align="end">
@@ -32,7 +34,7 @@ export function UserMessage({ row }: { row: UserRow }) {
             <View
               accessible
               accessibilityRole="text"
-              accessibilityLabel={[row.text, label]
+              accessibilityLabel={[text, label]
                 .filter((part) => part !== undefined && part !== "")
                 .join(". ")}
               accessibilityActions={choices.map((choice) => ({
@@ -46,7 +48,7 @@ export function UserMessage({ row }: { row: UserRow }) {
               <HumanBubble
                 pending={row.delivery.kind !== "sent" && row.delivery.kind !== "refused"}
               >
-                <html.p style={[textStyles.body, textTones.label]}>{row.text}</html.p>
+                <html.p style={[textStyles.body, textTones.label]}>{text}</html.p>
               </HumanBubble>
             </View>
           </MessageContextMenu>
@@ -110,7 +112,7 @@ function deliveryLabel(delivery: UserDelivery): string | undefined {
     case "queued":
       return "Queued after this run";
     case "held":
-      return "Held until you send it";
+      return delivery.since ?? "Held until you send it";
     case "joining":
       return "Joins at the next step · Hold to send now";
     default: {

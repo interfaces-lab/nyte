@@ -12,10 +12,11 @@ import {
   withoutCommands,
 } from "@nyte-ai/sdk/view";
 import type { GitComparison } from "@nyte-ai/sdk/view";
-import { describeError } from "../computers/connection.ts";
 import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import type { ChangesScope } from "./changes-scope.ts";
+import { LOADING, missingReads, queryFailed, withMissing } from "./changes-view.ts";
+import type { ChangesView, MissingChanges } from "./changes-view.ts";
 import { agentFiles } from "./diff-lines.ts";
 import type { FileGroup } from "./diff-lines.ts";
 import { loadEditFile } from "./edit-diff.ts";
@@ -25,17 +26,6 @@ import { loadRunPatches } from "./run-patches.ts";
 import { loadAllChanges, loadChatFiles } from "./worktree-changes.ts";
 
 export type ChangesSource = "agent" | "mac" | "all";
-
-export type ChangesView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "failed"; readonly message: string; readonly retry?: () => void }
-  | { readonly kind: "empty"; readonly description: string }
-  | {
-      readonly kind: "files";
-      readonly groups: readonly FileGroup[];
-      readonly updated: string | undefined;
-      readonly refresh: () => Promise<unknown>;
-    };
 
 export interface ChangedFiles {
   readonly view: ChangesView;
@@ -62,7 +52,7 @@ export function useChangedFiles(
   const repository = git?.repository;
   const below = useSubagentRuns(connection, chat, scope);
   const runs = [...(snapshot?.runs ?? []), ...below.runs];
-  const comparisons = agentComparisons(scope, runs);
+  const compared = agentComparisons(scope, runs);
   const records = feeds.activity.status === "ready" ? feeds.activity.data.records : [];
   const merge = useMergeAction({
     connection,
@@ -73,11 +63,11 @@ export function useChangedFiles(
   });
 
   const agent = useQuery({
-    queryKey: ["agent-changes", folder, scope, comparisons],
+    queryKey: ["agent-changes", folder, scope, compared],
     enabled:
       source !== "all" &&
       folder !== undefined &&
-      (scope.kind === "edit" ? git !== undefined : comparisons.length > 0),
+      (scope.kind === "edit" ? git !== undefined : compared.length > 0),
     networkMode: "always",
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<FileGroup[]> => {
@@ -95,14 +85,15 @@ export function useChangedFiles(
         return [{ title: undefined, files: [file] }];
       }
 
+      const patches = await loadRunPatches({
+        connection,
+        storage: store.records,
+        folder: place,
+        comparisons: compared.map(({ comparison }) => comparison),
+        refusal: away,
+      });
       const files = agentFiles(
-        await loadRunPatches({
-          connection,
-          storage: store.records,
-          folder: place,
-          comparisons,
-          refusal: away,
-        }),
+        compared.map(({ run }, index) => ({ run, entries: patches[index] ?? [] })),
       );
 
       return files.length === 0 ? [] : [{ title: undefined, files }];
@@ -144,7 +135,7 @@ export function useChangedFiles(
       }),
   });
 
-  const unreachable = (): ChangesView | undefined => {
+  const unreachable = (): MissingChanges | undefined => {
     const message = (turns.status === "error" ? turns.message : undefined) ?? away;
 
     return message === undefined ? undefined : { kind: "failed", message };
@@ -175,18 +166,25 @@ export function useChangedFiles(
 
   const notRepository = git !== undefined && repository === undefined;
 
+  const missingRuns = (): MissingChanges | undefined => {
+    if (scope.kind !== "chat") return undefined;
+
+    const missing = missingReads(below.reads);
+    const waitsForList = compared.length === 0 && !below.listed;
+
+    if (missing === undefined && !waitsForList) return undefined;
+
+    return missing?.kind === "failed" ? missing : (unreachable() ?? LOADING);
+  };
+
   const agentView = (): ChangesView => {
     if (scope.kind !== "edit" && snapshot === undefined) return unreachable() ?? LOADING;
 
     if (scope.kind === "edit" && notRepository) return NOT_REPOSITORY;
 
-    if (scope.kind !== "edit" && comparisons.length === 0) {
-      if (below.failed !== undefined) return queryFailed(below.failed);
+    if (scope.kind !== "edit" && compared.length === 0) return missingRuns() ?? AGENT_EMPTY;
 
-      return below.reading ? (unreachable() ?? LOADING) : AGENT_EMPTY;
-    }
-
-    return fromQuery(agent, AGENT_EMPTY, false);
+    return withMissing(fromQuery(agent, AGENT_EMPTY, false), missingRuns());
   };
 
   const view = ((): ChangesView => {
@@ -198,7 +196,9 @@ export function useChangedFiles(
 
         if (edits.kind !== "files") return edits;
 
-        return notRepository ? NOT_REPOSITORY : fromQuery(onMac, macEmpty(host.name), true);
+        return notRepository
+          ? NOT_REPOSITORY
+          : withMissing(fromQuery(onMac, macEmpty(host.name), true), edits.missing);
       }
       case "all":
         if (folder === undefined) return unreachable() ?? LOADING;
@@ -233,8 +233,8 @@ function useSubagentRuns(connection: Connection, chat: IdChat, scope: ChangesSco
 
   return {
     runs: reads.flatMap((read) => read.data?.runs ?? []),
-    reading: !family.listed || reads.some((read) => read.isPending),
-    failed: reads.find((read) => read.isError),
+    reads,
+    listed: family.listed,
     working: subagents.some((row) => runIsActive(row)),
   };
 }
@@ -254,10 +254,15 @@ function useLastGit(
   return sent ?? (last?.folder === folder ? last?.git : undefined);
 }
 
+interface RunComparison {
+  readonly run: string;
+  readonly comparison: GitComparison;
+}
+
 function agentComparisons(
   scope: ChangesScope,
   runs: readonly ChatsRunView[],
-): readonly GitComparison[] {
+): readonly RunComparison[] {
   switch (scope.kind) {
     case "chat":
       return runs
@@ -266,10 +271,10 @@ function agentComparisons(
         .flatMap((run) => {
           const comparison = runComparison(run);
 
-          return comparison === undefined ? [] : [comparison];
+          return comparison === undefined ? [] : [{ run: run.id, comparison }];
         });
     case "turn":
-      return [scope.comparison];
+      return [{ run: scope.kind, comparison: scope.comparison }];
     case "edit":
       return [];
     default: {
@@ -286,12 +291,6 @@ function listedFolder(feeds: ReturnType<typeof useServerFeeds>, chat: IdChat): s
 
   return [...pinned, ...chats].find((row) => row.id === chat)?.folder;
 }
-
-function queryFailed({ error, refetch }: Pick<UseQueryResult, "error" | "refetch">): ChangesView {
-  return { kind: "failed", message: describeError(error), retry: () => void refetch() };
-}
-
-const LOADING: ChangesView = { kind: "loading" };
 
 const AGENT_EMPTY: ChangesView = {
   kind: "empty",

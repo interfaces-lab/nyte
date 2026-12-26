@@ -32,7 +32,7 @@ export function homeBarReserve(safeBottom: number): number {
   return BAR_BUTTON + homeBarMargin(safeBottom);
 }
 
-function homeBarMargin(safeBottom: number): number {
+export function homeBarMargin(safeBottom: number): number {
   return Math.max(space.control, safeBottom - space.control);
 }
 

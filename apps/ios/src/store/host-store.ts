@@ -13,16 +13,18 @@ export interface HostStore {
   readonly kept: KeptStorage;
 }
 
-const forgotten = new Set<string>();
+const wipes = new Map<string, number>();
 
 export function openHostStore(id: string, encryptionKey: string): HostStore {
   const data = openInstance(id, encryptionKey);
+  const opened = wipes.get(id);
+  const forgotten = (): boolean => wipes.get(id) !== opened;
   const records: KeyValue = {
     getString: (key) => data.getString(key),
     set(key, value) {
-      if (!forgotten.has(id)) data.set(key, value);
+      if (!forgotten()) data.set(key, value);
     },
-    remove: (key) => data.remove(key),
+    remove: (key) => !forgotten() && data.remove(key),
   };
 
   const kept: KeptStorage = { ...records, getAllKeys: () => data.getAllKeys() };
@@ -32,7 +34,7 @@ export function openHostStore(id: string, encryptionKey: string): HostStore {
 
 /** The emptied file stays, because deleting an instance that is open would leave its handle dangling. */
 export function wipeHostStore(id: string, encryptionKey: string): void {
-  forgotten.add(id);
+  wipes.set(id, (wipes.get(id) ?? 0) + 1);
   const opened = openInstance(id, encryptionKey);
   opened.clearAll();
   opened.trim();

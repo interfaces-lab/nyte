@@ -10,6 +10,8 @@ import { activeHostId } from "../computers/host-context.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { appLink } from "./app-links.ts";
 import { hostPath } from "./host-path.ts";
+import { dimmedWork, workChange } from "./shown-work.ts";
+import type { ShownWork } from "./shown-work.ts";
 import { WORK_ACTIVITY, workActivityName, workPropsJson } from "./work-props.ts";
 import type { WorkProps } from "./work-props.ts";
 
@@ -22,7 +24,7 @@ const STALE_NOW_MS = 1000;
 
 const PREVIEW_SERVER = "preview";
 
-let shown: { readonly content: string; readonly renewal: number } | undefined;
+let shown: ShownWork | undefined;
 
 let lastLive: WorkProps | undefined;
 
@@ -114,17 +116,17 @@ function showWork(work: WorkProps, renewal: number): void {
   lastLive = work;
   ended = undefined;
   const props = workPropsJson(work);
-  const content = JSON.stringify(props);
-  const previous = shown;
+  const next = { content: JSON.stringify(props), renewal };
+  const change = workChange(shown, next);
 
-  if (previous?.content === content && previous.renewal === renewal) return;
-  shown = { content, renewal };
+  if (change === "none") return;
+  shown = next;
 
   enqueue(async () => {
     const name = workActivityName(work.server);
     const active = isLiveActivityActive(name);
 
-    if (previous?.content === content && !active) return;
+    if (change === "refresh" && !active) return;
     const staleDate = Date.now() + STALE_AFTER_MS;
 
     if (active) {
@@ -144,12 +146,11 @@ function showWork(work: WorkProps, renewal: number): void {
 function dimActivity(): void {
   const last = lastLive;
 
-  if (last === undefined) return;
-  const props = workPropsJson(last);
-  const content = JSON.stringify(["stale", props]);
+  const dimmed = dimmedWork(shown);
 
-  if (shown?.content === content) return;
-  shown = { content, renewal: -1 };
+  if (last === undefined || dimmed === undefined) return;
+  const props = workPropsJson(last);
+  shown = dimmed;
 
   enqueue(async () => {
     const name = workActivityName(last.server);

@@ -25,7 +25,7 @@ import { Text } from "@nyte-ai/ui/text";
 
 type Shown =
   | { readonly kind: "loading" }
-  | { readonly kind: "failed"; readonly reason: string; readonly retry: () => void }
+  | { readonly kind: "failed"; readonly reason: string; readonly retry?: () => void }
   | {
       readonly kind: "ready";
       readonly display: string;
@@ -157,11 +157,7 @@ function ReplyImage({
   const shown = ((): Shown => {
     switch (target.kind) {
       case "unsupported":
-        return {
-          kind: "failed",
-          reason: "Its address isn\u2019t one the app can load.",
-          retry: () => undefined,
-        };
+        return { kind: "failed", reason: "Its address isn\u2019t one the app can load." };
       case "web":
         return webFailed
           ? {
@@ -218,26 +214,7 @@ function ReplyImage({
   return (
     <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {width === 0 ? null : shown.kind === "failed" ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label}. ${shown.reason}`}
-          accessibilityHint="Tries to load it again"
-          onPress={shown.retry}
-        >
-          {({ pressed }) => (
-            <html.div style={[styles.failed, pressed && styles.pressed]}>
-              <Glyph name="photo" size="row" />
-              <html.div style={styles.failedText}>
-                <Text size="base" tone="secondary" tabular style={styles.line}>
-                  {label}
-                </Text>
-                <Text size="base" tone="secondary" tabular style={styles.line}>
-                  {`${shown.reason} Tap to try again.`}
-                </Text>
-              </html.div>
-            </html.div>
-          )}
-        </Pressable>
+        <FailedImage label={label} reason={shown.reason} retry={shown.retry} />
       ) : shown.kind === "loading" || shown.aspect === undefined ? (
         <View
           accessible
@@ -279,6 +256,49 @@ function ReplyImage({
         </Pressable>
       )}
     </View>
+  );
+}
+
+function FailedImage({
+  label,
+  reason,
+  retry,
+}: {
+  label: string;
+  reason: string;
+  retry: (() => void) | undefined;
+}) {
+  const card = (pressed: boolean) => (
+    <html.div style={[styles.failed, pressed && styles.pressed]}>
+      <Glyph name="photo" size="row" />
+      <html.div style={styles.failedText}>
+        <Text size="base" tone="secondary" tabular style={styles.line}>
+          {label}
+        </Text>
+        <Text size="base" tone="secondary" tabular style={styles.line}>
+          {retry === undefined ? reason : `${reason} Tap to try again.`}
+        </Text>
+      </html.div>
+    </html.div>
+  );
+
+  if (retry === undefined) {
+    return (
+      <View accessible accessibilityRole="image" accessibilityLabel={`${label}. ${reason}`}>
+        {card(false)}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${reason}`}
+      accessibilityHint="Tries to load it again"
+      onPress={retry}
+    >
+      {({ pressed }) => card(pressed)}
+    </Pressable>
   );
 }
 

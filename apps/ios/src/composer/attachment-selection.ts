@@ -41,6 +41,14 @@ export interface Selection {
   readonly exporting: readonly ExportingVideo[];
 }
 
+/** The photos a message takes: one that was removed counts out while its thumbnail still folds away. */
+export function stayingPhotos<Photo extends Sourced>(
+  photos: readonly Photo[],
+  leaving: ReadonlySet<string>,
+): readonly Photo[] {
+  return photos.filter((photo) => !leaving.has(photo.id));
+}
+
 export type SourceMark = "none" | "pending" | "staged";
 
 export function sourceMark(source: string, selection: Selection): SourceMark {

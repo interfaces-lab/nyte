@@ -7,6 +7,7 @@ import {
   findWorkspace,
   formatTimeAgo,
   parseTimestampMs,
+  replyAge,
   runFailure,
   runIsActive,
 } from "@nyte-ai/sdk/view";
@@ -131,11 +132,7 @@ export function workInside(
 }
 
 export function updatedLabel(at: number, now: number, label = "Updated"): string {
-  const ago = formatTimeAgo(at, now);
-
-  if (ago === "now") return `${label} just now`;
-
-  return /^\d/u.test(ago) ? `${label} ${ago} ago` : `${label} ${ago}`;
+  return `${label} ${replyAge(at, now)}`;
 }
 
 export interface FolderRow {

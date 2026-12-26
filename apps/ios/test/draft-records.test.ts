@@ -54,11 +54,29 @@ describe("returnToDraft", () => {
     const records = memory();
     const discarded: string[] = [];
     const connection = { outbox: { discard: (id: string) => void discarded.push(id) } };
+    const left = [{ id: "entry_1", text: "Look" }] as const;
 
-    takeBack(connection, records, "chat_1", { withdrawn: [{ id: "entry_1", text: "Look" }] });
-    takeBack(connection, records, "chat_1", {});
+    takeBack(connection, records, "chat_1", left);
+    takeBack(connection, records, "chat_1", []);
 
     expect(discarded).toEqual(["entry_1"]);
     expect(records.getString(draftKey("chat_1"))).toBe("Look");
+  });
+
+  it("puts each of many messages back once, however often the server offers them", () => {
+    const records = memory();
+    const connection = { outbox: { discard: () => undefined } };
+    const left = Array.from({ length: 60 }, (_, at) => ({
+      id: `entry_${String(at)}` as const,
+      text: `Message ${String(at)}`,
+    }));
+
+    takeBack(connection, records, "chat_1", left);
+    const draft = records.getString(draftKey("chat_1"));
+    takeBack(connection, records, "chat_1", left);
+    takeBack(connection, records, "chat_1", left.slice(0, 1));
+
+    expect(draft?.split("\n\n")).toHaveLength(60);
+    expect(records.getString(draftKey("chat_1"))).toBe(draft);
   });
 });

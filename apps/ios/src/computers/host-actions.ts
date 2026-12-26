@@ -7,7 +7,7 @@ import { activeHostId, forgetHost, switchHost } from "./host-context.tsx";
 
 export function openHost(host: SavedHost): void {
   router.dismissTo("/");
-  void switchHost(host);
+  void switchHost(host).catch(() => toast.error(`Couldn’t switch to ${host.name}`, "Try again."));
 }
 
 export function confirmForget(host: SavedHost): void {

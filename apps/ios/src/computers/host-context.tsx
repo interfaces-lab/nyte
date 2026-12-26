@@ -84,8 +84,15 @@ export function controlDial(address: string): Dial {
 }
 
 export async function savePairedHost(host: SavedHost): Promise<void> {
-  if (running?.runtime.host.id === host.id) stopRunning();
-  await savedHosts.save(host);
+  const again = running?.runtime.host.id === host.id;
+  if (again) stopRunning();
+
+  try {
+    await savedHosts.save(host);
+  } catch (cause) {
+    if (again && running === undefined) follow();
+    throw cause;
+  }
 }
 
 export function switchHost(host: SavedHost): Promise<void> {

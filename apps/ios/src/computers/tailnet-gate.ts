@@ -77,6 +77,8 @@ export function waitForGate<Gate extends TailnetGate>(
   signal: AbortSignal,
   until: (gate: TailnetGate) => gate is Gate,
 ): Promise<Gate | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+
   return new Promise((resolve) => {
     const finish = (gate: Gate | undefined): void => {
       stop();

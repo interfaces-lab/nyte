@@ -10,7 +10,8 @@ import {
   describeJobs,
   describeSubagents,
   stopControl,
-  stopParams,
+  releaseWithdrawn,
+  stopRun,
   stopTask,
   taskEnded,
 } from "@nyte-ai/sdk/view";
@@ -138,8 +139,11 @@ export function useStopRun(): RunStop {
 
       haptic(kind === "force" ? "rigid" : "medium");
       setAsked({ run: run.id, kind });
-      connection.call("runs.stop", stopParams(chat, run)).then(
-        (stopped) => takeBack(connection, records, chat, stopped),
+      stopRun(connection, chat, run).then(
+        (withdrawn) => {
+          takeBack(connection, records, chat, withdrawn);
+          releaseWithdrawn(connection, chat, withdrawn);
+        },
         (cause: unknown) => {
           setAsked(undefined);
 

@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { css, html } from "react-strict-dom";
+import { startOfDay, useToday } from "../ui/day-clock.ts";
 import { Inset } from "../ui/layout.tsx";
 import { transcript } from "./transcript-sizes.ts";
 import { Text } from "@nyte-ai/ui/text";
@@ -7,24 +7,23 @@ import { Text } from "@nyte-ai/ui/text";
 const DAY = 24 * 60 * 60_000;
 
 export function Timestamp({ at }: { at: number }) {
-  const now = useState(Date.now)[0];
+  const today = useToday();
 
   return (
     <Inset start="composer" end="composer" align="center">
       <html.div style={styles.timestamp}>
         <Text size="base" tone="secondary" tabular style={styles.text}>
-          {dayAndTime(at, now)}
+          {dayAndTime(at, today)}
         </Text>
       </html.div>
     </Inset>
   );
 }
 
-function dayAndTime(at: number, now: number): string {
+function dayAndTime(at: number, today: number): string {
   const date = new Date(at);
-  const today = new Date(now);
   const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const days = Math.round((startOfDay(today) - startOfDay(date)) / DAY);
+  const days = Math.round((today - startOfDay(at)) / DAY);
 
   if (days <= 0) return `Today ${time}`;
 
@@ -35,14 +34,10 @@ function dayAndTime(at: number, now: number): string {
   const day = date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
-    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    year: date.getFullYear() === new Date(today).getFullYear() ? undefined : "numeric",
   });
 
   return `${day}, ${time}`;
-}
-
-function startOfDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
 const styles = css.create({

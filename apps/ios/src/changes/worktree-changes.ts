@@ -1,12 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceChange, WorkspaceChanged } from "@nyte-ai/sdk/server";
-import {
-  fileStatus,
-  hasStagedChanges,
-  revertPaths,
-  scopeFiles,
-  worktreeComparison,
-} from "@nyte-ai/sdk/view";
+import { revertPaths, revertTarget, scopeFiles, worktreeComparison } from "@nyte-ai/sdk/view";
 import type { RevertTarget, WorktreeFile, WorktreeScope } from "@nyte-ai/sdk/view";
 import { fileChange } from "./diff-lines.ts";
 import type { FileChange, FileGroup } from "./diff-lines.ts";
@@ -33,7 +27,11 @@ export async function loadChatFiles({
     {
       title: undefined,
       files: entries.map((entry) =>
-        fileChange({ entry, key: entry.path, revert: revertTarget(snapshot, entry.path) }),
+        fileChange({
+          entry,
+          key: entry.path,
+          revert: findRevert(snapshot, entry.path, "uncommitted"),
+        }),
       ),
     },
   ];
@@ -72,20 +70,20 @@ export async function loadAllChanges({
 
       return {
         title: group.title,
-        files: group.rows.map((row) => groupFile(group.title, row, entries, snapshot)),
+        files: group.rows.map((row) => groupFile(group, row, entries, snapshot)),
       };
     }),
   );
 }
 
 function groupFile(
-  title: string,
+  { title, scope }: (typeof GROUPS)[number],
   row: WorktreeFile,
   entries: readonly WorkspaceChanged[],
   snapshot: WorkspaceChange,
 ): FileChange {
   const key = `${title}\u0000${row.path}`;
-  const revert = revertTarget(snapshot, row.path);
+  const revert = findRevert(snapshot, row.path, scope);
   const entry = entries.find((candidate) => candidate.path === row.path);
 
   if (entry !== undefined) return { ...fileChange({ entry, key, revert }), status: row.kind };
@@ -103,17 +101,12 @@ function groupFile(
   };
 }
 
-function revertTarget(snapshot: WorkspaceChange, path: string): RevertTarget | undefined {
+function findRevert(
+  snapshot: WorkspaceChange,
+  path: string,
+  scope: WorktreeScope,
+): RevertTarget | undefined {
   const file = snapshot.files.find((candidate) => candidate.path === path);
 
-  if (file === undefined) return undefined;
-  const status = fileStatus(file.status);
-
-  return {
-    path,
-    untracked: status === "untracked",
-    added: status === "added",
-    staged: hasStagedChanges(file),
-    ...(file.from === undefined ? {} : { from: file.from }),
-  };
+  return file === undefined ? undefined : revertTarget(file, scope);
 }

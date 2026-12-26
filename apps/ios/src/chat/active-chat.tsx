@@ -1,4 +1,4 @@
-import { createContext, use, useState, useSyncExternalStore } from "react";
+import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
 import {
@@ -22,10 +22,12 @@ import {
   cachedIndex,
   chatDisplayTitle,
   islandDraftKey,
+  releaseWithdrawn,
   runIsActive,
   transcriptTurns,
 } from "@nyte-ai/sdk/view";
 import type { TurnView } from "@nyte-ai/sdk/view";
+import { takeBack } from "../composer/draft-records.ts";
 import { useHost, useHostLive, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
@@ -137,7 +139,7 @@ function sameChatPresentation(a: ChatPresentation, b: ChatPresentation): boolean
 }
 
 export function ChatProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
-  const { connection, host } = useHost();
+  const { connection, host, store } = useHost();
   const feeds = useServerFeeds();
   const unsent = useUnsent(connection, chat);
   const creating = unsent.some((message) => message.create !== undefined);
@@ -145,6 +147,16 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     (message) => message.create !== undefined && message.state !== "sent",
   );
   const feed = useTurnsFeed(connection, waiting ? undefined : chat, 0, { brief: true });
+  const { withdrawn } = feed.status === "ready" ? feed.data : {};
+  const records = store.data;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a message taken back while no client had the chat open goes into the draft, which the store keeps
+  useEffect(() => {
+    if (withdrawn === undefined) return;
+    takeBack(connection, records, chat, withdrawn);
+    releaseWithdrawn(connection, chat, withdrawn);
+  }, [chat, connection, records, withdrawn]);
+
   const kept = useKeptTranscript(chat, feed);
   const snapshot = feed.status === "ready" ? feed.data : kept;
   const shown = useTranscriptTurns(connection, chat, snapshot, { brief: true });

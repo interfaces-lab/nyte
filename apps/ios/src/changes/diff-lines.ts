@@ -53,8 +53,13 @@ export function fileChange({
   };
 }
 
-export function agentFiles(perRun: readonly (readonly WorkspaceChanged[])[]): FileChange[] {
-  const entries = perRun.flatMap((entries, run) => entries.map((entry) => ({ entry, run })));
+export interface RunPatches {
+  readonly run: string;
+  readonly entries: readonly WorkspaceChanged[];
+}
+
+export function agentFiles(perRun: readonly RunPatches[]): FileChange[] {
+  const entries = perRun.flatMap(({ run, entries }) => entries.map((entry) => ({ entry, run })));
   const paths = [...new Set(entries.map(({ entry }) => entry.path))];
 
   return paths.flatMap((path) => {
@@ -63,7 +68,7 @@ export function agentFiles(perRun: readonly (readonly WorkspaceChanged[])[]): Fi
     return edits.map(({ entry, run }, index) =>
       fileChange({
         entry,
-        key: `${String(run)}\u0000${path}`,
+        key: `${run}\u0000${path}`,
         detail:
           edits.length > 1 ? `Edit ${String(index + 1)} of ${String(edits.length)}` : undefined,
       }),

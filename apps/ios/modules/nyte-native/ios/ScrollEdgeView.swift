@@ -3,6 +3,7 @@ import UIKit
 
 final class ScrollEdgeView: ExpoView {
   private var edge: UIRectEdge = .bottom
+  private var effect = true
   /// The `UIScrollEdgeElementContainerInteraction`, typed as `AnyObject` because that class
   /// exists only on iOS 26.
   private var interactionBox: AnyObject?
@@ -43,8 +44,18 @@ final class ScrollEdgeView: ExpoView {
     applyBinding()
   }
 
+  func setEffect(_ value: Bool) {
+    guard effect != value else { return }
+    effect = value
+    if value {
+      bindIfNeeded()
+    } else {
+      unbind()
+    }
+  }
+
   private func bindIfNeeded() {
-    guard window != nil else { return }
+    guard effect, window != nil else { return }
     if let existing = boundScrollView, existing.window != nil {
       applyBinding()
       return
@@ -63,7 +74,7 @@ final class ScrollEdgeView: ExpoView {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.rebindScheduled = false
-      guard self.window != nil, self.boundScrollView == nil else { return }
+      guard self.effect, self.window != nil, self.boundScrollView == nil else { return }
       self.boundScrollView = self.findTargetScrollView()
       self.applyBinding()
     }

@@ -20,7 +20,7 @@ import {
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { useConnectionState } from "@nyte-ai/sdk/react";
-import { formatTimeAgo } from "@nyte-ai/sdk/view";
+import { replyAge } from "@nyte-ai/sdk/view";
 import { firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
@@ -170,11 +170,9 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
 }
 
 function lastSeenLabel(at: number, now: number): string {
-  const ago = formatTimeAgo(at, Math.max(at, now));
+  const ago = replyAge(at, now);
 
-  if (ago === "now") return "Just now";
-
-  return /^\d/u.test(ago) ? `${ago} ago` : ago;
+  return ago === "just now" ? "Just now" : ago;
 }
 
 function nextTryLabel(retryAt: number | undefined, now: number): string {

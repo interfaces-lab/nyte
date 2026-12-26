@@ -482,6 +482,15 @@ describe("what waits, and what an agent says by itself", () => {
     );
   });
 
+  it("says why a failure holds the queue", () => {
+    const inbox = [{ id: "entry_q", text: "Then lint", delivery: "queue" }] as const;
+    const runs = [makeRun(0, "failed", { failure: "quota" })];
+
+    expect(rows({ inbox, runs, held: true }).at(-1)).toMatchObject({
+      delivery: { kind: "held", since: "Held since the quota ran out" },
+    });
+  });
+
   it("holds a queued message in a held chat", () => {
     const inbox: StoreItem[] = [{ id: "entry_q", delivery: "queue", text: "Then", clipped: 9000 }];
 

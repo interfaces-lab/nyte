@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-GO_VERSION=1.27.4
-GO_SHA256_ARM64=91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
-GO_SHA256_AMD64=2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
+GO_VERSION=1.27.5
+GO_SHA256_ARM64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
+GO_SHA256_AMD64=830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597
 
 IOS_MIN=26.0
 
@@ -99,6 +99,10 @@ framework() {
 </plist>
 EOF
 }
+
+WANTED_GO="$(awk '$1 == "go" { print $2; exit }' "$MODULE/go/go.mod")"
+[ "$WANTED_GO" = "$GO_VERSION" ] ||
+  fail "go.mod asks for Go $WANTED_GO, but this script pins $GO_VERSION. Set GO_VERSION and its two SHA-256 sums from https://go.dev/dl"
 
 command -v xcrun >/dev/null 2>&1 || fail "Xcode's command line tools aren't installed"
 

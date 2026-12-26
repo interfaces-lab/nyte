@@ -5,6 +5,7 @@ import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { tidyPath } from "@nyte-ai/sdk/view";
 import { useOpenWebLink } from "../chat/reply-links.tsx";
+import { Button } from "../ui/button.tsx";
 import { Inset, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
@@ -19,13 +20,14 @@ import {
   useTheme,
 } from "../ui/theme.ts";
 import type { ChangesScope } from "./changes-scope.ts";
+import type { ChangesView, MissingChanges } from "./changes-view.ts";
 import { FileActionsContext, useFileActions } from "./file-actions.ts";
 import { FileDiffList } from "./file-diff-list.tsx";
 import type { MergeAction } from "./merge-request.ts";
 import { usePullRequest } from "./pull-request.ts";
 import type { PullRequestAction } from "./pull-request.ts";
 import { useChangedFiles } from "./use-changed-files.ts";
-import type { ChangesSource, ChangesView } from "./use-changed-files.ts";
+import type { ChangesSource } from "./use-changed-files.ts";
 import { Text as NdsText } from "@nyte-ai/ui/text";
 
 const SOURCES: readonly {
@@ -100,6 +102,7 @@ export function ChangedFilesScreen({
       source={source}
       caption={captionFor(source, changes.host, scope)}
       updated={view.kind === "files" ? view.updated : undefined}
+      missing={view.kind === "files" ? view.missing : undefined}
       onSource={setSource}
     />
   );
@@ -225,11 +228,13 @@ function ChangesHeader({
   source,
   caption,
   updated,
+  missing,
   onSource,
 }: {
   source: ChangesSource;
   caption: string;
   updated: string | undefined;
+  missing: MissingChanges | undefined;
   onSource: (source: ChangesSource) => void;
 }) {
   return (
@@ -277,9 +282,40 @@ function ChangesHeader({
               {updated}
             </NdsText>
           )}
+          {missing === undefined ? null : <MissingRuns missing={missing} />}
         </html.div>
       </html.div>
     </Inset>
+  );
+}
+
+function MissingRuns({ missing }: { missing: MissingChanges }) {
+  const theme = useTheme();
+
+  if (missing.kind === "loading") {
+    return (
+      <html.div role="status" style={styles.missing}>
+        <Loader size={iconSizes.chevron} color={theme.secondaryLabel} />
+        <NdsText size="base" tone="secondary" tabular style={styles.caption}>
+          Reading subagents’ changes…
+        </NdsText>
+      </html.div>
+    );
+  }
+
+  return (
+    <html.div style={styles.missing}>
+      <html.div role="alert" style={styles.missingText}>
+        <NdsText size="base" tone="danger" tabular style={styles.caption}>
+          {`Not every subagent’s changes are listed. ${missing.message}`}
+        </NdsText>
+      </html.div>
+      {missing.retry === undefined ? null : (
+        <Button variant="outline" onClick={missing.retry}>
+          Reload
+        </Button>
+      )}
+    </html.div>
   );
 }
 
@@ -344,6 +380,8 @@ const styles = css.create({
     paddingInline: space.gutter,
   },
   caption: { margin: 0, textAlign: "start" },
+  missing: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
+  missingText: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   tabs: {
     display: "flex",
     flexDirection: "row",

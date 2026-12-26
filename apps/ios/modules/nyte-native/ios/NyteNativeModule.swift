@@ -46,6 +46,9 @@ public final class NyteNativeModule: Module {
       Prop("edge") { (view: ScrollEdgeView, edge: String) in
         view.setEdge(edge)
       }
+      Prop("effect") { (view: ScrollEdgeView, effect: Bool?) in
+        view.setEffect(effect ?? true)
+      }
     }
 
     OnCreate {

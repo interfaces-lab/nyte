@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
 import { sessionDetail, workInside } from "../src/inbox/sessions.ts";
 
@@ -89,4 +89,19 @@ it("shows a failure in the error color and a lost host's last word", () => {
     sessionDetail(row("chat"), "working", { lost: { since: lost.since, now: lost.since } }).text,
   ).toBe("Last seen working");
   expect(sessionDetail(row("chat"), "done", { lost }).text).toBe("Done");
+});
+
+it("dates an update over a week old without calling it ago where the day comes first", async () => {
+  const { DateTimeFormat } = Intl;
+  vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function dayFirst(_locale, options) {
+    return new DateTimeFormat("en-GB", options);
+  });
+  vi.resetModules();
+  const { updatedLabel } = await import("../src/inbox/sessions.ts");
+  vi.restoreAllMocks();
+  const now = Date.UTC(2026, 8, 20, 12);
+
+  expect(updatedLabel(Date.UTC(2026, 8, 5, 12), now, "Saved")).toBe("Saved 5 Sept");
+  expect(updatedLabel(now - 3 * 60_000, now)).toBe("Updated 3m ago");
+  expect(updatedLabel(now, now)).toBe("Updated just now");
 });

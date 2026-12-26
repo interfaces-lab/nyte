@@ -55,12 +55,12 @@ export function EffortSlider({
     onActivate: (event) => {
       "worklet";
 
-      dragX.set(event.x);
+      dragX.set(Math.max(event.x, 0));
     },
     onUpdate: (event) => {
       "worklet";
 
-      dragX.set(event.x);
+      dragX.set(Math.max(event.x, 0));
     },
     onFinalize: () => {
       "worklet";

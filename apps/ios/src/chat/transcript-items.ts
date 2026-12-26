@@ -18,6 +18,7 @@ import {
   earlierQueued,
   failureLine,
   failureNotice,
+  heldSince,
   jobLine,
   mayHoldIslands,
   parseTimestampMs,
@@ -47,7 +48,7 @@ export type UserDelivery =
   | { readonly kind: "sending" }
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "queued" }
-  | { readonly kind: "held" }
+  | { readonly kind: "held"; readonly since?: string }
   | { readonly kind: "joining" };
 
 type Waiting = "inbox" | "outbox";
@@ -478,6 +479,8 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   const { inbox, unsent } = source;
   const working = source.runs.some(runIsActive);
+  const since = heldSince({ chat: source, runs: source.runs });
+  const held: UserDelivery = since === undefined ? HELD_DELIVERY : { kind: "held", since };
   const note = source.held ? "Held until your next message" : "Lands at the next response";
 
   for (let i = 0; i < inbox.length; i += 1) {
@@ -490,7 +493,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
     }
     const before = earlierQueued(inbox, item.id);
     const delivery: UserDelivery = source.held
-      ? HELD_DELIVERY
+      ? held
       : item.delivery === "queue"
         ? QUEUED_DELIVERY
         : working
@@ -544,6 +547,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
 function sameDelivery(a: UserDelivery, b: UserDelivery): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
+  if (a.kind === "held" && b.kind === "held") return a.since === b.since;
   return a.kind !== "refused" || (b.kind === "refused" && a.reason === b.reason);
 }
 

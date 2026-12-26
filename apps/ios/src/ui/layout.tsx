@@ -296,28 +296,29 @@ export function OverlayDockSurface({
   const paper = use(PageColor) ?? theme.paper;
   const opaque = useReduceTransparency();
   const { bottom } = useScreenInsets();
-  const content = (
-    <View ref={ref} pointerEvents="box-none" style={{ paddingBottom: bottom }} onLayout={onLayout}>
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          opaque
-            ? { backgroundColor: paper }
-            : {
-                backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1A 45%, ${paper}3B 100%)`,
-              },
-        ]}
-      />
-      {children}
-    </View>
-  );
 
-  return opaque ? (
-    content
-  ) : (
-    <ScrollEdgeView edge="bottom" pointerEvents="box-none">
-      {content}
+  // WARNING: keep one tree for both settings. Another one remounts the composer, which drops the keyboard and its state.
+  return (
+    <ScrollEdgeView edge="bottom" effect={!opaque} pointerEvents="box-none">
+      <View
+        ref={ref}
+        pointerEvents="box-none"
+        style={{ paddingBottom: bottom }}
+        onLayout={onLayout}
+      >
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            opaque
+              ? { backgroundColor: paper }
+              : {
+                  backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1A 45%, ${paper}3B 100%)`,
+                },
+          ]}
+        />
+        {children}
+      </View>
     </ScrollEdgeView>
   );
 }
