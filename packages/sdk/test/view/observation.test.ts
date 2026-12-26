@@ -37,7 +37,6 @@ test("new errors are counted in the scope they are in, with what was fixed", () 
     checked: "3 files changed during this run. Checked server/modules/code: 41 files.",
     compared: undefined,
     unchecked: [],
-    sent: false,
   });
   expect(observationNotice(base)?.findings[0]).toMatchObject({
     place: "server/modules/code/check.go:12",
