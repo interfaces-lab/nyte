@@ -1906,6 +1906,60 @@ func (q *Queries) OutlineBefore(ctx context.Context, arg OutlineBeforeParams) ([
 	return items, nil
 }
 
+const outlineFrom = `-- name: OutlineFrom :many
+SELECT
+	CAST(entry_outlines.id AS TEXT) AS id,
+	CAST(coalesce(entry_outlines.parent, '') AS TEXT) AS parent,
+	CAST(entry_outlines.run AS TEXT) AS run,
+	entry_outlines.number,
+	CAST(entry_outlines.role AS TEXT) AS role
+FROM entry_outlines
+WHERE entry_outlines.chat = ?1 AND entry_outlines.number >= ?2
+ORDER BY entry_outlines.number DESC
+`
+
+type OutlineFromParams struct {
+	Chat   id.Chat
+	Number int64
+}
+
+type OutlineFromRow struct {
+	ID     string
+	Parent string
+	Run    string
+	Number int64
+	Role   string
+}
+
+func (q *Queries) OutlineFrom(ctx context.Context, arg OutlineFromParams) ([]OutlineFromRow, error) {
+	rows, err := q.db.QueryContext(ctx, outlineFrom, arg.Chat, arg.Number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutlineFromRow
+	for rows.Next() {
+		var i OutlineFromRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Parent,
+			&i.Run,
+			&i.Number,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const path = `-- name: Path :many
 WITH RECURSIVE path (id, parent, depth) AS (
 	SELECT entries.id, entries.parent, 0

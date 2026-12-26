@@ -66,6 +66,40 @@ func TestABranchNamesTheTipChatsMoveTakesItUpAt(t *testing.T) {
 	}
 }
 
+func TestABranchNamesTheNewestTipOfTheEditsInsideIt(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	answers := func(text string) string {
+		s.claims()
+		tip := s.held.Reply(text)
+		s.held.Finish()
+		return tip
+	}
+	s.say("A", "")
+	answers("done A")
+	s.say("B", "")
+	b := answers("done B")
+	s.edit("B", "B again")
+	bAgain := answers("done B again")
+	s.edit("A", "A again")
+	aAgain := answers("done A again")
+
+	branches := func() (named [][2]string) {
+		for _, turn := range s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]branched]("turns") {
+			named = append(named, [2]string{turn.Branch.Prev, turn.Branch.Next})
+		}
+		return named
+	}
+	if got, want := branches(), [][2]string{{bAgain, ""}}; !slices.Equal(got, want) {
+		t.Errorf("after A was edited its turn leads to %q, want %q", got, want)
+	}
+	s.Owner().Call("chats.move", params{"chat": s.chat, "entry": b}).AssertOK()
+	if got, want := branches(), [][2]string{{"", aAgain}, {"", bAgain}}; !slices.Equal(got, want) {
+		t.Errorf("back on the first branch its turns lead to %q, want %q", got, want)
+	}
+}
+
 func TestPagesBeforeAWatchStayJoinedAsTheChatGoesOn(t *testing.T) {
 	t.Parallel()
 

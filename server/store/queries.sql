@@ -367,6 +367,17 @@ WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number > sqlc.arg(
 ORDER BY entry_outlines.number DESC
 LIMIT sqlc.arg(count);
 
+-- name: OutlineFrom :many
+SELECT
+	CAST(entry_outlines.id AS TEXT) AS id,
+	CAST(coalesce(entry_outlines.parent, '') AS TEXT) AS parent,
+	CAST(entry_outlines.run AS TEXT) AS run,
+	entry_outlines.number,
+	CAST(entry_outlines.role AS TEXT) AS role
+FROM entry_outlines
+WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number >= sqlc.arg(number)
+ORDER BY entry_outlines.number DESC;
+
 -- name: EntriesByID :many
 SELECT entries.*
 FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted

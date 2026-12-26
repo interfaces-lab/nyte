@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -267,5 +268,208 @@ func TestOutlinesLeaveMemoryWithTheirChatAndWhenTooManyAreHeld(t *testing.T) {
 	}
 	if err := checkOutline(ctx, s, kept, heads[1], math.MaxInt); err != nil {
 		t.Error(err)
+	}
+}
+
+// tipsInOutline finds the tip of every entry from the chat's whole outline.
+func tipsInOutline(all []store.Outlined) map[id.Entry]id.Entry {
+	tips := make(map[id.Entry]store.Outlined, len(all))
+	for _, entry := range slices.Backward(all) {
+		tip, ok := tips[entry.ID]
+		if !ok {
+			tip = entry
+			tips[entry.ID] = tip
+		}
+		if entry.Parent == nil {
+			continue
+		}
+		if above, ok := tips[*entry.Parent]; !ok || tip.Number > above.Number {
+			tips[*entry.Parent] = tip
+		}
+	}
+	ids := make(map[id.Entry]id.Entry, len(tips))
+	for entry, tip := range tips {
+		ids[entry] = tip.ID
+	}
+	return ids
+}
+
+// checkTips compares the tips of up to most of the chat's entries, chosen at
+// random, with those its whole outline gives.
+func checkTips(ctx context.Context, from store.Reader, chat id.Chat, random *rand.Rand, most int) error {
+	all, err := store.ChatOutline(ctx, from, chat)
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	var asked []store.Outlined
+	want := map[id.Entry]id.Entry{}
+	tips := tipsInOutline(all)
+	for _, at := range random.Perm(len(all))[:min(len(all), 1+random.IntN(most))] {
+		asked = append(asked, all[at])
+		want[all[at].ID] = tips[all[at].ID]
+	}
+	got, err := store.Tips(ctx, from, chat, asked)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(got, want) {
+		return fmt.Errorf("the tips of %d of %d entries are %v; the whole outline gives %v", len(asked), len(all), got, want)
+	}
+	return nil
+}
+
+func TestTipsAreThoseOfTheWholeOutlineWhateverIsHeld(t *testing.T) {
+	t.Parallel()
+
+	for seed := range uint64(8) {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			random := rand.New(rand.NewPCG(seed, 2))
+			chat := id.NewChat()
+			s := openOutlined(t, chat)
+			aborted := errors.New("aborted")
+
+			var entries []id.Entry
+			var last store.Run
+			var lastAdded []id.Entry
+			var unheld, partly, whole int
+			for step := range 80 {
+				var parent *id.Entry
+				if len(entries) > 0 && random.IntN(10) > 0 {
+					parent = &entries[random.IntN(len(entries))]
+				}
+				var run store.Run
+				var added []id.Entry
+				takeBack := lastAdded != nil && random.IntN(5) == 0
+				err := s.Write(ctx, func(tx *store.Tx) (err error) {
+					message := id.NewEntry()
+					if takeBack {
+						if err := store.TakeBack(ctx, tx, last, nil, nil); err != nil {
+							return err
+						}
+						message, parent = lastAdded[0], nil
+						if left := len(entries) - len(lastAdded); left > 0 {
+							parent = &entries[random.IntN(left)]
+						}
+					}
+					if run, added, err = ranTurn(ctx, tx, chat, message, parent, random.IntN(6)); err != nil {
+						return err
+					}
+					if err := checkTips(ctx, tx, chat, random, 6); err != nil {
+						return fmt.Errorf("in the write: %w", err)
+					}
+					if random.IntN(5) == 0 {
+						return aborted
+					}
+					return nil
+				})
+				switch {
+				case errors.Is(err, aborted):
+				case err != nil:
+					t.Fatalf("step %d: %v", step, err)
+				default:
+					if takeBack {
+						entries = entries[:len(entries)-len(lastAdded)]
+					}
+					entries, last, lastAdded = append(entries, added...), run, added
+				}
+				if len(entries) == 0 {
+					continue
+				}
+
+				if random.IntN(4) == 0 {
+					s.HoldOutline(id.NewChat(), store.OutlinesHeldMost)
+				}
+				if random.IntN(2) == 0 {
+					tip := entries[max(random.IntN(len(entries)), random.IntN(2)*(len(entries)-1))]
+					if _, err := store.Outline(ctx, s, chat, tip); err != nil {
+						t.Fatalf("step %d: %v", step, err)
+					}
+				}
+				switch held, _ := s.OutlinesHeld(chat); held {
+				case 0:
+					unheld++
+				case len(entries):
+					whole++
+				default:
+					partly++
+				}
+				if err := s.Read(ctx, func(from *store.Snapshot) error { return checkTips(ctx, from, chat, random, 6) }); err != nil {
+					t.Fatalf("step %d: %v", step, err)
+				}
+			}
+			if min(unheld, partly, whole) < 5 {
+				t.Errorf("the outline was unheld %d times, partly held %d and whole %d; want each checked 5 times", unheld, partly, whole)
+			}
+		})
+	}
+}
+
+func TestTipsAreThoseTheReaderSeesWhenTheOutlineHeldIsNewer(t *testing.T) {
+	t.Parallel()
+
+	for _, since := range []struct {
+		name     string
+		takeBack bool
+		steps    int
+		held     int
+	}{
+		{name: "entries were added", steps: 4, held: 15},
+		{name: "a run was taken back and fewer entries added", takeBack: true, steps: 2, held: 8},
+	} {
+		t.Run(since.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			chat := id.NewChat()
+			s := openOutlined(t, chat)
+			var run store.Run
+			var first, second []id.Entry
+			if err := s.Write(ctx, func(tx *store.Tx) (err error) {
+				if _, first, err = ranTurn(ctx, tx, chat, id.NewEntry(), nil, 4); err != nil {
+					return err
+				}
+				run, second, err = ranTurn(ctx, tx, chat, id.NewEntry(), nil, 4)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := s.Read(ctx, func(from *store.Snapshot) error {
+				seen, err := store.UserSiblings(ctx, from, chat, []*id.Entry{nil})
+				if err != nil {
+					return err
+				}
+
+				var added []id.Entry
+				if err := s.Write(ctx, func(tx *store.Tx) (err error) {
+					if since.takeBack {
+						if err := store.TakeBack(ctx, tx, run, nil, nil); err != nil {
+							return err
+						}
+					}
+					_, added, err = ranTurn(ctx, tx, chat, id.NewEntry(), &first[4], since.steps)
+					return err
+				}); err != nil {
+					return err
+				}
+				if _, err := store.Outline(ctx, s, chat, added[since.steps]); err != nil {
+					return err
+				}
+				if held, _ := s.OutlinesHeld(chat); held != since.held {
+					t.Errorf("%d entries are held; want the %d the chat has now", held, since.held)
+				}
+
+				got, err := store.Tips(ctx, from, chat, seen)
+				if want := map[id.Entry]id.Entry{first[0]: first[4], second[0]: second[4]}; !maps.Equal(got, want) {
+					t.Errorf("the tips are %v; want %v, the newest the reader sees", got, want)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

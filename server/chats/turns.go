@@ -677,63 +677,44 @@ func branchesOf(ctx context.Context, from store.Reader, chat id.Chat, turns [][]
 	if err != nil {
 		return nil, err
 	}
-	beside := make(map[id.Entry][]id.Entry, len(users))
+	beside := make(map[id.Entry][]store.Outlined, len(users))
 	for _, user := range users {
 		var parent id.Entry
 		if user.Parent != nil {
 			parent = *user.Parent
 		}
-		beside[parent] = append(beside[parent], user.ID)
+		beside[parent] = append(beside[parent], user)
 	}
-	var tips map[id.Entry]id.Entry
-	branches := map[id.Entry]*Branch{}
+	var edited []store.Outlined
+	for _, group := range beside {
+		if len(group) > 1 {
+			edited = append(edited, group...)
+		}
+	}
+	if len(edited) == 0 {
+		return nil, nil
+	}
+	tips, err := store.Tips(ctx, from, chat, edited)
+	if err != nil {
+		return nil, err
+	}
+	branches := make(map[id.Entry]*Branch, len(edited))
 	for _, group := range beside {
 		if len(group) < 2 {
 			continue
 		}
-		if tips == nil {
-			if tips, err = branchTips(ctx, from, chat); err != nil {
-				return nil, err
-			}
-		}
 		for i, message := range group {
 			branch := &Branch{Index: i + 1, Count: len(group)}
 			if i > 0 {
-				branch.Prev = new(tips[group[i-1]])
+				branch.Prev = new(tips[group[i-1].ID])
 			}
 			if i+1 < len(group) {
-				branch.Next = new(tips[group[i+1]])
+				branch.Next = new(tips[group[i+1].ID])
 			}
-			branches[message] = branch
+			branches[message.ID] = branch
 		}
 	}
 	return branches, nil
-}
-
-func branchTips(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]id.Entry, error) {
-	all, err := store.ChatOutline(ctx, from, chat)
-	if err != nil {
-		return nil, err
-	}
-	tips := make(map[id.Entry]store.Outlined, len(all))
-	for _, entry := range slices.Backward(all) {
-		tip, ok := tips[entry.ID]
-		if !ok {
-			tip = entry
-			tips[entry.ID] = tip
-		}
-		if entry.Parent == nil {
-			continue
-		}
-		if above, ok := tips[*entry.Parent]; !ok || tip.Number > above.Number {
-			tips[*entry.Parent] = tip
-		}
-	}
-	ids := make(map[id.Entry]id.Entry, len(tips))
-	for entry, tip := range tips {
-		ids[entry] = tip.ID
-	}
-	return ids, nil
 }
 
 func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {

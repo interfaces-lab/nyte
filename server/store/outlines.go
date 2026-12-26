@@ -282,3 +282,33 @@ func (c columns) path(tip int32, maxTurns int) (path []Outlined, truncated bool,
 	}
 	return path, truncated, nil
 }
+
+// tips finds the newest entry at or below each of entries, which are in order.
+// Every entry is numbered after its parent, so one pass down the columns tells
+// which of them each entry is under, and a second takes the newest up from
+// those that are under another.
+func (c columns) tips(entries []Outlined) map[id.Entry]id.Entry {
+	places, newest := make([]int32, len(entries)), make([]int32, len(entries))
+	under := make([]int32, len(c.ids))
+	for i, entry := range entries {
+		at, _ := slices.BinarySearch(c.numbers, place(entry.Number))
+		places[i], under[at] = place(at), place(i+1)
+	}
+	for at := int(places[0]); at < len(under); at++ {
+		if above := c.parents[at]; under[at] == 0 && above >= 0 {
+			under[at] = under[above]
+		}
+		if under[at] > 0 {
+			newest[under[at]-1] = place(at)
+		}
+	}
+	tips := make(map[id.Entry]id.Entry, len(entries))
+	for i, entry := range slices.Backward(entries) {
+		tips[entry.ID] = c.ids[newest[i]]
+		if above := c.parents[places[i]]; above >= 0 && under[above] > 0 {
+			outer := under[above] - 1
+			newest[outer] = max(newest[outer], newest[i])
+		}
+	}
+	return tips
+}
