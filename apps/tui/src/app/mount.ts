@@ -26,7 +26,7 @@ export interface AppStart {
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
   readonly color: boolean;
-  readonly host?: string | null;
+  readonly host: string | null;
   readonly notice?: string;
 }
 
@@ -36,7 +36,7 @@ export interface MountedApp {
   close(): void;
 }
 
-function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
+export function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
   const style = (subtle: boolean): SyntaxStyle =>
     SyntaxStyle.fromStyles(
       {
@@ -56,6 +56,8 @@ function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
         "markup.link": { fg: theme.link, underline: true },
         "markup.list": { fg: theme.dim },
         "markup.quote": { fg: theme.dim, italic: true },
+        "diff.plus": { bg: theme.diffAddedEmphasis },
+        "diff.minus": { bg: theme.diffRemovedEmphasis },
       },
       renderer.nativeScene,
     );
@@ -86,7 +88,7 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
         model: start.model,
         thinking: start.thinking,
         browser: start.browser,
-        host: start.host ?? null,
+        host: start.host,
         ...(start.notice === undefined ? {} : { notice: { tone: "ok", text: start.notice } }),
       }),
       (effect) => runner.run(effect),

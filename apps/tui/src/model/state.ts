@@ -21,6 +21,8 @@ import type {
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import { openAsks, questionFields } from "@nyte-ai/sdk/view";
 import type { QuestionInfo } from "@nyte-ai/sdk/view";
+import { NO_REFERENCES } from "../lib/mentions.ts";
+import type { References } from "../lib/mentions.ts";
 import type { ChatView } from "./chat.ts";
 import { NO_PASTES } from "./pastes.ts";
 import type { Pastes } from "./pastes.ts";
@@ -166,6 +168,7 @@ export interface State {
   readonly draft: string;
   readonly cursor: number;
   readonly pastes: Pastes;
+  readonly references: References;
   readonly editing: IdEntry | null;
   readonly unsent: readonly Unsent[];
   readonly dialog: Dialog | null;
@@ -220,6 +223,7 @@ export function initialState(options: {
     draft: "",
     cursor: 0,
     pastes: NO_PASTES,
+    references: NO_REFERENCES,
     editing: null,
     unsent: [],
     dialog: null,

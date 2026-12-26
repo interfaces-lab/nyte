@@ -23,7 +23,7 @@ import { draftMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { completionItems } from "./reduce.ts";
 import { pasteSpans } from "./pastes.ts";
-import { mentionable } from "./steps.ts";
+import { highlightedRow, mentionable } from "./steps.ts";
 import type { CompletionItem } from "./steps.ts";
 import { activeQuestion, chatFolder, waitingOn } from "./state.ts";
 import type { ActiveQuestion, Notice, State, Tone } from "./state.ts";
@@ -253,7 +253,7 @@ function dialogModel(state: State): DialogModel | null {
     ...frame,
     kind: "list",
     items,
-    selected: Math.min(dialog.selected, Math.max(0, items.length - 1)),
+    selected: highlightedRow(dialog, items),
     filter: dialog.filter,
   };
 }

@@ -42,7 +42,7 @@ export function terminalPort(
       await renderer.suspend();
 
       try {
-        return await editInExternalEditor(text, null).catch(() => null);
+        return await editInExternalEditor(text);
       } finally {
         await renderer.resume();
         options.reports.regained();

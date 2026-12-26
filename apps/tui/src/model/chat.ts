@@ -5,11 +5,12 @@ import type {
   ChatsRunView,
   ChatsTurn,
   ChatsTurns,
+  ChatsWithdrawn,
   IdEntry,
   IdRun,
   StoreItem,
 } from "@nyte-ai/sdk/server";
-import { runIsActive } from "@nyte-ai/sdk/view";
+import { heldSince, runIsActive } from "@nyte-ai/sdk/view";
 
 export interface ChatView {
   readonly info: ChatsChatHeader;
@@ -22,6 +23,7 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
+  readonly withdrawn: readonly ChatsWithdrawn[];
   readonly live: ChatsLive | null;
   readonly generation: number;
 }
@@ -41,6 +43,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
     inbox: event.inbox ?? [],
     waiting: event.waiting ?? 0,
     waitingIds: event.waiting_ids ?? [],
+    withdrawn: event.withdrawn ?? [],
     live: event.live ?? null,
   };
 
@@ -103,6 +106,13 @@ export function headRun(view: ChatView | null): ChatsRunView | null {
   const latest = view?.turns.at(-1);
 
   return latest === undefined ? null : (view?.runs.get(latest.run) ?? null);
+}
+
+export function heldStatus(view: ChatView | null): string | null {
+  if (view?.info.held !== true) return null;
+  const last = headRun(view);
+
+  return `${heldSince({ chat: view.info, runs: last === null ? [] : [last] }) ?? "Held until you deliver them"}.`;
 }
 
 export function userTurns(view: ChatView | null): readonly ChatsTurn[] {

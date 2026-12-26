@@ -7,12 +7,18 @@ import type {
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
+import type { References } from "../lib/mentions.ts";
 import type { EntryPurpose } from "./msg.ts";
 
 export type ComposerOp =
   | { readonly kind: "set"; readonly text: string; readonly cursor: number }
   | { readonly kind: "splice"; readonly from: number; readonly to: number; readonly text: string }
   | { readonly kind: "focus" };
+
+export interface SentDraft {
+  readonly text: string;
+  readonly references: References;
+}
 
 interface CallWith<M extends Method, Meta = null> {
   readonly kind: "call";
@@ -46,12 +52,12 @@ export type Effect =
   | { readonly kind: "follow"; readonly chat: IdChat }
   | { readonly kind: "watch-chats"; readonly limit: number }
   | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
-  | { readonly kind: "new-chat"; readonly draft: string }
+  | { readonly kind: "new-chat"; readonly draft: SentDraft | null }
   | {
       readonly kind: "fork";
       readonly chat: IdChat;
       readonly entry: IdEntry | null;
-      readonly draft: string;
+      readonly draft: SentDraft | null;
     }
   | {
       readonly kind: "send";

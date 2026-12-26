@@ -124,3 +124,27 @@ test("a long paste over a selection takes its place, and one undo brings it back
     await mounted.close();
   }
 });
+
+test("a completed path after wide characters leaves the cursor behind it", async () => {
+  const mounted = await mountComposer();
+
+  try {
+    mounted.store.dispatch({
+      kind: "replied",
+      method: "files.watch",
+      params: { folder: "/work" },
+      reply: null,
+      result: { cursor: "", root: "/work", files: ["src/main.ts"] },
+    });
+    await mounted.setup.mockInput.typeText("日本語 @main");
+    await mounted.settle();
+    mounted.store.dispatch({ kind: "accept" });
+    await mounted.settle();
+    await mounted.setup.mockInput.typeText("X");
+    await mounted.settle();
+
+    expect(mounted.area.plainText).toBe("日本語 @src/main.ts X");
+  } finally {
+    await mounted.close();
+  }
+});

@@ -6,11 +6,12 @@ import {
   stopParams,
 } from "@nyte-ai/sdk/view";
 import type { MentionPath, RankedMention } from "@nyte-ai/sdk/view";
-import { shownMentions } from "../lib/mentions.ts";
+import { draftFromSent, NO_REFERENCES } from "../lib/mentions.ts";
 import type { Mentionable } from "../lib/mentions.ts";
 import { liveRun, userTurns } from "./chat.ts";
 import { NO_PASTES } from "./pastes.ts";
 import { listDialog, offered } from "./dialogs.ts";
+import type { Item } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import { chatFolder } from "./state.ts";
 import type { Dialog, Notice, State } from "./state.ts";
@@ -86,6 +87,7 @@ export const emptied = (state: State): State => ({
   draft: "",
   cursor: 0,
   pastes: NO_PASTES,
+  references: NO_REFERENCES,
   completion: null,
 });
 
@@ -166,20 +168,29 @@ export function completionItems(state: State): readonly CompletionItem[] {
   }));
 }
 
+export function highlightedRow(dialog: List, items: readonly Item[]): number {
+  return Math.min(dialog.selected, Math.max(0, items.length - 1));
+}
+
+export function stopRun(state: State): Step {
+  const run = liveRun(state.chat.view);
+
+  return run === null
+    ? stay(state)
+    : stay(state, {
+        kind: "call",
+        method: "runs.stop",
+        params: stopParams(state.chat.id, run),
+        reply: null,
+      });
+}
+
 export function interrupt(state: State): Step {
   if (state.completion !== null) return stay({ ...state, completion: null });
 
   if (state.editing !== null) return stay({ ...emptied(state), editing: null }, CLEAR);
-  const run = liveRun(state.chat.view);
 
-  if (run !== null) {
-    return stay(state, {
-      kind: "call",
-      method: "runs.stop",
-      params: stopParams(state.chat.id, run),
-      reply: null,
-    });
-  }
+  if (liveRun(state.chat.view) !== null) return stopRun(state);
 
   if (state.draft !== "" || !state.chat.created) return stay(state);
 
@@ -268,11 +279,16 @@ export function mentionable(state: State): Mentionable {
     skillMaps.set(skills, named);
   }
 
-  return { folder: chatFolder(state), skills: named ?? NO_SKILLS, paths: paths ?? NO_PATHS };
+  return {
+    folder: chatFolder(state),
+    skills: named ?? NO_SKILLS,
+    paths: paths ?? NO_PATHS,
+    references: state.references,
+  };
 }
 
 export function editWith(state: State, turn: string, sent: string): Step {
-  const { text } = shownMentions(sent, chatFolder(state));
+  const { text, references } = draftFromSent(sent, chatFolder(state));
 
   return stay(
     {
@@ -282,6 +298,7 @@ export function editWith(state: State, turn: string, sent: string): Step {
       draft: text,
       cursor: text.length,
       pastes: NO_PASTES,
+      references,
       completion: null,
     },
     { kind: "composer", op: { kind: "set", text, cursor: text.length } },

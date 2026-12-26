@@ -16,6 +16,7 @@ import type {
   WorkspaceChange,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
+import type { References } from "../lib/mentions.ts";
 import type { RepliedCall } from "./effect.ts";
 import type { Paste } from "./pastes.ts";
 import type { SearchMatch, Tone } from "./state.ts";
@@ -103,7 +104,7 @@ export type Fact =
       readonly matches: readonly SearchMatch[];
     }
   | { readonly kind: "search-done"; readonly query: string }
-  | { readonly kind: "edited"; readonly text: string };
+  | { readonly kind: "edited"; readonly text: string; readonly references?: References };
 
 export type Intent =
   | { readonly kind: "draft"; readonly text: string; readonly cursor: number }

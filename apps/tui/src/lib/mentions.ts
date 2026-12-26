@@ -1,10 +1,25 @@
-import { fileReferenceText, skillReferenceText } from "@nyte-ai/sdk/view";
+import {
+  fileReferenceText,
+  linesSuffix,
+  messageParts,
+  pasteSize,
+  referenceLabel,
+  skillReferenceText,
+  withoutCutReference,
+} from "@nyte-ai/sdk/view";
+import type { MessageReference } from "@nyte-ai/sdk/view";
 
 export interface Mentionable {
   readonly folder: string;
   readonly skills: ReadonlyMap<string, string>;
   readonly paths: ReadonlySet<string>;
+  readonly references: References;
 }
+
+/** What each label in a draft made from a sent message stands for. */
+export type References = ReadonlyMap<string, string>;
+
+export const NO_REFERENCES: References = new Map();
 
 export interface Span {
   readonly from: number;
@@ -14,7 +29,7 @@ export interface Span {
 
 const TYPED = /(?<=^|\s)\/[^\s]+|(?<=^|\s|\()@[^\s]+/gu;
 
-const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s)]+/gu;
+const SENT = /@(?:file:\/\/|excerpt\/|clipboard\/|current-conversation)|\[\$/u;
 
 const TRAILING = /[.,;:!?)]$/u;
 
@@ -29,6 +44,9 @@ function cacheKey(folder: string, text: string): string {
 }
 
 function sentAs(typed: string, known: Mentionable): string | null {
+  const reference = known.references.get(typed);
+
+  if (reference !== undefined) return reference;
   const name = typed.slice(1);
   const skill = known.skills.get(name);
 
@@ -48,14 +66,25 @@ export function draftMentions(
   text: string,
   known: Mentionable,
 ): readonly (Span & { readonly sent: string })[] {
-  return [...text.matchAll(TYPED)].flatMap((match) => {
+  const bracketed = [...known.references].flatMap(([label, sent]) =>
+    label.startsWith("[")
+      ? [...text.matchAll(new RegExp(RegExp.escape(label), "gu"))].map((match) => ({
+          from: match.index,
+          to: match.index + label.length,
+          kind: "paste" as const,
+          sent,
+        }))
+      : [],
+  );
+  const typed = [...text.matchAll(TYPED)].flatMap((match) => {
+    if (bracketed.some((span) => span.from <= match.index && match.index < span.to)) return [];
     let candidate = match[0];
 
     while (candidate.length > 0) {
       const sent = sentAs(candidate, known);
 
       if (sent !== null) {
-        const kind = sent.startsWith("[$") ? "skill" : "file";
+        const kind = sent.startsWith("[$") ? ("skill" as const) : ("file" as const);
 
         return [{ from: match.index, to: match.index + candidate.length, kind, sent }];
       }
@@ -66,6 +95,10 @@ export function draftMentions(
 
     return [];
   });
+
+  return bracketed.length === 0
+    ? typed
+    : [...typed, ...bracketed].toSorted((left, right) => left.from - right.from);
 }
 
 export function expandMentions(text: string, known: Mentionable): string {
@@ -80,46 +113,103 @@ export function expandMentions(text: string, known: Mentionable): string {
   return out + text.slice(at);
 }
 
-function sentTokens(text: string, folder: string) {
-  const inside = `${folder.replace(/\/$/u, "")}/`;
+interface Token extends Span {
+  readonly label: string;
+}
 
-  return [...text.matchAll(SENT)].map((match) => {
-    const name = match.groups?.["name"];
+function named(reference: MessageReference, folder: string): Pick<Token, "kind" | "label"> {
+  switch (reference.kind) {
+    case "file": {
+      const inside = `${folder.replace(/\/$/u, "")}/`;
+      const { path } = reference.file;
+      const shown = path !== inside && path.startsWith(inside) ? path.slice(inside.length) : path;
 
-    if (name !== undefined) return { match, kind: "skill" as const, label: `/${name}` };
-    const path = decodeURIComponent(new URL(match[0].slice(1)).pathname);
+      return { kind: "file", label: `@${shown}${linesSuffix(reference.lines)}` };
+    }
+    case "skill":
+      return { kind: "skill", label: referenceLabel(reference) };
+    case "clipboard":
+      return { kind: "paste", label: `[Pasted · ${pasteSize(reference.body)}]` };
+    default:
+      return {
+        kind: "paste",
+        label: `[${referenceLabel(reference).replaceAll(/\s+/gu, " ").trim()}]`,
+      };
+  }
+}
 
-    return {
-      match,
-      kind: "file" as const,
-      label: `@${path.startsWith(inside) ? path.slice(inside.length) : path}`,
-    };
+function sentTokens(text: string, folder: string): readonly Token[] {
+  let to = 0;
+
+  return messageParts(text, { complete: true }).flatMap((part) => {
+    const from = to;
+    to += (part.kind === "text" ? part.text : part.source).length;
+
+    return part.kind === "text" ? [] : [{ from, to, ...named(part.reference, folder) }];
   });
+}
+
+/** A sent message as a draft, whose references keep what each label was sent as. */
+export function draftFromSent(
+  sent: string,
+  folder: string,
+  held: References = NO_REFERENCES,
+): { readonly text: string; readonly references: References } {
+  const references = new Map(held);
+  let out = "";
+  let at = 0;
+
+  for (const token of sentTokens(sent, folder)) {
+    out += sent.slice(at, token.from);
+    const source = sent.slice(token.from, token.to);
+    const typed =
+      !/^\[|\s/u.test(token.label) &&
+      (token.kind === "skill" ? /(?:^|\s)$/u : /(?:^|[\s(])$/u).test(out) &&
+      /^[.,;:!?)]*(?:\s|$)/u.test(sent.slice(token.to));
+    const name = token.label.replaceAll(/^\[|\]$/gu, "");
+    let label = typed ? token.label : `[${name}]`;
+
+    for (
+      let number = 2;
+      references.has(label)
+        ? references.get(label) !== source
+        : label.startsWith("[") && sent.includes(label);
+      number += 1
+    ) {
+      label = `[${name} #${String(number)}]`;
+    }
+    references.set(label, source);
+    out += label;
+    at = token.to;
+  }
+
+  return { text: out + sent.slice(at), references };
 }
 
 export function shownMentions(
   text: string,
   folder: string,
 ): { readonly text: string; readonly mentions: readonly Span[] } {
-  if (!text.includes("@file://") && !text.includes("[$")) return { text, mentions: [] };
+  if (!SENT.test(text)) return { text, mentions: [] };
   const key = cacheKey(folder, text);
   const cached = shownCache.get(key);
 
   if (cached !== undefined) {
     return { text: cached.text, mentions: cached.mentions.map((span) => ({ ...span })) };
   }
+  const sent = withoutCutReference(text);
   const mentions: Span[] = [];
   let out = "";
   let at = 0;
 
-  for (const { match, kind, label } of sentTokens(text, folder)) {
-    out += text.slice(at, match.index);
+  for (const { from, to, kind, label } of sentTokens(sent, folder)) {
+    out += sent.slice(at, from);
     mentions.push({ from: out.length, to: out.length + label.length, kind });
     out += label;
-    at = match.index + match[0].length;
+    at = to;
   }
 
-  const result = { text: out + text.slice(at), mentions };
+  const result = { text: out + sent.slice(at), mentions };
 
   if (shownCache.size >= CACHE_LIMIT) shownCache.clear();
   shownCache.set(key, result);
@@ -128,7 +218,7 @@ export function shownMentions(
 }
 
 export function codeMentions(text: string, folder: string): string {
-  if (!text.includes("@file://") && !text.includes("[$")) return text;
+  if (!SENT.test(text)) return text;
   const key = cacheKey(folder, text);
   const cached = codeCache.get(key);
 
@@ -136,9 +226,9 @@ export function codeMentions(text: string, folder: string): string {
   let out = "";
   let at = 0;
 
-  for (const { match, label } of sentTokens(text, folder)) {
-    out += `${text.slice(at, match.index)}\`${label}\``;
-    at = match.index + match[0].length;
+  for (const { from, to, label } of sentTokens(text, folder)) {
+    out += `${text.slice(at, from)}\`${label}\``;
+    at = to;
   }
 
   const result = out + text.slice(at);

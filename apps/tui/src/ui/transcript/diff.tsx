@@ -89,13 +89,17 @@ function syncDiffGutters(diffs: readonly DiffRenderable[]): void {
 
 export function DiffView(props: { readonly diff: OutputDiff }): JSX.Element {
   const { theme, syntax } = useApp();
-  const mounted = new Set<DiffRenderable>();
+  const mounted = new Map<DiffRenderable, ChangedLinePair | undefined>();
   const filetype = (): string | undefined => pathToFiletype(props.diff.path);
 
   createEffect(
     on(
       () => [props.diff.numbered, ...props.diff.sections.map((hunk) => hunk.patch)],
-      () => syncDiffGutters([...mounted]),
+      () => {
+        syncDiffGutters([...mounted.keys()]);
+
+        for (const [diff, pair] of mounted) if (pair !== undefined) markChangedWords(diff, pair);
+      },
     ),
   );
 
@@ -104,10 +108,8 @@ export function DiffView(props: { readonly diff: OutputDiff }): JSX.Element {
       {(hunk) => (
         <diff
           ref={(node: DiffRenderable) => {
-            mounted.add(node);
+            mounted.set(node, hunk.pair);
             onCleanup(() => mounted.delete(node));
-
-            if (hunk.pair !== undefined) markChangedWords(node, hunk.pair);
           }}
           diff={hunk.patch}
           view="unified"

@@ -1,5 +1,6 @@
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type {
+  ChatsWithdrawn,
   ChatsRow,
   ChatsRunView,
   ChatsTree,
@@ -15,12 +16,13 @@ import {
   openAsks,
   readAlertSettings,
   runState,
+  fileReferenceText,
   takenBack,
 } from "@nyte-ai/sdk/view";
 import { applyChatEvent, applyTurnsPage, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import { dialogItems } from "./dialogs.ts";
-import { expandMentions, shownMentions } from "../lib/mentions.ts";
+import { draftFromSent, expandMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg, ReplyFact } from "./msg.ts";
 import { expandPastes, NO_PASTES, pasteInto } from "./pastes.ts";
@@ -283,7 +285,13 @@ function fact(state: State, msg: Fact): Step {
       );
     case "edited":
       return stay(
-        { ...state, draft: msg.text, cursor: msg.text.length, pastes: NO_PASTES },
+        {
+          ...state,
+          draft: msg.text,
+          cursor: msg.text.length,
+          pastes: NO_PASTES,
+          references: msg.references ?? state.references,
+        },
         {
           kind: "composer",
           op: { kind: "set", text: msg.text, cursor: msg.text.length },
@@ -324,18 +332,9 @@ function replied(state: State, msg: ReplyFact): Step {
         ),
       );
     case "runs.stop": {
-      const back = takenBack(msg.result);
+      if (msg.params.chat !== state.chat.id) return stay(state);
 
-      if (msg.params.chat !== state.chat.id || back === undefined) return stay(state);
-      const draft = draftWithReturned(
-        state.draft,
-        shownMentions(back.text, chatFolder(state)).text,
-      );
-
-      return stay(
-        { ...state, draft, cursor: draft.length },
-        { kind: "composer", op: { kind: "set", text: draft, cursor: draft.length } },
-      );
+      return returnedToDraft(state, msg.result.withdrawn ?? []);
     }
     case "git.refs":
       return stay(
@@ -562,6 +561,27 @@ function endAlert(run: ChatsRunView | undefined, state: State): string | null {
   }
 }
 
+function returnedToDraft(state: State, withdrawn: readonly ChatsWithdrawn[]): Step {
+  const others = withdrawn.filter((one) => one.id !== state.editing);
+  const editing = others.length === withdrawn.length ? state.editing : null;
+  const files = withdrawn.flatMap((one) => one.files ?? []);
+  const sent = [
+    takenBack(others)?.text ?? "",
+    files.map((file) => fileReferenceText({ path: file.path })).join(" "),
+  ]
+    .filter((text) => text !== "")
+    .join("\n\n");
+
+  if (sent === "") return stay({ ...state, editing });
+  const returned = draftFromSent(sent, chatFolder(state), state.references);
+  const draft = draftWithReturned(state.draft, returned.text);
+
+  return stay(
+    { ...state, editing, draft, cursor: draft.length, references: returned.references },
+    { kind: "composer", op: { kind: "set", text: draft, cursor: draft.length } },
+  );
+}
+
 function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-event" }>): Step {
   const before = state.chat.view;
   const view = applyChatEvent(before, msg.event);
@@ -584,13 +604,22 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     });
   }
 
+  const arrived: State = {
+    ...state,
+    chat: { id: state.chat.id, created: true, view },
+    unseen: ended && !state.focused ? was.id : state.unseen,
+  };
+  const left = view.withdrawn.filter(({ id }) => !before?.withdrawn.some((one) => one.id === id));
+
+  if (left.length === 0) return readWhole(arrived, ...effects);
+  const returned = returnedToDraft(arrived, left);
+  const items = left.map(({ id }) => id);
+
   return readWhole(
-    {
-      ...state,
-      chat: { id: state.chat.id, created: true, view },
-      unseen: ended && !state.focused ? was.id : state.unseen,
-    },
+    returned.state,
     ...effects,
+    ...returned.effects,
+    call("inbox.release", { chat: state.chat.id, items }),
   );
 }
 
@@ -640,7 +669,7 @@ function entryArrived(
   }
   if (msg.reply.purpose === "edit") return editWith({ ...state, notice: null }, entry.id, text);
 
-  const draft = shownMentions(text, chatFolder(state)).text;
+  const draft = draftFromSent(text, chatFolder(state));
   const parent = entry.parent;
 
   return stay(

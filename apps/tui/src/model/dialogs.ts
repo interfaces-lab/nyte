@@ -20,7 +20,8 @@ import {
   thinkingLevelsFor,
   toModelCatalog,
 } from "@nyte-ai/sdk/view";
-import { liveRun, userTurns } from "./chat.ts";
+import { shownMentions } from "../lib/mentions.ts";
+import { heldStatus, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import type { Dialog, ListPurpose, PromptPurpose, State, Tone } from "./state.ts";
 import { chatFolder, waitingOn } from "./state.ts";
@@ -508,11 +509,14 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
     case "tree":
       return treeItems(purpose);
     case "messages":
-      return userTurns(view).map((turn) => ({ id: turn.id, label: firstLine(turn.text ?? "") }));
+      return userTurns(view).map((turn) => ({
+        id: turn.id,
+        label: firstLine(shownMentions(turn.text ?? "", chatFolder(state)).text),
+      }));
     case "inbox":
       return (view?.inbox ?? []).map((item) => ({
         id: item.id,
-        label: firstLine(item.text),
+        label: firstLine(shownMentions(item.text, chatFolder(state)).text),
         detail:
           item.delivery === "steer" ? "joins the run at its next step" : "waits for the run to end",
       }));
@@ -773,7 +777,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "inbox":
       return {
         title: "Waiting messages",
-        status: state.chat.view?.info.held === true ? "Held since the run was stopped." : null,
+        status: heldStatus(state.chat.view),
         hint: `x remove${state.chat.view?.info.held === true ? " · d deliver" : ""} · esc close`,
       };
     case "remote":

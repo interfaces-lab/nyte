@@ -1,6 +1,7 @@
 import type { JSX } from "@opentui/solid";
 import { createMemo } from "solid-js";
 import { useApp } from "../../app/context.tsx";
+import { closingLine } from "../../lib/closing-line.ts";
 
 function withoutHalfWrittenHeading(text: string): string {
   const lineStart = text.lastIndexOf("\n") + 1;
@@ -21,6 +22,8 @@ export function Markdown(props: {
     props.streaming ? withoutHalfWrittenHeading(props.content) : props.content,
   );
 
+  const closing = createMemo(() => (props.suffix ? closingLine(content()) : null));
+
   return (
     <box id={props.id} flexDirection="column" width="100%">
       <markdown
@@ -30,13 +33,13 @@ export function Markdown(props: {
         streaming={props.streaming}
         tableOptions={{ selectable: true, cellPaddingX: 1 }}
         inlineHook={
-          props.suffix
+          closing() !== null
             ? (spans, context) =>
-                content().trimEnd().endsWith(context.source.trimEnd())
+                !context.tableCell && context.source.trimEnd().endsWith(closing() ?? "")
                   ? [
                       ...spans,
                       {
-                        text: `  ${props.suffix}`,
+                        text: `  ${props.suffix ?? ""}`,
                         fg: context.syntaxStyle.getStyle("punctuation")?.fg,
                         code: false,
                       },

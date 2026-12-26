@@ -187,7 +187,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     "new-chat"({ draft }) {
       dispatch({ kind: "blank", chat: ports.ids.chat() });
 
-      if (draft !== "") dispatch({ kind: "edited", text: draft });
+      if (draft !== null) dispatch({ kind: "edited", ...draft });
     },
 
     async fork({ chat, entry, draft }) {
@@ -196,7 +196,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       await connection.call("chats.fork", entry === null ? { chat, id } : { chat, id, entry });
       dispatch({ kind: "forked", chat: id });
 
-      if (draft !== "") dispatch({ kind: "edited", text: draft });
+      if (draft !== null) dispatch({ kind: "edited", ...draft });
     },
 
     "watch-chats": ({ limit }) => watchChats(limit),

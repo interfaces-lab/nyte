@@ -2,6 +2,7 @@ import type { JSX } from "@opentui/solid";
 import { createMemo, For, Match, Show, Switch } from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp } from "../../app/context.tsx";
+import { closingLine } from "../../lib/closing-line.ts";
 import { GLYPHS } from "../../lib/constants.ts";
 import { toolOutputPreview } from "../../lib/tool-card.ts";
 import type { Span } from "../../lib/mentions.ts";
@@ -183,10 +184,12 @@ export function TurnView(props: {
   const { theme } = useApp();
   const worked = (): string | null => {
     const status = props.turn.status;
+    const last = props.turn.blocks.at(-1);
 
     return status?.kind === "settled" &&
       status.failure === null &&
-      props.turn.blocks.at(-1)?.kind === "text"
+      last?.kind === "text" &&
+      closingLine(last.text) !== null
       ? statusLine(status, theme(), 0).text
       : null;
   };

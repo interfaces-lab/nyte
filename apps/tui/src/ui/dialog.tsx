@@ -42,13 +42,30 @@ function Field(props: {
   const shown = (value: string): string =>
     props.secret === true ? "•".repeat(value.length) : value;
 
-  const readBackFromDots = (drawn: string): string => {
-    if (props.secret !== true) return drawn;
-    const dots = shown(props.value);
+  const readBackFromDots = (drawn: string, cursor: number): string => {
+    const { value } = props;
 
-    if (drawn.startsWith(dots)) return props.value + drawn.slice(dots.length);
+    if (drawn === shown(value)) return value;
+    const before = drawn.slice(0, cursor);
+    const after = Math.max(0, value.length - (drawn.length - cursor));
+    const kept = Math.min(before.length - before.replace(/^•+/u, "").length, after);
 
-    return dots.startsWith(drawn) ? props.value.slice(0, drawn.length) : drawn.replaceAll("•", "");
+    return value.slice(0, kept) + before.slice(kept).replaceAll("•", "") + value.slice(after);
+  };
+
+  const edited = (field: InputRenderable, drawn: string): void => {
+    if (props.secret !== true) {
+      if (drawn !== props.value) app.dispatch({ kind: "typed", text: drawn });
+
+      return;
+    }
+    const cursor = field.editBuffer.cellOffsetToStringIndex(field.cursorOffset);
+    const text = readBackFromDots(drawn, cursor);
+
+    if (text !== props.value) app.dispatch({ kind: "typed", text });
+    if (drawn === shown(text)) return;
+    field.value = shown(text);
+    field.cursorOffset = field.editBuffer.stringIndexToCellOffset(cursor);
   };
 
   createEffect(
@@ -88,9 +105,7 @@ function Field(props: {
         focusedTextColor={foreground()}
         cursorColor={foreground()}
         onInput={(value) => {
-          const text = readBackFromDots(value);
-
-          if (text !== props.value) app.dispatch({ kind: "typed", text });
+          if (input !== undefined) edited(input, value);
         }}
       />
       <Show when={props.trailing}>

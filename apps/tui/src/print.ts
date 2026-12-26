@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { entryText, questionFields, runIsActive } from "@nyte-ai/sdk/view";
+import { entryText, heldSince, questionFields, runIsActive } from "@nyte-ai/sdk/view";
 import { CliError, shellCommand } from "./cli/errors.ts";
 import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
@@ -45,6 +45,10 @@ function endpointArgs(flags: Flags): readonly string[] {
   return [];
 }
 
+function formatCause(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 function refused(cause: unknown, chat: string, signal?: AbortSignal): CliError {
   if (cause instanceof CliError) return cause;
   if (signal?.aborted === true) return new CliError("canceled", "Canceled.");
@@ -55,7 +59,7 @@ function refused(cause: unknown, chat: string, signal?: AbortSignal): CliError {
     });
   }
 
-  return new CliError("failed", cause instanceof Error ? cause.message : String(cause));
+  return new CliError("failed", formatCause(cause));
 }
 
 async function mapConcurrent<T, R>(
@@ -88,7 +92,7 @@ async function readPrompt(flags: Flags, mode: Mode): Promise<string> {
   let piped = "";
 
   if (flags.prompt.length === 0 && !mode.tty.stdin) {
-    for await (const chunk of process.stdin) piped += String(chunk);
+    for await (const chunk of process.stdin.setEncoding("utf8")) piped += String(chunk);
   }
   const prompt = words === "" ? piped.replace(/\n$/u, "") : words;
 
@@ -132,7 +136,7 @@ async function uploadRemoteFiles(
 
     throw new CliError(
       "network_error",
-      `Couldn't upload local files to ${endpoint.url}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Couldn't upload local files to ${endpoint.url}: ${formatCause(cause)}`,
     );
   }
 }
@@ -228,66 +232,78 @@ function secretName(question: ActivityRecord): string {
   return title === "" ? "a secret" : printable(title);
 }
 
-async function readHidden(prompt: string): Promise<string | null> {
+async function readHidden(prompt: string, signal: AbortSignal): Promise<string | null> {
   const input = process.stdin;
+  const characters: string[] = [];
+  const read = Promise.withResolvers<string | null>();
+  const withdrawn = (): void => read.resolve(null);
+  const typed = (chunk: string): void => {
+    if (chunk.startsWith("\u001B")) return;
+
+    for (const character of chunk) {
+      const value = characters.join("");
+
+      if (character === "\u0003") {
+        read.resolve(null);
+        break;
+      }
+
+      if ((character === "\r" || character === "\n") && value.trim() !== "") {
+        read.resolve(value);
+        break;
+      }
+
+      if (character === "\u007F" || character === "\b") characters.pop();
+      else if (character === "\u0015") characters.length = 0;
+      else if (character >= " ") characters.push(character);
+    }
+  };
 
   process.stderr.write(prompt);
   input.setRawMode(true);
   input.setEncoding("utf8");
+  input.on("data", typed);
   input.resume();
+  signal.addEventListener("abort", withdrawn, { once: true });
 
   try {
-    return await new Promise<string | null>((resolve) => {
-      const characters: string[] = [];
-      const typed = (chunk: string): void => {
-        if (chunk.startsWith("\u001B")) return;
-
-        for (const character of chunk) {
-          const value = characters.join("");
-
-          if (
-            character === "\u0003" ||
-            ((character === "\r" || character === "\n") && value.trim() !== "")
-          ) {
-            input.off("data", typed);
-
-            if (character === "\u0003") process.kill(process.pid, "SIGINT");
-            resolve(character === "\u0003" ? null : value);
-            break;
-          }
-
-          if (character === "\u007F" || character === "\b") characters.pop();
-          else if (character === "\u0015") characters.length = 0;
-          else if (character >= " ") characters.push(character);
-        }
-      };
-
-      input.on("data", typed);
-    });
+    return await read.promise;
   } finally {
+    signal.removeEventListener("abort", withdrawn);
+    input.off("data", typed);
     input.setRawMode(false);
     input.pause();
     process.stderr.write("\n");
   }
 }
 
-async function askSecret(question: ActivityRecord): Promise<{ readonly text: string } | null> {
+async function askSecret(
+  question: ActivityRecord,
+  signal: AbortSignal,
+): Promise<{ readonly text: string } | null> {
   process.stderr.write(`? The run asks for ${secretName(question)}.\n`);
 
   if ((question.msg ?? "") !== "") process.stderr.write(`  ${printable(question.msg ?? "")}\n`);
-  const value = await readHidden("  Value (hidden): ");
+  const value = await readHidden("  Value (hidden): ", signal);
 
   return value === null ? null : { text: value };
 }
 
 async function ask(
   question: ActivityRecord,
+  signal: AbortSignal,
 ): Promise<
-  { readonly action: string } | { readonly text: string } | { readonly answers: string[][] }
+  { readonly action: string } | { readonly text: string } | { readonly answers: string[][] } | null
 > {
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  const closed = new Promise<null>((resolve) => {
+    prompt.once("close", () => resolve(null));
+  });
+  const close = (): void => prompt.close();
   const structured = (question.questions ?? []).length > 0;
   const actions = question.actions ?? [];
+
+  signal.addEventListener("abort", close, { once: true });
 
   try {
     const answers: string[][] = [];
@@ -306,7 +322,14 @@ async function ask(
             : structured
               ? "  Number or answer: "
               : "  Number: ";
-        const reply = (await prompt.question(label)).trim();
+        const line = await Promise.race([prompt.question(label).catch(() => null), closed]);
+
+        if (line === null) {
+          process.stderr.write("\n");
+
+          return null;
+        }
+        const reply = line.trim();
 
         if (reply === "") continue;
         const picked = field.options[Number(reply) - 1];
@@ -324,6 +347,7 @@ async function ask(
 
     return { answers };
   } finally {
+    signal.removeEventListener("abort", close);
     prompt.close();
   }
 }
@@ -381,6 +405,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
     }
   };
   const watching = new AbortController();
+  const prompting = new AbortController();
   let stop: (() => void) | null = null;
 
   try {
@@ -394,82 +419,117 @@ export async function printRun(options: PrintOptions): Promise<number> {
     let mine: ChatsTurn | null = null;
     let ended: ChatsRunView | null = null;
     let takenBack = false;
+    let waiting = false;
     let followed: IdRun | null = null;
     let progress = "";
 
     let stopAsked = options.signal.aborted;
-    const stopFollowed = (): void => {
-      if (followed === null) return;
-      void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
+    const stopOrWithdraw = (): void => {
+      if (followed !== null) {
+        void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
+      } else if (waiting) {
+        void server.call("inbox.remove", { chat, item: sent }).catch(() => undefined);
+      }
     };
 
     stop = (): void => {
       stopAsked = true;
-      stopFollowed();
+      stopOrWithdraw();
     };
 
     options.signal.addEventListener("abort", stop, { once: true });
 
-    const answered = new Set<string>();
+    const prompts = new Map<string, AbortController>();
     let records: readonly ActivityRecord[] = [];
     const blocked: CliError[] = [];
     let answering = Promise.resolve();
 
-    const consider = (): void => {
-      const question = records.find(
-        (record) =>
-          record.chat === chat &&
-          record.run === followed &&
-          record.state === "blocked" &&
-          !answered.has(record.id),
-      );
-
-      if (question === undefined) return;
-      answered.add(question.id);
-
-      const secret = question.kind === "secret";
-      const unmasked = secret && mode.interactive && typeof process.stdin.setRawMode !== "function";
-
-      const waiting: ProgramState = {
+    const answer = async (question: ActivityRecord, signal: AbortSignal): Promise<void> => {
+      if (signal.aborted || stopAsked) return;
+      report({
         state: "blocked",
         kind: blockedKind(question.kind),
         msg: question.msg ?? "Needs an answer",
-      };
+      });
+      const given =
+        question.kind === "secret"
+          ? await askSecret(question, signal)
+          : await ask(question, signal);
 
-      if (!mode.interactive || unmasked) {
-        report(waiting);
-
-        if (flags.json) {
-          out({ type: "result", outcome: "asked", chat, run: followed, next: nextJson([open]) });
-        }
-
-        const asked = secret
-          ? `The run asks for ${secretName(question)}${unmasked ? ", which can't be typed here without showing it" : ""}.`
-          : `The run asked: ${printable(question.msg ?? "")}`;
-
-        blocked.push(
-          new CliError("input_required", asked, {
-            next: [{ label: "Answer in the chat", argv: open.argv }],
-          }),
-        );
-        watching.abort();
+      if (given === null) {
+        if (signal.aborted) return;
+        stopAsked = true;
+        process.kill(process.pid, "SIGINT");
 
         return;
       }
 
-      answering = answering
-        .then(async () => {
-          report(waiting);
-          const answer = secret ? await askSecret(question) : await ask(question);
+      try {
+        await server.call("activity.act", { id: question.id, ...given }, { signal });
+      } catch (cause) {
+        if (signal.aborted) return;
+        prompts.delete(question.id);
+        process.stderr.write(`! Couldn't send the answer: ${printable(formatCause(cause))}\n`);
+        consider();
+      }
+    };
 
-          if (answer !== null) await server.call("activity.act", { id: question.id, ...answer });
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (ended === null) {
-            report({ state: "working", msg: progress === "" ? "Working" : progress });
+    const consider = (): void => {
+      if (prompting.signal.aborted) return;
+      const questions = records.filter(
+        (record) => record.chat === chat && record.run === followed && record.state === "blocked",
+      );
+
+      for (const [id, asking] of prompts) {
+        if (questions.some((question) => question.id === id)) continue;
+        asking.abort();
+        prompts.delete(id);
+      }
+
+      for (const question of questions) {
+        if (prompts.has(question.id)) continue;
+        const secret = question.kind === "secret";
+        const unmasked =
+          secret && mode.interactive && typeof process.stdin.setRawMode !== "function";
+
+        if (!mode.interactive || unmasked) {
+          report({
+            state: "blocked",
+            kind: blockedKind(question.kind),
+            msg: question.msg ?? "Needs an answer",
+          });
+
+          if (flags.json) {
+            out({ type: "result", outcome: "asked", chat, run: followed, next: nextJson([open]) });
           }
-        });
+
+          const asked = secret
+            ? `The run asks for ${secretName(question)}${unmasked ? ", which can't be typed here without showing it" : ""}.`
+            : `The run asked: ${printable(question.msg ?? "")}`;
+
+          blocked.push(
+            new CliError("input_required", asked, {
+              next: [{ label: "Answer in the chat", argv: open.argv }],
+            }),
+          );
+          prompting.abort();
+          watching.abort();
+
+          return;
+        }
+
+        const asking = new AbortController();
+        const signal = AbortSignal.any([asking.signal, prompting.signal]);
+
+        prompts.set(question.id, asking);
+        answering = answering
+          .then(() => answer(question, signal))
+          .finally(() => {
+            if (!prompting.signal.aborted) {
+              report({ state: "working", msg: progress === "" ? "Working" : progress });
+            }
+          });
+      }
     };
 
     void (async () => {
@@ -492,34 +552,62 @@ export async function printRun(options: PrintOptions): Promise<number> {
       });
     report({ state: "working", msg: "Working" });
 
-    for await (const event of server.watch("turns.watch", { chat }, { signal: watching.signal })) {
-      if (mine !== null && event.turns !== undefined && !event.turns.some((t) => t.id === sent)) {
-        takenBack = true;
-        break;
+    try {
+      for await (const event of server.watch(
+        "turns.watch",
+        { chat },
+        { signal: watching.signal },
+      )) {
+        mine = event.turns.find((turn) => turn.id === sent) ?? null;
+
+        if (mine === null) {
+          waiting = event.waiting_ids?.includes(sent) ?? (event.waiting ?? 0) > 0;
+
+          if (!waiting || followed !== null) {
+            takenBack = true;
+            break;
+          }
+          if (stopAsked) stopOrWithdraw();
+          const since = heldSince(event);
+
+          if (since !== undefined && !stopAsked) {
+            report({ state: "error", msg: since });
+
+            throw new CliError("run_failed", `The message is queued. ${since}.`, { next: [open] });
+          }
+          continue;
+        }
+        const turnRun = mine.run;
+        const arrived = followed === null;
+        followed = turnRun;
+        if (arrived && stopAsked) stopOrWithdraw();
+        if (arrived) consider();
+        const last = mine.work.last ?? "";
+
+        if (last !== "" && last !== progress) {
+          report({ state: "working", msg: last });
+
+          if (!flags.json) process.stderr.write(`  ${printable(last)}\n`);
+          progress = last;
+        }
+        const run = event.runs.find((candidate) => candidate.id === turnRun);
+
+        if (run?.status !== undefined && !runIsActive(run)) {
+          ended = run;
+          break;
+        }
       }
-      mine = event.turns?.find((turn) => turn.id === sent) ?? mine;
-
-      if (mine === null) continue;
-      const turnRun = mine.run;
-      const arrived = followed === null;
-      followed = turnRun;
-      if (arrived && stopAsked) stopFollowed();
-      if (arrived) consider();
-      const last = mine.work.last ?? "";
-
-      if (last !== "" && last !== progress) {
-        report({ state: "working", msg: last });
-
-        if (!flags.json) process.stderr.write(`  ${printable(last)}\n`);
-        progress = last;
-      }
-      const run = event.runs?.find((candidate) => candidate.id === turnRun);
-
-      if (run?.status !== undefined && !runIsActive(run)) {
-        ended = run;
-        break;
+    } catch (cause) {
+      if (
+        !(cause instanceof ServerError) ||
+        (cause.code !== "unavailable" && cause.code !== "canceled")
+      ) {
+        throw cause;
       }
     }
+
+    prompting.abort();
+    await answering;
 
     const [asked] = blocked;
 
@@ -530,7 +618,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
       throw new CliError(
         options.signal.aborted ? "canceled" : "run_stopped",
-        "The run was stopped before it answered, so the message was taken back.",
+        followed === null
+          ? "The message was taken back before a run took it."
+          : "The run was stopped before it answered, so the message was taken back.",
         { next: [open] },
       );
     }
@@ -539,7 +629,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
       report({ state: "error", msg: "Lost the connection to the Nyte server" });
 
       throw new CliError(
-        "network_error",
+        options.signal.aborted ? "canceled" : "network_error",
         "The Nyte server closed the connection before the run ended.",
         { next: [open] },
       );
@@ -603,6 +693,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
     return 0;
   } finally {
     if (stop !== null) options.signal.removeEventListener("abort", stop);
+    prompting.abort();
     watching.abort();
     server.close();
   }

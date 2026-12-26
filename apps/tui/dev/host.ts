@@ -87,6 +87,7 @@ export function remount(next: Mount): void {
     model: state.model,
     thinking: state.thinking,
     browser: state.browser,
+    host: state.host,
     color: live.color,
   };
 

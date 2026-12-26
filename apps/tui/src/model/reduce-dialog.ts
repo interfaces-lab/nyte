@@ -21,11 +21,12 @@ import {
   emptied,
   FOCUS,
   HELP,
-  interrupt,
   completionItems,
+  highlightedRow,
   openTree,
   readEarlier,
   stay,
+  stopRun,
   toggleExpanded,
 } from "./steps.ts";
 import { expandPastes } from "./pastes.ts";
@@ -99,11 +100,14 @@ export function move(state: State, by: number): Step {
         : (index + by + count) % count;
 
   if (state.dialog?.kind === "list") {
-    const count = dialogItems(state, state.dialog).length;
+    const items = dialogItems(state, state.dialog);
 
     return stay({
       ...state,
-      dialog: { ...state.dialog, selected: wrap(state.dialog.selected, count) },
+      dialog: {
+        ...state.dialog,
+        selected: wrap(highlightedRow(state.dialog, items), items.length),
+      },
     });
   }
 
@@ -252,7 +256,8 @@ export function accept(state: State): Step {
   if (dialog.kind === "joining") return stay(state);
 
   if (dialog.kind === "prompt") return acceptPrompt(state, dialog);
-  const item = dialogItems(state, dialog)[dialog.selected];
+  const items = dialogItems(state, dialog);
+  const item = items[highlightedRow(dialog, items)];
 
   return item === undefined ? stay(state) : acceptItem(state, dialog, item.id);
 }
@@ -602,18 +607,18 @@ function runCommand(state: State, id: string): Step {
 
   switch (id) {
     case "new":
-      return stay(state, { kind: "new-chat", draft: "" });
+      return stay(state, { kind: "new-chat", draft: null });
     case "clone":
       return stay(
         { ...state, dialog: null, notice: { tone: "dim", text: "Cloning the chat…" } },
-        { kind: "fork", chat: state.chat.id, entry: null, draft: "" },
+        { kind: "fork", chat: state.chat.id, entry: null, draft: null },
       );
     case "rename":
       return prompt(state, { kind: "rename" }, view?.info.title ?? "");
     case "search":
       return prompt(state, { kind: "search", folder: chatFolder(state) });
     case "stop":
-      return interrupt(state);
+      return stopRun(state);
     case "question":
       return stay({ ...state, later: null, option: 0 }, FOCUS);
     case "compact":
@@ -691,7 +696,8 @@ function runCommand(state: State, id: string): Step {
 
 export function listKey(state: State, dialog: List, key: string): Step {
   const { purpose } = dialog;
-  const selected = dialogItems(state, dialog)[dialog.selected]?.id;
+  const rows = dialogItems(state, dialog);
+  const selected = rows[highlightedRow(dialog, rows)]?.id;
 
   if (purpose.kind === "models" && selected !== undefined) {
     const model = readModelKey(selected);

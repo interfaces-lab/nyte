@@ -15,15 +15,23 @@ function runEditor(command: string, file: string): Promise<void> {
       shell: process.platform === "win32",
     });
 
-    child.once("error", reject);
+    child.once("error", (cause) =>
+      reject(
+        new Error(
+          "code" in cause && cause.code === "ENOENT"
+            ? `Couldn't find the editor ${program}.`
+            : `Couldn't start the editor ${program}: ${cause.message}`,
+        ),
+      ),
+    );
     child.once("exit", (code, signal) => {
       if (code === 0) resolve();
       else {
         reject(
           new Error(
             signal === null
-              ? `External editor exited with code ${String(code)}`
-              : `External editor exited from ${signal}`,
+              ? `The editor ${program} ended with exit code ${String(code)}, so the message is unchanged.`
+              : `The editor ${program} was ended by ${signal}, so the message is unchanged.`,
           ),
         );
       }
@@ -31,12 +39,11 @@ function runEditor(command: string, file: string): Promise<void> {
   });
 }
 
-export async function editInExternalEditor(
-  text: string,
-  configured: string | null,
-): Promise<string> {
+export async function editInExternalEditor(text: string): Promise<string> {
   const fallback = process.platform === "win32" ? "notepad" : "nano";
-  const command = configured ?? process.env["VISUAL"] ?? process.env["EDITOR"] ?? fallback;
+  const command =
+    [process.env["VISUAL"], process.env["EDITOR"]].find((named) => (named?.trim() ?? "") !== "") ??
+    fallback;
   const directory = await mkdtemp(join(tmpdir(), "nyte-editor-"));
 
   try {

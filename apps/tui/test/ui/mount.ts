@@ -1,9 +1,9 @@
-import { SyntaxStyle } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { RendererContext, _render, createComponent } from "@opentui/solid";
 import { createMemo, createRoot } from "solid-js";
 import { AppProvider } from "../../src/app/context.tsx";
 import type { App } from "../../src/app/context.tsx";
+import { syntaxStyles } from "../../src/app/mount.ts";
 import { createStore } from "../../src/app/store.ts";
 import { themeFor } from "../../src/lib/theme.ts";
 import type { Effect } from "../../src/model/effect.ts";
@@ -19,14 +19,11 @@ export async function mountUi(options: {
 }) {
   const setup = await createTestRenderer({ width: options.width, height: options.height });
   const theme = themeFor("auto", "dark", true);
-  const style = SyntaxStyle.fromStyles(
-    { default: { fg: theme.foreground } },
-    setup.renderer.nativeScene,
-  );
+  const syntax = syntaxStyles(theme, setup.renderer);
   const { store, dispose, unmount } = createRoot((end) => {
     const mounted = createStore(options.state, options.onEffect ?? (() => undefined));
     const shownTheme = createMemo(() => theme);
-    const shownSyntax = createMemo(() => ({ normal: style, subtle: style }));
+    const shownSyntax = createMemo(() => syntax);
 
     const stop = _render(
       () =>

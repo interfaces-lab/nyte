@@ -109,7 +109,7 @@ export function Composer(): JSX.Element {
       }
 
       if (area.plainText !== op.text) area.setText(op.text);
-      area.cursorOffset = op.cursor;
+      area.cursorOffset = area.editBuffer.stringIndexToCellOffset(op.cursor);
       report();
     });
 
