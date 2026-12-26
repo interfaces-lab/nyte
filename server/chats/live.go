@@ -131,7 +131,7 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 		chat := work.chat
 		was, did := work.retry(), work.doing()
 		item := work.draft.append(work.head, p)
-		moved := (was == nil) != (work.retry() == nil) || (work.isChild && !work.doing().same(did))
+		moved := (was == nil) != (work.retry() == nil) || (work.parent != nil && !work.doing().same(did))
 		var input *ToolInput
 		if item != nil && item.kind == LiveToolInput {
 			input = &ToolInput{Chat: chat, Run: p.Run, Call: p.Item, Name: item.name, Input: item.text.String(), Ended: work.ended}

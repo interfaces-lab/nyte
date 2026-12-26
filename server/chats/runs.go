@@ -385,9 +385,12 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.N
 		model := cmp.Or(run.Model, chat.Model, chosen.Model)
 		asked, end := context.WithCancel(context.Background())
 		work = &working{
-			run: run.ID, connection: engine.Connection, chat: run.Chat, model: model, isChild: chat.Parent != nil, compacts: run.Compact != nil, folder: chat.Folder,
+			run: run.ID, connection: engine.Connection, chat: run.Chat, model: model, compacts: run.Compact != nil, folder: chat.Folder, began: time.Now(),
 			reach: Reach{Kinds: tools, Agents: startsAgents(chat)}, ended: asked, end: end, external: run.External, head: *chat.Head, usage: run.Usage,
 			answered: map[string]id.Entry{}, calls: map[string]*ToolCall{}, unsaved: map[string]*unsavedCalls{},
+		}
+		if chat.Parent != nil {
+			work.parent = &chat.Parent.Chat
 		}
 		for _, node := range path {
 			if node.Run == run.ID {

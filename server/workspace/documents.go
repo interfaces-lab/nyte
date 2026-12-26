@@ -119,6 +119,8 @@ type document struct {
 	kept               int
 	seen               fs.FileInfo
 	woken              chan struct{}
+	// typed is when a client last changed the text.
+	typed time.Time
 }
 
 // place is a document's file as the folder of a call reaches it.
@@ -150,6 +152,7 @@ func (w *Workspace) document(folder, path string) (*document, place, func(), err
 		w.mu.Lock()
 		if doc = w.documents[file]; doc == nil {
 			doc, w.documents[file] = read, read
+			w.wakeDocuments()
 			t.hold()
 			for root, other := range w.trees {
 				if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
@@ -175,6 +178,7 @@ func (w *Workspace) release(doc *document) {
 	doc.mu.Lock()
 	if !doc.Dirty {
 		delete(w.documents, doc.key)
+		w.wakeDocuments()
 		close(doc.woken)
 		w.left(&doc.tree.lease, func() { w.unwatch(doc.tree) })
 	}
@@ -316,6 +320,7 @@ func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParam
 		if err := doc.apply(p.Changes, p.Origin); err != nil {
 			return revised{}, err
 		}
+		doc.typed = time.Now()
 		if clean && p.Base != nil && *p.Base != doc.base && *p.Base != doc.text {
 			sum := sha256.Sum256([]byte(*p.Base))
 			doc.base, doc.made = *p.Base, version(sum[:])
@@ -570,6 +575,33 @@ func (d *document) setBase(base, made string, seen fs.FileInfo) {
 func (d *document) wake() {
 	close(d.woken)
 	d.woken = make(chan struct{})
+}
+
+// Documents has every document under a folder, by its path in it, with when a
+// client last changed its text: never, when it holds what the disk last gave
+// it. The channel is closed when one opens or closes.
+func (w *Workspace) Documents(folder string) (map[string]time.Time, <-chan struct{}) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	typed := map[string]time.Time{}
+	for file, doc := range w.documents {
+		rel, err := filepath.Rel(folder, file)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		doc.mu.Lock()
+		typed[rel] = doc.typed
+		if doc.Origin == "disk" {
+			typed[rel] = time.Time{}
+		}
+		doc.mu.Unlock()
+	}
+	return typed, w.documented
+}
+
+func (w *Workspace) wakeDocuments() {
+	close(w.documented)
+	w.documented = make(chan struct{})
 }
 
 func (w *Workspace) Open(folder string) []string {

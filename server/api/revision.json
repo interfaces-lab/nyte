@@ -1,5 +1,5 @@
 {
-  "revision": 24,
+  "revision": 25,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -123,6 +123,7 @@
     "language.rename": 16,
     "language.uses": 16,
     "mcp.logout": 18,
+    "problems.watch": 25,
     "profile.capture": 11,
     "profile.lines": 11,
     "profile.peek": 11,

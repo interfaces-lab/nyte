@@ -5137,6 +5137,24 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "problems.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/problems.Found" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the problems the language servers find in a folder's open files and in the files that runs change there, as language.diagnostics has them for each. Every event is a full snapshot: replace what you hold with it. A problem that appeared after a file was changed on disk while a run was going, but not by documents.save, names the chats of the runs going then in during. That says when it appeared, not that the agent made it or will fix it. A problem that appeared after a client changed a document's text later than that names none. Once a run ends its chat is named no more, and what is left is a problem like any other. The run of a subagent is named only when its parent's isn't. A file that a run changed stays in the snapshot after the run until it has no problem. What was found is kept while a client watches the folder.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "profile.capture": {
       "type": "object",
       "properties": {
@@ -10266,6 +10284,49 @@
       },
       "required": ["port", "address", "pid"]
     },
+    "problems.File": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "description": "relative to the folder, with slashes" },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problems.Problem" } }
+      },
+      "required": ["path", "problems"]
+    },
+    "problems.Found": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/problems.File" },
+          "description": "the files with problems, by path"
+        },
+        "unchecked": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the files changed during a run that is going whose problems are not known: their language server failed, or more than 100 files were changed"
+        }
+      },
+      "required": ["files"]
+    },
+    "problems.Problem": {
+      "type": "object",
+      "properties": {
+        "diagnostic": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "as the language server sent it"
+        },
+        "during": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id.Chat" },
+          "description": "the chats whose runs were going when the problem appeared and still are; absent when it is not from a run that is going"
+        },
+        "older": {
+          "type": "boolean",
+          "description": "with during: the file was not checked before the run changed the folder, so the problem may have been there before it"
+        }
+      },
+      "required": ["diagnostic"]
+    },
     "resources.Catalog": {
       "type": "object",
       "properties": {
@@ -11908,6 +11969,7 @@
     "models.watch",
     "ports.forward",
     "ports.watch",
+    "problems.watch",
     "profile.capture",
     "profile.lines",
     "profile.peek",
@@ -12058,7 +12120,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "b6fc0eb78e16",
+  "hash": "0e23030a4343",
   "services": {
     "type": "object",
     "properties": {

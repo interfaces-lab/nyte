@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
@@ -19,9 +20,10 @@ type working struct {
 	connection uint64
 	chat       id.Chat
 	model      *store.Model
-	isChild    bool
 	compacts   bool
 	folder     string
+	began      time.Time
+	parent     *id.Chat
 	reach      Reach
 	ended      context.Context
 	end        context.CancelFunc
@@ -195,6 +197,30 @@ func (c *Chats) Working() (int, <-chan struct{}) {
 	defer c.mu.Unlock()
 
 	return len(c.working), c.workingChanged
+}
+
+// AtWork is a run an engine works on now.
+type AtWork struct {
+	Run    id.Run
+	Chat   id.Chat
+	Parent *id.Chat
+	Folder string
+	Began  time.Time
+}
+
+// AtWork lists the runs engines work on, but for compactions, the longest at
+// it first, and answers with a channel closed when a run starts or ends.
+func (c *Chats) AtWork() ([]AtWork, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var going []AtWork
+	for _, work := range c.working {
+		if !work.compacts {
+			going = append(going, AtWork{Run: work.run, Chat: work.chat, Parent: work.parent, Folder: work.folder, Began: work.began})
+		}
+	}
+	slices.SortFunc(going, func(a, b AtWork) int { return a.Began.Compare(b.Began) })
+	return going, c.workingChanged
 }
 
 func (c *Chats) wakeWorking() {

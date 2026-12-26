@@ -1227,6 +1227,19 @@ export interface PortsPort {
   pid: number;
   command?: string;
 }
+export interface ProblemsFile {
+  path: string;
+  problems: ProblemsProblem[];
+}
+export interface ProblemsFound {
+  files: ProblemsFile[];
+  unchecked?: string[];
+}
+export interface ProblemsProblem {
+  diagnostic: ApiJSONObject;
+  during?: IdChat[];
+  older?: boolean;
+}
 export interface ResourcesCatalog {
   home?: string;
   trusted: boolean;
@@ -3638,6 +3651,13 @@ export interface Methods {
     events: PortsListening;
     result: {};
   };
+  "problems.watch": {
+    params: {
+      folder: AbsPath;
+    };
+    events: ProblemsFound;
+    result: {};
+  };
   "profile.capture": {
     params: {
       folder: AbsPath;
@@ -5092,6 +5112,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "problems.watch": {
+    "since": 25,
+    "repeatable": true,
+    "stream": true
+  },
   "profile.capture": {
     "since": 11
   },
@@ -5295,4 +5320,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":24,"oldestServer":0} as const;
+export const api = {"revision":25,"oldestServer":0} as const;

@@ -485,9 +485,20 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 	return in.call(ctx, method, params)
 }
 
-func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func([]api.JSONObject) error) error {
-	_, err := l.diagnostics(ctx, api.Owner{}, fileParams{Folder: abs.Path(folder), Path: path}, func(d diagnosed) error { return emit(d.Diagnostics) })
-	return err
+func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
+	var sent []api.JSONObject
+	first := true
+	return api.None{}, l.Diagnostics(ctx, string(p.Folder), p.Path, func(found []api.JSONObject, _ bool) error {
+		if !first && sameDiagnostics(found, sent) {
+			return nil
+		}
+		first, sent = false, found
+		return emit(diagnosed{Diagnostics: found})
+	})
+}
+
+func sameDiagnostics(a, b []api.JSONObject) bool {
+	return slices.EqualFunc(a, b, func(a, b api.JSONObject) bool { return bytes.Equal(a, b) })
 }
 
 func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (tokened, error) {
@@ -514,14 +525,18 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 	return tokened{Types: in.legend.Types, Modifiers: in.legend.Modifiers, Data: answer.Data}, nil
 }
 
-func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
-	t, err := locate(string(p.Folder), p.Path)
+// Diagnostics is language.diagnostics for the server's own callers. checked is
+// false while a server that publishes what it finds has said nothing of the
+// file yet, so that it has no diagnostics says nothing of the file either.
+func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool) error) error {
+	t, err := locate(folder, path)
 	if err != nil {
-		return api.None{}, err
+		return err
 	}
 	uri := t.uri()
 	var (
 		sent    []api.JSONObject
+		told    bool
 		params  textDocParams
 		release func()
 	)
@@ -538,35 +553,37 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 			release()
 		}
 		if release = done; err != nil {
-			return api.None{}, err
+			return err
 		}
 		changed, err := in.sync(t)
 		if err != nil {
-			return api.None{}, err
+			return err
 		}
-		diagnostics, _, published := in.published(uri)
+		diagnostics, version, published := in.published(uri)
 		in.mu.Lock()
 		refreshed := in.refreshed
 		in.mu.Unlock()
 		if in.pulling {
 			result, err := in.call(ctx, "textDocument/diagnostic", params)
 			if err != nil {
-				return api.None{}, err
+				return err
 			}
 			var report struct {
 				Items []api.JSONObject `json:"items"`
 			}
 			if err := json.Unmarshal(result, &report); err != nil {
-				return api.None{}, err
+				return err
 			}
 			diagnostics = append(report.Items, diagnostics...)
 		}
 
-		if first || !slices.EqualFunc(diagnostics, sent, func(a, b api.JSONObject) bool { return bytes.Equal(a, b) }) {
-			if err := emit(diagnosed{Diagnostics: diagnostics}); err != nil {
-				return api.None{}, err
+		// Only some servers say the version they publish for.
+		checked := in.pulling || version != nil || !first
+		if first || checked != told || !sameDiagnostics(diagnostics, sent) {
+			if err := emit(diagnostics, checked); err != nil {
+				return err
 			}
-			sent = diagnostics
+			sent, told = diagnostics, checked
 		}
 
 		select {
@@ -575,12 +592,12 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 		case <-refreshed:
 		case <-in.done:
 		case <-ctx.Done():
-			return api.None{}, ctx.Err()
+			return ctx.Err()
 		}
 		select {
 		case <-time.After(settleFor):
 		case <-ctx.Done():
-			return api.None{}, ctx.Err()
+			return ctx.Err()
 		}
 	}
 }

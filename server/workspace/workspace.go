@@ -26,6 +26,8 @@ type Workspace struct {
 	repos, folders map[string]*repository
 	trees          map[string]*tree
 	documents      map[string]*document
+	// documented is closed when a document opens or closes.
+	documented chan struct{}
 
 	changing sync.RWMutex
 	stopping bool
@@ -50,7 +52,7 @@ type written struct {
 }
 
 func New(dir string, review Reviewer) *Workspace {
-	return &Workspace{dir: dir, review: review, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}}
+	return &Workspace{dir: dir, review: review, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, documented: make(chan struct{})}
 }
 
 func (w *Workspace) Close() error {

@@ -35,6 +35,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/models"
 	"github.com/interfaces-lab/nyte/server/modules/observe"
 	"github.com/interfaces-lab/nyte/server/modules/ports"
+	"github.com/interfaces-lab/nyte/server/modules/problems"
 	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/modules/review"
 	"github.com/interfaces-lab/nyte/server/modules/secrets"
@@ -557,6 +558,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.review.Methods(),
 		s.terminals.Methods(),
 		s.language.Methods(),
+		problems.New(s.files, s.language, s.chats.AtWork).Methods(),
 		s.code.Methods(),
 		s.tests.Methods(),
 		s.debug.Methods(),
