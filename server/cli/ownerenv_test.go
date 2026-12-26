@@ -100,6 +100,10 @@ func TestAWindowReadsItsChatsWhileTheLoginShellStillStarts(t *testing.T) {
 		cancel()
 	}
 
+	if status, stderr, code := runNyte(t, home, "server", "status"); code != 0 || !strings.Contains(status, "Memory") {
+		t.Errorf("nyte server status while the login shell starts = exit %d, %q %s; want all it reports", code, status, stderr)
+	}
+
 	var workspaces struct {
 		Workspaces []struct {
 			Git bool `json:"git"`

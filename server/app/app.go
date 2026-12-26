@@ -396,7 +396,7 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 // after the server or stop it. They answer from the store and from memory and
 // start no program, so they don't wait for the owner's environment.
 var storeOnly = []string{
-	"server.version", "server.watch", "server.stop",
+	"server.version", "server.watch", "server.memory", "server.stop",
 	"desks.watch", "desks.create", "desks.change", "chats.watch", "turns.watch",
 	"activity.watch", "models.watch", "settings.watch",
 }
