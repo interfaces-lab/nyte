@@ -116,25 +116,28 @@ function HighlightedCode({
       : // oxlint-disable-next-line react/refs -- feeding the same code twice adds nothing, so a repeated or discarded render stays correct
         highlightLines(runtime, stream, code, language, streaming);
 
-  if (lines === undefined) return <code>{code}</code>;
-
   return (
-    <code>
-      {lines.map((html, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- a line's number is its identity; a block that streams only grows at its end
-        <Fragment key={index}>
-          {index > 0 && "\n"}
-          <span dangerouslySetInnerHTML={{ __html: html }} />
-        </Fragment>
-      ))}
-    </code>
+    <>
+      {language !== "" && <LoadHighlighter />}
+      <code>
+        {lines === undefined
+          ? code
+          : lines.map((html, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- a line's number is its identity; a block that streams only grows at its end
+              <Fragment key={index}>
+                {index > 0 && "\n"}
+                <span dangerouslySetInnerHTML={{ __html: html }} />
+              </Fragment>
+            ))}
+      </code>
+    </>
   );
 }
 
-function useHighlighter(language: string): void {
-  useMountEffect(() => {
-    if (language !== "") void loadDeferred("highlight").catch(() => undefined);
-  });
+function LoadHighlighter(): null {
+  useMountEffect(() => void loadDeferred("highlight").catch(() => undefined));
+
+  return null;
 }
 
 export function CodeText({
@@ -144,11 +147,7 @@ export function CodeText({
   readonly code: string;
   readonly language: string;
 }): ReactElement {
-  const language = codeLanguage(asked);
-
-  useHighlighter(language);
-
-  return <HighlightedCode code={code} language={language} streaming={false} />;
+  return <HighlightedCode code={code} language={codeLanguage(asked)} streaming={false} />;
 }
 
 export function CodeBlock({
@@ -163,8 +162,6 @@ export function CodeBlock({
   const language = codeLanguage(asked);
   const confirmation = useCopyConfirmation();
   const copied = confirmation.status === "copied";
-
-  useHighlighter(language);
 
   return (
     <figure {...props(codeBlockStyles.figure)}>

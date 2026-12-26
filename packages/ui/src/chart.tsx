@@ -112,6 +112,8 @@ export interface BarChartProps {
 function tickIndexes(count: number, ticks: number): readonly number[] {
   if (count <= ticks) return Array.from({ length: count }, (_slot, index) => index);
 
+  if (ticks === 1) return [0];
+
   return Array.from({ length: ticks }, (_slot, index) =>
     Math.round((index * (count - 1)) / (ticks - 1)),
   );

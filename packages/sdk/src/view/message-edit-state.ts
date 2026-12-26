@@ -58,7 +58,7 @@ export type UserEditEvent =
 export type SaveDecision =
   | { readonly kind: "busy" }
   | { readonly kind: "empty"; readonly edit: UserEditState }
-  | { readonly kind: "send"; readonly edit: UserEditState; readonly choice: BranchModelChoice };
+  | { readonly kind: "send"; readonly edit: UserEditState };
 
 export function beginEdit(content: UserContent): UserEditState {
   const { text } = content;
@@ -133,6 +133,5 @@ export function decideSave(edit: UserEditState, draft: ComposerContent): SaveDec
   return {
     kind: "send",
     edit: { ...edit, saving: true, error: undefined },
-    choice: { model: edit.model, thinkingLevel: edit.thinkingLevel },
   };
 }

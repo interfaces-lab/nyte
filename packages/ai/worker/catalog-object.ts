@@ -1,8 +1,8 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import shipped from "../models.json" with { type: "json" };
-import { unpublishable } from "../src/catalog.ts";
-import { ACP_REGISTRY_URL, generateCatalog, MODELS_DEV_API_URL } from "./generate.ts";
+import { readCatalog, unpublishable } from "../src/catalog.ts";
+import { generateCatalog, MODELS_DEV_API_URL } from "./generate.ts";
 
 export interface CatalogStorage {
   get(key: string): Promise<unknown>;
@@ -85,13 +85,8 @@ export class CatalogObject {
   }
 
   private async generate(replacing?: unknown): Promise<Response> {
-    const [modelsDev, registry] = await Promise.all([
-      download(MODELS_DEV_API_URL),
-      download(ACP_REGISTRY_URL),
-    ]);
-    const { catalog, problems, refused } = generateCatalog({
-      modelsDev,
-      registry,
+    const { catalog, problems, refused, unread } = generateCatalog({
+      modelsDev: await download(MODELS_DEV_API_URL),
       config: replacing ?? (await this.config()),
       now: new Date(),
     });
@@ -100,11 +95,21 @@ export class CatalogObject {
       return new Response(`Refused: ${refused.join("\n")}`, { status: 400 });
     }
 
+    const saved = await this.storage.get("catalog");
+    const stored = Value.Check(StoredSchema, saved) ? saved : undefined;
+    const published = stored === undefined ? [] : (readCatalog(JSON.parse(stored.body)) ?? []);
+    const lost = published.filter((provider) => unread.includes(provider.id));
+
+    if (lost.length > 0) {
+      throw new Error(
+        `The catalog would lose ${lost.map((provider) => provider.id).join(", ")}, so it stays as it is: ${problems.slice(0, 5).join("; ")}`,
+      );
+    }
+
     if (replacing !== undefined) await this.storage.put("config", replacing);
     const body = JSON.stringify(catalog);
     const etag = await hashEtag(body);
-    const stored = await this.storage.get("catalog");
-    const changed = !Value.Check(StoredSchema, stored) || stored.etag !== etag;
+    const changed = stored?.etag !== etag;
 
     if (changed) await this.storage.put("catalog", { body, etag });
 

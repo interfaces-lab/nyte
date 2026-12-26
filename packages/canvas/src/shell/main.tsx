@@ -36,7 +36,12 @@ import type {
 } from "../protocol/canvas-protocol.ts";
 import { kit } from "../kit/index.ts";
 import { SchemeContext } from "../kit/scheme.ts";
-import { canvasState, reportCanvasState, seedCanvasState } from "../kit/state.ts";
+import {
+  canvasState,
+  followCanvasState,
+  reportCanvasState,
+  seedCanvasState,
+} from "../kit/state.ts";
 import { checkLayout, traceElements, tracedRuntime } from "./layout-check.ts";
 
 interface Failure {
@@ -410,6 +415,10 @@ function receive(data: unknown): void {
     case "part-state":
       state = { ...state, part: message.state };
       paint();
+
+      return;
+    case "state":
+      followCanvasState(message.state);
 
       return;
     case "act-result":

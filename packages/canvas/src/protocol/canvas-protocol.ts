@@ -147,6 +147,7 @@ export type HostMessage =
   | { readonly kind: "open-link-result"; readonly id: JsonRpcId; readonly isError: boolean }
   | { readonly kind: "library-result"; readonly name: CanvasLibrary; readonly source: string }
   | { readonly kind: "part-state"; readonly state: Json }
+  | { readonly kind: "state"; readonly state: CanvasState }
   | { readonly kind: "act-result"; readonly id: JsonRpcId; readonly outcome: Json };
 
 const INITIALIZE = "ui/initialize";
@@ -457,6 +458,12 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     const context = readPartialContext(params);
 
     return context === undefined ? undefined : { kind: "context-changed", context };
+  }
+
+  if (method === STATE) {
+    const state = readState(params?.["state"]);
+
+    return state === undefined ? undefined : { kind: "state", state };
   }
 
   if (method === PART_STATE) {

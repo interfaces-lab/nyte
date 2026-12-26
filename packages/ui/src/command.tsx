@@ -376,7 +376,6 @@ function CommandItem({
   readonly value: unknown;
   readonly leading?: ReactNode;
   readonly meta?: ReactNode;
-  /** What gives way first in a row too narrow for both. Defaults to `label`. */
   readonly cut?: "label" | "meta";
   readonly shortcut?: readonly string[];
 }): ReactElement {
@@ -387,16 +386,7 @@ function CommandItem({
       data-slot="command-item"
       value={value}
       {...rest}
-      {...mergeStyleProps(
-        props(
-          text.base,
-          styles.item,
-          defaultMarker(),
-          xstyle,
-        ),
-        className,
-        style,
-      )}
+      {...mergeStyleProps(props(text.base, styles.item, defaultMarker(), xstyle), className, style)}
     >
       {leading !== undefined && (
         <span aria-hidden="true" {...props(styles.itemLeading)}>

@@ -33,6 +33,11 @@ export function seedCanvasState(state: CanvasState): void {
   if (added) publish();
 }
 
+export function followCanvasState(state: CanvasState): void {
+  for (const [key, value] of Object.entries(state)) values.set(key, value);
+  publish();
+}
+
 export function reportCanvasState(listener: () => void): void {
   report = listener;
 }

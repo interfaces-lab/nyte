@@ -6,11 +6,12 @@ import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { findLayoutRole, flowItems, snapStep } from "./floor.ts";
 import { spaceFlow } from "./layout.tsx";
+import { TONES } from "./tones.ts";
+import type { Tone } from "./tones.ts";
 
 export const FlushCardContext = createContext(false);
 
@@ -124,18 +125,12 @@ export function Section({
 }
 
 const CALLOUT_ICONS = {
+  neutral: "circle-info",
   info: "circle-info",
   success: "checkmark",
   warning: "warning",
   danger: "circle-x",
-} as const satisfies Record<string, IconName>;
-
-const CALLOUT_TONES = {
-  info: surfaceTheme.blue,
-  success: intent.success,
-  warning: intent.warning,
-  danger: intent.danger,
-} as const;
+} as const satisfies Record<Tone, IconName>;
 
 const callout = create({
   root: {
@@ -155,6 +150,7 @@ const callout = create({
     height: type.leadingBase,
     color: role.contentAccent,
   },
+  glyphNeutral: { color: role.contentSecondary },
   title: { gridColumn: 2, color: role.contentPrimary, fontWeight: type.weightSemibold },
   body: { gridColumn: 2, minWidth: 0, color: role.contentSecondary },
 });
@@ -164,16 +160,16 @@ export function Callout({
   title,
   children,
 }: {
-  readonly tone?: "info" | "success" | "warning" | "danger";
+  readonly tone?: Tone;
   readonly title?: string;
   readonly children?: ReactNode;
 }): ReactElement {
   return (
     <div
       role={tone === "danger" || tone === "warning" ? "alert" : "note"}
-      {...props(CALLOUT_TONES[tone], text.base, callout.root)}
+      {...props(TONES[tone], text.base, callout.root)}
     >
-      <span {...props(callout.glyph)}>
+      <span {...props(callout.glyph, tone === "neutral" && callout.glyphNeutral)}>
         <Icon name={CALLOUT_ICONS[tone]} size="sm" />
       </span>
       {title === undefined ? null : <span {...props(callout.title)}>{title}</span>}

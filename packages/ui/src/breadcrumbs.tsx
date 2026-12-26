@@ -31,7 +31,7 @@ const styles = create({
     color: role.contentQuaternary,
   },
   crumb: { minWidth: 0, flexShrink: 1000 },
-  currentCrumb: { flexShrink: 1 },
+  currentCrumb: { flexShrink: 0, maxWidth: "100%" },
   current: { color: role.contentPrimary, fontWeight: type.weightMedium },
 });
 

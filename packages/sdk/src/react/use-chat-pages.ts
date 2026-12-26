@@ -7,6 +7,8 @@ export interface ChatPages {
   readonly rows: readonly ChatsRow[] | undefined;
   readonly more: boolean;
   readonly loadMore: () => void;
+  /** Reads again what the last read failed to. Absent unless it failed. */
+  readonly retry?: () => void;
 }
 
 const WATCH_STEP = 50;
@@ -60,30 +62,38 @@ export function useArchivedChats(
   const key = enabled ? revision : undefined;
   const [pages, setPages] = useState(1);
   const [held, setHeld] = useState<ArchivedPages | undefined>();
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState<string | undefined>();
+  const read = `${String(attempt)} ${String(pages)} ${key ?? ""}`;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Reads archived chats from the server while the Archived filter is on.
   useEffect(() => {
     if (key === undefined) return undefined;
     let current = true;
     void readArchived(connection, pages)
-      .then((read) => {
-        if (current) setHeld({ ...read, key });
+      .then((answer) => {
+        if (!current) return;
+        setHeld({ ...answer, key });
+        setFailed(undefined);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (current) setFailed(read);
+      });
 
     return () => {
       current = false;
     };
-  }, [connection, key, pages]);
+  }, [connection, key, pages, read]);
 
   if (!enabled) return { rows: undefined, more: false, loadMore: () => undefined };
 
   return {
     rows: held?.rows,
-    more: held?.more === true,
+    more: held?.more === true && failed !== read,
     loadMore: () => {
       if (held === undefined || held.key !== key || held.pages !== pages || !held.more) return;
       setPages(pages + 1);
     },
+    ...(failed === read ? { retry: () => setAttempt(attempt + 1) } : {}),
   };
 }

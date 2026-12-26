@@ -1,4 +1,5 @@
 import type { Connection } from "../connect/index.ts";
+import type { CommitTrust } from "./commit-trust.ts";
 import { ServerError } from "../server/client.ts";
 import type {
   IdPush,
@@ -13,6 +14,8 @@ export interface GitActionResult {
   readonly text: string;
   readonly detail?: string;
   readonly url?: string;
+  /** The trust the action waits for. */
+  readonly trust?: CommitTrust;
 }
 
 export function pullRequestBlocker(github: WorkspaceGitHub | undefined): string | undefined {
@@ -77,19 +80,22 @@ function answerLost(cause: unknown): boolean {
 
 /**
  * Commits what is staged. With stage, those paths are staged first, `.` for the whole repository, and
- * unstaged again when the commit is refused.
+ * unstaged again when the commit is refused. With expect, nothing is committed once git.check_commit
+ * would answer another state.
  */
 export async function commitChanges(
   connection: Pick<Connection, "call">,
   folder: string,
   message: string,
   stage?: readonly string[],
+  expect?: string,
 ): Promise<GitActionResult> {
   try {
     await connection.call("git.commit", {
       folder,
       message,
       ...(stage === undefined ? {} : { stage: [...stage] }),
+      ...(expect === undefined ? {} : { expect }),
     });
 
     return { tone: "success", text: "Committed." };
@@ -114,25 +120,108 @@ export async function commitChanges(
   }
 }
 
-/** A pull request pushes its branch first, so a branch that pushes to the default one can't have one. */
-export function defaultBranchBlocker(refs: Result<"git.refs">): string | undefined {
-  const { branch, default: base } = refs;
+/**
+ * Why the branch HEAD is on can't be pushed for a pull request, which may go to no branch but its own.
+ * `remote` is the one the pull request goes into. `git.refs` names the default branch of one remote only,
+ * so git.push asks the remote itself when it is given `pull_request`.
+ */
+export function pullRequestPushBlocker(
+  refs: Result<"git.refs">,
+  remote: string | undefined,
+): string | undefined {
+  const { branch, branches, remotes } = refs;
 
-  if (branch === undefined || base === undefined) return undefined;
-  const named = (ref: string): string => ref.slice(ref.indexOf("/") + 1);
-  const upstream = refs.branches.find((known) => known.name === branch)?.upstream;
-  const remote = base.includes("/");
+  if (branch === undefined) return undefined;
 
-  const same =
-    upstream === undefined
-      ? branch === (remote ? named(base) : base)
-      : remote
-        ? upstream === base
-        : named(upstream) === base;
+  const split = (ref: string) => {
+    const on = remotes
+      .filter((name) => ref.startsWith(`${name}/`))
+      .reduce((longest, name) => (name.length > longest.length ? name : longest), "");
 
-  return same
-    ? `This branch pushes to ${named(base)}, the default branch. Create a branch to open a pull request.`
+    return on === "" ? undefined : { remote: on, name: ref.slice(on.length + 1) };
+  };
+
+  const upstream = branches.find((known) => known.name === branch)?.upstream;
+  const tracked = upstream === undefined ? undefined : split(upstream);
+  const tracksLocal = tracked === undefined && branches.some((known) => known.name === upstream);
+
+  if (upstream !== undefined && !tracksLocal && tracked?.name !== branch) {
+    return `${branch} tracks ${upstream}, so a pull request would push to that branch. Run git branch --unset-upstream to give ${branch} a branch of its own.`;
+  }
+
+  const target = tracked?.remote ?? (remotes.length === 1 ? remotes[0] : undefined) ?? "origin";
+  const base = refs.default === undefined ? undefined : split(refs.default);
+
+  if (base === undefined) {
+    const unknown = remote ?? target;
+
+    return `Git doesn’t know the default branch of ${unknown}. Run git remote set-head ${unknown} --auto in the repository.`;
+  }
+
+  return branch === base.name && (target === base.remote || target === remote)
+    ? `This branch pushes to ${branch}, the default branch. Create a branch to open a pull request.`
     : undefined;
+}
+
+export interface PullRequestPush {
+  readonly folder: string;
+  /** The branch the user means, which has to be the one checked out. */
+  readonly branch: string;
+  /** The remote the pull request goes into. */
+  readonly remote: string | undefined;
+}
+
+const nothingPushed = (detail: string): GitActionResult => ({
+  tone: "error",
+  text: "Nothing was pushed.",
+  detail,
+});
+
+/** Why the branch isn't pushed for the pull request, as far as the repository's own refs tell. */
+export async function refusePullRequestBranch(
+  connection: Pick<Connection, "call">,
+  { folder, branch, remote }: PullRequestPush,
+): Promise<GitActionResult | undefined> {
+  const blocker = await connection
+    .call("git.refs", { folder }, { waits: false })
+    .then(
+      (refs) =>
+        refs.branch === branch
+          ? pullRequestPushBlocker(refs, remote)
+          : `${branch} is no longer checked out.`,
+      errorMessage,
+    );
+
+  return blocker === undefined ? undefined : nothingPushed(blocker);
+}
+
+/** Why git.push would refuse the pull request's branch. Asks before a commit that is only wanted with it. */
+export async function refusePullRequestPush(
+  connection: Pick<Connection, "call" | "supports">,
+  { folder, branch }: PullRequestPush,
+): Promise<GitActionResult | undefined> {
+  if (!connection.supports("git.check_push")) return undefined;
+
+  return connection.call("git.check_push", { folder, pull_request: branch }, { waits: false }).then(
+    () => undefined,
+    (cause: unknown) => nothingPushed(errorMessage(cause)),
+  );
+}
+
+/** Pushes the branch of a pull request, or nothing when that would change another branch. */
+export async function pushForPullRequest(
+  connection: Pick<Connection, "call" | "supports">,
+  push: PullRequestPush & { readonly id: IdPush },
+): Promise<GitActionResult> {
+  return (
+    (await refusePullRequestBranch(connection, push)) ??
+    pushBranch(
+      connection,
+      push.folder,
+      push.id,
+      connection.supports("git.push", "pull_request") ? push.branch : undefined,
+    )
+  );
 }
 
 export function pushResultMessage(result: WorkspacePush): GitActionResult {
@@ -171,8 +260,11 @@ export async function pushBranch(
   connection: Pick<Connection, "call">,
   folder: string,
   id: IdPush,
+  pullRequest?: string,
 ): Promise<GitActionResult> {
-  const pushed = await connection.call("git.push", { folder, id }).then(
+  const params =
+    pullRequest === undefined ? { folder, id } : { folder, id, pull_request: pullRequest };
+  const pushed = await connection.call("git.push", params).then(
     (result) => ({ result, cause: undefined }),
     (cause: unknown) => ({ result: undefined, cause }),
   );
@@ -198,19 +290,38 @@ export async function pushBranch(
     };
   }
 
+  if (
+    pullRequest !== undefined &&
+    pushed.cause instanceof ServerError &&
+    pushed.cause.code === "conflict"
+  ) {
+    return nothingPushed(pushed.cause.message);
+  }
+
   return pushed.result === undefined
     ? (refusedMessage(pushed.cause, "The push") ?? actionFailureMessage(pushed.cause))
     : pushResultMessage(pushed.result);
 }
 
 export async function openPullRequest(
-  connection: Pick<Connection, "call">,
-  folder: string,
-  input: { readonly title?: string; readonly body?: string; readonly draft?: boolean },
+  connection: Pick<Connection, "call" | "supports">,
+  {
+    branch,
+    ...input
+  }: {
+    readonly folder: string;
+    readonly branch: string;
+    readonly title?: string;
+    readonly body?: string;
+    readonly draft?: boolean;
+  },
 ): Promise<GitActionResult> {
   try {
     return pullRequestResultMessage(
-      await connection.call("github.create_pull_request", { folder, ...input }),
+      await connection.call(
+        "github.create_pull_request",
+        connection.supports("github.create_pull_request", "branch") ? { ...input, branch } : input,
+      ),
     );
   } catch (cause) {
     if (cause instanceof ServerError && cause.code === "conflict") {

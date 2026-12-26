@@ -365,6 +365,14 @@ test("a thought the server cut short is read whole, and takes its title from the
       key: "entry_3:0",
       entry: "entry_3",
       created_at: "2026-12-11T16:58:03.000Z",
+      kind: "thinking",
+      text: "a long thought beside the answer, cut",
+      clipped: 9000,
+    },
+    {
+      key: "entry_3:1",
+      entry: "entry_3",
+      created_at: "2026-12-11T16:58:03.000Z",
       kind: "text",
       text: "the answer, cut",
       clipped: 40_000,
@@ -392,6 +400,7 @@ test("a thought the server cut short is read whole, and takes its title from the
 
   expect(clipped).toEqual([
     { key: "entry_1:0", entry: "entry_1", part: 0 },
+    { key: "entry_3:0", entry: "entry_3", part: 0 },
     { key: "entry_3", entry: "entry_3", part: undefined },
   ]);
 

@@ -1,9 +1,10 @@
+import type { Connection } from "../connect/index.ts";
 import type {
   ChatsRetry,
   ChatsRunView,
+  ChatsWithdrawn,
   IdChat,
   Params,
-  Result,
   StoreFile,
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
@@ -26,6 +27,30 @@ export function runTaskState(
     case "completed":
     case undefined:
       return "done";
+  }
+}
+
+/** Which failure holds the chat's queue, when one does. A queue is held after a stop too. */
+export function heldSince({
+  chat,
+  runs,
+}: {
+  readonly chat: { readonly held: boolean };
+  readonly runs: readonly Pick<ChatsRunView, "status" | "failure">[];
+}): string | undefined {
+  const last = runs.at(-1);
+
+  if (!chat.held || last?.status !== "failed") return undefined;
+
+  switch (last.failure) {
+    case "quota":
+      return "Held since the quota ran out";
+    case "auth":
+      return "Held since the sign-in was refused";
+    case "context_window":
+      return "Held since the chat got too long for the model";
+    default:
+      return undefined;
   }
 }
 
@@ -73,11 +98,37 @@ export function stopParams(
   return run.status === "unresponsive" ? { chat, run: run.id, force: true } : { chat, run: run.id };
 }
 
-export function takenBack(
-  stopped: Result<"runs.stop">,
-): { readonly text: string; readonly files: readonly StoreFile[] } | undefined {
-  const withdrawn = stopped.withdrawn ?? [];
+type Caller = Pick<Connection, "call" | "supports">;
 
+/** Stops a run, and leaves what it takes back with the chat until `releaseWithdrawn`. */
+export async function stopRun(
+  connection: Caller,
+  chat: IdChat,
+  run: Pick<ChatsRunView, "id" | "status">,
+): Promise<readonly ChatsWithdrawn[]> {
+  const { withdrawn } = await connection.call("runs.stop", {
+    ...stopParams(chat, run),
+    ...(connection.supports("runs.stop", "keep") ? { keep: true } : {}),
+  });
+
+  return withdrawn ?? [];
+}
+
+/** Tells the server that a draft holds the messages now. Until it hears, it offers them again. */
+export function releaseWithdrawn(
+  connection: Caller,
+  chat: IdChat,
+  messages: readonly ChatsWithdrawn[],
+): void {
+  if (messages.length === 0 || !connection.supports("inbox.release")) return;
+  void connection
+    .call("inbox.release", { chat, items: messages.map(({ id }) => id) })
+    .catch(() => undefined);
+}
+
+export function takenBack(
+  withdrawn: readonly ChatsWithdrawn[],
+): { readonly text: string; readonly files: readonly StoreFile[] } | undefined {
   if (withdrawn.length === 0) return undefined;
 
   return {

@@ -272,7 +272,7 @@ function oneLine(message: string): string | undefined {
     : `${compact.slice(0, NOTICE_LIMIT - 1).trimEnd()}…`;
 }
 
-// The words of `packages/agent/src/api/loop.ts` for a chat that a summary didn't make fit.
+// WARNING: these are the words `packages/agent/src/api/loop.ts` fails a run with.
 const STILL_TOO_LONG = /, even shortened\./u;
 
 const NOT_STARTED = /\bspawn\b|\bE(?:NOENT|ACCES)\b/u;

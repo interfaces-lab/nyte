@@ -31,7 +31,6 @@ export type ComposerDraftEvent =
   | { readonly kind: "saved" }
   | { readonly kind: "refused" }
   | { readonly kind: "lost" }
-  | { readonly kind: "closed" }
   | { readonly kind: "sent" }
   | { readonly kind: "unsent"; readonly view: ComposerView };
 
@@ -100,24 +99,29 @@ function updateShown(draft: ComposerDraft, update: (view: ComposerView) => Compo
     : { ...draft, edit: { ...draft.edit, view: update(draft.edit.view) } };
 }
 
-export function persistedDraft(draft: ComposerDraft): ComposerView {
-  const edit = draft.edit;
-
-  if (
-    edit === undefined ||
+/** What the edit of a queued message has that the message doesn't. */
+export function changedEdit({ edit }: ComposerDraft): ComposerView | undefined {
+  return edit === undefined ||
     (edit.view.document.text === edit.item.text &&
       edit.view.attachments.length === 0 &&
       edit.kept.length === (edit.item.files ?? []).length)
-  ) {
-    return draft.composer;
-  }
-  const held = draft.composer.document.text;
-  const text = held === "" ? edit.view.document.text : `${held}\n\n${edit.view.document.text}`;
+    ? undefined
+    : edit.view;
+}
+
+export function joinViews(first: ComposerView, then: ComposerView): ComposerView {
+  const text = [first.document.text, then.document.text].filter((part) => part !== "").join("\n\n");
 
   return {
-    document: { text, selectionStart: text.length, selectionEnd: text.length },
-    attachments: [...draft.composer.attachments, ...edit.view.attachments],
+    document: text === then.document.text ? then.document : textView(text).document,
+    attachments: [...first.attachments, ...then.attachments],
   };
+}
+
+export function persistedDraft(draft: ComposerDraft): ComposerView {
+  const edit = changedEdit(draft);
+
+  return edit === undefined ? draft.composer : joinViews(draft.composer, edit);
 }
 
 export function nextDraft(draft: ComposerDraft, event: ComposerDraftEvent): ComposerDraft {
@@ -164,32 +168,13 @@ export function nextDraft(draft: ComposerDraft, event: ComposerDraftEvent): Comp
         : { ...draft, edit: { ...draft.edit, saving: false } };
     case "lost":
       return { composer: persistedDraft(draft), edit: undefined };
-    case "closed":
-      return draft.edit === undefined || draft.edit.saving
-        ? draft
-        : { composer: persistedDraft(draft), edit: undefined };
     case "sent":
       return { ...draft, composer: textView("") };
     case "unsent": {
-      const typed = draft.composer.document;
+      const { document, attachments } = draft.composer;
+      const empty = document.text === "" && attachments.length === 0;
 
-      if (typed.text === "" && draft.composer.attachments.length === 0) {
-        return { ...draft, composer: event.view };
-      }
-      const text = [event.view.document.text, typed.text]
-        .filter((part) => part !== "")
-        .join("\n\n");
-
-      return {
-        ...draft,
-        composer: {
-          document:
-            text === typed.text
-              ? typed
-              : { text, selectionStart: text.length, selectionEnd: text.length },
-          attachments: [...event.view.attachments, ...draft.composer.attachments],
-        },
-      };
+      return { ...draft, composer: empty ? event.view : joinViews(event.view, draft.composer) };
     }
     default: {
       const _exhaustive: never = event;

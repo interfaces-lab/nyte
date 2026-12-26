@@ -1,11 +1,15 @@
 import { expect, test } from "vitest";
+import type { Connection } from "../../src/connect/index.ts";
 import type { ChatsRunView } from "../../src/server/client.ts";
 import {
+  heldSince,
+  releaseWithdrawn,
   retryLabel,
   runSpan,
   runTaskState,
   secondsUntil,
   stopControl,
+  stopRun,
   stopParams,
   takenBack,
 } from "../../src/view/run-status.ts";
@@ -23,6 +27,21 @@ test("a going run waits on the owner first, then waits out a retry, else works",
   ).toBe("retrying");
   expect(runTaskState(run({ status: "running", waiting: { on: "subagent" } }))).toBe("working");
   expect(runTaskState(run({ status: "queued" }))).toBe("working");
+});
+
+test("a queue held by a failure says which, and one held otherwise leaves it to the client", () => {
+  const after = (failure: ChatsRunView["failure"], held = true): string | undefined =>
+    heldSince({
+      chat: { held },
+      runs: [run({ status: "completed" }), run({ status: "failed", failure })],
+    });
+
+  expect(after("quota")).toBe("Held since the quota ran out");
+  expect(after("auth")).toBe("Held since the sign-in was refused");
+  expect(after("context_window")).toBe("Held since the chat got too long for the model");
+  expect(after("network")).toBeUndefined();
+  expect(after("quota", false)).toBeUndefined();
+  expect(heldSince({ chat: { held: true }, runs: [run({ status: "completed" })] })).toBeUndefined();
 });
 
 test("an ended run is failed or done, and a stop reads as done", () => {
@@ -76,13 +95,41 @@ test("what a Stop took back joins the messages oldest first, with every file, an
   const note = { path: "/tmp/note.txt", name: "note.txt", mime: "text/plain", size: 4 };
 
   expect(
-    takenBack({
-      withdrawn: [
-        { id: "entry_a", text: "first", files: [note] },
-        { id: "entry_b", text: "" },
-        { id: "entry_c", text: "also" },
-      ],
-    }),
+    takenBack([
+      { id: "entry_a", text: "first", files: [note] },
+      { id: "entry_b", text: "" },
+      { id: "entry_c", text: "also" },
+    ]),
   ).toEqual({ text: "first\n\nalso", files: [note] });
-  expect(takenBack({})).toBeUndefined();
+  expect(takenBack([])).toBeUndefined();
+});
+
+test("a stop leaves its messages with the chat until they are released, where the server can", async () => {
+  const calls: unknown[] = [];
+  const withdrawn = [{ id: "entry_a", text: "Look" }] as const;
+  const server = (keeps: boolean) => {
+    const stub = {
+      supports: () => keeps,
+      call: async (method: string, params: unknown) => {
+        calls.push([method, params]);
+
+        return { withdrawn };
+      },
+    };
+
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls a stop makes
+    return stub as unknown as Connection;
+  };
+
+  for (const keeps of [true, false]) {
+    const connection = server(keeps);
+
+    releaseWithdrawn(connection, "chat_a", await stopRun(connection, "chat_a", run({})));
+  }
+
+  expect(calls).toEqual([
+    ["runs.stop", { chat: "chat_a", run: "run_a", keep: true }],
+    ["inbox.release", { chat: "chat_a", items: ["entry_a"] }],
+    ["runs.stop", { chat: "chat_a", run: "run_a" }],
+  ]);
 });

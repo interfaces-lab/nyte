@@ -133,7 +133,11 @@ export function createOutbox(options: OutboxOptions): Outbox {
   let sending = false;
   let pumping: { readonly id: IdEntry; readonly stop: AbortController } | undefined;
 
-  const uploadOne = async (chat: IdChat, local: LocalFile): Promise<StoreFile> => {
+  const uploadOne = async (
+    chat: IdChat,
+    local: LocalFile,
+    signal: AbortSignal,
+  ): Promise<StoreFile> => {
     if (upload === undefined) {
       throw new ServerError("bad_request", "This connection was opened without an upload.");
     }
@@ -143,17 +147,20 @@ export function createOutbox(options: OutboxOptions): Outbox {
         return await upload({ chat, file: local, signal });
       } catch (cause) {
         if (cause instanceof ServerError && cause.code !== "unavailable") throw cause;
-        if (signal.aborted) throw new ServerError("unavailable", "The connection was closed.");
+        if (signal.aborted) throw new ServerError("unavailable", "The upload was given up.");
         await waitMs(wait, signal);
       }
     }
   };
 
-  const uploadFiles = async (next: { saved: Saved; unsent: Unsent }): Promise<void> => {
+  const uploadFiles = async (
+    next: { saved: Saved; unsent: Unsent },
+    signal: AbortSignal,
+  ): Promise<void> => {
     for (;;) {
       const local = next.saved.files?.find((file) => file.kind === "local");
       if (local === undefined || !queue.has(next.saved.id)) return;
-      const file = await uploadOne(next.saved.chat, local);
+      const file = await uploadOne(next.saved.chat, local, signal);
       if (!queue.has(next.saved.id)) return;
       const saved: Saved = {
         ...next.saved,
@@ -180,7 +187,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
         const opts = { signal: stop.signal };
         pumping = { id: base.id, stop };
         try {
-          await uploadFiles(next);
+          await uploadFiles(next, AbortSignal.any([signal, stop.signal]));
           const { saved } = next;
           if (!queue.has(saved.id)) continue;
           if (saved.kind === "edit") {

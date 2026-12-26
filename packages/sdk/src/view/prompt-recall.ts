@@ -27,7 +27,8 @@ export type PromptRecallEvent =
       readonly history: PromptHistory;
     }
   | { readonly kind: "prompts-failed"; readonly token: number; readonly message: string }
-  | { readonly kind: "ended" };
+  | { readonly kind: "ended" }
+  | { readonly kind: "left" };
 
 export type PromptRecallEffect =
   | {
@@ -64,12 +65,38 @@ export function stepRecall(
         : step(state, draft);
     case "ended":
       return step({ ...state, recall: null, reading: null }, draft);
+    case "left":
+      return step({ ...state, recall: null, reading: null }, withDraftBack(state.recall, draft));
     default: {
       const _exhaustive: never = event;
 
       return _exhaustive;
     }
   }
+}
+
+/** Whether the composer shows a recalled prompt that wasn't changed since. */
+export function showsRecalled(state: PromptRecall, draft: ComposerDraft): boolean {
+  const { recall } = state;
+
+  return (
+    recall !== null &&
+    shownView(draft).document.text === (recall.history.prompts[recall.position] ?? "")
+  );
+}
+
+function withDraftBack(walking: Walking | null, draft: ComposerDraft): ComposerDraft {
+  if (walking === null) return draft;
+  const { text } = shownView(draft).document;
+  const saved = walking.saved.document;
+  const document =
+    text === (walking.history.prompts[walking.position] ?? "") || text.trim() === ""
+      ? saved
+      : saved.text.trim() === ""
+        ? undefined
+        : textView(`${text}\n\n${saved.text}`).document;
+
+  return document === undefined ? draft : updateShown(draft, (view) => ({ ...view, document }));
 }
 
 export function recallTyped(

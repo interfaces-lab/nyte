@@ -499,11 +499,9 @@ export function PieChart({
   }));
 
   const renderReadout = ({ active, activeIndex }: TooltipContentProps): ReactElement | null => {
-    const slice = slices[Number(activeIndex)];
+    const entry = entries[Number(activeIndex)];
 
-    return active && slice !== undefined ? (
-      <Readout title={slice.label} rows={[{ ...slice, value: format(slice.value) }]} />
-    ) : null;
+    return active && entry !== undefined ? <Readout title={entry.id} rows={[entry]} /> : null;
   };
 
   return (

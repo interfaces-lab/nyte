@@ -3,7 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/server/schema.json"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/server/**",
+        "!$TURBO_ROOT$/server/nyte",
+        "!$TURBO_ROOT$/server/**/*_test.go"
+      ]
     }
   }
 }

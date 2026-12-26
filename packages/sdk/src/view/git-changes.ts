@@ -231,26 +231,23 @@ export function revertPaths(target: Pick<RevertTarget, "path" | "from">): readon
   return target.from === undefined ? [target.path] : [target.path, target.from];
 }
 
-export type DiscardOutcome =
-  | { readonly kind: "done" }
-  | { readonly kind: "failed"; readonly reason: string };
-
+/** Answers why the files couldn't go back, or nothing once they have. */
 export async function discardFile(
-  connection: Pick<Connection, "call">,
+  connection: Pick<Connection, "call" | "supports">,
   folder: string | undefined,
   paths: readonly string[],
   staged: boolean,
-): Promise<DiscardOutcome> {
-  try {
-    if (folder === undefined) throw new Error("Open a folder to read its repository");
-    if (staged) await connection.call("git.unstage", { folder, paths: [...paths] });
-    await connection.call("git.discard", { folder, paths: [...paths] });
+): Promise<string | undefined> {
+  if (folder === undefined) return "Open a folder to read its repository";
 
-    return { kind: "done" };
-  } catch (error) {
-    return {
-      kind: "failed",
-      reason: error instanceof Error ? error.message : "Couldn’t discard this file.",
-    };
+  if (staged && !connection.supports("git.discard", "staged")) {
+    return "Reverting staged changes needs a newer Nyte server. Unstage the file, then revert it.";
   }
+
+  return connection
+    .call("git.discard", { folder, paths: [...paths], ...(staged ? { staged } : {}) })
+    .then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : "Couldn’t discard this file."),
+    );
 }

@@ -43,6 +43,12 @@ function collectScopes(
   ];
 }
 
+export function uncheckedLine(observation: ChatsObservation | undefined): string | undefined {
+  if (observation?.state !== "unfinished" && observation?.state !== "unavailable") return undefined;
+
+  return `Code not checked${observation.reason === undefined ? "" : `: ${observation.reason}`}`;
+}
+
 export function observationNotice(
   observation: ChatsObservation | undefined,
 ): ObservationNotice | undefined {

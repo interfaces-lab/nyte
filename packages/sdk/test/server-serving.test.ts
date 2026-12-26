@@ -33,6 +33,7 @@ test("the owner canceling a sign-in aborts the engine's callback, and the owner 
     "models.offered": async () => ({ models: [] }),
     "models.probe": async () => ({ models: [] }),
     "models.add_provider": async () => ({ provider: "", file: "" }),
+    "models.update_agent": unused,
     "accounts.select": unused,
     "accounts.rename": unused,
     "accounts.remove": unused,

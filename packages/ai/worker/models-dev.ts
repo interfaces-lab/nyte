@@ -111,20 +111,24 @@ export interface ModelsDevProvider {
   readonly name: string;
   readonly env: readonly string[];
   readonly models: readonly ModelsDevModel[];
+  readonly problems: readonly string[];
 }
 
 export function readProvider(value: unknown): ModelsDevProvider | string {
   if (!Value.Check(ProviderSchema, value)) return "not a models.dev provider";
   const models: ModelsDevModel[] = [];
+  const problems: string[] = [];
 
   for (const [id, entry] of Object.entries(value.models)) {
     if (entry.type !== "chat") continue;
 
-    if (!Value.Check(ModelSchema, entry)) return `model ${id} does not have the expected shape`;
-    models.push(entry);
+    if (Value.Check(ModelSchema, entry)) models.push(entry);
+    else problems.push(`model ${id} does not have the expected shape`);
   }
 
-  return { id: value.id, name: value.name, env: value.env, models };
+  return models.length === 0 && problems.length > 0
+    ? problems.join("; ")
+    : { id: value.id, name: value.name, env: value.env, models, problems };
 }
 
 export interface CatalogFormat {

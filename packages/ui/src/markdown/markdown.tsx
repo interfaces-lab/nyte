@@ -151,7 +151,7 @@ export function Markdown({
   }, [citing, citeFile]);
   const [tip, setTip] = useState<Tip>();
   const timer = useRef<number | undefined>(undefined);
-  const closedAt = useRef(0);
+  const closedAt = useRef(Number.NEGATIVE_INFINITY);
 
   useMountEffect(() => () => window.clearTimeout(timer.current));
 
@@ -166,7 +166,13 @@ export function Markdown({
   const enter = (target: EventTarget): void => {
     const next = tipFor(target);
 
-    if (next === undefined || next.anchor === tip?.anchor) return;
+    if (next === undefined) return;
+
+    if (next.anchor === tip?.anchor) {
+      window.clearTimeout(timer.current);
+
+      return;
+    }
 
     const recent =
       tip !== undefined || performance.now() - closedAt.current < tooltipTiming.timeout;
@@ -178,7 +184,9 @@ export function Markdown({
     const anchor = tipFor(target)?.anchor;
 
     if (anchor === undefined || (related instanceof Node && anchor.contains(related))) return;
-    schedule(undefined, tooltipTiming.closeDelay);
+
+    if (tip === undefined) window.clearTimeout(timer.current);
+    else schedule(undefined, tooltipTiming.closeDelay);
   };
 
   return (
@@ -613,7 +621,7 @@ function citeFiles(root: HTMLElement, cite: CiteFile): void {
   for (const element of root.querySelectorAll<HTMLElement>(`[${CITE_CODE}]`)) {
     const code = element.localName === "code" ? element : element.querySelector("code");
     const text = code?.innerHTML ?? "";
-    const file = cite(decodeHtml(code?.textContent ?? ""), "code");
+    const file = cite(code?.textContent ?? "", "code");
 
     if ((file !== undefined) !== element.hasAttribute("data-citation")) {
       element.outerHTML = citedCode(text, file);
@@ -621,7 +629,7 @@ function citeFiles(root: HTMLElement, cite: CiteFile): void {
   }
 
   for (const link of root.querySelectorAll<HTMLAnchorElement>(`a[${CITE_LINK}]`)) {
-    const file = cite(decodeHtml(link.getAttribute("href") ?? ""), "link");
+    const file = cite(link.getAttribute("href") ?? "", "link");
 
     if ((file !== undefined) === link.hasAttribute("data-citation")) continue;
     link.querySelector(`.${iconClass.split(" ")[0] ?? ""}`)?.remove();

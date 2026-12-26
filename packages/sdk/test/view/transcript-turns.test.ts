@@ -249,6 +249,36 @@ test("work that follows a saved reply in a run that goes on is shown after it, a
   expect(shown?.replies.map(({ id }) => id)).toEqual(["text:1"]);
 });
 
+test("Worked for counts a run that was tried again from the retry", () => {
+  const sent = Date.UTC(2026, 0, 1, 18);
+  const retried = sent + 14 * 3_600_000;
+  const at = (ms: number): string => new Date(ms).toISOString();
+  const tool: ChatsStep = {
+    key: "call:a",
+    entry: "entry_t",
+    created_at: at(sent + 1000),
+    ended_at: at(sent + 4000),
+    kind: "tool",
+    name: "read",
+    result: "entry_r",
+    outcome: "ok",
+  };
+  const views = transcriptTurns({
+    turns: [
+      turn("entry_1", "run_1", {
+        created_at: at(sent),
+        work: { steps: 2, calls: 1 },
+        answer: { id: "entry_a", created_at: at(retried + 9000), text: "Done." },
+      }),
+    ],
+    runs: [{ ...run("run_1", "completed"), created_at: at(retried) }],
+    work: new Map([["entry_1", steps(tool)]]),
+    live: undefined,
+  });
+
+  expect(views.map((view) => view.workedMs)).toEqual([9000]);
+});
+
 test("Worked for runs from the message that opened the run to where its last reply began", () => {
   const at = (seconds: number): string =>
     new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();

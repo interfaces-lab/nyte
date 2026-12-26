@@ -213,9 +213,7 @@ export function planAttention(input: {
     const told = previous.get(row.id);
     const before = told === undefined ? undefined : readSeen(told);
     const failedAgain =
-      before !== undefined &&
-      row.last_failed !== undefined &&
-      row.last_failed !== before.failedRun;
+      before !== undefined && row.last_failed !== undefined && row.last_failed !== before.failedRun;
 
     const moved =
       before === undefined

@@ -62,7 +62,7 @@ export function EditorPopup({
   side = "bottom",
   role: popupRole,
   onClose,
-  onPointerEnter,
+  onPointerOver,
   onPointerLeave,
   children,
 }: {
@@ -72,7 +72,7 @@ export function EditorPopup({
   readonly side?: "top" | "bottom";
   readonly role?: "status" | "alert";
   readonly onClose: () => void;
-  readonly onPointerEnter?: () => void;
+  readonly onPointerOver?: () => void;
   readonly onPointerLeave?: () => void;
   readonly children: ReactNode;
 }): ReactElement {
@@ -85,7 +85,7 @@ export function EditorPopup({
             aria-label={label}
             role={popupRole}
             xstyle={[styles.popup, widths[width]]}
-            onPointerEnter={onPointerEnter}
+            onPointerOver={onPointerOver}
             onPointerLeave={onPointerLeave}
           >
             <div data-nyte-scrollport="" {...props(styles.scroll)}>

@@ -3,6 +3,7 @@ import type { ChatsRunView, WorkspaceChange, WorkspaceFile } from "../../src/ser
 import {
   changedStatus,
   EMPTY_TREE,
+  discardFile,
   namesRepository,
   patchContent,
   revertConfirmation,
@@ -10,6 +11,7 @@ import {
   revertTarget,
   runComparison,
   scopeFiles,
+  stagedState,
   worktreeComparison,
 } from "../../src/view/git-changes.ts";
 
@@ -133,7 +135,38 @@ test("reverting a conflicted, renamed or uncached file unstages it first", () =>
   expect(revertConfirmation(uncached).title).toBe("Revert Changes");
 });
 
+test("a file staged and changed again is partly staged", () => {
+  expect(stagedState(changed({ index: "modified" }))).toBe("staged");
+  expect(stagedState(changed({ index: "modified", worktree: "modified" }))).toBe("partly");
+  expect(stagedState(changed({ worktree: "modified" }))).toBe("unstaged");
+  expect(stagedState(changed({ conflict: "both_modified" }))).toBe("conflicted");
+});
+
 test("an untracked repository is told apart by its slash", () => {
   expect(namesRepository("nested/")).toBe(true);
   expect(namesRepository("nested/a.ts")).toBe(false);
+});
+
+test("a staged file is reverted in one call, and not at all by a server that takes two", async () => {
+  const calls: unknown[] = [];
+  const server = (takes: boolean) => ({
+    call: async (method: string, params: unknown) => {
+      calls.push([method, params]);
+
+      return { cursor: "1" };
+    },
+    supports: () => takes,
+  });
+  const revert = async (takes: boolean, staged: boolean) =>
+    discardFile(server(takes), "/r", ["a"], staged);
+
+  expect(await revert(true, true)).toBeUndefined();
+  expect(await revert(true, false)).toBeUndefined();
+  expect(await revert(false, false)).toBeUndefined();
+  expect(await revert(false, true)).toContain("needs a newer Nyte server");
+  expect(calls).toEqual([
+    ["git.discard", { folder: "/r", paths: ["a"], staged: true }],
+    ["git.discard", { folder: "/r", paths: ["a"] }],
+    ["git.discard", { folder: "/r", paths: ["a"] }],
+  ]);
 });

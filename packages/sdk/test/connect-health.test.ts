@@ -288,6 +288,33 @@ test("a message discarded while the connection is away isn't sent when it comes 
   connection.close();
 });
 
+test("a message discarded while its upload keeps failing lets the next one go", async () => {
+  const host = fakeHost();
+  let uploads = 0;
+  const connection = open(host.dial, {
+    upload: async () => {
+      uploads += 1;
+      throw new Error("the file is gone");
+    },
+  });
+  const chat = `chat_${crypto.randomUUID()}`;
+
+  await tick();
+  const discarded = connection.outbox.send({
+    chat,
+    text: "with a file",
+    files: [{ kind: "local", name: "a.txt", uri: "/gone/a.txt" }],
+  });
+  const kept = connection.outbox.send({ chat, text: "still wanted" });
+  await tick(1000);
+  expect(uploads).toBeGreaterThan(1);
+  connection.outbox.discard(discarded);
+  await tick(6000);
+
+  expect(connection.outbox.get().map((item) => [item.id, item.state])).toEqual([[kept, "sent"]]);
+  connection.close();
+});
+
 test("a message discarded while its chat is being created isn't sent once the chat is", async () => {
   const host = fakeHost();
   const creates: (() => void)[] = [];

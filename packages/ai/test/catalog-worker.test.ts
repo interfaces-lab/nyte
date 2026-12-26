@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readCatalog, unpublishable } from "../src/catalog.ts";
 import { CatalogObject } from "../worker/catalog-object.ts";
-import { ACP_REGISTRY_URL, generateCatalog, MODELS_DEV_API_URL } from "../worker/generate.ts";
+import { generateCatalog, MODELS_DEV_API_URL } from "../worker/generate.ts";
 
 function chatModel(id: string, api: string) {
   return {
@@ -36,7 +36,22 @@ const MODELS_DEV = {
   },
 };
 
-const REGISTRY = { version: "1.0.0", agents: [] };
+function worker() {
+  const storage = new Map<string, unknown>();
+  const object = new CatalogObject({
+    storage: {
+      get: async (key) => structuredClone(storage.get(key)),
+      put: async (key, value) => {
+        storage.set(key, structuredClone(value));
+      },
+    },
+  });
+
+  return {
+    request: (method: string, path: string, init: RequestInit = {}) =>
+      object.fetch(new Request(`https://models.nyte.sh${path}`, { method, ...init })),
+  };
+}
 
 describe("the catalog Worker", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -44,7 +59,6 @@ describe("the catalog Worker", () => {
   it("writes a row for every models.dev provider over a wire format Nyte speaks, as a client reads it", () => {
     const { catalog, refused } = generateCatalog({
       modelsDev: MODELS_DEV,
-      registry: REGISTRY,
       now: new Date("2026-12-05"),
       config: {
         providers: {
@@ -83,27 +97,54 @@ describe("the catalog Worker", () => {
     );
   });
 
+  it("leaves out a model it can't read, and keeps the catalog when a provider or all of them would be lost", async () => {
+    const broken = { ...chatModel("b", "responses"), limit: undefined };
+    const native = (models: object) => ({
+      ...MODELS_DEV,
+      native: { ...MODELS_DEV.native, models },
+    });
+    let source: object = MODELS_DEV;
+
+    vi.stubGlobal("fetch", async (input: string | URL | Request) =>
+      String(input instanceof Request ? input.url : input) === MODELS_DEV_API_URL
+        ? Response.json(source)
+        : new Response("down", { status: 500 }),
+    );
+    const { request } = worker();
+    const listed = async () =>
+      readCatalog(await (await request("GET", "/v1/catalog.json")).json())?.map((provider) => [
+        provider.id,
+        ...provider.models.map((model) => model.id),
+      ]);
+
+    expect((await request("POST", "/generate")).status).toBe(200);
+    const good = await listed();
+
+    expect(good).toContainEqual(["native", "a"]);
+
+    for (const bad of [native({ b: broken }), { data: MODELS_DEV }, []]) {
+      source = bad;
+      await expect(request("POST", "/generate")).rejects.toThrow();
+      expect(await listed()).toEqual(good);
+    }
+
+    source = native({ c: chatModel("c", "responses"), b: broken });
+    expect(await (await request("POST", "/generate")).json()).toMatchObject({
+      changed: true,
+      problems: expect.arrayContaining(["native: model b does not have the expected shape"]),
+    });
+    expect(await listed()).toContainEqual(["native", "c"]);
+  });
+
   it("refuses a models.json that doesn't fit, and serves an unchanged catalog as 304", async () => {
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input);
 
       if (url === MODELS_DEV_API_URL) return Response.json(MODELS_DEV);
 
-      if (url === ACP_REGISTRY_URL) return Response.json(REGISTRY);
-
       return new Response("not found", { status: 404 });
     });
-    const storage = new Map<string, unknown>();
-    const object = new CatalogObject({
-      storage: {
-        get: async (key) => structuredClone(storage.get(key)),
-        put: async (key, value) => {
-          storage.set(key, structuredClone(value));
-        },
-      },
-    });
-    const request = (method: string, path: string, init: RequestInit = {}) =>
-      object.fetch(new Request(`https://models.nyte.sh${path}`, { method, ...init }));
+    const { request } = worker();
 
     expect((await request("POST", "/generate")).status).toBe(200);
     const first = await request("GET", "/v1/catalog.json");

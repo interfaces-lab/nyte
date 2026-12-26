@@ -255,6 +255,7 @@ export interface ChatsChange {
   waiting?: number;
   waiting_ids?: IdEntry[];
   live?: ChatsLive;
+  withdrawn?: ChatsWithdrawn[];
 }
 export interface ChatsChatHeader {
   id: IdChat;
@@ -596,6 +597,7 @@ export interface CodeAnswer {
   unchecked?: CodeUnchecked[];
   reason?: string;
   declared?: string;
+  untrusted?: string;
 }
 export interface CodeCall {
   path: string;
@@ -1102,18 +1104,23 @@ export interface ImportsSession {
   continuable: boolean;
 }
 export type LanguageCoverage = "complete" | "partial" | "unavailable";
+export interface LanguageOff {
+  why: string;
+  folder?: string;
+}
 export interface LanguageProgress {
   title: string;
   message?: string;
   percentage?: number;
   done?: boolean;
 }
-export type LanguageState = "starting" | "ready" | "failed" | "missing";
+export type LanguageState = "starting" | "ready" | "failed" | "missing" | "untrusted";
 export interface LanguageStatus {
   name: string;
   root: string;
   state: LanguageState;
   message?: string;
+  untrusted?: string;
   progress?: LanguageProgress;
   declared?: string;
 }
@@ -1181,6 +1188,8 @@ export interface ModelsProvider {
   limits?: ModelsLimits;
   models: ModelsModel[];
   offers?: number;
+  version?: string;
+  update?: ModelsUpdate;
 }
 export interface ModelsSignIn {
   method: string;
@@ -1197,6 +1206,14 @@ export interface ModelsStep {
   options?: ModelsOption[];
 }
 export type ModelsStepType = "open" | "paste" | "choose" | "waiting" | "done" | "failed";
+export interface ModelsUpdate {
+  latest: string;
+  command: string;
+  runs?: boolean;
+  state?: ModelsUpdateState;
+  message?: string;
+}
+export type ModelsUpdateState = "waiting" | "running" | "failed";
 export interface ModelsView {
   connected: boolean;
   providers: ModelsProvider[];
@@ -1268,6 +1285,12 @@ export interface ResourcesSkill {
   description: string;
   scope: ResourcesScope;
   path: string;
+}
+export interface ReviewEdit {
+  start: number;
+  end: number;
+  at: number;
+  text: string;
 }
 export interface ReviewFile {
   path: string;
@@ -1683,6 +1706,7 @@ export interface WorkspaceChange {
   repository?: WorkspaceRepository;
   files: WorkspaceFile[];
   more?: number;
+  more_staged?: number;
 }
 export interface WorkspaceChanged {
   path: string;
@@ -1775,12 +1799,15 @@ export interface WorkspaceMatch {
   text: string;
 }
 export interface WorkspaceOpened {
+  id?: string;
   version: number;
   text?: string;
   from?: number;
   edits?: WorkspaceEdit[];
   path?: string;
   base?: string;
+  restored?: string[];
+  kept?: string;
   origin?: string;
   disk: string;
   dirty?: boolean;
@@ -1832,10 +1859,15 @@ export interface WorkspaceRepository {
   branch?: string;
   upstream?: WorkspaceUpstream;
   operation?: string;
+  withheld?: string[];
 }
 export interface WorkspaceRevision {
+  id?: string;
   version: number;
   text: string;
+  path?: string;
+  restored?: string[];
+  kept?: string;
   origin?: string;
   disk: string;
   dirty?: boolean;
@@ -3024,10 +3056,12 @@ export interface Methods {
     params: {
       folder: AbsPath;
       path: string;
+      id?: string;
       version: number;
       changes: WorkspaceEdit[];
       origin?: string;
       base?: string;
+      restores?: string;
     };
     result: {
       version: number;
@@ -3037,6 +3071,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       path: string;
+      id?: string;
     };
     events: WorkspaceOpened;
     result: {};
@@ -3045,6 +3080,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       path: string;
+      id?: string;
     };
     result: WorkspaceRevision;
   };
@@ -3052,7 +3088,9 @@ export interface Methods {
     params: {
       folder: AbsPath;
       path: string;
+      id?: string;
       merge?: boolean;
+      version?: number;
     };
     result: {
       version: number;
@@ -3062,6 +3100,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       path: string;
+      id?: string;
       overwrite?: boolean;
     };
     result: {
@@ -3260,6 +3299,29 @@ export interface Methods {
       files: WorkspaceChanged[];
     };
   };
+  "git.check_commit": {
+    params: {
+      folder: AbsPath;
+      stage?: string[];
+      push?: boolean;
+    };
+    result: {
+      folder?: string;
+      commit: string[];
+      push: string[];
+      state: string;
+    };
+  };
+  "git.check_push": {
+    params: {
+      folder: AbsPath;
+      pull_request: string;
+    };
+    result: {
+      remote: string;
+      ref: string;
+    };
+  };
   "git.checkout": {
     params: {
       folder: AbsPath;
@@ -3274,6 +3336,7 @@ export interface Methods {
       folder: AbsPath;
       message: string;
       stage?: string[];
+      expect?: string;
     };
     result: {
       cursor: ApiCursor;
@@ -3283,6 +3346,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       paths: string[];
+      staged?: boolean;
     };
     result: {
       cursor: ApiCursor;
@@ -3328,6 +3392,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       id: IdPush;
+      pull_request?: string;
     };
     result: WorkspacePush;
   };
@@ -3377,6 +3442,7 @@ export interface Methods {
   "github.create_pull_request": {
     params: {
       folder: AbsPath;
+      branch?: string;
       title?: string;
       body?: string;
       draft?: boolean;
@@ -3430,6 +3496,13 @@ export interface Methods {
     };
     result: {};
   };
+  "inbox.release": {
+    params: {
+      chat: IdChat;
+      items: IdEntry[];
+    };
+    result: {};
+  };
   "inbox.remove": {
     params: {
       chat: IdChat;
@@ -3452,6 +3525,7 @@ export interface Methods {
     };
     events: {
       diagnostics: ApiJSONObject[];
+      off?: LanguageOff;
     };
     result: {};
   };
@@ -3617,6 +3691,14 @@ export interface Methods {
       }[];
     };
     result: {};
+  };
+  "models.update_agent": {
+    params: {
+      provider: string;
+    };
+    result: {
+      version?: string;
+    };
   };
   "models.watch": {
     params: {};
@@ -3798,6 +3880,16 @@ export interface Methods {
       answer: CodeAnswer;
     };
   };
+  "programs.find": {
+    params: {
+      name: string;
+      path: string[];
+      outside?: string[];
+    };
+    result: {
+      command?: string[];
+    };
+  };
   "review.keep": {
     params: {
       folder: AbsPath;
@@ -3815,6 +3907,20 @@ export interface Methods {
     };
     result: {
       kept: number;
+    };
+  };
+  "review.undo": {
+    params: {
+      folder: AbsPath;
+      path: string;
+      version: number;
+      id?: string;
+      document: number;
+      edit?: ReviewEdit;
+    };
+    result: {
+      left?: number;
+      removed?: boolean;
     };
   };
   "review.watch": {
@@ -3859,6 +3965,8 @@ export interface Methods {
       compact?: StoreCompaction;
       untitled?: boolean;
       cut_off?: boolean;
+      untrusted?: boolean;
+      distrust?: string[];
       tools?: ChatsToolKind[];
     };
     result: {
@@ -3892,6 +4000,8 @@ export interface Methods {
       compact?: StoreCompaction;
       untitled?: boolean;
       cut_off?: boolean;
+      untrusted?: boolean;
+      distrust?: string[];
       tools?: ChatsToolKind[];
     };
     result: {
@@ -3917,6 +4027,8 @@ export interface Methods {
       compact?: StoreCompaction;
       untitled?: boolean;
       cut_off?: boolean;
+      untrusted?: boolean;
+      distrust?: string[];
       tools?: ChatsToolKind[];
     };
     result: {
@@ -4004,11 +4116,19 @@ export interface Methods {
     };
     result: {};
   };
+  "runs.spend": {
+    params: {
+      run: IdRun;
+      usage: StoreUsage;
+    };
+    result: {};
+  };
   "runs.stop": {
     params: {
       chat: IdChat;
       run: IdRun;
       force?: boolean;
+      keep?: boolean;
     };
     result: {
       withdrawn?: ChatsWithdrawn[];
@@ -4109,6 +4229,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      stopping_at?: string;
+      unsaved_id?: string;
       revision?: number;
       oldest_client?: number;
     };
@@ -4117,8 +4239,11 @@ export interface Methods {
     params: {
       if_safe?: boolean;
       if_saved?: boolean;
+      if_kept?: boolean;
     };
-    result: {};
+    result: {
+      lost?: string[];
+    };
   };
   "server.tailscale.disable": {
     params: {};
@@ -4148,6 +4273,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      stopping_at?: string;
+      unsaved_id?: string;
       revision?: number;
       oldest_client?: number;
     };
@@ -4163,6 +4290,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      stopping_at?: string;
+      unsaved_id?: string;
       revision?: number;
       oldest_client?: number;
     };
@@ -4599,6 +4728,14 @@ export interface Services {
       params: {};
       result: {};
     };
+    "models.update_agent": {
+      params: {
+        provider: string;
+      };
+      result: {
+        version?: string;
+      };
+    };
     "accounts.select": {
       params: {
         provider: string;
@@ -5013,18 +5150,35 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "documents.change": {
     "params": {
-      "base": 18
+      "id": 27,
+      "base": 18,
+      "restores": 27
     }
   },
   "documents.open": {
+    "params": {
+      "id": 27
+    },
     "repeatable": true,
     "stream": true
   },
   "documents.read": {
+    "params": {
+      "id": 27
+    },
     "repeatable": true
   },
-  "documents.reload": {},
-  "documents.save": {},
+  "documents.reload": {
+    "params": {
+      "id": 27,
+      "version": 27
+    }
+  },
+  "documents.save": {
+    "params": {
+      "id": 27
+    }
+  },
   "documents.states": {
     "since": 20,
     "repeatable": true
@@ -5076,13 +5230,26 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.changes": {
     "repeatable": true
   },
+  "git.check_commit": {
+    "since": 27,
+    "repeatable": true
+  },
+  "git.check_push": {
+    "since": 27,
+    "repeatable": true
+  },
   "git.checkout": {},
   "git.commit": {
     "params": {
-      "stage": 18
+      "stage": 18,
+      "expect": 27
     }
   },
-  "git.discard": {},
+  "git.discard": {
+    "params": {
+      "staged": 27
+    }
+  },
   "git.file": {
     "repeatable": true
   },
@@ -5093,6 +5260,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "git.push": {
+    "params": {
+      "pull_request": 27
+    },
     "repeatable": true
   },
   "git.refs": {
@@ -5108,6 +5278,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "github.create_pull_request": {
+    "params": {
+      "branch": 27
+    },
     "repeatable": true
   },
   "github.status": {
@@ -5131,6 +5304,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "inbox.move": {
     "repeatable": true,
     "ordered": true
+  },
+  "inbox.release": {
+    "since": 27,
+    "repeatable": true
   },
   "inbox.remove": {
     "repeatable": true
@@ -5174,6 +5351,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "models.set_enabled": {},
   "models.set_listing": {},
   "models.set_listings": {},
+  "models.update_agent": {
+    "since": 27
+  },
   "models.watch": {
     "repeatable": true,
     "stream": true
@@ -5233,9 +5413,15 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 11,
     "repeatable": true
   },
+  "programs.find": {
+    "repeatable": true
+  },
   "review.keep": {},
   "review.keep_all": {
     "repeatable": true
+  },
+  "review.undo": {
+    "since": 27
   },
   "review.watch": {
     "repeatable": true,
@@ -5270,7 +5456,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 23,
     "repeatable": true
   },
+  "runs.spend": {},
   "runs.stop": {
+    "params": {
+      "keep": 27
+    },
     "repeatable": true
   },
   "runs.take": {},
@@ -5309,7 +5499,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.stop": {
     "params": {
       "if_safe": 1,
-      "if_saved": 8
+      "if_saved": 8,
+      "if_kept": 27
     },
     "local": true
   },
@@ -5420,4 +5611,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":27,"oldestServer":0} as const;
+export const api = {"revision":29,"oldestServer":0} as const;

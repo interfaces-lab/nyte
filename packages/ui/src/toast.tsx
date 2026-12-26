@@ -1,5 +1,10 @@
 import { Toast } from "@base-ui/react/toast";
-import type { ToastManager, ToastManagerAddOptions } from "@base-ui/react/toast";
+import type {
+  ToastManager,
+  ToastManagerAddOptions,
+  ToastManagerPromiseOptions,
+  ToastManagerUpdateOptions,
+} from "@base-ui/react/toast";
 import { create, keyframes, props } from "@stylexjs/stylex";
 import { useId, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -339,17 +344,41 @@ function stamped(id: string, options: ToastOptions, at: number, count: number): 
     ...options,
     timeout: options.timeout ?? (stays ? 0 : undefined),
     data,
-    onClose: () => {
-      front = front.filter((item) => item !== id);
-
-      if (resurfacing) return;
-      options.onClose?.();
-    },
+    onClose: () => leaveFront(id, options.onClose),
   };
 }
 
+function leaveFront(id: string, onClose: (() => void) | undefined): void {
+  front = front.filter((item) => item !== id);
+
+  if (!resurfacing) onClose?.();
+}
+
+let promises = 0;
+
+function promise<Value, Data extends ToastData = ToastData>(
+  value: Promise<Value>,
+  { loading, success, error }: ToastManagerPromiseOptions<Value, Data>,
+): Promise<Value> {
+  const id = (typeof loading === "string" ? undefined : loading.id) ?? `promise:${++promises}`;
+  const leaving = (said: string | ToastManagerUpdateOptions<Data>) => {
+    const options: ToastManagerUpdateOptions<Data> =
+      typeof said === "string" ? { description: said } : said;
+
+    return { ...options, onClose: () => leaveFront(id, options.onClose) };
+  };
+
+  front = [id, ...front.filter((item) => item !== id)];
+
+  return manager.promise<Value, Data>(value, {
+    loading: { ...leaving(loading), id },
+    success: (result) => leaving(typeof success === "function" ? success(result) : success),
+    error: (cause) => leaving(typeof error === "function" ? error(cause) : error),
+  });
+}
+
 /** A `warning` or `error` stays until it is dismissed unless its `timeout` says otherwise. */
-export const toast: ToastManager<ToastData> = { ...manager, add };
+export const toast: ToastManager<ToastData> = { ...manager, add, promise };
 
 /** Connects `toast` to the toasts on screen and shows at most three at a time. Wrap the app in one. */
 export function ToastProvider({ children }: { readonly children: ReactNode }): ReactElement {

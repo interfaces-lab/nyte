@@ -8,6 +8,8 @@ import { Tabs as UiTabs } from "@nyte-ai/ui/tabs";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { TONES } from "./tones.ts";
+import type { Tone } from "./tones.ts";
 
 type StepStatus = "done" | "current" | "todo";
 
@@ -110,13 +112,6 @@ export function Steps({
   );
 }
 
-const TRACK_TONES = {
-  success: intent.success,
-  warning: intent.warning,
-  danger: intent.danger,
-  neutral: null,
-} as const;
-
 const tracker = create({
   root: { display: "flex", gap: space.px, minWidth: 0 },
   cell: {
@@ -143,7 +138,7 @@ export function Tracker({
   label,
 }: {
   readonly data: readonly {
-    readonly tone: "success" | "warning" | "danger" | "neutral";
+    readonly tone: Tone;
     readonly label: string;
   }[];
   readonly label: string;
@@ -159,7 +154,7 @@ export function Tracker({
                 role="listitem"
                 aria-label={entry.label}
                 {...props(
-                  TRACK_TONES[entry.tone],
+                  TONES[entry.tone],
                   tracker.cell,
                   entry.tone === "neutral" && tracker.idle,
                 )}

@@ -92,6 +92,8 @@ export interface TranscriptInput {
   readonly whole?: ReadonlyMap<string, string>;
 }
 
+export const STOPPING_LABEL = "Stopping…";
+
 export function waitingLabel(
   waiting: ChatsWaiting | undefined,
   shown: ReadonlySet<string>,
@@ -197,11 +199,10 @@ function buildTurnView(
   const newest = turn.answer;
   const said =
     newest && readySteps.find((step) => step.kind === "text" && step.entry === newest.id);
-  // The run went on after the text it saved last, so that text is a step of the work and not its answer.
-  const wentOn = working && said !== undefined && liveItems.length > 0;
-  const answer = wentOn ? undefined : newest;
+  const wentOnAfterIt = working && said !== undefined && liveItems.length > 0;
+  const answer = wentOnAfterIt ? undefined : newest;
   const texts =
-    wentOn && newest !== undefined && said.clipped !== undefined
+    wentOnAfterIt && newest !== undefined && said.clipped !== undefined
       ? new Map(whole).set(said.key, whole?.get(newest.id) ?? newest.text)
       : whole;
   const parts =
@@ -252,7 +253,8 @@ function buildTurnView(
   if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
     let maxAt = parseTimestampMs(said?.started_at ?? answer.created_at);
     for (const part of parts) maxAt = Math.max(maxAt, part.endedAt ?? part.at);
-    const diff = maxAt - openedAt;
+    const startedAt = parseTimestampMs(run?.created_at ?? turn.created_at);
+    const diff = maxAt - (startedAt < maxAt ? Math.max(openedAt, startedAt) : openedAt);
     if (diff > 0) workedMs = diff;
   }
 
@@ -307,12 +309,14 @@ function buildTurnView(
       writing,
       newest: `${parts.at(-1)?.id ?? ""}@${String(streamed)}`,
       waiting:
-        working && run?.waiting !== undefined
-          ? waitingLabel(
-              run.waiting,
-              run.waiting.on === "subagent" ? runningTasks(parts) : EMPTY_TASKS,
-            )
-          : undefined,
+        working && (run?.status === "stopping" || run?.status === "unresponsive")
+          ? STOPPING_LABEL
+          : working && run?.waiting !== undefined
+            ? waitingLabel(
+                run.waiting,
+                run.waiting.on === "subagent" ? runningTasks(parts) : EMPTY_TASKS,
+              )
+            : undefined,
     },
   };
 

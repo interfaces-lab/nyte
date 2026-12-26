@@ -148,25 +148,3 @@ test("a clipped sent message is read whole from its entry; one sent whole needs 
   ).toBe(whole);
   expect(calls).toEqual([["entries.read", { chat: "chat_1", entry: "entry_s" }]]);
 });
-
-test("leaving the chat folds a changed edit into the draft, as when it is lost", () => {
-  const draft = run([
-    typed("mine"),
-    { kind: "edit", item: queued },
-    typed("Edited."),
-    { kind: "closed" },
-  ]);
-
-  expect(draft.edit).toBeUndefined();
-  expect(draft.composer.document.text).toBe("mine\n\nEdited.");
-});
-
-test("leaving the chat drops an unchanged edit and keeps one being saved", () => {
-  expect(run([typed("mine"), { kind: "edit", item: queued }, { kind: "closed" }])).toEqual(
-    run([typed("mine")]),
-  );
-
-  const saving = run([{ kind: "edit", item: queued }, { kind: "save" }, { kind: "closed" }]);
-
-  expect(saving.edit?.saving).toBe(true);
-});

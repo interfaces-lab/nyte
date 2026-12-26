@@ -1,4 +1,10 @@
-export { EditStateManager, Editor, resolveSearchShortcut, TextDocument } from "@pierre/diffs/edit";
+export {
+  EditStateManager,
+  Editor,
+  resolveEditorCommandFromKeyboardEvent,
+  resolveSearchShortcut,
+  TextDocument,
+} from "@pierre/diffs/edit";
 
 export type {
   EditorChange,

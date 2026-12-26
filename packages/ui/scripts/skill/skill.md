@@ -135,6 +135,15 @@ Distance encodes grouping: related elements sit closer than unrelated ones.
 - No marketing hype ("seamless", "powerful"), no exclamation marks, no em dashes, no rhetorical questions.
 - Cut captions that repeat labels, defensive hints for worries the user does not have, and UI narration ("Below you'll find...").
 
+## Hover popups
+
+A popup people can move into, such as a hover card, a submenu or a popover that opens on hover, must stay open while the pointer is on it or on its way to it.
+
+- **Use the Base UI trigger.** `PreviewCardTrigger`, `TooltipTrigger`, `MenuSubTrigger` and `Popover.Trigger openOnHover` keep the popup open while the pointer crosses the safe triangle between trigger and popup. Do not rebuild this with timers when the trigger is a React element.
+- **Give popups with actions a close delay.** The triangle gives way when the pointer slows down or strays, and `Popover.Trigger` then closes at once. Set `closeDelay` to 300 when an `openOnHover` popover holds links or buttons.
+- **When there is no React trigger**, such as a word in the code editor, control `open` yourself: start a close timer of about 300ms when the pointer leaves the word or the popup, and cancel it on the popup's `onPointerOver`. React calls `onPointerEnter` before the word's native `pointerleave`, too early to cancel anything. Place the popup within 4px of the word, because nothing else covers the gap.
+- **Test with real pointer input.** Move from the trigger onto the popup in one step, wait longer than the close delay, and check that it is still open. Synthetic events don't reproduce the browser's order.
+
 ## Motion
 
 Default to static UI. Animate only to communicate state transitions, preserve spatial continuity, or confirm an action. Use `motion.*` durations/easings and `@starting-style` for entries, always with a `prefers-reduced-motion` fallback. Avoid decorative loops, pulsing dots without live state, scroll reveals, and hover-shifted imagery.

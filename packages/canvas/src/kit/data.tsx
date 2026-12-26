@@ -12,14 +12,7 @@ import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FlushCardContext } from "./surface.tsx";
-
-const TONES = {
-  neutral: null,
-  info: surfaceTheme.blue,
-  success: intent.success,
-  warning: intent.warning,
-  danger: intent.danger,
-} as const;
+import { TONES } from "./tones.ts";
 
 function direction(value: string | number): "up" | "down" | "flat" {
   const written = typeof value === "number" ? Math.sign(value) : value.trim().charAt(0);

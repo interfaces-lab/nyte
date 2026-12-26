@@ -15,6 +15,7 @@
     "build": "vite build && vite build -c vite.libraries.config.ts && node scripts/inline.mjs",
     "clean": "rm -rf node_modules .turbo dist",
     "libraries": "node scripts/library-versions.mjs",
+    "test": "vitest --run",
     "typecheck": "tsc --noEmit && node scripts/library-versions.mjs --check"
   },
   "dependencies": {

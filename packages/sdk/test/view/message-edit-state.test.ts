@@ -100,7 +100,7 @@ test("a save underway keeps the edit open and ignores another save", () => {
   ]);
 });
 
-test("an empty message says so and stays open; a message sends with the model chosen in it, if one was, and clears the error", () => {
+test("an empty message says so and stays open; a message sends with the model chosen in it and clears the error", () => {
   const empty = decideSave(opened, draft(""));
 
   const picked = nextEdit(opened, {
@@ -110,10 +110,6 @@ test("an empty message says so and stays open; a message sends with the model ch
 
   const sent = decideSave({ ...picked, error: "A message cannot be empty." }, draft("Fix it."));
 
-  expect(decideSave(opened, draft("Fix it."))).toMatchObject({
-    kind: "send",
-    choice: { model: undefined, thinkingLevel: undefined },
-  });
   expect(empty).toEqual({
     kind: "empty",
     edit: { ...opened, error: "A message cannot be empty." },
@@ -121,7 +117,6 @@ test("an empty message says so and stays open; a message sends with the model ch
   expect(sent).toEqual({
     kind: "send",
     edit: { ...picked, saving: true, error: undefined },
-    choice: { model: model("opus"), thinkingLevel: "high" },
   });
   expect(
     nextEdit(

@@ -31,7 +31,9 @@ export function clippedTexts(
     const steps = feed?.status === "ready" ? feed.data.steps : [];
 
     return [
-      ...steps.flatMap((step) => (step.entry === answer?.id ? [] : (clippedStep(step) ?? []))),
+      ...steps.flatMap((step) =>
+        step.kind === "text" && step.entry === answer?.id ? [] : (clippedStep(step) ?? []),
+      ),
       ...(answer?.clipped === undefined
         ? []
         : [{ key: answer.id, entry: answer.id, part: undefined }]),

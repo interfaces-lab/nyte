@@ -51,6 +51,9 @@ const layerStylesheet = {
             "surface-theme.ts",
             "appearance.ts",
             "platform-colors.ts",
+            "platform-ramps.ts",
+            "code-themes.ts",
+            "mermaid-theme.ts",
             "doc.ts",
           ].includes(basename(entry))
         ) {

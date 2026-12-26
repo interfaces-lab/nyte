@@ -38,7 +38,7 @@ export function VirtualList<Item>({
   const port = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [rowHeight, setRowHeight] = useState(0);
-  const [focused, setFocused] = useState<number>();
+  const [focused, setFocused] = useState<Key>();
   const count = items.length;
 
   useMountEffect(() => {
@@ -62,9 +62,12 @@ export function VirtualList<Item>({
       : Math.min(count, Math.ceil((top + view.height) / rowHeight) + OVERSCAN);
   const shown = Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset);
 
-  if (focused !== undefined && focused < count && (focused < start || focused >= end)) {
-    shown.push(focused);
-  }
+  const kept =
+    focused === undefined
+      ? -1
+      : items.findIndex((item, index) => getItemKey(item, index) === focused);
+
+  if (kept >= 0 && (kept < start || kept >= end)) shown.push(kept);
 
   return (
     <ScrollArea
@@ -78,7 +81,11 @@ export function VirtualList<Item>({
       onFocus={(event) => {
         const row = event.target.closest<HTMLElement>("[data-index]");
 
-        if (row !== null) setFocused(Number(row.dataset.index));
+        if (row !== null) {
+          const index = Number(row.dataset.index);
+
+          setFocused(getItemKey(items[index], index));
+        }
         onFocus?.(event);
       }}
       onBlur={(event) => {
