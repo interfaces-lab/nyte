@@ -125,7 +125,7 @@ function PhotoCell({
             style={frame.fill}
           >
             <Animated.View style={[frame.clip, imageStyle]}>
-              <Image source={{ uri: photo.uri }} resizeMode="cover" style={frame.fill} />
+              <Image source={{ uri: photo.id }} resizeMode="cover" style={frame.fill} />
               {photo.kind === "video" ? <VideoBadge seconds={photo.seconds} /> : null}
             </Animated.View>
           </PhotoPeekView>

@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
+import { Asset } from "expo-media-library";
 import { useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { IdChat } from "@nyte-ai/sdk/server";
@@ -19,7 +20,6 @@ import { pasteboardHoldsAttachments, readPastedAttachments } from "../media/past
 import type { Intake } from "../media/pasteboard.ts";
 import {
   chooseSharedPhotos,
-  photoFile,
   readRecentPhotos,
   requestPhotoAccess,
 } from "../media/recent-photos.ts";
@@ -97,7 +97,6 @@ export function useAttachments({
   const [pasteOffered, setPasteOffered] = useState(false);
   const progress = useSharedValue(0);
   const extend = useSharedValue(0);
-  const reads = useRef(0);
   const closings = useRef(0);
   const closeFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const afterClose = useRef<() => void>(undefined);
@@ -123,18 +122,10 @@ export function useAttachments({
   const order = sourceOrder(selection);
   const disabled = !idle || remaining <= 0;
 
-  const showLatest = async (read: Promise<PhotoAccess>) => {
-    reads.current += 1;
-    const turn = reads.current;
-    const access = await read;
-
-    if (turn === reads.current) setRecent(access);
-  };
-
   const loadRecent = () =>
-    showLatest(readRecentPhotos(RECENT_PHOTOS).catch(() => ({ kind: "denied" }) as const));
-
-  const reloadRecent = useEffectEvent(() => void loadRecent());
+    readRecentPhotos(RECENT_PHOTOS)
+      .then(setRecent)
+      .catch(() => setRecent({ kind: "denied" }));
 
   const checkPasteboard = () => setPasteOffered(pasteboardHoldsAttachments());
 
@@ -143,7 +134,7 @@ export function useAttachments({
     checkPasteboard();
     // WARNING: the system doesn't say when photo access changes in Settings, so read it again on every return.
     const returning = AppState.addEventListener("change", (state) => {
-      if (state === "active") reloadRecent();
+      if (state === "active") void loadRecent();
     });
 
     return () => {
@@ -390,6 +381,19 @@ export function useAttachments({
     setLeaving((current) => new Set(current).add(id));
   };
 
+  const removed = (id: string) => {
+    setLeaving((current) => {
+      const next = new Set(current);
+      next.delete(id);
+
+      return next;
+    });
+    const photo = photos.find((candidate) => candidate.id === id);
+
+    if (photo !== undefined) for (const uri of photoCopies(photo)) discardAttachment(uri);
+    updatePhotos((current) => current.filter((candidate) => candidate.id !== id));
+  };
+
   return {
     photos,
     files: stripFiles(files, exporting),
@@ -412,7 +416,6 @@ export function useAttachments({
       show: (mode?: PanelMode) => {
         if (disabled || phase !== "closed") return;
         checkPasteboard();
-        void loadRecent();
         tray.close();
         progress.set(0);
         extend.set(mode !== undefined ? 1 : 0);
@@ -429,7 +432,7 @@ export function useAttachments({
       tray.close();
     },
     loadRecent,
-    requestRecent: () => showLatest(requestPhotoAccess(RECENT_PHOTOS)),
+    requestRecent: async () => setRecent(await requestPhotoAccess(RECENT_PHOTOS)),
     manageRecent: async () => {
       await chooseSharedPhotos();
       await loadRecent();
@@ -449,14 +452,14 @@ export function useAttachments({
       if (toggle.kind !== "add") return;
 
       if (photo.kind === "video") {
-        addVideo({ source: photo.id, uri: photo.uri, name: "Video", poster: photo.uri });
+        addVideo({ source: photo.id, uri: photo.id, name: "Video", poster: photo.id });
 
         return;
       }
 
       addPhoto(
-        { source: photo.id, uri: photo.uri },
-        async () => prepareImage(await photoFile(photo.id)),
+        { source: photo.id, uri: photo.id },
+        async () => prepareImage(await new Asset(photo.id).getUri()),
         from,
       );
     },
@@ -493,17 +496,9 @@ export function useAttachments({
     },
     reportError: (text: string) => dispatch({ kind: "fail", text }),
     remove: removePhoto,
-    removed: (id: string) => {
-      setLeaving((current) => {
-        const next = new Set(current);
-        next.delete(id);
-
-        return next;
-      });
-      const photo = photos.find((candidate) => candidate.id === id);
-
-      if (photo !== undefined) for (const uri of photoCopies(photo)) discardAttachment(uri);
-      updatePhotos((current) => current.filter((candidate) => candidate.id !== id));
+    removed,
+    finishRemovals: () => {
+      for (const id of leaving) removed(id);
     },
     removeFile,
     markUp: (id: string) =>

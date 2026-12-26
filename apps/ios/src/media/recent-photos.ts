@@ -1,5 +1,4 @@
 import {
-  Asset,
   AssetField,
   getPermissionsAsync,
   MediaType,
@@ -10,8 +9,8 @@ import {
 import { photoAccess } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 
 export type RecentPhoto =
-  | { readonly kind: "photo"; readonly id: string; readonly uri: string }
-  | { readonly kind: "video"; readonly id: string; readonly uri: string; readonly seconds: number };
+  | { readonly kind: "photo"; readonly id: string }
+  | { readonly kind: "video"; readonly id: string; readonly seconds: number };
 
 export type PhotoAccess =
   | { readonly kind: "granted"; readonly photos: readonly RecentPhoto[] }
@@ -36,18 +35,13 @@ export async function readRecentPhotos(limit: number): Promise<PhotoAccess> {
 
   const photos = assets.map(({ id, mediaType, duration }): RecentPhoto =>
     mediaType === MediaType.VIDEO
-      ? { kind: "video", id, uri: id, seconds: (duration ?? 0) / 1000 }
-      : { kind: "photo", id, uri: id },
+      ? { kind: "video", id, seconds: (duration ?? 0) / 1000 }
+      : { kind: "photo", id },
   );
 
   return permission.accessPrivileges === "limited"
     ? { kind: "limited", photos }
     : { kind: "granted", photos };
-}
-
-/** The photo's own file. Photos downloads it first when only iCloud has it, so ask for one at a time. */
-export function photoFile(id: string): Promise<string> {
-  return new Asset(id).getUri();
 }
 
 export async function requestPhotoAccess(limit: number): Promise<PhotoAccess> {

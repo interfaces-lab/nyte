@@ -170,7 +170,7 @@ export function HoldTrayTile({
         ]}
       >
         <Animated.View style={frame.clip}>
-          <Image source={{ uri: photo.uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+          <Image source={{ uri: photo.id }} resizeMode="cover" style={StyleSheet.absoluteFill} />
           {photo.kind === "video" ? <VideoBadge seconds={photo.seconds} /> : null}
         </Animated.View>
       </Animated.View>
