@@ -1,15 +1,12 @@
-import { execFile } from "node:child_process";
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 import type { IdChat, IdRun } from "@nyte-ai/sdk/server";
 import { launchApp } from "./bench-app.ts";
 import type { BenchApp, StaticRenderer } from "./bench-app.ts";
 import type { BenchServer, SeededChats } from "./bench-server.ts";
+import { askFootprint } from "./footprint.ts";
 import { revealTiming } from "./window-report.ts";
 import type { Part, ProbeData, RevealTiming, WindowRecord } from "./window-report.ts";
-
-const execute = promisify(execFile);
 
 export const now = (): number => performance.timeOrigin + performance.now();
 
@@ -193,20 +190,10 @@ export async function rendererPid(app: BenchApp, id: number): Promise<number> {
 }
 
 export async function footprint(pid: number): Promise<number | null> {
-  try {
-    const { stdout } = await execute("footprint", [
-      "--noCategories",
-      "-f",
-      "bytes",
-      "-p",
-      String(pid),
-    ]);
-    const match = /phys_footprint:\s+(\d+)\s+B/u.exec(stdout);
+  const printed = await askFootprint(pid, ["--noCategories"]);
+  const match = /phys_footprint:\s+(\d+)\s+B/u.exec(printed ?? "");
 
-    return match?.[1] === undefined ? null : Number(match[1]);
-  } catch {
-    return null;
-  }
+  return match?.[1] === undefined ? null : Number(match[1]);
 }
 
 export interface MemoryRow {

@@ -11,6 +11,7 @@ import { Compile } from "typebox/compile";
 import type { ChatsPart, Events, IdChat, IdRun, Server } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import { takeElectronLock } from "../../test/electron-lock.ts";
+import { SIGNED_OUT_PROVIDERS } from "../../test/providers.ts";
 
 const execute = promisify(execFile);
 
@@ -60,8 +61,8 @@ async function waitForSocket(path: string, child: ChildProcess): Promise<void> {
   const deadline = Date.now() + 20_000;
 
   while (!existsSync(path)) {
-    if (child.exitCode !== null) {
-      throw new Error(`nyte server exited with ${String(child.exitCode)}`);
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`nyte server exited with ${String(child.exitCode ?? child.signalCode)}`);
     }
     if (Date.now() > deadline) throw new Error(`nyte server didn't open ${path}`);
     await sleep(50);
@@ -78,37 +79,49 @@ export async function startServer(nyte: string): Promise<BenchServer> {
     stdio: ["ignore", "ignore", "pipe"],
   });
   let log = "";
+  const exited = new Promise<void>((done) => {
+    child.once("exit", () => done());
+    child.once("error", (cause) => {
+      log += String(cause);
+      done();
+    });
+  });
+  const end = async (): Promise<void> => {
+    child.kill("SIGTERM");
+    await exited;
+    await rm(home, { recursive: true, force: true });
+    closeSync(lock);
+  };
 
   child.stderr?.on("data", (chunk: Buffer) => {
     log = (log + chunk.toString()).slice(-8000);
   });
-  await waitForSocket(join(home, "server", "engine.sock"), child).catch((cause: unknown) => {
-    throw new Error(`${String(cause)}\n${log}`, { cause });
-  });
+  try {
+    await waitForSocket(join(home, "server", "engine.sock"), child).catch((cause: unknown) => {
+      throw new Error(`${String(cause)}\n${log}`, { cause });
+    });
 
-  const { stdout } = await execute(nyte, ["server", "status", "--json", "--home", home], {
-    env: { ...env, NYTE_HOME: home },
-  });
-  const { version } = serverStatus.Parse(JSON.parse(stdout));
-  const owner = dial(join(home, "server", "nyte.sock"));
-  const engine = await FakeEngine.connect(join(home, "server", "engine.sock"), owner, version);
+    const { stdout } = await execute(nyte, ["server", "status", "--json", "--home", home], {
+      env: { ...env, NYTE_HOME: home },
+    });
+    const { version } = serverStatus.Parse(JSON.parse(stdout));
+    const owner = dial(join(home, "server", "nyte.sock"));
+    const engine = await FakeEngine.connect(join(home, "server", "engine.sock"), owner, version);
 
-  return {
-    home,
-    owner,
-    engine,
-    async stop() {
-      engine.close();
-      owner.close();
-      child.kill("SIGTERM");
-      await new Promise((done) => {
-        if (child.exitCode !== null) done(undefined);
-        else child.once("exit", done);
-      });
-      await rm(home, { recursive: true, force: true });
-      closeSync(lock);
-    },
-  };
+    return {
+      home,
+      owner,
+      engine,
+      async stop() {
+        engine.close();
+        owner.close();
+        await end();
+      },
+    };
+  } catch (cause) {
+    await end();
+    throw cause;
+  }
 }
 
 export type TurnScript = (run: RunWriter) => Promise<void>;
@@ -136,6 +149,7 @@ export class FakeEngine {
     const server = dial(socket);
 
     await server.call("engine.hello", { version });
+    await server.call("engine.publish", { providers: [...SIGNED_OUT_PROVIDERS] });
     const engine = new FakeEngine(server, owner);
 
     void engine.claim();
@@ -186,14 +200,17 @@ export class FakeEngine {
       },
     };
 
+    const done = this.done.get(chat);
+
+    this.done.delete(chat);
     try {
       await script?.(writer);
       await this.server.call("runs.finish", { run });
+      done?.resolve();
     } catch (cause) {
       await this.server.call("runs.finish", { run, error: String(cause) }).catch(() => undefined);
+      done?.reject(cause);
     }
-    this.done.get(chat)?.resolve();
-    this.done.delete(chat);
   }
 
   async turn(chat: IdChat, text: string, script: TurnScript): Promise<void> {

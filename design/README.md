@@ -71,7 +71,7 @@ The kit runs the shipped renderer in headless Chromium against a sample server, 
 ```
 
 - `node capture.mjs <file or scene> --verbose --shots <folder>` captures some scenes, prints each server call that had no answer, and saves screenshots. An action whose control isn't drawn is an error.
-- `node boards.mjs <file>` writes those boards. With no file it rewrites them all and links each control to the surface it opens.
+- `node boards.mjs <file>` writes the boards with scenes in that file, each with all its scenes. With no file it rewrites them all. A control links to the surface it opens when that board is written.
 - A surface's first scene is where links to it lead, so put its usual state first.
 - `markup` draws what macOS draws, such as the menu bar. `pictures` lists selectors to keep as images, such as a terminal's canvas. `serve` answers requests outside the socket, and null leaves one waiting.
 

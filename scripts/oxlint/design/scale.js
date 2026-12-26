@@ -3,6 +3,23 @@ import { eachStyleBody, keyName, numberLiteral, stringLiteral } from "../shared/
 
 export const SPACE_STEPS = new Map(tokenScale.space);
 
+export const spaceHandle = (px) => {
+  const handle = `space.${SPACE_STEPS.get(Math.abs(px))}`;
+
+  return px < 0 ? `calc(\${${handle}} * -1)` : handle;
+};
+
+export const nearestSpaceHandles = (px) => {
+  const magnitude = Math.abs(px);
+  const steps = [...SPACE_STEPS.keys()];
+
+  return [steps.findLast((step) => step < magnitude), steps.find((step) => step > magnitude)]
+    .filter((step) => step !== undefined)
+    .map((step) => (px < 0 ? -step : step))
+    .map((step) => `${spaceHandle(step)} (${step})`)
+    .join(" or ");
+};
+
 export const BOX_HANDLES = tokenScale.boxes;
 
 export const either = (items) =>

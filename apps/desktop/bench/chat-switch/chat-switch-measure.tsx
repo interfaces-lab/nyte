@@ -98,7 +98,7 @@ function Window({
                     key={chatId}
                     connection={connection}
                     chatId={chatId}
-                    fallbackFolder={FOLDER}
+                    rowFolder={FOLDER}
                     modelsView={undefined}
                     activityRecords={NO_RECORDS}
                     chats={NO_RECORDS}

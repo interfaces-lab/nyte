@@ -35,7 +35,7 @@ function check(module, label, constants, invariants, violates) {
       {
         cwd: work,
         encoding: "utf8",
-        timeout: 180_000,
+        timeout: 60_000,
       },
     );
     const output = `${result.stdout}${result.stderr}`;

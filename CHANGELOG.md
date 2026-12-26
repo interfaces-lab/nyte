@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Desktop
+
+- Onboarding's providers page lists a few providers to connect, and links to install Claude Code and Codex when they aren't on the Mac. It waits for the list, and is left out when none can be loaded.
+- Settings › Models lists Claude Code and Codex when they are behind, and updates them with the installer they came from, on the machine the window shows. An agent that chats use isn't replaced. "Update agents automatically", off by default, installs a release once it has been out for a day and no agent is in use.
+- Stop always ends a chat's run within 10 seconds, whatever Claude Code, Codex, or an ACP agent answers. What an agent started in its process group ends with it.
+- Claude Code, Codex, and ACP agents installed with asdf, mise, or nodenv start as the version you chose outside of every folder. A folder's `.tool-versions` or `mise.toml` no longer picks the agent, or the node it runs on.
+- Starting a Codex chat no longer has Codex mark the folder as trusted in `~/.codex/config.toml`, unless you trust the folder in Nyte. Until then Codex leaves out the project's `.codex/config.toml` and its MCP servers, unless Codex trusts the folder already. In a folder whose trust you took back in Nyte it leaves them out in any case. A folder with that file now brings up the trust question.
+- Quitting Nyte keeps unsaved text and doesn't ask. The text is back at the next start, also in files whose tab or window was closed. A file that changed meanwhile is shown as a conflict. Restarting into an update, and Restart and Stop in Settings, keep it too. Nyte asks only when a text can't be kept, and names the file.
+- `nyte server stop` and `restart` keep unsaved text in open documents. With `--if-kept`, they leave the server running when some of it can't be kept; without it, they name the files whose text is lost.
+- Unsaved text of a file you delete, or of a new file you discard in Changes, is dropped with it.
+- Unsaved text whose folder is gone goes to a file of its own. Nyte says where it is, and you keep or discard it.
+
 ## v0.4.4 — 2026-12-23
 
 Nyte 0.4.4 fixes background commands that lost the end of their output.

@@ -2,6 +2,7 @@ import { create } from "@stylexjs/stylex";
 import { Button } from "@nyte-ai/ui/button";
 import { Row } from "@nyte-ai/ui/row";
 import { Dialog } from "@nyte-ai/ui/dialog";
+import { MenuLinkItem } from "@nyte-ai/ui/menu";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 
 const styles = create({
@@ -23,6 +24,8 @@ export function Fixture({ wide }: { readonly wide: boolean }) {
       <Row xstyle={styles.rowHooks}>Hooks</Row>
       {/* @ts-expect-error box shadow is Row's; the lint rule says what to use */}
       <Row xstyle={styles.rowPaint}>Paint</Row>
+      {/* @ts-expect-error padding and colour are MenuLinkItem's; the lint rule says what to use */}
+      <MenuLinkItem xstyle={styles.padded}>Linked</MenuLinkItem>
       <Row variant="bare" xstyle={styles.rowPaint}>
         Bare
       </Row>

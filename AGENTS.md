@@ -8,7 +8,9 @@
 ## Repository workflow
 
 - Use `pnpm`. Never start dev servers.
-- Test a single package with `pnpm --dir <package> test`.
+- Test the files your change covers: `pnpm --dir <package> test <files>`. Run a whole package at most once, before finishing.
+- A test run takes seconds to a few minutes. Vitest ends a run after 5 minutes, and `vt.sh go test` a package after 4. A run that gets there is stuck: find what hangs, and don't raise the limit or start it again unchanged.
+- Never repeat tests in a loop, wait on one with `sleep`, or start a soak, benchmark or model check to verify an ordinary change. When a lock is busy, report the test as not run.
 - One Electron runs at a time on a machine. Tests use `testRenderer` and measurements are sections of `apps/desktop/bench/window`; both queue on `~/.nyte-electron.lock`. Never spawn Electron from a scratch script, and run only the test files your change covers.
 - `pnpm check` runs formatting, linting, and typechecking. While iterating, lint modified files with `pnpm exec oxlint --type-check <files>`.
 - Run `pnpm guidance` to list the nested `AGENTS.md` files that cover your changed files, and read them before finishing.

@@ -87,7 +87,24 @@ export const styles = create({
   </section>
 );`,
     },
-    rejected: { "a.tsx": [3, 4, 5, 6, 6] },
+    rejected: { "a.tsx": [3, 4, 5, 6, 6, 12] },
+  },
+  {
+    rule: "nyte-copy/curly-apostrophes",
+    files: {
+      "a.tsx": `export const view = (name: string, open: boolean) => (
+  <section>
+    <p>It isn't here.</p>
+    <p>It isn’t here.</p>
+    <Button aria-label={open ? "Don't" : "Do"} className="it's" />
+    <Row title={\`Couldn't open \${name}\`} />
+    <code>const quote = 'a';</code>
+  </section>
+);
+toast.add({ title: "Couldn't copy", id: "can't" });
+throw new Error("Couldn't happen");`,
+    },
+    rejected: { "a.tsx": [3, 5, 6, 10] },
   },
   {
     rule: "nyte-code/no-snake-case-fields",

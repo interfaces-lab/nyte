@@ -29,7 +29,7 @@ export default rule("Keep em dashes and exclamation marks out of interface copy.
   const check = (node, text) => {
     const shown = text.trim().replaceAll(/\s+/g, " ");
     const found =
-      shown.includes("—") && shown !== "—" ? EM_DASH : SHOUT.test(shown) ? EXCLAMATION : null;
+      shown.includes("—") && text !== "—" ? EM_DASH : SHOUT.test(shown) ? EXCLAMATION : null;
 
     if (found === null) return;
     const quoted = shown.length > 48 ? `${shown.slice(0, 47)}…` : shown;
@@ -49,6 +49,9 @@ export default rule("Keep em dashes and exclamation marks out of interface copy.
         node.value?.type === "JSXExpressionContainer" ? node.value.expression : node.value;
 
       if (stringLiteral(value)) check(value, value.value);
+      else if (value?.type === "TemplateLiteral") {
+        for (const quasi of value.quasis) check(quasi, quasi.value.cooked ?? "");
+      }
     },
   };
 });

@@ -107,11 +107,10 @@ export function percentile(values: readonly number[], p: number): number {
   return sorted[idx] ?? 0;
 }
 
-export function mean(values: readonly number[]): number {
-  if (values.length === 0) return 0;
+export function sum(values: readonly number[]): number {
   let total = 0;
   for (const v of values) total += v;
-  return total / values.length;
+  return total;
 }
 
 export function highestMarker(texts: Iterable<string | undefined>): number {

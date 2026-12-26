@@ -3,12 +3,12 @@ import "tokens/space.elyx" as geo
 import "tokens/transcript.elyx" as chat
 import "components/text.elyx" as txt
 import "components/device.elyx" as device
+import "components/composer-parts.elyx" as part
 import "components/glass.elyx" as glass
 import "components/grouped-list.elyx" as grouped
 import "icons/sf/nav-back.png" as backGlyph
 import "icons/sf/transcript-composer-plus.png" as plusGlyph
 import "icons/sf/transcript-composer-mic.png" as micGlyph
-import "icons/sf/transcript-composer-stop.png" as stopGlyph
 
 @variants(composerRunning)
 export composerRest = frame {
@@ -68,16 +68,8 @@ export composerRest = frame {
         contents: micGlyph
       }
 
-      stop = frame : glass.glassDisc {
-        width: 36px,
-        height: 36px,
-        display: .none,
-
-        glyph {
-          width: 16px,
-          height: 16px,
-          contents: stopGlyph
-        }
+      stop = frame : part.discQuiet {
+        display: .none
       }
     }
   }

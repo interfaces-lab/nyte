@@ -4,26 +4,23 @@ import {
   SCHEMA_PATH,
   SPACE_STEPS,
   SPACING_PROPERTIES,
+  nearestSpaceHandles,
+  spaceHandle,
   styleValueRule,
 } from "../scale.js";
 
-const spaceHandle = (px, negative) =>
-  negative ? `calc(\${space.${SPACE_STEPS.get(px)}} * -1)` : `space.${SPACE_STEPS.get(px)}`;
-
 const spacingMessage = (property, value) => {
   const magnitude = Math.abs(value);
-  const negative = value < 0;
   const written = `"${property}: ${value}"`;
 
   if (SPACE_STEPS.has(magnitude)) {
     return (
       `${written} is a raw length: the space scale owns spacing. ` +
-      `Use ${spaceHandle(magnitude, negative)} from ${SCHEMA_MODULE}.`
+      `Use ${spaceHandle(value)} from ${SCHEMA_MODULE}.`
     );
   }
 
-  const steps = [...SPACE_STEPS.keys()];
-  const top = steps.at(-1);
+  const top = Math.max(...SPACE_STEPS.keys());
 
   if (magnitude > top) {
     return (
@@ -34,15 +31,8 @@ const spacingMessage = (property, value) => {
     );
   }
 
-  const nearest = [
-    steps.findLast((step) => step < magnitude),
-    steps.find((step) => step > magnitude),
-  ].flatMap((step) =>
-    step === undefined ? [] : [`${spaceHandle(step, negative)} (${negative ? -step : step})`],
-  );
-
   return (
-    `${written} is off the space scale, which owns spacing. Use ${nearest.join(" or ")} ` +
+    `${written} is off the space scale, which owns spacing. Use ${nearestSpaceHandles(value)} ` +
     `from ${SCHEMA_MODULE}. Name a measurement in ${SCHEMA_PATH}, or ${APP_SCHEMA_PATH} ` +
     `for app layout, only if the design calls for a structural value rather than a step.`
   );

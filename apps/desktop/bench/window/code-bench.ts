@@ -297,8 +297,13 @@ export async function codeSession(
     await read(`codeBench.named("Clear Coverage").click()`);
 
     const pid = await rendererPid(app, page);
-    const megabytes = async (): Promise<number> =>
-      Math.round(((await footprint(pid)) ?? 0) / 104_857.6) / 10;
+    const megabytes = async (): Promise<number> => {
+      const bytes = await footprint(pid);
+
+      if (bytes === null) throw new Error("`footprint` can't read the code window's process");
+
+      return Math.round(bytes / 104_857.6) / 10;
+    };
     const before = await megabytes();
 
     if (
@@ -306,6 +311,8 @@ export async function codeSession(
         `codeBench.texts("footer button").some((one) => one.startsWith("Debug"))`,
       ))
     ) {
+      await closeWindow(app, page);
+
       return { seen, open, footprintMB: { before } };
     }
     await showFile("shop/price.go", "func Total");

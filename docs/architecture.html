@@ -916,91 +916,6 @@
         flex-wrap: wrap;
         gap: 4px;
       }
-      .ns {
-        border-bottom: var(--hair) solid var(--line);
-      }
-      .ns:last-child {
-        border-bottom: 0;
-      }
-      .ns summary {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 40px;
-        padding: 0 12px;
-        border-radius: 8px;
-        font-size: 13px;
-        line-height: 20px;
-        cursor: pointer;
-        list-style: none;
-      }
-      .ns summary::-webkit-details-marker {
-        display: none;
-      }
-      .ns summary b {
-        min-width: 96px;
-        font-weight: 500;
-      }
-      .plus {
-        position: relative;
-        flex: none;
-        width: 12px;
-        height: 12px;
-        color: var(--fg-3);
-      }
-      .plus::before,
-      .plus::after {
-        content: "";
-        position: absolute;
-        inset: 5.5px 1px;
-        border-radius: 1px;
-        background: currentColor;
-        transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1);
-      }
-      .plus::after {
-        transform: rotate(90deg);
-      }
-      .ns[open] .plus::after {
-        transform: rotate(0deg);
-      }
-      .ns .bar {
-        flex: 1;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 3px;
-      }
-      .ns .bar i {
-        flex: none;
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--c);
-      }
-      .methods {
-        margin: 0 8px 8px;
-        border-radius: 8px;
-        background: var(--sunken);
-      }
-      .m {
-        display: grid;
-        grid-template-columns: 220px 132px minmax(0, 1fr);
-        gap: 12px;
-        padding: 8px 12px;
-        border-bottom: var(--hair) solid var(--line);
-        font-size: 13px;
-        line-height: 20px;
-      }
-      .m:last-child {
-        border-bottom: 0;
-      }
-      .m > code {
-        justify-self: start;
-        align-self: start;
-      }
-      .m .d {
-        color: var(--fg-2);
-        text-wrap: pretty;
-      }
       .empty {
         padding: 24px 12px;
         font-size: 13px;
@@ -1541,10 +1456,6 @@
           border-inline-start: 0;
           border-top: var(--hair) solid var(--line);
         }
-        .m {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 4px;
-        }
       }
       @media (max-width: 860px) {
         body {
@@ -1781,7 +1692,7 @@
         <li class="world"><i class="dot"></i>Outside the machine</li>
       </ul>
       <div class="sidefoot">
-        <p id="buildline"></p>
+        <p>Written from the code on main.</p>
         <div class="seg" role="radiogroup" aria-label="Theme">
           <button type="button" role="radio" data-theme-choice="system">System</button>
           <button type="button" role="radio" data-theme-choice="light">Light</button>
@@ -1934,7 +1845,7 @@
                   <div><i>←</i>event: the list now</div>
                   <div><i>←</i>event: the list now</div>
                 </div>
-                <p id="streamnote"></p>
+                <p>Most are named <code>watch</code>.</p>
               </article>
               <article>
                 <h3>A service</h3>
@@ -2808,37 +2719,19 @@
             <h1>Remote control API</h1>
             <p class="lead">
               A device on your tailnet that you paired is the <code>owner</code>, exactly like the
-              local socket, so it can call every owner method below from anywhere. An unpaired
-              tailnet device is a <code>stranger</code> and can only ask to pair.
+              local socket, so it can call every owner method from anywhere. An unpaired tailnet
+              device is a <code>stranger</code> and can only ask to pair.
               <code>engine</code> methods are reachable only on the engine socket, so no device can
               pose as the agent.
             </p>
           </header>
           <section class="block">
             <h2>Methods</h2>
-            <div class="filters">
-              <input
-                class="input"
-                id="apiq"
-                placeholder="Search methods for desks, stop, terminal, pairing…"
-                aria-label="Search methods"
-              />
-              <span class="sep"></span>
-              <button type="button" class="chip" data-caller="owner" aria-pressed="false">
-                owner
-              </button>
-              <button type="button" class="chip" data-caller="engine" aria-pressed="false">
-                engine
-              </button>
-              <button type="button" class="chip" data-caller="stranger" aria-pressed="false">
-                stranger
-              </button>
-              <button type="button" class="chip" data-stream="1" aria-pressed="false">
-                Streams
-              </button>
-              <span class="count" id="apicount"></span>
-            </div>
-            <div class="frame" id="apilist"></div>
+            <p class="note">
+              <code>nyte api list</code> prints every method of the running server, each in a
+              sentence. <code>nyte api describe chats.send</code> prints what one takes and answers.
+              <code>server/schema.json</code> holds the same for this checkout.
+            </p>
           </section>
           <section class="block">
             <h2>Services</h2>
@@ -2924,890 +2817,27 @@
     </main>
 
     <script>
-      const API = {
-        methods: [
-          {
-            m: "accounts.answer",
-            c: ["owner"],
-            s: false,
-            d: "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen",
-          },
-          { m: "accounts.cancel", c: ["owner"], s: false, d: "End a sign-in that hasn't finished" },
-          {
-            m: "accounts.login",
-            c: ["owner"],
-            s: true,
-            d: "Sign in to a provider, with one of the methods its sign_in lists",
-          },
-          {
-            m: "accounts.remove",
-            c: ["owner"],
-            s: false,
-            d: "Sign out of one of a provider's accounts: what it signed in with is deleted",
-          },
-          {
-            m: "accounts.rename",
-            c: ["owner"],
-            s: false,
-            d: "Give one of a provider's accounts another label",
-          },
-          {
-            m: "accounts.select",
-            c: ["owner"],
-            s: false,
-            d: "Make one of a provider's accounts the one new runs use",
-          },
-          {
-            m: "activity.act",
-            c: ["owner"],
-            s: false,
-            d: "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret",
-          },
-          {
-            m: "activity.leave",
-            c: ["engine"],
-            s: false,
-            d: "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer",
-          },
-          {
-            m: "activity.notify",
-            c: ["engine"],
-            s: true,
-            d: "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secre…",
-          },
-          {
-            m: "activity.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions",
-          },
-          {
-            m: "blobs.read",
-            c: ["engine"],
-            s: false,
-            d: "Read a value the engine keeps in the server's store, by its name, with the version of it this is",
-          },
-          {
-            m: "blobs.write",
-            c: ["engine"],
-            s: false,
-            d: "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given",
-          },
-          {
-            m: "browser.act",
-            c: ["engine"],
-            s: false,
-            d: "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told",
-          },
-          {
-            m: "canvas.read",
-            c: ["owner"],
-            s: false,
-            d: "Read a chat's canvas with its compiled code, to draw it",
-          },
-          {
-            m: "canvas.render",
-            c: ["engine"],
-            s: false,
-            d: "Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors",
-          },
-          {
-            m: "canvas.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision",
-          },
-          {
-            m: "catalog.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow what a folder brings to a chat: its context files and its skills",
-          },
-          {
-            m: "chats.archive",
-            c: ["owner"],
-            s: false,
-            d: "Archive a chat, or bring it back with archived false",
-          },
-          {
-            m: "chats.compact",
-            c: ["owner"],
-            s: false,
-            d: "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary …",
-          },
-          { m: "chats.create", c: ["owner"], s: false, d: "Start a chat with the ID given" },
-          {
-            m: "chats.delete",
-            c: ["owner"],
-            s: false,
-            d: "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes",
-          },
-          {
-            m: "chats.edit",
-            c: ["owner"],
-            s: false,
-            d: "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts",
-          },
-          {
-            m: "chats.fork",
-            c: ["owner"],
-            s: false,
-            d: "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same…",
-          },
-          {
-            m: "chats.list",
-            c: ["owner"],
-            s: false,
-            d: "Use query to match text in titles before paging",
-          },
-          {
-            m: "chats.mark_read",
-            c: ["owner"],
-            s: false,
-            d: "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread",
-          },
-          {
-            m: "chats.move",
-            c: ["owner"],
-            s: false,
-            d: "Continue the chat from any of its entries, which makes that branch the transcript",
-          },
-          { m: "chats.read", c: ["owner"], s: false, d: "Read the latest turns.watch snapshot" },
-          { m: "chats.send", c: ["owner"], s: false, d: "Send a message" },
-          {
-            m: "chats.title",
-            c: ["engine"],
-            s: false,
-            d: "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it",
-          },
-          { m: "chats.update", c: ["owner"], s: false, d: "Set pinned to pin or unpin the chat" },
-          {
-            m: "chats.watch",
-            c: ["owner"],
-            s: true,
-            d: "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page",
-          },
-          {
-            m: "commands.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source",
-          },
-          {
-            m: "commands.run",
-            c: ["owner"],
-            s: false,
-            d: "Run a command with what the owner typed after its name",
-          },
-          {
-            m: "desks.change",
-            c: ["owner"],
-            s: false,
-            d: "Apply ops to a desk in order, all of them or, when one fails, none: the call fails with that op's code",
-          },
-          {
-            m: "desks.create",
-            c: ["owner"],
-            s: false,
-            d: "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft",
-          },
-          {
-            m: "desks.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the desks, in their order: each with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout",
-          },
-          { m: "documents.change", c: ["owner"], s: false, d: "Change a document's text" },
-          {
-            m: "documents.open",
-            c: ["owner"],
-            s: true,
-            d: "Follow a file's text as its editors share it, unsaved changes included",
-          },
-          {
-            m: "documents.read",
-            c: ["owner"],
-            s: false,
-            d: "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send",
-          },
-          {
-            m: "documents.reload",
-            c: ["owner"],
-            s: false,
-            d: "Replace a document's text with its file's, which drops the unsaved changes",
-          },
-          { m: "documents.save", c: ["owner"], s: false, d: "Write a document's text to its file" },
-          {
-            m: "engine.hello",
-            c: ["engine"],
-            s: false,
-            d: "Say that this engine is the server's own, once after connecting",
-          },
-          {
-            m: "engine.publish",
-            c: ["engine"],
-            s: false,
-            d: "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before",
-          },
-          {
-            m: "entries.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, a…",
-          },
-          {
-            m: "entries.read",
-            c: ["owner"],
-            s: false,
-            d: "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures",
-          },
-          {
-            m: "extensions.register",
-            c: ["engine"],
-            s: true,
-            d: "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system pr…",
-          },
-          {
-            m: "files.copy",
-            c: ["owner"],
-            s: false,
-            d: "Copy a file, or a folder with everything in it, making the folders above where the copy goes",
-          },
-          {
-            m: "files.follow",
-            c: ["owner"],
-            s: true,
-            d: "Follow one file's content: files.read that stays open",
-          },
-          {
-            m: "files.mkdir",
-            c: ["owner"],
-            s: false,
-            d: "Make a folder, and the folders above it",
-          },
-          {
-            m: "files.move",
-            c: ["owner"],
-            s: false,
-            d: "Move or rename a file or a folder, making the folders above where it goes",
-          },
-          { m: "files.read", c: ["owner"], s: false, d: "Read a file" },
-          {
-            m: "files.remove",
-            c: ["owner"],
-            s: false,
-            d: "Remove files and folders by moving them to the user's Trash, where they can be put back from",
-          },
-          {
-            m: "files.search",
-            c: ["owner"],
-            s: true,
-            d: "Search the text of a folder's files, in everything git doesn't ignore, hidden files included",
-          },
-          {
-            m: "files.stat",
-            c: ["owner"],
-            s: false,
-            d: "Say whether something is at an absolute path on the server's machine, and whether it is a folder, without reading it, listing it or watching it",
-          },
-          { m: "files.watch", c: ["owner"], s: true, d: "Follow the files in a folder" },
-          {
-            m: "files.write",
-            c: ["owner"],
-            s: false,
-            d: "Write a file, making it and the folders above it when they aren't there",
-          },
-          {
-            m: "git.blame",
-            c: ["owner"],
-            s: false,
-            d: "Say which commit last changed each line of a file as it is in the work tree",
-          },
-          {
-            m: "git.blob",
-            c: ["owner"],
-            s: false,
-            d: "Read a file's content by its blob id, such as the old or new of an edit a chat's step shows",
-          },
-          {
-            m: "git.branch",
-            c: ["owner"],
-            s: false,
-            d: "Create a branch at HEAD and switch to it",
-          },
-          {
-            m: "git.changes",
-            c: ["owner"],
-            s: false,
-            d: "List the files that differ between two states, with renames paired as git diff -M pairs them",
-          },
-          { m: "git.checkout", c: ["owner"], s: false, d: "Switch to a branch" },
-          {
-            m: "git.commit",
-            c: ["owner"],
-            s: false,
-            d: "Commit what is staged, with the user's git, so their hooks, signing and identity apply",
-          },
-          {
-            m: "git.discard",
-            c: ["owner"],
-            s: false,
-            d: "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed",
-          },
-          {
-            m: "git.file",
-            c: ["owner"],
-            s: false,
-            d: "Read both sides of one file between two states, to draw a full diff or to edit against",
-          },
-          {
-            m: "git.log",
-            c: ["owner"],
-            s: false,
-            d: "List commits from a revision back through history, newest first as git log does: HEAD unless rev is given, limit at a time, skipping the first skip",
-          },
-          {
-            m: "git.patches",
-            c: ["owner"],
-            s: false,
-            d: "Read the patches of some of the files that differ between two states",
-          },
-          {
-            m: "git.push",
-            c: ["owner"],
-            s: false,
-            d: "Push the current branch with the user's git",
-          },
-          {
-            m: "git.refs",
-            c: ["owner"],
-            s: false,
-            d: "List a repository's branches, each with its commit and its upstream, the commit and branch HEAD is on, and the remotes",
-          },
-          {
-            m: "git.stage",
-            c: ["owner"],
-            s: false,
-            d: "Stage files: record them in the index as they are in the work tree, deletions included",
-          },
-          {
-            m: "git.status",
-            c: ["owner"],
-            s: false,
-            d: "Read a folder's repository and every dirty file, sorted by path",
-          },
-          {
-            m: "git.unstage",
-            c: ["owner"],
-            s: false,
-            d: "Unstage files: make the index match HEAD for them",
-          },
-          { m: "git.watch", c: ["owner"], s: true, d: "Follow a folder's repository" },
-          {
-            m: "github.create_pull_request",
-            c: ["owner"],
-            s: false,
-            d: "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them",
-          },
-          {
-            m: "github.status",
-            c: ["owner"],
-            s: false,
-            d: "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to",
-          },
-          {
-            m: "inbox.deliver",
-            c: ["owner"],
-            s: false,
-            d: "Deliver a held inbox: start the next run from it, as the end of a run would",
-          },
-          {
-            m: "inbox.edit",
-            c: ["owner"],
-            s: false,
-            d: "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end",
-          },
-          {
-            m: "inbox.move",
-            c: ["owner"],
-            s: false,
-            d: "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one",
-          },
-          {
-            m: "inbox.remove",
-            c: ["owner"],
-            s: false,
-            d: "Take a waiting message out of the inbox",
-          },
-          {
-            m: "language.diagnostics",
-            c: ["owner"],
-            s: true,
-            d: "Follow the diagnostics for a file",
-          },
-          {
-            m: "language.request",
-            c: ["owner"],
-            s: false,
-            d: "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it",
-          },
-          {
-            m: "language.status",
-            c: ["owner"],
-            s: false,
-            d: "Say how the servers that serve a file are doing, starting them when they aren't running",
-          },
-          {
-            m: "language.tokens",
-            c: ["owner"],
-            s: false,
-            d: "Say what each name in a file is, as the server for it sees it, so an editor can color names by meaning: a package apart from a type, a parameter apart from a field",
-          },
-          {
-            m: "mcp.add",
-            c: ["owner"],
-            s: false,
-            d: "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP",
-          },
-          {
-            m: "mcp.answer",
-            c: ["owner"],
-            s: false,
-            d: "Answer the paste step of an MCP sign-in with the address the browser ended on",
-          },
-          { m: "mcp.cancel", c: ["owner"], s: false, d: "End an MCP sign-in that hasn't finished" },
-          {
-            m: "mcp.list",
-            c: ["owner", "engine"],
-            s: false,
-            d: "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed wi…",
-          },
-          {
-            m: "mcp.login",
-            c: ["owner"],
-            s: true,
-            d: "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in",
-          },
-          {
-            m: "mcp.reconnect",
-            c: ["owner"],
-            s: false,
-            d: "Stop an MCP server the owner added and start it again, as when it has stopped answering",
-          },
-          { m: "mcp.remove", c: ["owner"], s: false, d: "Remove an MCP server" },
-          {
-            m: "mcp.report",
-            c: ["engine"],
-            s: false,
-            d: "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off",
-          },
-          {
-            m: "mcp.watch",
-            c: ["owner", "engine"],
-            s: true,
-            d: "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you ho…",
-          },
-          {
-            m: "models.add_provider",
-            c: ["owner"],
-            s: false,
-            d: "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models",
-          },
-          {
-            m: "models.offered",
-            c: ["owner"],
-            s: false,
-            d: "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from",
-          },
-          {
-            m: "models.probe",
-            c: ["owner"],
-            s: false,
-            d: "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its addres…",
-          },
-          {
-            m: "models.refresh",
-            c: ["owner"],
-            s: false,
-            d: "Have the engine download the model catalog again",
-          },
-          {
-            m: "models.set_default",
-            c: ["owner"],
-            s: false,
-            d: "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both",
-          },
-          {
-            m: "models.set_enabled",
-            c: ["owner"],
-            s: false,
-            d: "Switch a harness or an ACP agent on or off, by its provider ID",
-          },
-          {
-            m: "models.set_listing",
-            c: ["owner"],
-            s: false,
-            d: "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false",
-          },
-          {
-            m: "models.set_listings",
-            c: ["owner"],
-            s: false,
-            d: "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was",
-          },
-          {
-            m: "models.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow every provider: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when…",
-          },
-          {
-            m: "ports.forward",
-            c: ["owner"],
-            s: false,
-            d: "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection",
-          },
-          {
-            m: "ports.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the TCP ports the owner's processes on the server's machine listen on",
-          },
-          {
-            m: "runs.append",
-            c: ["engine"],
-            s: false,
-            d: "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them",
-          },
-          {
-            m: "runs.attachment",
-            c: ["engine"],
-            s: false,
-            d: "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now",
-          },
-          { m: "runs.claim", c: ["engine"], s: true, d: "Take the oldest queued run and hold it" },
-          {
-            m: "runs.compact",
-            c: ["engine"],
-            s: false,
-            d: "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context wind…",
-          },
-          {
-            m: "runs.continue",
-            c: ["engine"],
-            s: true,
-            d: "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message",
-          },
-          {
-            m: "runs.finish",
-            c: ["engine"],
-            s: false,
-            d: "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message",
-          },
-          {
-            m: "runs.hold",
-            c: ["engine"],
-            s: true,
-            d: "Hold an external work lease on a claimed run before starting side-effecting external work",
-          },
-          {
-            m: "runs.progress",
-            c: ["engine"],
-            s: false,
-            d: "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, a compaction, or the output of a tool the engine is running",
-          },
-          {
-            m: "runs.read",
-            c: ["engine"],
-            s: false,
-            d: "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files",
-          },
-          {
-            m: "runs.result",
-            c: ["engine"],
-            s: false,
-            d: "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given",
-          },
-          {
-            m: "runs.stop",
-            c: ["owner"],
-            s: false,
-            d: "Stop a run of the chat, queued or going, and answer once it has stopped",
-          },
-          {
-            m: "runs.take",
-            c: ["engine"],
-            s: false,
-            d: "Between steps, take the messages steered into the run: they land after the chat's latest entry",
-          },
-          {
-            m: "secrets.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the names of the secrets kept, with each one's file and when it was last set",
-          },
-          {
-            m: "secrets.put",
-            c: ["engine"],
-            s: false,
-            d: "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path",
-          },
-          { m: "secrets.remove", c: ["owner"], s: false, d: "Delete a secret's file" },
-          {
-            m: "server.pairing.close",
-            c: ["owner"],
-            s: false,
-            d: "Close the window: the link stops working and the devices waiting are told it closed",
-          },
-          {
-            m: "server.pairing.confirm",
-            c: ["owner"],
-            s: false,
-            d: "Pair the device that asked, by its node key",
-          },
-          {
-            m: "server.pairing.open",
-            c: ["owner"],
-            s: false,
-            d: "Let new devices ask to pair, and get the link to show them",
-          },
-          {
-            m: "server.pairing.reject",
-            c: ["owner"],
-            s: false,
-            d: "Turn away the device that asked, by its node key",
-          },
-          {
-            m: "server.pairing.remove",
-            c: ["owner"],
-            s: false,
-            d: "Unpair a device, by its node key",
-          },
-          {
-            m: "server.pairing.request",
-            c: ["stranger"],
-            s: true,
-            d: "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see",
-          },
-          {
-            m: "server.pairing.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many …",
-          },
-          {
-            m: "server.rename",
-            c: ["owner"],
-            s: false,
-            d: "Name the server, from its machine or from any device paired with it, and get what server.version reports now",
-          },
-          { m: "server.stop", c: ["owner"], s: false, d: "Stop the server" },
-          {
-            m: "server.tailscale.disable",
-            c: ["owner"],
-            s: false,
-            d: "Take the server off the tailnet while keeping its signed-in device identity",
-          },
-          {
-            m: "server.tailscale.enable",
-            c: ["owner"],
-            s: false,
-            d: "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this se…",
-          },
-          {
-            m: "server.tailscale.logout",
-            c: ["owner"],
-            s: false,
-            d: "Take the server off the tailnet and sign its device out",
-          },
-          {
-            m: "server.tailscale.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the server's Tailscale device status, emitting whenever it changes",
-          },
-          {
-            m: "server.version",
-            c: ["owner", "engine"],
-            s: false,
-            d: "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as",
-          },
-          {
-            m: "server.watch",
-            c: ["owner", "engine"],
-            s: true,
-            d: "Follow what server.version reports",
-          },
-          {
-            m: "settings.set",
-            c: ["owner"],
-            s: false,
-            d: "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max",
-          },
-          {
-            m: "settings.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source",
-          },
-          {
-            m: "terminals.connect",
-            c: ["owner"],
-            s: false,
-            d: "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be",
-          },
-          {
-            m: "terminals.input",
-            c: ["owner"],
-            s: false,
-            d: "Type into a terminal, one part after another in a single write",
-          },
-          {
-            m: "terminals.read",
-            c: ["owner"],
-            s: false,
-            d: "Read up to 64 KiB of a terminal's output as text",
-          },
-          {
-            m: "terminals.remove",
-            c: ["owner"],
-            s: false,
-            d: "Remove a terminal that has exited from the list, with its output",
-          },
-          {
-            m: "terminals.rename",
-            c: ["owner"],
-            s: false,
-            d: "Give a terminal a title, which clients show in place of the one its program sets",
-          },
-          {
-            m: "terminals.rerun",
-            c: ["owner"],
-            s: false,
-            d: "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen",
-          },
-          {
-            m: "terminals.start",
-            c: ["owner"],
-            s: false,
-            d: "Start a terminal of columns by rows in folder, an absolute path",
-          },
-          {
-            m: "terminals.stop",
-            c: ["owner"],
-            s: false,
-            d: "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running",
-          },
-          {
-            m: "terminals.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the list of terminals, or with chat only that chat's",
-          },
-          { m: "terminals.write", c: ["owner"], s: false, d: "Type into a terminal" },
-          {
-            m: "tools.call",
-            c: ["engine"],
-            s: false,
-            d: "Run one of the run's open tool calls and record its result",
-          },
-          {
-            m: "tools.list",
-            c: ["owner", "engine"],
-            s: false,
-            d: "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows…",
-          },
-          {
-            m: "tools.nest",
-            c: ["engine"],
-            s: false,
-            d: "Run a tool inside an open tool call, for a tool that calls tools, such as a script",
-          },
-          {
-            m: "tools.run",
-            c: ["engine"],
-            s: false,
-            d: "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits",
-          },
-          {
-            m: "turns.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before",
-          },
-          { m: "turns.watch", c: ["owner"], s: true, d: "Follow one chat" },
-          {
-            m: "usage.list",
-            c: ["owner"],
-            s: false,
-            d: "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them",
-          },
-          {
-            m: "work.list",
-            c: ["owner"],
-            s: false,
-            d: "Read a turn's work once: the first event work.watch would send, brief when asked, as a plain result",
-          },
-          {
-            m: "work.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the work of one turn on the chat's path",
-          },
-          {
-            m: "workspace.trust",
-            c: ["owner"],
-            s: false,
-            d: "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the …",
-          },
-          {
-            m: "workspaces.add",
-            c: ["owner"],
-            s: false,
-            d: "Add a folder to the workspaces under the ID given, by its absolute path",
-          },
-          {
-            m: "workspaces.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the workspaces once: the first event workspaces.watch would send, as a plain result",
-          },
-          { m: "workspaces.remove", c: ["owner"], s: false, d: "Forget a workspace" },
-          {
-            m: "workspaces.update",
-            c: ["owner"],
-            s: false,
-            d: "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given",
-          },
-          {
-            m: "workspaces.watch",
-            c: ["owner"],
-            s: true,
-            d: "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order",
-          },
-        ],
-        services: [
-          { service: "browser", methods: ["browser.act"] },
-          { service: "canvas", methods: ["canvas.render"] },
-          { service: "extension", methods: ["extension.tool", "extension.command"] },
-          { service: "mcp", methods: ["mcp.login", "mcp.answer", "mcp.reconnect"] },
-          {
-            service: "models",
-            methods: [
-              "models.refresh",
-              "accounts.select",
-              "accounts.rename",
-              "accounts.remove",
-              "accounts.login",
-              "accounts.answer",
-              "models.offered",
-              "models.probe",
-              "models.add_provider",
-            ],
-          },
-        ],
-        hash: "cda651e292f2",
-      };
+      const SERVICES = [
+        { service: "browser", methods: ["browser.act"] },
+        { service: "canvas", methods: ["canvas.render"] },
+        { service: "extension", methods: ["extension.tool", "extension.command"] },
+        { service: "imports", methods: ["imports.read"] },
+        { service: "mcp", methods: ["mcp.login", "mcp.answer", "mcp.reconnect"] },
+        {
+          service: "models",
+          methods: [
+            "models.refresh",
+            "accounts.select",
+            "accounts.rename",
+            "accounts.remove",
+            "accounts.login",
+            "accounts.answer",
+            "models.offered",
+            "models.probe",
+            "models.add_provider",
+          ],
+        },
+      ];
 
       const NODES = [
         // devices
@@ -4902,9 +3932,6 @@
       const kvRows = (rows) =>
         rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
 
-      $("buildline").textContent =
-        `Built from the ${API.methods.length} methods in server/schema.json, schema ${API.hash}, and the code on main.`;
-
       // ---------- map
       const LAYOUT = {
         devices: ["desktop", "cli", "tui", "ios", "web"],
@@ -5211,56 +4238,6 @@
       renderData();
 
       // ---------- api
-      const callers = new Set();
-      let streamsOnly = false;
-      const CALLER_CLS = { owner: "client", engine: "agent", stranger: "wire" };
-      function renderApi() {
-        const q = $("apiq").value.toLowerCase();
-        const ms = API.methods.filter(
-          (m) =>
-            (callers.size === 0 || m.c.some((c) => callers.has(c))) &&
-            (!streamsOnly || m.s) &&
-            (q === "" || `${m.m} ${m.d}`.toLowerCase().includes(q)),
-        );
-        const groups = {};
-        for (const m of ms) (groups[m.m.split(".")[0]] ??= []).push(m);
-        const open = q || callers.size || streamsOnly ? " open" : "";
-        $("apilist").innerHTML =
-          Object.entries(groups)
-            .map(
-              ([ns, list]) => `
-                <details class="ns"${open}>
-                  <summary><span class="plus" aria-hidden="true"></span><b>${ns}</b>${ns === "desks" ? NEW : ""}
-                    <span class="bar">${list.map((m) => `<i class="${CALLER_CLS[m.c[0]]}" title="${m.m}"></i>`).join("")}</span>
-                    <span class="count">${list.length}</span></summary>
-                  <div class="methods">${list
-                    .map(
-                      (m) =>
-                        `<div class="m"><code>${m.m}</code><div class="tags">${m.c.map((c) => `<span class="badge ${CALLER_CLS[c]}">${c}</span>`).join("")}${m.s ? '<span class="badge">stream</span>' : ""}</div><div class="d">${m.d}</div></div>`,
-                    )
-                    .join("")}</div>
-                </details>`,
-            )
-            .join("") || '<div class="empty">No method matches.</div>';
-        $("apicount").textContent = `${ms.length} of ${API.methods.length} methods`;
-      }
-      document.querySelectorAll("[data-caller]").forEach(
-        (b) =>
-          (b.onclick = () => {
-            const v = b.dataset.caller;
-            callers.has(v) ? callers.delete(v) : callers.add(v);
-            b.setAttribute("aria-pressed", String(callers.has(v)));
-            renderApi();
-          }),
-      );
-      document.querySelector("[data-stream]").onclick = (e) => {
-        streamsOnly = !streamsOnly;
-        e.currentTarget.setAttribute("aria-pressed", String(streamsOnly));
-        renderApi();
-      };
-      $("apiq").oninput = renderApi;
-      renderApi();
-
       const SERVED = {
         browser: [
           "Mac app (Electron main)",
@@ -5274,18 +4251,20 @@
           "Agent worker",
           "Sign in to providers, list and probe models, add a provider, refresh the catalog. All provider code stays in TypeScript.",
         ],
+        imports: [
+          "Agent worker",
+          "Read a Claude Code or Codex session the owner brings into Nyte, message by message.",
+        ],
         mcp: ["Agent worker", "Sign in to and reconnect MCP servers the owner added."],
         extension: [
           "Agent worker",
           "Run an extension's tool or command when a run or the owner calls it.",
         ],
       };
-      $("svcrows").innerHTML = API.services
-        .map(
-          (s) =>
-            `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service][0]}</td><td><div class="tags">${s.methods.map((m) => `<code>${m}</code>`).join("")}</div></td><td class="dim">${SERVED[s.service][1]}</td></tr>`,
-        )
-        .join("");
+      $("svcrows").innerHTML = SERVICES.map(
+        (s) =>
+          `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service][0]}</td><td><div class="tags">${s.methods.map((m) => `<code>${m}</code>`).join("")}</div></td><td class="dim">${SERVED[s.service][1]}</td></tr>`,
+      ).join("");
 
       // ---------- rules
       $("rulelist").innerHTML = RULES.map(
@@ -5795,28 +4774,27 @@ block-size: <span class="n">${css.blockSize}</span>;
         }
       }
 
-      const callerCount = (caller) => API.methods.filter((m) => m.c.includes(caller)).length;
       $("callerrows").innerHTML = [
         [
           "owner",
           "client",
           "<code>nyte.sock</code> on the same machine, or the tailnet from a paired device",
           "Locally, the socket's file mode 0600 and the kernel's peer credentials. On the tailnet, Tailscale's WhoIs names a device you paired.",
-          `${callerCount("owner")} of ${API.methods.length} methods`,
+          "Most methods",
         ],
         [
           "engine",
           "agent",
           "<code>engine.sock</code>",
           "Only the worker the server started connects there.",
-          `${callerCount("engine")} methods, such as <code>runs.claim</code>`,
+          "What a run needs, such as <code>runs.claim</code>",
         ],
         [
           "stranger",
           "wire",
           "The tailnet, from a device that isn't paired",
           "WhoIs names a device the owner hasn't let in.",
-          `${callerCount("stranger")} method, <code>server.pairing.request</code>`,
+          "Only <code>server.pairing.request</code>",
         ],
       ]
         .map(
@@ -5824,8 +4802,6 @@ block-size: <span class="n">${css.blockSize}</span>;
             `<tr><td><span class="badge ${cls}">${name}</span></td><td>${door}</td><td class="dim">${how}</td><td>${may}</td></tr>`,
         )
         .join("");
-      $("streamnote").innerHTML =
-        `Most are named <code>watch</code>. ${API.methods.filter((m) => m.s).length} of the ${API.methods.length} methods stream.`;
 
       let reading = 0;
       function renderReading() {

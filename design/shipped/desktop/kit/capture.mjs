@@ -18,10 +18,12 @@ const shots = at === -1 ? undefined : args.splice(at, 2)[1];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png" };
 
 export async function scenes(only = []) {
-  const ours = (file) => only.some((one) => file === one || file.startsWith(`${one}-`));
+  const holds = (one, file) => file === one || file.startsWith(`${one}-`);
+  const ours = (file) => only.some((one) => holds(one, file));
   const names = (await readdir(resolve(here, "scenes"))).filter((name) => name.endsWith(".mjs")).map((name) => name.replace(".mjs", "")).sort();
   // Naming files reads only those, so one that is half written elsewhere does no harm.
-  const files = names.some(ours) ? names.filter(ours) : names;
+  const lone = only.filter((one) => !names.some((file) => holds(one, file)));
+  const files = only.length > 0 && lone.length === 0 ? names.filter(ours) : names;
   const all = [];
   for (const file of files) {
     const { default: list } = await import(resolve(here, "scenes", `${file}.mjs`));
@@ -29,6 +31,8 @@ export async function scenes(only = []) {
   }
   const twice = all.map((scene) => scene.name).filter((name, index, names) => names.indexOf(name) !== index);
   if (twice.length > 0) throw new Error(`Two scenes are named ${twice.join(", ")}.`);
+  const unknown = lone.filter((one) => !all.some((scene) => scene.name === one));
+  if (unknown.length > 0) throw new Error(`No file or scene is named ${unknown.join(", ")}.`);
   return only.length === 0 ? all : all.filter((scene) => only.includes(scene.name) || ours(scene.file));
 }
 

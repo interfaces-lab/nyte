@@ -2,6 +2,9 @@ import type { MemoryReport, MemorySample } from "./memory-bench.ts";
 
 export const WARM_POOL_LIMIT = 6;
 
+/** The first round fills caches, and growth is measured between the ones after it. */
+export const FEWEST_ROUNDS = 3;
+
 const MAIN_AND_HIDDEN_SETTINGS = 2;
 
 export interface Breach {
@@ -70,6 +73,21 @@ export function checkMemory(report: MemoryReport, absolute: boolean): Breach[] {
     throw new Error(
       "The memory session has no idle sample or none after closing; it didn't finish.",
     );
+  }
+
+  if (rounds.length < 2) {
+    throw new Error(
+      `The memory session has ${String(rounds.length)} rounds after the first, and the growth budgets compare at least 2: run ${String(FEWEST_ROUNDS)} rounds or more.`,
+    );
+  }
+  for (const sample of [idle, ...rounds, closed]) {
+    for (const { pid, role, footprintMB, categories } of sample.processes) {
+      if (footprintMB === null || (role === "GPU" && Object.keys(categories).length === 0)) {
+        throw new Error(
+          `\`footprint\` gave no memory for ${role}, process ${String(pid)}, in the sample "${sample.label}", so the budgets can't be checked.`,
+        );
+      }
+    }
   }
 
   over({

@@ -97,7 +97,7 @@ Running `nyte` with no subcommand opens the terminal client. Press Enter to stee
 
 Nyte 0.4 supports Apple silicon Macs. [Download the disk image](https://github.com/interfaces-lab/nyte/releases/latest) and drag Nyte to Applications. The app starts the local server when it opens and stops it when you quit, and paused chats go on when you open Nyte again.
 
-To install the `nyte` CLI on your `PATH`, choose **Nyte › Install Command-Line Tool…** in the menu bar.
+To install the `nyte` CLI on your `PATH`, choose **Nyte › Install Command-Line Tool** in the menu bar.
 
 Prebuilt Linux binaries are not yet included in 0.4; build from source in the meantime. Nyte is pre-1.0. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -126,7 +126,7 @@ pnpm dev:desktop
 | `apps/ios` | iOS companion app |
 | `apps/web` | Documentation (`nyte.sh`) and design system site (`design.nyte.sh`) |
 
-Run `pnpm check` for formatting, linting, and typechecking. Test an individual package with `pnpm --dir <package> test`, and the Go server with `pnpm test:server`. Coding agents should read [AGENTS.md](AGENTS.md).
+Run `pnpm check` for formatting, linting, and typechecking. Test the files a change covers with `pnpm --dir <package> test <files>`, and the Go server with `pnpm test:server`. Coding agents should read [AGENTS.md](AGENTS.md).
 
 ## License
 

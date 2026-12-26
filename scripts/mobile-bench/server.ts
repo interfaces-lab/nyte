@@ -48,6 +48,9 @@ export async function startServer(dir: string): Promise<BenchServer> {
   const seeded: Record<string, IdChat> = JSON.parse(await line());
   const nyteSocket = join(home, "server", "nyte.sock");
   for (;;) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error("the bench server exited");
+    }
     const probe = dial(nyteSocket);
     try {
       await probe.call("server.version", {});

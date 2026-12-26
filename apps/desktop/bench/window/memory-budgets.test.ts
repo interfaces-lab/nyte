@@ -72,3 +72,31 @@ test("absolute budgets hold only where they were measured", () => {
     checkMemory(big, true).some((breach) => breach.budget === "renderer (windows) footprint"),
   ).toBe(true);
 });
+
+test("a session whose memory couldn't be read is refused, naming the process and the sample", () => {
+  const report = session();
+  const unread = (label: string): MemoryReport => ({
+    ...report,
+    samples: report.samples.map((one) =>
+      one.label === label
+        ? { ...one, processes: one.processes.map((each) => ({ ...each, footprintMB: null })) }
+        : one,
+    ),
+  });
+
+  for (const label of ["idle", "round 2", "a while after"]) {
+    expect(() => checkMemory(unread(label), false)).toThrow(
+      `GPU, process 1, in the sample "${label}"`,
+    );
+  }
+});
+
+test("a session of too few rounds to compare is refused", () => {
+  const report = session();
+  const short = {
+    rounds: 2,
+    samples: report.samples.filter(({ label }) => !["round 2", "round 3"].includes(label)),
+  };
+
+  expect(() => checkMemory(short, true)).toThrow("run 3 rounds or more");
+});

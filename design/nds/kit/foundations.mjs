@@ -160,7 +160,7 @@ const line = (key, words, extra = "") => ({
 
 await board("foundations", "type", {
   title: "Type",
-  summary: "Inter for the interface, JetBrains Mono for code. Pair a size with regular for reading and medium for labels and titles.",
+  summary: "Inter for the interface, the system monospace for code. Pair a size with regular for reading and medium for labels and titles.",
   code: "packages/ui/src/styles/text.stylex.ts",
   imports: ['import "tokens/color.elyx" as color', 'import "tokens/type.elyx" as typo'],
   sections: [

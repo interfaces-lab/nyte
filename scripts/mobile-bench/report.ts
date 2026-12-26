@@ -93,7 +93,9 @@ export function printReport(report: BenchReport, baseline?: BenchReport): void {
     );
   }
 
-  console.log("\n2, 3, 4. Per Delta (Server CPU/Alloc, Wire B/delta, Client JS ms/event):");
+  console.log(
+    "\n2, 3, 4. Per Delta (Server CPU/Alloc, Wire B/delta, Client JS ms/delta; p99 is of one transcript update with the frames before it):",
+  );
   console.log(
     `| Chat | Op | Server CPU | Server Alloc | Wire B/delta | Client Total (p99) | Inflate | Patch | Derive |${
       baseline ? " CPU x | Alloc x | Wire x | Client x |" : ""

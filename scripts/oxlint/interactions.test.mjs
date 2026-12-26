@@ -12,6 +12,7 @@ const execute = promisify(execFile);
 const rules = [
   "nyte-primitives/no-clickable-non-control",
   "nyte-primitives/drag-only-touch-action",
+  "nyte-primitives/popup-pointer-over",
   "nyte-primitives/restore-popup-focus",
   "nyte-primitives/accessible-pressable",
   "nyte-copy/specific-confirm-label",
@@ -43,12 +44,12 @@ await test("interaction guards reject regressions and accept semantic controls",
     await writeFile(
       rejected,
       `const layout = { touchAction: "none" };
-const controls = <><div onClick={() => {}} /><Dialog.Popup finalFocus={false} /><Pressable onPress={() => {}} /><Button>Confirm</Button><Button>save file</Button><MenuItem meta={disabled ? "No file open" : "⌘S"}>Save</MenuItem></>;`,
+const controls = <><div onClick={() => {}} /><Dialog.Popup finalFocus={false} /><Popover.Popup onPointerEnter={keep} /><Pressable onPress={() => {}} /><Button>Confirm</Button><Button>save file</Button><MenuItem meta={disabled ? "No file open" : "⌘S"}>Save</MenuItem></>;`,
     );
     await writeFile(
       accepted,
       `const layout = { touchAction: "manipulation" };
-const controls = <><button onClick={() => {}} /><div role="option" onClick={() => {}} /><Dialog /><Pressable accessibilityRole="link" /><Button>Delete File</Button><p>No {count} matches</p><MenuItem disabled={disabled} meta="⌘S">Save</MenuItem><p>OK</p><Button>Use iCloud</Button><div onClick={(event) => event.stopPropagation()} /><Pressable role="button" aria-label="Close" onPress={() => {}} /><p>{telemetryDisabled && <span>Telemetry is off</span>}</p></>;`,
+const controls = <><button onClick={() => {}} /><div role="option" onClick={() => {}} /><Dialog /><Popover.Popup onPointerOver={keep} onPointerLeave={close} /><Row onPointerEnter={warm} /><Pressable accessibilityRole="link" /><Button>Delete File</Button><p>No {count} matches</p><MenuItem disabled={disabled} meta="⌘S">Save</MenuItem><p>OK</p><Button>Use iCloud</Button><div onClick={(event) => event.stopPropagation()} /><Pressable role="button" aria-label="Close" onPress={() => {}} /><p>{telemetryDisabled && <span>Telemetry is off</span>}</p></>;`,
     );
 
     const output = await execute("node", [

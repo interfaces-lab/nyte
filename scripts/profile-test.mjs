@@ -34,8 +34,10 @@ const scratch = mkdtempSync(join(tmpdir(), "nyte-profile-test-"));
 const home = join(scratch, "home");
 const report = join(scratch, test.startsWith("bun test") ? "report.xml" : "report.json");
 
+const paths = filters.length > 0 ? filters : test.split(" ").slice(2);
+
 const command = test.startsWith("bun test")
-  ? ["bun", ["test", "--reporter=junit", `--reporter-outfile=${report}`, ...filters]]
+  ? ["bun", ["test", "--reporter=junit", `--reporter-outfile=${report}`, ...paths]]
   : test.startsWith("vitest")
     ? ["pnpm", ["exec", "vitest", "--run", "--reporter=json", `--outputFile=${report}`, ...filters]]
     : null;

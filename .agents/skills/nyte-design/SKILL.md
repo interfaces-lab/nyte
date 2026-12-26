@@ -15,7 +15,7 @@ paths:
 
 # Nyte design
 
-Lint (`nyte-design/*` and `nyte-copy/*`) enforces spacing/size scales, color roles, font weights, hover media guards, disabled ink usage, container insets, all-caps restrictions, custom blur bans, `@nyte-ai/ui` restyling contracts, clickable non-controls, and copy rules (Title Case labels, specific confirm labels, disabled captions, no em dashes or exclamation marks). TypeScript enforces `aria-label` on icon-only `Button` and `Toggle` instances. Promote any future mechanical check into a lint rule rather than keeping it here.
+Lint (`nyte-design/*` and `nyte-copy/*`) enforces spacing/size scales, color roles, font weights, hover media guards, disabled ink usage, container insets, all-caps restrictions, custom blur bans, `@nyte-ai/ui` restyling contracts, clickable non-controls, enter handlers on popups, and copy rules (Title Case labels, specific confirm labels, disabled captions, no em dashes or exclamation marks). TypeScript enforces `aria-label` on icon-only `Button` and `Toggle` instances. Promote any future mechanical check into a lint rule rather than keeping it here.
 
 Read `packages/ui/skills/nds/SKILL.md` first for general NDS layout, hierarchy, spacing, data visualization, and accessibility rules. This file specifies rules unique to Nyte's first-party apps. Pair with `nyte-styles` when writing StyleX.
 

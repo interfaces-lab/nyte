@@ -10,12 +10,12 @@ Benchmarks desktop window reveal latency, background streaming behavior, and pro
 
 ## Running
 
-Serialize benchmark runs with `lockf` to prevent contention with other builds or agents on the machine. `startServer` also takes `~/.nyte-electron.lock` until its server stops, so the desktop renderer tests and another benchmark wait their turn. It gives up after 10 minutes, and `lsof ~/.nyte-electron.lock` names the holder. The lock covers Electron only: builds and other tests still add load, so also discard timings if `uptime` load average exceeds ~8.
+Run a benchmark only when asked for a measurement, never to check a change. Serialize runs with `lockf` to prevent contention with other builds or agents on the machine, always with `-t`: without it, `lockf` waits forever. `~/.nyte-heavy.lock` is for benchmarks and their builds. Tests, lint and typechecks don't take it. `startServer` also takes `~/.nyte-electron.lock` until its server stops, so the desktop renderer tests and another benchmark wait their turn. It gives up after 2 minutes, and `lsof ~/.nyte-electron.lock` names the holder. The lock covers Electron only: builds and other tests still add load, so also discard timings if `uptime` load average exceeds ~8.
 
 ```sh
-lockf -k ~/.nyte-heavy.lock pnpm --dir apps/desktop build
-WINDOW_BENCH=<label> lockf -k ~/.nyte-heavy.lock pnpm --dir apps/desktop bench window
-WINDOW_BENCH=<label> lockf -k ~/.nyte-heavy.lock pnpm --dir apps/desktop bench:memory
+lockf -k -t 120 ~/.nyte-heavy.lock pnpm --dir apps/desktop build
+WINDOW_BENCH=<label> lockf -k -t 120 ~/.nyte-heavy.lock pnpm --dir apps/desktop bench window
+WINDOW_BENCH=<label> lockf -k -t 120 ~/.nyte-heavy.lock pnpm --dir apps/desktop bench:memory
 ```
 
 `bench window` executes all configured sections. `bench:memory` runs only the memory workload and fails on budget breaches defined in `memory-budgets.ts`.
@@ -38,16 +38,16 @@ Output is written to `apps/desktop/out/bench/window/<label>/` (`summary.txt`, `r
 | `WINDOW_BENCH_NEW` | `10` | Warm window iterations per window type |
 | `WINDOW_BENCH_HIDDEN_MS` | `8000` | Out-of-sight streaming duration (ms) |
 | `WINDOW_BENCH_MODES` | `visible,hidden,minimized,covered` | Visibility modes tested in `hidden` |
-| `WINDOW_BENCH_ROUNDS` | `3` | Memory session rounds |
+| `WINDOW_BENCH_ROUNDS` | `3` | Memory session rounds, 3 or more |
 | `WINDOW_BENCH_ABSOLUTE` | enabled on Apple M4 Pro | Set `1` to enforce absolute memory budgets on any Mac |
 
 To benchmark a baseline build without your local edits:
 
 ```sh
 git diff -- <your files> > ~/nyte-scratch/change.patch && git apply -R ~/nyte-scratch/change.patch
-lockf -k ~/.nyte-heavy.lock pnpm --dir apps/desktop exec vite build --outDir ~/nyte-scratch/renderer-before --emptyOutDir
+lockf -k -t 120 ~/.nyte-heavy.lock pnpm --dir apps/desktop exec vite build --outDir ~/nyte-scratch/renderer-before --emptyOutDir
 git apply ~/nyte-scratch/change.patch
-WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -k ~/.nyte-heavy.lock pnpm --dir apps/desktop bench window
+WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -k -t 120 ~/.nyte-heavy.lock pnpm --dir apps/desktop bench window
 ```
 
 ## Sections
@@ -58,9 +58,9 @@ WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -
 - **settings.** Opens the warm Settings window from the main window, once per `WINDOW_BENCH_NEW`, and closes it back to hidden each time.
 - **hidden.** Streams responses into a hidden, minimized, or occluded window with background throttling on and off. Fails when a throttled window out of sight uses more than 18% of the visible window's renderer CPU (`cpu-budgets.ts`), so include `visible` in `WINDOW_BENCH_MODES`.
 - **browser.** An agent works a fixture page through `browser.act`: iframes, shadow roots, dialogs, covered and disabled controls, unsaved changes, going back, opening and closing pages, and a Browser tab the owner shares and shows at a phone's size. Fails on any wrong answer, and times ten clicks as ten calls and as one `steps` call.
-- **onboarding.** A first run on fresh user data: walks onboarding to the look page and, for three looks, cuts the preview out of the page's capture, shrinks the opened app's capture to its size and compares them pixel by pixel, leaving out the window buttons macOS draws. Writes each page and a side-by-side per look.
+- **onboarding.** A first run on fresh user data: walks onboarding to the look page and, for three looks, cuts the preview out of the page's capture, shrinks the opened app's capture to its size and compares them pixel by pixel, leaving out the window buttons macOS draws. The bench engine lists signed-out providers, so the providers page shows them. Writes each page and a side-by-side per look.
 - **code.** Not run by default, since it needs `go`, `dlv`, `node` and the network. Drives Nyte Code's tests and debugger in the real window: runs a test, a file and its coverage, stops a Go test at a breakpoint, steps, evaluates and ends it, downloads `js-debug` with the panel's button and stops a script, takes over a program a chat left stopped, and closes the window with a program stopped. Counts the calls a file makes when it opens, times it, and reads the window's footprint with a program stopped.
-- **memory.** Multi-round workload exercising chat switching, pasted/removed composer images, 60,000-line terminal output, agent browser pages, canvases, Nyte Code windows, and theme/zoom/resize changes. Samples per-process `footprint` (median of 3 reads), open windows/webContents, and JS heap sizes before and after closing back to one window and the hidden Settings window.
+- **memory.** Multi-round workload exercising chat switching, pasted/removed composer images, 60,000-line terminal output, agent browser pages, canvases, Nyte Code windows, and theme/zoom/resize changes. Samples per-process `footprint` (median of 3 reads), open windows/webContents, and JS heap sizes before and after closing back to one window and the hidden Settings window. Fails when a process it needs can't be read, or when `footprint` doesn't answer within 30 s: with Developer mode off, macOS holds `footprint` until the owner types a password into a dialog. `sudo DevToolsSecurity -enable` turns it on.
 
 ## Adding a measurement
 

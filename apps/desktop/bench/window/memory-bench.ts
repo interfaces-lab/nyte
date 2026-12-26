@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 import type { IdChat, IdRun } from "@nyte-ai/sdk/server";
 import type { BenchApp } from "./bench-app.ts";
 import { FOLDER, settledTurn } from "./bench-server.ts";
@@ -15,9 +13,8 @@ import {
   waitFor,
 } from "./bench-driver.ts";
 import type { Context } from "./bench-driver.ts";
+import { askFootprint } from "./footprint.ts";
 import { warmSettingsWindow } from "./settings-bench.ts";
-
-const execute = promisify(execFile);
 
 const GPU_CATEGORIES: ReadonlySet<string> = new Set([
   "IOSurface",
@@ -67,25 +64,19 @@ async function readMedianFootprint(pid: number): Promise<Footprint> {
 }
 
 async function readFootprint(pid: number): Promise<Footprint> {
-  try {
-    const { stdout } = await execute("footprint", ["-f", "bytes", "-p", String(pid)], {
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    const total = /Footprint: (\d+) B/u.exec(stdout)?.[1];
-    const categories: Record<string, number> = {};
+  const printed = (await askFootprint(pid)) ?? "";
+  const total = /Footprint: (\d+) B/u.exec(printed)?.[1];
+  const categories: Record<string, number> = {};
 
-    for (const line of stdout.split("\n")) {
-      const row = /^\s*(\d+) B\s+\d+ B\s+\d+ B\s+\d+\s+(.+)$/u.exec(line);
+  for (const line of printed.split("\n")) {
+    const row = /^\s*(\d+) B\s+\d+ B\s+\d+ B\s+\d+\s+(.+)$/u.exec(line);
 
-      if (row?.[1] !== undefined && row[2] !== undefined && row[2] !== "TOTAL") {
-        categories[row[2].trim()] = mb(Number(row[1]));
-      }
+    if (row?.[1] !== undefined && row[2] !== undefined && row[2] !== "TOTAL") {
+      categories[row[2].trim()] = mb(Number(row[1]));
     }
-
-    return { total: total === undefined ? null : mb(Number(total)), categories };
-  } catch {
-    return { total: null, categories: {} };
   }
+
+  return { total: total === undefined ? null : mb(Number(total)), categories };
 }
 
 function kind(role: string): string {

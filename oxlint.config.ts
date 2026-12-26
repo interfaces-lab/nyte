@@ -418,6 +418,7 @@ export default defineConfig({
         "nyte-design/stylex-import-handles": "error",
         "nyte-primitives/no-clickable-non-control": "error",
         "nyte-primitives/drag-only-touch-action": "error",
+        "nyte-primitives/popup-pointer-over": "error",
         "nyte-primitives/restore-popup-focus": "error",
         "nyte-copy/specific-confirm-label": "error",
         "nyte-copy/no-disabled-caption": "error",
@@ -646,6 +647,11 @@ export default defineConfig({
         "nyte-design/material-blur": "error",
         "nyte-copy/plain-punctuation": "error",
       },
+    },
+    {
+      files: ["apps/desktop/src/renderer/code/**"],
+      excludeFiles: testFiles,
+      rules: { "nyte-copy/curly-apostrophes": "error" },
     },
     {
       files: ["apps/desktop/src/main/**", "apps/desktop/src/renderer/**"],

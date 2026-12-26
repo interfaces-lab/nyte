@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { HIDDEN_MODES, SECTIONS } from "./bench-driver.ts";
 import type { HiddenMode, Section } from "./bench-driver.ts";
 import { checkUnseenCpu } from "./cpu-budgets.ts";
-import { checkMemory, describeBreach } from "./memory-budgets.ts";
+import { checkMemory, describeBreach, FEWEST_ROUNDS } from "./memory-budgets.ts";
 import { summary } from "./summary.ts";
 import { runWindowBench } from "./window-bench.ts";
 
@@ -43,6 +43,18 @@ function sections(names: string | undefined): readonly Section[] {
   });
 }
 
+function rounds(): number {
+  const given = count("WINDOW_BENCH_ROUNDS", FEWEST_ROUNDS);
+
+  if (given < FEWEST_ROUNDS) {
+    throw new Error(
+      `WINDOW_BENCH_ROUNDS takes ${String(FEWEST_ROUNDS)} or more: the memory budgets compare the rounds after the first`,
+    );
+  }
+
+  return given;
+}
+
 describe.skipIf(label === "")(
   "how windows reveal and how a hidden window keeps up (set WINDOW_BENCH=<label> to measure)",
   () => {
@@ -62,7 +74,7 @@ describe.skipIf(label === "")(
           hiddenMs: count("WINDOW_BENCH_HIDDEN_MS", 8000),
           sections: sections(process.env["WINDOW_BENCH_SECTIONS"]),
           modes: modes(process.env["WINDOW_BENCH_MODES"]),
-          rounds: count("WINDOW_BENCH_ROUNDS", 3),
+          rounds: rounds(),
           renderer: process.env["WINDOW_BENCH_RENDERER"],
         });
 

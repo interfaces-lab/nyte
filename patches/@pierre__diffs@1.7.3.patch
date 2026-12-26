@@ -1,5 +1,5 @@
 diff --git a/dist/components/File.js b/dist/components/File.js
-index e715452..530d2cd 100644
+index e715452aa752ce40908c753f23b07b27cab4dfac..530d2cdb8ba76c66f11bd513894a629762b10072 100644
 --- a/dist/components/File.js
 +++ b/dist/components/File.js
 @@ -842,6 +842,7 @@ var File = class {
@@ -11,7 +11,7 @@ index e715452..530d2cd 100644
  		if (this.fileRenderer.getLineCount(file) > tokenizeMaxLength) return;
  		await workerManager.primeFileHighlightCache(file).catch((error) => {
 diff --git a/dist/editor/command.d.ts b/dist/editor/command.d.ts
-index 7f0b4b3..ac8d6b0 100644
+index 7f0b4b365348ab6c80ae75617fec0d30cef3d1fb..ac8d6b0da812d3d9022a7015669f3d44087919ac 100644
 --- a/dist/editor/command.d.ts
 +++ b/dist/editor/command.d.ts
 @@ -1,5 +1,5 @@
@@ -22,7 +22,7 @@ index 7f0b4b3..ac8d6b0 100644
  type KeyboardModifier = 'cmdOrCtrl' | 'shift' | 'alt' | 'ctrl' | 'cmd';
  type EditorShortcut = KeyboardKey | `${KeyboardModifier}+${KeyboardKey}` | `${KeyboardModifier}+${KeyboardModifier}+${KeyboardKey}`;
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index a23eed9..355638a 100644
+index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b966f2a45 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -4,7 +4,7 @@ import { DiffsHighlighter } from "../highlighter/DiffsHighlighter.js";
@@ -86,7 +86,7 @@ index a23eed9..355638a 100644
    focus(options?: EditorFocusOptions): void;
    blur(): void;
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index 04d0d38..6d0f963 100644
+index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda04927eeb4dc 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -1,6 +1,6 @@
@@ -705,10 +705,16 @@ index 04d0d38..6d0f963 100644
  	}
  	#deleteSelectionText(forward = false) {
 diff --git a/dist/editor/selection.js b/dist/editor/selection.js
-index 0fd8a1a..365d125 100644
+index 0fd8a1ad7fe7d702b57acbeced7ed18569e187fd..3c7b4b1aa53145eefde0bee7b744750d6d37615c 100644
 --- a/dist/editor/selection.js
 +++ b/dist/editor/selection.js
-@@ -40,7 +40,7 @@ function convertSelection(range, direction = 0) {
+@@ -1,4 +1,5 @@
+ import { applyDocumentChangeToLineAnnotations } from "./lineAnnotations.js";
++import { resolveCommentConfig } from "./languages.js";
+ import { createSegmenter, endsWithLineBreak, getGraphemeSegmenter } from "./utils.js";
+ //#region src/editor/selection.ts
+ const DirectionBackward = -1;
+@@ -40,7 +41,7 @@ function convertSelection(range, direction = 0) {
  /**
  * Resolves the indent edits for a selection.
  */
@@ -717,7 +723,7 @@ index 0fd8a1a..365d125 100644
  	if (textDocument === void 0) return [[], selection];
  	const { start, end } = selection;
  	const edits = [];
-@@ -52,7 +52,7 @@ function resolveIndentEdits(textDocument, selection, tabSize, outdent) {
+@@ -52,7 +53,7 @@ function resolveIndentEdits(textDocument, selection, tabSize, outdent) {
  		const lineText = textDocument.getLineText(line);
  		if (lineText === void 0) continue;
  		if (blockIndent && lineText.trim().length === 0) continue;
@@ -726,7 +732,7 @@ index 0fd8a1a..365d125 100644
  		let deleteLength = 0;
  		let newText = indentUnit;
  		if (outdent) {
-@@ -267,7 +267,7 @@ function mapSelectionShift(textDocument, selections, shortcut, options = {}) {
+@@ -267,7 +268,7 @@ function mapSelectionShift(textDocument, selections, shortcut, options = {}) {
  /**
  * Applies a text change to the given text document
  */
@@ -735,7 +741,7 @@ index 0fd8a1a..365d125 100644
  	const edit = {
  		...requested,
  		text: textDocument.normalizeEol(requested.text)
-@@ -309,15 +309,17 @@ function applyTextChangeToSelections(textDocument, selections, requested, lineAn
+@@ -309,15 +310,17 @@ function applyTextChangeToSelections(textDocument, selections, requested, lineAn
  			end: mergedGroup.end,
  			text: adjustedChange.text
  		}, tabSize);
@@ -758,7 +764,7 @@ index 0fd8a1a..365d125 100644
  		mergedGroup = void 0;
  	};
  	for (const entry of ordered) {
-@@ -379,7 +381,7 @@ function getNextSelectionOffsetPairAfterReplace(textDocument, entry, offsetDelta
+@@ -379,7 +382,7 @@ function getNextSelectionOffsetPairAfterReplace(textDocument, entry, offsetDelta
  * Applies text replacements to multiple selections. Texts pair by selection
  * index unless they are explicitly marked as document ordered.
  */
@@ -767,7 +773,7 @@ index 0fd8a1a..365d125 100644
  	if (selections.length !== texts.length) throw new Error("Selection text replacements must match the selection count");
  	const selectionPositions = [];
  	for (const selection of selections) selectionPositions.push(selection.start, selection.end);
-@@ -460,7 +462,7 @@ function applyTextReplaceToSelections(textDocument, selections, texts, lineAnnot
+@@ -460,7 +463,7 @@ function applyTextReplaceToSelections(textDocument, selections, texts, lineAnnot
  			offsetDelta += newText.length - (entry.end - entry.start);
  		}
  	}
@@ -776,7 +782,7 @@ index 0fd8a1a..365d125 100644
  	const nextSelections = createSelectionsFromOffsetPairs(textDocument, nextSelectionOffsetPairs.map((offsets) => {
  		if (offsets === void 0) throw new Error("Missing next selection offsets");
  		return offsets;
-@@ -475,6 +477,139 @@ function applyTextReplaceToSelections(textDocument, selections, texts, lineAnnot
+@@ -475,6 +478,174 @@ function applyTextReplaceToSelections(textDocument, selections, texts, lineAnnot
  		change
  	};
  }
@@ -797,13 +803,41 @@ index 0fd8a1a..365d125 100644
 +]);
 +const PAIR_ALLOWED_BEFORE = /^(?:$|[\s;,)\]}{]|\/[/*])/;
 +const IDENTIFIER_CHAR = /[\p{L}\p{N}_$]/u;
++/** The letters that stand before a string's quote in Python, Rust, C++ and others. */
++const STRING_PREFIX = /(?:^|[^\p{L}\p{N}_$])(?:[rbfu]{1,2}|L|u8)$/iu;
++/** The languages that join two strings with `+`, on two lines too. */
++const PLUS_JOINED_LANGUAGES = new Set([
++	"csharp",
++	"dart",
++	"go",
++	"groovy",
++	"java",
++	"javascript",
++	"jsx",
++	"kotlin",
++	"ruby",
++	"scala",
++	"swift",
++	"tsx",
++	"typescript"
++]);
++const PLAIN_LANGUAGES = new Set(["ansi", "json", "text"]);
++/** Whether `//` starts a comment at `index`: the language has it, and it isn't in a URL such as `https://`. */
++function isLineCommentAt(lineText, index, languageId) {
++	return lineText[index] === "/" && lineText[index + 1] === "/" && lineText[index - 1] !== ":" && !PLAIN_LANGUAGES.has(languageId) && resolveCommentConfig(languageId).lineComment === "//";
++}
++/** Whether the quote at `index` is an apostrophe or a closing mark: it follows a word that isn't a string's prefix. */
++function followsWord(lineText, index) {
++	return lineText[index] !== "`" && IDENTIFIER_CHAR.test(lineText[index - 1] ?? "") && !STRING_PREFIX.test(lineText.slice(0, index));
++}
 +/**
 +* What a line's text up to `end` leaves open: the quote of an unclosed
-+* literal, honouring backslash escapes except in backtick strings, and whether
-+* a line comment has started.
++* literal and where it stands, honouring backslash escapes except in backtick
++* strings, and whether a line comment has started and where.
 +*/
-+function scanLineLiterals(lineText, end) {
++function scanLineLiterals(lineText, end, languageId) {
 +	let quote;
++	let at;
 +	for (let index = 0; index < end; index++) {
 +		const char = lineText[index];
 +		if (quote !== void 0) {
@@ -811,19 +845,24 @@ index 0fd8a1a..365d125 100644
 +			else if (char === quote) quote = void 0;
 +			continue;
 +		}
-+		if (char === "/" && lineText[index + 1] === "/") return {
++		if (isLineCommentAt(lineText, index, languageId)) return {
 +			quote: void 0,
-+			comment: true
++			comment: true,
++			at: index
 +		};
-+		if (PAIR_QUOTES.has(char)) quote = char;
++		if (PAIR_QUOTES.has(char) && !(char === "'" && followsWord(lineText, index))) {
++			quote = char;
++			at = index;
++		}
 +	}
 +	return {
 +		quote,
-+		comment: false
++		comment: false,
++		at
 +	};
 +}
 +/** How many of `open` minus how many of `close` a line holds outside its literals and comment. */
-+function lineBracketBalance(lineText, open, close) {
++function lineBracketBalance(lineText, open, close, languageId) {
 +	let balance = 0;
 +	let quote;
 +	for (let index = 0; index < lineText.length; index++) {
@@ -833,21 +872,22 @@ index 0fd8a1a..365d125 100644
 +			else if (char === quote) quote = void 0;
 +			continue;
 +		}
-+		if (char === "/" && lineText[index + 1] === "/") break;
-+		if (PAIR_QUOTES.has(char)) quote = char;
++		if (isLineCommentAt(lineText, index, languageId)) break;
++		if (PAIR_QUOTES.has(char) && !(char === "'" && followsWord(lineText, index))) quote = char;
 +		else if (char === open) balance++;
 +		else if (char === close) balance--;
 +	}
 +	return balance;
 +}
-+function resolveTypedCharAt(lineText, character, char) {
-+	const literal = scanLineLiterals(lineText, character);
++function resolveTypedCharAt(lineText, character, char, languageId) {
++	const literal = scanLineLiterals(lineText, character, languageId);
 +	if (literal.comment) return;
 +	const next = lineText[character];
 +	if (PAIR_QUOTES.has(char)) {
 +		if (literal.quote === char) return next === char ? { kind: "overtype" } : void 0;
 +		if (literal.quote !== void 0) return;
 +		if (next !== void 0 && IDENTIFIER_CHAR.test(next)) return;
++		if (followsWord(lineText.slice(0, character) + char, character)) return;
 +		return {
 +			kind: "pair",
 +			close: char
@@ -858,7 +898,7 @@ index 0fd8a1a..365d125 100644
 +	if (close !== void 0) {
 +		if (!PAIR_ALLOWED_BEFORE.test(lineText.slice(character))) return;
 +		const typed = lineText.slice(0, character) + char + lineText.slice(character);
-+		if (lineBracketBalance(typed, char, close) <= 0) return;
++		if (lineBracketBalance(typed, char, close, languageId) <= 0) return;
 +		return {
 +			kind: "pair",
 +			close
@@ -866,14 +906,15 @@ index 0fd8a1a..365d125 100644
 +	}
 +	const open = PAIR_CLOSERS.get(char);
 +	if (open === void 0 || next !== char) return;
-+	return lineBracketBalance(lineText, open, char) <= 0 ? { kind: "overtype" } : void 0;
++	return lineBracketBalance(lineText, open, char, languageId) <= 0 ? { kind: "overtype" } : void 0;
 +}
 +/**
 +* How typing `char` at every collapsed caret pairs or overtypes, the way an
 +* IDE's smart keys do: an opening bracket gains its closer when it would be
 +* unmatched and stands before whitespace, a line end, a closer, `;`, `,`, `{`
 +* or a comment; a quote gains its partner unless it opens before an
-+* identifier, or sits in another literal or a comment; a closing bracket or
++* identifier, ends a word as an apostrophe does, or sits in another literal or
++* a comment; a closing bracket or
 +* quote typed before the same character steps over it when the line's
 +* brackets balance. Returns undefined to type `char` as it is, which is also
 +* the answer when the carets disagree.
@@ -883,7 +924,7 @@ index 0fd8a1a..365d125 100644
 +	let first;
 +	for (const selection of selections) {
 +		if (!isCollapsedSelection(selection)) return;
-+		const typed = resolveTypedCharAt(textDocument.getLineText(selection.start.line), selection.start.character, char);
++		const typed = resolveTypedCharAt(textDocument.getLineText(selection.start.line), selection.start.character, char, textDocument.languageId);
 +		if (typed === void 0) return;
 +		if (first === void 0) first = typed;
 +		else if (first.kind !== typed.kind) return;
@@ -905,18 +946,18 @@ index 0fd8a1a..365d125 100644
 +		const after = lineText[character];
 +		if (before === void 0 || after === void 0) return false;
 +		if (PAIR_QUOTES.has(before)) {
-+			if (after !== before || scanLineLiterals(lineText, character - 1).quote !== void 0) return false;
++			if (after !== before || scanLineLiterals(lineText, character - 1, textDocument.languageId).quote !== void 0) return false;
 +			continue;
 +		}
-+		if (PAIR_OPENERS.get(before) !== after || lineBracketBalance(lineText, before, after) !== 0) return false;
-+		if (scanLineLiterals(lineText, character - 1).quote !== void 0) return false;
++		if (PAIR_OPENERS.get(before) !== after || lineBracketBalance(lineText, before, after, textDocument.languageId) !== 0) return false;
++		if (scanLineLiterals(lineText, character - 1, textDocument.languageId).quote !== void 0) return false;
 +	}
 +	return true;
 +}
  function shouldAutoSurroundChar(autoSurround, char) {
  	if (autoSurround === "never") return false;
  	if (autoSurround === "brackets") return AUTO_SURROUND_BRACKET_CHARS.has(char);
-@@ -588,7 +723,7 @@ function applyDeleteHardLineForwardToSelections(textDocument, selections, lineAn
+@@ -588,7 +759,7 @@ function applyDeleteHardLineForwardToSelections(textDocument, selections, lineAn
  			direction: 0
  		};
  	});
@@ -925,7 +966,7 @@ index 0fd8a1a..365d125 100644
  }
  /**
  * Deletes from each selection back to the start of its soft (visual) line.
-@@ -633,7 +768,7 @@ function applyDeleteSoftLineBackwardToSelections(textDocument, selections, getSo
+@@ -633,7 +804,7 @@ function applyDeleteSoftLineBackwardToSelections(textDocument, selections, getSo
  			direction: 0
  		};
  	});
@@ -934,7 +975,7 @@ index 0fd8a1a..365d125 100644
  }
  /**
  * Deletes the word or separator group immediately before each selection.
-@@ -648,7 +783,7 @@ function applyDeleteWordBackwardToSelections(textDocument, selections, lineAnnot
+@@ -648,7 +819,7 @@ function applyDeleteWordBackwardToSelections(textDocument, selections, lineAnnot
  			direction: 0
  		};
  	});
@@ -943,7 +984,7 @@ index 0fd8a1a..365d125 100644
  }
  /**
  * Resolves the document range deleted by Backspace or Delete at a collapsed
-@@ -718,7 +853,7 @@ function applyDeleteCharacterToSelections(textDocument, selections, forward, lin
+@@ -718,7 +889,7 @@ function applyDeleteCharacterToSelections(textDocument, selections, forward, lin
  			direction: 0
  		};
  	});
@@ -952,7 +993,7 @@ index 0fd8a1a..365d125 100644
  }
  /**
  * Checks if a selection is collapsed.
-@@ -1425,11 +1560,156 @@ function resolveDeleteHardLineForwardRange(textDocument, selection) {
+@@ -1425,11 +1596,157 @@ function resolveDeleteHardLineForwardRange(textDocument, selection) {
  }
  function expandSingleNewlineInsert(textDocument, insertText, insertStartOffset) {
  	if (insertText !== "\n" && insertText !== "\r" && insertText !== "\r\n") return insertText;
@@ -995,14 +1036,16 @@ index 0fd8a1a..365d125 100644
 +	const opener = before.trimEnd().at(-1);
 +	const closer = opener === void 0 ? void 0 : OPENING_BRACKETS[opener];
 +	const replacedEnd = end + (rest === "" ? 0 : trailingSpace);
-+	const literal = scanLineLiterals(before, before.length);
++	const { languageId } = textDocument;
++	const literal = scanLineLiterals(before, before.length, languageId);
 +	if (literal.quote === "`") return {
 +		text: insertText,
 +		start,
 +		end,
 +		caret: insertText.length
 +	};
-+	if (literal.quote === "\"" && rest.includes("\"")) {
++	const isAttribute = (languageId === "jsx" || languageId === "tsx") && before[literal.at - 1] === "=";
++	if (literal.quote === "\"" && rest.includes("\"") && PLUS_JOINED_LANGUAGES.has(languageId) && !isAttribute) {
 +		const continued = "\" +" + insertText + base + unit + "\"";
 +		return {
 +			text: continued,
@@ -1012,8 +1055,7 @@ index 0fd8a1a..365d125 100644
 +		};
 +	}
 +	if (literal.comment && rest !== "") {
-+		const commentAt = before.indexOf("//", base.length);
-+		const marker = commentAt < 0 ? "" : before.slice(commentAt).match(/^\/\/+\s*/)?.[0] ?? "// ";
++		const marker = before.slice(literal.at).match(/^\/\/+\s*/)?.[0] ?? "// ";
 +		const continued = insertText + base + marker;
 +		return {
 +			text: continued,
@@ -1113,7 +1155,7 @@ index 0fd8a1a..365d125 100644
  }
  function getLeadingSpaces(text) {
  	let indent = 0;
-@@ -1666,6 +1946,59 @@ function getTextOffset(text, offset) {
+@@ -1666,6 +1983,59 @@ function getTextOffset(text, offset) {
  	const lineBreakIndex = value.search(/[\r\n]/);
  	return Math.min(offset, lineBreakIndex === -1 ? value.length : lineBreakIndex);
  }
@@ -1173,7 +1215,7 @@ index 0fd8a1a..365d125 100644
  function fileText(textDocument, start, end) {
  	return textDocument.getText({
  		start: textDocument.positionAt(start),
-@@ -1673,6 +2006,6 @@ function fileText(textDocument, start, end) {
+@@ -1673,6 +2043,6 @@ function fileText(textDocument, start, end) {
  	});
  }
  //#endregion
@@ -1183,7 +1225,7 @@ index 0fd8a1a..365d125 100644
  //# sourceMappingURL=selection.js.map
 \ No newline at end of file
 diff --git a/dist/highlighter/shiki-editor.js b/dist/highlighter/shiki-editor.js
-index 8168f70..a832db8 100644
+index 8168f7078eb34ce3ac7da78137d669a95d60c339..a832db8e01f13eacd2810cb9cc87bef3a8735058 100644
 --- a/dist/highlighter/shiki-editor.js
 +++ b/dist/highlighter/shiki-editor.js
 @@ -4,6 +4,8 @@ import { EncodedTokenMetadata, INITIAL } from "shiki/textmate";
@@ -1268,7 +1310,7 @@ index 8168f70..a832db8 100644
  		if (!this.#listening) {
  			globalThis.addEventListener("message", this.#onMessage);
 diff --git a/dist/model/FileModel.d.ts b/dist/model/FileModel.d.ts
-index 8b721ef..832b410 100644
+index 8b721efb490c0e9194ac5235afc61427594b51a1..832b410253ebbc065f6f7404619739af125e2f39 100644
 --- a/dist/model/FileModel.d.ts
 +++ b/dist/model/FileModel.d.ts
 @@ -29,6 +29,8 @@ declare class FileModel {
@@ -1281,7 +1323,7 @@ index 8b721ef..832b410 100644
    get lines(): readonly string[];
    /** The text of a line, with its line break. */
 diff --git a/dist/model/FileModel.js b/dist/model/FileModel.js
-index 8e20d23..32c6f84 100644
+index 8e20d232cecd3ce616d6944bc9719adc0f1bca96..32c6f849f5599167b44a1a9053dc61c36357bf8c 100644
 --- a/dist/model/FileModel.js
 +++ b/dist/model/FileModel.js
 @@ -1,5 +1,6 @@
@@ -1332,7 +1374,7 @@ index 8e20d23..32c6f84 100644
  			changedLines,
  			removedLineIds,
 diff --git a/dist/renderers/FileRenderer.d.ts b/dist/renderers/FileRenderer.d.ts
-index 5202b9d..600fcf3 100644
+index 5202b9d989e30dbdbc032f13cea20f94b8ae0791..600fcf3cffe4c5183a81999c047e190b8baf16c8 100644
 --- a/dist/renderers/FileRenderer.d.ts
 +++ b/dist/renderers/FileRenderer.d.ts
 @@ -124,6 +124,8 @@ declare class FileRenderer<LAnnotation = undefined> {
@@ -1345,7 +1387,7 @@ index 5202b9d..600fcf3 100644
    getLineCount(file: FileContents): number;
    private modelFor;
 diff --git a/dist/renderers/FileRenderer.js b/dist/renderers/FileRenderer.js
-index ead760f..8c135b5 100644
+index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c97359219 100644
 --- a/dist/renderers/FileRenderer.js
 +++ b/dist/renderers/FileRenderer.js
 @@ -293,7 +293,7 @@ var FileRenderer = class {
@@ -1389,7 +1431,7 @@ index ead760f..8c135b5 100644
  		const canRenderFile = this.canRenderFile(file, options, forcePlainText);
  		const newRenderRange = !areRenderRangesEqual(this.renderCache.renderRange, renderRange);
 diff --git a/dist/utils/areFileTargetsEqual.js b/dist/utils/areFileTargetsEqual.js
-index c0369b2..e87a10c 100644
+index c0369b2520bff163761dfc58182ebd81f459df75..e87a10ca101e3dad832db23bce2cf423a9aefe4a 100644
 --- a/dist/utils/areFileTargetsEqual.js
 +++ b/dist/utils/areFileTargetsEqual.js
 @@ -1,5 +1,6 @@

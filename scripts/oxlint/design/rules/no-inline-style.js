@@ -9,6 +9,8 @@ import {
   VARS_MODULE,
   colorHandles,
   either,
+  nearestSpaceHandles,
+  spaceHandle,
 } from "../scale.js";
 
 const MOTION_ROOTS = new Set(["motion", "m"]);
@@ -37,25 +39,10 @@ const pixels = (value) => {
   return match && (match[2] || match[1] === "0") ? Number(match[1]) : null;
 };
 
-const spaceHint = (px) => {
-  const magnitude = Math.abs(px);
-
-  if (SPACE_STEPS.has(magnitude)) {
-    return px < 0
-      ? `calc(\${space.${SPACE_STEPS.get(magnitude)}} * -1)`
-      : `space.${SPACE_STEPS.get(magnitude)}`;
-  }
-
-  const steps = [...SPACE_STEPS.keys()];
-  const nearest = [
-    steps.findLast((step) => step < magnitude),
-    steps.find((step) => step > magnitude),
-  ]
-    .filter((step) => step !== undefined)
-    .map((step) => `space.${SPACE_STEPS.get(step)} (${step})`);
-
-  return `the nearest space step, ${nearest.join(" or ")},`;
-};
+const spaceHint = (px) =>
+  SPACE_STEPS.has(Math.abs(px))
+    ? spaceHandle(px)
+    : `the nearest space step, ${nearestSpaceHandles(px)},`;
 
 const tokenHint = (key, value) => {
   const px = pixels(value);

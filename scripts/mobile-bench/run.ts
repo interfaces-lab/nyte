@@ -13,11 +13,11 @@ import {
   createPhone,
   highestMarker,
   highestMarkerInSnapshot,
-  mean,
   median,
   newEntryId,
   percentile,
   sleep,
+  sum,
   tokenDelta,
 } from "./phone.ts";
 import type { Phone } from "./phone.ts";
@@ -175,15 +175,21 @@ async function measureDelta(
   let turnsMarker = 0;
   let workMarker = 0;
   let measuring = false;
+  let framesMs = 0;
   const deriveMs: number[] = [];
   const jsMs: number[] = [];
+  const updateMs: number[] = [];
   const session = await watchTurns(
     server,
     seeded.id,
     (update) => {
       if (measuring) {
+        const frames = sum(stats.inflateMs) + sum(stats.patchDecodeMs);
+
         deriveMs.push(update.deriveMs);
         jsMs.push(update.jsMs);
+        updateMs.push(frames - framesMs + update.jsMs);
+        framesMs = frames;
       }
       turnsMarker = Math.max(turnsMarker, update.marker);
     },
@@ -203,6 +209,7 @@ async function measureDelta(
       conn.watch("activity.watch", {}, { signal }),
     ],
   );
+  const { stats } = session.phone;
   const reach = async (marker: number): Promise<void> => {
     if (!(await until(() => turnsMarker >= marker && workMarker >= marker, 15_000))) {
       throw new Error(
@@ -230,7 +237,6 @@ async function measureDelta(
   }
   await reach(3);
 
-  const { stats } = session.phone;
   stats.inflateMs.length = 0;
   stats.patchDecodeMs.length = 0;
   const wireBefore = stats.compressedFrameBytes;
@@ -272,12 +278,8 @@ async function measureDelta(
   measuring = false;
 
   const serverAfter = await server.stats();
-  const avgInflate = mean(stats.inflateMs);
-  const avgPatch = mean(stats.patchDecodeMs);
-  const totalPerEvent = jsMs.map(
-    (afterYield, i) =>
-      (stats.inflateMs[i] ?? avgInflate) + (stats.patchDecodeMs[i] ?? avgPatch) + afterYield,
-  );
+  const inflateMs = sum(stats.inflateMs) / count;
+  const patchMs = sum(stats.patchDecodeMs) / count;
   const result: DeltaMetric = {
     turns: seeded.turns,
     kind,
@@ -287,11 +289,11 @@ async function measureDelta(
     wireBytesPerDelta: (stats.compressedFrameBytes - wireBefore) / count,
     wireSocketBytesPerDelta: (stats.rawSocketBytes - socketBefore) / count,
     wireFrames: stats.frames - framesBefore,
-    clientInflateMs: avgInflate,
-    clientPatchMs: avgPatch,
-    clientDeriveMs: mean(deriveMs),
-    clientTotalMs: mean(totalPerEvent),
-    clientTotalP99Ms: percentile(totalPerEvent, 99),
+    clientInflateMs: inflateMs,
+    clientPatchMs: patchMs,
+    clientDeriveMs: sum(deriveMs) / count,
+    clientTotalMs: inflateMs + patchMs + sum(jsMs) / count,
+    clientTotalP99Ms: percentile(updateMs, 99),
   };
   await session.close();
   await run.release();

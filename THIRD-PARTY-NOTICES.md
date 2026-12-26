@@ -428,6 +428,13 @@ SOFTWARE.
 - The global-path walk in `scripts/oxlint/ios/rules/hermes-apis.ts` is adapted
   from `oxlint-plugin-t3code/rules/no-hermes-unsupported-apis.ts` at commit
   `537f36aa61fff9c8a6cbe0d8d4877eea7453ddc0`.
+- Telling an agent's installer from its path, asking that installer for the latest
+  version, waiting for its uses before an update, checking the version after one, and
+  the day a release has to be out before it is installed by itself, in
+  `packages/agent/src/harness/installation.ts` and `updates.ts`, are
+  adapted from `packages/provider-core/src/server/maintenanceResolver.ts`,
+  `apps/server/src/provider/providerMaintenanceRunner.ts` and
+  `apps/server/src/provider/ProviderAutoUpdate.ts` at commit `f7cea306`.
 - The delayed, rate-limited reload of a crashed window in
   `apps/desktop/src/main/renderer-recovery.ts` is adapted from
   `DesktopWindow.ts`.
