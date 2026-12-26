@@ -2,7 +2,7 @@
 
 Benchmarks desktop window reveal latency, background streaming behavior, and process memory against a real Nyte server and production app build:
 
-- **Reveal.** Detects blank or partial frames on initial window display across cold launches (saved sidebar and long transcript), New Window, chat-targeted windows, and Nyte Code windows. Records `shown-not-ready` duration, `created -> show`, `created -> painted`, `ready-to-show -> windowReady` (main forces show 350 ms after `ready-to-show`), and a first-show screenshot.
+- **Reveal.** Detects blank or partial frames on initial window display across cold launches (saved sidebar and long transcript), New Window, chat-targeted windows, and Nyte Code windows. Records `shown-not-ready` duration, `created -> show`, `created -> painted`, `ready-to-show -> windowReady` (main forces show 600 ms after `ready-to-show`), and a first-show screenshot.
 - **Launch.** Times a launch of the packaged app with no server running, so the app starts its own as it does from the Dock: main process, server process, login shell, store, socket, each feed, transcript, window and splash.
 - **Settings.** Opens the hidden Settings window on several pages and times the request to `show` and `show` to a drawn frame. Fails if the window loads more than once, carries the splash, or shows another page first.
 - **Background streaming.** Hides, minimizes, or covers the main window during an active stream with background throttling both enabled and disabled. Measures renderer, GPU, and main-process CPU, token delivery latency, post-reveal frame lag (dropped words, scroll offset, late scroll), `canvas.render` latency, and page visibility state.

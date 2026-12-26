@@ -2,9 +2,9 @@ export const SPLASH_ATTRIBUTE = "data-splash";
 
 export const SPLASH_CONTINUE_ATTRIBUTE = "data-splash-continue";
 
-export const SPLASH_AFTER_MS = 160;
+export const SPLASH_AFTER_MS = 400;
 
-export const REVEAL_BACKSTOP_MS = 350;
+export const REVEAL_BACKSTOP_MS = 600;
 
 export const SPLASH_FADE_MS = 150;
 
