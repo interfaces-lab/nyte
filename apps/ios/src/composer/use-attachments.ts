@@ -381,19 +381,6 @@ export function useAttachments({
     setLeaving((current) => new Set(current).add(id));
   };
 
-  const removed = (id: string) => {
-    setLeaving((current) => {
-      const next = new Set(current);
-      next.delete(id);
-
-      return next;
-    });
-    const photo = photos.find((candidate) => candidate.id === id);
-
-    if (photo !== undefined) for (const uri of photoCopies(photo)) discardAttachment(uri);
-    updatePhotos((current) => current.filter((candidate) => candidate.id !== id));
-  };
-
   return {
     photos,
     files: stripFiles(files, exporting),
@@ -496,9 +483,17 @@ export function useAttachments({
     },
     reportError: (text: string) => dispatch({ kind: "fail", text }),
     remove: removePhoto,
-    removed,
-    finishRemovals: () => {
-      for (const id of leaving) removed(id);
+    removed: (id: string) => {
+      setLeaving((current) => {
+        const next = new Set(current);
+        next.delete(id);
+
+        return next;
+      });
+      const photo = photos.find((candidate) => candidate.id === id);
+
+      if (photo !== undefined) for (const uri of photoCopies(photo)) discardAttachment(uri);
+      updatePhotos((current) => current.filter((candidate) => candidate.id !== id));
     },
     removeFile,
     markUp: (id: string) =>
