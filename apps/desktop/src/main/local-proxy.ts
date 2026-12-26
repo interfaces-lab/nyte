@@ -16,7 +16,7 @@ const PAGE_WAIT_MS = 1000;
 
 const SERVER_WAIT_MS = 3000;
 
-const SERVER_POLL_MS = 50;
+const SERVER_POLL_MS = 10;
 
 export interface LocalProxyOptions {
   readonly socketPath: string;

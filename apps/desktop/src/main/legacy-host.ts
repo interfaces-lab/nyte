@@ -45,18 +45,25 @@ export async function retireLegacyHost(run: Launchctl, uid: number): Promise<Leg
   return "retired";
 }
 
-/** Turns off what earlier versions left to start a server without the app. */
-export async function retireOldInstalls(command: Promise<ServerCommand>): Promise<void> {
+/**
+ * Turns off what earlier versions left to start a server without the app. Resolves to true when
+ * that was a host, which held the server's socket until now.
+ */
+export async function retireOldInstalls(command: Promise<ServerCommand>): Promise<boolean> {
   const { uid, homedir } = userInfo();
 
   try {
     rmSync(join(homedir, "Library/LaunchAgents/ai.nyte.server.plist"), { force: true });
-    if ((await retireLegacyHost(launchctl, uid)) !== "retired") return;
+    if ((await retireLegacyHost(launchctl, uid)) !== "retired") return false;
     console.info(
       `Turned off the old Nyte app's host. To undo it: launchctl enable gui/${String(uid)}/${LEGACY_HOST_LABEL}`,
     );
     await retireServer(await command);
+
+    return true;
   } catch (cause) {
     console.error("Couldn't turn off what an older Nyte left running", cause);
+
+    return false;
   }
 }

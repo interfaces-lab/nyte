@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
   appendFile,
   chmod,
@@ -47,27 +47,32 @@ export function stagedNyte(stages: string, version: string): string {
   return join(stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"), "nyte");
 }
 
+/**
+ * WARNING: a stage that is complete is found without awaiting any I/O. The app starts its server
+ * from here, and the main thread is next free only once the window is made.
+ */
 export async function stageCli(options: {
   readonly resources: string;
   readonly stages: string;
 }): Promise<string> {
-  const version = await bundledVersion(options.resources);
+  const version = readFileSync(join(options.resources, "nyte.version"), "utf8").trim();
   const staged = stagedNyte(options.stages, version);
   const directory = dirname(staged);
 
-  await mkdir(directory, { recursive: true });
+  mkdirSync(directory, { recursive: true });
 
-  for (const name of STAGED) {
+  const clone = async (name: string): Promise<void> => {
     const target = join(directory, name);
-
-    if (existsSync(target)) continue;
     const temporary = `${target}.tmp`;
 
     await rm(temporary, { recursive: true, force: true });
     await cloneTree(join(options.resources, name), temporary);
     await chmod(temporary, 0o755);
     await rename(temporary, target);
-  }
+  };
+  const missing = STAGED.filter((name) => !existsSync(join(directory, name)));
+
+  if (missing.length > 0) await Promise.all(missing.map(clone));
 
   return staged;
 }

@@ -75,7 +75,7 @@ function failureReason(stderr: string): string {
 export function runServer(
   command: ServerCommand,
   verb: "start" | "restart" | "stop",
-  ...options: readonly ("--if-saved" | "--force")[]
+  ...options: readonly ("--if-saved" | "--if-safe" | "--force")[]
 ): Promise<boolean> {
   const node = verb === "stop" ? [] : ["--node", command.node];
   const args = ["server", verb, "--home", command.nyteHome, ...node, ...options];
@@ -156,34 +156,37 @@ export function reviveServer(
 
 export type ServerStart =
   | { readonly kind: "running"; readonly status: ServerStatus }
-  | { readonly kind: "started" }
   | { readonly kind: "failed"; readonly message: string };
 
 export function drifted(status: ServerStatus): boolean {
   return status.state === "running" && status.build !== status.thisBuild;
 }
 
+/** `nyte server start` leaves a running server alone, so it goes first and the status only explains. */
 export async function ensureServer(command: ServerCommand): Promise<ServerStart> {
   try {
-    const status = await serverStatus(command);
+    await runServer(command, "start");
 
-    if (status.state === "stopped") {
-      await runServer(command, "start");
-
-      return { kind: "started" };
-    }
-
-    if (status.state === "unresponsive") {
-      return {
-        kind: "failed",
-        message: `The Nyte server in ${command.nyteHome} isn't responding, or the old Nyte app's host holds its socket. Restart it in Settings.`,
-      };
-    }
-
-    return { kind: "running", status };
+    return { kind: "running", status: await serverStatus(command) };
   } catch (cause) {
-    return { kind: "failed", message: errorMessage(cause) };
+    const status = await serverStatus(command).catch(() => undefined);
+
+    return {
+      kind: "failed",
+      message:
+        status?.state === "unresponsive"
+          ? `The Nyte server in ${command.nyteHome} isn't responding, or the old Nyte app's host holds its socket. Restart it in Settings.`
+          : errorMessage(cause),
+    };
   }
+}
+
+/** Gives a server whose engine can't start another Electron, unless a restart would lose work. */
+export async function replaceRuntime(command: ServerCommand): Promise<void> {
+  const status = await serverStatus(command);
+
+  if (status.state !== "running" || drifted(status) || status.engine === "connected") return;
+  await runServer(command, "restart", "--if-safe");
 }
 
 export async function retireServer(command: ServerCommand, within = 10_000): Promise<void> {

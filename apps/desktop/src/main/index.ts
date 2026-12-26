@@ -62,6 +62,7 @@ import { serverForSettings } from "./settings-server.ts";
 import {
   drifted,
   ensureServer,
+  replaceRuntime,
   restartServer,
   reviveServer,
   runServer,
@@ -69,6 +70,7 @@ import {
   stopServerIfSaved,
 } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
+import { startServer } from "./server-startup.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsUpdates } from "./settings-verbs.ts";
@@ -594,11 +596,7 @@ const settingsServer = serverForSettings({
 let serverWork: Promise<ServerStart> | undefined;
 let startup: Promise<void> | undefined;
 
-function keepServer(): Promise<ServerStart> | undefined {
-  const command = serverCommand;
-
-  if (command === undefined) return undefined;
-
+function keepServer(command: Promise<ServerCommand>): Promise<ServerStart> {
   serverWork ??= (async () => {
     serverProcess = { starting: true, failed: false };
     hostTray?.refresh();
@@ -630,18 +628,40 @@ function keepServer(): Promise<ServerStart> | undefined {
 const replacesOldInstalls =
   stagesCli && process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome;
 
-async function settleCli(started: ServerStart | undefined): Promise<void> {
-  if (serverCommand === undefined || started === undefined || started.kind === "failed") return;
-  const staged = (await serverCommand).nyte;
-  const running =
-    started.kind === "started"
-      ? staged
-      : started.status.version === undefined
-        ? undefined
-        : stagedNyte(stages, started.status.version);
+async function settleCli(staged: string, started: ServerStart): Promise<void> {
+  if (started.kind === "failed" || started.status.version === undefined) return;
+  await adoptStagedCli(nyteHome, staged, await bundledVersion(process.resourcesPath), [
+    stagedNyte(stages, started.status.version),
+  ]);
+}
 
-  if (running === undefined) return;
-  await adoptStagedCli(nyteHome, staged, await bundledVersion(process.resourcesPath), [running]);
+async function startOwnServer(staged: Promise<string>): Promise<void> {
+  const runtime = staged.then((nyte) =>
+    stageRuntime({ executable: process.execPath, staged: nyte }),
+  );
+  const command = Promise.all([staged, runtime]).then(([nyte, { node }]): ServerCommand => ({
+    nyte,
+    nyteHome,
+    node,
+  }));
+
+  serverCommand = command;
+  const started = await startServer({
+    start: () => keepServer(command),
+    oldHostRetired: replacesOldInstalls ? retireOldInstalls(command) : Promise.resolve(false),
+    runtimeRuns: runtime.then(
+      ({ runs }) => runs,
+      () => true,
+    ),
+    restartOnOwnRuntime: async () => {
+      const own = { ...(await command), node: process.execPath };
+
+      serverCommand = Promise.resolve(own);
+      await replaceRuntime(own);
+    },
+  });
+
+  await settleCli(await staged, started);
 }
 
 function followSnapshot(link: ServerLink): void {
@@ -760,6 +780,15 @@ app.on("before-quit", (event) => {
 
 const theme = themeSource(join(app.getPath("userData"), "theme"));
 
+const stagedCli =
+  firstCopy && stagesCli ? stageCli({ resources: process.resourcesPath, stages }) : undefined;
+
+if (stagedCli !== undefined) {
+  startup = startOwnServer(stagedCli).catch((cause: unknown) =>
+    console.error("Couldn't stage the nyte command", cause),
+  );
+}
+
 void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
   nativeTheme.themeSource = theme.kept;
@@ -842,23 +871,6 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
   }
 
-  const staged = stagesCli ? stageCli({ resources: process.resourcesPath, stages }) : undefined;
-
-  serverCommand = staged?.then(async (nyte) => ({
-    nyte,
-    nyteHome,
-    node: await stageRuntime({ executable: process.execPath, staged: nyte }),
-  }));
-
-  startup = (
-    replacesOldInstalls && serverCommand !== undefined
-      ? retireOldInstalls(serverCommand)
-      : Promise.resolve()
-  )
-    .then(keepServer)
-    .then(settleCli)
-    .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));
-
   launched = true;
   const quiet = takeQuietLaunch(quietLaunchPath, {
     hidden: appHidden(),
@@ -879,9 +891,9 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       void checkForUpdates();
     },
     openSettings: () => openSettings(),
-    ...(staged === undefined
+    ...(stagedCli === undefined
       ? {}
-      : { installCli: () => void installStagedCli(homedir(), nyteHome, staged) }),
+      : { installCli: () => void installStagedCli(homedir(), nyteHome, stagedCli) }),
   });
 
   const updateItem = menu.getMenuItemById("check-for-updates");
@@ -944,7 +956,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
         starting: serverProcess.starting || updatingServer.state().kind === "restarting",
         stale: updatingServer.state().kind === "available",
       }),
-      ...(serverCommand === undefined ? {} : { start: () => void keepServer() }),
+      ...(stagedCli === undefined ? {} : { start: () => void keepServer(controlledServer()) }),
       checkForUpdates: () => void checkForUpdates(),
       updateState: () => updates?.state() ?? { kind: "idle" },
       staged: () => stagedBuild !== undefined,

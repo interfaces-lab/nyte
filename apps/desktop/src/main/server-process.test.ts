@@ -6,6 +6,7 @@ import { temporaryFolder } from "../../test/temporary-folder.ts";
 import {
   drifted,
   ensureServer,
+  replaceRuntime,
   restartServer,
   reviveServer,
   runServer,
@@ -39,23 +40,31 @@ async function fakeNyte(status: Record<string, string>) {
   return { command, calls };
 }
 
+const ASKED = ["server start", "server status"];
+
 describe("ensureServer", () => {
   test("the old app's host on the socket is never taken for the server", async () => {
     const nyte = await fakeNyte({ state: "unresponsive", this_build: "aaa" });
 
+    await writeFile(join(nyte.command.nyteHome, "exit"), "1");
     await expect(ensureServer(nyte.command)).resolves.toMatchObject({
       kind: "failed",
       message: expect.stringContaining("the old Nyte app's host"),
     });
-    expect(await nyte.calls()).toEqual(["server status"]);
+    expect(await nyte.calls()).toEqual(ASKED);
   });
 
-  test("a stopped server is started, and one on this build is left running", async () => {
-    const stopped = await fakeNyte({ state: "stopped", version: "", build: "", this_build: "aaa" });
+  test("a server that exits while starting is reported in nyte's own words", async () => {
+    const nyte = await fakeNyte({ state: "stopped", this_build: "aaa" });
 
-    await expect(ensureServer(stopped.command)).resolves.toEqual({ kind: "started" });
-    expect(await stopped.calls()).toEqual(["server status", "server start"]);
+    await writeFile(join(nyte.command.nyteHome, "exit"), "1");
+    await expect(ensureServer(nyte.command)).resolves.toEqual({
+      kind: "failed",
+      message: "work would be lost",
+    });
+  });
 
+  test("the server is started without asking first, and one on this build hasn't drifted", async () => {
     const current = await fakeNyte({
       state: "running",
       version: "1.2.3",
@@ -66,7 +75,7 @@ describe("ensureServer", () => {
 
     expect(started).toMatchObject({ kind: "running", status: { version: "1.2.3", build: "aaa" } });
     expect(started.kind === "running" && drifted(started.status)).toBe(false);
-    expect(await current.calls()).toEqual(["server status"]);
+    expect(await current.calls()).toEqual(ASKED);
   });
 
   test("a server on another build, newer or older, keeps running and is reported as drifted", async () => {
@@ -89,8 +98,25 @@ describe("ensureServer", () => {
       },
     });
     expect(started.kind === "running" && drifted(started.status)).toBe(true);
-    expect(await newer.calls()).toEqual(["server status"]);
+    expect(await newer.calls()).toEqual(ASKED);
   });
+});
+
+test("only a server of this build whose engine never came is restarted for another runtime", async () => {
+  const running = { state: "running", build: "aaa", this_build: "aaa", engine: "not_connected" };
+  const stuck = await fakeNyte(running);
+
+  await replaceRuntime(stuck.command);
+  expect(await readFile(join(stuck.command.nyteHome, "last"), "utf8")).toBe(
+    `server restart --home ${stuck.command.nyteHome} --node ${process.execPath} --if-safe\n`,
+  );
+
+  for (const other of [{ build: "bbb" }, { engine: "connected" }, { state: "stopped" }]) {
+    const { command, calls } = await fakeNyte({ ...running, ...other });
+
+    await replaceRuntime(command);
+    expect(await calls()).toEqual(["server status"]);
+  }
 });
 
 test("a restart runs this app's build and Electron, and one that fails says why", async () => {

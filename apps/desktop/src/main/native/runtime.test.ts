@@ -1,5 +1,16 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -55,6 +66,14 @@ function stagedRuntime(staged: string): string {
   return join(dirname(staged), "runtime", "Contents", "MacOS", "Nyte");
 }
 
+async function settled(
+  options: Parameters<typeof stageRuntime>[0],
+): Promise<{ readonly node: string; readonly ran: boolean }> {
+  const { node, runs } = await stageRuntime(options);
+
+  return { node, ran: await runs };
+}
+
 async function entries(folder: string): Promise<string[]> {
   return (await readdir(folder)).toSorted();
 }
@@ -67,10 +86,15 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
     const executable = await fakeApp(root);
     const staged = await fakeStage(root, executable);
 
-    await expect(stageRuntime({ executable, staged })).resolves.toBe(stagedRuntime(staged));
+    await expect(settled({ executable, staged })).resolves.toEqual({
+      node: stagedRuntime(staged),
+      ran: true,
+    });
 
     const contents = dirname(dirname(stagedRuntime(staged)));
-    expect(await entries(dirname(staged))).toEqual([...STAGE, "runtime"].toSorted());
+    expect(await entries(dirname(staged))).toEqual(
+      [...STAGE, "runtime", "runtime.checked"].toSorted(),
+    );
     expect(await entries(contents)).toEqual(["Frameworks", "Info.plist", "MacOS"]);
     expect(
       await readlink(join(contents, "Frameworks", "Electron.framework", "Versions", "Current")),
@@ -81,11 +105,14 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
     const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root);
     const staged = await fakeStage(root, executable);
-    await stageRuntime({ executable, staged });
+    await settled({ executable, staged });
     const before = await stat(stagedRuntime(staged));
     await rm(join(root, "Nyte.app"), { recursive: true });
 
-    await expect(stageRuntime({ executable, staged })).resolves.toBe(stagedRuntime(staged));
+    await expect(settled({ executable, staged })).resolves.toEqual({
+      node: stagedRuntime(staged),
+      ran: true,
+    });
     expect((await stat(stagedRuntime(staged))).ino).toBe(before.ino);
   });
 
@@ -97,18 +124,61 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
       recursive: true,
     });
 
-    await expect(stageRuntime({ executable, staged })).resolves.toBe(stagedRuntime(staged));
-    expect(await entries(dirname(staged))).toEqual([...STAGE, "runtime"].toSorted());
+    await expect(settled({ executable, staged })).resolves.toEqual({
+      node: stagedRuntime(staged),
+      ran: true,
+    });
+    expect(await entries(dirname(staged))).toEqual(
+      [...STAGE, "runtime", "runtime.checked"].toSorted(),
+    );
   });
 
-  test("a clone that doesn't run is logged, and the engine keeps the app's Electron", async () => {
+  test("a clone is run once, and again only when it or macOS has changed", async () => {
+    const root = temporaryFolder("nyte-runtime-");
+    const ran = join(root, "ran");
+    const executable = await fakeApp(root, `#!/bin/sh\necho ran >> "${ran}"\n`);
+    const staged = await fakeStage(root, executable);
+    const times = async () => (await readFile(ran, "utf8")).split("\n").length - 1;
+
+    await settled({ executable, staged });
+    await settled({ executable, staged });
+    expect(await times()).toBe(1);
+
+    await utimes(stagedRuntime(staged), new Date(0), new Date(0));
+    await settled({ executable, staged });
+    expect(await times()).toBe(2);
+  });
+
+  test("the clone is named before it has run, so the server needn't wait for macOS to scan it", async () => {
+    const root = temporaryFolder("nyte-runtime-");
+    const go = join(root, "go");
+    const executable = await fakeApp(
+      root,
+      `#!/bin/sh\nwhile [ ! -f "${go}" ]; do sleep 0.02; done\n`,
+    );
+    const staged = await fakeStage(root, executable);
+    const { node, runs } = await stageRuntime({ executable, staged });
+
+    expect(node).toBe(stagedRuntime(staged));
+    await writeFile(go, "");
+    await expect(runs).resolves.toBe(true);
+  });
+
+  test("a clone that doesn't run is logged, and from the next launch the app's Electron comes first", async () => {
     const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root, "#!/bin/sh\nexit 1\n");
     const staged = await fakeStage(root, executable);
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    await expect(stageRuntime({ executable, staged })).resolves.toBe(executable);
+    await expect(settled({ executable, staged })).resolves.toEqual({
+      node: stagedRuntime(staged),
+      ran: false,
+    });
     expect(logged).toHaveBeenCalledOnce();
+    await expect(settled({ executable, staged })).resolves.toEqual({
+      node: executable,
+      ran: true,
+    });
   });
 
   test("a clone drops the quarantine of a downloaded app", async () => {
