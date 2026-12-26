@@ -20,6 +20,7 @@ export const FAKE_CODEX = fileURLToPath(
 export const FAKE_ACP = fileURLToPath(new URL("fixtures/fake-acp-agent.mjs", import.meta.url));
 
 export interface Sent {
+  readonly pid?: number;
   readonly agent?: string;
   readonly id?: string | number;
   readonly method?: string;

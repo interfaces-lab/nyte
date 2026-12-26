@@ -43,6 +43,7 @@ func TestStartKeepsTheLogBoundedAndStatusSaysWhetherTheEngineIsThere(t *testing.
 		t.Fatal(err)
 	}
 
+	seedDatabase(t, home)
 	startBackground(t, home)
 
 	engine := func() string {
@@ -89,6 +90,7 @@ func TestAStartedServerMovesItsLogAsideOnSIGHUPAndKeepsRunning(t *testing.T) {
 	t.Parallel()
 
 	home := shortHome(t, "nh-")
+	seedDatabase(t, home)
 	startBackground(t, home)
 
 	holder, err := os.ReadFile(filepath.Join(home, "server", "nyte.db.lock"))

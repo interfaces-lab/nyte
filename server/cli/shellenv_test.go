@@ -18,7 +18,7 @@ func runServerWithFakeShell(t *testing.T, shellScript string, extraEnv ...string
 		{filepath.Join(tools, "node"), []byte("#!/bin/sh\n/usr/bin/env > engine-env.part && /bin/mv engine-env.part engine-env\nexec /bin/sleep 600\n"), 0o755},
 		{fakeShell, []byte(strings.ReplaceAll(shellScript, "__TOOLS__", tools)), 0o755},
 	}
-	env := append([]string{"HOME=" + fakeHome, "PATH=/usr/bin:/bin", "SHELL=" + fakeShell}, extraEnv...)
+	env := append([]string{"HOME=" + fakeHome, "PATH=/usr/bin:/bin", "SHELL=" + fakeShell, "GORACE=" + os.Getenv("GORACE")}, extraEnv...)
 	home, engineEnv, _ = runServerWithFakeEngine(t, files, env)
 
 	return home, tools, engineEnv
