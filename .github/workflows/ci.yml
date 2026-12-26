@@ -29,9 +29,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
+          go: "false"
           bun: "true"
+      - run: pnpm exec turbo run //#format:ts //#lint:ts typecheck --continue
+
+  check-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
           go-lint: "true"
-      - run: pnpm exec turbo run //#format:ts format //#lint:ts lint typecheck --continue
+      - run: pnpm exec turbo run format lint --filter=server --continue
 
   binary:
     runs-on: ubuntu-latest
