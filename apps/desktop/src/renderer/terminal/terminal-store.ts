@@ -105,6 +105,8 @@ interface TerminalSnapshot {
   readonly tabs: ReadonlyMap<WorkbenchTabId, TerminalTab>;
 }
 
+const UNTITLED = "Terminal";
+
 const KEPT_OUTPUT = 64 * 1024;
 
 const RETRY_FIRST_MS = 250;
@@ -188,9 +190,16 @@ async function readName(
   terminal: IdTerminal,
 ): Promise<void> {
   const listed = await first(host.connection, "terminals.watch", {});
-  const name = listed.terminals.find((entry) => entry.id === terminal)?.title;
+  const entry = listed.terminals.find((candidate) => candidate.id === terminal);
+  const name = entry?.title;
 
-  update(id, (tab) => (tab.name === name ? tab : { ...tab, name }));
+  update(id, (tab) => {
+    const title = tab.title === UNTITLED && tab.kind === "job" ? entry?.command : undefined;
+
+    return tab.name === name && title === undefined
+      ? tab
+      : { ...tab, name, title: title ?? tab.title };
+  });
 }
 
 function joinPrinted(feed: Feed): string {
@@ -540,7 +549,7 @@ function newShellTab(
   return {
     id,
     terminal,
-    title: "Terminal",
+    title: UNTITLED,
     name: getTerminal(id)?.name,
     cwd: folder,
     program: [],
@@ -682,12 +691,12 @@ export const terminalActions = {
     id,
     host,
     terminal,
-    title,
+    title = UNTITLED,
   }: {
     readonly id: WorkbenchTabId;
     readonly host: TerminalHost;
     readonly terminal: IdTerminal;
-    readonly title: string;
+    readonly title?: string;
   }): void {
     const existing = snapshot.tabs.get(id);
 

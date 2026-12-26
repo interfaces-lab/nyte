@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { Editor, Extension } from "@tiptap/core";
 import type { Extensions } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
@@ -28,7 +28,9 @@ import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { deferred } from "../lib/deferred.ts";
 import { conversation } from "../theme/schema.stylex.ts";
 import { fileUrl } from "./file-url.ts";
+import { findHeading } from "./heading-anchors.ts";
 import { parseMarkdown, readFrontmatter } from "./markdown-parse.ts";
+import { reloadTransaction } from "./markdown-reload.ts";
 import {
   MarkdownCodeBlock,
   MarkdownImage,
@@ -166,8 +168,9 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
     written = contents;
     const next = parseMarkdown(contents);
     const doc = editor.schema.nodeFromJSON(next.content);
-    editor.view.updateState(EditorState.create({ doc, plugins: editor.state.plugins }));
-    origin = markdownOrigin(doc, next.layout);
+
+    editor.view.dispatch(reloadTransaction(editor.state, doc).setMeta("preventUpdate", true));
+    origin = markdownOrigin(editor.state.doc, next.layout);
   };
 
   const unsubscribe = input.buffer.subscribe(reload);
@@ -188,6 +191,18 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
       if (editor.isEditable && !(event.metaKey || event.ctrlKey)) return;
       const href = link.getAttribute("href") ?? "";
 
+      if (href.startsWith("#")) {
+        const heading = findHeading(editor.state.doc, href);
+
+        if (heading === undefined) return;
+        editor.commands.setTextSelection(heading + 1);
+        const shown = editor.view.nodeDOM(heading);
+
+        if (shown instanceof Element) shown.scrollIntoView({ block: "start" });
+
+        return;
+      }
+
       if (/^[a-z][a-z\d+.-]*:/iu.test(href) && !href.startsWith("file:")) {
         const url = URL.parse(href);
 
@@ -205,7 +220,7 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
 }
 
 function workspaceFile(href: string, base: string) {
-  const url = href.startsWith("#") ? null : URL.parse(href, base);
+  const url = URL.parse(href, base);
 
   if (url === null) return undefined;
   url.hash = "";

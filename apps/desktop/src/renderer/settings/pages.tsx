@@ -22,6 +22,8 @@ export interface PageContext {
   readonly catalog: ModelCatalog | undefined;
   readonly catalogError: string | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];
+  /** What the page shows in place of what the server hasn't sent. */
+  readonly wait: ReactNode;
 }
 
 export interface SettingsPageInfo {
@@ -60,6 +62,8 @@ export const SETTINGS_PAGES = {
       "agents",
       "sleep",
       "awake",
+      "trust",
+      "trusted folders",
       "storage",
       "snapshots",
     ],
@@ -211,8 +215,13 @@ export const SETTINGS_PAGES = {
     group: "data",
     scope: "Every chat this server ran, from any device.",
     keywords: ["tokens", "cost", "spend", "billing", "cache", "limits", "plan", "quota"],
-    View: ({ connection, modelsView, workspaces }) => (
-      <UsageSettings connection={connection} modelsView={modelsView} workspaces={workspaces} />
+    View: ({ connection, server, modelsView, workspaces, wait }) => (
+      <UsageSettings
+        connection={connection}
+        modelsView={modelsView}
+        workspaces={workspaces}
+        away={server.connection.kind === "open" ? undefined : wait}
+      />
     ),
     Actions: () => <UsageRangePicker />,
   },

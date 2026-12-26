@@ -27,7 +27,6 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import {
   amongOptions,
   clearSessionFilters,
-  ENVIRONMENTS,
   GROUPINGS,
   hasSessionFilters,
   SHOW_FIELDS,
@@ -35,12 +34,7 @@ import {
   STATUSES,
   toggleOption,
 } from "@nyte-ai/sdk/view";
-import type {
-  SessionEnvironment,
-  SessionShowField,
-  SessionStatus,
-  SessionViewSettings,
-} from "@nyte-ai/sdk/view";
+import type { SessionShowField, SessionStatus, SessionViewSettings } from "@nyte-ai/sdk/view";
 
 const styles = create({
   controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },
@@ -76,11 +70,6 @@ export const STATUS_LABELS = {
   draft: "Draft",
   settled: "Settled",
 } as const satisfies Readonly<Record<SessionStatus, string>>;
-
-const ENVIRONMENT_ICONS = {
-  cloud: "cloud",
-  local: "computer",
-} as const satisfies Readonly<Record<SessionEnvironment, IconName>>;
 
 const STATUS_ICONS = {
   "needs-you": undefined,
@@ -176,9 +165,6 @@ export function WorkspaceControls({
                   <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
                     Updated
                   </MenuRadioItem>
-                  <MenuRadioItem value="environment" icon="globe" closeOnClick={false}>
-                    Environment
-                  </MenuRadioItem>
                 </MenuRadioGroup>
               </MenuSubContent>
             </MenuSub>
@@ -265,31 +251,6 @@ export function WorkspaceControls({
                     }
                   >
                     {STATUS_LABELS[status]}
-                  </MenuCheckboxItem>
-                ))}
-              </MenuSubContent>
-            </MenuSub>
-            <MenuSub>
-              <MenuSubTrigger icon="globe">Environment</MenuSubTrigger>
-              <MenuSubContent xstyle={styles.popup}>
-                {ENVIRONMENTS.map((environment) => (
-                  <MenuCheckboxItem
-                    key={environment}
-                    icon={ENVIRONMENT_ICONS[environment]}
-                    checked={value.environments.includes(environment)}
-                    onCheckedChange={(checked) =>
-                      onChange({
-                        ...value,
-                        environments: toggleOption(
-                          ENVIRONMENTS,
-                          value.environments,
-                          environment,
-                          checked,
-                        ),
-                      })
-                    }
-                  >
-                    {environment === "cloud" ? "Cloud" : "Local"}
                   </MenuCheckboxItem>
                 ))}
               </MenuSubContent>

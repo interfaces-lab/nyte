@@ -8,6 +8,7 @@ import type { ReactElement, Ref, RefObject } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
+import { toast } from "@nyte-ai/ui/toast";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -30,6 +31,7 @@ import {
   viewerHandlers,
 } from "./file-code-view.tsx";
 import { FileBlame } from "./file-blame.tsx";
+import { DocumentNotice } from "../editing/document-notice.tsx";
 import { useDocumentSession } from "../editing/document-session.ts";
 import type { DocumentSession, DocumentState } from "../editing/document-session.ts";
 import { FileProblems } from "./file-problems.tsx";
@@ -47,6 +49,7 @@ import { holdDocument } from "./open-documents.ts";
 import { createEditorCommands } from "../editing/editor-commands.ts";
 import { TAB_COLUMNS, visualColumn } from "../editing/indentation.ts";
 import { lineText } from "../editing/line-text.ts";
+import { createTabKey } from "../editing/tab-key.ts";
 import {
   FileImage,
   FileMessage,
@@ -78,7 +81,7 @@ export interface FileEditorHandle {
 
 type SaveState =
   | { readonly kind: "idle" | "saving" | "saved" }
-  | { readonly kind: "error"; readonly message: string };
+  | { readonly kind: "error"; readonly message: string; readonly retry: () => void };
 
 const IDLE: SaveState = { kind: "idle" };
 
@@ -162,6 +165,17 @@ function TextFile(input: OpenFileProps): ReactElement {
       setState(next);
       fileActions.setDirty(viewKey, file.path, next.dirty);
     },
+    onMoved: (to) => {
+      const { folder } = fileAddress(file.path, viewKey);
+
+      fileActions.moved(viewKey, [{ from: file.path, to: absolutePath(to, folder) }]);
+    },
+    onRefused: (cause) =>
+      toast.add({
+        type: "error",
+        title: `Couldn't send the change to ${file.displayPath}`,
+        description: cause.message,
+      }),
   });
 
   if (opened.kind === "loading") return <FileMessage active={active} title="Opening file…" />;
@@ -286,22 +300,39 @@ function TextFileEditor({
 
   const currentEditor = () => fileEditor(viewer.current, file.path);
   const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
+  const [tabKey] = useState(() => createTabKey(getShellBridge().platform));
 
   const [saving, setSaving] = useState<SaveState>(IDLE);
 
-  const save = async (): Promise<boolean> => {
+  const attempt = async (
+    work: () => Promise<void>,
+    done: SaveState = { kind: "saved" },
+  ): Promise<boolean> => {
     setSaving({ kind: "saving" });
     fileActions.setSaving(viewKey, file.path, true);
 
-    const failure = await document.save(false).then(() => undefined, errorMessage);
+    const outcome = await work().then(
+      () => done,
+      (cause: unknown): SaveState =>
+        cause instanceof ServerError && cause.code === "conflict"
+          ? IDLE
+          : { kind: "error", message: errorMessage(cause), retry: () => void attempt(work, done) },
+    );
 
-    setSaving(failure === undefined ? { kind: "saved" } : { kind: "error", message: failure });
+    setSaving(outcome);
     fileActions.setSaving(viewKey, file.path, false);
 
-    return failure === undefined;
+    return outcome === done;
   };
 
-  useImperativeHandle(ref, () => ({ save, discard: document.discard }));
+  const save = (): Promise<boolean> => attempt(() => document.save(false));
+
+  const discard = async (): Promise<void> => {
+    await document.discard();
+    setSaving(IDLE);
+  };
+
+  useImperativeHandle(ref, () => ({ save, discard }));
 
   const documentView = opensAsMarkdown(file.path) && !file.showSource;
 
@@ -329,6 +360,7 @@ function TextFileEditor({
     flushed: document.flush,
     keys: workbenchKeyCommand,
     outside: true,
+    active,
   });
   const language = documentView || file.external ? undefined : intellisense;
 
@@ -363,24 +395,31 @@ function TextFileEditor({
 
   const saveText = saving.kind === "saving" ? "Saving…" : saving.kind === "saved" ? "Saved" : "";
 
-  const errorText = state.conflict
-    ? "This file changed on disk. Your draft is preserved. Discard changes to reload the disk version."
-    : saving.kind === "error"
-      ? saving.message
-      : "";
+  const errorText = saving.kind === "error" ? saving.message : "";
 
   return (
     <div
       ref={root}
       {...viewerRoot(active)}
       onAuxClick={language?.onAuxClick}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) tabKey.entered();
+      }}
+      onPointerDownCapture={tabKey.placed}
       onKeyDownCapture={
         documentView
           ? undefined
           : (event) => {
               language?.onKeyDown(event);
 
-              if (!event.isPropagationStopped() && runCommand(event.nativeEvent, currentEditor())) {
+              if (event.isPropagationStopped()) return;
+              if (tabKey.movesFocus(event)) {
+                event.stopPropagation();
+
+                return;
+              }
+
+              if (tabKey.switched(event) || runCommand(event.nativeEvent, currentEditor())) {
                 event.preventDefault();
                 event.stopPropagation();
               }
@@ -403,6 +442,12 @@ function TextFileEditor({
         }
       }}
     >
+      <DocumentNotice
+        state={state}
+        onKeepMine={() => void attempt(() => document.save(true))}
+        onMerge={() => void attempt(document.mergeFile, IDLE)}
+        onTakeFile={() => void attempt(document.discard, IDLE)}
+      />
       {documentView ? (
         <MarkdownDocument
           buffer={document}
@@ -493,9 +538,7 @@ function TextFileEditor({
         >
           {errorText}
         </span>
-        {saving.kind === "error" && !state.conflict && (
-          <Button onClick={() => void save()}>Retry Save</Button>
-        )}
+        {saving.kind === "error" && <Button onClick={saving.retry}>Try Again</Button>}
         {!documentView && (
           <span {...props(styles.position)}>
             {problems !== undefined && (

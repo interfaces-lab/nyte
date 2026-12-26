@@ -13,6 +13,7 @@ import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import type { FolderListing } from "./folder-listing.ts";
+import { PathDetail } from "../editing/path-detail.tsx";
 import { characterAtColumn, lineAt, TAB_COLUMNS } from "../editing/indentation.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
 import { useSymbols } from "./open-documents.ts";
@@ -195,7 +196,14 @@ export function FilePalette({
                         <Icon name="chevron-right" size="md" />
                       )
                     }
-                    meta={row.detail}
+                    meta={
+                      row.target.kind === "file" && row.detail !== undefined ? (
+                        <PathDetail path={row.detail} />
+                      ) : (
+                        row.detail
+                      )
+                    }
+                    cut={row.target.kind === "file" ? "meta" : "label"}
                     onClick={() => choose(row.target)}
                   >
                     {row.label}

@@ -5,18 +5,23 @@ const TOAST_ID = "chats-archived";
 
 const SHOWN_MS = 6000;
 
-let archived: readonly IdChat[] = [];
+interface Archived {
+  readonly id: IdChat;
+  readonly restore: (chatId: IdChat) => void;
+}
 
-export function undoArchived(restore: (chatId: IdChat) => void): void {
+let archived: readonly Archived[] = [];
+
+export function undoArchived(): void {
   const chats = archived;
 
   archived = [];
   toast.close(TOAST_ID);
-  for (const id of chats.toReversed()) restore(id);
+  for (const { id, restore } of chats.toReversed()) restore(id);
 }
 
 export function announceArchived(chatId: IdChat, restore: (chatId: IdChat) => void): void {
-  archived = [...archived.filter((id) => id !== chatId), chatId];
+  archived = [...archived.filter(({ id }) => id !== chatId), { id: chatId, restore }];
   const chats = archived;
 
   toast.add({
@@ -24,7 +29,7 @@ export function announceArchived(chatId: IdChat, restore: (chatId: IdChat) => vo
     type: "success",
     title: `${String(chats.length)} ${chats.length === 1 ? "chat" : "chats"} archived`,
     timeout: SHOWN_MS,
-    actionProps: { children: "Undo", onClick: () => undoArchived(restore) },
+    actionProps: { children: "Undo", onClick: undoArchived },
     onClose: () => {
       if (archived === chats) archived = [];
     },

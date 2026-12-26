@@ -16,6 +16,9 @@ const chord = (
 
 test("the language commands take VS Code's keys on the Mac", () => {
   expect(editorKeyCommand(chord(" ", "Space", { ctrl: true }), true)).toBe("triggerCompletion");
+  expect(editorKeyCommand(chord("Escape", "Escape", { alt: true }), true)).toBe(
+    "triggerCompletion",
+  );
   expect(editorKeyCommand(chord(" ", "Space", { meta: true, shift: true }), true)).toBe(
     "triggerParameterHints",
   );

@@ -11,6 +11,7 @@ import type {
 } from "@nyte-ai/ui/diffs/react";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { use, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -25,7 +26,9 @@ import {
 } from "../editing/editor-view-options.ts";
 import type { ThemedFile } from "../editing/editor-view-options.ts";
 import { lineText } from "../editing/line-text.ts";
+import { createTabKey } from "../editing/tab-key.ts";
 import { MarkdownDocument } from "../editing/markdown-document.tsx";
+import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { absolutePath, workspaceFile } from "../workbench/paths.ts";
@@ -35,6 +38,7 @@ import type { IntellisenseController } from "../language/intellisense.ts";
 import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { editorSemanticColors, SemanticColoring } from "./semantic-paint.ts";
 import type { SemanticSource } from "./semantic-paint.ts";
+import { servedLanguage } from "../language/languages.ts";
 import type { DocumentSymbol } from "../language/symbols.ts";
 import { useEditorHighlighterOptions } from "../editing/syntax-themes.ts";
 import { IntellisensePopups } from "../language/popups.tsx";
@@ -55,8 +59,9 @@ import { FailureNotes, GutterTests } from "./test-view.tsx";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { CursorLocation } from "./status-bar.tsx";
-import { cursorFromSelections, focusEditorWithoutScroll } from "./document-dom.ts";
-import { followDiagnostics } from "../language/diagnostics.ts";
+import { cursorFromSelections, focusEditorWithoutScroll, placeOn } from "./document-dom.ts";
+import type { TextPlace } from "./document-dom.ts";
+import { keepDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import {
   adoptSheet,
@@ -67,7 +72,11 @@ import {
 import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { takePrimed } from "./document-prime.ts";
-import { outlineUnavailable } from "./outline-unavailable.ts";
+import { baseName } from "./format.ts";
+import { fileSymbols } from "./file-symbols.ts";
+import { movedFiles } from "./moved-files.ts";
+import { NO_OUTLINE, outlineUnavailable } from "./outline-unavailable.ts";
+import { unsavedText } from "./unsaved-text.ts";
 import { useDocumentSession } from "../editing/document-session.ts";
 import type { DocumentState } from "../editing/document-session.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -120,9 +129,11 @@ function DocumentSession(
   const documentRoot = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<number>();
   const markersRef = useRef<Marker[]>([]);
-  const pendingFocusRef = useRef(active);
   const symbolTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [opening] = useState(() => takePrimed(folder, path));
+  const [primed] = useState(() => takePrimed(folder, path));
+  const opening = primed?.opening;
+  const takesFocus = active && primed?.focus !== false;
+  const pendingFocusRef = useRef(takesFocus);
   const [seed] = useState(() => opening?.text());
   const [load, setLoad] = useState<DocumentLoad>(
     seed === undefined ? { kind: "loading" } : { kind: "ready" },
@@ -157,6 +168,12 @@ function DocumentSession(
     annotations,
     onCount: (count) => latestCallbacks.get().onReview?.(count),
     onRemoved: () => latestCallbacks.get().onRemoved?.(),
+    text: () => session.text(),
+    onShowSource: () => {
+      if (latestCallbacks.get().view === "document") {
+        latestCallbacks.get().onViewChange?.("source");
+      }
+    },
   });
 
   const flushed = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -169,10 +186,20 @@ function DocumentSession(
     editor: getEditor,
     container: () => container.current,
     diagnostics: diagnosticItems,
+    active,
     onNavigate: (target, inSplit) => latestCallbacks.get().onNavigate?.(target, inSplit),
     onSymbols: (symbols, unavailable) => {
-      outlineUnavailable.set(path, unavailable);
-      latestCallbacks.get().onSymbols?.(symbols);
+      const found = symbols.length > 0 ? symbols : fileSymbols(path, session.text());
+
+      outlineUnavailable.set(
+        path,
+        found.length > 0 || unavailable === undefined || opensAsMarkdown(path)
+          ? undefined
+          : servedLanguage(path) === undefined
+            ? NO_OUTLINE
+            : unavailable,
+      );
+      latestCallbacks.get().onSymbols?.(found);
     },
   });
 
@@ -200,6 +227,25 @@ function DocumentSession(
     }, SYMBOL_RELOAD_DEBOUNCE_MS);
   };
 
+  const openLinked = async (target: string): Promise<void> => {
+    const inside = workspaceFile(target, [folder]);
+    const { folder: isFolder = false } =
+      inside === undefined
+        ? {}
+        : await connection.call("files.stat", { path: target }).catch(() => ({ folder: false }));
+
+    if (inside !== undefined && !isFolder) {
+      latestCallbacks.get().onOpenFile?.(inside.relative);
+
+      return;
+    }
+    toast.add({
+      type: "error",
+      title: `Couldn’t open ${baseName(target)}`,
+      description: isFolder ? "It is a folder." : `It isn’t in ${baseName(folder)}.`,
+    });
+  };
+
   const announced = useRef<() => void>(() => undefined);
 
   const session = useDocumentSession({
@@ -218,6 +264,7 @@ function DocumentSession(
     onState: (state) => {
       unsaved.current = state.dirty;
       runs?.text(path, state);
+      review.conflicted(state.conflict);
       latestCallbacks.get().onState(state);
     },
     onReplaced: loadSymbolsNow,
@@ -225,9 +272,18 @@ function DocumentSession(
       unsaved.current = false;
       review.clean(text);
     },
+    onBase: (text) => review.clean(text),
+    onMoved: (to) => movedFiles.tell(path, to),
+    onRefused: (cause) =>
+      toast.add({
+        type: "error",
+        title: `Couldn’t send the change to ${baseName(path)}`,
+        description: cause.message,
+      }),
   });
 
   const opened = useDocumentHandle({
+    connection,
     path,
     session,
     editor: getEditor,
@@ -246,7 +302,7 @@ function DocumentSession(
       pendingFocusRef.current = !focusEditorWithoutScroll(
         getEditor(),
         viewer.current,
-        latestCallbacks.get().line,
+        placeOn(latestCallbacks.get().line, primed?.place),
       );
     },
     review: () => review.handle,
@@ -255,6 +311,15 @@ function DocumentSession(
       const current = latestCallbacks.get();
 
       if (current.view !== "document") return false;
+      const headings = fileSymbols(path, session.text());
+      const shown = documentRoot.current?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [];
+      const heading = shown[headings.findIndex((symbol) => symbol.line === target)];
+
+      if (heading !== undefined && shown.length === headings.length) {
+        heading.scrollIntoView({ block: "start" });
+
+        return true;
+      }
       setJump(target);
       pendingFocusRef.current = true;
       current.onViewChange?.("source");
@@ -265,7 +330,13 @@ function DocumentSession(
 
   const announce = (): void => {
     latestCallbacks.get().onOpened(opened);
-    latestCallbacks.get().onCursor?.({ line: Math.max(1, line ?? 1), column: 1 });
+    latestCallbacks
+      .get()
+      .onCursor?.(
+        latestCallbacks.get().view === "document"
+          ? null
+          : { line: Math.max(1, line ?? 1), column: 1 },
+      );
     void latestIntellisense.get().actions.loadSymbols();
   };
 
@@ -278,6 +349,7 @@ function DocumentSession(
     flushed.current = opened.flush;
     announced.current = announce;
     if (seed !== undefined) announce();
+    const stopUnsaved = unsavedText.follow(session);
     const stopReview = review.start();
     const stopTests = tests?.start();
     const stopDebug = debug?.start();
@@ -286,15 +358,16 @@ function DocumentSession(
     });
     const stopDiagnostics = new AbortController();
 
-    followDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found, markers) => {
+    void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found, markers) => {
       markersRef.current = markers;
       setDiagnosticItems(found.items);
       latestCallbacks.get().onDiagnostics(found);
       getEditor()?.setMarkers(markers);
-    }).catch(() => undefined);
+    });
 
     return () => {
       clearTimeout(symbolTimer.current);
+      stopUnsaved();
       stopReview();
       stopTests?.();
       stopDebug?.();
@@ -324,18 +397,25 @@ function DocumentSession(
     return (
       <div ref={documentRoot} {...props(styles.document)}>
         <MarkdownDocument
-          buffer={session}
+          buffer={{
+            text: session.text,
+            subscribe: session.subscribe,
+            edit: (contents) => {
+              session.edit(contents);
+              review.edited();
+              scheduleSymbolsReload();
+            },
+          }}
           path={absolutePath(path, folder)}
           label={path}
           folder={folder}
-          autoFocus={active}
+          autoFocus={takesFocus}
           onOpenFile={(file) => {
-            const inside = file.kind === "file" ? workspaceFile(file.path, [folder]) : undefined;
-
-            if (inside !== undefined) input.onOpenFile?.(inside.relative);
+            void openLinked(file.path);
           }}
           onOpenUrl={(url) => openExternal(url)}
         />
+        <FileReviewBar session={review} path={path} />
       </div>
     );
   }
@@ -344,6 +424,7 @@ function DocumentSession(
     <DocumentCodeView
       path={path}
       line={jump ?? line}
+      place={primed?.place}
       active={active}
       readText={session.text}
       opened={opened}
@@ -372,6 +453,7 @@ function DocumentSession(
 function DocumentCodeView({
   path,
   line,
+  place,
   active,
   readText,
   opened,
@@ -393,6 +475,7 @@ function DocumentCodeView({
 }: {
   readonly path: string;
   readonly line: number | undefined;
+  readonly place: TextPlace | undefined;
   readonly active: boolean;
   readonly readText: () => string;
   readonly opened: DocumentHandle;
@@ -467,8 +550,12 @@ function DocumentCodeView({
     if (!active || !pendingFocusRef.current) return;
     const current = opened.editor();
 
-    pendingFocusRef.current = !focusEditorWithoutScroll(current, viewer.current, line);
-  }, [active, line, opened, pendingFocusRef, viewer]);
+    pendingFocusRef.current = !focusEditorWithoutScroll(
+      current,
+      viewer.current,
+      placeOn(line, place),
+    );
+  }, [active, line, opened, pendingFocusRef, place, viewer]);
 
   const [initialItems] = useState<readonly CodeViewItem<undefined>[]>(() => [
     {
@@ -498,7 +585,7 @@ function DocumentCodeView({
         debug?.attached();
         if (pendingFocusRef.current) {
           pendingFocusRef.current = false;
-          focusEditorWithoutScroll(editor, viewer.current, latestView.get().line);
+          focusEditorWithoutScroll(editor, viewer.current, placeOn(latestView.get().line, place));
         }
         const cursor = cursorFromSelections(editor.getViewState().selections, editor);
 
@@ -508,6 +595,7 @@ function DocumentCodeView({
   }));
 
   const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
+  const [tabKey] = useState(() => createTabKey(getShellBridge().platform));
 
   const [postRenderHandler] = useState(() => ({
     onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
@@ -569,6 +657,10 @@ function DocumentCodeView({
     <div
       ref={container}
       {...reviewPointerHandlers(review)}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) tabKey.entered();
+      }}
+      onPointerDownCapture={tabKey.placed}
       onPointerMoveCapture={(event) => debug?.pointerMoved(event.nativeEvent)}
       onPointerOutCapture={(event) => {
         if (event.relatedTarget === null) debug?.pointerMoved(new Event("pointerleave"));
@@ -577,7 +669,14 @@ function DocumentCodeView({
         if (fromReviewUi(event)) return;
         intellisense.onKeyDown(event);
 
-        if (!event.isPropagationStopped() && runCommand(event.nativeEvent, opened.editor())) {
+        if (event.isPropagationStopped()) return;
+        if (tabKey.movesFocus(event)) {
+          event.stopPropagation();
+
+          return;
+        }
+
+        if (tabKey.switched(event) || runCommand(event.nativeEvent, opened.editor())) {
           event.preventDefault();
           event.stopPropagation();
         }

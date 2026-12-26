@@ -1,5 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceBranch, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import { actionFailureMessage, refusedMessage } from "@nyte-ai/sdk/view";
+import type { GitActionResult } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
@@ -9,13 +11,16 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent } from "@nyte-ai/ui/surface-theme";
+import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
-import { branchLabel, formatSyncSummary, pushBranch } from "./git.ts";
+import { runGitAction, showGitResult, useGitWork } from "../shared/git-actions.ts";
+import type { GitAction } from "../shared/git-actions.ts";
+import { GitResult } from "../shared/git-result.tsx";
+import { branchLabel, formatSyncSummary, pushFolder } from "./git.ts";
 
 interface GitBranchMenuProps {
   readonly connection: Connection;
@@ -24,8 +29,6 @@ interface GitBranchMenuProps {
   readonly side?: "top" | "bottom";
   readonly onBranchChanged?: () => void;
 }
-
-type GitAction = "checkout" | "create" | "push";
 
 function sortBranches(
   branches: readonly WorkspaceBranch[],
@@ -49,16 +52,24 @@ export function GitBranchMenu({
   const [open, setOpen] = useState(false);
   const [branches, setBranches] = useState<readonly WorkspaceBranch[]>([]);
   const [loadingRefs, setLoadingRefs] = useState(false);
-  const [activeAction, setActiveAction] = useState<GitAction | null>(null);
+  const [hasRemote, setHasRemote] = useState(false);
   const [newBranch, setNewBranch] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<GitActionResult | null>(null);
   const refsAbort = useRef<AbortController | null>(null);
+  const shown = useRef(false);
+  const { running } = useGitWork(folder);
 
   const currentBranch = repository.branch;
   const label = branchLabel(repository);
   const ahead = repository.upstream?.ahead ?? 0;
   const behind = repository.upstream?.behind ?? 0;
-  const busy = activeAction !== null;
+  const busy = running !== undefined;
+
+  const unpublished =
+    hasRemote &&
+    repository.upstream === undefined &&
+    currentBranch !== undefined &&
+    repository.head !== undefined;
 
   useMountEffect(() => () => {
     refsAbort.current?.abort();
@@ -75,17 +86,23 @@ export function GitBranchMenu({
       (result) => {
         if (controller.signal.aborted) return;
         setBranches(sortBranches(result.branches, result.branch ?? currentBranch));
+        setHasRemote(result.remotes.length > 0);
         setLoadingRefs(false);
       },
       (cause: unknown) => {
         if (controller.signal.aborted) return;
-        setError(errorMessage(cause));
+        setError({
+          tone: "error",
+          text: "Couldn’t read the branches.",
+          detail: errorMessage(cause),
+        });
         setLoadingRefs(false);
       },
     );
   };
 
   const handleOpenChange = (nextOpen: boolean): void => {
+    shown.current = nextOpen;
     setOpen(nextOpen);
     if (nextOpen) {
       loadRefs();
@@ -97,72 +114,78 @@ export function GitBranchMenu({
     }
   };
 
+  const run = (
+    action: GitAction,
+    what: string,
+    change: () => Promise<GitActionResult>,
+    done?: () => void,
+  ): void => {
+    setError(null);
+
+    void runGitAction(folder, action, async () => {
+      try {
+        return await change();
+      } catch (cause) {
+        return refusedMessage(cause, what) ?? actionFailureMessage(cause);
+      }
+    }).then((result) => {
+      if (result === undefined) return;
+      showGitResult(folder, undefined);
+
+      if (result.tone === "success") {
+        done?.();
+        onBranchChanged?.();
+      } else if (shown.current) setError(result);
+      else toast.add({ type: "error", title: result.text, description: result.detail });
+    });
+  };
+
+  const close = (): void => {
+    shown.current = false;
+    setOpen(false);
+  };
+
   const checkoutBranch = (branch: string): void => {
-    if (busy) return;
     if (branch === currentBranch) {
-      setOpen(false);
+      close();
 
       return;
     }
-    setActiveAction("checkout");
-    setError(null);
 
-    void connection.call("git.checkout", { folder, branch }).then(
-      () => {
-        setActiveAction(null);
-        setOpen(false);
-        onBranchChanged?.();
+    run(
+      "checkout",
+      `Switching to ${branch}`,
+      async () => {
+        await connection.call("git.checkout", { folder, branch });
+
+        return { tone: "success", text: "" };
       },
-      (cause: unknown) => {
-        setActiveAction(null);
-        setError(errorMessage(cause));
-      },
+      close,
     );
   };
 
   const createBranch = (): void => {
     const name = newBranch.trim();
 
-    if (name.length === 0 || busy) return;
-    setActiveAction("create");
-    setError(null);
+    if (name.length === 0) return;
 
-    void connection.call("git.branch", { folder, name }).then(
+    run(
+      "create",
+      `Creating ${name}`,
+      async () => {
+        await connection.call("git.branch", { folder, name });
+
+        return { tone: "success", text: "" };
+      },
       () => {
-        setActiveAction(null);
         setNewBranch("");
-        setOpen(false);
-        onBranchChanged?.();
-      },
-      (cause: unknown) => {
-        setActiveAction(null);
-        setError(errorMessage(cause));
+        close();
       },
     );
   };
 
-  const pushCurrent = (): void => {
-    if (busy) return;
-    setActiveAction("push");
-    setError(null);
-
-    void pushBranch(connection, folder).then(
-      (failure) => {
-        setActiveAction(null);
-
-        if (failure !== null) {
-          setError(failure);
-
-          return;
-        }
-        onBranchChanged?.();
-      },
-      (cause: unknown) => {
-        setActiveAction(null);
-        setError(errorMessage(cause));
-      },
-    );
-  };
+  const pushCurrent = (): void =>
+    run("push", "The push", async () => pushFolder(connection, folder));
 
   const syncSummary = formatSyncSummary(ahead, behind);
 
@@ -174,11 +197,11 @@ export function GitBranchMenu({
             size="xs"
             variant="ghost"
             icon="git-branch"
-            loading={activeAction === "checkout" || activeAction === "push"}
+            loading={running === "checkout" || running === "push"}
             title={
               syncSummary.length > 0
-                ? `${label} (${syncSummary}) — Switch branch`
-                : `${label} — Switch branch`
+                ? `Switch Branch: ${label} (${syncSummary})`
+                : `Switch Branch: ${label}`
             }
           >
             <bdi {...props(styles.triggerText, truncate)}>{label}</bdi>
@@ -192,25 +215,30 @@ export function GitBranchMenu({
             <div {...props(styles.header, hairline.blockEnd)}>
               <span {...props(text.sm, styles.title)}>Branches</span>
               <div {...props(styles.headerActions)}>
-                {ahead > 0 && (
+                {(ahead > 0 || unpublished) && (
                   <Button
                     size="sm"
                     variant="outline"
                     icon="arrow-up"
-                    loading={activeAction === "push"}
-                    disabled={busy && activeAction !== "push"}
+                    loading={running === "push"}
+                    disabled={busy && running !== "push"}
                     onClick={pushCurrent}
                   >
-                    Push ↑{ahead}
+                    {ahead > 0 ? `Push ↑${String(ahead)}` : "Push"}
                   </Button>
                 )}
               </div>
             </div>
 
             {error !== null && (
-              <div role="alert" {...props(text.sm, intent.danger, styles.error)}>
-                {error}
+              <div {...props(styles.error)}>
+                <GitResult result={error} onDismiss={() => setError(null)} />
               </div>
+            )}
+            {running === "commit" && (
+              <p role="status" {...props(text.sm, styles.waiting)}>
+                Branches can be switched once the commit is done.
+              </p>
             )}
 
             <div {...props(styles.list)}>
@@ -277,8 +305,8 @@ export function GitBranchMenu({
                 type="submit"
                 size="sm"
                 variant="solid"
-                loading={activeAction === "create"}
-                disabled={newBranch.trim().length === 0 || (busy && activeAction !== "create")}
+                loading={running === "create"}
+                disabled={newBranch.trim().length === 0 || (busy && running !== "create")}
               >
                 Create
               </Button>
@@ -328,8 +356,15 @@ const styles = create({
   },
   error: {
     paddingBlock: space.s1_5,
+    paddingInlineStart: space.s3,
+    paddingInlineEnd: space.s1_5,
+    flexShrink: 0,
+  },
+  waiting: {
+    margin: 0,
+    paddingBlock: space.s1_5,
     paddingInline: space.s3,
-    color: role.contentAccent,
+    color: role.contentSecondary,
     textWrap: "pretty",
     flexShrink: 0,
   },

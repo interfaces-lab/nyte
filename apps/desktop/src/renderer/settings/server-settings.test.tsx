@@ -5,7 +5,7 @@ import { PluginSetting } from "./server-settings.tsx";
 
 function render(setting: SettingsSetting): string {
   return renderToStaticMarkup(
-    <PluginSetting setting={setting} disabled={false} onApply={() => undefined} />,
+    <PluginSetting setting={setting} onApply={() => Promise.resolve(true)} />,
   );
 }
 

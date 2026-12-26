@@ -23,6 +23,22 @@ const PRINTED_KEPT = 256 * 1024;
 
 const LINES_KEPT = 2000;
 
+const CUT_BY_DLV = /\.\.\.\+\d+ more"?$/u;
+
+const WHOLE_BYTES = 16_384;
+
+function bytesIn(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function earlierLine(bytes: number): DebugLine {
+  return {
+    kind: "cut",
+    text: `${String(bytes)} bytes before this are no longer kept.`,
+    earlier: true,
+  };
+}
+
 export type DebugMove = "continue" | "next" | "step_in" | "step_out";
 
 /** One thing in the output: what the program printed, a logpoint's hit, or an expression's value. */
@@ -30,7 +46,7 @@ export type DebugLine =
   | { readonly kind: "printed"; readonly text: string }
   | { readonly kind: "hit"; readonly path: string; readonly line: number; readonly text: string }
   | { readonly kind: "value"; readonly value: DebugValue }
-  | { readonly kind: "cut"; readonly text: string };
+  | { readonly kind: "cut"; readonly text: string; readonly earlier?: boolean };
 
 export type Inside =
   | { readonly kind: "loading" }
@@ -137,6 +153,8 @@ export class DebugProgram {
   private state: DebugProgramState;
 
   private next = 0;
+
+  private gone = 0;
 
   private whole = true;
 
@@ -396,6 +414,33 @@ export class DebugProgram {
     await Promise.all([this.readVariables(), this.readWatched()]);
   }
 
+  /** All of a variable's value. Undefined when it is too long to have, or can't be read. */
+  async wholeValue({
+    name,
+    ref,
+  }: {
+    readonly name: string;
+    readonly ref: number | undefined;
+  }): Promise<string | undefined> {
+    const at = this.where();
+
+    if (at === undefined) return undefined;
+    try {
+      const { variables } = await this.connection.call("debug.variables", {
+        ...at.frame,
+        ...(ref === undefined ? {} : { ref }),
+        length: WHOLE_BYTES,
+      });
+      const found = variables.find((variable) => variable.name === name);
+
+      return found?.cut !== undefined || CUT_BY_DLV.test(found?.value ?? "")
+        ? undefined
+        : found?.value;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Gives a variable another value. Answers with why not. */
   async assign(input: {
     readonly name: string;
@@ -561,13 +606,17 @@ export class DebugProgram {
       this.whole = false;
       this.publish({ lines: this.state.lines.filter((line) => line.kind === "value") });
       this.next = 0;
+      this.gone = 0;
     }
     if (printed !== undefined) {
       if (printed.from > this.next) {
-        lines.push({
-          kind: "cut",
-          text: `${String(printed.from - this.next)} bytes before this are no longer kept.`,
+        this.gone = printed.from;
+        this.publish({
+          lines: this.state.lines.filter(
+            (line) => line.kind !== "printed" && (line.kind !== "cut" || line.earlier !== true),
+          ),
         });
+        lines.push(earlierLine(this.gone));
       }
       this.next = printed.next;
       if (printed.text !== "") lines.push({ kind: "printed", text: printed.text });
@@ -591,11 +640,36 @@ export class DebugProgram {
       if (line.kind === "printed" && last?.kind === "printed") {
         lines[lines.length - 1] = {
           kind: "printed",
-          text: `${last.text}${line.text}`.slice(-PRINTED_KEPT),
+          text: `${last.text}${line.text}`,
         };
       } else lines.push(line);
     }
-    this.publish({ lines: lines.slice(-LINES_KEPT) });
+    this.publish({ lines: this.trimmed(lines).slice(-LINES_KEPT) });
+  }
+
+  private trimmed(lines: readonly DebugLine[]): readonly DebugLine[] {
+    let over = -PRINTED_KEPT;
+
+    for (const line of lines) if (line.kind === "printed") over += line.text.length;
+    if (over <= 0) return lines;
+    const kept: DebugLine[] = [];
+    let said = false;
+
+    for (const line of lines) {
+      if (line.kind === "cut" && line.earlier === true) continue;
+      if (line.kind !== "printed" || said) {
+        kept.push(line);
+        continue;
+      }
+      this.gone += bytesIn(line.text.slice(0, over));
+      if (line.text.length > over) {
+        kept.push(earlierLine(this.gone), { kind: "printed", text: line.text.slice(over) });
+        said = true;
+      }
+      over -= Math.min(over, line.text.length);
+    }
+
+    return kept;
   }
 
   private async readThreads(): Promise<void> {

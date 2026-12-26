@@ -26,13 +26,29 @@ export type Renamed =
       readonly id: string;
       readonly places: number;
       readonly files: number;
+      /** The files that have the name and could not be checked for this one. */
+      readonly unchecked: readonly string[];
       /** What the rename did not check, in a line. */
       readonly note: string;
     };
 
 const UNCHECKED_NAMED = 3;
 
-const UNANSWERED = "The language server can't answer this.";
+const UNANSWERED = "The language server can’t answer this.";
+
+const LACKING: Readonly<Record<string, string>> = {
+  diagnostic: "can’t list problems when asked",
+  references: "can’t list the uses of a name",
+  definition: "can’t find definitions",
+  rename: "can’t rename",
+};
+
+function inWords(why: string): string {
+  return why.replaceAll(
+    /\bhas no (\w+)Provider\b/gu,
+    (said, feature: string) => LACKING[feature] ?? said,
+  );
+}
 
 /** What a partial answer left unchecked, in a line. Undefined for any other answer. */
 export function uncheckedNote(answer: Answer | undefined): string | undefined {
@@ -40,7 +56,7 @@ export function uncheckedNote(answer: Answer | undefined): string | undefined {
   const unchecked = answer.unchecked ?? [];
   const named = unchecked
     .slice(0, UNCHECKED_NAMED)
-    .map((gap) => `${gap.what} (${gap.why})`)
+    .map((gap) => `${gap.what} (${inWords(gap.why)})`)
     .join("; ");
   const more = unchecked.length - UNCHECKED_NAMED;
 
@@ -51,7 +67,7 @@ export function uncheckedNote(answer: Answer | undefined): string | undefined {
 
 /** Why an answer has nothing. Undefined for an answer that checked something. */
 export function unavailableReason(answer: Answer | undefined): string | undefined {
-  return answer?.state === "unavailable" ? (answer.reason ?? UNANSWERED) : undefined;
+  return answer?.state === "unavailable" ? inWords(answer.reason ?? UNANSWERED) : undefined;
 }
 
 function callOptions(input: {
@@ -71,6 +87,13 @@ function cursor(input: LspPositionRequest) {
 
 function partialNote(why: string | undefined): string {
   return why === undefined ? "Partial." : `Partial. Not checked: ${why}.`;
+}
+
+function beyondFiles(why: string | undefined, unchecked: readonly string[]): string {
+  const named = unchecked.length === 0 ? -1 : (why?.search(/\d+ files where /u) ?? -1);
+  const rest = (named === -1 ? why : why?.slice(0, named).replace(/; $/u, "")) ?? "";
+
+  return rest === "" ? "" : `Not checked: ${rest}.`;
 }
 
 /**
@@ -96,7 +119,7 @@ export async function findEveryUse(
     return {
       uses: uses.map(({ text, ...target }) => ({ target, snippet: text })),
       note: state === "partial" ? partialNote(why) : undefined,
-      unavailable: state === "unavailable" ? (why ?? UNANSWERED) : undefined,
+      unavailable: state === "unavailable" ? inWords(why ?? UNANSWERED) : undefined,
     };
   }
   const { references, answer } = await input.connection.call(
@@ -125,7 +148,7 @@ export async function renameSymbol(
 ): Promise<Renamed> {
   if (input.connection.supports("language.rename")) {
     await input.flushed?.();
-    const { applied, id, files, places, state, why } = await input.connection.call(
+    const { applied, id, files, places, unchecked, state, why } = await input.connection.call(
       "language.rename",
       {
         ...cursor(input),
@@ -135,11 +158,18 @@ export async function renameSymbol(
       callOptions(input),
     );
 
-    if (state === "unavailable") return { kind: "unavailable", reason: why ?? UNANSWERED };
+    if (state === "unavailable") return { kind: "unavailable", reason: inWords(why ?? UNANSWERED) };
     if (applied) return { kind: "applied" };
     if (files === 0 || id === undefined) return { kind: "nothing" };
 
-    return { kind: "partial", id, places, files, note: partialNote(why) };
+    return {
+      kind: "partial",
+      id,
+      places,
+      files,
+      unchecked: unchecked ?? [],
+      note: beyondFiles(why, unchecked ?? []),
+    };
   }
   if (!input.connection.supports("code.rename")) {
     const edit = await languageCall(
@@ -174,6 +204,7 @@ export async function renameSymbol(
     id: renamed.id,
     places: renamed.changes.reduce((sum, change) => sum + change.edits, 0),
     files: renamed.changes.length,
+    unchecked: [],
     note: uncheckedNote(renamed.answer) ?? "Partial.",
   };
 }

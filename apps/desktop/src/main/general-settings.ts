@@ -23,6 +23,7 @@ export const GeneralChange = Type.Object(
     startWith: Type.Optional(App),
     installUpdates: Type.Optional(Type.Boolean()),
     dockIcon: Type.Optional(DockIcon),
+    onboarded: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -32,6 +33,7 @@ const Kept = Type.Object({
   startWith: App,
   installUpdates: Type.Optional(Type.Boolean()),
   dockIcon: Type.Optional(DockIcon),
+  onboarded: Type.Optional(Type.Boolean()),
   codeFolder: Type.Optional(Type.String()),
 });
 
@@ -45,10 +47,15 @@ export interface GeneralSettingsStore {
   subscribe(listener: (settings: ShellGeneralSettings) => void): () => void;
 }
 
+/**
+ * `firstRun` is true when Nyte has never run on this Mac. Onboarding is then owed until it finishes,
+ * even across a quit. Settings kept from before onboarding existed count as onboarded.
+ */
 export function generalSettingsStore(
   path: string,
   read: (path: string) => string = (file) => readFileSync(file, "utf8"),
   write: (path: string, text: string) => Promise<void> = writeAtomically,
+  firstRun = false,
 ): GeneralSettingsStore {
   let kept: Kept;
 
@@ -68,6 +75,7 @@ export function generalSettingsStore(
     startWith: kept.startWith,
     installUpdates: kept.installUpdates ?? GENERAL_DEFAULTS.installUpdates,
     dockIcon: kept.dockIcon ?? GENERAL_DEFAULTS.dockIcon,
+    onboarded: kept.onboarded ?? true,
   });
 
   const save = (): Promise<void> => {
@@ -75,6 +83,11 @@ export function generalSettingsStore(
 
     return writes.run(() => write(path, contents));
   };
+
+  if (firstRun && kept.onboarded === undefined) {
+    kept = { ...kept, onboarded: false };
+    void save().catch(() => undefined);
+  }
 
   return {
     get: settings,

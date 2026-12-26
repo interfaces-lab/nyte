@@ -1,5 +1,6 @@
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
+import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
@@ -14,13 +15,22 @@ import { useAppearance } from "../theme/appearance-store.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { FilesExplorer } from "./files-explorer.tsx";
-import type { ExplorerHandle } from "./files-explorer.tsx";
 import type { FolderListing } from "./folder-listing.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
 
 const styles = create({
-  explorer: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
+  corner: {
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInlineEnd: space.s1_5,
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    gap: space.s0_5,
+    height: control.heightXl,
+  },
   sidebarBody: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
+  search: { paddingBlockStart: `calc(${control.heightXl} - ${space.s2})` },
   hidden: { display: "none" },
 });
 
@@ -81,7 +91,7 @@ export function SidebarToggles({
   readonly onToggle: () => void;
 }): ReactElement {
   return (
-    <>
+    <div {...props(styles.corner)}>
       <Toggle
         size="sm"
         iconOnly
@@ -102,7 +112,7 @@ export function SidebarToggles({
       >
         <PanelToggleIcon side="right" visible={explorerShown} />
       </Toggle>
-    </>
+    </div>
   );
 }
 
@@ -115,7 +125,6 @@ export function EditorSidebar({
   outline,
   sidebar,
   searchRef,
-  explorer,
   shown,
   onCopyPath,
 }: {
@@ -130,7 +139,6 @@ export function EditorSidebar({
   };
   readonly sidebar: SidebarTab;
   readonly searchRef: RefObject<HTMLDivElement | null>;
-  readonly explorer: RefObject<ExplorerHandle | null>;
   readonly shown: boolean;
   readonly onCopyPath: (path: string) => void;
 }): ReactElement {
@@ -140,7 +148,7 @@ export function EditorSidebar({
     <SidePanel side="end">
       <aside
         aria-label={sidebar.tab === "search" ? "Search" : "Explorer"}
-        {...props(styles.explorer)}
+        {...props(styles.sidebarBody)}
       >
         <div {...props(styles.sidebarBody, sidebar.tab !== "explorer" && styles.hidden)}>
           <FilesExplorer
@@ -151,14 +159,13 @@ export function EditorSidebar({
             files={files}
             changes={changes}
             outline={outline}
-            handle={explorer}
             onSearch={() => sidebar.show("search")}
             onCopyPath={onCopyPath}
           />
         </div>
         <div
           ref={searchRef}
-          {...props(styles.sidebarBody, sidebar.tab !== "search" && styles.hidden)}
+          {...props(styles.sidebarBody, styles.search, sidebar.tab !== "search" && styles.hidden)}
         >
           {sidebar.searchOpened && (
             <WorkspaceSearch

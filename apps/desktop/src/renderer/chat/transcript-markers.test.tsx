@@ -143,3 +143,22 @@ test("Files Changed counts the files past the ten the server lists", () => {
   expect(html).toContain("13 Files Changed");
   expect(html).toContain("Show 9 more");
 });
+
+test("a run's changed files stay at the end of its turn once another turn follows", () => {
+  const html = renderToStaticMarkup(
+    <ChatTranscript
+      turns={[answered, { ...answered, id: "turn_2", run: "run_2", text: "And then?" }]}
+      runs={[
+        {
+          ...completed,
+          changes: { files: [{ path: "src/a.ts", added: 1, removed: 0 }], added: 1, removed: 0 },
+        },
+        { ...completed, id: "run_2" },
+      ]}
+      work={steps(["turn_1", []], ["turn_2", []])}
+    />,
+  );
+
+  expect(html.indexOf("1 File Changed")).toBeGreaterThan(-1);
+  expect(html.indexOf("1 File Changed")).toBeLessThan(html.indexOf("And then?"));
+});

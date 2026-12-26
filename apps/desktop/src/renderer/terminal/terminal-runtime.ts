@@ -1,5 +1,6 @@
 import type { Cursor } from "./vt/index.ts";
 import { toast } from "@nyte-ai/ui/toast";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { props } from "@stylexjs/stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -15,6 +16,8 @@ import { loadGhostty } from "./ghostty.ts";
 import { attachInput } from "./terminal-input.ts";
 import { findLink } from "./terminal-links.ts";
 import { attachPointer } from "./terminal-pointer.ts";
+import { mountScrollbar } from "./terminal-scrollbar.ts";
+import { terminalReading } from "./terminal-reading.ts";
 import { openTerminalSurface } from "./terminal-surface.ts";
 import type { TerminalSurface } from "./terminal-surface.ts";
 import { terminalStyles } from "./terminal.stylex.ts";
@@ -62,6 +65,9 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   let focused = false;
   let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let readTimer: ReturnType<typeof setTimeout> | undefined;
+  let cursorRow: number | undefined;
+  const reading = terminalReading(props(srOnly).className ?? "");
   let inputX = -1;
   let inputY = -1;
   let inputHeight = -1;
@@ -103,6 +109,12 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     }
   };
 
+  const readScreen = (): void => {
+    readTimer = undefined;
+
+    if (element.isConnected) reading.update(surface.terminal.screen, cursorRow);
+  };
+
   let applying = Promise.resolve();
 
   const inOrder = (step: () => void | Promise<void>): void => {
@@ -118,6 +130,8 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     reply: sendToRunning,
     title: (title) => terminalActions.title(id, title),
     painted(cursor) {
+      cursorRow = cursor?.y;
+      if (shell) readTimer ??= setTimeout(readScreen, 250);
       placeInput(cursor);
       scrollbar.render();
     },
@@ -138,6 +152,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   const terminal = surface.terminal;
   stage.append(textarea);
+  if (shell) stage.append(reading.element);
   const scrollbar = mountScrollbar(surface, element);
 
   const mirrorNow = (): void => {
@@ -259,6 +274,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       closed = true;
       clearTimeout(mirrorTimer);
       clearTimeout(resizeTimer);
+      clearTimeout(readTimer);
       element.removeEventListener("focus", focusInput);
       element.removeEventListener("keydown", acknowledge, true);
       stopInput();
@@ -288,106 +304,6 @@ function createTextarea(shell: boolean): HTMLTextAreaElement {
   textarea.style.top = "0";
 
   return textarea;
-}
-
-function mountScrollbar(surface: TerminalSurface, element: HTMLElement) {
-  const terminal = surface.terminal;
-  const bar = document.createElement("div");
-  const thumb = document.createElement("div");
-  bar.setAttribute("aria-hidden", "true");
-  thumb.className = props(terminalStyles.thumb).className ?? "";
-  bar.append(thumb);
-  element.append(bar);
-  let drag: { readonly y: number; readonly offset: number } | undefined;
-  let lastBarClass = "";
-  let lastThumbSize = -1;
-  let lastThumbOffset = -1;
-
-  const render = (): void => {
-    const state = terminal.scrollbar();
-    const scrollback = state.total - state.length;
-
-    const barClass =
-      props(
-        terminalStyles.scrollbar,
-        drag !== undefined && terminalStyles.scrollbarHeld,
-        scrollback <= 0 && terminalStyles.scrollbarEmpty,
-      ).className ?? "";
-
-    if (barClass !== lastBarClass) {
-      lastBarClass = barClass;
-      bar.className = barClass;
-    }
-
-    if (scrollback <= 0) return;
-    const barHeight = bar.clientHeight;
-    const size = Math.max(24, (state.length / state.total) * barHeight);
-    const offset = ((barHeight - size) * state.offset) / scrollback;
-
-    if (size !== lastThumbSize) {
-      lastThumbSize = size;
-      thumb.style.height = `${String(size)}px`;
-    }
-
-    if (offset !== lastThumbOffset) {
-      lastThumbOffset = offset;
-      thumb.style.transform = `translateY(${String(offset)}px)`;
-    }
-  };
-
-  const scrollTo = (offset: number): void => {
-    terminal.scroll(Math.round(offset) - terminal.scrollbar().offset);
-    surface.draw(true);
-  };
-
-  const scrollback = (): number => {
-    const state = terminal.scrollbar();
-
-    return state.total - state.length;
-  };
-
-  const press = (event: PointerEvent): void => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const travel = bar.clientHeight - thumb.offsetHeight;
-
-    if (event.target !== thumb && travel > 0) {
-      const top = event.clientY - bar.getBoundingClientRect().top - thumb.offsetHeight / 2;
-      scrollTo((top / travel) * scrollback());
-    }
-
-    drag = { y: event.clientY, offset: terminal.scrollbar().offset };
-    bar.setPointerCapture(event.pointerId);
-    render();
-  };
-
-  const move = (event: PointerEvent): void => {
-    const travel = bar.clientHeight - thumb.offsetHeight;
-
-    if (drag === undefined || travel <= 0) return;
-    scrollTo(drag.offset + ((event.clientY - drag.y) / travel) * scrollback());
-  };
-
-  const release = (): void => {
-    drag = undefined;
-    render();
-  };
-
-  bar.addEventListener("pointerdown", press);
-  bar.addEventListener("pointermove", move);
-  bar.addEventListener("pointerup", release);
-  bar.addEventListener("pointercancel", release);
-
-  return {
-    render,
-    dispose() {
-      bar.removeEventListener("pointerdown", press);
-      bar.removeEventListener("pointermove", move);
-      bar.removeEventListener("pointerup", release);
-      bar.removeEventListener("pointercancel", release);
-      bar.remove();
-    },
-  };
 }
 
 export function mountTerminal(id: string, container: HTMLDivElement, visible: boolean): () => void {

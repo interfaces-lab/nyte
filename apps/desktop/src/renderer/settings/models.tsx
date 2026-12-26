@@ -14,7 +14,8 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { ProvidersSettings } from "./providers.tsx";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 import { SavedSecretsSection } from "./secrets.tsx";
-import { PluginSetting, useApplySetting } from "./server-settings.tsx";
+import { PluginSetting, useSettingChanges } from "./server-settings.tsx";
+import { Notice } from "./usage-parts.tsx";
 
 const SEARCH_PROVIDER = "web.search.provider";
 
@@ -50,13 +51,14 @@ export function webSearch(settings: readonly SettingsSetting[]):
 
 function WebSearchRow({
   connection,
-  settings,
+  settings: saved,
 }: {
   readonly connection: Connection;
   readonly settings: readonly SettingsSetting[];
 }): ReactElement | null {
-  const apply = useApplySetting(connection);
+  const { settings, change } = useSettingChanges(connection, saved);
   const [keying, setKeying] = useState(false);
+  const [refused, setRefused] = useState<string>();
   const search = webSearch(settings);
 
   if (search === undefined) return null;
@@ -80,11 +82,17 @@ function WebSearchRow({
             label: choice.title,
           }))}
           value={chosen === "" ? null : chosen}
-          disabled={apply.isPending}
-          onValueChange={(value) => apply.mutate({ id: provider.id, value })}
+          onValueChange={(value) => void change([{ id: provider.id, value }])}
         />
         {key !== undefined && (
-          <Button variant="outline" pill onClick={() => setKeying(true)}>
+          <Button
+            variant="outline"
+            pill
+            onClick={() => {
+              setRefused(undefined);
+              setKeying(true);
+            }}
+          >
             {key.set === true ? "Change Key…" : "Add Key…"}
           </Button>
         )}
@@ -104,12 +112,16 @@ function WebSearchRow({
             <div {...props(styles.key)}>
               <PluginSetting
                 setting={key}
-                disabled={apply.isPending}
-                onApply={(value) => {
-                  apply.mutate({ id: key.id, value });
-                  setKeying(false);
+                onApply={async (value) => {
+                  setRefused(undefined);
+                  const taken = await change([{ id: key.id, value }], setRefused);
+
+                  if (taken) setKeying(false);
+
+                  return taken;
                 }}
               />
+              {refused !== undefined && <Notice alert>Couldn&rsquo;t save. {refused}</Notice>}
             </div>
           </Dialog.Popup>
         </Dialog.Root>

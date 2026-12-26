@@ -23,8 +23,8 @@ export function rememberAgentParent(chat: string, parent: string | undefined): v
   listeners.notify();
 }
 
-export function agentDriving(surface: string): boolean {
-  const chat = AGENT_SURFACE.exec(surface)?.groups?.["chat"];
+export function agentDriving(surface: string, driver?: string): boolean {
+  const chat = AGENT_SURFACE.exec(surface)?.groups?.["chat"] ?? driver;
 
   if (chat === undefined) return false;
   const parent = parents.get(chat);
@@ -32,10 +32,10 @@ export function agentDriving(surface: string): boolean {
   return working.has(chat) || (parent !== undefined && working.has(parent));
 }
 
-export function useAgentDriving(surface: string): boolean {
+export function useAgentDriving(surface: string, driver: string | undefined): boolean {
   return useSyncExternalStore(
     listeners.subscribe,
-    () => agentDriving(surface),
+    () => agentDriving(surface, driver),
     () => false,
   );
 }

@@ -16,15 +16,25 @@ import {
   useWorkspacesFeed,
   warmTurnsFeed,
 } from "@nyte-ai/sdk/react";
-import { useDraftFolder } from "./composer/draft-folder.ts";
+import { chooseDraftFolder, useDraftFolders, useLastFolder } from "./composer/draft-folder.ts";
 import { useWarmRecentChats } from "./shell/use-warm-recent-chats.ts";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
-import { chatsWithJobs, settleAfter } from "@nyte-ai/sdk/view";
+import { discardDraft } from "./composer/discard-toast.ts";
+import {
+  backgroundByParent,
+  chatsWithJobs,
+  chatStatus,
+  rowMark,
+  settleAfter,
+  taskStateForChat,
+} from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
 import { useFooterIdentity } from "./sidebar/footer-identity.ts";
 import { openSettings } from "./settings/open-settings.ts";
+import { focusedElement, keyOwner } from "./lib/focus-owner.ts";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
+import { useKeyboardHome } from "./lib/use-keyboard-home.ts";
 import { useRevealHold } from "./lib/window-reveal.tsx";
 import type { PaneLayoutHandle } from "./layout/pane-layout.tsx";
 import { focusedPane, listPanes } from "./layout/tree.ts";
@@ -39,12 +49,13 @@ import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
 import { openFile } from "./editor/open-file.ts";
 import { workspaceFile } from "./workbench/paths.ts";
+import { closeShownTab, holdsKeyboard } from "./workbench/slot-actions.ts";
 import { workbench } from "./workbench/store.ts";
 import { openCode } from "./editor/open-code.tsx";
 import { WindowSwitch } from "./shell/window-switch.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./layout/desk-store.ts";
-import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
+import { findChatPane, listDraftPanes, MAX_CHAT_PANES } from "./shell/chat-layout.ts";
 import type { ChatLayoutAction, WindowLayout } from "./shell/chat-layout.ts";
 import type { PaneChatActions } from "./shell/pane-menu.tsx";
 import {
@@ -55,6 +66,7 @@ import {
 } from "./shell/window-layout.ts";
 import type { WindowLayoutStore } from "./shell/window-layout.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
+import { settles as offersSettle } from "./sidebar/chat-menu.tsx";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import { MoonPhase } from "./update/moon-phase.tsx";
@@ -62,6 +74,7 @@ import { UpdateToasts } from "./update/update-toasts.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
 import { chatBeside, nextNeedingYou } from "./sidebar/chat-steps.ts";
 import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
+import { useNowMinute } from "./lib/use-now-minute.ts";
 import { usePersisted } from "./lib/persisted.ts";
 import { deferredComponent } from "./lib/deferred-component.ts";
 import { usePaneRows } from "./shell/pane-rows.ts";
@@ -148,10 +161,35 @@ export interface AppProps {
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
   readonly sharedDesk?: boolean;
+  /** Onboarding is over the window, so the menu and shortcuts leave the app alone. */
+  readonly paused?: boolean;
 }
 
 function keepPaneDrafts(shown: WindowLayout): void {
   composerDrafts.keepDrafts(new Set(listDraftPanes(shown.layout).map((pane) => pane.draft)));
+}
+
+const SERVER_CODE = /^[a-z_]+$/u;
+
+export function describeRefusal(cause: string): string {
+  return SERVER_CODE.test(cause) ? "It was changed elsewhere at the same time." : cause;
+}
+
+async function readAllChats(connection: Connection): Promise<readonly ChatsRow[]> {
+  const rows: ChatsRow[] = [];
+
+  for (let more = true; more;) {
+    const last = rows.at(-1);
+    const page = await connection.call(
+      "chats.list",
+      last === undefined ? {} : { before: { sequence: last.sequence, chat: last.id } },
+    );
+
+    rows.push(...page.chats);
+    more = page.more === true && page.chats.length > 0;
+  }
+
+  return rows;
 }
 
 function openWindowLayout(connection: Connection, shared: boolean): WindowLayoutStore {
@@ -170,7 +208,7 @@ function openWindowLayout(connection: Connection, shared: boolean): WindowLayout
             type: "error",
             id: "desk-refused",
             title: "Couldn't change the layout.",
-            description: code,
+            description: describeRefusal(code),
           }),
       }),
     connect: (desk) => workbench.connect(desk),
@@ -185,6 +223,7 @@ export function App({
   initialSidebarOpen = true,
   initialSearchOpen = false,
   sharedDesk = false,
+  paused = false,
 }: AppProps): ReactElement {
   const [layoutStore] = useState(() => openWindowLayout(connection, sharedDesk));
   const layoutSnapshot = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
@@ -193,12 +232,16 @@ export function App({
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
-  const [draftFolder, setDraftFolder] = useDraftFolder();
+  const [lastFolder, setLastFolder] = useLastFolder();
+  const folderOfDraft = useDraftFolders(lastFolder);
   const [aboutInfo, setAboutInfo] = useState<ShellAppInfo | undefined>();
   const [openedChildren, setOpenedChildren] = useState<
     ReadonlyMap<IdChat, { readonly parent: IdChat; readonly row: ChatsRow | undefined }>
   >(() => new Map());
   const [customize, setCustomize] = useState<CustomizeView | undefined>();
+  const now = useNowMinute();
+  const [archivedRevision, setArchivedRevision] = useState(0);
+  const [deletingChatIds, setDeletingChatIds] = useState<ReadonlySet<IdChat>>(() => new Set());
   const chatPanes = useRef<PaneLayoutHandle>(null);
 
   const watchLimit = useWatchLimit();
@@ -211,6 +254,8 @@ export function App({
     connection.supports("chats.delete", "stop"),
   );
   const settingsFeed = useSettingsFeed(connection);
+  const settling =
+    settingsFeed.status === "ready" ? settleAfter(settingsFeed.data.settings) : Infinity;
 
   useRevealHold(
     layoutSnapshot.status === "loading" ||
@@ -229,7 +274,9 @@ export function App({
   const archivedChats = useArchivedChats(
     connection,
     usePersisted(sidebarPreferences.sidebarView).archived,
-    chats.flatMap((row) => (row.parent === undefined ? [row.id] : [])).join(" "),
+    [archivedRevision, ...chats.flatMap((row) => (row.parent === undefined ? [row.id] : []))].join(
+      " ",
+    ),
   );
   const blocked = summarizeBlockedActivities(activityRecords);
   const jobChatIds = chatsWithJobs(activityRecords);
@@ -244,6 +291,7 @@ export function App({
     customize === undefined && focused?.kind === "chat" ? focused.chat : undefined;
   const activeDraftId =
     customize === undefined && focused?.kind === "draft" ? focused.draft : undefined;
+  const draftFolder = folderOfDraft(activeDraftId);
   const activeChat = selectedChatId === undefined ? undefined : findRow(selectedChatId);
 
   const mac = getShellBridge().platform === "darwin";
@@ -256,9 +304,14 @@ export function App({
     layoutStore.dispatch(action);
   };
 
-  const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
+  const activeTitle = activeChat?.title ?? chatStage?.chat?.title;
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
+  const shownFolder = selectedChatId === undefined ? draftFolder : workbenchFolder;
+  const workbenchOpen = useSyncExternalStore(
+    workbench.subscribe,
+    () => shownFolder !== undefined && workbench.getView(shownFolder).expanded,
+  );
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Settle and Next Needing You read the list when pressed, so a new list doesn't draw every row again.
   useLayoutEffect(() => {
     listedChats.current = chats;
@@ -266,8 +319,25 @@ export function App({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
+  const focusComposer = (): void => {
+    const current = layoutStore.getSnapshot();
+
+    if (current.status === "ready") {
+      chatPanes.current?.dispatch("pane.focus", focusedPane(current.shown.layout).id);
+    }
+  };
+
+  const focusOpened = (): void => {
+    const from = focusedElement();
+
+    requestAnimationFrame(() => {
+      if (focusedElement() === from || keyOwner() === undefined) focusComposer();
+    });
+  };
+
   const openChat = (chatId: IdChat): void => {
     dispatchLayout({ kind: "open", place: { kind: "chat", chatId } });
+    focusOpened();
   };
 
   const warmChat = (chatId: IdChat): void => {
@@ -284,14 +354,17 @@ export function App({
       focused?.kind === "chat"
         ? findRow(focused.chat)?.folder
         : focused?.kind === "draft"
-          ? draftFolder
+          ? folderOfDraft(focused.draft)
           : undefined;
 
     setCustomize((current) => ({ section: current?.section, folder: folder ?? current?.folder }));
   };
 
+  const readArchivedAgain = (): void => setArchivedRevision((revision) => revision + 1);
+
   const markRead = (chat: IdChat, sequence: StoreSequence | undefined): void => {
-    if (sequence !== undefined) fire(connection.call("chats.mark_read", { chat, sequence }));
+    if (sequence === undefined) return;
+    fire(connection.call("chats.mark_read", { chat, sequence }).then(readArchivedAgain));
   };
 
   useAttention({
@@ -304,31 +377,76 @@ export function App({
   });
   useWarmRecentChats(connection, chatsFeed.status === "ready" ? chatsFeed.data.chats : undefined);
 
-  const focusComposer = (): void => {
-    const current = layoutStore.getSnapshot();
-
-    if (current.status === "ready") {
-      chatPanes.current?.dispatch("pane.focus", focusedPane(current.shown.layout).id);
-    }
-  };
+  useKeyboardHome(
+    () => {
+      if (!paused) focusComposer();
+    },
+    [
+      selectedChatId ?? activeDraftId,
+      panesShown,
+      workbenchOpen,
+      ...chats.map(({ id, archived, pinned }) => `${id} ${String(archived)} ${String(pinned)}`),
+    ].join(),
+  );
 
   const startNewChat = (): void => {
     dispatchLayout({ kind: "open", place: { kind: "blank" } });
     requestAnimationFrame(focusComposer);
   };
 
-  const pickFolder = async (): Promise<void> => {
-    const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
-    if (picked === null || picked.length === 0) return;
-    setDraftFolder(picked);
+  const selectFolder = (draft: string | undefined, folder: string | undefined): void => {
+    if (draft !== undefined) chooseDraftFolder(draft, folder);
+    setLastFolder(folder);
+  };
+
+  const openBlankIn = (folder: string | undefined): void => {
+    dispatchLayout({ kind: "open", place: { kind: "blank" } });
+    const current = layoutStore.getSnapshot();
+    const opened =
+      current.status === "ready" ? focusedPane(current.shown.layout).content : undefined;
+
+    selectFolder(opened?.kind === "draft" ? opened.draft : undefined, folder);
+  };
+
+  const startNewChatIn = (folder: string | undefined): void => {
+    openBlankIn(folder);
+    requestAnimationFrame(focusComposer);
+  };
+
+  const addFolder = (path: string): void => {
+    if (workspaces.some((workspace) => workspace.path === path)) return;
     orToast(
       "Couldn't add the folder.",
-      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked }),
+      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path }),
     );
   };
 
+  const pickFolder = async (draft: string | undefined): Promise<void> => {
+    const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
+    if (picked === null || picked.length === 0) return;
+    selectFolder(draft, picked);
+    addFolder(picked);
+  };
+
+  const pickFolderForNext = (): void => {
+    const untouched =
+      activeDraftId !== undefined && !draftHasContent(composerDrafts.get(`tab:${activeDraftId}`));
+
+    fire(pickFolder(untouched ? activeDraftId : undefined));
+  };
+
+  const splitPane = (action: "pane.split.right" | "pane.split.down"): void => {
+    const current = layoutStore.getSnapshot();
+
+    if (panesShown && current.status === "ready") {
+      chatPanes.current?.dispatch(action, focusedPane(current.shown.layout).id);
+    }
+  };
+
   const changePanes = (action: ChatLayoutAction): void => {
-    if (panesShown) dispatchLayout(action);
+    if (action.kind === "split") {
+      splitPane(action.edge === "bottom" ? "pane.split.down" : "pane.split.right");
+    } else if (panesShown) dispatchLayout(action);
   };
 
   const stepTo = (chatId: IdChat | undefined): void => {
@@ -352,17 +470,27 @@ export function App({
         startNewChat();
         break;
       case "split-right":
-        changePanes({ kind: "split", edge: "end" });
+        splitPane("pane.split.right");
         break;
       case "split-down":
-        changePanes({ kind: "split", edge: "bottom" });
+        splitPane("pane.split.down");
         break;
       case "close-pane":
-        if (panesShown) {
+        if (panesShown && shownFolder !== undefined && holdsKeyboard()) {
+          closeShownTab(shownFolder);
+        } else if (panesShown) {
           layoutStore.dispatch((current) => ({
             kind: "close-pane",
             pane: focusedPane(current.layout).id,
           }));
+        }
+        break;
+      case "open-folder":
+        pickFolderForNext();
+        break;
+      case "archive-chat":
+        if (selectedChatId !== undefined) {
+          archiveOpenChat(selectedChatId, activeChat?.archived !== true);
         }
         break;
       case "search":
@@ -402,15 +530,13 @@ export function App({
   };
 
   const openFolder = (folder: string, file?: string): void => {
-    const activeFolder = selectedChatId === undefined ? draftFolder : workbenchFolder;
-
     if (
       file !== undefined &&
-      activeFolder !== undefined &&
-      workspaceFile(file, [activeFolder]) !== undefined
+      shownFolder !== undefined &&
+      workspaceFile(file, [shownFolder]) !== undefined
     ) {
       showPanes();
-      openFile(activeFolder, file);
+      openFile(shownFolder, file);
 
       return;
     }
@@ -424,38 +550,41 @@ export function App({
           )?.view;
     const target = known ?? folder;
 
-    if (file === undefined) {
-      startNewChat();
-    } else if (activeDraftId === undefined) {
-      dispatchLayout({ kind: "open", place: { kind: "blank" } });
-    } else {
-      showPanes();
-    }
-
-    setDraftFolder(target);
-    if (known === undefined) {
-      orToast(
-        "Couldn't add the folder.",
-        connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: target }),
-      );
-    }
-    if (file !== undefined) openFile(target, file);
+    openBlankIn(target);
+    if (known === undefined) addFolder(target);
+    if (file === undefined) requestAnimationFrame(focusComposer);
+    else openFile(target, file);
   };
 
   useWindowCommands(
-    { onMenuCommand: runMenuCommand, onLayoutAction: changePanes, onOpenFolder: openFolder },
+    {
+      onMenuCommand: (command) => {
+        if (!paused) runMenuCommand(command);
+      },
+      onLayoutAction: (action) => {
+        if (!paused) changePanes(action);
+      },
+      onOpenFolder: (folder, file) => {
+        if (!paused) openFolder(folder, file);
+      },
+    },
     mac,
   );
 
   const draftPanes = shown === undefined ? [] : listDraftPanes(shown.layout);
   const drafts: readonly SidebarDraft[] = [
-    ...draftPanes.map((pane) => ({
-      id: pane.draft,
-      updatedAt: pane.startedAt,
-      ...listedDrafts.get(pane.draft),
-    })),
+    ...draftPanes
+      .filter((pane) => listedDrafts.has(pane.draft))
+      .map((pane) => ({
+        id: pane.draft,
+        folder: folderOfDraft(pane.draft),
+        updatedAt: pane.startedAt,
+        ...listedDrafts.get(pane.draft),
+      })),
     ...[...listedDrafts].flatMap(([id, listed]) =>
-      draftPanes.some((pane) => pane.draft === id) ? [] : [{ id, ...listed }],
+      draftPanes.some((pane) => pane.draft === id)
+        ? []
+        : [{ id, folder: folderOfDraft(id), ...listed }],
     ),
   ];
 
@@ -468,10 +597,15 @@ export function App({
         startedAt: drafts.find((entry) => entry.id === draft)?.updatedAt ?? Date.now(),
       },
     });
+    focusOpened();
   };
 
   const deleteDraft = (draft: string): void => {
-    composerDrafts.forget(`tab:${draft}`);
+    const wasOpen = draftPanes.some((pane) => pane.draft === draft);
+
+    discardDraft(`tab:${draft}`, () => {
+      if (wasOpen) showDraft(draft);
+    });
     layoutStore.dispatch((current) => {
       const pane = listDraftPanes(current.layout).find((entry) => entry.draft === draft)?.pane;
 
@@ -491,7 +625,13 @@ export function App({
   };
 
   const selectChat = (chatId: IdChat, intent: OpenChatIntent): void => {
-    if (intent === "here" || shown === undefined) {
+    const full =
+      shown !== undefined &&
+      findChatPane(shown.layout, chatId) === undefined &&
+      (listPanes(shown.layout.root).length >= MAX_CHAT_PANES ||
+        chatPanes.current?.fits?.(focusedPane(shown.layout).id, "end") === false);
+
+    if (intent === "here" || shown === undefined || full) {
       openChat(chatId);
 
       return;
@@ -504,6 +644,7 @@ export function App({
       pane: focusedPane(current.layout).id,
       edge: "end",
     }));
+    focusOpened();
   };
 
   const archiveChat = (chatId: IdChat, archived: boolean, next?: IdChat): void => {
@@ -521,15 +662,24 @@ export function App({
         .flushed()
         .then(() => connection.call("chats.archive", { chat: chatId, archived }))
         .then(() => {
+          readArchivedAgain();
           if (archived) announceArchived(chatId, (id) => archiveChat(id, false));
         }),
     );
   };
 
+  const archiveOpenChat = (chatId: IdChat, archived: boolean): void =>
+    archiveChat(chatId, archived, chatBeside(chatId, 1) ?? chatBeside(chatId, -1));
+
   const deleteChat = (chat: IdChat): void => {
+    setDeletingChatIds((deleting) => new Set(deleting).add(chat));
     connection.call("chats.delete", { chat, ...(stopsToDelete ? { stop: true } : {}) }).then(
-      () => composerDrafts.forget(`chat:${chat}`),
-      (cause: unknown) =>
+      () => {
+        composerDrafts.forgetChat(chat);
+        readArchivedAgain();
+      },
+      (cause: unknown) => {
+        setDeletingChatIds((deleting) => new Set([...deleting].filter((id) => id !== chat)));
         toast.add({
           type: "error",
           title: "Couldn't delete the chat.",
@@ -537,17 +687,21 @@ export function App({
             cause instanceof ServerError && cause.code === "conflict"
               ? "It, or a subagent it started, is still working. Stop each one, then try again."
               : errorMessage(cause),
-        }),
+        });
+      },
     );
   };
 
   const chatActions: PaneChatActions = {
     onPinChat: (chatId, pinned) =>
-      orToast("Couldn't pin the chat.", connection.call("chats.update", { chat: chatId, pinned })),
+      orToast(
+        "Couldn't pin the chat.",
+        connection.call("chats.update", { chat: chatId, pinned }).then(readArchivedAgain),
+      ),
     onRenameChat: (chatId, title) =>
       orToast(
         "Couldn't rename the chat.",
-        connection.call("chats.update", { chat: chatId, title }),
+        connection.call("chats.update", { chat: chatId, title }).then(readArchivedAgain),
       ),
     onForkChat: (chatId) => {
       const id: IdChat = `chat_${crypto.randomUUID()}`;
@@ -556,6 +710,23 @@ export function App({
         "Couldn't fork the chat.",
         connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id)),
       );
+    },
+    onArchiveChat: archiveOpenChat,
+    onDeleteChat: deleteChat,
+    settler: (chat) => {
+      const mark = rowMark(
+        taskStateForChat(chat, blocked.blockedChatIds, jobChatIds),
+        backgroundByParent(chats, blocked.blockedChatIds).get(chat.id),
+      );
+      const status = chatStatus(chat, () => mark, { now, after: settling });
+
+      return settles && offersSettle(mark, status) ? () => settleChat(chat.id) : undefined;
+    },
+    readFamily: async (chat) => {
+      const { chats: started, more } = await connection.call("chats.list", { parent: chat });
+      const sideChats = started.filter((row) => row.side === true).length;
+
+      return { subagents: started.length - sideChats, sideChats, more: more === true };
     },
   };
 
@@ -591,11 +762,7 @@ export function App({
               blockedChatIds={blocked.blockedChatIds}
               askByChatId={blocked.askByChatId}
               jobChatIds={jobChatIds}
-              settleAfter={
-                settingsFeed.status === "ready"
-                  ? settleAfter(settingsFeed.data.settings)
-                  : undefined
-              }
+              settleAfter={settling}
               more={chatsFeed.status === "ready" && chatsFeed.data.more === true}
               onLoadMore={() => watchLimit.loadMore(chatsFeed)}
               archivedChats={archivedChats}
@@ -611,11 +778,8 @@ export function App({
               onOpenSearch={() => setSearchOpen(true)}
               onOpenCustomize={openCustomize}
               onOpenSettings={() => openSettings()}
-              onOpenFolder={() => fire(pickFolder())}
-              onNewChatInFolder={(folder) => {
-                setDraftFolder(folder ?? undefined);
-                startNewChat();
-              }}
+              onOpenFolder={pickFolderForNext}
+              onNewChatInFolder={(folder) => startNewChatIn(folder ?? undefined)}
               onMarkRead={(chatIds) => {
                 for (const chat of chatIds) fire(connection.call("chats.mark_read", { chat }));
               }}
@@ -641,6 +805,15 @@ export function App({
               onArchiveChat={archiveChat}
               onSettleChat={settles ? settleChat : undefined}
               onDeleteChat={deleteChat}
+              onForkChat={chatActions.onForkChat}
+              readAllChats={() => readAllChats(connection)}
+              readFamily={chatActions.readFamily}
+              deletingChatIds={deletingChatIds}
+              besideFull={
+                shown !== undefined && listPanes(shown.layout.root).length >= MAX_CHAT_PANES
+                  ? `${String(MAX_CHAT_PANES)} panes are open, the most a window shows`
+                  : undefined
+              }
               onRenameChat={chatActions.onRenameChat}
               onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
               onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
@@ -697,10 +870,11 @@ export function App({
                         modelsView,
                         activityRecords,
                         workspaces,
-                        draftFolder,
+                        draftFolder: folderOfDraft,
                         onLayoutAction: dispatchLayout,
-                        onSelectFolder: setDraftFolder,
-                        onPickFolder: () => fire(pickFolder()),
+                        onSelectFolder: selectFolder,
+                        onPickFolder: (draft) => fire(pickFolder(draft)),
+                        onNewChat: startNewChatIn,
                         onOpenChat: openChild,
                         onMarkRead: markRead,
                         onOpenInNewWindow: (pane) => {
@@ -747,8 +921,18 @@ export function App({
         onSelectChat={openChat}
         onWarmChat={warmChat}
         onNewChat={startNewChat}
-        onOpenFolder={() => fire(pickFolder())}
+        onOpenFolder={pickFolderForNext}
         onOpenSettings={openSettings}
+        onOpenCustomize={openCustomize}
+        findChats={async (query) => {
+          const [open, archived] = await Promise.all([
+            connection.call("chats.list", { query }),
+            connection.call("chats.list", { query, archived: true }),
+          ]);
+
+          return [...open.chats, ...archived.chats];
+        }}
+        onRestartOnboarding={() => fire(getShellBridge().restartOnboarding())}
       />
     </ManageProviders>
   );

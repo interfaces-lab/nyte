@@ -1,6 +1,8 @@
 import type { ContextMenuItem } from "@nyte-ai/ui/trees";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
+import { confirmations } from "../lib/confirmations.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { absolute } from "./explorer-operations.ts";
 import type { Explorer } from "./explorer-operations.ts";
@@ -34,6 +36,8 @@ export function ExplorerRowMenu({
   readonly onCopyPath: (path: string) => void;
   readonly onClose: () => void;
 }): ReactElement | null {
+  const confirms = usePersisted(confirmations.deleteFile);
+
   if (target === undefined) return null;
   const item = target.item;
   const bridge = getShellBridge();
@@ -64,7 +68,11 @@ export function ExplorerRowMenu({
     { kind: "separator", id: "after-copy" },
     { kind: "item", label: "Rename\u2026", run: () => explorer.model.startRenaming(item.path) },
     { kind: "item", label: "Duplicate", run: () => duplicate(item) },
-    { kind: "item", label: "Move to Trash", run: () => remove(item) },
+    {
+      kind: "item",
+      label: confirms ? "Move to Trash\u2026" : "Move to Trash",
+      run: () => remove(item),
+    },
   ].filter((entry): entry is RowMenuEntry => entry !== false);
 
   return (

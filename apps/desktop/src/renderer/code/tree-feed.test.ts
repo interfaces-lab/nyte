@@ -181,6 +181,44 @@ describe("ignored folders in the tree feed", () => {
     await vi.waitFor(() => expect(model.getItem("dist/b.js")).not.toBeNull());
     expect(model.getItem("dist/a.js")).toBeNull();
   });
+
+  test("a change in a read ignored folder reads the nearest one that is there again", async () => {
+    const { model, status } = statusTree();
+    let listing = ["dist/a.js"];
+    const list = vi.fn(async () => listing);
+    const feed = createTreeFeed(model, "/repo", { list });
+
+    feed.files({ snapshot: true, files: ["src/", "src/a.ts"], ignored: ["dist/"], removed: [] });
+    feed.changed("dist/a.js");
+    feed.changed("src/a.ts");
+    feed.changed("a.ts");
+    expect(list).not.toHaveBeenCalled();
+
+    expand(model, "dist/");
+    await vi.waitFor(() => expect(model.getItem("dist/a.js")).not.toBeNull());
+
+    listing = ["dist/new/"];
+    feed.changed("dist/new/deep/b.js");
+    await vi.waitFor(() => expect(model.getItem("dist/new/")).not.toBeNull());
+    expect(model.getItem("dist/a.js")).toBeNull();
+    expect(status("dist/new/")).toBe("ignored");
+    expect(status("dist/a.js")).toBeUndefined();
+  });
+
+  test("an ignored folder that a file was dropped into before it was read lists all it holds", async () => {
+    const { model } = statusTree();
+    const feed = createTreeFeed(model, "/repo", { list: async () => ["dist/a.js", "dist/z.txt"] });
+
+    feed.files({ snapshot: true, files: ["z.txt"], ignored: ["dist/"], removed: [] });
+    model.move("z.txt", "dist/z.txt");
+    expand(model, "dist/");
+
+    await vi.waitFor(() =>
+      expect(["loaded", "error"]).toContain(model.getDirectoryLoadState("dist/")),
+    );
+    expect(model.getDirectoryLoadState("dist/")).toBe("loaded");
+    expect(paths(model)).toEqual(["dist/", "dist/a.js", "dist/z.txt"]);
+  });
 });
 
 describe("a workspace feed with an ignored folder read open", () => {

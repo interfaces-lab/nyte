@@ -238,6 +238,25 @@ export class Breakpoints {
     };
   }
 
+  /** The files with a breakpoint that is on and that this window has not open. */
+  shut(): readonly string[] {
+    return [
+      ...new Set(
+        this.state.breakpoints
+          .filter(({ path, disabled }) => disabled !== true && !this.open.has(path))
+          .map(({ path }) => path),
+      ),
+    ];
+  }
+
+  /** Puts the breakpoints of a file that isn't open where its text has them now. */
+  place(path: string, text: string): void {
+    if (this.open.has(path)) return;
+    const lines = text.split("\n");
+
+    this.move(path, (held) => findLine(lines, held.line, held.text) ?? held.line);
+  }
+
   /** Moves the breakpoints of a file with an edit. One whose line the edit took away is removed. */
   edited(
     path: string,

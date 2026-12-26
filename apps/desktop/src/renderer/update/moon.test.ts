@@ -1,31 +1,34 @@
 import { expect, test } from "vitest";
-import { createMoon, FULL, INK, NEW } from "./moon.ts";
+import { FULL, NEW, shadowAt } from "./moon.ts";
 
-const WIDTH = 60;
-const HEIGHT = 40;
+const WIDTH = 1200;
+const HEIGHT = 800;
 
-function shaded(phase: number): readonly number[] {
-  const pixels = new Uint32Array(WIDTH * HEIGHT);
+const CORNERS = [
+  [0, 0],
+  [WIDTH, 0],
+  [0, HEIGHT],
+  [WIDTH, HEIGHT],
+] as const;
 
-  createMoon(WIDTH, HEIGHT).paint(pixels, phase, INK.light);
+function shaded(phase: number, x: number, y: number): boolean {
+  const shadow = shadowAt(phase, WIDTH, HEIGHT);
 
-  return [...pixels];
+  return shadow !== undefined && Math.hypot(x - shadow.x, y - shadow.y) <= shadow.radius;
 }
 
-const share = (pixels: readonly number[]): number =>
-  pixels.filter((pixel) => pixel === INK.light.shadow).length / pixels.length;
-
 test("a full moon leaves the whole window clear, and a new moon shades all of it", () => {
-  expect(shaded(FULL).every((pixel) => pixel === 0)).toBe(true);
-  expect(share(shaded(NEW))).toBe(1);
+  expect(shadowAt(FULL, WIDTH, HEIGHT)).toBeUndefined();
+  expect(CORNERS.every(([x, y]) => shaded(NEW, x, y))).toBe(true);
+  expect(CORNERS.every(([x, y]) => shaded(0, x, y))).toBe(true);
 });
 
 test("the light leaves from the right and comes back from the right", () => {
-  const half = (pixels: readonly number[], right: boolean): number =>
-    share(pixels.filter((_, cell) => cell % WIDTH >= WIDTH / 2 === right));
-  const waning = shaded(1.5 * Math.PI);
-  const waxing = shaded(0.5 * Math.PI);
+  const left = [WIDTH * 0.25, HEIGHT * 0.7] as const;
+  const right = [WIDTH * 0.75, HEIGHT * 0.3] as const;
 
-  expect(half(waning, true)).toBeGreaterThan(half(waning, false));
-  expect(half(waxing, false)).toBeGreaterThan(half(waxing, true));
+  expect(shaded(1.5 * Math.PI, ...right)).toBe(true);
+  expect(shaded(1.5 * Math.PI, ...left)).toBe(false);
+  expect(shaded(0.5 * Math.PI, ...left)).toBe(true);
+  expect(shaded(0.5 * Math.PI, ...right)).toBe(false);
 });

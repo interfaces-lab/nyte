@@ -279,7 +279,7 @@ test("breakpoints are set in the gutter beside the tests, a test is debugged fro
       output: "total 1800\nPASS\n",
     },
     broken: {
-      summary: "TestTotalDidn't start",
+      summary: "TestTotalDidn’t start",
       notes: [
         "dlv refused launch: Failed to launch: Build error: Check the debug console for details.",
       ],

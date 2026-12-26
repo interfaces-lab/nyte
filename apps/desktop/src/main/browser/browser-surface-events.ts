@@ -283,7 +283,7 @@ function wireNavigation(registry: SurfaceRegistry, surface: Surface, contents: W
   contents.on("page-title-updated", (_event, title, explicitSet) => {
     const page = webUrl(contents.getURL());
 
-    if (explicitSet && page !== undefined && !surface.destroyed && followsTabPolicy(surface)) {
+    if (explicitSet && page !== undefined && !surface.destroyed) {
       void registry.dependencies.history.retitle(surface.owner, { url: page, title });
     }
 

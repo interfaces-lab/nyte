@@ -1,4 +1,4 @@
-import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import {
   getFiletypeFromFileName,
   getHighlighterIfLoaded,
@@ -7,6 +7,7 @@ import {
 import type { SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { IntellisenseController } from "../language/intellisense.ts";
+import { primaryModifier } from "../language/hover-doc.tsx";
 import { servedLanguage } from "../language/languages.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { codeHighlighterOptions, editorHighlighterOptions } from "../editing/syntax-themes.ts";
@@ -99,28 +100,6 @@ export function preloadWorkspace(
   }
 }
 
-export function connectionStateText(state: ConnectionState): string {
-  switch (state.kind) {
-    case "connecting":
-      return "Connecting to the Nyte server…";
-    case "open":
-      return state.fit === "fits"
-        ? `Nyte server ${state.server.version}`
-        : `Nyte server ${state.server.version} is too ${state.fit === "update_server" ? "old" : "new"} for this version of Nyte`;
-    case "away":
-      return `The Nyte server is away: ${state.reason}`;
-    case "refused":
-      return state.message;
-    case "closed":
-      return "Closed";
-    default: {
-      const exhaustive: never = state;
-
-      return exhaustive;
-    }
-  }
-}
-
 interface CommandSpec {
   readonly key: string;
   readonly label: string;
@@ -146,8 +125,9 @@ interface CommandSpecsInput {
   readonly debug?: DebugCommands | undefined;
 }
 
-const DEBUG_KEYS: Readonly<Record<string, readonly [plain: string, shifted?: string]>> = {
+const PLAIN_KEYS: Readonly<Record<string, readonly [plain: string, shifted?: string]>> = {
   F5: ["debug-go", "debug-stop"],
+  F7: ["review-next", "review-previous"],
   F9: ["toggle-breakpoint", "edit-breakpoint"],
   F10: ["debug-step-over"],
   F11: ["debug-step-into", "debug-step-out"],
@@ -157,59 +137,35 @@ export function shortcutCommand(
   event: KeyboardEvent,
   hasHost: boolean,
   hasWindows: boolean,
+  mac: boolean,
 ): string | null {
-  if (
-    event.key === "F7" &&
-    !event.isComposing &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey
-  ) {
-    return event.shiftKey ? "review-previous" : "review-next";
+  // WARNING: a terminal and an editor take the keys they read, and prevent what those do here.
+  if (event.isComposing || event.defaultPrevented) return null;
+
+  if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+    const keys = Object.hasOwn(PLAIN_KEYS, event.key) ? PLAIN_KEYS[event.key] : undefined;
+
+    return (event.shiftKey ? keys?.[1] : keys?.[0]) ?? null;
   }
 
-  // WARNING: a terminal takes the function keys its program reads, and prevents what they do.
-  const taken = event.isComposing || event.defaultPrevented;
+  const key = event.key.toLowerCase();
 
-  if (!taken && !event.metaKey && !event.ctrlKey && !event.altKey) {
-    const keys = Object.hasOwn(DEBUG_KEYS, event.key) ? DEBUG_KEYS[event.key] : undefined;
-
-    if (keys !== undefined) return (event.shiftKey ? keys[1] : keys[0]) ?? null;
+  if (event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.key === "Tab" && !event.shiftKey) return "last-tab";
+    if (event.code === "Backquote" || event.key === (event.shiftKey ? "~" : "`")) {
+      return event.shiftKey ? "new-terminal" : "toggle-terminal";
+    }
+    if (key === "g" && !event.shiftKey) return "go-to-line";
   }
 
-  if (event.isComposing || !(event.metaKey || event.ctrlKey)) return null;
+  if (!primaryModifier(event, mac)) return null;
 
   if (event.code === "Semicolon" && !event.altKey) {
     return event.shiftKey ? "debug-step-out" : "debug-step-into";
   }
 
-  const key = event.key.toLowerCase();
-
-  if (
-    event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.shiftKey &&
-    (event.code === "Backquote" || event.key === "`")
-  ) {
-    return "toggle-terminal";
-  }
-
-  if (
-    event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    event.shiftKey &&
-    (event.code === "Backquote" || event.key === "~")
-  ) {
-    return "new-terminal";
-  }
-
-  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === "g") {
-    return "go-to-line";
-  }
-
   if (event.code === "KeyB" && event.altKey && !event.shiftKey) return "toggle-chat";
+  if (event.code === "KeyS" && event.altKey && !event.shiftKey) return "save-all";
   if (event.code === "KeyT" && event.altKey) return event.shiftKey ? "run-file-tests" : "run-test";
   if (event.code === "KeyR" && event.altKey && !event.shiftKey) return "run-last-tests";
   if (event.code === "Period" && event.altKey && !event.shiftKey) return "stop-tests";
@@ -231,10 +187,27 @@ export function shortcutCommand(
     return "find-replace";
   }
   if (key === "f" && !event.shiftKey && !event.altKey) return "find";
+  if (event.shiftKey && !event.altKey && event.code === "BracketRight") return "next-tab";
+  if (event.shiftKey && !event.altKey && event.code === "BracketLeft") return "previous-tab";
+  if (mac && !event.shiftKey && !event.altKey && event.code === "BracketLeft") return "go-back";
+  if (mac && !event.shiftKey && !event.altKey && event.code === "BracketRight") return "go-forward";
   if (event.key === "\\") return "split-right";
-  if (key === "w" && !event.shiftKey) return "close-tab-if-open";
+  if (key === "w" && !event.shiftKey) return "close-tab";
 
   return null;
+}
+
+/** Whether a key goes to the window from a terminal: ⌘ on a Mac, and ⌃ with ⇧ or ⌥ elsewhere. */
+export function passesTerminal(event: KeyboardEvent, mac: boolean): boolean {
+  if (event.ctrlKey && event.code === "Backquote") return true;
+  if (event.ctrlKey && !event.shiftKey && event.key === "Tab") return true;
+  if (event.ctrlKey && event.shiftKey && event.code === "Digit1") return true;
+  if (mac) return event.metaKey;
+
+  if (!event.ctrlKey || !(event.shiftKey || event.altKey)) return false;
+  if (event.shiftKey && event.key.toLowerCase() === "v") return true;
+
+  return shortcutCommand(event, true, true, mac) !== null;
 }
 
 type SpecTuple = readonly [
@@ -260,7 +233,10 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
   };
 
   if (input.hasWindows) {
-    push(["new-window", "New Window", "Workspace", "window-app", ["⇧", "⌘", "N"]]);
+    push(
+      ["new-window", "New Window", "Workspace", "window-app", ["⇧", "⌘", "N"]],
+      ["close-window", "Close Window", "Workspace", "x", ["⇧", "⌘", "W"]],
+    );
   }
   if (input.hasHost) {
     push(
@@ -276,15 +252,24 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     ["files", "Show Files", "Workspace", "folder", undefined, "view-files"],
     ["changes", "Show Changes", "Workspace", "git-branch", undefined, "view-changes"],
     ["outline", "Show Outline", "Workspace", "list", undefined, "view-outline"],
-    ["go-to-workspace-symbol", "Go to Symbol in Workspace…", "Navigation", "search", ["⌘", "T"]],
+    ["collapse-folders", "Collapse Folders", "Workspace", "collapse"],
+    ["quick-open", "Go to File…", "Navigation", "file", ["⌘", "P"]],
+    ["go-to-workspace-symbol", "Go to Symbol in Folder…", "Navigation", "search", ["⌘", "T"]],
+    ["go-back", "Go Back", "Navigation", "arrow-left", ["⌘", "["]],
+    ["go-forward", "Go Forward", "Navigation", "arrow-right", ["⌘", "]"]],
   );
 
   if (currentTab?.kind === "file") {
     push(
-      ["save", "Save File", "Editor", "checkmark", ["⌘", "S"]],
-      ["find", "Find in File", "Editor", "search", ["⌘", "F"]],
+      ["save", "Save", "Editor", "checkmark", ["⌘", "S"]],
+      ["save-all", "Save All", "Editor", "checkmark", ["⌥", "⌘", "S"]],
+      ["find", "Find…", "Editor", "search", ["⌘", "F"]],
+      ["find-replace", "Find and Replace…", "Editor", "search", ["⌥", "⌘", "F"]],
+      ["go-to-symbol", "Go to Symbol…", "Navigation", "list", ["⇧", "⌘", "O"]],
+      ["go-to-line", "Go to Line…", "Navigation", "chevron-right", ["⌃", "G"]],
       ["format-document", "Format Document", "Editor", "sparkle", ["⇧", "⌥", "F"]],
       ["rename-symbol", "Rename Symbol", "Editor", "pencil", ["F2"]],
+      ["trigger-completion", "Trigger Suggestions", "Editor", "list", ["⌥", "Esc"]],
       ["parameter-hints", "Trigger Parameter Hints", "Editor", "brackets", ["⇧", "⌘", "Space"]],
       ["go-to-definition", "Go to Definition", "Navigation", "arrow-right", ["F12"]],
       ["go-to-type-definition", "Go to Type Definition", "Navigation", "code-brackets"],
@@ -307,7 +292,14 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     push(["open-editable", "Open Editable File", "Editor", "file-text"]);
   }
 
-  if (currentTab !== undefined) push(["close-tab", "Close Tab", "Editor", "x", ["⌘", "W"]]);
+  if (currentTab !== undefined) {
+    push(
+      ["close-tab", "Close Tab", "Editor", "x", ["⌘", "W"]],
+      ["next-tab", "Next Tab", "Navigation", "arrow-right", ["⇧", "⌘", "]"]],
+      ["previous-tab", "Previous Tab", "Navigation", "arrow-left", ["⇧", "⌘", "["]],
+      ["last-tab", "Last Used Tab", "Navigation", "clock", ["⌃", "⇥"]],
+    );
+  }
 
   if ((input.reviewing ?? 0) > 0) {
     push(
@@ -366,7 +358,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     }
     if (state === "running") push(["debug-pause", "Pause Program", "Debug", "pause"]);
     if (state !== "none") {
-      push(["debug-stop", "Stop Program", "Debug", "square", ["⇧", "F5"]]);
+      push(["debug-stop", "End Program", "Debug", "square", ["⇧", "F5"]]);
     }
     push(["toggle-debug", "Toggle Debug", "Layout", "bug"]);
   }
@@ -381,7 +373,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     push(
       [
         "toggle-zoom",
-        input.zoomed ? "Restore Pane" : "Zoom Pane",
+        input.zoomed ? "Restore Pane" : "Maximize Pane",
         "Layout",
         input.zoomed ? "minimize" : "expand",
       ],
@@ -408,6 +400,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     ["new-terminal", "New Terminal", "Layout", "console", ["⌃", "⇧", "`"]],
     ["toggle-problems", "Toggle Problems", "Layout", "triangle-alert", ["⇧", "⌘", "M"]],
     ["settings", "Settings…", "Application", "settings", ["⌘", ","]],
+    ["restart-onboarding", "Restart Onboarding", "Application", "sparkle"],
   );
 
   return rows.map(spec);
@@ -431,7 +424,7 @@ const LANGUAGE_COMMANDS: Readonly<
 export function runDocumentCommand(document: DocumentHandle | undefined, command: string): void {
   const action = LANGUAGE_COMMANDS[command];
 
-  if (action !== undefined) void document?.actions()[action]();
+  if (action !== undefined) document?.actions()[action]();
 }
 
 export function closeDeletedTabs(layout: SplitLayout, deletedPath: string): SplitLayout {

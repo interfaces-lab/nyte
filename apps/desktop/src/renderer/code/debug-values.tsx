@@ -6,14 +6,16 @@ import { Row } from "@nyte-ai/ui/row";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { takesQuestions, VARIABLES, variableKey, WATCHED } from "./debug-program.ts";
 import type { DebugProgram, DebugProgramState, Inside } from "./debug-program.ts";
 import type { Debugger } from "./debugger.ts";
 import { plural } from "./format.ts";
 import { debugStyles as styles } from "./debug-panel.stylex.ts";
 import { DebugSection as Section } from "./debug-section.tsx";
+import { useKeptFocus } from "./keep-focus.ts";
 
 export function Variables({
   debug,
@@ -26,6 +28,9 @@ export function Variables({
 }): ReactElement {
   const { watches } = useSyncExternalStore(debug.breakpoints.subscribe, debug.breakpoints.get);
   const [adding, setAdding] = useState("");
+  const field = useRef<HTMLFormElement>(null);
+
+  useKeptFocus(field);
   const { variables } = state;
   const add = (): void => {
     const expression = adding.trim();
@@ -77,6 +82,7 @@ export function Variables({
             />
           ))}
           <form
+            ref={field}
             {...props(styles.add)}
             onSubmit={(event) => {
               event.preventDefault();
@@ -223,16 +229,37 @@ function VariableRow({
 }): ReactElement {
   const [writing, setWriting] = useState<string>();
   const [refused, setRefused] = useState<string>();
+  const setter = useRef<HTMLButtonElement>(null);
   const { ref, name } = variable;
   const open = ref !== undefined && state.expanded.has(path);
   const title = `${name}${variable.type === undefined ? "" : ` ${variable.type}`} = ${variable.value}`;
 
+  const write = async (): Promise<void> => {
+    if (sets === undefined) return;
+    setWriting(
+      variable.cut === undefined
+        ? variable.value
+        : ((await program.wholeValue({ name, ref: sets.ref })) ?? ""),
+    );
+  };
+  const close = (): void => {
+    flushSync(() => {
+      setWriting(undefined);
+      setRefused(undefined);
+    });
+    setter.current?.focus();
+  };
   const assign = async (value: string): Promise<void> => {
     if (sets === undefined) return;
+    if (value === writing) {
+      close();
+
+      return;
+    }
     const why = await program.assign({ name, value, ref: sets.ref });
 
-    setRefused(why);
-    if (why === undefined) setWriting(undefined);
+    if (why === undefined) close();
+    else setRefused(why);
   };
 
   return (
@@ -248,6 +275,7 @@ function VariableRow({
           actions ??
           (sets !== undefined && writing === undefined && (
             <Button
+              ref={setter}
               size="2xs"
               variant="ghost"
               iconOnly
@@ -255,7 +283,7 @@ function VariableRow({
               aria-label={`Set ${name}`}
               title="Set Value"
               disabled={!takesQuestions(state)}
-              onClick={() => setWriting(variable.value)}
+              onClick={() => void write()}
             />
           ))
         }
@@ -268,29 +296,7 @@ function VariableRow({
             )}
           </>
         ) : (
-          <form
-            {...props(styles.writing)}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void assign(writing);
-            }}
-          >
-            <Input
-              size="sm"
-              variant="code"
-              xstyle={styles.fill}
-              autoFocus
-              aria-label={`New value of ${name}, an expression that runs in the program`}
-              value={writing}
-              onChange={(event) => setWriting(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
-                event.preventDefault();
-                setWriting(undefined);
-                setRefused(undefined);
-              }}
-            />
-          </form>
+          <ValueField name={name} initial={writing} onSubmit={assign} onCancel={close} />
         )}
       </ValueLine>
       {refused !== undefined && (
@@ -309,6 +315,49 @@ function VariableRow({
         />
       )}
     </>
+  );
+}
+
+function ValueField({
+  name,
+  initial,
+  onSubmit,
+  onCancel,
+}: {
+  readonly name: string;
+  readonly initial: string;
+  readonly onSubmit: (value: string) => Promise<void>;
+  readonly onCancel: () => void;
+}): ReactElement {
+  const [value, setValue] = useState(initial);
+  const form = useRef<HTMLFormElement>(null);
+
+  useKeptFocus(form);
+
+  return (
+    <form
+      ref={form}
+      {...props(styles.writing)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSubmit(value);
+      }}
+    >
+      <Input
+        size="sm"
+        variant="code"
+        xstyle={styles.fill}
+        autoFocus
+        aria-label={`New value of ${name}, an expression that runs in the program`}
+        value={value}
+        onChange={(event) => setValue(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          onCancel();
+        }}
+      />
+    </form>
   );
 }
 

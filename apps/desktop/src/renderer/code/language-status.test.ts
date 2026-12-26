@@ -45,7 +45,7 @@ describe("nextStatusPoll", () => {
     return delays;
   };
 
-  test("asks while the server starts and while it loads, then a few times more, then stops", () => {
+  test("asks while the server starts and while it loads, then a few times more, then rarely", () => {
     const ready = [tsc("ready")];
 
     expect(
@@ -60,7 +60,7 @@ describe("nextStatusPoll", () => {
         ready,
         ready,
       ]),
-    ).toEqual([150, 300, 300, 400, 400, 300, 600, 1000, undefined]);
+    ).toEqual([150, 300, 300, 400, 400, 300, 600, 1000, 5000]);
   });
 
   test("starts over its quiet answers when work begins after the server is ready", () => {
@@ -73,17 +73,19 @@ describe("nextStatusPoll", () => {
       300,
       600,
       1000,
-      undefined,
+      5000,
     ]);
   });
 
-  test("doesn't ask again for a file no server serves, or whose server is missing or failed", () => {
+  test("asks rarely about a missing or a failed server, and sees it start", () => {
     expect(nextStatusPoll([], { polls: 0, quiet: 0 })).toBeUndefined();
-    expect(nextStatusPoll([tsc("missing")], { polls: 0, quiet: 0 })).toBeUndefined();
-    expect(nextStatusPoll([tsc("failed")], { polls: 0, quiet: 0 })).toBeUndefined();
+    expect(walk([[tsc("missing")], [tsc("missing")], [tsc("starting")], [tsc("ready")]])).toEqual([
+      5000, 5000, 150, 300,
+    ]);
+    expect(walk([[tsc("failed")]])).toEqual([5000]);
   });
 
-  test("stops after a bound, even while the work goes on", () => {
-    expect(nextStatusPoll([tsc("ready", LOADING)], { polls: 150, quiet: 0 })).toBeUndefined();
+  test("asks rarely after a bound, even while the work goes on", () => {
+    expect(nextStatusPoll([tsc("ready", LOADING)], { polls: 150, quiet: 0 })?.delay).toBe(5000);
   });
 });

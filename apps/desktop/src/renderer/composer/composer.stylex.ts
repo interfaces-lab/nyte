@@ -47,7 +47,6 @@ export const composerStyles = create({
     paddingInline: `${space.s2_5} ${space.s2}`,
     borderRadius: radius.pill,
   },
-  frameSideChatCompact: { paddingInlineStart: space.s3 },
   frameFollowUpExpanded: {
     borderRadius: conversation.composerExpandedRadius,
   },
@@ -139,10 +138,6 @@ export const composerStyles = create({
     gridTemplateAreas: '"add editor model send"',
     alignItems: "center",
     gap: space.s2,
-  },
-  layoutSideChatCompact: {
-    gridTemplateColumns: "minmax(64px, 1fr) auto",
-    gridTemplateAreas: '"editor send"',
   },
   input: {
     "--_selection-band": role.fillPrimary,

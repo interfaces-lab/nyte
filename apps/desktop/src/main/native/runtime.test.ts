@@ -1,39 +1,18 @@
 import { execFile } from "node:child_process";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readlink,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { temporaryFolder } from "../../../test/temporary-folder.ts";
 import { cloneTree } from "./clone.ts";
 import { stageCli } from "./cli.ts";
 import { stageRuntime } from "./runtime.ts";
 
 const execute = promisify(execFile);
-const folders: string[] = [];
 
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
 });
-
-async function temporary(): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), "nyte-runtime-"));
-  folders.push(folder);
-
-  return folder;
-}
 
 const RUNS = '#!/bin/sh\n[ "$ELECTRON_RUN_AS_NODE" = 1 ] && echo 24.0.0\n';
 
@@ -84,7 +63,7 @@ const STAGE = ["codemode-worker.cjs", "nyte", "nyte-agent.cjs", "nyte-tui", "qui
 
 describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   test("a stage that has no runtime gains one with the parts Electron needs, links intact", async () => {
-    const root = await temporary();
+    const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root);
     const staged = await fakeStage(root, executable);
 
@@ -99,7 +78,7 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   });
 
   test("a runtime that is there is used as it is, even once the app's bundle is gone", async () => {
-    const root = await temporary();
+    const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root);
     const staged = await fakeStage(root, executable);
     await stageRuntime({ executable, staged });
@@ -111,7 +90,7 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   });
 
   test("what a launch cut short left behind is built again", async () => {
-    const root = await temporary();
+    const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root);
     const staged = await fakeStage(root, executable);
     await mkdir(join(dirname(staged), "runtime.tmp", "Contents", "Frameworks"), {
@@ -123,7 +102,7 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   });
 
   test("a clone that doesn't run is logged, and the engine keeps the app's Electron", async () => {
-    const root = await temporary();
+    const root = temporaryFolder("nyte-runtime-");
     const executable = await fakeApp(root, "#!/bin/sh\nexit 1\n");
     const staged = await fakeStage(root, executable);
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -133,7 +112,7 @@ describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   });
 
   test("a clone drops the quarantine of a downloaded app", async () => {
-    const root = await temporary();
+    const root = temporaryFolder("nyte-runtime-");
     const source = join(root, "source");
     await writeFile(source, "downloaded");
     await execute("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0181;00000000;Test;", source]);

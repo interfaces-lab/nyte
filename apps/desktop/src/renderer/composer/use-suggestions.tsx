@@ -52,6 +52,7 @@ import { mentionPreviewRows } from "./mention-preview.ts";
 import { sameReference } from "../shared/message-references.ts";
 import type { MessageReference } from "../shared/message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
+import { composerEnterAction } from "./key-bindings.ts";
 
 const NONE: readonly never[] = [];
 
@@ -281,20 +282,17 @@ export function useComposerSuggestions({
       ? undefined
       : commands.find((command) => command.name === argument.command)?.options;
 
-  const argumentRows = options
-    ?.filter(
-      (option) =>
-        option.value.startsWith(argument?.query ?? "") ||
-        option.label.startsWith(argument?.query ?? ""),
-    )
-    .map((option): ArgumentSuggestion => ({
-      kind: "argument",
-      id: `argument:${option.value}`,
-      label: option.label,
-      description: option.description ?? "",
-      icon: "command",
-      value: option.value,
-    }));
+  const argumentsFor = (query: string): readonly ArgumentSuggestion[] =>
+    (options ?? NONE)
+      .filter((option) => option.value.startsWith(query) || option.label.startsWith(query))
+      .map((option): ArgumentSuggestion => ({
+        kind: "argument",
+        id: `argument:${option.value}`,
+        label: option.label,
+        description: option.description ?? "",
+        icon: "command",
+        value: option.value,
+      }));
 
   const listed = useMemo(
     () =>
@@ -304,7 +302,7 @@ export function useComposerSuggestions({
     [kind, deferredQuery, sources],
   );
 
-  const suggestions = argument === undefined ? listed : (argumentRows ?? NONE);
+  const suggestions = argument === undefined ? listed : argumentsFor(argument.query);
 
   const typedInFull = listed.some(
     (suggestion) =>
@@ -372,7 +370,9 @@ export function useComposerSuggestions({
       fresh:
         token.kind === "argument" ? token.query === argument?.query : token.query === deferredQuery,
       rows: () =>
-        token.kind === "argument" ? NONE : suggestionsFor(token.kind, token.query, sources),
+        token.kind === "argument"
+          ? argumentsFor(token.query)
+          : suggestionsFor(token.kind, token.query, sources),
     };
   };
 
@@ -408,14 +408,18 @@ export function useComposerSuggestions({
     close();
   };
 
-  const pick = (): void => {
-    const live = readLive();
+  const offersPick = (live: LiveMenu | undefined): boolean => {
+    if (live === undefined) return false;
+    const commandUnread =
+      live.token.kind === "slash" &&
+      live.token.start === 0 &&
+      onCommand !== undefined &&
+      suggestionCatalog.status === "loading";
 
-    if (live === undefined) {
-      close();
+    return commandUnread || live.rows().length > 0;
+  };
 
-      return;
-    }
+  const pick = (live: LiveMenu): void => {
     const choice = pickFor(live.fresh, suggestions, activeSuggestion?.id, live.rows);
 
     if (choice.kind === "accept") select(choice.suggestion, live);
@@ -428,6 +432,15 @@ export function useComposerSuggestions({
     const key = menuKey(event, { index: activeIndex, count: suggestions.length });
 
     if (key.kind === "pass") return false;
+    const enter = composerEnterAction(event);
+    const sends = enter === "submit" || enter === "submit-alternate";
+    const live = sends || key.kind === "pick" ? readLive() : undefined;
+
+    if (sends && !offersPick(live)) {
+      close();
+
+      return false;
+    }
     event.preventDefault();
 
     if (key.kind === "close") dispatch({ kind: "dismiss" });
@@ -436,7 +449,10 @@ export function useComposerSuggestions({
 
     if (moved !== undefined) dispatch({ kind: "select", id: moved.id });
 
-    if (key.kind === "pick") pick();
+    if (key.kind === "pick") {
+      if (live === undefined) close();
+      else pick(live);
+    }
 
     return true;
   };

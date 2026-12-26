@@ -84,7 +84,13 @@ export interface LoginAttemptView {
   readonly cancelling: boolean;
 }
 
-type LoginOutcome = { readonly kind: "connected" } | { readonly kind: "cancelled" };
+type LoginOutcome =
+  | {
+      readonly kind: "connected";
+      /** What the sign-in said last, such as that a key was saved without being checked. */
+      readonly note?: string;
+    }
+  | { readonly kind: "cancelled" };
 
 interface Running {
   readonly view: LoginAttemptView;
@@ -222,6 +228,9 @@ export async function runLogin(
   const streamAbort = new AbortController();
   const steps = login.steps(streamAbort.signal)[Symbol.asyncIterator]();
   const cancelled = Promise.withResolvers<"cancelled">();
+  const openedPages = new Set<string>();
+  let keySent = false;
+  let note: string | undefined;
 
   setLogin(loginKey, {
     view: {
@@ -255,17 +264,30 @@ export async function runLogin(
       if (next === "cancelled" || next.done === true) return { kind: "cancelled" };
       const step = next.value;
 
-      if (step.type === "done") return { kind: "connected" };
+      if (step.type === "done") {
+        return note === undefined ? { kind: "connected" } : { kind: "connected", note };
+      }
       if (step.type === "failed") throw new Error(step.message ?? "The sign-in didn't finish.");
 
-      if (step.type === "paste" && method.kind === "api_key") {
-        await login.answer(method.key);
-        continue;
+      if (method.kind === "api_key") {
+        if (step.type === "waiting") note = step.message;
+        if (step.type === "paste") {
+          if (!keySent) await login.answer(method.key);
+          keySent = true;
+          continue;
+        }
       }
 
       updateView(loginKey, attemptId, (current) => reduceLoginStep(current, step, stepIndex));
 
-      if (step.type === "open" && step.url !== undefined && step.code === undefined) {
+      // WARNING: a watch that reconnects sends every step again, and the page is still open.
+      if (
+        step.type === "open" &&
+        step.url !== undefined &&
+        step.code === undefined &&
+        !openedPages.has(step.url)
+      ) {
+        openedPages.add(step.url);
         openExternal(step.url, "Couldn't open the sign-in page. Use Open Sign-In Page instead.");
       }
     }
@@ -287,6 +309,14 @@ export function answerLogin(loginKey: string, value: string): Promise<void> {
 
 export function loginAttempt(loginKey: string): LoginAttemptView | undefined {
   return activeLogins.get(loginKey)?.view;
+}
+
+function goingLogins(): string {
+  return [...activeLogins.keys()].join("\n");
+}
+
+export function useGoingLogins(): readonly string[] {
+  return useSyncExternalStore(listeners.subscribe, goingLogins, goingLogins).split("\n");
 }
 
 export function useLoginAttempt(loginKey: string): LoginAttemptView | undefined {

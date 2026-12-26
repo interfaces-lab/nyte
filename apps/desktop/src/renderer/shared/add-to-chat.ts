@@ -8,16 +8,25 @@ type ChatExcerptReceiver = (excerpt: ChatExcerpt) => HTMLElement | false | Promi
 
 let receiver: ChatExcerptReceiver | undefined;
 
+let awaited: (() => void) | undefined;
+
 export const NO_CHAT = "Open a chat, then try again.";
 
 export const ADD_TO_CHAT_LABEL = "Add to Chat";
 
 export function receiveChatExcerpts(receive: ChatExcerptReceiver): () => void {
   receiver = receive;
+  awaited?.();
+  awaited = undefined;
 
   return () => {
     if (receiver === receive) receiver = undefined;
   };
+}
+
+/** Runs `opened` once, when a chat can next take what is added to it. */
+export function onceChatOpens(opened: () => void): void {
+  awaited = opened;
 }
 
 export function addToChat(excerpt: {

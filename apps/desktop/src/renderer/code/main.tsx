@@ -9,6 +9,8 @@ import { StrictMode, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { CodeBridge, CodeTab } from "../../shared/code-contract.ts";
+import { keepUnsavedText } from "../editing/kept-text.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { pageRevealGate, WindowReveal } from "../lib/window-reveal.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { App } from "./app.tsx";
@@ -18,6 +20,7 @@ import { baseName } from "./format.ts";
 import { deviceSettings as settings } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { DocumentTab } from "./split-layout.ts";
+import { reportUnsavedText } from "./unsaved-text.ts";
 import { keepCodeWindowPlace } from "./window-address.ts";
 
 function windowTitle(folder: string): string {
@@ -51,7 +54,7 @@ function Root({
           openFolder: async () => {
             const picked = await bridge.openFolder();
 
-            if (picked === null) return;
+            if (picked === null || picked === folder) return;
             document.title = windowTitle(picked);
             keepPlace(picked, undefined);
             setFolder(picked);
@@ -95,8 +98,11 @@ if (container !== null) {
   document.title = windowTitle(folder);
   applyAppearance(settings);
   ensureHighlighterPreloaded();
+  // WARNING: before the listener that closes the connection, which tells whether the server has the text.
+  keepUnsavedText(connection);
   // WARNING: not beforeunload. A window's listeners run in the order they were added, capture or not, and what this window runs is ended over the connection there.
   window.addEventListener("pagehide", () => connection.close());
+  reportUnsavedText(connection, (unsaved) => getShellBridge().setUnsaved(unsaved));
 
   const reveal = pageRevealGate();
 

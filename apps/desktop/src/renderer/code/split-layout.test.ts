@@ -7,8 +7,10 @@ import {
   closeTab,
   createLayout,
   detachTab,
+  documentPane,
   findPane,
   focusedPane,
+  frontDocument,
   insertTab,
   listPanes,
   moveTab,
@@ -18,9 +20,12 @@ import {
   setTabDiffStyle,
   hideTerminals,
   renameTerminal,
+  restoreTerminals,
   showTerminals,
   splitPane,
   splitPaneAtEdge,
+  stepTab,
+  tabFolder,
   tabKey,
   terminalTabs,
   toggleZoomPane,
@@ -397,4 +402,84 @@ describe("split layout", () => {
       expect(renameTerminal(layout, "1", "zsh")).toBe(layout);
     });
   });
+});
+
+describe("files and terminals side by side", () => {
+  test("a file opens in the pane of files used last, not over a terminal", () => {
+    const ids = counter();
+    let layout = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
+    const files = layout.focus[0];
+
+    layout = showTerminals(layout, [terminal("1")], ids);
+    expect(layout.focus[0]).not.toBe(files);
+    expect(documentPane(layout).id).toBe(files);
+    expect(frontDocument(layout)).toEqual({ kind: "file", path: "a.ts" });
+
+    layout = openTab(layout, { kind: "file", path: "b.ts" });
+    expect(layout.focus[0]).toBe(files);
+    expect(findPane(layout, files)?.content.tabs.map(named)).toEqual(["a.ts", "b.ts"]);
+    expect(terminalTabs(layout)).toHaveLength(1);
+  });
+
+  test("terminals put away come back to their panes, with what was in front", () => {
+    const ids = counter();
+    let shown = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
+    const files = shown.focus[0];
+
+    shown = showTerminals(shown, [terminal("1"), terminal("2")], ids);
+    const first = shown.focus[0];
+
+    shown = splitPane(shown, first, "right", ids, terminal("3"));
+    const second = shown.focus[0];
+
+    shown = activateTab(shown, first, tabKey(terminal("1")));
+    const hidden = hideTerminals(shown);
+    const all = [terminal("1"), { ...terminal("2"), title: "vim" }, terminal("3")];
+    const later = openTab(hidden, { kind: "file", path: "b.ts" });
+    const back = restoreTerminals(later, all, { shown, hidden }, ids);
+
+    expect(findPane(back, first)?.content.tabs).toEqual([
+      terminal("1"),
+      { ...terminal("2"), title: "vim" },
+    ]);
+    expect(findPane(back, second)?.content.tabs.map(named)).toEqual(["3"]);
+    expect(back.focus[0]).toBe(first);
+    expect(named(activeTab(focusedPane(back)))).toBe("1");
+    expect(findPane(back, files)?.content.tabs.map(named)).toEqual(["a.ts", "b.ts"]);
+
+    const changed = splitPane(hidden, files, "right", ids);
+    const together = restoreTerminals(changed, all, { shown, hidden }, ids);
+
+    expect(focusedPane(together).content.tabs.map(named)).toEqual(["1", "2", "3"]);
+    expect(listPanes(together.root)).toHaveLength(3);
+  });
+});
+
+test("the next, the previous, and the last used tab come to the front", () => {
+  let layout = createLayout(counter());
+
+  for (const path of ["a.ts", "b.ts", "c.ts"]) layout = openTab(layout, { kind: "file", path });
+  const front = (next: typeof layout): string | undefined => named(activeTab(focusedPane(next)));
+
+  expect(front(stepTab(layout, 1))).toBe("a.ts");
+  expect(front(stepTab(layout, -1))).toBe("b.ts");
+
+  const back = stepTab(stepTab(layout, 1), "last");
+
+  expect(front(back)).toBe("c.ts");
+  expect(front(stepTab(back, "last"))).toBe("a.ts");
+});
+
+test("tabs with one name are told apart by the end of their folders", () => {
+  const file = (path: string): Tab => ({ kind: "file", path });
+  const folder = (path: string, ...others: readonly string[]): string | undefined =>
+    tabFolder(file(path), [path, ...others].map(file));
+
+  expect(folder("a/index.ts", "b/main.ts")).toBeUndefined();
+  expect(folder("a/index.ts", "b/index.ts")).toBe("a");
+  expect(folder("x/a/index.ts", "y/a/index.ts")).toBe("x/a");
+  expect(folder("index.ts", "a/index.ts")).toBe("./");
+  expect(tabFolder(file("a.ts"), [file("a.ts"), { kind: "diff", path: "a.ts", style: "split" }])).toBe(
+    undefined,
+  );
 });

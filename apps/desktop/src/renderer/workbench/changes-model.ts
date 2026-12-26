@@ -49,6 +49,7 @@ export function resolveChangesScope(
   scope: WorkbenchChangesScope,
   turnOptions: readonly TurnChangeOption[],
   thread: GitComparison | undefined,
+  threadUnread = false,
 ): ResolvedChangesScope {
   const turn =
     scope.kind === "turn"
@@ -57,7 +58,7 @@ export function resolveChangesScope(
 
   const active =
     (scope.kind === "turn" && turn === undefined) ||
-    (scope.kind === "thread" && thread === undefined)
+    (scope.kind === "thread" && thread === undefined && !threadUnread)
       ? UNCOMMITTED_SCOPE
       : scope;
 
@@ -298,23 +299,27 @@ export function sidebarFiles(
 export function changeTotals(
   rows: readonly ChangeRow[],
   manifest: ChangeSet | undefined,
+  more = 0,
 ): ChangeTotals {
   const statByPath = manifestStats(manifest);
 
   return {
-    fileCount: rows.length,
-    stats: rows.reduce<{ added: number; removed: number } | undefined>(
-      (total, row) => {
-        const stat = rowStat(row, statByPath);
+    fileCount: rows.length + more,
+    stats:
+      more > 0
+        ? undefined
+        : rows.reduce<{ added: number; removed: number } | undefined>(
+            (total, row) => {
+              const stat = rowStat(row, statByPath);
 
-        if (total === undefined || stat.kind === "unknown") return undefined;
+              if (total === undefined || stat.kind === "unknown") return undefined;
 
-        return stat.kind === "binary"
-          ? total
-          : { added: total.added + stat.added, removed: total.removed + stat.removed };
-      },
-      { added: 0, removed: 0 },
-    ),
+              return stat.kind === "binary"
+                ? total
+                : { added: total.added + stat.added, removed: total.removed + stat.removed };
+            },
+            { added: 0, removed: 0 },
+          ),
   };
 }
 
@@ -383,15 +388,18 @@ interface ChangesEmptyState {
   readonly icon?: IconName;
 }
 
+const UNREAD = "Couldn’t read the changes.";
+
 export function changesEmptyState(input: {
   readonly resolved: ResolvedChangesScope;
   readonly snapshot: GitStatus | undefined;
+  readonly snapshotError?: string;
   readonly manifest: ReadState;
   readonly recorded: ReadState;
 }): ChangesEmptyState {
   if (input.resolved.rows === "recorded") {
     if (input.recorded.isError) {
-      return { text: "Couldn't read changes.", detail: queryError(input.recorded.error) };
+      return { text: UNREAD, detail: queryError(input.recorded.error) };
     }
 
     return {
@@ -399,8 +407,12 @@ export function changesEmptyState(input: {
     };
   }
 
+  if (input.snapshotError !== undefined) {
+    return { text: UNREAD, detail: queryError(new Error(input.snapshotError)) };
+  }
+
   if (input.manifest.isError) {
-    return { text: "Couldn't read changes.", detail: queryError(input.manifest.error) };
+    return { text: UNREAD, detail: queryError(input.manifest.error) };
   }
 
   if (input.snapshot !== undefined && input.snapshot.repository === undefined) {

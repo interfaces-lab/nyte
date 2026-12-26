@@ -53,6 +53,8 @@ interface StatusBarProps {
   readonly onBranchChanged?: () => void;
 }
 
+const FAILED_MS = 5000;
+
 const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
   ts: "TypeScript",
   mts: "TypeScript",
@@ -155,7 +157,9 @@ function LanguageIndicator({
             timer = window.setTimeout(query, next.delay);
           }
         },
-        () => undefined,
+        () => {
+          if (!controller.signal.aborted) timer = window.setTimeout(query, FAILED_MS);
+        },
       );
     };
 
@@ -179,10 +183,9 @@ function LanguageIndicator({
       : `${servers
           .map((server) => {
             const base = `${server.name}: ${LANGUAGE_STATE_LABELS[server.state]}`;
-            const said =
-              server.message !== undefined && server.message.length > 0
-                ? `${base} — ${server.message}`
-                : base;
+            const said = [base, server.message, server.declared]
+              .filter((part) => part !== undefined && part !== "")
+              .join(". ");
 
             return server.progress === undefined || server.progress.done === true
               ? said
@@ -282,7 +285,9 @@ function DebugToggle({
   const now = live
     ? stopped
       ? `stopped at ${placeLabel(state.stop?.path, state.stop?.line)}`
-      : "running"
+      : state.session.status === "starting"
+        ? "starting"
+        : "running"
     : launching?.phase === "starting"
       ? "starting"
       : undefined;

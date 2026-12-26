@@ -3,9 +3,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { trackResources } from "../../../test/resource-balance.ts";
 import type { ResourceBalance } from "../../../test/resource-balance.ts";
+import { toast } from "@nyte-ai/ui/toast";
+import { closeEdit, editOwner } from "./message-edits.ts";
 import { UserMessageView } from "./user-message.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 
@@ -46,6 +48,7 @@ const editing: MessageEditing = {
     folder: "/repo",
   },
   onStarModel: () => undefined,
+  picksModel: true,
   upload: (file) =>
     Promise.resolve({
       path: `/srv/attachments/chat_a/${file.name}`,
@@ -54,6 +57,8 @@ const editing: MessageEditing = {
       size: file.size,
     }),
   onEdit: () => Promise.resolve(),
+  onMove: () => undefined,
+  moveWaits: undefined,
 };
 
 function settle(): Promise<void> {
@@ -108,8 +113,9 @@ test("an image taken out of a message being edited gives its object URL back", a
   act(() => root.unmount());
 });
 
-test("an edit cancelled with an image in it gives the image's object URL back", async () => {
+test("an edit cancelled with an image in it gives the image's object URL back once Undo is gone", async () => {
   const { host, root } = await editWithImage();
+  const add = vi.spyOn(toast, "add");
 
   act(() => {
     host
@@ -117,13 +123,20 @@ test("an edit cancelled with an image in it gives the image's object URL back", 
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   expect(host.querySelector('form[aria-label="Message"]')).toBeNull();
+  expect(balance.held().map((held) => held.kind)).toContain("object URL");
+
+  add.mock.lastCall?.[0].onClose?.();
+  add.mockRestore();
   expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
   act(() => root.unmount());
 });
 
-test("a message unmounted in the middle of an edit gives its images' object URLs back", async () => {
+test("a message unmounted in the middle of an edit keeps its images until the edit is closed", async () => {
   const { root } = await editWithImage();
 
   act(() => root.unmount());
+  expect(balance.held().map((held) => held.kind)).toContain("object URL");
+
+  closeEdit(editOwner(undefined, "entry_1"));
   expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
 });

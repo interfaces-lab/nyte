@@ -106,3 +106,12 @@ test("a page shows its agent at work while the chat, or the parent its side chat
   setWorkingChats(new Set());
   expect(agentDriving("agent:chat_side:p2")).toBe(false);
 });
+
+test("a shared tab shows the agent that used it at work until that chat's run ends", () => {
+  setWorkingChats(new Set(["chat_b"]));
+  expect(agentDriving("tab-id", "chat_b")).toBe(true);
+  expect(agentDriving("tab-id", undefined)).toBe(false);
+
+  setWorkingChats(new Set());
+  expect(agentDriving("tab-id", "chat_b")).toBe(false);
+});

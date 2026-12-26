@@ -71,6 +71,7 @@ test("the stored appearance lands on the window when it boots", async () => {
   expect(variable("--nyte-font-size-code")).toBe("14px");
   expect(variable("--nyte-font-family-sans")).toBe('"Avenir Next", system-ui, sans-serif');
   expect(variable("--nyte-conversation-measure")).toBe("100%");
+  expect(variable("--nyte-prose-measure")).toBe("100%");
   expect(root.dataset["nyteCodeBlockWordWrap"]).toBe("true");
 });
 

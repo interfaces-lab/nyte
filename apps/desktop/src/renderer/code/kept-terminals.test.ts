@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createLayout, terminalTabs } from "./split-layout.ts";
+import { createLayout, frontDocument, focusedPane, openTab, terminalTabs } from "./split-layout.ts";
 import { keptTerminals } from "./kept-terminals.ts";
 import { withKeptTerminals } from "./terminals.tsx";
 
@@ -68,4 +68,16 @@ test("another folder's terminals, or storage that can't be read, keep nothing", 
   area.setItem("nyte.code.window:terminals", "{not json");
   expect(keptTerminals(area, "/work/repo").read()).toEqual({ away: false, terminals: [] });
   expect(keptTerminals(undefined, "/work/repo").read().terminals).toEqual([]);
+});
+
+test("a reload leaves the focus on the file, and the file stays the one a reload opens", () => {
+  const kept = keptTerminals(memory(), "/work/repo");
+
+  kept.keep({ kind: "terminal", id: "a", title: "Terminal 1" }, "term_a");
+  const file = { kind: "file", path: "src/main.ts" } as const;
+  const layout = withKeptTerminals(openTab(createLayout(newId), file), kept, newId);
+
+  expect(terminalTabs(layout)).toHaveLength(1);
+  expect(focusedPane(layout).content.tabs).toEqual([file]);
+  expect(frontDocument(layout)).toEqual(file);
 });

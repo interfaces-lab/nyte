@@ -14,6 +14,7 @@ import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { preferences } from "./sidebar-view.ts";
+import { composes } from "../lib/composing.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import {
@@ -64,13 +65,23 @@ function groupsWithin(
   return kept;
 }
 
-function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
+function EmptyList({
+  filtered,
+  pinned = false,
+}: {
+  readonly filtered: boolean;
+  readonly pinned?: boolean;
+}): ReactElement {
   const view = usePersisted(preferences.sidebarView);
 
   return (
     <>
       <div role="status" {...props(text.base, styles.quiet)}>
-        {filtered ? "No chats match these filters" : "No chats yet"}
+        {filtered
+          ? "No chats match these filters"
+          : pinned
+            ? "All chats are pinned"
+            : "No chats yet"}
       </div>
       {filtered && (
         <Row interactive xstyle={styles.showMore}>
@@ -318,14 +329,12 @@ export function FolderList({
   listId,
   place,
   sessions,
-  open,
   expanded,
   stored,
 }: {
   readonly listId: string;
   readonly place: SessionPlace;
   readonly sessions: readonly SessionInfo[] | undefined;
-  readonly open: boolean;
   readonly expanded: boolean;
   readonly stored?: number;
 }): ReactElement | null {
@@ -338,16 +347,21 @@ export function FolderList({
     loadMore,
     selectedChatId,
     drafts: openDrafts,
+    draftWorkspace,
     activeDraftId,
   } = useChatListContext();
 
-  const drafts = useShowDrafts() && open ? openDrafts : [];
+  const shownDrafts = useShowDrafts() ? openDrafts : [];
+  const drafts = shownDrafts.filter((draft) => draftWorkspace(draft) === place.workspace);
 
   const key = `local:${place.workspace ?? "home"}`;
   const held = (sessions ?? []).filter((session) => session.archived !== true).length;
-  const more = serverMore && stored !== undefined && stored > held;
+  const home = place.workspace === null;
+  const more = serverMore && (home || view.archived || (stored !== undefined && stored > held));
 
-  useFill(more && COLLAPSED_SESSION_LIMIT + reveal.revealed(key) + SESSION_PAGE_SIZE >= held);
+  useFill(
+    !home && more && COLLAPSED_SESSION_LIMIT + reveal.revealed(key) + SESSION_PAGE_SIZE >= held,
+  );
 
   if (sessions === undefined && drafts.length === 0) return null;
 
@@ -355,7 +369,7 @@ export function FolderList({
     sessions === undefined
       ? []
       : folderView(
-          sessions.filter((session) => !drafts.some((draft) => draft.chat === session.id)),
+          sessions.filter((session) => !shownDrafts.some((draft) => draft.chat === session.id)),
           view,
           settling,
           chats,
@@ -364,26 +378,23 @@ export function FolderList({
   const listed = groups.flatMap((group) => group.sessions);
   const selected = listed.findIndex((session) => session.id === selectedChatId);
 
-  const page = sessionPage(
-    drafts.length + listed.length,
-    COLLAPSED_SESSION_LIMIT,
-    reveal.revealed(key),
-    selected === -1 ? -1 : drafts.length + selected,
-  );
+  const page = sessionPage(listed.length, COLLAPSED_SESSION_LIMIT, reveal.revealed(key), selected);
 
-  const visibleDrafts = drafts.slice(0, page.visible);
-  const visibleGroups = groupsWithin(groups, page.visible - visibleDrafts.length);
+  const visibleGroups = groupsWithin(groups, page.visible);
 
   return (
     <div id={listId} {...props(styles.folder)}>
-      {visibleDrafts.length > 0 && (
+      {drafts.length > 0 && (
         <Fold folded={!expanded}>
-          <Drafts drafts={visibleDrafts} activeDraftId={activeDraftId} />
+          <Drafts drafts={drafts} activeDraftId={activeDraftId} />
         </Fold>
       )}
-      {sessions !== undefined && drafts.length + listed.length === 0 && (
+      {sessions !== undefined && drafts.length + listed.length === 0 && !more && (
         <Fold folded={!expanded}>
-          <EmptyList filtered={hasSessionFilters(view)} />
+          <EmptyList
+            filtered={hasSessionFilters(view)}
+            pinned={sessions.some((session) => session.pinned === true)}
+          />
         </Fold>
       )}
       {visibleGroups.map((group) => (
@@ -407,7 +418,7 @@ export function FolderList({
             count={pageNext(page.next, more)}
             onClick={() => {
               if (page.next === 0) loadMore();
-              reveal.reveal(key, page.revealed, listId, page.visible);
+              reveal.reveal(key, page.revealed, listId, drafts.length + page.visible);
             }}
           />
         </Fold>
@@ -453,6 +464,7 @@ export function WorkspaceRow({
   onMarkAllRead,
   onArchiveAll,
   onRemove,
+  onHide,
   arrange,
   children,
 }: {
@@ -466,7 +478,8 @@ export function WorkspaceRow({
   readonly onNewChat: (() => void) | undefined;
   readonly onMarkAllRead?: () => void;
   readonly onArchiveAll: (() => void) | undefined;
-  readonly onRemove: () => void;
+  readonly onRemove?: () => void;
+  readonly onHide?: () => void;
   readonly arrange?: WorkspaceArrange;
   readonly children: ReactNode;
 }): ReactElement {
@@ -528,9 +541,16 @@ export function WorkspaceRow({
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon="trash" variant="danger" onClick={onRemove}>
-        Remove
-      </MenuItem>
+      {onHide !== undefined && (
+        <MenuItem icon="eye" onClick={onHide}>
+          {`Hide ${name}`}
+        </MenuItem>
+      )}
+      {onRemove !== undefined && (
+        <MenuItem icon="trash" variant="danger" onClick={onRemove}>
+          Remove
+        </MenuItem>
+      )}
     </>
   );
 
@@ -551,6 +571,7 @@ export function WorkspaceRow({
             onBlur={commitRename}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== "Escape") return;
+              if (composes(event.nativeEvent)) return;
               if (event.key === "Enter") commitRename();
               if (event.key === "Escape") setDraftName(undefined);
               requestAnimationFrame(() => returnFocusRef.current?.focus());

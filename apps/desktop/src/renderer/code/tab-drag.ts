@@ -8,6 +8,7 @@ import { dropAt } from "../layout/drop.ts";
 import type { Edge } from "../layout/tree.ts";
 import {
   detachTab,
+  documentPane,
   findPane,
   insertTab,
   moveTab,
@@ -200,7 +201,7 @@ function applyAcceptedTab(
       : insertTab(layout, target.paneId, tab);
   }
 
-  return insertTab(layout, target?.paneId ?? layout.focus[0], tab);
+  return insertTab(layout, target?.paneId ?? documentPane(layout).id, tab);
 }
 
 export function useWindowTabDrag(input: {
@@ -209,6 +210,7 @@ export function useWindowTabDrag(input: {
   readonly windows: WindowDragBridge | undefined;
   readonly openedDocs: RefObject<Map<string, DocumentHandle>>;
   readonly nextNodeId: () => string;
+  readonly fitsBeside: (paneId: string, edge: Edge) => boolean;
   readonly updateLayout: (updater: (current: SplitLayout) => SplitLayout) => void;
 }): {
   readonly activeDrag: TabDragPreview | null;
@@ -216,6 +218,15 @@ export function useWindowTabDrag(input: {
   readonly dropTarget: DropTarget | null;
   readonly beginTabDrag: (paneId: string, tab: Tab, event: ReactPointerEvent<HTMLElement>) => void;
 } {
+  const roomAt = (target: DropTarget | null, source?: string): DropTarget | null => {
+    if (target?.kind !== "pane" || target.zone === "center") return target;
+    const moves =
+      source !== undefined && findPane(input.layout, source)?.content.tabs.length === 1;
+
+    return moves || input.fitsBeside(target.paneId, target.zone)
+      ? target
+      : { ...target, zone: "center" };
+  };
   const [activeDrag, setActiveDrag] = useState<TabDragPreview | null>(null);
   const [pointer] = useState(() => {
     const listeners = listenerSet();
@@ -240,14 +251,14 @@ export function useWindowTabDrag(input: {
 
       return;
     }
-    const target = hitTestStage(event.localX, event.localY);
+    const target = roomAt(hitTestStage(event.localX, event.localY));
 
     setRemoteDropTarget((previous) => (sameDropTarget(previous, target) ? previous : target));
   });
 
   const handleAcceptTab = useEffectEvent((event: AcceptTabEvent): void => {
     setRemoteDropTarget(null);
-    const target = hitTestStage(event.localX, event.localY);
+    const target = roomAt(hitTestStage(event.localX, event.localY));
 
     input.updateLayout((current) =>
       applyAcceptedTab(current, target, event.transfer.tab, input.nextNodeId),
@@ -393,7 +404,7 @@ export function useWindowTabDrag(input: {
           externalNotified = false;
           windows?.dragCancel(dragId);
         }
-        const nextTarget = hitTestStage(moveEvent.clientX, moveEvent.clientY);
+        const nextTarget = roomAt(hitTestStage(moveEvent.clientX, moveEvent.clientY), paneId);
 
         if (!sameDropTarget(lastTarget, nextTarget)) {
           lastTarget = nextTarget;
@@ -422,7 +433,7 @@ export function useWindowTabDrag(input: {
       const wasActive = active;
       const inside = inViewport(upEvent.clientX, upEvent.clientY);
       const finalTarget =
-        wasActive && inside ? hitTestStage(upEvent.clientX, upEvent.clientY) : null;
+        wasActive && inside ? roomAt(hitTestStage(upEvent.clientX, upEvent.clientY), paneId) : null;
       const hadExternal = externalNotified;
 
       release(false);

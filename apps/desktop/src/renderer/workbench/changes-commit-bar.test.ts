@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { commitActionDisabledReason, runCommitAction } from "./changes-commit-bar.tsx";
+import {
+  commitActionDisabledReason,
+  commitTargetFor,
+  runCommitAction,
+} from "./changes-commit-bar.tsx";
 
 interface Call {
   readonly method: string;
@@ -32,15 +36,8 @@ const settled = {
 } as const;
 
 describe("commit bar actions on the new git methods", () => {
-  test("Commit and Push stages every change, commits it and pushes once with a fresh id", async () => {
+  test("Commit and Push commits every change in one step and pushes once with a fresh id", async () => {
     const server = fakeServer({
-      "git.status": () => ({
-        cursor: "1",
-        files: [
-          { id: "1", path: "a.ts", status: "modified" },
-          { id: "2", path: "new.ts", status: "renamed", from: "old.ts" },
-        ],
-      }),
       "git.push": (params) => ({
         id: params["id"],
         root: "/r",
@@ -65,14 +62,10 @@ describe("commit bar actions on the new git methods", () => {
     assert.equal(result.text.trim(), "Committed. Pushed.");
     assert.deepEqual(
       server.calls.map((call) => call.method),
-      ["git.status", "git.stage", "git.commit", "git.push"],
+      ["git.commit", "git.push"],
     );
-    assert.deepEqual(server.calls[1]?.params, {
-      folder: "/r",
-      paths: ["a.ts", "new.ts", "old.ts"],
-    });
-    assert.deepEqual(server.calls[2]?.params, { folder: "/r", message: "Ship it" });
-    assert.match(String(server.calls[3]?.params["id"]), /^push_[0-9a-f-]{36}$/u);
+    assert.deepEqual(server.calls[0]?.params, { folder: "/r", message: "Ship it", stage: ["."] });
+    assert.match(String(server.calls[1]?.params["id"]), /^push_[0-9a-f-]{36}$/u);
   });
 
   test("committing what is staged commits without staging", async () => {
@@ -202,6 +195,9 @@ describe("commit bar actions on the new git methods", () => {
       message: "x",
       branch: { kind: "detached", label: "abc1234" },
       github: { gh: "missing" },
+      conflicted: [],
+      pushesToDefault: undefined,
+      stagesFirst: false,
     } as const;
 
     assert.equal(
@@ -223,8 +219,85 @@ describe("commit bar actions on the new git methods", () => {
     assert.equal(commitActionDisabledReason("commit", state), undefined);
   });
 
+  const onMain = {
+    branch: "main",
+    branches: [{ name: "main", commit: "1", upstream: "origin/main" }],
+    remotes: ["origin"],
+    default: "origin/main",
+  };
+
+  test("a pull request from the default branch is refused before the commit and the push", async () => {
+    const server = fakeServer({ "git.refs": () => onMain });
+
+    const result = await runCommitAction({
+      ...settled,
+      connection: server.connection,
+      folder: "/r",
+      action: "commit-pull-request",
+      message: "Close tabs",
+      files: { kind: "all" },
+    });
+
+    assert.equal(result.tone, "error");
+    assert.match(result.text, /pushes to main, the default branch/u);
+    assert.deepEqual(
+      server.calls.map((call) => call.method),
+      ["git.refs"],
+    );
+  });
+
+  const ready = {
+    scope: { kind: "uncommitted" },
+    fileCount: 2,
+    message: "x",
+    branch: { kind: "attached", label: "main", upstream: "origin/main", ahead: 0, behind: 0 },
+    github: {
+      gh: "ready",
+      repository: { owner: "a", name: "b", remote: "origin", url: "https://github.com/a/b" },
+    },
+    conflicted: [],
+    pushesToDefault: undefined,
+    stagesFirst: false,
+  } as const;
+
+  test("the pull request rows are off on the default branch, and committing to it is not", () => {
+    const state = { ...ready, pushesToDefault: "This branch pushes to main." };
+
+    assert.equal(commitActionDisabledReason("pull-request", state), "This branch pushes to main.");
+    assert.equal(
+      commitActionDisabledReason("commit-pull-request", state),
+      "This branch pushes to main.",
+    );
+    assert.equal(commitActionDisabledReason("commit-push", state), undefined);
+  });
+
+  test("a conflicted file turns every commit off and is named", () => {
+    const state = { ...ready, conflicted: ["src/a.ts", "src/b.ts"] };
+
+    for (const action of ["commit", "commit-push", "branch-commit"] as const) {
+      assert.equal(
+        commitActionDisabledReason(action, state),
+        "Resolve and stage src/a.ts and 1 more first",
+      );
+    }
+    assert.equal(commitActionDisabledReason("push", state), undefined);
+  });
+
+  test("files staged by hand are the ones Uncommitted commits", () => {
+    assert.deepEqual(commitTargetFor({ kind: "uncommitted" }, true), { kind: "staged" });
+    assert.deepEqual(commitTargetFor({ kind: "uncommitted" }, false), { kind: "all" });
+    assert.deepEqual(commitTargetFor({ kind: "staged" }, false), { kind: "staged" });
+    assert.deepEqual(commitTargetFor({ kind: "unstaged" }, true), { kind: "all" });
+  });
+
   test("Commit and Create Pull Request pushes, then opens one titled by the message", async () => {
     const server = fakeServer({
+      "git.refs": () => ({
+        branch: "topic",
+        branches: [{ name: "topic", commit: "1" }],
+        remotes: ["origin"],
+        default: "origin/main",
+      }),
       "git.push": (params) => ({
         id: params["id"],
         root: "/r",
@@ -257,13 +330,14 @@ describe("commit bar actions on the new git methods", () => {
     });
     assert.deepEqual(
       server.calls.map((call) => call.method),
-      ["git.commit", "git.push", "github.create_pull_request"],
+      ["git.refs", "git.commit", "git.push", "github.create_pull_request"],
     );
-    assert.deepEqual(server.calls[2]?.params, { folder: "/r", title: "Close tabs" });
+    assert.deepEqual(server.calls[3]?.params, { folder: "/r", title: "Close tabs" });
   });
 
   test("a pull request GitHub refuses says what gh said", async () => {
     const server = fakeServer({
+      "git.refs": () => ({ branches: [], remotes: ["origin"] }),
       "git.push": (params) => ({ id: params["id"], outcome: "up_to_date" }),
       "github.create_pull_request": () => {
         throw new ServerError("conflict", "No commits between main and topic");

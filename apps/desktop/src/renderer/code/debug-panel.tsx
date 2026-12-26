@@ -20,6 +20,7 @@ import { Variables } from "./debug-values.tsx";
 import { Output } from "./debug-output.tsx";
 import { BreakpointList } from "./debug-breakpoints.tsx";
 import { MissingAdapter, Programs } from "./debug-programs.tsx";
+import { FOCUS_PANEL } from "./keep-focus.ts";
 
 interface DebugPanelProps {
   readonly activePath: string | null;
@@ -47,7 +48,7 @@ export function DebugPanel({
     (shown?.ending === true && program !== undefined && underDebugger(program));
 
   return (
-    <section aria-label="Debug" {...props(styles.root, hairline.blockStart)}>
+    <section aria-label="Debug" {...FOCUS_PANEL} {...props(styles.root, hairline.blockStart)}>
       <header {...props(styles.header, hairline.blockEnd)}>
         <div {...props(styles.headerStart)}>
           <span {...props(text.sm, styles.heading)}>Debug</span>
@@ -278,6 +279,11 @@ function ProgramBody({
   const { stop, session } = state;
   const { breakpoints } = useSyncExternalStore(debug.breakpoints.subscribe, debug.breakpoints.get);
   const stopped = stop !== undefined && underDebugger(state);
+  const aside =
+    stopped ||
+    (underDebugger(state) && session.status !== "starting") ||
+    breakpoints.length > 0 ||
+    held.sessions.some((other) => other.id !== shown.program.id);
   const notes = programNotes({
     state,
     own: shown.own,
@@ -318,22 +324,24 @@ function ProgramBody({
         </div>
       )}
       <div aria-busy={state.moving} {...props(styles.columns)}>
-        <div {...props(styles.column, styles.side)}>
-          {stopped && <CallStack debug={debug} shown={shown} state={state} onSelect={onSelect} />}
-          <Programs debug={debug} state={held} />
-          <BreakpointList
-            debug={debug}
-            onSelect={onSelect}
-            key={stopped ? "stopped" : "running"}
-            open={!stopped}
-          />
-        </div>
+        {aside && (
+          <div {...props(styles.column, styles.side)}>
+            {stopped && <CallStack debug={debug} shown={shown} state={state} onSelect={onSelect} />}
+            <Programs debug={debug} state={held} />
+            <BreakpointList
+              debug={debug}
+              onSelect={onSelect}
+              key={stopped ? "stopped" : "running"}
+              open={!stopped}
+            />
+          </div>
+        )}
         {stopped && (
           <div {...props(styles.column, styles.middle, hairline.inlineStart)}>
             <Variables debug={debug} program={shown.program} state={state} />
           </div>
         )}
-        <div {...props(styles.column, styles.last, hairline.inlineStart)}>
+        <div {...props(styles.column, styles.last, aside && hairline.inlineStart)}>
           <Output
             program={shown.program}
             state={state}

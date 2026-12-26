@@ -79,15 +79,17 @@ function endLabel({ session, stopped }: DebugProgramState, byOwner: boolean): st
       return stopped ? code : `${code}, never stopped`;
     }
     case "stopped":
-      return byOwner ? "Ended by you" : "Ended by a debug.stop from elsewhere";
+      if (byOwner) return "Ended by you";
+
+      return session.chat === undefined ? "Ended in another window" : "Ended by its chat";
     case "refused":
-      return "Didn't start";
+      return "Didn’t start";
     case "failed":
       return "The debug adapter failed";
     case "idle":
       return "Ended, since nothing followed it";
     case "run_ended":
-      return "Ended with its chat's run";
+      return "Ended with its chat’s run";
     case "server_stopped":
       return "Ended with the Nyte server";
     case "asked":

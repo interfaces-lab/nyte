@@ -15,6 +15,7 @@ import {
   applyBrowserEvent,
   applyBrowserKey,
   applyBrowserPick,
+  releaseClosedTabs,
 } from "./browser-surfaces.ts";
 
 const WORKING = new Set(["queued", "running", "stopping", "unresponsive"]);
@@ -99,6 +100,7 @@ export function BrowserWindow({
   });
 
   useMountEffect(() => browser?.onEvent((event) => hear(event)));
+  useMountEffect(() => workbench.subscribe(releaseClosedTabs));
 
   return browser === undefined ? null : <BrowserGuestHost browser={browser} />;
 }

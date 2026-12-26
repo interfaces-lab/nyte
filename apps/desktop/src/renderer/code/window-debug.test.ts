@@ -62,6 +62,7 @@ async function sent(after: Partial<DebugProgramState>, left = false): Promise<re
       connection: connection as unknown as Connection,
       // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- what a send asks of the debugger
       debug: debug as unknown as Debugger,
+      folder: "/repo",
       chat: {
         dock: { open: true, shows: { kind: "chat", chat: "chat_1" } },
         show: () => undefined,

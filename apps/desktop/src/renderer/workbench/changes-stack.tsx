@@ -18,13 +18,16 @@ import type { ReactElement, Ref } from "react";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
+import { Checkbox } from "@nyte-ai/ui/checkbox";
+import { namesRepository } from "@nyte-ai/sdk/view";
+import type { StagedState } from "@nyte-ai/sdk/view";
 import type { DiffFilesLoader } from "./diff-expansion.ts";
 import {
   DIFF_SEPARATOR_CSS,
-  DIFF_SEPARATOR_HEIGHT,
   EXPANSION_LINE_COUNT,
   adaptDiffExpanders,
   applyDiffScopes,
+  diffMetrics,
 } from "../shared/diff-view.tsx";
 import { useAppearance } from "../theme/appearance-store.ts";
 import { diffStyles } from "./diff.stylex.ts";
@@ -33,7 +36,6 @@ import {
   PIERRE_TOKEN_CSS,
   PierreWorkerProvider,
 } from "@nyte-ai/ui/worker-pool";
-import { diffView } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -88,6 +90,7 @@ const styles = create({
     paddingInlineEnd: space.s2,
     backgroundColor: role.bgBase,
   },
+  headerRowStaging: { paddingInlineStart: space.s2 },
   headerButton: {
     position: "static",
     width: "auto",
@@ -128,41 +131,6 @@ const SCROLL_SETTLE_MS = 150;
 
 const STACK_LAYOUT = { ...DEFAULT_CODE_VIEW_LAYOUT, paddingTop: 0 };
 
-const metricsBySize = new Map<
-  number,
-  {
-    readonly lineHeight: number;
-    readonly hunkSeparatorHeight: number;
-    readonly diffHeaderHeight: number;
-  }
->();
-
-function stackMetrics(codeFontSize: number) {
-  const held = metricsBySize.get(codeFontSize);
-
-  if (held !== undefined) return held;
-  const probe = document.createElement("div");
-  probe.style.cssText = "position: absolute; visibility: hidden";
-  document.body.append(probe);
-
-  const height = (value: string): number => {
-    probe.style.height = value;
-
-    return Math.ceil(probe.getBoundingClientRect().height);
-  };
-
-  const made = {
-    lineHeight: height(diffView.lineHeight),
-    hunkSeparatorHeight: height(DIFF_SEPARATOR_HEIGHT),
-    diffHeaderHeight: height(workbench.headerHeight),
-  };
-
-  probe.remove();
-  metricsBySize.set(codeFontSize, made);
-
-  return made;
-}
-
 const onPostRender: CodeViewReactOptions<StackNote, undefined>["onPostRender"] = (
   node,
   _instance,
@@ -182,6 +150,11 @@ export interface ChangesStackHandle {
   readonly reveal: (path: string) => void;
 }
 
+export interface ChangesStaging {
+  readonly state: (path: string) => StagedState | undefined;
+  readonly onChange: (path: string, staged: boolean) => void;
+}
+
 interface HeaderInputs {
   readonly sources: ReadonlyMap<string, ChangesStackItem>;
   readonly collapsed: ReadonlySet<string>;
@@ -190,6 +163,7 @@ interface HeaderInputs {
   readonly onToggleCollapsed: (path: string) => void;
   readonly onViewedChange: (path: string, viewed: boolean) => void;
   readonly onRevertPath: ((path: string) => void) | undefined;
+  readonly staging: ChangesStaging | undefined;
   readonly onExpand: (path: string) => void;
   readonly onComment: (id: string) => void;
 }
@@ -202,6 +176,7 @@ interface HeaderView {
   readonly viewed: ViewedState;
   readonly demand: ((path: string) => () => void) | undefined;
   readonly revertable: boolean;
+  readonly staged: StagedState | undefined;
   readonly commentable: boolean;
 }
 
@@ -236,6 +211,8 @@ function createHeaderStore() {
 
 type HeaderStore = ReturnType<typeof createHeaderStore>;
 
+const keptComments = new Map<string, { readonly comment: DiffComment; readonly words: string }>();
+
 /**
  * Pierre's `CodeView` drops a scroll request on a root with no layout, so one made while the panel
  * is hidden would be lost.
@@ -258,6 +235,8 @@ export function ChangesStack({
   viewedState,
   onViewedChange,
   onRevertPath,
+  staging,
+  commentKey,
   onScrollTop,
   onActivePath,
   onDemandPatch,
@@ -279,6 +258,9 @@ export function ChangesStack({
   readonly viewedState: (path: string) => ViewedState;
   readonly onViewedChange: (path: string, viewed: boolean) => void;
   readonly onRevertPath?: (path: string) => void;
+  readonly staging?: ChangesStaging;
+  /** Names the changes a comment being written belongs to, which outlives this list of them. */
+  readonly commentKey: string;
   readonly onScrollTop: (scrollTop: number, activePath: string | undefined) => void;
   readonly onActivePath: (path: string) => void;
   readonly onDemandPatch?: (path: string) => () => void;
@@ -289,8 +271,15 @@ export function ChangesStack({
   const restore = useRef<number | undefined>(scrollTop);
   const appliedFocusRevision = useRef(0);
   const [codeItems] = useState(createChangesCodeViewItems);
-  const [comment, setComment] = useState<DiffComment | undefined>(undefined);
-  const commentWords = useRef("");
+  const [comment, showComment] = useState(() => keptComments.get(commentKey)?.comment);
+  const commentWords = useRef(keptComments.get(commentKey)?.words ?? "");
+
+  const setComment = (next: DiffComment | undefined): void => {
+    if (next === undefined) keptComments.delete(commentKey);
+    else keptComments.set(commentKey, { comment: next, words: commentWords.current });
+    showComment(next);
+  };
+
   const model = codeItems(items, collapsedPaths, comment);
   const collapsed = new Set(collapsedPaths);
 
@@ -316,7 +305,7 @@ export function ChangesStack({
     expansionLineCount: EXPANSION_LINE_COUNT,
     stickyHeaders: true,
     layout: STACK_LAYOUT,
-    itemMetrics: stackMetrics(shown.codeFontSize),
+    itemMetrics: diffMetrics(shown.codeFontSize, workbench.headerHeight),
     unsafeCSS: STACK_CSS,
     onPostRender,
     searchOptions: { disableShortcuts: true, renderSearchPanel },
@@ -377,6 +366,7 @@ export function ChangesStack({
     onToggleCollapsed,
     onViewedChange,
     onRevertPath,
+    staging,
     onExpand,
     onComment: (id) => {
       const path = model.sourceById.get(id)?.path;
@@ -419,6 +409,7 @@ export function ChangesStack({
         initialWords={commentWords.current}
         onWords={(words) => {
           commentWords.current = words;
+          keptComments.set(commentKey, { comment: metadata.comment, words });
         }}
         onCancel={closeComment}
         onSend={(words) => {
@@ -564,8 +555,21 @@ function StackHeader({
       onOpenChange={() => headers.get()?.onToggleCollapsed(path)}
       data-change-path={path}
       data-slot="change-header"
-      xstyle={[styles.headerRow, hairline.blockEnd]}
+      xstyle={[
+        styles.headerRow,
+        view.staged !== undefined && styles.headerRowStaging,
+        hairline.blockEnd,
+      ]}
     >
+      {view.staged !== undefined && (
+        <Checkbox
+          checked={view.staged === "staged"}
+          indeterminate={view.staged === "partly"}
+          aria-label={`Stage ${path}`}
+          title={stageTitle(view.staged)}
+          onCheckedChange={(next) => headers.get()?.staging?.onChange(path, next)}
+        />
+      )}
       <Collapsible.Trigger
         variant="plain"
         aria-label={collapsed ? `Expand ${path}` : `Collapse ${path}`}
@@ -617,6 +621,19 @@ function StackHeader({
   );
 }
 
+function stageTitle(state: StagedState): string {
+  switch (state) {
+    case "staged":
+      return "Unstage File";
+    case "partly":
+      return "Partly staged. Stage the rest.";
+    case "unstaged":
+      return "Stage File";
+    case "conflicted":
+      return "Mark as Resolved";
+  }
+}
+
 function headerView(inputs: HeaderInputs | undefined, id: string): HeaderView | undefined {
   const source = inputs?.sources.get(id);
 
@@ -629,7 +646,8 @@ function headerView(inputs: HeaderInputs | undefined, id: string): HeaderView | 
     collapsed: inputs.collapsed.has(source.path),
     viewed: inputs.viewedState(source.path),
     demand: inputs.demand,
-    revertable: inputs.onRevertPath !== undefined,
+    revertable: inputs.onRevertPath !== undefined && !namesRepository(source.path),
+    staged: inputs.staging?.state(source.path),
     commentable: source.kind === "diff",
   };
 }
@@ -645,6 +663,7 @@ function sameHeaderView(left: HeaderView | undefined, right: HeaderView | undefi
     left.viewed === right.viewed &&
     left.demand === right.demand &&
     left.revertable === right.revertable &&
+    left.staged === right.staged &&
     left.commentable === right.commentable
   );
 }

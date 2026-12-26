@@ -6,7 +6,6 @@ import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { ManageProviders } from "../models/picker.tsx";
 import type { Recovery } from "@nyte-ai/sdk/view";
 import { useTranscriptScope } from "./transcript-context.ts";
-import type { TranscriptRecovery } from "./transcript-context.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
 export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): ReactElement | null {
@@ -17,7 +16,9 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
 
   switch (recovery) {
     case "compact":
-      return <CompactButton compact={scope.compact} />;
+      return (
+        <WorkButton label="Compact Chat" failed="Couldn't compact the chat" work={scope.compact} />
+      );
     case "sign-in":
       return openProviders === undefined ? null : (
         <Button variant="ghost" onClick={openProviders}>
@@ -26,6 +27,12 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
       );
     case "switch-model":
       return <ChatModelChip {...scope.model} />;
+    case "new-chat":
+      return scope.newChat === undefined ? null : (
+        <Button variant="ghost" onClick={scope.newChat}>
+          New Chat
+        </Button>
+      );
     default: {
       const _exhaustive: never = recovery;
 
@@ -34,32 +41,36 @@ export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): R
   }
 }
 
-function CompactButton({
-  compact: compactChat,
-}: {
-  readonly compact: TranscriptRecovery["compact"];
-}): ReactElement {
-  const [compacting, setCompacting] = useState(false);
+export function RetryButton({ go }: { readonly go: () => Promise<void> }): ReactElement {
+  return <WorkButton label="Try Again" failed="Couldn't try again" work={go} />;
+}
 
-  const compact = async (): Promise<void> => {
-    setCompacting(true);
+function WorkButton({
+  label,
+  failed,
+  work,
+}: {
+  readonly label: string;
+  readonly failed: string;
+  readonly work: () => Promise<void>;
+}): ReactElement {
+  const [working, setWorking] = useState(false);
+
+  const press = async (): Promise<void> => {
+    setWorking(true);
 
     try {
-      await compactChat();
+      await work();
     } catch (cause: unknown) {
-      toast.add({
-        type: "error",
-        title: "Couldn't compact the chat",
-        description: errorMessage(cause),
-      });
+      toast.add({ type: "error", title: failed, description: errorMessage(cause) });
     }
 
-    setCompacting(false);
+    setWorking(false);
   };
 
   return (
-    <Button variant="ghost" loading={compacting} onClick={() => void compact()}>
-      Compact Chat
+    <Button variant="ghost" loading={working} onClick={() => void press()}>
+      {label}
     </Button>
   );
 }

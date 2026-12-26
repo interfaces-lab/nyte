@@ -1,11 +1,9 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
-import { TooltipProvider } from "@nyte-ai/ui/tooltip";
-import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
-import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
+import { mountCode } from "./mount-code.tsx";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -186,23 +184,15 @@ export async function run(): Promise<string> {
   applyAppearance(deviceSettings);
   ensureHighlighterPreloaded(["typescript"]);
 
-  const host = document.createElement("div");
-
-  host.style.cssText = "width:100vw;height:100vh;display:flex;";
-  document.body.append(host);
-  const root = createRoot(host);
+  const view = mountCode({
+    connection: stubConnection(),
+    folder: FOLDER,
+    initialSidebarOpen: true,
+    flex: true,
+  });
 
   try {
-    root.render(
-      <TooltipProvider>
-        <App
-          connection={stubConnection()}
-          folder={FOLDER}
-          settings={deviceSettings}
-          initialSidebarOpen={true}
-        />
-      </TooltipProvider>,
-    );
+    view.render();
     await wait(350);
 
     await sendKey({ key: "p", code: "KeyP", keyCode: 80, modifiers: 4 });
@@ -252,7 +242,6 @@ export async function run(): Promise<string> {
       scrolledAfterTabSwitch,
     });
   } finally {
-    root.unmount();
-    host.remove();
+    view.unmount();
   }
 }

@@ -37,7 +37,7 @@ test("a render with the same open files and diagnostics works nothing out again,
     call: (...asked: readonly unknown[]) => {
       calls.push(asked);
 
-      return Promise.resolve({ diagnostics: [], answer: { state: "complete" } });
+      return Promise.resolve({ diagnostics: [], checkers: [], answer: { state: "complete" } });
     },
   } as unknown as Connection;
   const root = createRoot(document.createElement("div"));
@@ -66,5 +66,46 @@ test("a render with the same open files and diagnostics works nothing out again,
   expect(read).toBe(before);
   await render(held, found(2));
   expect(read).toBeGreaterThan(before);
+  await act(async () => root.unmount());
+});
+
+test.each([
+  [
+    { state: "unavailable", reason: "pyright is not installed" },
+    0,
+    "Unavailable: pyright is not installed",
+    "",
+  ],
+  [
+    { state: "partial", unchecked: [{ what: "b.py", why: "pyright is not installed" }] },
+    1,
+    "Partial. Not checked: b.py (pyright is not installed).",
+    "No problems in the files that were checked.",
+  ],
+  [{ state: "complete" }, 1, "", "No problems in open files."],
+])("an empty list after %o says what of the files is clean", async (answer, files, note, says) => {
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one call the panel makes
+  const connection = {
+    supports: () => true,
+    call: () => Promise.resolve({ diagnostics: [], checkers: [{ name: "fake", files }], answer }),
+  } as unknown as Connection;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+
+  await act(async () => {
+    root.render(
+      <ProblemsPanel
+        connection={connection}
+        folder="/repo"
+        paths={["a.py", "b.py"]}
+        diagnostics={[]}
+        onSelect={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+  });
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(host.querySelector('[role="note"]')?.textContent ?? "").toBe(note);
+  expect(host.querySelector("[aria-busy]")?.textContent).toBe(says);
   await act(async () => root.unmount());
 });

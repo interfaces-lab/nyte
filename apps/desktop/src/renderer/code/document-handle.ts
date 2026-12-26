@@ -1,16 +1,66 @@
 import type { Editor } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { useState } from "react";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
+import { toast } from "@nyte-ai/ui/toast";
+import { errorMessage } from "../../shared/error-message.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
+import { placeSelection } from "./document-dom.ts";
+import { documentSaves } from "./document-saves.ts";
 import type { DocumentDebug } from "./document-debug.ts";
+import { baseName } from "./format.ts";
 import type { DocumentReview } from "./review-session.ts";
 
 export type DocumentHandle = ReturnType<typeof documentHandle>;
 
 export type MarkdownView = "document" | "source";
 
+/** What the user asks of a document. Each says why when it fails, with a way to ask again. */
+export function documentRequests(input: {
+  readonly connection: Pick<Connection, "state">;
+  readonly path: string;
+  readonly session: Pick<DocumentSession, "discard" | "mergeFile">;
+  readonly save: (overwrite: boolean) => Promise<void>;
+}) {
+  const id = `document:${input.path}`;
+  const name = baseName(input.path);
+
+  const attempt = async (title: string, work: () => Promise<void>): Promise<void> => {
+    if (input.connection.state.get().kind === "open") toast.close(id);
+    else {
+      toast.add({ id, type: "loading", title: "Waiting for the Nyte server", timeout: 0 });
+    }
+    try {
+      await work();
+      toast.close(id);
+    } catch (cause: unknown) {
+      if (cause instanceof ServerError && cause.code === "conflict") {
+        toast.close(id);
+
+        return;
+      }
+      toast.add({
+        id,
+        type: "error",
+        title,
+        description: errorMessage(cause),
+        actionProps: { children: "Try Again", onClick: () => void attempt(title, work) },
+      });
+    }
+  };
+
+  return {
+    save: (overwrite = false) =>
+      attempt(`Couldn’t save ${name}`, () => input.save(overwrite)),
+    merge: () => attempt(`Couldn’t merge ${name}`, input.session.mergeFile),
+    takeFile: () => attempt(`Couldn’t reload ${name}`, input.session.discard),
+  };
+}
+
 function documentHandle(input: {
+  readonly connection: Pick<Connection, "state">;
   readonly path: string;
   readonly session: DocumentSession;
   readonly editor: () => Editor<"file"> | undefined;
@@ -24,19 +74,24 @@ function documentHandle(input: {
 }) {
   const { session } = input;
 
+  const save = async (overwrite: boolean): Promise<void> => {
+    await session.save(overwrite);
+    input.onSaved();
+    documentSaves.notify();
+  };
+
   return {
+    ask: documentRequests({ connection: input.connection, path: input.path, session, save }),
     edited: session.edited,
     flush: session.flush,
     actions: input.actions,
-    save: async (overwrite: boolean): Promise<void> => {
-      await session.save(overwrite);
-      input.onSaved();
-    },
+    save,
+    unsaved: session.unsaved,
     editor: input.editor,
     lineCount: (): number =>
       input.editor()?.getEditState()?.document?.lineCount ?? session.text().split("\n").length,
     focus: input.onFocusRequest,
-    scrollToLine: (line: number, column?: number): void => {
+    scrollToLine: (line: number, column?: number, length?: number): void => {
       const targetLine = Math.max(1, line);
       const current = input.editor();
       const attached = current?.getFile() !== undefined ? current : undefined;
@@ -44,14 +99,15 @@ function documentHandle(input: {
       if (attached === undefined && input.reveal(targetLine)) return;
 
       if (attached !== undefined) {
-        const doc = attached.getEditState()?.document;
-        const maxLine = doc === undefined ? targetLine - 1 : Math.max(0, doc.lineCount - 1);
-        const zeroLine = Math.min(maxLine, targetLine - 1);
-        const lineLength = doc?.getLineLength(zeroLine) ?? 0;
-        const zeroColumn = column === undefined ? 0 : Math.max(0, Math.min(lineLength, column - 1));
-        const at = { line: zeroLine, character: zeroColumn };
+        const place = {
+          line: targetLine,
+          ...(column === undefined ? {} : { column }),
+          ...(length === undefined ? {} : { length }),
+        };
 
-        attached.setViewState({ selections: [{ start: at, end: at, direction: 0 }] });
+        attached.setViewState({
+          selections: [placeSelection(attached.getEditState()?.document, place)],
+        });
       }
 
       input.viewer()?.scrollTo({

@@ -10,11 +10,21 @@ function fakePages(guest: () => Promise<WebContents | undefined>) {
   const open = new Map<string, { id: string; address?: string }>();
   const events: BrowserEvent[] = [];
   const loaded: string[] = [];
-  const shared: { id: string; shared: string; address: string; operations: number }[] = [];
+  const shared: {
+    id: string;
+    shared: string;
+    address: string;
+    operations: number;
+    design?: { on: boolean };
+    pressed?: unknown[];
+  }[] = [];
+  const owners: unknown[] = [];
+  const driven: string[] = [];
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- a registry with only what opening and closing a page use, and no window
   const surfaces = {
     emit: (event: BrowserEvent) => events.push(event),
-    retain: (id: string) => {
+    retain: (id: string, _holder: unknown, owner: unknown) => {
+      owners.push(owner);
       const page = open.get(id) ?? { id, operations: 0, holders: new Map(), dialogs: {} };
 
       open.set(id, page);
@@ -32,6 +42,7 @@ function fakePages(guest: () => Promise<WebContents | undefined>) {
     guest,
     reclaimIdle: () => undefined,
     touch: () => undefined,
+    driven: (page: { id: string }, chat: string) => driven.push(`${page.id} ${chat}`),
   } as unknown as AgentSurfaces;
   const pages = agentBrowserPages({
     nyteHome: "/tmp/nyte-test",
@@ -43,7 +54,7 @@ function fakePages(guest: () => Promise<WebContents | undefined>) {
   const act = (action: Parameters<Act>[0]["action"], args: Parameters<Act>[0]["args"]) =>
     pages.act({ chat: "chat_a", run: "run_a", action, args }, answering);
 
-  return { pages, act, events, loaded, shared };
+  return { pages, act, events, loaded, shared, owners, driven };
 }
 
 const noWindow = () => Promise.resolve(undefined);
@@ -116,4 +127,30 @@ test("an agent finds the tabs its folder shares, can't close them, and loses the
 
   shared.length = 0;
   await expect(act("snapshot", { page: "t1" })).rejects.toThrow('"t1" was not found');
+});
+
+test("a page an agent opens belongs to its chat's folder", async () => {
+  const { act, owners } = fakePages(noWindow);
+
+  await act("open", { url: "https://a.test/" }).catch(() => undefined);
+  expect(owners).toEqual([{ kind: "project", path: "/repo" }]);
+});
+
+test("a shared tab names the chat that uses it, and Design Mode turns the agent's clicks away", async () => {
+  const { act, shared, driven } = fakePages(noWindow);
+  const design = { on: true };
+
+  shared.push({
+    id: "tab",
+    shared: "t1",
+    address: "https://mine.test/",
+    operations: 0,
+    design,
+    pressed: [],
+  });
+  await expect(act("click", { page: "t1", ref: "r1" })).rejects.toThrow("Design Mode");
+  expect(driven).toEqual(["tab chat_a"]);
+
+  design.on = false;
+  await expect(act("click", { page: "t1", ref: "r1" })).rejects.toThrow(NO_WINDOW);
 });

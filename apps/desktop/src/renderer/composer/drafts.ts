@@ -26,6 +26,7 @@ export interface DraftStart {
   readonly thinking?: StoreThinking;
   readonly answers?: "chat" | "code" | undefined;
   readonly worktree?: DraftWorktree | undefined;
+  readonly folder?: string | null;
 }
 
 const NO_START: DraftStart = {};
@@ -84,6 +85,7 @@ const storedDraftSchema = Type.Object(
           worktree: Type.Optional(
             Type.Object({ from: Type.Optional(Type.String({ minLength: 1 })) }, strict),
           ),
+          folder: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
         },
         strict,
       ),
@@ -179,6 +181,7 @@ export class ComposerDrafts {
   private publishTimer: ReturnType<typeof setTimeout> | undefined;
   private savedIndex = "";
   private listed: ReadonlyMap<string, ListedDraft> | undefined;
+  private inFolders: ReadonlyMap<string, string | null> | undefined;
 
   constructor(
     storage?: StorageArea,
@@ -289,6 +292,7 @@ export class ComposerDrafts {
     for (const listener of this.keyed.get(owner) ?? []) listener();
     this.pending.add(owner);
     this.schedule();
+    if (choice.folder !== undefined && choice.folder !== previous?.start?.folder) this.emit();
   }
 
   forget(owner: DraftOwner): void {
@@ -299,6 +303,18 @@ export class ComposerDrafts {
     this.changed(owner, persistedDraft(previous.draft), EMPTY_DRAFT.composer);
     this.release(previous.draft, EMPTY_DRAFT);
     this.emit();
+  }
+
+  restoreDraft(owner: DraftOwner, kept: KeptDraft): void {
+    this.kept.set(owner, kept);
+    this.changed(owner, EMPTY_DRAFT.composer, persistedDraft(kept.draft));
+    this.emit();
+  }
+
+  forgetChat(chat: IdChat): void {
+    for (const owner of this.kept.keys()) {
+      if (owner === `chat:${chat}` || owner.startsWith(`chat:${chat}:`)) this.forget(owner);
+    }
   }
 
   private release(before: ComposerDraft, after: ComposerDraft): void {
@@ -344,6 +360,18 @@ export class ComposerDrafts {
     );
 
     return this.listed;
+  };
+
+  readonly folders = (): ReadonlyMap<string, string | null> => {
+    this.inFolders ??= new Map(
+      [...this.kept].flatMap(([owner, { start }]) =>
+        owner.startsWith("tab:") && start?.folder !== undefined
+          ? [[owner.slice(4), start.folder]]
+          : [],
+      ),
+    );
+
+    return this.inFolders;
   };
 
   private changed(owner: DraftOwner, before: ComposerView, after: ComposerView): void {
@@ -412,6 +440,7 @@ export class ComposerDrafts {
     clearTimeout(this.publishTimer);
     this.publishTimer = undefined;
     this.listed = undefined;
+    this.inFolders = undefined;
 
     for (const listener of this.listeners) listener();
   };
@@ -448,44 +477,101 @@ export class ComposerDrafts {
     if (!Value.Check(indexSchema, index)) return;
 
     for (const owner of index.filter(namesDraftOwner)) {
-      const record: unknown = readJson(storage, `${STORAGE_KEY}:${owner}`);
+      const kept = this.readStored(storage, owner);
 
-      if (!Value.Check(storedDraftSchema, record)) continue;
-      const { text, selectionStart, selectionEnd } = record.document;
-
-      const attachments = record.attachments.map((stored): ComposerAttachment => {
-        if (stored.preview === undefined) {
-          return { kind: "file", id: stored.id, name: stored.name, upload: stored.upload };
-        }
-        this.previews.set(stored.id, stored.preview);
-
-        return {
-          kind: "image",
-          id: stored.id,
-          name: stored.name,
-          previewUrl: stored.preview,
-          upload: stored.upload,
-        };
-      });
-
-      this.kept.set(owner, {
-        draft: {
-          composer: {
-            document: {
-              text,
-              selectionStart: Math.min(selectionStart, text.length),
-              selectionEnd: Math.min(selectionEnd, text.length),
-            },
-            attachments,
-          },
-          edit: undefined,
-        },
-        updatedAt: record.updatedAt,
-        ...(record.chat === undefined ? {} : { chat: record.chat }),
-        ...(record.start === undefined ? {} : { start: record.start }),
-      });
+      if (kept !== undefined) this.kept.set(owner, kept);
     }
     this.savedIndex = JSON.stringify(index);
+  }
+
+  private readStored(storage: StorageArea, owner: DraftOwner): KeptDraft | undefined {
+    const record: unknown = readJson(storage, `${STORAGE_KEY}:${owner}`);
+
+    if (!Value.Check(storedDraftSchema, record)) return undefined;
+    const { text, selectionStart, selectionEnd } = record.document;
+    const held = this.kept.get(owner)?.draft.composer.attachments ?? [];
+
+    const attachments = record.attachments.map((stored): ComposerAttachment => {
+      const known = held.find((attachment) => attachment.id === stored.id);
+
+      if (known !== undefined) return known;
+
+      if (stored.preview === undefined) {
+        return { kind: "file", id: stored.id, name: stored.name, upload: stored.upload };
+      }
+      this.previews.set(stored.id, stored.preview);
+
+      return {
+        kind: "image",
+        id: stored.id,
+        name: stored.name,
+        previewUrl: stored.preview,
+        upload: stored.upload,
+      };
+    });
+
+    return {
+      draft: {
+        composer: {
+          document: {
+            text,
+            selectionStart: Math.min(selectionStart, text.length),
+            selectionEnd: Math.min(selectionEnd, text.length),
+          },
+          attachments,
+        },
+        edit: undefined,
+      },
+      updatedAt: record.updatedAt,
+      ...(record.chat === undefined ? {} : { chat: record.chat }),
+      ...(record.start === undefined ? {} : { start: record.start }),
+    };
+  }
+
+  /** Takes over what another window stored under `key`. What was typed here since stays. */
+  adopt(key: string): void {
+    const storage = this.storage;
+
+    if (storage === undefined) return;
+
+    if (key === STORAGE_KEY) {
+      this.savedIndex = storage.getItem(key) ?? "";
+
+      return;
+    }
+    const owner = key.slice(STORAGE_KEY.length + 1);
+
+    if (!key.startsWith(`${STORAGE_KEY}:`) || !namesDraftOwner(owner) || this.pending.has(owner)) {
+      return;
+    }
+    const previous = this.kept.get(owner);
+    const stored = this.readStored(storage, owner);
+    const before = previous?.draft ?? EMPTY_DRAFT;
+    const composer = stored?.draft.composer ?? EMPTY_DRAFT.composer;
+
+    const sameContent =
+      composer.document.text === before.composer.document.text &&
+      composer.attachments.length === before.composer.attachments.length &&
+      composer.attachments.every(({ id }, at) => id === before.composer.attachments[at]?.id);
+
+    if (
+      sameContent &&
+      (stored === undefined ||
+        (stored.chat === previous?.chat &&
+          JSON.stringify(stored.start) === JSON.stringify(previous?.start)))
+    ) {
+      return;
+    }
+    const draft: ComposerDraft = sameContent ? before : { composer, edit: before.edit };
+
+    if (stored !== undefined) this.kept.set(owner, { ...stored, draft });
+    else if (previous !== undefined && draft.edit !== undefined) {
+      this.kept.set(owner, { ...previous, draft });
+    } else this.kept.delete(owner);
+
+    this.release(before, draft);
+    for (const listener of this.keyed.get(owner) ?? []) listener();
+    this.emit();
   }
 
   private flush(): void {
@@ -533,6 +619,14 @@ export class ComposerDrafts {
 export const composerDrafts = new ComposerDrafts(
   globalThis.window === undefined ? undefined : window.localStorage,
 );
+
+if (globalThis.window !== undefined) {
+  window.addEventListener("storage", (event) => {
+    if (event.storageArea === window.localStorage && event.key !== null) {
+      composerDrafts.adopt(event.key);
+    }
+  });
+}
 
 export function useComposerDraft(
   owner: DraftOwner,

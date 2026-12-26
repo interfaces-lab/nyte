@@ -17,10 +17,13 @@ import type { FeedState } from "@nyte-ai/sdk/react";
 import { openExternal } from "../lib/open-external.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { PairDeviceDialog, usePairingFeed } from "./pair-device.tsx";
-import type { SettingChange } from "./notifications.tsx";
 import { OptionSelect, SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
+import { useSettingChanges } from "./server-settings.tsx";
+import type { SettingChange } from "./server-settings.tsx";
 import { ServerCard } from "./server-card.tsx";
 import type { ServerInfo } from "./server-card.tsx";
+import { TrustedFolders } from "./trusted-folders.tsx";
+import { serverThere } from "./server-state.ts";
 import type { ServerState } from "./server-state.ts";
 import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
@@ -67,41 +70,63 @@ function account(status: TailscaleStatus): { readonly title: string; readonly de
 }
 
 function addressProgress(status: TailscaleStatus): string {
+  if (status.state === "stopped") return status.error ?? "Stopped.";
   if (status.https === "unavailable") {
-    return "Turn on MagicDNS and HTTPS certificates in the Tailscale admin console. Nyte keeps trying.";
+    return (
+      status.error ??
+      "Turn on MagicDNS and HTTPS certificates in the Tailscale admin console. Nyte keeps trying."
+    );
   }
   if (status.state === "needs_login") return "Sign in to Tailscale to get an address.";
-  if (status.state === "stopped") return status.error ?? "Stopped.";
   if (status.state === "running") return "Waiting for an HTTPS certificate…";
 
   return "Joining your tailnet…";
 }
 
+const NAME_BYTES = 64;
+
 function NameRow({
+  connection,
   name,
-  pending,
-  onRename,
 }: {
+  readonly connection: Connection;
   readonly name: string;
-  readonly pending: boolean;
-  readonly onRename: (name: string) => void;
 }): ReactElement {
   const [draft, setDraft] = useState(name);
+  const next = draft.trim();
+  const tooLong = new TextEncoder().encode(next).length > NAME_BYTES;
+  const rename = useMutation({
+    mutationFn: (to: string) => connection.call("server.rename", { name: to }),
+    onError: (cause) => {
+      setDraft(name);
+      toast.add({
+        type: "error",
+        title: "Couldn't change the name.",
+        description: errorMessage(cause),
+        id: "remote-access",
+      });
+    },
+  });
 
   const commit = (): void => {
-    const next = draft.trim();
-
-    if (next !== "" && next !== name) onRename(next);
+    if (next !== "" && next !== name && !tooLong) rename.mutate(next);
   };
 
   return (
-    <SettingsRow title="Name" description="Paired devices and the menu bar show this name">
+    <SettingsRow
+      title="Name"
+      description={
+        tooLong
+          ? "This name is too long. Shorten it to save it"
+          : "Paired devices and the menu bar show this name"
+      }
+    >
       <Input
         aria-label="Name"
+        aria-invalid={tooLong || undefined}
         value={draft}
         placeholder={name}
-        maxLength={64}
-        disabled={pending}
+        disabled={rename.isPending}
         onChange={(event) => setDraft(event.currentTarget.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -378,18 +403,12 @@ const SNAPSHOT_DAYS = [7, 14, 30, 90, 365];
 
 function AgentRows({
   connection,
-  settings,
+  settings: saved,
 }: {
   readonly connection: Connection;
   readonly settings: readonly SettingsSetting[];
 }): ReactElement | null {
-  const change = useMutation({
-    mutationFn: async (changes: readonly SettingChange[]) => {
-      for (const each of changes) await connection.call("settings.set", each);
-    },
-    onError: (cause) =>
-      toast.add({ type: "error", title: `Couldn't change the setting: ${errorMessage(cause)}` }),
-  });
+  const { settings, change } = useSettingChanges(connection, saved);
   const sleep = sleepChoice(settings);
   const declared = find(settings, "agents.sleep")?.choices;
   const snapshots = find(settings, "storage.snapshot_days");
@@ -410,7 +429,7 @@ function AgentRows({
                 : declared.map((choice) => ({ value: choice.value, label: choice.title }))
             }
             value={sleep}
-            onValueChange={(next) => change.mutate(sleepChanges(settings, next))}
+            onValueChange={(next) => void change(sleepChanges(settings, next))}
           />
         </SettingsRow>
       )}
@@ -425,7 +444,7 @@ function AgentRows({
                 label: `${String(count)} ${count === 1 ? "day" : "days"}`,
               }))}
             value={kept === undefined ? null : String(kept)}
-            onValueChange={(next) => change.mutate([{ id: snapshots.id, value: Number(next) }])}
+            onValueChange={(next) => void change([{ id: snapshots.id, value: Number(next) }])}
           />
         </SettingsRow>
       )}
@@ -483,23 +502,13 @@ export function ServerSettings({
     onError: failed("sign out of Tailscale"),
   });
 
-  const rename = useMutation({
-    mutationFn: (name: string) => connection.call("server.rename", { name }),
-    onError: failed("change the name"),
-  });
-
-  const running = server.status !== "stopped";
+  const running = serverThere(server.status);
 
   return (
     <>
       <ServerCard server={server} info={info}>
         {running && data !== undefined && (
-          <NameRow
-            key={data.name}
-            name={data.name}
-            pending={rename.isPending}
-            onRename={(name) => rename.mutate(name)}
-          />
+          <NameRow key={data.name} connection={connection} name={data.name} />
         )}
       </ServerCard>
       {running && status?.enabled === true && (
@@ -523,6 +532,7 @@ export function ServerSettings({
       )}
       {running && <PairedDevices connection={connection} />}
       {running && <AgentRows connection={connection} settings={settings} />}
+      {running && <TrustedFolders connection={connection} />}
       {pairing && (
         <PairDeviceDialog
           connection={connection}

@@ -24,6 +24,7 @@ export const SECTIONS = [
   "hidden",
   "browser",
   "memory",
+  "onboarding",
   "code",
 ] as const;
 

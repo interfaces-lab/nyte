@@ -10,11 +10,11 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { VirtualList } from "@nyte-ai/ui/virtual-list";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
 import { baseName } from "./format.ts";
-import { useOutlineUnavailable } from "./outline-unavailable.ts";
+import { outlineNote, useOutlineUnavailable } from "./outline-unavailable.ts";
 
 interface OutlineEntry {
   readonly name: string;
@@ -27,7 +27,8 @@ interface OutlineEntry {
 
 interface OutlineProps {
   readonly path: string | undefined;
-  readonly symbols: readonly OutlineEntry[];
+  /** Undefined until the file has answered with its symbols. */
+  readonly symbols: readonly OutlineEntry[] | undefined;
   readonly cursorSlot?: string | undefined;
   readonly onSelectLine: (line: number) => void;
 }
@@ -70,7 +71,15 @@ export function OutlineSection({
   );
 }
 
-function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): ReactElement {
+const NO_SYMBOLS: readonly OutlineEntry[] = [];
+
+function Outline({
+  path,
+  symbols: answered,
+  cursorSlot,
+  onSelectLine,
+}: OutlineProps): ReactElement {
+  const symbols = answered ?? NO_SYMBOLS;
   const [filterState, setFilterState] = useState<{
     readonly path: string | undefined;
     readonly value: string;
@@ -86,6 +95,23 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
     terms.length === 0 ? symbols : symbols.filter((symbol) => matchesFilter(symbol, terms));
   const fileName = path === undefined ? undefined : baseName(path);
 
+  const root = useRef<HTMLDivElement>(null);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- scrolls the virtual list to the symbol at the caret, which can be a row it has not drawn
+  useLayoutEffect(() => {
+    const list = root.current?.querySelector<HTMLElement>('[role="list"]');
+    const index = activeSymbol === undefined ? -1 : filtered.indexOf(activeSymbol);
+    const height = list?.querySelector<HTMLElement>("[data-index]")?.offsetHeight ?? 0;
+
+    if (list == null || index < 0 || list.matches(":hover")) return;
+    const top = index * height;
+
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + height > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + height - list.clientHeight;
+    }
+  }, [activeSymbol, filtered]);
+
   if (path === undefined) {
     return (
       <div {...props(styles.root)}>
@@ -95,7 +121,7 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
   }
 
   return (
-    <div {...props(styles.root)}>
+    <div ref={root} {...props(styles.root)}>
       <div {...props(styles.header)}>
         <div title={path} {...props(styles.fileIdentity)}>
           <FileTypeIcon path={path} />
@@ -126,8 +152,10 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
       {filtered.length === 0 ? (
         <p {...props(text.sm, styles.empty)}>
           {symbols.length === 0 && unavailable !== undefined
-            ? `Unavailable: ${unavailable}`
-            : "No symbols found."}
+            ? outlineNote(unavailable)
+            : answered === undefined
+              ? "Loading symbols…"
+              : "No symbols found."}
         </p>
       ) : (
         <VirtualList

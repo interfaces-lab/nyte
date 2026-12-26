@@ -8,12 +8,17 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { useRef, useState } from "react";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { PathDetail } from "../editing/path-detail.tsx";
 import { paletteTabStyles } from "../editing/palette-tabs.stylex.ts";
 import { fuzzyScore, searchPaths } from "@nyte-ai/sdk/view";
 import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
 import { WORKSPACE_SYMBOL_PREFIX } from "./workspace-symbols.ts";
+import { outlineNote } from "./outline-unavailable.ts";
 import type { WorkspaceSymbolResults } from "./workspace-symbols.ts";
 
 const FILE_MATCH_LIMIT = 50;
@@ -38,13 +43,23 @@ interface CommandMenuProps {
   readonly query: string | undefined;
   readonly files: readonly string[];
   readonly filesLoading: boolean;
+  /** Why the folder's files could not be listed. */
+  readonly filesFailure?: string | undefined;
+  /** The server left files out of the listing. */
+  readonly filesTruncated?: boolean;
+  /** Files to offer first while nothing is typed, the last used one first. */
+  readonly recent?: readonly string[];
   readonly commands: readonly MenuCommand[];
-  readonly symbols?: readonly CommandSymbol[];
+  /** Undefined until the file in front has answered with its symbols. */
+  readonly symbols?: readonly CommandSymbol[] | undefined;
+  readonly symbolsUnavailable?: string | undefined;
   readonly workspaceSymbols?: WorkspaceSymbolResults;
   readonly activeFileLineCount?: number;
   readonly activePath?: string;
   readonly onQueryChange: (query: string) => void;
   readonly onClose: () => void;
+  /** What takes the keyboard focus when the menu closes with nothing chosen, as `finalFocus`. */
+  readonly returnFocus?: () => HTMLElement | boolean;
   readonly onOpenFile: (path: string, inSplit: boolean) => void;
   readonly onGoToLine?: (line: number, column?: number) => void;
   readonly onOpenSymbol?: (symbol: WorkspaceSymbolItem, inSplit: boolean) => void;
@@ -112,8 +127,8 @@ const TABS = [
     value: "files",
     prefix: "",
     label: "Files",
-    title: "Quick Open",
-    placeholder: "Open a file…",
+    title: "Go to File",
+    placeholder: "Go to file…",
     shortcut: ["⌘", "P"],
   },
   {
@@ -127,9 +142,9 @@ const TABS = [
   {
     value: "workspace",
     prefix: WORKSPACE_SYMBOL_PREFIX,
-    label: "Workspace Symbols",
-    title: "Go to Symbol in Workspace",
-    placeholder: "Search symbols in the project…",
+    label: "Folder Symbols",
+    title: "Go to Symbol in Folder",
+    placeholder: "Go to symbol in folder…",
     shortcut: ["⌘", "T"],
   },
   {
@@ -175,8 +190,23 @@ function parseMode(query: string): MenuMode {
   return { kind: "files", needle: query.trim().toLocaleLowerCase() };
 }
 
-function fileRows(files: readonly string[], needle: string): readonly MenuRow[] {
-  return searchPaths(files, needle, FILE_MATCH_LIMIT).map((path): MenuRow => {
+function fileRows(
+  files: readonly string[],
+  needle: string,
+  recent: readonly string[],
+): readonly MenuRow[] {
+  let paths = searchPaths(files, needle, FILE_MATCH_LIMIT);
+
+  if (needle === "") {
+    const listed = new Set(files.filter((path) => recent.includes(path)));
+
+    paths = [
+      ...recent.filter((path) => listed.has(path)),
+      ...paths.filter((path) => !listed.has(path)),
+    ];
+  }
+
+  return paths.map((path): MenuRow => {
     const slash = path.lastIndexOf("/");
 
     return {
@@ -260,7 +290,7 @@ function buildRows(input: {
       }));
 
     case "line": {
-      if (mode.line === undefined) return [];
+      if (mode.line === undefined || input.activePath === undefined) return [];
       const clampedLine =
         input.activeFileLineCount !== undefined && input.activeFileLineCount > 0
           ? Math.min(Math.max(mode.line, 1), input.activeFileLineCount)
@@ -290,22 +320,42 @@ function buildRows(input: {
   }
 }
 
+const NO_FILE_OPEN = "Open a file first";
+
 function emptyMessage(
   mode: MenuMode,
-  symbolCount: number,
-  activeFileLineCount: number | undefined,
-  workspaceSymbols: WorkspaceSymbolResults | undefined,
-  filesLoading: boolean,
+  {
+    symbols,
+    symbolsUnavailable,
+    activeFileLineCount,
+    activePath,
+    workspaceSymbols,
+    filesLoading,
+    filesFailure,
+  }: Pick<
+    CommandMenuProps,
+    | "symbols"
+    | "symbolsUnavailable"
+    | "activeFileLineCount"
+    | "activePath"
+    | "workspaceSymbols"
+    | "filesLoading"
+    | "filesFailure"
+  >,
 ): string {
   switch (mode.kind) {
     case "commands":
       return mode.needle === "" ? "No commands available" : `No commands match “${mode.needle}”`;
     case "files":
+      if (filesFailure !== undefined) return `Couldn’t list the files: ${filesFailure}`;
       if (filesLoading) return "Loading files…";
 
       return mode.needle === "" ? "No files in this folder" : `No files match “${mode.needle}”`;
     case "symbols":
-      if (symbolCount === 0) return "No symbols in this file";
+      if (activePath === undefined) return NO_FILE_OPEN;
+      if (symbolsUnavailable !== undefined) return outlineNote(symbolsUnavailable);
+      if (symbols === undefined) return "Loading symbols…";
+      if (symbols.length === 0) return "No symbols in this file";
 
       return `No symbols match “${mode.needle}”`;
     case "workspace":
@@ -314,8 +364,10 @@ function emptyMessage(
 
       return workspaceSymbols?.loading === true || workspaceSymbols?.needle !== mode.needle
         ? "Searching…"
-        : `No symbols in the project match “${mode.needle}”`;
+        : `No symbols in the folder match “${mode.needle}”`;
     case "line":
+      if (activePath === undefined) return NO_FILE_OPEN;
+
       return activeFileLineCount !== undefined && activeFileLineCount > 0
         ? `Type a line number from 1 to ${String(activeFileLineCount)}`
         : "Type a line number (e.g. :42 or :42:10)";
@@ -331,35 +383,48 @@ export function CommandMenu({
   query,
   files,
   filesLoading,
+  filesFailure,
+  filesTruncated = false,
+  recent = [],
   commands,
-  symbols = [],
+  symbols,
+  symbolsUnavailable,
   workspaceSymbols,
   activeFileLineCount,
   activePath,
   onQueryChange,
   onClose,
+  returnFocus,
   onOpenFile,
   onGoToLine,
   onOpenSymbol,
 }: CommandMenuProps): ReactElement {
-  const [last, setLast] = useState({ query: query ?? "", files });
-  const shown = query === undefined ? last : { query, files };
+  const [last, setLast] = useState({ query: query ?? "", files, recent });
+  const shown = query === undefined ? last : { query, files, recent };
 
-  if (shown.query !== last.query || shown.files !== last.files) setLast(shown);
+  if (
+    shown.query !== last.query ||
+    shown.files !== last.files ||
+    shown.recent.join("\0") !== last.recent.join("\0")
+  ) {
+    setLast(shown);
+  }
 
   const mode = parseMode(shown.query);
   const activeTab = TABS.find((tab) => tab.value === mode.kind) ?? TABS[0];
   const rows =
     mode.kind === "files"
-      ? fileRows(shown.files, mode.needle)
+      ? fileRows(shown.files, mode.needle, shown.recent)
       : buildRows({
           mode,
           commands,
-          symbols,
+          symbols: symbols ?? [],
           workspaceSymbols,
           activeFileLineCount,
           activePath,
         });
+
+  const recentRows = rows.filter((row) => row.kind === "file" && shown.recent.includes(row.path));
 
   const groups: readonly {
     readonly heading: string | undefined;
@@ -369,9 +434,26 @@ export function CommandMenu({
       ? [...Map.groupBy(rows, (row) => (row.kind === "command" ? row.group : ""))].map(
           ([heading, grouped]) => ({ heading, rows: grouped }),
         )
-      : [{ heading: undefined, rows }];
+      : mode.kind === "files" && mode.needle === ""
+        ? [
+            { heading: "Recent", rows: recentRows },
+            { heading: "All files", rows: rows.filter((row) => !recentRows.includes(row)) },
+          ]
+        : [{ heading: undefined, rows }];
+
+  const note =
+    mode.kind === "files" && filesTruncated
+      ? "This folder has too many files to list. The ones in its deepest folders are left out."
+      : mode.kind === "workspace"
+        ? workspaceSymbols?.unsearched
+        : undefined;
 
   const skipFinalFocus = useRef(false);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a command can put another query in the menu instead of closing it
+  useLayoutEffect(() => {
+    if (query !== undefined) skipFinalFocus.current = false;
+  }, [query]);
 
   const run = (action: () => void): void => {
     skipFinalFocus.current = true;
@@ -396,7 +478,7 @@ export function CommandMenu({
 
           skipFinalFocus.current = false;
 
-          return !skip;
+          return skip ? false : (returnFocus?.() ?? true);
         }}
       >
         <Command.Input
@@ -438,16 +520,18 @@ export function CommandMenu({
             ))}
           </Tabs.List>
         </Tabs.Root>
+        <Command.Empty>
+          {emptyMessage(mode, {
+            symbols,
+            symbolsUnavailable,
+            activeFileLineCount,
+            activePath,
+            workspaceSymbols,
+            filesLoading,
+            filesFailure,
+          })}
+        </Command.Empty>
         <Command.List aria-label={activeTab.label} xstyle={paletteTabStyles.list}>
-          <Command.Empty>
-            {emptyMessage(
-              mode,
-              symbols.length,
-              activeFileLineCount,
-              workspaceSymbols,
-              filesLoading,
-            )}
-          </Command.Empty>
           {groups
             .filter((group) => group.rows.length > 0)
             .map((group) => (
@@ -472,7 +556,8 @@ export function CommandMenu({
                           key={row.key}
                           value={row.key}
                           leading={<FileTypeIcon path={row.path} />}
-                          meta={row.detail}
+                          meta={row.detail === undefined ? undefined : <PathDetail path={row.detail} />}
+                          cut="meta"
                           onClick={(event) => run(() => onOpenFile(row.path, event.altKey))}
                         >
                           {row.label}
@@ -496,7 +581,8 @@ export function CommandMenu({
                           key={row.key}
                           value={row.key}
                           leading={<SymbolKindGlyph kind={row.symbol.kind} />}
-                          meta={row.detail}
+                          meta={<PathDetail path={row.detail} />}
+                          cut="meta"
                           onClick={(event) => run(() => onOpenSymbol?.(row.symbol, event.altKey))}
                         >
                           {row.label}
@@ -524,7 +610,22 @@ export function CommandMenu({
               </Command.Group>
             ))}
         </Command.List>
+        {note !== undefined && (
+          <p role="status" {...props(text.sm, styles.note, hairline.blockStart)}>
+            {note}
+          </p>
+        )}
       </Command.Popup>
     </Command.Root>
   );
 }
+
+const styles = create({
+  note: {
+    margin: 0,
+    paddingBlock: space.s1_5,
+    paddingInline: space.s4,
+    color: role.contentTertiary,
+    textWrap: "pretty",
+  },
+});

@@ -135,7 +135,7 @@ export function GeneralSettings(): ReactElement {
         <SwitchRow
           setting={developerMode}
           title="Developer mode"
-          description="Shows the local API socket and debug tools"
+          description="Shows the API socket and revision in the server’s details"
         />
       </SettingsSection>
     </>

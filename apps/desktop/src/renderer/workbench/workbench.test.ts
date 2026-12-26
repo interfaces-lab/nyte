@@ -8,9 +8,14 @@ import {
   turnChangeOptions,
   vcsRequestForScope,
 } from "./change-scopes.ts";
-import { changeRows, changesEmptyState, resolveChangesScope } from "./changes-model.ts";
+import {
+  changeRows,
+  changeTotals,
+  changesEmptyState,
+  resolveChangesScope,
+} from "./changes-model.ts";
 import { openChanges, repositoryPath, togglesWorkbench, toggleWorkbench } from "./commands.ts";
-import { EMPTY_TREE, scopeFiles, threadComparison } from "@nyte-ai/sdk/view";
+import { EMPTY_TREE } from "@nyte-ai/sdk/view";
 import { changesScopeValue } from "./model.ts";
 import { createWorkbenchStore, workbench } from "./store.ts";
 
@@ -95,22 +100,6 @@ describe("Changes scopes over the new git methods", () => {
     assert.equal(branchScopeOption(undefined, "topic"), undefined);
   });
 
-  test("git.watch files split into staged and unstaged rows by their parts", () => {
-    assert.deepEqual(
-      scopeFiles(status, "uncommitted")?.map((file) => `${file.kind} ${file.path}`),
-      ["modified a.ts", "added b.ts", "modified c.ts", "untracked d.md"],
-    );
-    assert.deepEqual(
-      scopeFiles(status, "staged")?.map((file) => file.path),
-      ["b.ts", "c.ts"],
-    );
-    assert.deepEqual(
-      scopeFiles(status, "unstaged")?.map((file) => `${file.kind} ${file.path}`),
-      ["modified a.ts", "modified c.ts", "untracked d.md"],
-    );
-    assert.equal(scopeFiles({ cursor: "1", files: [] }, "uncommitted"), undefined);
-  });
-
   test("the branch readout carries the upstream drift", () => {
     assert.deepEqual(branchReadout(status), {
       kind: "attached",
@@ -125,7 +114,7 @@ describe("Changes scopes over the new git methods", () => {
     });
   });
 
-  test("runs become turns newest first, and This Chat spans the first snapshot to the last", () => {
+  test("runs become turns newest first, and one with no snapshots has no comparison", () => {
     const runs = [
       run("b", "2026-01-02", "t1", "t2"),
       run("a", "2026-01-01", "t0", "t1"),
@@ -139,8 +128,10 @@ describe("Changes scopes over the new git methods", () => {
     );
     assert.deepEqual(options[2]?.comparison, { old: "t0", new: "t1" });
     assert.equal(options[0]?.comparison, undefined);
-    assert.deepEqual(threadComparison(runs), { old: "t0", new: "t2" });
-    assert.equal(threadComparison([run("c", "2026-01-03")]), undefined);
+    assert.deepEqual(
+      turnChangeOptions(runs, ["run_x", "run_y", "run_a", "run_b"]).map((option) => option.label),
+      ["Latest", "Turn 4", "Turn 3"],
+    );
   });
 
   test("a chat scope with no snapshots falls back to Uncommitted", () => {
@@ -148,6 +139,7 @@ describe("Changes scopes over the new git methods", () => {
     const resolved = resolveChangesScope({ kind: "thread" }, [], { old: "t0", new: "t2" });
     assert.equal(resolved.rows, "recorded");
     assert.deepEqual(resolved.recorded, { old: "t0", new: "t2" });
+    assert.equal(resolveChangesScope({ kind: "thread" }, [], undefined, true).scope.kind, "thread");
   });
 });
 
@@ -186,6 +178,27 @@ describe("Changes rows", () => {
       }),
       { text: "Not a Git repository", icon: "git-branch" },
     );
+  });
+
+  test("a repository that can't be read says why", () => {
+    const idle = { isError: false, isLoading: false, error: null };
+
+    assert.deepEqual(
+      changesEmptyState({
+        resolved: resolveChangesScope({ kind: "uncommitted" }, [], undefined),
+        snapshot: undefined,
+        snapshotError: "index file corrupt",
+        manifest: idle,
+        recorded: idle,
+      }),
+      { text: "Couldn’t read the changes.", detail: "index file corrupt" },
+    );
+  });
+
+  test("files left out of the list are counted, with no line counts for them", () => {
+    const rows = [{ source: "working", path: "a.ts", status: "modified" }] as const;
+
+    assert.deepEqual(changeTotals(rows, undefined, 100), { fileCount: 101, stats: undefined });
   });
 });
 

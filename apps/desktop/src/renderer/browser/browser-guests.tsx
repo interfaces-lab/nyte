@@ -65,14 +65,36 @@ function notify(): void {
   listeners.notify();
 }
 
+function showHere(surface: string): void {
+  browserBridge()?.setShown({ surface, visible: true });
+}
+
+export function bringGuestHere(surface: string): void {
+  if (places.get(surface)?.slot != null && !hosts(surface)) showHere(surface);
+}
+
+function hosts(surface: string): boolean {
+  return !guestsHeard || guests.some((guest) => guest.surface === surface);
+}
+
+export function useGuestHere(surface: string): boolean {
+  return useSyncExternalStore(
+    listeners.subscribe,
+    () => hosts(surface),
+    () => true,
+  );
+}
+
 function setGuests(next: readonly BrowserGuest[]): void {
   const before = new Set(guests.map((guest) => guest.surface));
+
+  for (const { surface } of next) {
+    if (!before.has(surface) && places.get(surface)?.slot != null) showHere(surface);
+  }
   guests = next.toSorted((left, right) => left.surface.localeCompare(right.surface));
   const hosted = new Set(guests.map((guest) => guest.surface));
   places = new Map(
-    [...places].filter(
-      ([surface, place]) => hosted.has(surface) || (place.slot !== null && !before.has(surface)),
-    ),
+    [...places].filter(([surface, place]) => hosted.has(surface) || place.slot !== null),
   );
   notify();
 }

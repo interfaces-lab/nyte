@@ -1,75 +1,19 @@
-import type { IdChat } from "@nyte-ai/sdk/server";
-import {
-  ContextMenuItem,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-} from "@nyte-ai/ui/context-menu";
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { Input } from "@nyte-ai/ui/input";
 import { useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
+import { composes } from "../lib/composing.ts";
 import { normalizeChatTitle } from "../sidebar/sidebar.tsx";
-import type { PaneMenu } from "./chat-layout.ts";
+import type { ReadFamily } from "../sidebar/delete-chat.tsx";
 
 export interface PaneChatActions {
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
   readonly onForkChat: (chatId: IdChat) => void;
-}
-
-function copy(text: string): void {
-  void navigator.clipboard.writeText(text);
-}
-
-export function PaneMenuItems({
-  title,
-  chat,
-  onPinChat,
-  onRename,
-  onForkChat,
-}: {
-  readonly title: string;
-  readonly chat: PaneMenu;
-  readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
-  readonly onRename: () => void;
-  readonly onForkChat: (chatId: IdChat) => void;
-}): ReactElement {
-  return (
-    <>
-      <ContextMenuItem
-        icon={chat.pinned ? "unpin" : "pin"}
-        disabled={!chat.pinnable}
-        title={chat.pinnable ? undefined : "Subagent chats can't be pinned"}
-        onClick={() => onPinChat(chat.id, !chat.pinned)}
-      >
-        {chat.pinned ? "Unpin Chat" : "Pin Chat"}
-      </ContextMenuItem>
-      <ContextMenuItem icon="pencil" onClick={onRename}>
-        Rename Chat…
-      </ContextMenuItem>
-      {chat.forkable && (
-        <ContextMenuItem icon="fork" onClick={() => onForkChat(chat.id)}>
-          Fork Chat
-        </ContextMenuItem>
-      )}
-      <ContextMenuSub>
-        <ContextMenuSubTrigger icon="copy">Copy</ContextMenuSubTrigger>
-        <ContextMenuSubContent>
-          <ContextMenuItem layout="plain" onClick={() => copy(title)}>
-            Title
-          </ContextMenuItem>
-          {chat.folder !== undefined && (
-            <ContextMenuItem layout="plain" onClick={() => copy(chat.folder ?? "")}>
-              Folder Path
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem layout="plain" onClick={() => copy(chat.id)}>
-            Chat ID
-          </ContextMenuItem>
-        </ContextMenuSubContent>
-      </ContextMenuSub>
-    </>
-  );
+  readonly onArchiveChat: (chatId: IdChat, archived: boolean) => void;
+  readonly onDeleteChat: (chatId: IdChat) => void;
+  readonly settler: (chat: ChatsRow) => (() => void) | undefined;
+  readonly readFamily: ReadFamily;
 }
 
 export function RenameTitle({
@@ -107,6 +51,7 @@ export function RenameTitle({
       onValueChange={setDraft}
       onBlur={() => settle(true)}
       onKeyDown={(event) => {
+        if (composes(event.nativeEvent)) return;
         if (event.key === "Enter") settle(true);
         if (event.key === "Escape") settle(false);
       }}

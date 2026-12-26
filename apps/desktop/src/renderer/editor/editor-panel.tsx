@@ -1,13 +1,11 @@
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { preloadHighlighter } from "@nyte-ai/ui/diffs";
-import { Toggle } from "@nyte-ai/ui/toggle";
-import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
@@ -34,7 +32,6 @@ import { fileActions, useFileTabs } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { FileBreadcrumbs } from "./file-breadcrumbs.tsx";
 import { FileTabPanel } from "./file-tab-panel.tsx";
-import type { ExplorerHandle } from "./files-explorer.tsx";
 import { useFolderListing } from "./folder-listing.ts";
 import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
@@ -57,9 +54,16 @@ const styles = create({
     fontSize: type.fontXs,
     lineHeight: type.leadingXs,
   },
-  body: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
+  body: {
+    position: "relative",
+    display: "flex",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
   editorArea: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
   tabs: { display: "flex", flexShrink: 0, minWidth: 0 },
+  clearsCorner: { paddingInlineEnd: `calc((${control.heightSm} + ${space.s0_5}) * 2)` },
   editors: { position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   empty: {
     padding: space.s5,
@@ -112,7 +116,6 @@ export function EditorPanel({
   });
 
   const searchRef = useRef<HTMLDivElement>(null);
-  const explorer = useRef<ExplorerHandle>(null);
 
   const sidebar = useSidebarTab({
     revealRevision: tabs.revealRevision,
@@ -175,42 +178,10 @@ export function EditorPanel({
     />
   );
 
-  const fileView = (
-    <>
-      {activeFile?.dirty === true && (
-        <span aria-label="Unsaved changes" {...props(styles.dirty)}>
-          ●
-        </span>
-      )}
-      {activeFile !== undefined && opensAsMarkdown(activeFile.path) && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroup
-                aria-label="Markdown View"
-                aria-keyshortcuts={mac ? "Meta+Shift+V" : "Control+Shift+V"}
-                value={[activeFile.showSource ? "source" : "document"]}
-                onValueChange={(value) => {
-                  if (value.length > 0) {
-                    fileActions.setShowSource(viewKey, activeFile.path, value[0] === "source");
-                  }
-                }}
-              >
-                <Toggle value="document" size="2xs">
-                  Document
-                </Toggle>
-                <Toggle value="source" size="2xs">
-                  Source
-                </Toggle>
-              </ToggleGroup>
-            }
-          />
-          <TooltipContent shortcut={mac ? ["⇧", "⌘", "V"] : ["Shift", "Ctrl", "V"]}>
-            {activeFile.showSource ? "View Document" : "View Source"}
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </>
+  const fileView = activeFile?.dirty === true && (
+    <span aria-label="Unsaved changes" {...props(styles.dirty)}>
+      ●
+    </span>
   );
 
   const preview = async (file: FileTab): Promise<void> => {
@@ -243,8 +214,8 @@ export function EditorPanel({
         menuRef={menuRef}
         onCopyPath={copyPath}
         onDiscard={setDiscardPath}
+        onToggleSource={(path) => fileActions.toggleSource(viewKey, path)}
       />
-      <SidebarToggles explorerShown={explorerShown} sidebar={sidebar} onToggle={toggleSidebar} />
     </>
   );
 
@@ -324,9 +295,10 @@ export function EditorPanel({
         }
       }}
     >
+      <FileTypeIconSprite />
       <div ref={bodyRef} {...props(styles.body)}>
         <div {...props(styles.editorArea)}>
-          <div {...props(styles.tabs)}>
+          <div {...props(styles.tabs, !explorerShown && styles.clearsCorner)}>
             <EditorTabs
               viewKey={viewKey}
               tabs={tabs.tabs}
@@ -336,6 +308,11 @@ export function EditorPanel({
               path={path}
               view={fileView}
               actions={actions}
+            />
+            <SidebarToggles
+              explorerShown={explorerShown}
+              sidebar={sidebar}
+              onToggle={toggleSidebar}
             />
           </div>
           {copyError !== undefined && (
@@ -380,7 +357,6 @@ export function EditorPanel({
             outline={{ file: activeFile, document: activeDocument }}
             sidebar={sidebar}
             searchRef={searchRef}
-            explorer={explorer}
             shown={shown}
             onCopyPath={copyPath}
           />

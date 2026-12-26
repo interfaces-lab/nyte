@@ -39,6 +39,7 @@ export interface ChatListContext {
   readonly rowStatus: (chat: ChatsRow) => ChatStatus;
   readonly selectedChatId: IdChat | undefined;
   readonly drafts: readonly SidebarDraft[];
+  readonly draftWorkspace: (draft: SidebarDraft) => IdWorkspace | null;
   readonly activeDraftId: string | undefined;
   readonly more: boolean;
   readonly loadMore: () => void;
@@ -47,6 +48,7 @@ export interface ChatListContext {
   readonly onNewChat: (folder: string | null) => void;
   readonly onMarkRead: (chatIds: readonly IdChat[]) => void;
   readonly onArchiveAll: (chatIds: readonly IdChat[]) => void;
+  readonly readAll: () => Promise<readonly ChatsRow[]>;
   readonly onRemoveWorkspace: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
   readonly onUpdateWorkspace: (workspace: IdWorkspace, change: WorkspaceChange) => void;
 }

@@ -11,6 +11,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { filePatterns } from "../lib/file-patterns.ts";
 import { SearchOptions } from "./find-widget.tsx";
 import { workbench } from "./tokens.stylex.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
@@ -318,17 +319,11 @@ export function WorkspaceSearch({ onOpen, active = true }: WorkspaceSearchProps)
   const [include, setInclude] = useState("");
   const [exclude, setExclude] = useState("");
 
-  const patterns = (value: string): string[] =>
-    value
-      .split(";")
-      .map((pattern) => pattern.trim())
-      .filter(Boolean);
-
   const input: SearchInput = {
     query,
     ...options,
-    include: patterns(include),
-    exclude: patterns(exclude),
+    include: filePatterns(include),
+    exclude: filePatterns(exclude),
   };
 
   const debouncedInput = useSettled(input, DEBOUNCE_MS);
@@ -397,7 +392,7 @@ export function WorkspaceSearch({ onOpen, active = true }: WorkspaceSearchProps)
               type="text"
               aria-label="Files to include"
               placeholder="Files to include"
-              title="Glob patterns separated by semicolons, for example src/**; lib/**"
+              title="Folders or glob patterns separated by commas, for example src, *.ts"
               value={include}
               spellCheck={false}
               onValueChange={setInclude}
@@ -406,7 +401,7 @@ export function WorkspaceSearch({ onOpen, active = true }: WorkspaceSearchProps)
               type="text"
               aria-label="Files to exclude"
               placeholder="Files to exclude"
-              title="Glob patterns separated by semicolons, for example **/*.test.*"
+              title="Folders or glob patterns separated by commas, for example dist, *.test.*"
               value={exclude}
               spellCheck={false}
               onValueChange={setExclude}

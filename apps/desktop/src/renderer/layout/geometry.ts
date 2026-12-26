@@ -2,12 +2,14 @@ import type { CSSProperties } from "react";
 import { divide } from "./divide.ts";
 import { add, CONTAINER, compose, constant, evaluate, piecewiseCss, scale } from "./piecewise.ts";
 import type { Piecewise } from "./piecewise.ts";
-import { listGroups, sizeWeight } from "./tree.ts";
+import { findGroup, findPane, listGroups, reduceLayout, sizeWeight } from "./tree.ts";
 import type { Direction, Edge, Layout, LayoutNode } from "./tree.ts";
 
 export interface PaneMetrics {
   readonly gap: number;
   readonly min: { readonly width: number; readonly height: number };
+  /** Splitting stops where a pane would fall under `min`, and the focused pane keeps it in a small window. */
+  readonly strict?: boolean;
 }
 
 export interface Box {
@@ -37,7 +39,8 @@ interface Placed {
 export const WHOLE: Box = { x: constant(0), y: constant(0), width: CONTAINER, height: CONTAINER };
 
 export function layoutGeometry<C>(layout: Layout<C>, metrics: PaneMetrics): Geometry {
-  const placed = place(layout.root, WHOLE, metrics);
+  const first = metrics.strict === true ? layout.focus[0] : undefined;
+  const placed = place(layout.root, WHOLE, metrics, first);
 
   return { groups: new Map(placed.groups), separators: placed.separators };
 }
@@ -97,6 +100,26 @@ export function layoutFits<C>(
   );
 }
 
+/** Whether a pane beside `target` leaves every pane at its minimum. */
+export function splitFits<C>(
+  layout: Layout<C>,
+  target: string,
+  edge: Edge,
+  frame: { readonly width: number; readonly height: number },
+  metrics: PaneMetrics,
+): boolean {
+  const content = findPane(layout, target)?.content;
+
+  if (content === undefined) return false;
+  const split = reduceLayout(
+    layout,
+    { kind: "open", content, place: { kind: "beside", target, edge } },
+    { identify: () => undefined, newId: () => "probe", canPlace: () => true },
+  );
+
+  return layoutFits(split.root, frame, metrics);
+}
+
 export function edgeBox(box: Box, edge: Edge | "center", gap = 0): Box {
   const half = (length: Piecewise): Piecewise => add(scale(length, 0.5), constant(-gap / 2));
   const past = (start: Piecewise, length: Piecewise): Piecewise =>
@@ -128,7 +151,12 @@ function snappedSpan(start: Piecewise, length: Piecewise, extent: string) {
   return { start: from, size: `calc(${to} - ${from})` };
 }
 
-function place<C>(node: LayoutNode<C>, box: Box, metrics: PaneMetrics): Placed {
+function place<C>(
+  node: LayoutNode<C>,
+  box: Box,
+  metrics: PaneMetrics,
+  first: string | undefined,
+): Placed {
   if (node.kind !== "split") return { groups: [[node.id, box]], separators: [] };
   const across = node.direction === "row";
   const start = across ? box.x : box.y;
@@ -144,12 +172,18 @@ function place<C>(node: LayoutNode<C>, box: Box, metrics: PaneMetrics): Placed {
   const gap = constant(metrics.gap);
   const space = add(extent, constant(-count * metrics.gap));
 
+  const leading =
+    first === undefined
+      ? -1
+      : entries.findIndex(({ child }) => findGroup(child.node, first) !== undefined);
+
   const shares = divide(
     entries.map(({ child }) => ({
       px: shown.length === 0 || typeof child.size === "number" ? undefined : child.size.px,
       weight: shown.length === 0 ? 1 : sizeWeight(child.size),
       min: minimumLength(child.node, node.direction, metrics),
     })),
+    leading === -1 ? undefined : leading,
   );
 
   const lengths = shares.map((share) => compose(share, space));
@@ -165,7 +199,7 @@ function place<C>(node: LayoutNode<C>, box: Box, metrics: PaneMetrics): Placed {
         ? add(add(start, extent), scale(state.offset, -1))
         : (lengths[order] ?? constant(0));
 
-      const child = place(entry.child.node, along(state.offset, length), metrics);
+      const child = place(entry.child.node, along(state.offset, length), metrics, first);
       const inner: Placed = {
         groups: [...state.placed.groups, ...child.groups],
         separators: [...state.placed.separators, ...child.separators],

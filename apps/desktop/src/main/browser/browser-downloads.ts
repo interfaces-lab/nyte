@@ -60,6 +60,22 @@ export class BrowserDownloads {
     });
   }
 
+  block(surface: Surface, item: DownloadItem): void {
+    this.emit(surface, {
+      kind: "browser_download",
+      surface: surface.id,
+      download: {
+        id: randomUUID(),
+        url: item.getURL(),
+        filename: item.getFilename(),
+        path: "",
+        received: 0,
+        total: item.getTotalBytes(),
+        state: "blocked",
+      },
+    });
+  }
+
   active(): boolean {
     return this.items.size > 0;
   }

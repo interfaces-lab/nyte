@@ -96,7 +96,6 @@ export interface CodeActionItem {
   readonly title: string;
   readonly kind: string;
   readonly preferred: boolean;
-  readonly disabledReason: string | null;
   readonly edit: WorkspaceEdit | null;
   readonly command: LspCommand | null;
   readonly raw: Record<string, unknown>;
@@ -399,7 +398,7 @@ function parseCompletionItem(value: unknown): CompletionCandidate | undefined {
 
   return {
     label,
-    detail: typeof value["detail"] === "string" ? value["detail"] : "",
+    detail: typeof value["detail"] === "string" && value["detail"] !== label ? value["detail"] : "",
     documentation: parseMarkupText(value["documentation"]),
     kind: typeof rawKind === "number" ? (COMPLETION_KINDS[rawKind - 1] ?? "text") : "text",
     filterText:
@@ -624,7 +623,8 @@ export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
 const GOPLS_COMMANDS_THAT_ASK = new Set(["gopls.implement_interface", "gopls.move_declaration"]);
 
 /**
- * The actions the editor can run. gopls answers `command/resolve` for the commands above with
+ * The actions the editor can run. One a server lists as disabled is not among them: TypeScript
+ * lists every refactor it knows wherever it is asked, most of them disabled. gopls answers `command/resolve` for the commands above with
  * `formFields`, questions the editor has no form for, so they are left out. Asking it about each
  * action would cost a request for each. Another command that asks is listed, and running it shows
  * gopls's error.
@@ -634,23 +634,18 @@ export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
   const actions: CodeActionItem[] = [];
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index];
-    if (!objectRecord(item)) continue;
+    if (!objectRecord(item) || objectRecord(item["disabled"])) continue;
     const title = item["title"];
     if (typeof title !== "string" || title === "") continue;
     const command =
       typeof item["command"] === "string" ? parseCommand(item) : parseCommand(item["command"]);
     if (command !== null && GOPLS_COMMANDS_THAT_ASK.has(command.command)) continue;
     const kind = typeof item["kind"] === "string" ? item["kind"] : "";
-    const disabled = item["disabled"];
     actions.push({
       id: `${String(index)}:${kind}:${title}`,
       title,
       kind,
       preferred: item["isPreferred"] === true,
-      disabledReason:
-        objectRecord(disabled) && typeof disabled["reason"] === "string"
-          ? disabled["reason"]
-          : null,
       edit: objectRecord(item["edit"]) ? item["edit"] : null,
       command,
       raw: item,

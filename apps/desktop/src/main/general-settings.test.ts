@@ -23,14 +23,27 @@ test("a change tells every listener at once and is written whole, after the one 
   const starting = store.set({ startWith: "code" });
 
   expect(heard).toEqual([
-    { openIn: "code", startWith: "nyte", installUpdates: true, dockIcon: "system" },
-    { openIn: "code", startWith: "code", installUpdates: true, dockIcon: "system" },
+    {
+      openIn: "code",
+      startWith: "nyte",
+      installUpdates: true,
+      dockIcon: "system",
+      onboarded: true,
+    },
+    {
+      openIn: "code",
+      startWith: "code",
+      installUpdates: true,
+      dockIcon: "system",
+      onboarded: true,
+    },
   ]);
   expect(store.get()).toEqual({
     openIn: "code",
     startWith: "code",
     installUpdates: true,
     dockIcon: "system",
+    onboarded: true,
   });
   release();
   await Promise.all([opening, starting]);
@@ -63,6 +76,7 @@ test("updates install on their own until the owner turns that off, and the choic
     startWith: "code",
     installUpdates: false,
     dockIcon: "system",
+    onboarded: true,
   });
 });
 
@@ -85,8 +99,44 @@ test("the Code folder is kept only when it changes, and isn't a setting windows 
   await written.promise;
 
   expect(store.codeFolder()).toBe("/work/app");
-  expect(store.get()).toEqual(GENERAL_DEFAULTS);
+  expect(store.get()).toEqual({ ...GENERAL_DEFAULTS, onboarded: true });
   expect(writes).toHaveLength(1);
+});
+
+test("onboarding is owed on a first run until it finishes, and settings from before it count as done", async () => {
+  const writes: string[] = [];
+  const write = async (_path: string, text: string): Promise<void> => {
+    writes.push(text);
+  };
+  const missing = (): string => {
+    throw new Error("ENOENT");
+  };
+  const fresh = generalSettingsStore("/userData/general.json", missing, write, true);
+
+  expect(fresh.get().onboarded).toBe(false);
+  await Promise.resolve();
+  expect(JSON.parse(writes.at(-1) ?? "{}")).toMatchObject({ onboarded: false });
+
+  const quitHalfway = generalSettingsStore(
+    "/userData/general.json",
+    () => writes.at(-1) ?? "",
+    write,
+  );
+
+  expect(quitHalfway.get().onboarded).toBe(false);
+  await quitHalfway.set({ onboarded: true });
+  expect(
+    generalSettingsStore("/userData/general.json", () => writes.at(-1) ?? "", write, true).get()
+      .onboarded,
+  ).toBe(true);
+  expect(
+    generalSettingsStore(
+      "/userData/general.json",
+      () => JSON.stringify({ openIn: "nyte", startWith: "nyte" }),
+      write,
+    ).get().onboarded,
+  ).toBe(true);
+  expect(generalSettingsStore("/userData/general.json", missing, write).get().onboarded).toBe(true);
 });
 
 test.each([

@@ -18,10 +18,48 @@ import {
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { appearance as appearanceStore, useAppearance } from "../theme/appearance-store.ts";
 import type { Appearance } from "../theme/appearance-store.ts";
+import { diffView } from "../theme/schema.stylex.ts";
 import { diffStyles } from "./diff.stylex.ts";
 import { patchDigest } from "./patch-digest.ts";
 
 export const DIFF_SEPARATOR_HEIGHT = `calc(${control.heightMd} + 16px)`;
+
+const metricsBySize = new Map<
+  string,
+  {
+    readonly lineHeight: number;
+    readonly hunkSeparatorHeight: number;
+    readonly diffHeaderHeight: number;
+  }
+>();
+
+/** The heights a `CodeView` places its rows by, for code of one size under headers of one height. */
+export function diffMetrics(codeFontSize: number, headerHeight: string) {
+  const key = `${String(codeFontSize)} ${headerHeight}`;
+  const held = metricsBySize.get(key);
+
+  if (held !== undefined) return held;
+  const probe = document.createElement("div");
+  probe.style.cssText = "position: absolute; visibility: hidden";
+  document.body.append(probe);
+
+  const height = (value: string): number => {
+    probe.style.height = value;
+
+    return Math.ceil(probe.getBoundingClientRect().height);
+  };
+
+  const made = {
+    lineHeight: height(diffView.lineHeight),
+    hunkSeparatorHeight: height(DIFF_SEPARATOR_HEIGHT),
+    diffHeaderHeight: height(headerHeight),
+  };
+
+  probe.remove();
+  metricsBySize.set(key, made);
+
+  return made;
+}
 
 export const DIFF_SEPARATOR_CSS = `
 [data-separator="line-info"] {

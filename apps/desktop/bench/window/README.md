@@ -26,7 +26,7 @@ Output is written to `apps/desktop/out/bench/window/<label>/` (`summary.txt`, `r
 | Variable | Default | Description |
 | --- | --- | --- |
 | `WINDOW_BENCH` | (unset skips bench) | Run label |
-| `WINDOW_BENCH_SECTIONS` | `reveal,splash,settings,hidden,browser,memory` | Comma-separated sections to execute |
+| `WINDOW_BENCH_SECTIONS` | `reveal,splash,settings,hidden,browser,memory,onboarding` | Comma-separated sections to execute |
 | `WINDOW_BENCH_NYTE` | built from `server/` | Path to `nyte` binary (otherwise built with `-p 2`, `GOMAXPROCS=4` into scratch) |
 | `WINDOW_BENCH_SCRATCH` | `~/nyte-scratch/window-bench` | Scratch directory for server homes, user-data dirs, and builds (keep short for Unix socket paths) |
 | `WINDOW_BENCH_RENDERER` | `apps/desktop/out/renderer` | Alternate `vite build` directory for baseline comparisons |
@@ -53,6 +53,7 @@ WINDOW_BENCH=before WINDOW_BENCH_RENDERER=~/nyte-scratch/renderer-before lockf -
 - **settings.** Opens the warm Settings window from the main window, once per `WINDOW_BENCH_NEW`, and closes it back to hidden each time.
 - **hidden.** Streams responses into a hidden, minimized, or occluded window with background throttling on and off. Fails when a throttled window out of sight uses more than 18% of the visible window's renderer CPU (`cpu-budgets.ts`), so include `visible` in `WINDOW_BENCH_MODES`.
 - **browser.** An agent works a fixture page through `browser.act`: iframes, shadow roots, dialogs, covered and disabled controls, unsaved changes, going back, opening and closing pages, and a Browser tab the owner shares and shows at a phone's size. Fails on any wrong answer, and times ten clicks as ten calls and as one `steps` call.
+- **onboarding.** A first run on fresh user data: walks onboarding to the look page and, for three looks, cuts the preview out of the page's capture, shrinks the opened app's capture to its size and compares them pixel by pixel, leaving out the window buttons macOS draws. Writes each page and a side-by-side per look.
 - **code.** Not run by default, since it needs `go`, `dlv`, `node` and the network. Drives Nyte Code's tests and debugger in the real window: runs a test, a file and its coverage, stops a Go test at a breakpoint, steps, evaluates and ends it, downloads `js-debug` with the panel's button and stops a script, takes over a program a chat left stopped, and closes the window with a program stopped. Counts the calls a file makes when it opens, times it, and reads the window's footprint with a program stopped.
 - **memory.** Multi-round workload exercising chat switching, pasted/removed composer images, 60,000-line terminal output, agent browser pages, canvases, Nyte Code windows, and theme/zoom/resize changes. Samples per-process `footprint` (median of 3 reads), open windows/webContents, and JS heap sizes before and after closing back to one window and the hidden Settings window.
 

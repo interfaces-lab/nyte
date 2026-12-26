@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { nextSideChat, resolveSideChat, sideChats } from "./side-chat-state.ts";
 import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
 
-const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
+const BLANK: SideChatShown = { kind: "new", id: "blank", error: null };
 
 const STARTING: SideChatShown = { kind: "starting", question: "Why?" };
 

@@ -6,56 +6,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { trackResources } from "../../../test/resource-balance.ts";
 import type { ResourceBalance } from "../../../test/resource-balance.ts";
-import type { BrowserBridge, BrowserEvent, BrowserGuest } from "../../shared/browser-contract.ts";
+import type { BrowserEvent, BrowserGuest } from "../../shared/browser-contract.ts";
 import { BrowserWindow } from "./browser-window.tsx";
+import { fakeBrowser } from "./fake-browser.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-interface FakeBrowser {
-  readonly bridge: BrowserBridge;
-  readonly hear: (event: BrowserEvent) => void;
-  readonly listening: () => number;
-}
-
-function fakeBrowser(): FakeBrowser {
-  const listeners = new Set<(event: BrowserEvent) => void>();
-  const answer = (): Promise<never> => Promise.reject(new Error("not in this test"));
-  const bridge: BrowserBridge = {
-    open: answer,
-    navigate: answer,
-    menu: answer,
-    perform: answer,
-    close: answer,
-    design: answer,
-    share: answer,
-    emulate: answer,
-    excerpt: answer,
-    find: answer,
-    cancelDownload: answer,
-    login: answer,
-    history: answer,
-    forgetHistory: answer,
-    shield: answer,
-    focusWindow: () => undefined,
-    guests: () => Promise.resolve([]),
-    attach: () => Promise.resolve(),
-    setShown: () => undefined,
-    onEvent: (listener) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
-  };
-
-  return {
-    bridge,
-    hear: (event) => {
-      for (const listener of listeners) listener(event);
-    },
-    listening: () => listeners.size,
-  };
 }
 
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the browser window reads a connection only to find an agent's chat, which this test's events never name

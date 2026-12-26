@@ -2,20 +2,29 @@ import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ChatsRunView, Result } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat, Result } from "@nyte-ai/sdk/server";
+import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { createDiffFilesLoader } from "./diff-expansion.ts";
 import type { DiffFilesLoader } from "./diff-expansion.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { readGitPatches, refreshVcs, useVcsChanges, useVcsSnapshot } from "./git.ts";
+import { showGitResult } from "../shared/git-actions.ts";
+import {
+  readGitPatches,
+  refreshVcs,
+  useChatChanges,
+  useVcsChanges,
+  useVcsSnapshot,
+} from "./git.ts";
+import type { ChatChanges } from "./git.ts";
 import {
   discardFile,
-  hasStagedChanges,
   revertConfirmation,
   revertPaths,
-  threadComparison,
+  revertTarget as revertTargetOf,
+  stagedState,
 } from "@nyte-ai/sdk/view";
 import type { GitComparison, RevertTarget } from "@nyte-ai/sdk/view";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -127,6 +136,7 @@ const styles = create({
     textAlign: "center",
     textWrap: "pretty",
   },
+  emptyDetail: { maxWidth: "48ch", color: role.contentTertiary, overflowWrap: "anywhere" },
 });
 
 function usePatchLoader(
@@ -197,7 +207,7 @@ interface ChangesPanelProps {
 
 interface ChangesPanelViewProps extends ChangesPanelProps {
   readonly turnOptions: readonly TurnChangeOption[];
-  readonly thread: GitComparison | undefined;
+  readonly chatChanges: ChatChanges;
   readonly connection: Connection;
   readonly folder: string;
 }
@@ -214,11 +224,12 @@ function ChangesPanelView({
   onScrollTop,
   onOpenLink,
   turnOptions,
-  thread,
+  chatChanges,
   connection,
   folder,
 }: ChangesPanelViewProps): ReactElement {
   const { uiFontSize } = useAppearance();
+  const thread = chatChanges.comparison;
   const sessionOption = thread === undefined ? undefined : sessionScopeOption();
   const snapshot = useVcsSnapshot(connection, folder, visible);
   const filterInput = useRef<HTMLInputElement>(null);
@@ -242,7 +253,12 @@ function ChangesPanelView({
     readonly path: string | undefined;
   }>({ scope: "", revision: 0, path: undefined });
 
-  const resolved = resolveChangesScope(scope, turnOptions, thread);
+  const resolved = resolveChangesScope(
+    scope,
+    turnOptions,
+    thread,
+    chatChanges.isLoading || chatChanges.error !== null,
+  );
   const activeScope = resolved.scope;
   const activeScopeValue = resolved.value;
   const recordedSource = resolved.recorded;
@@ -318,8 +334,23 @@ function ChangesPanelView({
   );
 
   const sections = useStackSections(rows, manifest.data, patchSnapshot, patchSource);
-  const totals = changeTotals(rows, manifest.data);
-  const emptyState = changesEmptyState({ resolved, snapshot: snapshot.data, manifest, recorded });
+  const unlisted = activeScope.kind === "uncommitted" ? (snapshot.data?.more ?? 0) : 0;
+  const totals = changeTotals(rows, manifest.data, unlisted);
+
+  const emptyState = changesEmptyState({
+    resolved,
+    snapshot: snapshot.data,
+    snapshotError: snapshot.error,
+    manifest,
+    recorded:
+      activeScope.kind === "thread" && thread === undefined
+        ? {
+            isLoading: chatChanges.isLoading,
+            isError: chatChanges.error !== null,
+            error: chatChanges.error,
+          }
+        : recorded,
+  });
   const viewedScopeId = `${optionsScopeId}\u0000${activeScopeValue}`;
 
   const viewed = viewedStates(
@@ -396,14 +427,26 @@ function ChangesPanelView({
     const opener = document.activeElement;
     revertReturnRef.current = opener instanceof HTMLButtonElement ? opener : null;
     setRevertError(undefined);
-    const status = statusByPath.get(path);
-    setRevertTarget({
-      path,
-      untracked: row.status === "untracked",
-      added: row.status === "added",
-      staged: status !== undefined && hasStagedChanges(status),
-      ...(status?.from === undefined ? {} : { from: status.from }),
-    });
+    const file = statusByPath.get(path);
+
+    if (file === undefined) return;
+    setRevertTarget(
+      revertTargetOf(file, activeScope.kind === "unstaged" ? "unstaged" : "uncommitted"),
+    );
+  };
+
+  const stageFile = (path: string, staged: boolean): void => {
+    const paths = revertPaths({ path, from: statusByPath.get(path)?.from });
+
+    void connection
+      .call(staged ? "git.stage" : "git.unstage", { folder, paths: [...paths] })
+      .catch((cause: unknown) =>
+        showGitResult(folder, {
+          tone: "error",
+          text: staged ? `Couldn’t stage ${path}.` : `Couldn’t unstage ${path}.`,
+          detail: cause instanceof Error ? cause.message : String(cause),
+        }),
+      );
   };
 
   const confirmRevert = async (target: RevertTarget): Promise<void> => {
@@ -466,9 +509,7 @@ function ChangesPanelView({
         scopeLabel={changesScopeLabel(activeScope, turnOptions)}
         scopeStats={totals.stats}
         scopeFileCount={
-          snapshot.data !== undefined &&
-          snapshot.data.repository === undefined &&
-          resolved.rows === "working"
+          snapshot.data?.repository === undefined && resolved.rows === "working"
             ? undefined
             : totals.fileCount
         }
@@ -491,13 +532,17 @@ function ChangesPanelView({
         onOpenLink={onOpenLink}
       />
       {rows.length === 0 ? (
-        <div
-          role={emptyState.detail === undefined ? "status" : "alert"}
-          title={emptyState.detail}
-          {...props(styles.empty)}
-        >
+        <div role={emptyState.detail === undefined ? "status" : "alert"} {...props(styles.empty)}>
           {emptyState.icon !== undefined && <Icon name={emptyState.icon} size="lg" />}
           {emptyState.text}
+          {emptyState.detail !== undefined && (
+            <>
+              <span {...props(styles.emptyDetail)}>{emptyState.detail}</span>
+              <Button size="sm" onClick={() => refresh.mutate()}>
+                Try Again
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <div key={`${optionsScopeId}\u0000${activeScopeValue}`} {...props(styles.body)}>
@@ -539,12 +584,30 @@ function ChangesPanelView({
             viewedState={viewedState}
             onViewedChange={(path, viewed) => setViewed([path], viewed)}
             onRevertPath={workingScope ? askToRevert : undefined}
+            staging={
+              workingScope
+                ? {
+                    state: (path) => {
+                      const file = statusByPath.get(path);
+
+                      return file === undefined ? undefined : stagedState(file);
+                    },
+                    onChange: stageFile,
+                  }
+                : undefined
+            }
+            commentKey={`${optionsScopeId}\u0000${activeScopeValue}`}
             onScrollTop={onScrollTop}
             onActivePath={(path) =>
               setScrolled({ scope: activeScopeValue, revision: revealPathRevision, path })
             }
             onDemandPatch={patches.mount}
           />
+        </div>
+      )}
+      {workingScope && (snapshot.data?.more ?? 0) > 0 && (
+        <div role="status" {...props(styles.unmarked)}>
+          {`${String(snapshot.data?.more)} more changed ${snapshot.data?.more === 1 ? "file isn’t" : "files aren’t"} listed.`}
         </div>
       )}
       {markNotice.scope === activeScopeValue && markNotice.text !== "" && (
@@ -567,21 +630,37 @@ function ChangesPanelView({
   );
 }
 
-export function ChangesPanel(
-  props: ChangesPanelProps & { readonly runs: readonly ChatsRunView[] | undefined },
-): ReactElement | null {
-  const { runs, ...rest } = props;
+export function ChangesPanel(props: ChangesPanelProps & ChatOfChanges): ReactElement | null {
   const browsed = useWorkbenchWorkspace();
 
   if (browsed.kind !== "ready") return null;
 
   return (
+    <ChatChangesPanel {...props} connection={browsed.connection} folder={browsed.workspace.path} />
+  );
+}
+
+interface ChatOfChanges {
+  readonly chat: IdChat | undefined;
+  readonly runs: readonly ChatsRunView[] | undefined;
+}
+
+function ChatChangesPanel({
+  chat,
+  runs,
+  ...rest
+}: ChangesPanelProps &
+  ChatOfChanges & {
+    readonly connection: Connection;
+    readonly folder: string;
+  }): ReactElement {
+  const chatChanges = useChatChanges(rest.connection, chat, runs, rest.visible !== false);
+
+  return (
     <ChangesPanelView
       {...rest}
-      connection={browsed.connection}
-      folder={browsed.workspace.path}
-      turnOptions={runs === undefined ? NO_TURN_OPTIONS : turnChangeOptions(runs)}
-      thread={runs === undefined ? undefined : threadComparison(runs)}
+      chatChanges={chatChanges}
+      turnOptions={runs === undefined ? NO_TURN_OPTIONS : turnChangeOptions(runs, chatChanges.runs)}
     />
   );
 }

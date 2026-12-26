@@ -1,6 +1,4 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
-import type { ConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
@@ -15,7 +13,6 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { confirmations } from "../lib/confirmations.ts";
 import { baseName } from "./format.ts";
 import { moveEntry } from "./move-entry.ts";
 import type { MovedEntry } from "./move-entry.ts";
@@ -44,11 +41,6 @@ export type ExplorerPromptOutcome =
   | { readonly kind: "created-folder"; readonly path: string }
   | { readonly kind: "renamed"; readonly from: string; readonly to: string };
 
-export interface ExplorerDeleteTarget {
-  readonly path: string;
-  readonly entryKind: "file" | "folder";
-}
-
 export function stripTrailingSlash(path: string): string {
   return path.replace(/\/+$/u, "");
 }
@@ -60,10 +52,17 @@ export function parentDirectory(path: string): string {
   return slash <= 0 ? "" : clean.slice(0, slash);
 }
 
-function joinRelativePath(directory: string, name: string): string {
-  const base = stripTrailingSlash(directory);
+/** What a typed name stands for in `directory`, or undefined when it leads out of the folder. */
+export function typedPath(directory: string, name: string): string | undefined {
+  const parts: string[] = [];
 
-  return base.length === 0 ? name : `${base}/${name}`;
+  for (const part of `${directory}/${name}`.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") parts.push(part);
+    else if (parts.pop() === undefined) return undefined;
+  }
+
+  return parts.join("/");
 }
 
 export function joinAbsolutePath(folder: string, relative: string): string {
@@ -169,16 +168,23 @@ export function ExplorerActionBar({
   const submit = async (): Promise<void> => {
     if (busy) return;
 
-    const cleaned = meta.entryKind === "folder" ? value.trim().replace(/\/+$/u, "") : value.trim();
+    const typed = value.trim();
+    const makesFolder = prompt.kind === "create-folder" || typed.endsWith("/");
+    const targetPath = typedPath(meta.directory, typed);
 
-    if (cleaned.length === 0) {
-      setError(meta.entryKind === "file" ? "Enter a file name." : "Enter a folder name.");
+    const refuse = (message: string): void => {
+      setError(message);
       inputRef.current?.focus();
+    };
 
-      return;
+    if (targetPath === undefined) return refuse("Enter a path inside this folder.");
+    if (
+      targetPath === "" ||
+      targetPath === meta.directory ||
+      (prompt.kind === "rename" && prompt.entryKind === "file" && typed.endsWith("/"))
+    ) {
+      return refuse(meta.entryKind === "file" ? "Enter a file name." : "Enter a folder name.");
     }
-
-    const targetPath = joinRelativePath(meta.directory, cleaned);
 
     if (prompt.kind === "rename" && targetPath === stripTrailingSlash(prompt.sourcePath)) {
       onCancel();
@@ -192,16 +198,18 @@ export function ExplorerActionBar({
     try {
       switch (prompt.kind) {
         case "create-file":
-          await connection.call("files.write", {
-            folder,
-            path: targetPath,
-            text: "",
-            expect: "absent",
-          });
-          onComplete({ kind: "created-file", path: targetPath });
-
-          return;
         case "create-folder":
+          if (!makesFolder) {
+            await connection.call("files.write", {
+              folder,
+              path: targetPath,
+              text: "",
+              expect: "absent",
+            });
+            onComplete({ kind: "created-file", path: targetPath });
+
+            return;
+          }
           await connection.call("files.mkdir", { folder, path: targetPath });
           onComplete({ kind: "created-folder", path: targetPath });
 
@@ -306,62 +314,6 @@ export function ExplorerActionBar({
         </p>
       )}
     </div>
-  );
-}
-
-export async function deleteEntry(
-  connection: Connection,
-  folder: string,
-  target: ExplorerDeleteTarget,
-  onDeleted: (path: string) => void,
-): Promise<void> {
-  const path = stripTrailingSlash(target.path);
-
-  try {
-    await connection.call("files.remove", { folder, paths: [path] });
-  } catch (cause: unknown) {
-    toast.add({
-      type: "error",
-      title: `Couldn’t delete ${baseName(path)}`,
-      description: errorMessage(cause),
-    });
-
-    return;
-  }
-  onDeleted(path);
-}
-
-export function ExplorerDeleteDialog({
-  handle,
-  connection,
-  folder,
-  onDeleted,
-}: {
-  readonly handle: ConfirmHandle<ExplorerDeleteTarget>;
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly onDeleted: (path: string) => void;
-}): ReactElement {
-  return (
-    <ConfirmDialog handle={handle} onDontAskAgain={() => confirmations.deleteFile.set(false)}>
-      {(target) => {
-        const path = stripTrailingSlash(target.path);
-        const name = baseName(path);
-
-        return {
-          title: `Delete ${name}?`,
-          description:
-            target.entryKind === "folder"
-              ? `Move “${path}” and its contents to the Trash?`
-              : `Move “${path}” to the Trash?`,
-          confirmLabel: "Delete",
-          onConfirm: () => {
-            handle.close();
-            void deleteEntry(connection, folder, target, onDeleted);
-          },
-        };
-      }}
-    </ConfirmDialog>
   );
 }
 

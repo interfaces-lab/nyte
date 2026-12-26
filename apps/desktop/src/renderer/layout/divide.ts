@@ -17,7 +17,8 @@ export interface ChildSpec {
   readonly min: number;
 }
 
-export function divide(specs: readonly ChildSpec[]): readonly Piecewise[] {
+/** Shares the container out. In one too small for every minimum, `first` gets its own before the others. */
+export function divide(specs: readonly ChildSpec[], first?: number): readonly Piecewise[] {
   const entries = specs.map((spec, index) => ({ spec, index }));
   const fixed = entries.filter((entry) => entry.spec.px !== undefined);
   const shared = entries.filter((entry) => entry.spec.px === undefined);
@@ -26,6 +27,7 @@ export function divide(specs: readonly ChildSpec[]): readonly Piecewise[] {
     return waterFill(
       specs.map((spec) => (spec.px === undefined ? spec.weight : fixedSize(spec))),
       specs.map((spec) => spec.min),
+      first,
     );
   }
 
@@ -69,7 +71,11 @@ function fixedSize(spec: ChildSpec): number {
   return Math.max(spec.min, spec.px ?? 0);
 }
 
-function waterFill(weights: readonly number[], mins: readonly number[]): readonly Piecewise[] {
+function waterFill(
+  weights: readonly number[],
+  mins: readonly number[],
+  first?: number,
+): readonly Piecewise[] {
   const total = sum(weights);
   const shares = weights.map((weight) => (total > 0 ? weight / total : 1 / weights.length));
   const minimum = sum(mins);
@@ -87,6 +93,9 @@ function waterFill(weights: readonly number[], mins: readonly number[]): readonl
 
   const points = [
     { at: 0, lengths: shares.map(() => 0) },
+    ...(first === undefined
+      ? []
+      : [{ at: mins[first] ?? 0, lengths: mins.map((least, at) => (at === first ? least : 0)) }]),
     ...(minimum > 0 ? [{ at: minimum, lengths: mins }] : []),
     ...lambdas.map((lambda) => {
       const lengths = lengthsAt(lambda);

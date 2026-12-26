@@ -4,6 +4,7 @@ const STARTING_BACKOFF_MS = [150, 300, 500, 1000, 1500, 2000] as const;
 const SETTLE_MS = [300, 600, 1000] as const;
 const PROGRESS_POLL_MS = 400;
 const MAX_POLLS = 150;
+const REST_MS = 5000;
 
 export interface ServerWork {
   readonly name: string;
@@ -45,13 +46,17 @@ export interface StatusPolling {
 /**
  * It asks while a server starts and
  * while one reports work, then a few times more, since tsc starts loading a project only once it is shown a file
- * and reports nothing for a load under 250 ms.
+ * and reports nothing for a load under 250 ms. After that it asks now and then, since a server can fail
+ * later and a missing one can be installed. A file no server serves isn't asked about again.
  */
 export function nextStatusPoll(
   servers: readonly LanguageStatus[],
   polling: StatusPolling,
 ): { readonly delay: number; readonly polling: StatusPolling } | undefined {
-  if (polling.polls >= MAX_POLLS) return undefined;
+  if (servers.length === 0) return undefined;
+  const rest = { delay: REST_MS, polling: { polls: 0, quiet: SETTLE_MS.length } };
+
+  if (polling.polls >= MAX_POLLS) return rest;
   const polls = polling.polls + 1;
 
   if (servers.some((server) => server.state === "starting")) {
@@ -65,6 +70,6 @@ export function nextStatusPoll(
   const delay = SETTLE_MS[polling.quiet];
 
   return delay === undefined || !servers.some((server) => server.state === "ready")
-    ? undefined
+    ? rest
     : { delay, polling: { polls, quiet: polling.quiet + 1 } };
 }

@@ -12,6 +12,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { absolutePath } from "../workbench/paths.ts";
 import type { ExplorerLatest } from "./explorer-tree.ts";
 import { fileActions } from "./file-store.ts";
+import { copyPath } from "../editing/copy-path.ts";
 import { saveDrop } from "../editing/tree-drop.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
@@ -108,16 +109,7 @@ export async function duplicate(
 
   const taken = new Set(explorer.latest.current.paths?.map(bare));
 
-  const dot = item.kind === "file" ? path.lastIndexOf(".") : -1;
-  const named = dot > path.lastIndexOf("/") + 1;
-  const stem = named ? path.slice(0, dot) : path;
-  const extension = named ? path.slice(dot) : "";
-
-  const copy =
-    [" copy", ...Array.from({ length: 50 }, (_, index) => ` copy ${String(index + 2)}`)]
-      .map((suffix) => `${stem}${suffix}${extension}`)
-      .find((candidate) => !taken.has(candidate)) ??
-    `${stem} copy ${crypto.randomUUID().slice(0, 8)}${extension}`;
+  const copy = copyPath(path, item.kind === "file" ? "file" : "folder", (at) => taken.has(at));
 
   const failure = await applyChange(explorer, (connection, folder) =>
     connection.call("files.copy", { folder, from: path, to: copy }),
@@ -134,23 +126,6 @@ export async function duplicate(
   if (item.kind === "file") {
     fileActions.open(explorer.viewKey, { path: absolute(explorer, copy), preview: true });
   }
-}
-
-export async function remove(explorer: Explorer, item: ContextMenuItem): Promise<void> {
-  const path = bare(item.path);
-  const name = path.split("/").at(-1) ?? path;
-
-  const failure = await applyChange(explorer, (connection, folder) =>
-    connection.call("files.remove", { folder, paths: [path] }),
-  );
-
-  if (failure !== undefined) {
-    toast.add({ type: "error", title: `Couldn't delete ${path}`, description: failure });
-
-    return;
-  }
-
-  toast.add({ title: `Moved ${name} to the Trash`, timeout: 6000 });
 }
 
 function bare(path: string): string {

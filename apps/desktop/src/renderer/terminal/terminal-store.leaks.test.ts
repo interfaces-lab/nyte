@@ -25,22 +25,6 @@ function fakeHost(lanes: Lane[], opened: () => void): TerminalHost {
       const lane: Lane = { closed: false };
       const closers: ((event: { readonly code?: number; readonly data: unknown }) => void)[] = [];
 
-      function addEventListener(type: "open", listener: () => void): void;
-      function addEventListener(
-        type: "close",
-        listener: (event: { readonly code?: number }) => void,
-      ): void;
-      function addEventListener(
-        type: "message",
-        listener: (event: { readonly data: unknown }) => void,
-      ): void;
-      function addEventListener(
-        type: string,
-        listener: (event: { readonly code?: number; readonly data: unknown }) => void,
-      ): void {
-        if (type === "close") closers.push(listener);
-      }
-
       const socket: LaneSocket = {
         binaryType: "arraybuffer",
         send: () => undefined,
@@ -49,7 +33,12 @@ function fakeHost(lanes: Lane[], opened: () => void): TerminalHost {
           lane.closed = true;
           for (const closer of closers) closer({ code: 1000, data: undefined });
         },
-        addEventListener,
+        addEventListener: (
+          type: string,
+          listener: (event: { readonly code?: number; readonly data: unknown }) => void,
+        ) => {
+          if (type === "close") closers.push(listener);
+        },
       };
 
       lanes.push(lane);
@@ -71,11 +60,9 @@ function fakeHost(lanes: Lane[], opened: () => void): TerminalHost {
 }
 
 function output(): TerminalOutput {
-  const chunks: Uint8Array[] = [];
-
   return {
     restore: () => undefined,
-    write: (data) => void chunks.push(data),
+    write: () => undefined,
     size: () => undefined,
     update: () => undefined,
     visible: () => true,

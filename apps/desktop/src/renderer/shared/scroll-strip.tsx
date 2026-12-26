@@ -33,14 +33,18 @@ const styles = create({
   content: { display: "flex", alignItems: "center", gap: space.s0_5, flexShrink: 0 },
 });
 
-function keepChosenShown(strip: HTMLElement | null): (() => void) | undefined {
+export function keepChosenShown(strip: HTMLElement | null): (() => void) | undefined {
   if (strip === null) return undefined;
 
-  const observer = new ResizeObserver(() =>
-    strip
-      .querySelector('[aria-selected="true"], [aria-pressed="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
-  );
+  const observer = new ResizeObserver(() => {
+    const chosen = strip.querySelector('[aria-selected="true"], [aria-pressed="true"]');
+
+    (chosen?.closest("[data-strip-item]") ?? chosen)?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "instant",
+    });
+  });
 
   observer.observe(strip);
 

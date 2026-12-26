@@ -1,8 +1,6 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import { fitBounds, insideRect } from "./code-window-layout.ts";
 import type { Rect, Size } from "./code-window-layout.ts";
+import { keptBounds } from "./kept-bounds.ts";
 
 export const SETTINGS_WINDOW = { width: 1000, height: 720, minWidth: 720, minHeight: 480 } as const;
 
@@ -58,30 +56,7 @@ interface Entry<W> {
   asked: string | undefined;
 }
 
-const KeptBounds = Type.Object({
-  x: Type.Number(),
-  y: Type.Number(),
-  width: Type.Number({ minimum: SETTINGS_WINDOW.minWidth }),
-  height: Type.Number({ minimum: SETTINGS_WINDOW.minHeight }),
-});
-
-export function keptBounds(text: string | undefined, workAreas: readonly Rect[]): Rect | undefined {
-  let parsed: unknown;
-
-  try {
-    parsed = text === undefined ? undefined : JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-
-  if (!Value.Check(KeptBounds, parsed)) return undefined;
-  const { x, y, width, height } = parsed;
-
-  const centre = { x: x + width / 2, y: y + height / 2 };
-  const area = workAreas.find((each) => insideRect(centre, each));
-
-  return area === undefined ? undefined : fitBounds({ x, y, width, height }, area);
-}
+const LEAST = { width: SETTINGS_WINDOW.minWidth, height: SETTINGS_WINDOW.minHeight };
 
 export function startSettingsWindow<W extends SettingsWindowHandle>(
   ports: SettingsWindowPorts<W>,
@@ -114,7 +89,7 @@ export function startSettingsWindow<W extends SettingsWindowHandle>(
     const window = ports.create({
       html: "settings.html",
       title: "Settings",
-      bounds: keptBounds(ports.kept(), ports.workAreas()) ?? {
+      bounds: keptBounds(ports.kept(), ports.workAreas(), LEAST) ?? {
         width: SETTINGS_WINDOW.width,
         height: SETTINGS_WINDOW.height,
       },
@@ -127,7 +102,7 @@ export function startSettingsWindow<W extends SettingsWindowHandle>(
       if (!entry.open) return;
       const bounds = JSON.stringify(window.getNormalBounds());
 
-      if (keptBounds(bounds, ports.workAreas()) !== undefined) ports.keep(bounds);
+      if (keptBounds(bounds, ports.workAreas(), LEAST) !== undefined) ports.keep(bounds);
       if (!ports.staysWarm()) return;
       event.preventDefault();
 
@@ -167,7 +142,9 @@ export function startSettingsWindow<W extends SettingsWindowHandle>(
       }
 
       if (!held.open || up(window)) return;
-      if (keptBounds(JSON.stringify(window.getNormalBounds()), ports.workAreas()) === undefined) {
+      if (
+        keptBounds(JSON.stringify(window.getNormalBounds()), ports.workAreas(), LEAST) === undefined
+      ) {
         window.center();
       }
       reveal(window);

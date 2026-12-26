@@ -272,12 +272,6 @@ test("a window's page takes the carried splash's start from the starting page be
   }
 });
 
-function Transcript({ ready }: { readonly ready: boolean }): ReactElement {
-  useRevealHold(!ready);
-
-  return <p>{ready ? "transcript" : "loading"}</p>;
-}
-
 function Layout({
   laidOut,
   ready,
@@ -287,7 +281,7 @@ function Layout({
 }): ReactElement | null {
   useRevealHold(!laidOut);
 
-  return laidOut ? <Transcript ready={ready} /> : null;
+  return laidOut ? <Part pending={!ready} /> : null;
 }
 
 test("a part that mounts loading as the part above it lets go keeps the splash up until it loads", () => {
@@ -326,7 +320,7 @@ test("under StrictMode a part that is still loading keeps a carried splash up", 
     root.render(
       <StrictMode>
         <WindowReveal gate={gate}>
-          <Transcript ready={false} />
+          <Part pending />
         </WindowReveal>
       </StrictMode>,
     ),
@@ -338,7 +332,7 @@ test("under StrictMode a part that is still loading keeps a carried splash up", 
     root.render(
       <StrictMode>
         <WindowReveal gate={gate}>
-          <Transcript ready />
+          <Part pending={false} />
         </WindowReveal>
       </StrictMode>,
     ),
@@ -366,14 +360,14 @@ test("a window that unmounts before it is shown leaves no timer or frame behind,
     act(() =>
       root.render(
         <WindowReveal gate={gate}>
-          <Transcript ready={false} />
+          <Part pending />
         </WindowReveal>,
       ),
     );
     act(() =>
       root.render(
         <WindowReveal gate={gate}>
-          <Transcript ready />
+          <Part pending={false} />
         </WindowReveal>,
       ),
     );
@@ -406,7 +400,7 @@ test("under StrictMode a window whose parts load shows the app", () => {
       root.render(
         <StrictMode>
           <WindowReveal gate={gate}>
-            <Transcript ready />
+            <Part pending={false} />
           </WindowReveal>
         </StrictMode>,
       ),

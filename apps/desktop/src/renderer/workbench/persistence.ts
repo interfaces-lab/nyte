@@ -4,6 +4,8 @@ import { persisted } from "../lib/persisted.ts";
 interface SavedView {
   readonly width: number;
   readonly maximized: boolean;
+  readonly open?: boolean;
+  readonly active?: string;
 }
 
 export interface ViewMemory {
@@ -20,6 +22,8 @@ const savedViews = persisted(
       folder: Type.String({ minLength: 1 }),
       width: Type.Number({ minimum: 0 }),
       maximized: Type.Boolean(),
+      open: Type.Optional(Type.Boolean()),
+      active: Type.Optional(Type.String()),
     }),
   ),
   [],
@@ -30,12 +34,7 @@ export const storedViews: ViewMemory = {
   write: (folder, view) => {
     const rest = savedViews.get().filter((entry) => entry.folder !== folder);
 
-    savedViews.set(
-      [{ folder, width: view.width, maximized: view.maximized }, ...rest].slice(
-        0,
-        REMEMBERED_FOLDERS,
-      ),
-    );
+    savedViews.set([{ folder, ...view }, ...rest].slice(0, REMEMBERED_FOLDERS));
   },
 };
 

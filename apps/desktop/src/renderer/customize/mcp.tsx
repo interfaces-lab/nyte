@@ -17,6 +17,7 @@ import {
 } from "../account/login-attempts.ts";
 import { signInPanel } from "../account/sign-in-panels.tsx";
 import { useMutation } from "../lib/use-mutation.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { Empty, Section } from "./parts.tsx";
 import { customizeStyles as styles } from "./customize.stylex.ts";
 import { mcpLaunchLine, mcpServerConfig } from "./mcp-config.ts";
@@ -66,7 +67,7 @@ function McpServerRow({
       toast.add({
         type: "error",
         title: `Couldn't sign in to ${server.name}. Try again.`,
-        description: error.message,
+        description: errorMessage(error),
       }),
   });
 

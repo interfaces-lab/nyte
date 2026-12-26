@@ -1,11 +1,11 @@
-import type { TestsCovered, TestsDeclares, TestsFailure } from "@nyte-ai/sdk/server";
+import type { TestsDeclares, TestsFailure } from "@nyte-ai/sdk/server";
 import { adoptSheet } from "../editing/pierre-editor.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { AnnotationLines } from "./annotation-lines.ts";
 import type { GutterSlots } from "./gutter-slots.ts";
 import { shiftLine } from "./line-shift.ts";
 import type { LineChange } from "./line-shift.ts";
-import { failuresIn, resultHolds } from "./test-runs.ts";
+import { failuresIn, lineNow, resultHolds } from "./test-runs.ts";
 import type { TestFile, TestRuns, TestRunsState } from "./test-runs.ts";
 
 export interface PlacedTest {
@@ -55,8 +55,8 @@ function tint(current: boolean): string {
 
 /**
  * Draws one document's tests: a slot in the gutter of each line that declares one, the failures
- * under the lines they happened on, and the lines no test ran. Lines follow the owner's edits until
- * the server lists the tests again and a run places its results anew.
+ * under the lines they happened on, and the lines no test ran. The lines of the tests follow the
+ * owner's edits until the server lists them again. {@linkcode TestRuns} has where the results are.
  */
 export class DocumentTests {
   private readonly path: string;
@@ -78,12 +78,6 @@ export class DocumentTests {
 
   private file: TestFile | undefined;
 
-  private covered: TestsCovered | undefined;
-
-  private missed: readonly number[] = [];
-
-  private placed = new Map<TestsFailure, number | undefined>();
-
   constructor(path: string, runs: TestRuns, annotations: AnnotationLines, slots: GutterSlots) {
     this.path = path;
     this.runs = runs;
@@ -104,9 +98,12 @@ export class DocumentTests {
       if (host !== this.state.host || drawn !== this.state.drawn) this.set({ host, drawn });
     });
 
+    const stopDrawn = this.runs.drawn(this.path, this);
+
     this.follow();
 
     return () => {
+      stopDrawn();
       stop();
       stopSlots();
     };
@@ -122,6 +119,7 @@ export class DocumentTests {
   }
 
   edited(changes: readonly LineChange[]): void {
+    this.runs.edited(this.path, this, changes);
     const tests = this.state.tests.flatMap((held) => {
       const line = shiftLine(held.line, changes);
 
@@ -130,42 +128,27 @@ export class DocumentTests {
         : [{ test: held.test, line, end: shiftLine(held.end, changes) ?? line }];
     });
 
-    for (const [failure, line] of this.placed) {
-      this.placed.set(failure, line === undefined ? undefined : shiftLine(line, changes));
-    }
-    this.missed = this.missed.flatMap((line) => shiftLine(line, changes) ?? []);
     this.draw(this.runs.get(), tests);
   }
 
   private follow(): void {
     const state = this.runs.get();
     const file = state.files.get(this.path);
-    const covered = state.coverage?.files.find((row) => row.path === this.path);
     let { tests } = this.state;
 
     if (file !== this.file) {
       this.file = file;
       tests = (file?.tests ?? []).map((test) => ({ test, line: test.line, end: test.end }));
     }
-    if (covered !== this.covered) {
-      this.covered = covered;
-      this.missed = (covered?.missed ?? []).flatMap(({ line, end }) =>
-        Array.from({ length: end - line + 1 }, (_, index) => line + index),
-      );
-    }
-    this.placed = new Map(
-      failuresIn(state, this.path).map((failure) => [
-        failure,
-        this.placed.has(failure) ? this.placed.get(failure) : failure.line,
-      ]),
-    );
     this.draw(state, tests);
   }
 
   private draw(state: TestRunsState, tests: readonly PlacedTest[]): void {
     const failures = new Map<number, readonly TestsFailure[]>();
 
-    for (const [failure, line] of this.placed) {
+    for (const failure of failuresIn(state, this.path)) {
+      const line = lineNow(state, failure);
+
       if (line !== undefined) failures.set(line, [...(failures.get(line) ?? []), failure]);
     }
     const held = this.state.failures;
@@ -183,7 +166,7 @@ export class DocumentTests {
       this.slots.set("test", new Set(tests.map((placed) => placed.line)));
     }
     const css = missedCss(
-      this.missed,
+      state.missed.get(this.path) ?? [],
       resultHolds(state, this.path, state.coverage?.versions[this.path]),
     );
 

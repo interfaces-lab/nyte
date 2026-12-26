@@ -1,11 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Events } from "@nyte-ai/sdk/server";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
-import { TooltipProvider } from "@nyte-ai/ui/tooltip";
-import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
-import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
+import { mountCode } from "./mount-code.tsx";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -17,7 +16,8 @@ declare global {
 
 const FOLDER = "/tmp/nyte-markdown-view-test";
 const PATH = "notes.md";
-const TEXT = "# Notes\n\nOne\n";
+const TEXT = "# Notes\n\nOne\n\n- a\n\n1. first\n\n- [ ] task\n";
+const REST = TEXT.slice("# Notes\n\nOne\n".length);
 
 interface Position {
   readonly line: number;
@@ -37,8 +37,21 @@ function offset(text: string, position: Position): number {
   return at + position.character;
 }
 
-function stubConnection(server: { text: string; changes: number }): Connection {
+interface Server {
+  text: string;
+  changes: number;
+  fromOtherWindow?: (text: string) => void;
+}
+
+function stubConnection(server: Server): Connection {
   let version = 1;
+  const others = Promise.withResolvers<Events<"documents.open">>();
+
+  server.fromOtherWindow = (text) => {
+    server.text = text;
+    version += 1;
+    others.resolve({ version, text, disk: "present", dirty: true });
+  };
   const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
   const stub = {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
@@ -76,8 +89,10 @@ function stubConnection(server: { text: string; changes: number }): Connection {
         else options?.signal?.addEventListener("abort", () => resolve(), { once: true });
       });
 
-      if (method === "documents.open") yield { text: TEXT, version: 1, disk: "present" };
-      else if (method === "files.watch") {
+      if (method === "documents.open") {
+        yield { text: TEXT, version: 1, disk: "present" };
+        yield await others.promise;
+      } else if (method === "files.watch") {
         yield { cursor: "1", root: FOLDER, files: [PATH], ignored: [] };
       } else if (method === "git.watch") yield { files: [] };
       else if (method === "language.diagnostics") yield { diagnostics: [] };
@@ -95,6 +110,8 @@ const KEYS: Readonly<Record<string, { readonly code: string; readonly keyCode: n
   ArrowDown: { code: "ArrowDown", keyCode: 40 },
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
   v: { code: "KeyV", keyCode: 86 },
+  f: { code: "KeyF", keyCode: 70 },
+  Escape: { code: "Escape", keyCode: 27 },
 };
 
 function send(payload: object): Promise<void> {
@@ -174,49 +191,24 @@ function paragraphWrap(): string {
   return paragraph ? getComputedStyle(paragraph).getPropertyValue("text-wrap-style") : "";
 }
 
-function pressed(): string | undefined {
-  const group = document.querySelector("[aria-label='Markdown view']");
-
-  return [...(group?.querySelectorAll("button") ?? [])]
-    .find((button) => button.getAttribute("aria-pressed") === "true")
-    ?.textContent?.trim();
-}
-
-function toggle(label: string): HTMLButtonElement | undefined {
-  const group = document.querySelector("[aria-label='Markdown view']");
-
-  return [...(group?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent?.trim() === label,
-  );
-}
-
 export async function run(): Promise<string> {
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
   ensureHighlighterPreloaded(["markdown"]);
 
-  const server = { text: TEXT, changes: 0 };
-  const host = document.createElement("div");
+  const server: Server = { text: TEXT, changes: 0 };
   const mac = navigator.userAgent.includes("Mac");
 
-  host.style.cssText = "width:100vw;height:100vh;";
-  document.body.append(host);
-  const root = createRoot(host);
+  const view = mountCode({
+    connection: stubConnection(server),
+    folder: FOLDER,
+    initialTab: { kind: "file", path: PATH },
+  });
 
   try {
-    root.render(
-      <TooltipProvider>
-        <App
-          connection={stubConnection(server)}
-          folder={FOLDER}
-          settings={deviceSettings}
-          initialTab={{ kind: "file", path: PATH }}
-        />
-      </TooltipProvider>,
-    );
+    view.render();
 
     const heading = await until(() => prose()?.querySelector("h1"), "the document");
-    const opensAs = pressed();
     await until(() => document.activeElement === prose(), "the document to take focus");
 
     const paragraph = await until(() => prose()?.querySelector("p"), "the paragraph");
@@ -228,47 +220,78 @@ export async function run(): Promise<string> {
     selection?.removeAllRanges();
     selection?.addRange(range);
     await type(" two");
-    await until(() => server.text === "# Notes\n\nOne two\n", "the document's edit on the server");
+    await until(
+      () => server.text === `# Notes\n\nOne two\n${REST}`,
+      "the document's edit on the server",
+    );
 
     const wrapWhileTyping = paragraphWrap();
+
+    server.fromOtherWindow?.(`# Notes\n\nOne two\n\nBelow\n${REST}`);
+    await until(() => prose()?.textContent.includes("Below"), "the other window's change");
+    await type("!");
+    await until(
+      () => server.text === `# Notes\n\nOne two!\n\nBelow\n${REST}`,
+      "typing on after another window's change",
+    );
+
     await press("ArrowUp");
     await until(() => paragraphWrap() === "pretty", "the paragraph to settle");
+
+    const markers = [...(prose()?.querySelectorAll("li") ?? [])].map((item) => [
+      getComputedStyle(item).listStyleType,
+      getComputedStyle(item, "::before").content,
+    ]);
 
     await press("v", mac ? 12 : 10);
     const shadow = await until(editorRoot, "the source");
 
-    await until(() => lineText(shadow, 3) === "One two", "the document's edit in the source");
-    const afterShortcut = pressed();
+    await until(() => lineText(shadow, 3) === "One two!", "the document's edit in the source");
 
     await until(() => editorRoot()?.activeElement !== null, "the source to take focus");
     await pause(100);
     await press("ArrowDown");
     await press("ArrowDown");
     await type("Zero ");
-    await until(() => lineText(shadow, 3) === "Zero One two", "the source's edit");
-    await until(
-      () => server.text === "# Notes\n\nZero One two\n",
-      "the source's edit on the server",
+    await until(() => lineText(shadow, 3) === "Zero One two!", "the source's edit");
+    const edited = `# Notes\n\nZero One two!\n\nBelow\n${REST}`;
+
+    await until(() => server.text === edited, "the source's edit on the server");
+
+    await press("f", mac ? 4 : 2);
+    const find = await until(
+      () => document.querySelector<HTMLInputElement>("input[aria-label='Find in file']"),
+      "the find bar",
     );
 
-    toggle("Document")?.click();
+    await until(() => document.activeElement === find, "the find bar to take focus");
+    await type("two");
+    const found = find.value;
+
+    await press("Escape");
+
+    document.querySelector<HTMLElement>("[aria-label='File options']")?.click();
+    const showSource = await until(
+      () => document.querySelector<HTMLElement>("[role='menuitemcheckbox']"),
+      "Show Source",
+    );
+
+    showSource.click();
     await until(
-      () => prose()?.querySelector("p")?.textContent === "Zero One two",
+      () => prose()?.textContent.includes("Zero One two"),
       "the source's edit in the document",
     );
     const sourceGone = editorRoot() === null;
 
     return JSON.stringify({
       heading: heading.textContent,
-      opensAs,
       wrapWhileTyping,
-      afterShortcut,
+      markers,
+      found,
       sourceGone,
-      afterClick: pressed(),
       server: server.text,
     });
   } finally {
-    root.unmount();
-    host.remove();
+    view.unmount();
   }
 }

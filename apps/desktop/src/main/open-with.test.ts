@@ -1,28 +1,13 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { temporaryFolder } from "../../test/temporary-folder.ts";
 import type { ShellApp } from "../shared/bridge-contract.ts";
-import { createOpenWith, openedItem, pathInside } from "./open-with.ts";
+import { createOpenWith, pathInside } from "./open-with.ts";
 import type { OpenedItem } from "./open-with.ts";
 
-const folders: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
-});
-
-async function temporary(prefix: string): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), prefix));
-  folders.push(folder);
-
-  return folder;
-}
-
 test("a folder handed over before any window is ready waits for one, and opens one", async () => {
-  const root = await temporary("nyte-open-with-");
+  const root = temporaryFolder("nyte-open-with-");
   const folder = join(root, "project");
   await mkdir(folder);
   await writeFile(join(folder, "readme.md"), "hi");
@@ -65,23 +50,6 @@ test("a folder handed over before any window is ready waits for one, and opens o
 });
 
 test.each([
-  {
-    name: "a folder opens on its own",
-    path: "/work/app",
-    folder: true,
-    item: { folder: "/work/app" },
-  },
-  {
-    name: "a file opens in its folder",
-    path: "/work/app/main.go",
-    folder: false,
-    item: { folder: "/work/app", file: "/work/app/main.go" },
-  },
-])("$name in Nyte Code", ({ path, folder, item }) => {
-  expect(openedItem({ path, folder })).toEqual(item);
-});
-
-test.each([
   { folder: "/work/app", file: "/work/app/src/main.ts", inside: "src/main.ts" },
   { folder: "/work/app/", file: "/work/app/main.ts", inside: "main.ts" },
   { folder: "/work/app", file: "/work/apple/main.ts", inside: undefined },
@@ -92,7 +60,7 @@ test.each([
 });
 
 test("each path goes to the app chosen when it arrives, and Nyte Code's wait for it to start", async () => {
-  const root = await temporary("nyte-open-with-");
+  const root = temporaryFolder("nyte-open-with-");
   const folder = join(root, "project");
   const file = join(folder, "main.go");
   await mkdir(folder);

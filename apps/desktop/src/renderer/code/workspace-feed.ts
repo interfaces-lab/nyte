@@ -12,20 +12,54 @@ interface WorkspaceSnapshot {
   /** There are rows to draw, though the whole listing may still be on its way. */
   readonly listed: boolean;
   readonly loading: boolean;
+  /** The whole listing is there and holds nothing, folders and ignored files included. */
+  readonly empty: boolean;
+  /** The folder holds more files than the server lists. */
+  readonly truncated: boolean;
   readonly files: readonly string[];
   readonly repository: WorkspaceRepository | null;
   readonly changes: readonly WorkspaceFile[];
+  readonly git: GitReading;
   readonly failure: string | null;
+}
+
+export interface GitReading {
+  /** The repository has been read, so an empty list of changes means a clean tree. */
+  readonly read: boolean;
+  /** Why the repository can't be read now. What was read last still shows. */
+  readonly failure: string | null;
+  /** Changed files of the repository that are outside the open folder. */
+  readonly outside: readonly WorkspaceFile[];
+  readonly cursor: string;
+  /** Changed files the server left out of its list. */
+  readonly unlisted: number;
+  /** The branch has no upstream, and there is a remote to push it to. */
+  readonly unpublished: boolean;
 }
 
 export interface WorkspaceFeed {
   readonly expansion: ExpansionMemory;
   readonly subscribe: (listener: () => void) => () => void;
   readonly get: () => WorkspaceSnapshot;
+  /** Whether the server may not read a folder it lists, whose path ends in a slash. */
+  readonly unreadable: (path: string) => boolean;
   readonly attachTree: (feed: TreeFeed) => () => void;
   readonly start: () => () => void;
   readonly listFolder: (directory: string, signal: AbortSignal) => Promise<readonly string[]>;
 }
+
+const FILES_RETRY_MS = 2000;
+
+const GIT_RETRY_MS = 5000;
+
+const UNREAD: GitReading = {
+  read: false,
+  cursor: "",
+  failure: null,
+  outside: [],
+  unlisted: 0,
+  unpublished: false,
+};
 
 export function createWorkspaceFeed(connection: Connection, folder: string): WorkspaceFeed {
   const expansion = createExpansionMemory(folder);
@@ -43,13 +77,20 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
   let sortedChanges: readonly WorkspaceFile[] = [];
   let changesDirty = false;
   let warmed = false;
+  let git = UNREAD;
+  let remotesFor: string | undefined;
+  let truncated = false;
+  let unreadable: ReadonlySet<string> = new Set();
 
   let snapshot: WorkspaceSnapshot = {
     listed,
     loading: true,
+    empty: false,
+    truncated,
     files,
     repository: null,
     changes: sortedChanges,
+    git,
     failure: null,
   };
 
@@ -64,9 +105,12 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     snapshot = {
       listed: listed || preview !== undefined,
       loading: !listed && failure === null,
+      empty: listed && listedPaths.size === 0 && ignoredPaths.size === 0,
+      truncated,
       files,
       repository,
       changes: sortedChanges,
+      git,
       failure,
     };
 
@@ -123,6 +167,8 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
 
     files = first ? addedFiles : mergePaths(files, addedFiles, new Set([...hidden, ...removed]));
     listed = true;
+    truncated = event.truncated === true;
+    unreadable = new Set(event.unreadable);
     preview = undefined;
 
     for (const tree of trees) {
@@ -151,50 +197,117 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
         () => undefined,
       );
 
-    void (async () => {
-      for await (const event of connection.watch(
-        "files.watch",
+    let filesRetry: ReturnType<typeof setTimeout> | undefined;
+
+    const followFiles = async (): Promise<void> => {
+      try {
+        for await (const event of connection.watch(
+          "files.watch",
+          { folder },
+          { signal: controller.signal },
+        )) {
+          take(event);
+          failure = null;
+          emit();
+
+          if (!warmed && files.length > 0) {
+            warmed = true;
+            requestIdleCallback(() =>
+              preloadWorkspace(connection, folder, files, controller.signal),
+            );
+          }
+        }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const reason = errorMessage(cause);
+
+        if (reason !== failure) {
+          failure = reason;
+          emit();
+        }
+        filesRetry = setTimeout(() => void followFiles(), FILES_RETRY_MS);
+      }
+    };
+
+    void followFiles();
+
+    const readRemotes = async (branch: string): Promise<void> => {
+      if (remotesFor === branch) return;
+      remotesFor = branch;
+      const { remotes } = await connection.call(
+        "git.refs",
         { folder },
         { signal: controller.signal },
-      )) {
-        take(event);
-        failure = null;
-        emit();
+      );
 
-        if (!warmed && files.length > 0) {
-          warmed = true;
-          requestIdleCallback(() => preloadWorkspace(connection, folder, files, controller.signal));
-        }
-      }
-    })().catch((cause: unknown) => {
-      if (controller.signal.aborted) return;
-      failure = errorMessage(cause);
+      if (remotesFor !== branch) return;
+      git = { ...git, unpublished: remotes.length > 0 };
       emit();
-    });
+    };
 
-    void (async () => {
-      for await (const event of connection.watch(
-        "git.watch",
-        { folder },
-        { signal: controller.signal },
-      )) {
-        watched = true;
-        repository = event.repository ?? null;
-        changeMap.clear();
-        changesDirty = true;
+    const takeGit = (event: Events<"git.watch">): void => {
+      watched = true;
+      repository = event.repository ?? null;
+      changeMap.clear();
+      changesDirty = true;
+      const outside: WorkspaceFile[] = [];
 
-        for (const file of event.files) {
-          const local = toLocalPath(file.path, folder, repository);
+      for (const file of event.files) {
+        const local = toLocalPath(file.path, folder, repository);
 
-          if (local !== null) changeMap.set(local, { ...file, path: local });
-        }
-
-        for (const tree of trees) tree.status(event);
-        emit();
+        if (local === null) outside.push(file);
+        else changeMap.set(local, { ...file, path: local });
       }
-    })().catch(() => undefined);
 
-    return () => controller.abort();
+      const { branch, head, upstream } = repository ?? {};
+      const local = branch !== undefined && head !== undefined && upstream === undefined;
+
+      if (!local) remotesFor = undefined;
+      git = {
+        read: true,
+        cursor: event.cursor,
+        failure: null,
+        outside,
+        unlisted: event.more ?? 0,
+        unpublished: local && remotesFor === branch && git.unpublished,
+      };
+
+      for (const tree of trees) tree.status(event);
+      emit();
+
+      if (local) {
+        void readRemotes(branch).catch(() => {
+          remotesFor = undefined;
+        });
+      }
+    };
+
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    const followGit = async (): Promise<void> => {
+      try {
+        for await (const event of connection.watch(
+          "git.watch",
+          { folder },
+          { signal: controller.signal },
+        )) {
+          takeGit(event);
+        }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        git = { ...git, failure: errorMessage(cause) };
+        emit();
+        retry = setTimeout(() => void followGit(), GIT_RETRY_MS);
+      }
+    };
+
+    void followGit();
+
+    return () => {
+      clearTimeout(filesRetry);
+      clearTimeout(retry);
+      controller.abort();
+    };
   };
 
   return {
@@ -207,6 +320,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
       };
     },
     get: () => snapshot,
+    unreadable: (path) => unreadable.has(path),
     attachTree(feed) {
       trees.add(feed);
       if (listed) {

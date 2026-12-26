@@ -6,20 +6,24 @@ import { keptTerminals } from "./kept-terminals.ts";
 import type { KeptTerminals } from "./kept-terminals.ts";
 import {
   activeTab,
+  applyLayoutAction,
+  focusedPane,
+  frontDocument,
   hideTerminals,
   insertTab,
   listPanes,
   renameTerminal,
+  restoreTerminals,
   showTerminals,
   terminalTabs,
 } from "./split-layout.ts";
-import type { SplitLayout, TerminalTab } from "./split-layout.ts";
+import type { PutAway, SplitLayout, TerminalTab } from "./split-layout.ts";
 
 const TerminalSession = lazy(async () => ({
   default: (await import("./terminal-session.tsx")).TerminalSession,
 }));
 
-function sessionArea(): Storage | undefined {
+export function sessionArea(): Storage | undefined {
   try {
     return window.sessionStorage;
   } catch {
@@ -38,13 +42,16 @@ export function withKeptTerminals(
 ): SplitLayout {
   const { away, terminals } = kept.read();
 
-  return away
-    ? layout
-    : showTerminals(
-        layout,
-        terminals.map((each) => each.tab),
-        newId,
-      );
+  if (away) return layout;
+  const shown = showTerminals(
+    layout,
+    terminals.map((each) => each.tab),
+    newId,
+  );
+
+  return frontDocument(layout) === undefined
+    ? shown
+    : applyLayoutAction(shown, { kind: "focus", pane: layout.focus[0] });
 }
 
 export function nextTerminalTitle(titles: readonly string[]): string {
@@ -70,6 +77,7 @@ export function useTerminals({
   folder,
   layout,
   updateLayout,
+  relayout,
   newId,
   kept,
 }: {
@@ -77,6 +85,8 @@ export function useTerminals({
   readonly folder: string;
   readonly layout: SplitLayout;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
+  /** Changes the layout and gives the focus to the pane in front. */
+  readonly relayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
   readonly kept: KeptTerminals;
 }): Terminals {
@@ -85,6 +95,7 @@ export function useTerminals({
 
     return before.away ? before.terminals.map((each) => each.tab) : [];
   });
+  const [panes, setPanes] = useState<PutAway | undefined>();
   const [hosts] = useState(() => new Map<string, HTMLElement>());
   const shown = terminalTabs(layout);
   const drawn = new Set(
@@ -96,6 +107,8 @@ export function useTerminals({
         : [];
     }),
   );
+
+  const front = activeTab(focusedPane(layout));
 
   const setAway = (tabs: readonly TerminalTab[]): void => {
     setAwayState(tabs);
@@ -134,20 +147,24 @@ export function useTerminals({
 
     setAway([]);
     updateLayout((current) => {
-      const home = listPanes(current.root).find((pane) =>
+      const back = away.length === 0 ? current : restoreTerminals(current, away, panes, newId);
+      const home = listPanes(back.root).find((pane) =>
         pane.content.tabs.some((open) => open.kind === "terminal"),
       );
 
       return home === undefined
-        ? showTerminals(current, [...away, tab], newId)
-        : insertTab(current, home.id, tab);
+        ? showTerminals(back, [tab], newId)
+        : insertTab(back, home.id, tab);
     });
   };
 
   const toggle = (): void => {
     if (shown.length > 0) {
+      const hidden = hideTerminals(layout);
+
       setAway(shown);
-      updateLayout(hideTerminals);
+      setPanes({ shown: layout, hidden });
+      relayout(() => hidden);
 
       return;
     }
@@ -158,7 +175,7 @@ export function useTerminals({
       return;
     }
     setAway([]);
-    updateLayout((current) => showTerminals(current, away, newId));
+    updateLayout((current) => restoreTerminals(current, away, panes, newId));
   };
 
   const retitle = (id: string, title: string): void => {
@@ -186,6 +203,7 @@ export function useTerminals({
             folder={folder}
             host={host(tab.id)}
             visible={drawn.has(tab.id)}
+            focused={front?.kind === "terminal" && front.id === tab.id}
             kept={() => kept.terminal(tab.id)}
             onTitle={(title) => retitle(tab.id, title)}
             onStart={(terminal) => kept.keep(tab, terminal)}

@@ -301,6 +301,35 @@ describe("the workbench layout", () => {
     ]);
   });
 
+  test("a folder's panel comes back open on the tab it showed", () => {
+    const saved = new Map<string, Parameters<ViewMemory["write"]>[1]>();
+    const memory: ViewMemory = {
+      read: (folder) => saved.get(folder),
+      write: (folder, view) => saved.set(folder, view),
+    };
+    const open = (store: ReturnType<typeof createWorkbenchStore>): void => {
+      for (const id of ["one", "two"]) {
+        store.dispatch("/work", {
+          kind: "add",
+          tab: { id, kind: "browser", url: "about:blank", surface: null },
+          activate: false,
+        });
+      }
+    };
+    const before = createWorkbenchStore(memory);
+
+    open(before);
+    before.dispatch("/work", { kind: "activate", id: "one" });
+    const after = createWorkbenchStore(memory);
+
+    expect(after.getView("/work").expanded).toBe(false);
+    open(after);
+    expect(after.getView("/work")).toMatchObject({ expanded: true, active: "one" });
+
+    before.dispatch("/work", { kind: "toggle" });
+    expect(createWorkbenchStore(memory).getView("/work").expanded).toBe(false);
+  });
+
   test("zooming a group and focusing back follow the layout", () => {
     const split = run(three, {
       kind: "layout",

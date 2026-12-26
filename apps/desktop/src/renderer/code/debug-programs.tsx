@@ -13,6 +13,7 @@ import type { Debugger, DebuggerState } from "./debugger.ts";
 import { baseName } from "./format.ts";
 import { debugStyles as styles } from "./debug-panel.stylex.ts";
 import { DebugSection as Section } from "./debug-section.tsx";
+import { focusPanelAround } from "./keep-focus.ts";
 
 export function Programs({
   debug,
@@ -51,7 +52,13 @@ function ProgramRow({
 
   return (
     <Row interactive title={`${label}. ${now}`}>
-      <Row.Primary aria-label={`Open ${label}: ${now}`} onClick={() => debug.open(session)}>
+      <Row.Primary
+        aria-label={`Open ${label}: ${now}`}
+        onClick={(event) => {
+          debug.open(session);
+          focusPanelAround(event.currentTarget);
+        }}
+      >
         <Row.Leading>
           <Icon name={session.chat === undefined ? "bug" : "bubble"} size="xs" />
         </Row.Leading>

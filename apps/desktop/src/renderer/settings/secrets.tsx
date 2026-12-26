@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { useConnectionState } from "@nyte-ai/sdk/react";
 import type { SecretsSecret } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -11,6 +12,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { useLate } from "../lib/use-late.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
@@ -42,6 +44,8 @@ export function SavedSecretsSection({
     onError: (cause) => toast.add({ type: "error", title: errorMessage(cause) }),
   });
 
+  const late = useLate();
+  const open = useConnectionState(connection, (state) => state.kind === "open");
   const entries = (saved ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
@@ -49,9 +53,15 @@ export function SavedSecretsSection({
       title="Saved for agents"
       description="Keys you pasted when an agent asked. Each is a private file only its commands read"
     >
-      {saved?.length === 0 && (
-        <div {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
-          <span {...props(settingsPatterns.rowDescription)}>No saved secrets</span>
+      {(saved?.length === 0 || (saved === undefined && late)) && (
+        <div role="status" {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
+          <span {...props(settingsPatterns.rowDescription)}>
+            {saved !== undefined
+              ? "No saved secrets"
+              : open
+                ? "Loading…"
+                : "Can’t reach the Nyte server"}
+          </span>
         </div>
       )}
       {entries.map((secret) => (

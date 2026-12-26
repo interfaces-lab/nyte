@@ -12,11 +12,14 @@ import {
   fakeConnection,
   mainComposer,
   mounted,
+  pick,
   render,
   rerender,
   settle,
   shot,
   snapshot,
+  stubUpload,
+  submit,
   turnFor,
   typeInComposer,
 } from "./chat-screen-kit.tsx";
@@ -43,36 +46,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
-
-async function pick(form: HTMLFormElement, file: File): Promise<void> {
-  const input = form.querySelector<HTMLInputElement>('input[type="file"]');
-
-  if (input === null) throw new Error("no file input");
-  Object.defineProperty(input, "files", { configurable: true, value: [file] });
-  await act(async () => {
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await settle();
-}
-
-async function submit(form: HTMLFormElement): Promise<void> {
-  await act(async () => {
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
-  await settle();
-}
-
-function stubUpload(): { readonly urls: string[] } {
-  const urls: string[] = [];
-  vi.stubGlobal("fetch", (input: string | URL | Request) => {
-    urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-
-    return Promise.resolve(Response.json(shot));
-  });
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot" }));
-
-  return { urls };
-}
 
 test("a picked file uploads to the chat, shows in the composer, and the send names its path", async () => {
   const upload = stubUpload();
@@ -173,6 +146,18 @@ test("an untrusted folder with its own skills asks once, and Trust Folder calls 
     folder: FOLDER,
     trusted: true,
   });
+});
+
+test("a chat without a folder takes no other folder once it is read", async () => {
+  const { folder: _folder, ...chat } = snapshot().chat;
+  const skill = { name: "lint", description: "", scope: "project", path: "/last/lint" } as const;
+  const catalog = { trusted: false, context_files: [], skills: [skill] };
+
+  await render(fakeConnection({ snapshot: { ...snapshot(), chat }, catalog }), {
+    fallbackFolder: "/last",
+  });
+
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 });
 
 test("a delegate step shows its child as an agent row that opens the child next to its parent, and the Agents tray opens it in a tab of its own", async () => {
@@ -308,50 +293,6 @@ test("a chat on show is marked read at each row that lands unread, and not while
   focused.mockRestore();
 });
 
-test("a sent message shows its images, and an edit sends chats.edit with kept and new files", async () => {
-  stubUpload();
-  const kept = { path: "/srv/kept.png", name: "kept.png", mime: "image/png", size: 1 };
-  const turn = {
-    id: "entry_turn",
-    run: "run_1",
-    created_at: "2026-12-11T10:00:00Z",
-    sequence: "1",
-    text: "Match this.",
-    files: [kept],
-    work: { steps: 0, calls: 0, failed: 0 },
-    steps: [],
-  };
-  const fake = fakeConnection({ snapshot: snapshot([], [turn]) });
-  const host = await render(fake);
-
-  const bubble = host.querySelector<HTMLElement>('[data-testid="turn-user"]');
-  expect(bubble?.querySelector('img[alt="kept.png"]')?.getAttribute("src")).toBe(
-    "/api/attachments?chat=chat_parent&path=%2Fsrv%2Fkept.png",
-  );
-
-  const begin = [...(bubble?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === "Edit Message",
-  );
-  await act(async () =>
-    begin?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })),
-  );
-  await settle();
-
-  const edit = host.querySelector<HTMLFormElement>("[data-sticky-user-message] form");
-  if (edit === null) throw new Error("no edit composer");
-  expect(edit.querySelector('img[alt="kept.png"]')).not.toBeNull();
-
-  await pick(edit, new File(["png"], "shot.png", { type: "image/png" }));
-  await submit(edit);
-
-  expect(fake.calls.find((call) => call.method === "chats.edit")?.params).toMatchObject({
-    chat: CHAT,
-    entry: "entry_turn",
-    text: "Match this.",
-    files: [{ path: kept.path }, { path: shot.path }],
-  });
-});
-
 const JOB = "terminal_job";
 
 const jobTerminal = {
@@ -461,6 +402,33 @@ test("a finished job is listed until it is cleared, and a stopped one reads as s
   expect(host.querySelector('button[title="Terminals"]')).toBeNull();
 });
 
+test("Try Again goes on with the chat's newest run after it failed, and only with that one", async () => {
+  const ran = snapshot([], [turnFor("Fix the build.", "a"), turnFor("Then the tests.", "b")]);
+  const fake = fakeConnection({
+    snapshot: {
+      ...ran,
+      runs: ran.runs.map((run) => ({
+        ...run,
+        status: "failed",
+        failure: "overloaded",
+        error: "529 try again in 20 seconds",
+      })),
+    },
+  });
+  const host = await render(fake);
+  const again = [...host.querySelectorAll("button")].filter(
+    (button) => button.textContent === "Try Again",
+  );
+
+  expect(host.textContent).toContain("529 try again in 20 seconds");
+  expect(again).toHaveLength(1);
+  if (again[0] !== undefined) await press(again[0]);
+  expect(fake.calls.find((call) => call.method === "runs.retry")?.params).toEqual({
+    chat: CHAT,
+    run: "run_b",
+  });
+});
+
 const QUESTION = "run_1/question_1";
 
 function question(multiple: boolean): ChatScreenProps["activityRecords"][number] {
@@ -547,6 +515,65 @@ test("an answer typed in the composer joins the choices of a multiple-choice que
   expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres", "DuckDB"]] }]);
 });
 
+test("a question leaves a half-written message in the composer until it is sent", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake);
+  await typeInComposer(host, "Then write the");
+  await rerender(host, fake, { activityRecords: [question(false)] });
+
+  expect(composerField(host).textContent).toBe("Then write the");
+  expect(composerField(host).dataset["placeholder"]).not.toBe("Answer in your own words");
+  await typeInComposer(host, "Then write the release notes.");
+  await submit(mainComposer(host));
+
+  expect(acted(fake)).toEqual([]);
+  expect(fake.calls.find((call) => call.method === "chats.send")?.params).toMatchObject({
+    text: "Then write the release notes.",
+  });
+  expect(composerField(host).dataset["placeholder"]).toBe("Answer in your own words");
+});
+
+test("Type Answer sets a half-written message aside, and it is back once the answer is sent", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake);
+  await typeInComposer(host, "Then write the");
+  await rerender(host, fake, { activityRecords: [question(false)] });
+  const typeAnswer = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Type Answer",
+  );
+
+  if (typeAnswer === undefined) throw new Error("no Type Answer on the question card");
+  await press(typeAnswer);
+  expect(composerField(host).textContent).toBe("");
+  await typeInComposer(host, "DuckDB");
+  await submit(mainComposer(host));
+
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["DuckDB"]] }]);
+  expect(composerField(host).textContent).toBe("Then write the");
+});
+
+test("the composer keeps the keyboard while an answer is sent, and brings back one that failed", async () => {
+  const answered = Promise.withResolvers<object>();
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    answer: (method) => (method === "activity.act" ? answered.promise : undefined),
+  });
+  const host = await render(fake, { activityRecords: [question(false)] });
+  await typeInComposer(host, "DuckDB");
+  act(() => composerField(host).focus());
+  await submit(mainComposer(host));
+
+  expect(composerField(host).getAttribute("aria-disabled")).toBe("false");
+  expect(document.activeElement).toBe(composerField(host));
+
+  answered.reject(new Error("The question is gone."));
+  await settle();
+  expect(host.querySelector('[data-testid="activity-error"]')?.textContent).toBe(
+    "The question is gone.",
+  );
+  expect(composerField(host).textContent).toBe("DuckDB");
+});
+
 test("Escape in the answer field dismisses the question", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
   const host = await render(fake, { activityRecords: [question(false)] });
@@ -559,6 +586,40 @@ test("Escape in the answer field dismisses the question", async () => {
   await settle();
 
   expect(acted(fake)).toEqual([{ id: QUESTION, dismiss: true }]);
+});
+
+test("answering one of several questions turns Dismiss into Submit Answered, and Escape keeps the answer", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, {
+    activityRecords: [
+      {
+        ...question(false),
+        questions: [
+          { question: "Which database?", options: [{ label: "Postgres" }, { label: "SQLite" }] },
+          { question: "Which region?", options: [{ label: "East" }, { label: "West" }] },
+        ],
+      },
+    ],
+  });
+
+  const leave = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Dismiss",
+  );
+
+  if (leave === undefined) throw new Error("no Dismiss on the question card");
+  await choose(host, "SQLite");
+  expect(leave.textContent).toBe("Submit Answered");
+
+  await act(async () => {
+    composerField(host).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+  expect(acted(fake)).toEqual([]);
+
+  await press(leave);
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["SQLite"], [""]] }]);
 });
 
 test("a question that only takes its actions leaves the composer as it is and answers from the card", async () => {

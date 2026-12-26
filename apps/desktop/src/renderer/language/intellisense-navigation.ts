@@ -24,11 +24,11 @@ export type LookupMode = "definition" | "peek" | "references" | "typeDefinition"
 const LOADED_ONLY = "Lists only what the language server has loaded: ";
 
 const LOOKUP_TEXT: Readonly<Record<LookupMode, readonly [busy: string, error: string]>> = {
-  definition: ["Resolving definition…", "Cannot find definition"],
-  peek: ["Resolving definition…", "Cannot find definition"],
-  typeDefinition: ["Resolving type definition…", "Cannot find type definition"],
-  implementation: ["Finding implementations…", "Cannot find implementations"],
-  references: ["Finding references…", "Cannot find references"],
+  definition: ["Resolving definition…", "Couldn’t find definition"],
+  peek: ["Resolving definition…", "Couldn’t find definition"],
+  typeDefinition: ["Resolving type definition…", "Couldn’t find type definition"],
+  implementation: ["Finding implementations…", "Couldn’t find implementations"],
+  references: ["Finding references…", "Couldn’t find references"],
 };
 
 interface NavigationInput {
@@ -155,7 +155,7 @@ export function createNavigation(input: NavigationInput) {
         return {
           kind: "message",
           anchor: cur.anchor,
-          message: unavailable === undefined ? emptyMessage : `Cannot find ${label}`,
+          message: unavailable === undefined ? emptyMessage : `Couldn’t find ${label}`,
           detail: unavailable ?? note,
           busy: false,
         };
@@ -213,10 +213,11 @@ export function createNavigation(input: NavigationInput) {
         : [`${label} ${prep} ${word.name}`, `No ${label.toLowerCase()} ${prep} ${word.name}`];
     input.runPopupTask(place, ...LOOKUP_TEXT[mode], async (signal, mine) => {
       const request = input.posReq(position, signal);
-      const targets =
+      const found =
         mode === "references"
           ? []
-          : reachable(await lookupTargets(request, mode === "peek" ? "definition" : mode));
+          : await lookupTargets(request, mode === "peek" ? "definition" : mode);
+      const targets = reachable(found);
 
       if (mode === "peek") return showPeek(place, word?.name ?? "", targets, signal, mine);
       const atDeclaration =
@@ -244,7 +245,7 @@ export function createNavigation(input: NavigationInput) {
             inSplit && atDeclaration,
             signal,
             position,
-            `${LOADED_ONLY}this server can't search every package`,
+            `${LOADED_ONLY}this server can’t search every package`,
           );
         }
         showLocations(place, title, uses, signal, { findingMore: true });
@@ -265,6 +266,15 @@ export function createNavigation(input: NavigationInput) {
             ? ["Choose Type Definition", "No type definition found"]
             : ["Choose Definition", "No definition found"];
 
+      const elsewhere = targets.length === 0 ? found[0] : undefined;
+
+      if (elsewhere !== undefined) {
+        return input.showMessage(
+          place,
+          "Outside this folder",
+          `${word === undefined ? "It" : word.name} is in ${elsewhere.path}:${String(elsewhere.line)}. This window opens only files in its folder.`,
+        );
+      }
       goOrPick(place, targets, title, empty, inSplit, signal);
     });
   };

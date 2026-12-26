@@ -2,13 +2,14 @@ import { TextDocument } from "@nyte-ai/ui/diffs/edit";
 import type { Editor, EditorChange, EditorSelection, TextEdit } from "@nyte-ai/ui/diffs/edit";
 
 interface FakeEditorOptions {
+  readonly selections?: EditorSelection[];
   readonly onChange?: (changes: readonly EditorChange[]) => void;
   readonly onSelectionChange?: () => void;
 }
 
 export function fakeEditor(text: string, options: FakeEditorOptions = {}) {
   const document = new TextDocument("file:///repo/a.ts", text);
-  let selections: EditorSelection[] = [];
+  let selections = options.selections ?? [];
   const changes: EditorChange[][] = [];
   const editor = {
     getEditState: () => ({ document }),
@@ -18,7 +19,7 @@ export function fakeEditor(text: string, options: FakeEditorOptions = {}) {
         ...edit,
         range: { start: document.positionAt(edit.start), end: document.positionAt(edit.end) },
       }));
-      document.applyEdits(edits);
+      document.applyEdits(edits, true, selections);
       changes.push(resolved);
       options.onChange?.(resolved);
     },
@@ -44,6 +45,7 @@ export function fakeEditor(text: string, options: FakeEditorOptions = {}) {
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the editor calls the code under test makes, over a real document
     editor: editor as unknown as Editor<"file">,
     document,
+    selections: () => selections,
     selected: () =>
       selections.map((selection) =>
         document.getText({ start: selection.start, end: selection.end }),

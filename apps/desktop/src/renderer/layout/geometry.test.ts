@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { boxAt, edgeBox, layoutFits, layoutGeometry, minimumLength } from "./geometry.ts";
+import {
+  boxAt,
+  edgeBox,
+  layoutFits,
+  layoutGeometry,
+  minimumLength,
+  splitFits,
+} from "./geometry.ts";
 import type { PaneMetrics } from "./geometry.ts";
 import { CONTAINER, constant, evaluate, piecewiseCss } from "./piecewise.ts";
 import { divide } from "./divide.ts";
@@ -157,5 +164,29 @@ describe("cards", () => {
     expect(at("end")).toEqual([254, 0, 246, 400]);
     expect(at("top")).toEqual([0, 0, 500, 196]);
     expect(at("bottom")).toEqual([0, 204, 500, 196]);
+  });
+});
+
+describe("a strict layout", () => {
+  const strict: PaneMetrics = { ...METRICS, strict: true };
+
+  test("splits only where every pane keeps its minimum", () => {
+    const layout = row(1, 1);
+
+    expect(splitFits(layout, "p0", "end", { width: 302, height: 60 }, strict)).toBe(true);
+    expect(splitFits(layout, "p0", "end", { width: 301, height: 60 }, strict)).toBe(false);
+    expect(splitFits(layout, "p0", "bottom", { width: 301, height: 60 }, strict)).toBe(false);
+    expect(splitFits(layout, "p0", "bottom", { width: 301, height: 101 }, strict)).toBe(true);
+  });
+
+  test("gives the focused pane its minimum in a window too small for all", () => {
+    const layout: Layout<string> = { ...row(1, 1, 1), focus: ["p1", "p0", "p2"] };
+    const at = (width: number): readonly number[] =>
+      [...layoutGeometry(layout, strict).groups.values()].map((box) =>
+        Math.round(boxAt(box, { width, height: 400 }).width),
+      );
+
+    expect(at(202)).toEqual([50, 100, 50]);
+    expect(at(602)).toEqual([200, 200, 200]);
   });
 });

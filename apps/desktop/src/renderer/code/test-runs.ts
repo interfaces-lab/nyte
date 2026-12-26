@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type {
   CodeAnswer,
   Events,
@@ -11,9 +12,11 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { createContext, use, useSyncExternalStore } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
-import { unavailableReason, uncheckedNote } from "../language/engine.ts";
+import { uncheckedNote } from "../language/engine.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import { baseName, plural } from "./format.ts";
+import { shiftLine, shiftThrough } from "./line-shift.ts";
+import type { LineChange } from "./line-shift.ts";
 
 type RunResult = Result<"tests.follow">;
 
@@ -80,8 +83,14 @@ export interface TestRunsState {
   readonly files: ReadonlyMap<string, TestFile>;
   readonly marks: ReadonlyMap<string, ReadonlyMap<string, TestMark>>;
   readonly documents: ReadonlyMap<string, DocumentText>;
+  /** The files with a result that aren't open, as the server last said they are. */
+  readonly closed: ReadonlyMap<string, DocumentText>;
   readonly run?: TestRun;
   readonly coverage?: TestCoverage;
+  /** Where the failures are whose text was edited since they ran. Undefined for one that is gone. */
+  readonly lines: ReadonlyMap<TestsFailure, number | undefined>;
+  /** The lines of each file that no test ran, as they are numbered now. */
+  readonly missed: ReadonlyMap<string, readonly number[]>;
   /** The failures the owner sent to the agent. */
   readonly sent: ReadonlySet<TestsFailure>;
 }
@@ -97,6 +106,9 @@ const NOTHING: TestRunsState = {
   files: new Map(),
   marks: new Map(),
   documents: new Map(),
+  closed: new Map(),
+  lines: new Map(),
+  missed: new Map(),
   sent: new Set(),
 };
 
@@ -108,13 +120,13 @@ export function askedLabel(asked: AskedTests): string {
   return asked.test?.name ?? baseName(asked.path);
 }
 
-/** Says that a file's text is the one a result is about. */
+/** Says that a file's text is the one a result is about, as far as is known. */
 export function resultHolds(
-  state: Pick<TestRunsState, "documents">,
+  state: Pick<TestRunsState, "documents" | "closed">,
   path: string,
   version: string | undefined,
 ): boolean {
-  const held = state.documents.get(path);
+  const held = state.documents.get(path) ?? state.closed.get(path);
 
   return held === undefined || (!held.dirty && version !== undefined && held.disk === version);
 }
@@ -146,21 +158,44 @@ export function failuresIn(state: TestRunsState, path: string): readonly TestsFa
   return [...found].filter((failure) => failure.path === path && failure.line !== undefined);
 }
 
+/** The line a failure is on now. Undefined when it had none, or an edit took it away. */
+export function lineNow(
+  { lines }: Pick<TestRunsState, "lines">,
+  failure: TestsFailure,
+): number | undefined {
+  return lines.has(failure) ? lines.get(failure) : failure.line;
+}
+
 export function testAt(file: TestFile | undefined, line: number): TestsDeclares | undefined {
   return file?.tests.findLast((test) => test.line <= line && line <= test.end);
 }
 
-/** What the last run did not run or could not read, in the engine's words. */
+const GAPS_NAMED = 3;
+
+function describeGaps({ unchecked = [], reason }: CodeAnswer): string | undefined {
+  const named = unchecked
+    .slice(0, GAPS_NAMED)
+    .map(({ what, why }) => `${what === "." ? "the top folder" : what} (${why})`)
+    .join("; ");
+  const more = unchecked.length - GAPS_NAMED;
+
+  return named === "" ? reason : `${named}${more > 0 ? `; and ${String(more)} more` : ""}`;
+}
+
+/** What the last run did not run or could not read. */
 export function runNotes(run: TestRun): readonly string[] {
   const notes: string[] = [];
 
   if (run.phase === "stopped") notes.push("Stopped before the run ended.");
   if (run.error !== undefined) notes.push(`Can't run: ${run.error}`);
-  const unavailable = unavailableReason(run.result?.answer);
-  const partial = uncheckedNote(run.result?.answer);
+  const answer = run.result?.answer;
 
-  if (unavailable !== undefined) notes.push(`Unavailable: ${unavailable}`);
-  if (partial !== undefined) notes.push(partial);
+  if (answer !== undefined && answer.state !== "complete") {
+    const lead = answer.state === "unavailable" ? "Nothing ran" : "Not everything ran";
+    const gaps = describeGaps(answer);
+
+    notes.push(gaps === undefined ? `${lead}.` : `${lead}: ${gaps}.`);
+  }
   if (run.unsaved.length > 0) {
     notes.push(
       `Ran without the unsaved changes in ${run.unsaved.slice(0, 3).join(", ")}${run.unsaved.length > 3 ? ` and ${plural(run.unsaved.length - 3, "more file")}` : ""}.`,
@@ -245,6 +280,29 @@ function parentFolder(path: string): string {
   return slash < 0 ? "." : path.slice(0, slash);
 }
 
+/** The text a failure is told by in one line: what failed, and not what was printed before it. */
+export function failureLine(failure: TestsFailure): string {
+  return failure.error ?? failure.message.split("\n").find((line) => line.trim() !== "") ?? "";
+}
+
+function couldNotSave(path: string, cause: unknown): Error {
+  const conflict = cause instanceof ServerError && cause.code === "conflict";
+  const why = errorMessage(cause);
+
+  return new Error(
+    conflict
+      ? `couldn't save ${path}, which changed on disk. Open it and choose which text to keep`
+      : `couldn't save ${path}: ${why.startsWith(`${path}: `) ? why.slice(path.length + 2) : why}`,
+    { cause },
+  );
+}
+
+function missedLines(covered: TestsCovered): readonly number[] {
+  return (covered.missed ?? []).flatMap(({ line, end }) =>
+    Array.from({ length: end - line + 1 }, (_, index) => line + index),
+  );
+}
+
 /** Holds the tests of a window's open files, the run the owner asked for last, and its results. */
 export class TestRuns {
   private readonly connection: Connection;
@@ -266,6 +324,12 @@ export class TestRuns {
   private going: AbortController | undefined;
 
   private before: TestRunsState["marks"] = NOTHING.marks;
+
+  private readonly views = new Map<string, readonly object[]>();
+
+  private since: Map<string, (readonly LineChange[])[]> | undefined;
+
+  private looks = 0;
 
   constructor(connection: Connection, folder: string) {
     this.connection = connection;
@@ -303,13 +367,110 @@ export class TestRuns {
       files.delete(path);
       documents.delete(path);
       this.publish({ files, documents });
+      void this.look();
     };
   }
 
-  /** Saves the open files among these that have unsaved text, for what reads the disk. */
+  /** Notes a document that is drawn of a file, which will tell of its edits. */
+  drawn(path: string, view: object): () => void {
+    this.views.set(path, [...(this.views.get(path) ?? []), view]);
+
+    return () => {
+      const others = (this.views.get(path) ?? []).filter((held) => held !== view);
+
+      if (others.length > 0) this.views.set(path, others);
+      else this.views.delete(path);
+    };
+  }
+
+  /** Moves what a run said of a file's lines with an edit. Each view sees every edit, and the first one's count. */
+  edited(path: string, view: object, changes: readonly LineChange[]): void {
+    if (this.views.get(path)?.[0] !== view) return;
+    this.since?.set(path, [...(this.since.get(path) ?? []), changes]);
+    const { missed } = this.state;
+    const moved = failuresIn(this.state, path).flatMap((failure) => {
+      const line = lineNow(this.state, failure);
+      const now = line === undefined ? undefined : shiftLine(line, changes);
+
+      return now === line ? [] : [[failure, now] as const];
+    });
+    const was = missed.get(path) ?? [];
+    const left = was.flatMap((line) => shiftLine(line, changes) ?? []);
+    const uncovered = left.join() !== was.join();
+
+    if (moved.length === 0 && !uncovered) return;
+    this.publish({
+      lines: new Map([...this.state.lines, ...moved]),
+      ...(uncovered ? { missed: new Map(missed).set(path, left) } : {}),
+    });
+  }
+
+  /** Says that a failure names a place in a file, and not only the folder of its package. */
+  opens(failure: TestsFailure): boolean {
+    return (
+      failure.line !== undefined ||
+      failure.path !== failure.suite ||
+      this.version(failure) !== undefined
+    );
+  }
+
+  /** Asks the server how the files that aren't open are: those with a result, and any unsaved. */
+  async look(): Promise<readonly string[]> {
+    if (!this.connection.supports("documents.states")) return [];
+    const { run, coverage, marks } = this.state;
+    const named = [
+      ...(run?.result?.failures ?? []),
+      ...[...marks.values()].flatMap((held) => [...held.values()].flatMap((mark) => mark.failures)),
+      ...(coverage?.files ?? []),
+    ].map(({ path }) => path);
+    const paths = [...new Set(named)].filter((path) => !this.open.has(path));
+
+    this.looks += 1;
+    const look = this.looks;
+
+    try {
+      const { documents } = await this.connection.call("documents.states", {
+        folder: this.folder,
+        ...(paths.length === 0 ? {} : { paths }),
+      });
+      const shut = documents.filter(({ path }) => !this.open.has(path));
+
+      if (look === this.looks) {
+        this.publish({
+          closed: new Map(
+            shut.map(({ path, disk, dirty }) => [path, { disk, dirty: dirty === true }]),
+          ),
+        });
+      }
+
+      return shut.filter(({ dirty }) => dirty === true).map(({ path }) => path);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Looks again when there is something a change on disk could put out of date. */
+  changed(): void {
+    const { run, coverage } = this.state;
+
+    if ((run?.result?.failures.length ?? 0) > 0 || coverage !== undefined) void this.look();
+  }
+
+  /** Saves the files among these that have unsaved text, for what reads the disk. */
   async save(paths: readonly string[]): Promise<void> {
+    const shut = paths.some((path) => !this.open.has(path)) ? await this.look() : [];
+
     await Promise.all(
-      paths.flatMap((path) => (this.open.get(path) ?? []).map((held) => held.save())),
+      paths.map(async (path) => {
+        try {
+          if (shut.includes(path)) {
+            await this.connection.call("documents.save", { folder: this.folder, path });
+          }
+          await Promise.all((this.open.get(path) ?? []).map((held) => held.save()));
+        } catch (cause: unknown) {
+          throw couldNotSave(path, cause);
+        }
+      }),
     );
   }
 
@@ -322,6 +483,37 @@ export class TestRuns {
 
   /** Lists the tests of a file. Nothing runs. */
   async list(path: string): Promise<TestFile | undefined> {
+    return this.ask(path).catch(() => undefined);
+  }
+
+  /** Lists the tests of a file to run some of them. When they can't be listed, that is what the run came to. */
+  async listToRun(asked: AskedTests): Promise<TestFile | undefined> {
+    const away = this.connection.state.get().kind === "away";
+
+    try {
+      if (away) throw new Error("the Nyte server is away");
+
+      return (await this.ask(asked.path)) ?? (await this.ask(asked.path));
+    } catch (cause: unknown) {
+      this.stop();
+      this.publish({
+        run: {
+          asked,
+          phase: "failed",
+          names: new Set(),
+          each: false,
+          live: new Map(),
+          unsaved: [],
+          version: undefined,
+          error: errorMessage(cause),
+        },
+      });
+
+      return undefined;
+    }
+  }
+
+  private async ask(path: string): Promise<TestFile | undefined> {
     if (!this.supported) return undefined;
     this.asking.get(path)?.abort();
     const controller = new AbortController();
@@ -339,8 +531,9 @@ export class TestRuns {
       if (this.open.has(path)) this.publish({ files: new Map(this.state.files).set(path, file) });
 
       return file;
-    } catch {
-      return undefined;
+    } catch (cause: unknown) {
+      if (controller.signal.aborted) return undefined;
+      throw cause;
     } finally {
       if (this.asking.get(path) === controller) this.asking.delete(path);
     }
@@ -362,14 +555,17 @@ export class TestRuns {
 
     this.before = this.state.marks;
     this.going = controller;
-    const unsaved = [...this.state.documents]
+    this.since = new Map();
+    const open = [...this.state.documents]
       .filter(([path, text]) => text.dirty && path !== asked.path)
       .map(([path]) => path);
 
-    this.begin(asked, unsaved, this.state.files.get(asked.path));
+    this.begin(asked, open, this.state.files.get(asked.path));
     try {
       await this.save([asked.path]);
-      const file = (await this.list(asked.path)) ?? this.state.files.get(asked.path);
+      const [listed, shut] = await Promise.all([this.list(asked.path), this.look()]);
+      const file = listed ?? this.state.files.get(asked.path);
+      const unsaved = [...open, ...shut.filter((path) => path !== asked.path)];
 
       if (signal.aborted) return;
       this.begin(asked, unsaved, file);
@@ -403,14 +599,7 @@ export class TestRuns {
       }
     } catch (cause: unknown) {
       if (signal.aborted) return;
-      const { run } = this.state;
-
-      this.publish({
-        marks: this.before,
-        ...(run === undefined
-          ? {}
-          : { run: { ...run, phase: "failed" as const, error: errorMessage(cause) } }),
-      });
+      this.cutShort("failed", errorMessage(cause));
     } finally {
       if (this.going === controller) this.going = undefined;
     }
@@ -424,11 +613,15 @@ export class TestRuns {
 
   /** Stops the run that is going. The tests that had ended keep how they ended. */
   stop(): void {
-    const { run } = this.state;
-
     if (this.going === undefined) return;
     this.going.abort();
     this.going = undefined;
+    this.cutShort("stopped");
+  }
+
+  private cutShort(phase: "stopped" | "failed", error?: string): void {
+    const { run } = this.state;
+
     if (run?.phase !== "running") return;
     const marks = new Map(this.before.get(run.asked.path));
 
@@ -437,13 +630,13 @@ export class TestRuns {
       marks.set(name, { state, failures: [], version: run.version });
     }
     this.publish({
-      run: { ...run, phase: "stopped" },
+      run: { ...run, phase, ...(error === undefined ? {} : { error }) },
       marks: new Map(this.state.marks).set(run.asked.path, marks),
     });
   }
 
   clearCoverage(): void {
-    this.publish({ coverage: undefined });
+    this.publish({ coverage: undefined, missed: new Map() });
   }
 
   /** Names the text of a failure's file that ran. */
@@ -458,7 +651,7 @@ export class TestRuns {
     return failureMessage(
       this.folder,
       { asked: run?.asked ?? { path: failure.path, cover: false }, result: run?.result },
-      failure,
+      { ...failure, line: lineNow(this.state, failure) ?? failure.line },
       resultHolds(this.state, failure.path, this.version(failure)),
     );
   }
@@ -539,14 +732,35 @@ export class TestRuns {
     }
     const done: TestRun = { ...run, phase: "ended", result };
 
+    const { since } = this;
+    const now = (path: string, line: number): number | undefined =>
+      shiftThrough(line, since?.get(path));
+
+    this.since = undefined;
     for (const failure of result.failures) this.runByFailure.set(failure, done);
     this.publish({
+      closed: new Map(),
+      lines: new Map([
+        ...this.state.lines,
+        ...result.failures.flatMap((failure) =>
+          failure.line === undefined ? [] : [[failure, now(failure.path, failure.line)] as const],
+        ),
+      ]),
       run: done,
       marks: new Map(this.state.marks).set(path, marks),
       ...(asked.cover && result.coverage !== undefined
-        ? { coverage: { files: result.coverage, versions: result.versions ?? {} } }
+        ? {
+            coverage: { files: result.coverage, versions: result.versions ?? {} },
+            missed: new Map(
+              result.coverage.map((covered) => [
+                covered.path,
+                missedLines(covered).flatMap((line) => now(covered.path, line) ?? []),
+              ]),
+            ),
+          }
         : {}),
     });
+    void this.look();
   }
 
   private publish(change: {
@@ -587,11 +801,7 @@ function whyUnread(result: RunResult): string {
   if (kinds.has("build")) return "The tests did not build.";
   if (kinds.has("run")) return "The file failed to run.";
 
-  return (
-    unavailableReason(result.answer) ??
-    uncheckedNote(result.answer) ??
-    "The run has no result for it."
-  );
+  return describeGaps(result.answer) ?? "The run has no result for it.";
 }
 
 export const TestRunsContext = createContext<TestRuns | null>(null);

@@ -11,7 +11,15 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { ShareBar } from "../settings/usage-parts.tsx";
 import { baseName } from "./format.ts";
-import { askedLabel, resultHolds, runNotes, runSummary, useTestRuns } from "./test-runs.ts";
+import {
+  askedLabel,
+  failureLine,
+  lineNow,
+  resultHolds,
+  runNotes,
+  runSummary,
+  useTestRuns,
+} from "./test-runs.ts";
 import { failureName, SendFailureButton, TestStateIcon } from "./test-view.tsx";
 
 interface TestsPanelProps {
@@ -21,22 +29,27 @@ interface TestsPanelProps {
 
 function FailureRow({
   failure,
+  at,
+  opens,
   current,
   onSelect,
 }: {
   readonly failure: TestsFailure;
+  readonly at: number | undefined;
+  readonly opens: boolean;
   readonly current: boolean;
   readonly onSelect: TestsPanelProps["onSelect"];
 }): ReactElement {
   const name = failureName(failure);
-  const message = failure.message.split("\n").find((line) => line.trim() !== "") ?? "";
-  const line = failure.line === undefined ? "" : `:${String(failure.line)}`;
+  const message = failureLine(failure);
+  const line = at === undefined ? "" : `:${String(at)}`;
 
   return (
-    <Row interactive title={failure.message}>
+    <Row interactive={opens} title={failure.message}>
       <Row.Primary
         aria-label={`${name}: ${message}, ${failure.path}${line}${current ? "" : ", out of date"}`}
-        onClick={() => onSelect(failure.path, failure.line ?? 1)}
+        disabled={!opens}
+        onClick={() => onSelect(failure.path, at ?? 1)}
       >
         <Row.Leading>
           <TestStateIcon state="failed" current={current} />
@@ -62,10 +75,12 @@ function FailureRow({
 
 function CoverageRow({
   covered,
+  missed,
   current,
   onSelect,
 }: {
   readonly covered: TestsCovered;
+  readonly missed: number | undefined;
   readonly current: boolean;
   readonly onSelect: TestsPanelProps["onSelect"];
 }): ReactElement {
@@ -77,7 +92,7 @@ function CoverageRow({
     <Row interactive>
       <Row.Primary
         aria-label={`${covered.path}: ${said}, ${counted}${current ? "" : ", out of date"}`}
-        onClick={() => onSelect(covered.path, covered.missed?.[0]?.line ?? 1)}
+        onClick={() => onSelect(covered.path, missed ?? 1)}
       >
         <Row.Leading>
           <FileTypeIcon path={covered.path} />
@@ -166,6 +181,8 @@ export function TestsPanel({ onSelect, onClose }: TestsPanelProps): ReactElement
                 // oxlint-disable-next-line react/no-array-index-key -- the failures of a run are fixed, and two can be the same
                 key={index}
                 failure={failure}
+                at={lineNow(state, failure) ?? failure.line}
+                opens={runs.opens(failure)}
                 current={resultHolds(state, failure.path, runs.version(failure))}
                 onSelect={onSelect}
               />
@@ -187,6 +204,7 @@ export function TestsPanel({ onSelect, onClose }: TestsPanelProps): ReactElement
               <CoverageRow
                 key={covered.path}
                 covered={covered}
+                missed={state.missed.get(covered.path)?.[0]}
                 current={resultHolds(state, covered.path, coverage.versions[covered.path])}
                 onSelect={onSelect}
               />

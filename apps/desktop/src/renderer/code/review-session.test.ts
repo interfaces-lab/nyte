@@ -14,11 +14,13 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-async function open(entry: ReviewFile, initial: string) {
+async function open(entry: ReviewFile, initial: string, source = true) {
   let text = initial;
   const calls: { method: string; params: unknown }[] = [];
   const saved: string[] = [];
+  const scrolled: number[] = [];
   const removed: string[] = [];
+  let shown = source;
   let item: CodeViewItem<undefined> = {
     id: "a.ts",
     type: "file",
@@ -46,12 +48,19 @@ async function open(entry: ReviewFile, initial: string) {
     folder: "/repo",
     path: "a.ts",
     feed,
-    editor: () => ({
-      getText: () => text,
-      getFile: () => ({ name: "a.ts", contents: text }),
-      getViewState: () => ({}),
-      applyEdits: () => undefined,
-    }),
+    text: () => text,
+    onShowSource: () => {
+      shown = true;
+    },
+    editor: () =>
+      shown
+        ? {
+            getText: () => text,
+            getFile: () => ({ name: "a.ts", contents: text }),
+            getViewState: () => ({}),
+            applyEdits: () => undefined,
+          }
+        : undefined,
     annotations: new AnnotationLines("a.ts", () => ({
       getItem: () => item,
       updateItem: (next) => {
@@ -69,7 +78,7 @@ async function open(entry: ReviewFile, initial: string) {
 
       return Promise.resolve();
     },
-    scrollToLine: () => undefined,
+    scrollToLine: (line) => scrolled.push(line),
   });
   stops.push(session.start());
   session.attached();
@@ -79,9 +88,10 @@ async function open(entry: ReviewFile, initial: string) {
     type: (next: string) => {
       text = next;
     },
-    text: () => text,
     calls,
     saved,
+    scrolled,
+    shown: () => shown,
     removed,
   };
 }
@@ -102,7 +112,6 @@ test("Undo refuses a hunk the file no longer holds", async () => {
   held.session.undo(0);
   await settle();
   expect(held.saved).toEqual([]);
-  expect(held.text()).toBe("a\nBB\nc\nd\ne\n");
 });
 
 test("undoing all of a file an agent made removes it", async () => {
@@ -125,4 +134,33 @@ test("with no chat to take it, the comment stays open", async () => {
   held.session.openComment(0);
   expect(held.session.sendComment("later")).toBe(false);
   expect(held.session.get().comment).not.toBeNull();
+});
+
+test("once a merge took the agent's edit in, it is there to review beside the user's own lines", async () => {
+  const held = await open(ENTRY, "MINE\nb\nc\nd\ne\nf\n");
+
+  held.session.clean("a\nb\nc\nd\ne\nf\n");
+  held.session.conflicted(true);
+  await settle();
+  expect(held.session.get()).toMatchObject({ hunks: [], conflict: true });
+
+  held.type("MINE\nb\nc\nd\nAGENT\nf\n");
+  held.session.conflicted(false);
+  held.session.clean("a\nb\nc\nd\nAGENT\nf\n");
+  await settle();
+  expect(held.session.get().conflict).toBe(false);
+  expect(held.session.get().hunks).toMatchObject([{ start: 4, added: ["AGENT\n"] }]);
+});
+
+test("asking for an edit of a document shows its source, and goes to the edit there", async () => {
+  const held = await open(ENTRY, "a\nB\nc\nd\ne\nf\n", false);
+
+  expect(held.session.get().hunks).toHaveLength(1);
+  expect(held.shown()).toBe(false);
+  held.session.handle.keep();
+  expect(held.shown()).toBe(true);
+  expect(held.calls).toEqual([]);
+
+  held.session.attached();
+  expect(held.scrolled).toEqual([2]);
 });

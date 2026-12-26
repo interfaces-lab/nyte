@@ -1,7 +1,18 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { Events, Params, Result } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import { failureMessage, marksIn, needsLook, runNotes, runSummary, TestRuns } from "./test-runs.ts";
+import {
+  failureLine,
+  failureMessage,
+  lineNow,
+  marksIn,
+  needsLook,
+  resultHolds,
+  runNotes,
+  runSummary,
+  TestRuns,
+} from "./test-runs.ts";
 import type { TestRun } from "./test-runs.ts";
 
 const FOLDER = "/repo";
@@ -22,14 +33,22 @@ function server(input: {
   readonly result?: Partial<Follow>;
   readonly fails?: Error;
   readonly older?: boolean;
+  readonly listingFails?: Error;
+  readonly away?: boolean;
+  readonly documents?: readonly { path: string; disk: string; dirty?: boolean }[];
 }) {
   const calls: { readonly method: string; readonly params: unknown }[] = [];
   const signals: AbortSignal[] = [];
   const asked = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   const stub = {
+    state: { get: () => ({ kind: input.away === true ? "away" : "open" }) },
     supports: () => input.older !== true,
-    call: (method: string, params: unknown) => {
+    call: (method: string, params: unknown): Promise<unknown> => {
+      if (method === "documents.states") {
+        return Promise.resolve({ documents: input.documents ?? [] });
+      }
       calls.push({ method, params });
+      if (input.listingFails !== undefined) return Promise.reject(input.listingFails);
       const tests = (input.names ?? [{ name: "adds" }]).map((held, index) => ({
         ...held,
         line: index + 1,
@@ -105,7 +124,7 @@ test("a result without a suite is the asked file's, a group is what is in it, an
     gone: "unread",
   });
   expect(marksIn(runs.get(), PATH).get("gone")?.why).toBe(
-    "Partial. Not checked: . (node timed out after 5 s while gone ran).",
+    "the top folder (node timed out after 5 s while gone ran)",
   );
 });
 
@@ -132,7 +151,13 @@ test("one test's run leaves what is known of the others, and marks the tests tha
 });
 
 test("a run saves its file first, and names the open files it does not read as they are", async () => {
-  const { connection, calls } = server({ result: {} });
+  const { connection, calls } = server({
+    result: {},
+    documents: [
+      { path: "src/shut.mjs", disk: "1", dirty: true },
+      { path: "src/clean.mjs", disk: "1" },
+    ],
+  });
   const runs = new TestRuns(connection, FOLDER);
 
   runs.opened(PATH, {
@@ -161,7 +186,7 @@ test("a run saves its file first, and names the open files it does not read as t
   const { run } = runs.get();
 
   expect(run === undefined ? [] : runNotes(run)).toEqual([
-    "Ran without the unsaved changes in src/a.mjs.",
+    "Ran without the unsaved changes in src/a.mjs, src/shut.mjs.",
   ]);
 });
 
@@ -169,10 +194,20 @@ test("a file that can't be saved is not run, and a server that is lost says so",
   const refused = server({ result: {} });
   const runs = new TestRuns(refused.connection, FOLDER);
 
-  runs.opened(PATH, { save: () => Promise.reject(new Error("the file changed on disk")) });
+  let why: Error = new Error(`${PATH}: permission denied`);
+
+  runs.opened(PATH, { save: () => Promise.reject(why) });
   await runs.start({ path: PATH, cover: false });
   expect(refused.calls).toEqual([]);
-  expect(runs.get().run).toMatchObject({ phase: "failed", error: "the file changed on disk" });
+  expect(runs.get().run).toMatchObject({
+    phase: "failed",
+    error: `couldn't save ${PATH}: permission denied`,
+  });
+  why = new ServerError("conflict", `${PATH} changed since it was read`);
+  await runs.start({ path: PATH, cover: false });
+  expect(runs.get().run?.error).toBe(
+    `couldn't save ${PATH}, which changed on disk. Open it and choose which text to keep`,
+  );
 
   const lost = server({ fails: new Error("the connection was lost") });
   const other = new TestRuns(lost.connection, FOLDER);
@@ -238,6 +273,121 @@ test("a test that ended before its run was stopped is of the text that ran, not 
   runs.text(PATH, { dirty: false, disk: "saved since" });
   runs.stop();
   expect(marksIn(runs.get(), PATH).get("adds")?.version).toBe("ran");
+});
+
+test("a test that ended before the connection was lost keeps how it ended", async () => {
+  const { connection } = server({
+    names: [{ name: "adds" }, { name: "waits" }],
+    steps: [
+      {
+        runner: "node",
+        folder: ".",
+        each: true,
+        began: [{ name: "waits" }],
+        ended: [{ name: "adds", outcome: "passed" }],
+      },
+    ],
+    fails: new Error("the connection was lost"),
+  });
+  const runs = new TestRuns(connection, FOLDER);
+
+  await runs.start({ path: PATH, cover: false });
+  expect(runs.get().run?.phase).toBe("failed");
+  expect(states(runs)).toEqual({ adds: "passed" });
+});
+
+test("a file whose tests can't be listed is not said to have none", async () => {
+  const lost = new TestRuns(
+    server({ listingFails: new Error("the connection closed") }).connection,
+    FOLDER,
+  );
+  const away = server({ away: true });
+  const gone = new TestRuns(away.connection, FOLDER);
+
+  for (const [runs, why] of [
+    [lost, "the connection closed"],
+    [gone, "the Nyte server is away"],
+  ] as const) {
+    expect(await runs.listToRun({ path: PATH, cover: false })).toBeUndefined();
+    const { run } = runs.get();
+
+    expect(run === undefined ? [] : [needsLook(run), ...runNotes(run)]).toEqual([
+      true,
+      `Can't run: ${why}`,
+    ]);
+  }
+  expect(away.calls).toEqual([]);
+});
+
+test("a failure and the lines no test ran follow the edits since the run began, in one of the views of a file", async () => {
+  const failure = { path: PATH, line: 3, kind: "test" as const, name: "adds", message: "no" };
+  const { connection, asked } = server({
+    result: {
+      failures: [failure],
+      coverage: [
+        { path: PATH, covered: 1, total: 3, unit: "lines", missed: [{ line: 5, end: 6 }] },
+      ],
+    },
+  });
+  const runs = new TestRuns(connection, FOLDER);
+  const [left, right] = [{}, {}];
+  const insert = (line: number, text: string) => [
+    { range: { start: { line, character: 0 }, end: { line, character: 0 } }, text },
+  ];
+  const places = (): unknown => [lineNow(runs.get(), failure), runs.get().missed.get(PATH)];
+
+  runs.drawn(PATH, left);
+  const closeRight = runs.drawn(PATH, right);
+  const run = runs.start({ path: PATH, cover: true });
+
+  void asked[0]?.then(() => {
+    for (const view of [left, right]) runs.edited(PATH, view, insert(0, "\n\n"));
+  });
+  await run;
+  expect(places()).toEqual([5, [7, 8]]);
+  for (const view of [left, right]) runs.edited(PATH, view, insert(7, "\n"));
+  expect(places()).toEqual([5, [7, 9]]);
+  closeRight();
+  runs.edited(PATH, left, insert(0, "\n"));
+  expect(places()).toEqual([6, [8, 10]]);
+});
+
+test("a result about a file that isn't open is out of date once the file on disk is another", async () => {
+  const failure = { path: "src/a.mjs", line: 3, kind: "test" as const, message: "no" };
+  const documents = [{ path: "src/a.mjs", disk: "ran" }];
+  const { connection } = server({
+    result: { failures: [failure], versions: { "src/a.mjs": "ran" } },
+    documents,
+  });
+  const runs = new TestRuns(connection, FOLDER);
+  const holds = (): boolean => resultHolds(runs.get(), failure.path, runs.version(failure));
+
+  await runs.start({ path: PATH, cover: false });
+  expect(holds()).toBe(true);
+  documents[0] = { path: "src/a.mjs", disk: "another" };
+  await runs.look();
+  expect(holds()).toBe(false);
+});
+
+test("a failure is told by its error, and one placed at a folder opens nothing", async () => {
+  const failures = [
+    { path: "g/out", suite: "g/out", kind: "run" as const, message: "the package failed" },
+    { path: "a.test.mjs", suite: "a.test.mjs", kind: "run" as const, message: "test failed" },
+  ];
+  const { connection } = server({ result: { failures, versions: { "a.test.mjs": "1" } } });
+  const runs = new TestRuns(connection, FOLDER);
+
+  await runs.start({ path: PATH, cover: false });
+  expect(failures.map((failure) => runs.opens(failure))).toEqual([false, true]);
+  expect(
+    failureLine({
+      path: PATH,
+      kind: "test",
+      message: "\nprinted\ncase three",
+      error: "case three",
+    }),
+  ).toBe("case three");
+  expect(failureLine({ path: PATH, kind: "test", message: "\nno\nyes" })).toBe("no");
 });
 
 test("an older server is asked nothing", async () => {

@@ -1,10 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { create, props } from "@stylexjs/stylex";
 import { createContext, use } from "react";
-import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
+import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref } from "react";
 import type { PaneMetrics } from "../layout/geometry.ts";
 import { PaneLayout } from "../layout/pane-layout.tsx";
-import type { DropPreview } from "../layout/pane-layout.tsx";
+import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import type { Edge, LayoutAction } from "../layout/tree.ts";
 import { CARD_GAP, cardDrop, cardPane } from "../chrome/pane-chrome.tsx";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
@@ -14,6 +14,7 @@ import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { MAX_PANES, activeTab } from "./split-layout.ts";
 import type { DiffStyle, Pane, PaneTabs, SplitLayout, Tab } from "./split-layout.ts";
+import type { WorkspaceFeed } from "./workspace-feed.ts";
 import type { DocumentSymbol } from "../language/symbols.ts";
 import type { DropTarget } from "./tab-drag.ts";
 
@@ -21,7 +22,7 @@ interface StageCallbacks {
   readonly onLayoutAction: (action: LayoutAction<PaneTabs>) => void;
   readonly onActivateTab: (paneId: string, key: string) => void;
   readonly onPinTab: (paneId: string, key: string) => void;
-  readonly onCloseTab: (paneId: string, key: string) => void;
+  readonly onCloseTabs: (paneId: string, keys: readonly string[]) => void;
   readonly onTabPointerDown: (
     paneId: string,
     tab: Tab,
@@ -34,6 +35,8 @@ interface StageCallbacks {
   readonly onSplit: (paneId: string, edge: Edge) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onQuickOpen: () => void;
+  /** Given while the folder holds nothing to open. */
+  readonly onNewFile?: () => void;
   readonly onToggleTerminal: () => void;
   readonly onToggleChat?: () => void;
   readonly onCloseFind: () => void;
@@ -61,6 +64,7 @@ interface StageProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly settings: DeviceSettings;
+  readonly feed: Pick<WorkspaceFeed, "subscribe" | "get">;
   readonly files: readonly string[];
   readonly changedPaths: ReadonlySet<string>;
   readonly findOpen: boolean;
@@ -70,13 +74,18 @@ interface StageProps {
   readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
   readonly terminalOpen: boolean;
   readonly chatOpen?: boolean;
+  readonly chatMark?: ReactNode;
   readonly terminalHost: (id: string) => HTMLElement;
   readonly callbacks: StageCallbacks;
 }
 
 const Stage = createContext<StageProps | undefined>(undefined);
 
-const METRICS: PaneMetrics = { gap: CARD_GAP, min: { width: 240, height: 160 } };
+const METRICS: PaneMetrics = {
+  gap: CARD_GAP,
+  min: { width: 240, height: 160 },
+  strict: true,
+};
 
 function paneLabel(pane: Pane): string {
   const tab = activeTab(pane);
@@ -90,9 +99,11 @@ function renderPane(pane: Pane): ReactNode {
 
 export function PaneStage({
   layout,
+  ref,
   ...stage
 }: StageProps & {
   readonly layout: SplitLayout;
+  readonly ref?: Ref<PaneLayoutHandle>;
 }): ReactElement {
   const { dropTarget, callbacks } = stage;
   const drop: DropPreview | null =
@@ -112,6 +123,7 @@ export function PaneStage({
           onSplit={callbacks.onSplit}
           onClose={callbacks.onClosePane}
           maxGroups={MAX_PANES}
+          ref={ref}
           paneStyle={cardPane}
           dropStyle={cardDrop}
         />
@@ -133,6 +145,7 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
       folder={stage.folder}
       settings={stage.settings}
       pane={pane}
+      feed={stage.feed}
       files={stage.files}
       changedPaths={stage.changedPaths}
       findOpen={stage.findOpen}
@@ -141,13 +154,14 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
       draggingKey={dragging !== null && dragging.paneId === id ? dragging.key : null}
       onActivateTab={(key) => callbacks.onActivateTab(id, key)}
       onPinTab={(key) => callbacks.onPinTab(id, key)}
-      onCloseTab={(key) => callbacks.onCloseTab(id, key)}
+      onCloseTabs={(keys) => callbacks.onCloseTabs(id, keys)}
       onTabPointerDown={(tab, event) => callbacks.onTabPointerDown(id, tab, event)}
       onOpenFile={(path) => callbacks.onOpenFile(id, path)}
       onOpenDiff={(path) => callbacks.onOpenDiff(id, path)}
       onNavigate={(target, inSplit) => callbacks.onNavigate(id, target, inSplit)}
       onSetDiffStyle={(key, style) => callbacks.onSetDiffStyle(id, key, style)}
       onQuickOpen={callbacks.onQuickOpen}
+      onNewFile={callbacks.onNewFile}
       onCloseFind={callbacks.onCloseFind}
       onToggleFindReplace={callbacks.onToggleFindReplace}
       onDiagnosticsChange={(path, diagnostics) =>
@@ -162,7 +176,13 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
       onToggleTerminal={callbacks.onToggleTerminal}
       {...(callbacks.onToggleChat === undefined
         ? {}
-        : { chat: { open: stage.chatOpen === true, onToggle: callbacks.onToggleChat } })}
+        : {
+            chat: {
+              open: stage.chatOpen === true,
+              mark: stage.chatMark,
+              onToggle: callbacks.onToggleChat,
+            },
+          })}
     />
   );
 }

@@ -1,6 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { useRef, useState } from "react";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useEffectEvent, useRef, useState } from "react";
 import type { PointerEvent, ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -20,6 +21,7 @@ import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { IdChat } from "@nyte-ai/sdk/server";
+import { composes } from "../lib/composing.ts";
 import { dropAt } from "../layout/drop.ts";
 import { shownPane } from "../layout/tree.ts";
 import type { Place } from "../layout/tree.ts";
@@ -37,6 +39,7 @@ import {
   closeTab,
   launch,
   launchKinds,
+  pressTab,
   repeats,
   tabDialogs,
   tabFacts,
@@ -203,6 +206,26 @@ interface Press {
   readonly x: number;
   readonly y: number;
   readonly slot: string;
+  readonly element: HTMLElement;
+}
+
+function DragEscape({ onEscape }: { readonly onEscape: () => void }): null {
+  const escape = useEffectEvent((event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onEscape();
+  });
+
+  useMountEffect(() => {
+    const listener = (event: KeyboardEvent): void => escape(event);
+
+    window.addEventListener("keydown", listener, true);
+
+    return () => window.removeEventListener("keydown", listener, true);
+  });
+
+  return null;
 }
 
 function dropPlace(
@@ -337,6 +360,7 @@ export function WorkbenchTabStrip({
       x: event.clientX,
       y: event.clientY,
       slot,
+      element: event.currentTarget,
     };
   };
 
@@ -418,6 +442,13 @@ export function WorkbenchTabStrip({
 
   return (
     <div ref={stripRef} {...props(styles.root)}>
+      {drag !== undefined && (
+        <DragEscape
+          onEscape={() => {
+            if (press.current !== undefined) endDrag(press.current.element, false);
+          }}
+        />
+      )}
       {covered && (
         <span {...props(styles.item, styles.leading)}>
           <Tooltip>
@@ -473,6 +504,7 @@ export function WorkbenchTabStrip({
                       onValueChange={(draft) => setRenaming({ id: tab.id, draft })}
                       onBlur={commit}
                       onKeyDown={(event) => {
+                        if (composes(event.nativeEvent)) return;
                         if (event.key === "Enter") commit();
                         if (event.key === "Escape") endRename();
                       }}
@@ -507,6 +539,7 @@ export function WorkbenchTabStrip({
                     aria-controls={`${viewKey}-panel-${tab.id}`}
                     aria-keyshortcuts={MOVE_SHORTCUTS}
                     xstyle={styles.tab}
+                    onClick={() => pressTab(shownTab)}
                     onKeyDown={(event) => {
                       const by = readMoveStep(event);
 

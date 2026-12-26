@@ -94,12 +94,7 @@ function shownChats(
 
 test("a window that finds no desk creates it once, under its own ID", async () => {
   const server = fakeServer();
-  const store = createDeskStore({
-    connection: server.connection,
-    desk: "main",
-    label: "Main",
-    createId: () => "t1",
-  });
+  const store = openStore(server);
 
   server.push([]);
   await settle();
@@ -112,12 +107,7 @@ test("a window that finds no desk creates it once, under its own ID", async () =
 
 test("an edit shows at once, stays on top of another machine's change, and settles when the server holds it", async () => {
   const server = fakeServer();
-  const store = createDeskStore({
-    connection: server.connection,
-    desk: "main",
-    label: "Main",
-    createId: () => "x",
-  });
+  const store = openStore(server);
 
   server.push([desk(1, ["a"])]);
   await settle();
@@ -143,13 +133,7 @@ test("an edit shows at once, stays on top of another machine's change, and settl
 test("a batch the desk refuses is never sent, and one the server refuses drops from the view, reported by its code", async () => {
   const server = fakeServer();
   const refused: string[] = [];
-  const store = createDeskStore({
-    connection: server.connection,
-    desk: "main",
-    label: "Main",
-    createId: () => "x",
-    onRefused: (code) => refused.push(code),
-  });
+  const store = openStore(server, refused);
 
   server.push([desk(1, ["a"])]);
   await settle();

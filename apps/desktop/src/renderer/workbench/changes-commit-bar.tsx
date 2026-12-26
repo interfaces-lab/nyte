@@ -5,6 +5,9 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceGitHub } from "@nyte-ai/sdk/server";
 import {
   actionFailureMessage,
+  commitChanges,
+  defaultBranchBlocker,
+  hasStagedChanges,
   openPullRequest,
   pullRequestBlocker,
   pullRequestInput,
@@ -20,11 +23,21 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
-import { Button, ButtonLink, SplitButton } from "@nyte-ai/ui/button";
-import { Input } from "@nyte-ai/ui/input";
+import { Button, SplitButton } from "@nyte-ai/ui/button";
+import { Input, Textarea } from "@nyte-ai/ui/input";
 import { openExternal } from "../lib/open-external.ts";
-import { dirtyPaths, refreshVcs } from "./git.ts";
-import { intent } from "@nyte-ai/ui/surface-theme";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import {
+  conflictNote,
+  namePaths,
+  runGitAction,
+  setCommitMessage,
+  showGitResult,
+  useGitWork,
+} from "../shared/git-actions.ts";
+import { GitResult, gitResultShows } from "../shared/git-result.tsx";
+import { refreshVcs, useDefaultBranchBlocker } from "./git.ts";
+import type { GitStatus } from "./git.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -85,18 +98,18 @@ function commitActionGroup(action: CommitAction): "branch" | "commit" | "push" {
   return plan.commit ? "commit" : "push";
 }
 
-function commitActionLabel(action: CommitAction): string {
+function commitActionLabel(action: CommitAction, what: string): string {
   switch (action) {
     case "branch-commit":
-      return "Create Branch and Commit Changes…";
+      return `Create Branch and Commit ${what}…`;
     case "branch-commit-push":
       return "Create Branch, Commit and Push…";
     case "branch":
       return "Create Branch…";
     case "commit":
-      return "Commit Changes";
+      return `Commit ${what}`;
     case "commit-push":
-      return "Commit and Push Changes";
+      return `Commit and Push ${what}`;
     case "commit-pull-request":
       return "Commit and Create Pull Request";
     case "push":
@@ -116,6 +129,11 @@ export interface CommitBarState {
   readonly message: string;
   readonly branch: BranchReadout | undefined;
   readonly github: WorkspaceGitHub | undefined;
+  readonly conflicted: readonly string[];
+  /** Why the branch can't have a pull request, when it pushes to the default one. */
+  readonly pushesToDefault: string | undefined;
+  /** The server is too old to stage and commit in one step. */
+  readonly stagesFirst: boolean;
 }
 
 export function commitActionDisabledReason(
@@ -132,7 +150,17 @@ export function commitActionDisabledReason(
 
   if (blocker !== undefined) return blocker;
 
+  if (plan.commit && state.conflicted.length > 0) {
+    return `Resolve and stage ${namePaths(state.conflicted)} first`;
+  }
+
+  if (plan.commit && state.stagesFirst) {
+    return "Committing everything needs a newer Nyte server. Stage the files to commit them.";
+  }
+
   if (plan.branch) return undefined;
+
+  if (plan.pullRequest && state.pushesToDefault !== undefined) return state.pushesToDefault;
 
   if (plan.push && state.branch?.kind === "detached") {
     return "HEAD is detached, so there is no branch";
@@ -154,8 +182,30 @@ function commitActionDisabled(action: CommitAction, state: CommitBarState): bool
 
 type GitCommitFiles = { readonly kind: "staged" } | { readonly kind: "all" };
 
-function commitTargetFor(scope: WorkbenchChangesScope): GitCommitFiles {
-  return scope.kind === "staged" ? { kind: "staged" } : { kind: "all" };
+/** Under Uncommitted, files staged with their boxes are the ones to commit. */
+export function commitTargetFor(scope: WorkbenchChangesScope, anyStaged: boolean): GitCommitFiles {
+  return scope.kind === "staged" || (scope.kind === "uncommitted" && anyStaged)
+    ? { kind: "staged" }
+    : { kind: "all" };
+}
+
+const OPERATIONS: Readonly<Record<string, string>> = {
+  merge: "Merge",
+  rebase: "Rebase",
+  "cherry-pick": "Cherry-pick",
+  revert: "Revert",
+  bisect: "Bisect",
+};
+
+function operationNote(
+  operation: string | undefined,
+  conflicted: readonly string[],
+): string | undefined {
+  const going =
+    operation === undefined ? undefined : `${OPERATIONS[operation] ?? operation} in progress.`;
+  const parts = [going, conflictNote(conflicted)].filter((part) => part !== undefined);
+
+  return parts.length === 0 ? undefined : parts.join(" ");
 }
 
 const styles = create({
@@ -169,15 +219,12 @@ const styles = create({
   actions: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0 },
   branchField: { flex: 1 },
   primary: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  result: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s0_5,
+  note: {
+    margin: 0,
     color: role.contentSecondary,
+    overflowWrap: "anywhere",
     textWrap: "pretty",
   },
-  blocked: { margin: 0 },
-  resultActions: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
 });
 
 interface RunOptions {
@@ -211,6 +258,13 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
 
     if (folder === undefined) throw new Error("Open a folder to read its repository");
 
+    if (plan.pullRequest) {
+      const refs = await connection.call("git.refs", { folder }, { waits: false });
+      const blocker = defaultBranchBlocker(refs);
+
+      if (blocker !== undefined) return { tone: "error", text: blocker };
+    }
+
     if (plan.branch && options.skipBranch !== true) {
       const name = options.branchName ?? "";
 
@@ -229,25 +283,17 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
     }
 
     if (plan.commit && options.skipCommit !== true) {
-      try {
-        if (run.files.kind === "all") {
-          const paths = await dirtyPaths(connection, folder);
+      const committed = await commitChanges(
+        connection,
+        folder,
+        run.message,
+        run.files.kind === "all" ? ["."] : undefined,
+      );
 
-          if (paths.length === 0) return settle({ tone: "error", text: "Nothing to commit." });
-          await connection.call("git.stage", { folder, paths });
-        }
-
-        await connection.call("git.commit", { folder, message: run.message });
-      } catch (cause) {
-        const refused = refusedMessage(cause, "The commit");
-
-        if (refused === undefined) throw cause;
-
-        return settle(refused);
-      }
+      if (committed.tone === "error") return settle(committed);
 
       run.onCommitted();
-      reported.push("Committed.");
+      reported.push(committed.text);
     }
 
     if (plan.push) {
@@ -272,10 +318,11 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
 
 function primaryLabel(
   action: CommitAction,
+  what: string,
   folder: string | undefined,
   keepEllipsis: boolean,
 ): string {
-  const label = commitActionLabel(action);
+  const label = commitActionLabel(action, what);
   const bare = label.replace(/…$/u, "");
   const named = folder === undefined ? bare : `${bare} in ${folder}`;
 
@@ -286,6 +333,7 @@ interface ChangesCommitBarProps {
   readonly scope: WorkbenchChangesScope;
   readonly branch: BranchReadout | undefined;
   readonly fileCount: number;
+  readonly snapshot: GitStatus | undefined;
   readonly onOpenLink?: (url: string) => void;
 }
 
@@ -293,61 +341,83 @@ export function ChangesCommitBar({
   scope,
   branch,
   fileCount,
+  snapshot,
   onOpenLink = openExternal,
 }: ChangesCommitBarProps): ReactElement {
   const browsed = useWorkbenchWorkspace();
   const folder = browsed.kind === "ready" ? browsed.workspace.path : undefined;
+  const connection = browsed.kind === "ready" ? browsed.connection : undefined;
 
-  const github = useGitHubStatus(
-    browsed.kind === "ready" ? browsed.connection : undefined,
+  const github = useGitHubStatus(connection, folder, JSON.stringify(branch ?? null));
+  const pushesToDefault = useDefaultBranchBlocker(
+    connection,
     folder,
     JSON.stringify(branch ?? null),
   );
 
+  const commitsWithStage = connection === undefined || connection.supports("git.commit", "stage");
   const actions = commitActions(github.data !== undefined);
-  const [message, setMessage] = useState("");
+  const { message, running: runningAction, result } = useGitWork(folder);
   const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
   const action = actions.includes(chosenAction) ? chosenAction : DEFAULT_COMMIT_ACTION;
   const [branchName, setBranchName] = useState("");
   const [branchPrompt, setBranchPrompt] = useState<CommitAction | undefined>(undefined);
   const branchField = useRef<HTMLInputElement>(null);
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<GitActionResult | undefined>(undefined);
+  const running = runningAction !== undefined;
+  const dirty = snapshot?.files ?? [];
+  const target = commitTargetFor(scope, dirty.some(hasStagedChanges));
+  const more = snapshot?.more ?? 0;
+  const conflicted = dirty.filter((file) => file.conflict !== undefined).map((file) => file.path);
+  const note = operationNote(snapshot?.repository?.operation, conflicted);
 
-  const state: CommitBarState = { scope, fileCount, message, branch, github: github.data };
+  const what =
+    target.kind === "staged"
+      ? "Staged Changes"
+      : more > 0
+        ? `${String(dirty.length + more)} Files`
+        : "Changes";
+
+  const state: CommitBarState = {
+    scope,
+    fileCount,
+    message,
+    branch,
+    github: github.data,
+    conflicted,
+    pushesToDefault,
+    stagesFirst: target.kind === "all" && !commitsWithStage,
+  };
   const pullRequest = github.data?.pull_request;
 
   const primaryDisabled =
     commitActionDisabled(action, state) || (branchPrompt !== undefined && branchName.trim() === "");
 
   const run = async (chosen: CommitAction, options: RunOptions = {}): Promise<void> => {
-    if (running || browsed.kind !== "ready") return;
-    setRunning(true);
-    setResult(undefined);
+    if (connection === undefined || folder === undefined) return;
+    const plan = commitActionPlan(chosen);
 
-    const outcome = await runCommitAction({
-      connection: browsed.connection,
-      folder,
-      action: chosen,
-      options,
-      message,
-      files: commitTargetFor(scope),
-      onBranchCreated: () => {
-        setBranchPrompt(undefined);
-        setBranchName("");
-      },
-      onCommitted: () => setMessage(""),
-    });
-
-    setResult(outcome);
-    setRunning(false);
+    await runGitAction(folder, plan.commit ? "commit" : plan.push ? "push" : "create", async () =>
+      runCommitAction({
+        connection,
+        folder,
+        action: chosen,
+        options,
+        message,
+        files: target,
+        onBranchCreated: () => {
+          setBranchPrompt(undefined);
+          setBranchName("");
+        },
+        onCommitted: () => setCommitMessage(folder, ""),
+      }),
+    );
   };
 
   const start = (chosen: CommitAction): void => {
     if (running || commitActionDisabled(chosen, state)) return;
     setAction(chosen);
     storedCommitAction.set(chosen);
-    setResult(undefined);
+    if (folder !== undefined) showGitResult(folder, undefined);
 
     if (commitActionPlan(chosen).branch) {
       setBranchPrompt(chosen);
@@ -367,11 +437,11 @@ export function ChangesCommitBar({
   };
 
   const blocked = commitActionPlan(action).pullRequest
-    ? pullRequestBlocker(github.data)
+    ? (pullRequestBlocker(github.data) ?? pushesToDefault)
     : undefined;
 
-  const successText = result?.tone === "success" ? result.text.trim() : "";
-  const showResult = result !== undefined && (result.tone === "error" || successText !== "");
+  const showResult = gitResultShows(result);
+  const mac = getShellBridge().platform === "darwin";
 
   return (
     <form
@@ -385,15 +455,22 @@ export function ChangesCommitBar({
         else confirmBranch();
       }}
     >
-      <Input
-        type="text"
+      {note !== undefined && <p {...props(text.sm, styles.note)}>{note}</p>}
+      <Textarea
+        rows={1}
         aria-label="Commit message"
-        placeholder="Commit message"
-        autoComplete="off"
+        placeholder={`Message (${mac ? "⌘↵" : "Ctrl+Enter"} to commit)`}
         spellCheck
         value={message}
         readOnly={running}
-        onValueChange={setMessage}
+        onChange={(event) => {
+          if (folder !== undefined) setCommitMessage(folder, event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
       />
       {branchPrompt !== undefined && (
         <div {...props(styles.actions)}>
@@ -429,6 +506,7 @@ export function ChangesCommitBar({
         >
           {primaryLabel(
             action,
+            what,
             browsed.kind === "ready" && !browsed.isChatFolder ? browsed.workspace.name : undefined,
             branchPrompt === undefined,
           )}
@@ -458,9 +536,10 @@ export function ChangesCommitBar({
                       value={candidate}
                       layout="plain"
                       disabled={commitActionDisabled(candidate, state)}
+                      title={commitActionDisabledReason(candidate, state)}
                       onClick={() => start(candidate)}
                     >
-                      {commitActionLabel(candidate)}
+                      {commitActionLabel(candidate, what)}
                     </MenuRadioItem>
                   </Fragment>
                 );
@@ -469,39 +548,16 @@ export function ChangesCommitBar({
           </MenuContent>
         </Menu>
       </SplitButton.Root>
-      {blocked !== undefined && !showResult && (
-        <p {...props(text.sm, styles.result, styles.blocked)}>{blocked}</p>
-      )}
+      {blocked !== undefined && !showResult && <p {...props(text.sm, styles.note)}>{blocked}</p>}
       {pullRequest !== undefined && (
         <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
       )}
-      {showResult && (
-        <div
-          role={result.tone === "error" ? "alert" : "status"}
-          {...props(text.sm, result.tone === "error" && intent.danger, styles.result)}
-        >
-          <span>{result.text.trim()}</span>
-          {result.detail !== undefined && result.detail !== "" && (
-            <span {...props(text.xs)}>{result.detail}</span>
-          )}
-          {result.url !== undefined && (
-            <span {...props(styles.resultActions)}>
-              <ButtonLink
-                href={result.url}
-                target="_blank"
-                rel="noreferrer"
-                variant="ghost"
-                onClick={(event) => {
-                  event.preventDefault();
-
-                  if (result.url !== undefined) onOpenLink(result.url);
-                }}
-              >
-                {result.url}
-              </ButtonLink>
-            </span>
-          )}
-        </div>
+      {showResult && folder !== undefined && (
+        <GitResult
+          result={result}
+          onDismiss={() => showGitResult(folder, undefined)}
+          onOpenLink={onOpenLink}
+        />
       )}
     </form>
   );

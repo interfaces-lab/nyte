@@ -1,5 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsUsageList, ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffect, useState } from "react";
 import { findWorkspace, modelVariants } from "@nyte-ai/sdk/view";
 import { daysBetween, shiftDay } from "./usage-view.ts";
@@ -75,6 +76,14 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- asking names the window and the refresh.
   }, [connection, asking]);
+
+  useMountEffect(() => {
+    const again = (): void => setAsked((count) => count + 1);
+
+    globalThis.addEventListener("focus", again);
+
+    return () => globalThis.removeEventListener("focus", again);
+  });
 
   return {
     read: state.read,

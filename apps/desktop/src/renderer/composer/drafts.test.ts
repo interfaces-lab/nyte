@@ -215,3 +215,44 @@ test("a forgotten draft gives back its images, but not one another draft still h
   expect(revoke.mock.calls).toEqual([["blob:large"]]);
   revoke.mockRestore();
 });
+
+test("what another window types into the same draft shows here, and what is typed here since stays", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const here = new ComposerDrafts(area);
+  const there = new ComposerDrafts(area);
+  const adopt = (drafts: ComposerDrafts): void => {
+    for (const key of ["nyte.desktop.drafts.v1:chat:chat_a", "nyte.desktop.drafts.v1"]) {
+      drafts.adopt(key);
+    }
+  };
+  const heard = vi.fn<() => void>();
+
+  here.subscribeKey("chat:chat_a", heard);
+  there.update("chat:chat_a", (draft) => nextDraft(draft, typed("From there")));
+  vi.advanceTimersByTime(200);
+  adopt(here);
+  expect(here.get("chat:chat_a").composer.document.text).toBe("From there");
+  expect(heard).toHaveBeenCalledOnce();
+
+  here.update("chat:chat_b", (draft) => nextDraft(draft, typed("Another chat")));
+  vi.advanceTimersByTime(200);
+  expect(new ComposerDrafts(area).get("chat:chat_a").composer.document.text).toBe("From there");
+
+  here.update("chat:chat_a", (draft) => nextDraft(draft, typed("From here")));
+  adopt(here);
+  expect(here.get("chat:chat_a").composer.document.text).toBe("From here");
+  vi.advanceTimersByTime(200);
+  adopt(there);
+  expect(there.get("chat:chat_a").composer.document.text).toBe("From here");
+
+  there.choose("chat:chat_a", { folder: "/work/beta" });
+  vi.advanceTimersByTime(200);
+  adopt(here);
+  expect(here.start("chat:chat_a")).toEqual({ folder: "/work/beta" });
+
+  there.update("chat:chat_a", (draft) => nextDraft(draft, { kind: "sent" }));
+  vi.advanceTimersByTime(200);
+  adopt(here);
+  expect(here.read("chat:chat_a")).toBeUndefined();
+});

@@ -22,7 +22,7 @@ test("chats archived in a row share one toast, and Undo restores them all, newes
   expect(add.mock.calls.every(([options]) => options.id === "chats-archived")).toBe(true);
 
   expect(add.mock.calls[1]?.[0].actionProps?.children).toBe("Undo");
-  undoArchived(restore);
+  undoArchived();
 
   expect(restored).toEqual(["chat_b", "chat_a"]);
 

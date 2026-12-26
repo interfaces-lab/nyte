@@ -10,6 +10,7 @@ import {
   SLOW_PLANNING_MS,
   usePlanningTime,
 } from "./planning-time.ts";
+import { useTranscriptScope } from "./transcript-context.ts";
 import { stepGroupStyles } from "./steps/group.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { MorphText } from "../shared/morph-text.tsx";
@@ -19,7 +20,8 @@ import type { LiveRowFacts } from "@nyte-ai/sdk/view";
 export const liveTurnStyles = create({ waiting: { visibility: "hidden" } });
 
 export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement {
-  const planningMs = usePlanningTime(live.planning, live.newest);
+  const away = useTranscriptScope()?.away === true;
+  const planningMs = usePlanningTime(live.planning, live.newest, away);
   const quietMs = live.grouped
     ? SLOW_PLANNING_MS
     : live.writing
@@ -29,11 +31,11 @@ export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement {
   const label = live.waiting ?? (planningMs < quietMs ? undefined : planning);
 
   return (
-    <div aria-busy {...props(stepGroupStyles.root, stepGroupStyles.status)}>
+    <div aria-busy={!away} {...props(stepGroupStyles.root, stepGroupStyles.status)}>
       <span
         {...props(
           stepGroupStyles.verb,
-          label === undefined ? liveTurnStyles.waiting : activityStyles.shimmer,
+          label === undefined ? liveTurnStyles.waiting : !away && activityStyles.shimmer,
         )}
       >
         <MorphText text={label ?? PLANNING_LABEL} />

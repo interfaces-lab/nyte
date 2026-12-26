@@ -1,6 +1,7 @@
 import { dialog } from "electron";
 import { installCli } from "./native/cli.ts";
 import { errorMessage } from "../shared/error-message.ts";
+import { lostText } from "./unsaved-files.ts";
 
 export async function installStagedCli(
   home: string,
@@ -15,12 +16,12 @@ export async function installStagedCli(
   }
 }
 
-export async function mayDropChanges(verb: "Quit" | "Restart"): Promise<boolean> {
+export async function mayDropChanges(files: readonly string[]): Promise<boolean> {
   const { response } = await dialog.showMessageBox({
     type: "warning",
-    message: `${verb} Nyte without saving?`,
-    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
-    buttons: [`${verb} Nyte`, "Cancel"],
+    message: "Quit Nyte without saving?",
+    detail: lostText(files),
+    buttons: ["Quit Nyte", "Cancel"],
     defaultId: 1,
     cancelId: 1,
     noLink: true,

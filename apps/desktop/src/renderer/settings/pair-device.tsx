@@ -137,6 +137,8 @@ function PairDevice({
   readonly onPaired: (name: string) => void;
   readonly onAgain: () => void;
 }): ReactElement {
+  const [seen, setSeen] = useState<string>();
+  const [failure, setFailure] = useState<string>();
   const answer = useMutation({
     mutationFn: async (input: { readonly request: TailscaleRequest; readonly pair: boolean }) => {
       await connection.call(input.pair ? "server.pairing.confirm" : "server.pairing.reject", {
@@ -147,7 +149,13 @@ function PairDevice({
     onSuccess: (input) => {
       if (input.pair) onPaired(input.request.name);
     },
+    onError: (cause, { request, pair }) =>
+      setFailure(`Couldn't ${pair ? "pair" : "turn away"} ${request.name}: ${errorMessage(cause)}`),
   });
+  const respond = (request: TailscaleRequest, pair: boolean): void => {
+    setFailure(undefined);
+    answer.mutate({ request, pair });
+  };
 
   if (step.kind === "paired") {
     return (
@@ -176,8 +184,15 @@ function PairDevice({
 
   const window = pairing.status === "ready" ? pairing.data : undefined;
   const opened = step.kind === "open" ? step.opened : undefined;
-  const expired = opened !== undefined && window === undefined && lapsed === opened.until;
-  const requests = window?.requests ?? [];
+  const showing = opened !== undefined && window?.until === opened.until;
+
+  if (showing && seen !== opened.until) setSeen(opened.until);
+  const expired =
+    opened !== undefined &&
+    !showing &&
+    !answer.isPending &&
+    (seen === opened.until || (window === undefined && lapsed === opened.until));
+  const requests = expired ? [] : (window?.requests ?? []);
 
   return (
     <>
@@ -187,7 +202,7 @@ function PairDevice({
           {step.kind === "failed"
             ? step.message
             : expired
-              ? "This code expired. Show a new one to pair a device."
+              ? "This code no longer works. Show a new one to pair a device."
               : requests.length > 0
                 ? "Pair it only if the device shows the same code."
                 : "Open Nyte on a device in your tailnet and tap Scan QR code."}
@@ -215,7 +230,7 @@ function PairDevice({
                 <Button
                   variant="outline"
                   disabled={answer.isPending}
-                  onClick={() => answer.mutate({ request, pair: false })}
+                  onClick={() => respond(request, false)}
                 >
                   Turn Away
                 </Button>
@@ -223,7 +238,7 @@ function PairDevice({
                   variant="solid"
                   tone="primary"
                   disabled={answer.isPending}
-                  onClick={() => answer.mutate({ request, pair: true })}
+                  onClick={() => respond(request, true)}
                 >
                   Pair
                 </Button>
@@ -231,6 +246,11 @@ function PairDevice({
             </div>
           ))}
         </div>
+      )}
+      {failure !== undefined && (
+        <p role="alert" {...props(text.sm, intent.danger, styles.failure)}>
+          {failure}
+        </p>
       )}
       <div {...props(styles.identity)}>
         <span {...props(text.baseCompact, styles.name)}>
@@ -344,6 +364,7 @@ const styles = create({
   qr: { width: "100%", height: "100%" },
   ink: { fill: "none", stroke: "currentColor" },
   fill: { fill: "currentColor" },
+  failure: { margin: 0, color: role.contentSecondary, textAlign: "center", textWrap: "pretty" },
   identity: { display: "flex", flexDirection: "column", alignItems: "center", gap: space.s0_5 },
   name: {
     display: "inline-flex",

@@ -1,12 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Events } from "@nyte-ai/sdk/server";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
-import { TooltipProvider } from "@nyte-ai/ui/tooltip";
-import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
-import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
+import { mountCode } from "./mount-code.tsx";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -117,7 +115,15 @@ function answer(
 
       if (confirmed) apply();
 
-      return { applied: confirmed, id: RENAME_ID, files: 2, places: 3, ...PARTIAL };
+      return {
+        applied: confirmed,
+        id: RENAME_ID,
+        files: 2,
+        places: 3,
+        ...PARTIAL,
+        unchecked: ["apps/web/public/twin.js"],
+        why: "1 files where extensionHost may be this name, as apps/web/public/twin.js",
+      };
     }
     case "code.check":
       return {
@@ -389,26 +395,18 @@ export async function run(): Promise<string> {
   ensureHighlighterPreloaded(["typescript"]);
 
   const recorded: Recorded = { code: [], language: [] };
-  const host = document.createElement("div");
   const primary = navigator.userAgent.includes("Mac") ? 4 : 2;
   const asked = (method: string): unknown[] =>
     recorded.code.filter((call) => call.method === method).map((call) => call.params);
 
-  host.style.cssText = "width:100vw;height:100vh;";
-  document.body.append(host);
-  const root = createRoot(host);
+  const view = mountCode({
+    connection: stubConnection(recorded),
+    folder: FOLDER,
+    initialTab: { kind: "file", path: PATH },
+  });
 
   try {
-    root.render(
-      <TooltipProvider>
-        <App
-          connection={stubConnection(recorded)}
-          folder={FOLDER}
-          settings={deviceSettings}
-          initialTab={{ kind: "file", path: PATH }}
-        />
-      </TooltipProvider>,
-    );
+    view.render();
 
     const shadow = await until(editorRoot, "the editor");
 
@@ -433,7 +431,7 @@ export async function run(): Promise<string> {
     const refused = await until(
       () =>
         [...document.querySelectorAll('[role="status"], [role="alert"], [role="dialog"]')].find(
-          (found) => found.textContent.includes("Cannot find references"),
+          (found) => found.textContent.includes("Couldn’t find references"),
         ),
       "the references that are unavailable",
     );
@@ -538,7 +536,6 @@ export async function run(): Promise<string> {
       ),
     });
   } finally {
-    root.unmount();
-    host.remove();
+    view.unmount();
   }
 }

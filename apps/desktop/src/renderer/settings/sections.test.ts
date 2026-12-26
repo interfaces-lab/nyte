@@ -10,15 +10,6 @@ function setting(id: string, change: Record<string, unknown> = {}): SettingsSett
 const titles = (navigation: ReturnType<typeof settingsNavigation>): string[][] =>
   navigation.map((group) => group.entries.map((entry) => entry.title));
 
-test("the sidebar has the server, then General · Appearance · Editor | Models · Notifications | Usage", () => {
-  expect(titles(settingsNavigation(placeSettings([])))).toEqual([
-    ["Nyte Server"],
-    ["General", "Appearance", "Editor"],
-    ["Models", "Notifications"],
-    ["Usage"],
-  ]);
-});
-
 test("Extensions shows only once an extension declares a setting", () => {
   const navigation = settingsNavigation(
     placeSettings([setting("deploy.region", { section: "Deploy", title: "Region" })]),

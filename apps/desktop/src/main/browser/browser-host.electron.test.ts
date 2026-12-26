@@ -142,3 +142,28 @@ test("a shared tab reaches only its folder's agents, under a new name each time 
   window.close();
   browser.stop();
 });
+
+test("a page an agent opened keeps its visits under the folder of its chat", async () => {
+  const saving = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const browser = startBrowserHost(undefined);
+  const window = hostWindow(browser);
+  const page = browser.surfaces.retain(
+    "agent",
+    { kind: "session", session: "chat_1" },
+    { kind: "project", path: "/repo" },
+  );
+
+  browser.surfaces.remember(page, "https://agent.test/");
+  const visits = (owner: string | null) =>
+    ipcMain.invoke(BROWSER_CHANNELS.history, window.webContents, { owner });
+
+  await vi.waitFor(async () =>
+    expect(await visits("/repo")).toEqual([
+      expect.objectContaining({ url: "https://agent.test/" }),
+    ]),
+  );
+  expect(await visits(null)).toEqual([]);
+  window.close();
+  browser.stop();
+  saving.mockRestore();
+});

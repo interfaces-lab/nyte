@@ -466,6 +466,29 @@ test("the tray counts every waiting message, not only the ten the watch sends", 
   expect(queuedTray(host)).toContain("+2 more");
 });
 
+test("Escape stops the run when nothing has the keyboard, and not while something else does", async () => {
+  const fake = fakeConnection({ snapshot: working([]) });
+  await render(fake);
+  const stops = (): number => fake.calls.filter((call) => call.method === "runs.stop").length;
+  const escape = async (): Promise<void> => {
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+  };
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.focus();
+  await escape();
+  expect(stops()).toBe(0);
+
+  button.blur();
+  await escape();
+  expect(stops()).toBe(1);
+});
+
 test("Stop on a run that answered nothing puts its message and files back ahead of what was typed since", async () => {
   const note = { path: "/srv/note.txt", name: "note.txt", mime: "text/plain", size: 4 };
   const fake = fakeConnection({

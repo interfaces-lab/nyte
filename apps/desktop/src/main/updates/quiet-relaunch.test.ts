@@ -1,30 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { temporaryFolder } from "../../../test/temporary-folder.ts";
 import { noteQuietLaunch, reopenQuietly, takeQuietLaunch } from "./quiet-relaunch.ts";
-
-const homes: string[] = [];
 
 afterEach(() => {
   vi.useRealTimers();
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
-
-function folder(): string {
-  const home = mkdtempSync(join(tmpdir(), "nyte-quiet-"));
-
-  homes.push(home);
-
-  return home;
-}
 
 const SCREEN = { x: 0, y: 25, width: 1440, height: 875 };
 const WINDOW = { x: 100, y: 80, width: 900, height: 700 };
 
 test("a hidden launch right after a quiet restart puts the window back where it was, once", () => {
-  const path = join(folder(), "quiet-launch.json");
+  const path = join(temporaryFolder("nyte-quiet-"), "quiet-launch.json");
 
   noteQuietLaunch(path, WINDOW);
   expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toEqual({
@@ -35,7 +24,7 @@ test("a hidden launch right after a quiet restart puts the window back where it 
 });
 
 test("Nyte comes back with no window when it had none", () => {
-  const path = join(folder(), "quiet-launch.json");
+  const path = join(temporaryFolder("nyte-quiet-"), "quiet-launch.json");
 
   noteQuietLaunch(path, undefined);
   expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toEqual({
@@ -44,7 +33,7 @@ test("Nyte comes back with no window when it had none", () => {
 });
 
 test("a launch by the person, or long after the note, is an ordinary one", () => {
-  const path = join(folder(), "quiet-launch.json");
+  const path = join(temporaryFolder("nyte-quiet-"), "quiet-launch.json");
 
   noteQuietLaunch(path, WINDOW);
   expect(takeQuietLaunch(path, { hidden: false, workAreas: [SCREEN] })).toBeUndefined();
@@ -58,7 +47,7 @@ test("a launch by the person, or long after the note, is an ordinary one", () =>
 });
 
 test("a window from a display that is gone lands on one that is there", () => {
-  const path = join(folder(), "quiet-launch.json");
+  const path = join(temporaryFolder("nyte-quiet-"), "quiet-launch.json");
 
   noteQuietLaunch(path, { ...WINDOW, x: 4000 });
   const launch = takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] });
@@ -69,7 +58,7 @@ test("a window from a display that is gone lands on one that is there", () => {
 test.runIf(process.platform === "darwin")(
   "the helper opens Nyte hidden, once the new version is in place and signed",
   () => {
-    const bundle = join(folder(), "Nyte.app");
+    const bundle = join(temporaryFolder("nyte-quiet-"), "Nyte.app");
     let helper: { script: string; args: readonly string[] } | undefined;
 
     mkdirSync(join(bundle, "Contents", "MacOS"), { recursive: true });

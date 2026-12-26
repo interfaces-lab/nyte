@@ -5,12 +5,13 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { takesQuestions, underDebugger } from "./debug-program.ts";
 import type { DebugLine, DebugProgram, DebugProgramState } from "./debug-program.ts";
 import { placeLabel } from "./debug-text.ts";
 import { debugStyles as styles } from "./debug-panel.stylex.ts";
+import { useKeptFocus } from "./keep-focus.ts";
 
 export function Output({
   program,
@@ -21,7 +22,6 @@ export function Output({
   readonly state: DebugProgramState;
   readonly onSelect: (path: string, line: number) => void;
 }): ReactElement {
-  const [asking, setAsking] = useState("");
   const live = underDebugger(state);
 
   return (
@@ -40,34 +40,50 @@ export function Output({
           ))}
         </div>
       </div>
-      {live && (
-        <form
-          {...props(styles.ask, hairline.blockStart)}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const expression = asking.trim();
-
-            if (expression === "" || !takesQuestions(state)) return;
-            setAsking("");
-            void program.evaluate(expression);
-          }}
-        >
-          <Input
-            size="sm"
-            variant="ghost"
-            xstyle={styles.fill}
-            aria-label="Evaluate an expression, which runs in the program"
-            placeholder={
-              takesQuestions(state)
-                ? "Evaluate an expression. It runs in the program."
-                : "Expressions are evaluated while the program is stopped."
-            }
-            value={asking}
-            onChange={(event) => setAsking(event.currentTarget.value)}
-          />
-        </form>
-      )}
+      {live && <AskField program={program} state={state} />}
     </>
+  );
+}
+
+function AskField({
+  program,
+  state,
+}: {
+  readonly program: DebugProgram;
+  readonly state: DebugProgramState;
+}): ReactElement {
+  const [asking, setAsking] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+
+  useKeptFocus(form);
+
+  return (
+    <form
+      ref={form}
+      {...props(styles.ask, hairline.blockStart)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const expression = asking.trim();
+
+        if (expression === "" || !takesQuestions(state)) return;
+        setAsking("");
+        void program.evaluate(expression);
+      }}
+    >
+      <Input
+        size="sm"
+        variant="ghost"
+        xstyle={styles.fill}
+        aria-label="Evaluate an expression, which runs in the program"
+        placeholder={
+          takesQuestions(state)
+            ? "Evaluate an expression. It runs in the program."
+            : "Expressions are evaluated while the program is stopped."
+        }
+        value={asking}
+        onChange={(event) => setAsking(event.currentTarget.value)}
+      />
+    </form>
   );
 }
 

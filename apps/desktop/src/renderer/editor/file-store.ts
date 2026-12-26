@@ -455,9 +455,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     holds(key: WorkbenchViewKey, id: WorkbenchTabId): boolean {
       return store.getView(key).tabs.some((tab) => tab.id === id);
     },
-    setShowSource(key: WorkbenchViewKey, path: string, showSource: boolean): void {
-      setFileState(key, path, { showSource });
-    },
     toggleSource(key: WorkbenchViewKey, path: string): void {
       setFileState(key, path, { showSource: !fileState(key, path).showSource });
     },

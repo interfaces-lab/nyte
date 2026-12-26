@@ -39,16 +39,29 @@ export function useFileClosing({
     requestAnimationFrame(() => restoreFileFocus()?.focus());
   };
 
+  const save = async (file: FileTab): Promise<void> => {
+    if ((await editors.current.get(file.id)?.save()) === true) return;
+    fileActions.cancelClose(viewKey);
+    fileActions.open(viewKey, { path: file.path });
+  };
+
   const confirmation = (
     <ConfirmDialog
       open={pendingFile !== undefined}
       pending={pendingFile?.saving === true}
       finalFocus={restoreFileFocus}
-      title="Discard Changes"
+      title="Save Changes"
       description={
-        <span aria-live="polite">{`Your changes to ${pendingFile?.displayPath ?? "this file"} will be lost.`}</span>
+        <span aria-live="polite">{`Your changes to ${pendingFile?.displayPath ?? "this file"} will be lost if you don't save them.`}</span>
       }
       confirmLabel="Discard Changes"
+      rescue={{
+        label: "Save",
+        onClick: () => {
+          closeOrigin.current = undefined;
+          if (pendingFile !== undefined) void save(pendingFile);
+        },
+      }}
       onClose={() => {
         closeOrigin.current = pendingFile?.id;
         fileActions.cancelClose(viewKey);

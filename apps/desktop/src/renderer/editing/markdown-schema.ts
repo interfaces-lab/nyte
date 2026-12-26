@@ -106,7 +106,7 @@ const BulletList = Node.create({
     indent: kept(0),
   }),
   parseHTML: () => [{ tag: "ul" }],
-  renderHTML: () => ["ul", { class: css(props(proseStyles.list)) }, 0],
+  renderHTML: () => ["ul", { class: css(props(proseStyles.list, proseStyles.unorderedList)) }, 0],
   addInputRules() {
     return [
       wrappingInputRule({
@@ -137,7 +137,10 @@ const OrderedList = Node.create({
   parseHTML: () => [{ tag: "ol" }],
   renderHTML: ({ node }) => [
     "ol",
-    { start: String(node.attrs["start"]), class: css(props(proseStyles.list)) },
+    {
+      start: String(node.attrs["start"]),
+      class: css(props(proseStyles.list, proseStyles.orderedList)),
+    },
     0,
   ],
   addInputRules() {

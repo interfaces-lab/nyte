@@ -8,12 +8,12 @@ import type {
   BrowserBridge,
   BrowserDesignPick,
   BrowserEmulation,
-  BrowserEvent,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
 import { receiveChatExcerpts } from "../shared/add-to-chat.ts";
 import { BrowserPanel } from "./browser-panel.tsx";
 import { BrowserWindow } from "./browser-window.tsx";
+import { fakeBrowser } from "./fake-browser.ts";
 
 declare global {
   interface Window {
@@ -34,8 +34,8 @@ const pick = (selector: string): BrowserDesignPick => ({
   box: { x: 39, y: 100, width: 100, height: 40 },
 });
 
-function fakeBrowser() {
-  const listeners = new Set<(event: BrowserEvent) => void>();
+function fakePage() {
+  const { bridge: base, hear } = fakeBrowser();
   const asked = { emulate: new Array<BrowserEmulation>(), share: new Array<boolean>() };
   let state: BrowserSurfaceState = {
     url: PAGE,
@@ -49,13 +49,11 @@ function fakeBrowser() {
     error: undefined,
     agentHolders: 0,
     shared: false,
+    driver: undefined,
     emulation: NO_EMULATION,
     fullscreen: false,
     deniedPermissions: [],
     design: NO_DESIGN,
-  };
-  const hear = (event: BrowserEvent): void => {
-    for (const listener of listeners) listener(event);
   };
   const change = (next: Partial<BrowserSurfaceState>): Promise<void> => {
     state = { ...state, ...next };
@@ -63,12 +61,10 @@ function fakeBrowser() {
 
     return Promise.resolve();
   };
-  const unused = (): Promise<never> => Promise.reject(new Error("not in this test"));
   const bridge: BrowserBridge = {
+    ...base,
     open: () => Promise.resolve(state),
     navigate: () => Promise.resolve(),
-    menu: unused,
-    perform: unused,
     close: () => Promise.resolve(),
     design: ({ change: { kind, ...rest } }) => {
       if (kind !== "view") return change({ design: { ...state.design, on: kind === "on" } });
@@ -88,25 +84,11 @@ function fakeBrowser() {
 
       return change({ emulation });
     },
-    excerpt: unused,
-    find: unused,
-    cancelDownload: unused,
-    login: unused,
     history: () => Promise.resolve([]),
-    forgetHistory: unused,
-    shield: unused,
-    focusWindow: () => undefined,
     guests: () =>
       Promise.resolve([
         { surface: SURFACE, partition: "persist:test", generation: 0, painting: false },
       ]),
-    attach: () => Promise.resolve(),
-    setShown: () => undefined,
-    onEvent: (listener) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
   };
 
   return { bridge, hear, asked };
@@ -158,7 +140,7 @@ const box = (element: Element) => {
 
 export async function run(): Promise<string> {
   applyDisplayMode("light");
-  const { bridge, hear, asked } = fakeBrowser();
+  const { bridge, hear, asked } = fakePage();
   const added: unknown[] = [];
   const stopReceiving = receiveChatExcerpts((excerpt) => {
     if ("reference" in excerpt) added.push(excerpt.reference);

@@ -19,23 +19,48 @@ export function cursorFromSelections(
   return { line: head.line + 1, column };
 }
 
+/** A place in a file's text, counted from 1. With `length` it is that much text of the line. */
+export interface TextPlace {
+  readonly line: number;
+  readonly column?: number;
+  readonly length?: number;
+}
+
+/** The place to put the caret for `line`: `asked` when that is what it was opened at. */
+export function placeOn(line = 1, asked?: TextPlace): TextPlace {
+  return asked?.line === line ? asked : { line };
+}
+
+export function placeSelection(
+  doc: { readonly lineCount: number; getLineLength(line: number): number } | undefined,
+  place: TextPlace,
+): EditorSelection {
+  const asked = Math.max(1, place.line) - 1;
+  const line = doc === undefined ? asked : Math.min(Math.max(0, doc.lineCount - 1), asked);
+  const end = doc?.getLineLength(line) ?? 0;
+  const from = Math.max(0, Math.min(end, (place.column ?? 1) - 1));
+  const to = Math.min(end, from + (place.length ?? 0));
+
+  return {
+    start: { line, character: from },
+    end: { line, character: to },
+    direction: to > from ? 1 : 0,
+  };
+}
+
 export function focusEditorWithoutScroll(
   editor: Editor | undefined,
   viewer: CodeViewHandle<undefined, undefined> | null,
-  defaultLine?: number,
+  place: TextPlace = { line: 1 },
 ): boolean {
   viewer?.getInstance()?.getContainerElement()?.focus({ preventScroll: true });
 
   if (editor === undefined || editor.getFile() === undefined) return false;
 
   if ((editor.getViewState().selections ?? []).length === 0) {
-    const doc = editor.getEditState()?.document;
-    const requested = Math.max(1, defaultLine ?? 1) - 1;
-    const line =
-      doc === undefined ? requested : Math.min(Math.max(0, doc.lineCount - 1), requested);
-    const start = { line, character: 0 };
-
-    editor.setViewState({ selections: [{ start, end: start, direction: 0 }] });
+    editor.setViewState({
+      selections: [placeSelection(editor.getEditState()?.document, place)],
+    });
   }
   editor.focus({ preventScroll: true });
 

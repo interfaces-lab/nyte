@@ -21,3 +21,48 @@ export async function followDiagnostics(
     show({ ...parsed.summary, items: parsed.items }, parsed.markers);
   }
 }
+
+const AGAIN_MS = 5000;
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const end = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", end);
+      resolve();
+    };
+    const timer = setTimeout(end, ms);
+
+    signal.addEventListener("abort", end);
+  });
+}
+
+/** Follows a file's problems, and again after its server failed or was missing, once it answers. */
+export async function keepDiagnostics(
+  connection: Connection,
+  address: { readonly folder: string; readonly path: string },
+  signal: AbortSignal,
+  show: (diagnostics: DocumentDiagnostics, markers: Marker[]) => void,
+): Promise<void> {
+  const answers = async (): Promise<boolean | undefined> => {
+    const { servers } = await connection.call("language.status", address, { signal });
+
+    if (servers.length === 0) return undefined;
+
+    return servers.some((server) => server.state === "ready" || server.state === "starting");
+  };
+
+  for (;;) {
+    await followDiagnostics(connection, address, signal, show).catch(() => undefined);
+
+    for (;;) {
+      await pause(AGAIN_MS, signal);
+      if (signal.aborted) return;
+      const ready = await answers().catch(() => false);
+
+      if (signal.aborted || ready === undefined) return;
+      if (ready) break;
+    }
+  }
+}

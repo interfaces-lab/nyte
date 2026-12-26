@@ -9,6 +9,7 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
+import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
@@ -16,6 +17,10 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { providerIcon } from "../models/picker-state.ts";
 import { settings } from "../theme/schema.stylex.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { ago } from "./updates.tsx";
+
+const STALE_MS = 10 * 60_000;
 
 const focusRing = focus.ringInset;
 
@@ -99,11 +104,21 @@ export function LimitCards({
   readonly providers: readonly ModelsProvider[];
 }): ReactElement | null {
   const now = useNowMinute();
-  const reread = useMutation({ mutationFn: () => connection.call("models.refresh", {}) });
+  const reread = useMutation({
+    mutationFn: () => connection.call("models.refresh", {}),
+    onError: (cause) =>
+      toast.add({
+        type: "error",
+        title: "Couldn't refresh the plan limits.",
+        description: errorMessage(cause),
+      }),
+  });
 
-  const accounts = providers
-    .map((provider) => planLimits(provider, now))
-    .filter((account) => account !== null);
+  const accounts = providers.flatMap((provider) => {
+    const account = planLimits(provider, now);
+
+    return account === null ? [] : [{ account, readAt: provider.limits?.observed_at ?? now }];
+  });
 
   const refresh = (
     <Button
@@ -121,8 +136,13 @@ export function LimitCards({
 
   return (
     <div {...props(styles.cards)}>
-      {accounts.map((account, index) => (
-        <AccountCard key={account.key} account={account} action={index === 0 ? refresh : null} />
+      {accounts.map(({ account, readAt }, index) => (
+        <AccountCard
+          key={account.key}
+          account={account}
+          readAt={now - readAt < STALE_MS ? undefined : ago(new Date(readAt).toISOString(), now)}
+          action={index === 0 ? refresh : null}
+        />
       ))}
     </div>
   );
@@ -130,9 +150,11 @@ export function LimitCards({
 
 function AccountCard({
   account,
+  readAt,
   action,
 }: {
   readonly account: AccountLimits;
+  readonly readAt: string | undefined;
   readonly action: ReactElement | null;
 }): ReactElement {
   return (
@@ -156,6 +178,7 @@ function AccountCard({
           ))}
         </div>
       )}
+      {readAt !== undefined && <p {...props(text.xs, styles.message)}>Last read {readAt}</p>}
     </section>
   );
 }

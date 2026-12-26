@@ -1,6 +1,4 @@
-import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
-import { taskStateForChat } from "@nyte-ai/sdk/view";
-import type { TaskState } from "@nyte-ai/sdk/view";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import type { ChatPaneContent, Desk, DeskLayout, DeskOp, DeskTab } from "../layout/desk.ts";
 import { findGroup, firstPane, listGroups, listPanes, visibleGroups } from "../layout/tree.ts";
 import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode } from "../layout/tree.ts";
@@ -47,36 +45,11 @@ export type ChatLayoutAction =
   | { readonly kind: "pane"; readonly action: LayoutAction<ChatPane> }
   | ({ readonly kind: "drop-chat" } & ChatDrop);
 
-export interface PaneMenu {
-  readonly id: IdChat;
-  readonly pinned: boolean;
-  readonly pinnable: boolean;
-  readonly forkable: boolean;
-  readonly folder: string | undefined;
-}
-
 export const MAX_CHAT_PANES = 6;
 
 export const CHAT_PANE_MIN_WIDTH = 320;
 
 export const EMPTY_PRESENTATION: LayoutPresentation = { focus: [] };
-
-const RUNNING: ReadonlySet<TaskState> = new Set(["working", "retrying", "waiting"]);
-
-export function paneMenu(
-  row: ChatsRow | undefined,
-  blockedChatIds?: ReadonlySet<IdChat>,
-): PaneMenu | undefined {
-  if (row === undefined) return undefined;
-
-  return {
-    id: row.id,
-    pinned: row.pinned === true,
-    pinnable: row.parent === undefined,
-    forkable: !RUNNING.has(taskStateForChat(row, blockedChatIds)),
-    folder: row.folder,
-  };
-}
 
 export type DraftedPane = (draft: string) => boolean;
 

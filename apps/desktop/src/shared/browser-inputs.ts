@@ -48,6 +48,7 @@ export const BROWSER_CALL_INPUTS = {
     strict({
       surface: nonEmpty,
       bookmarksVisible: Type.Boolean(),
+      historyVisible: Type.Boolean(),
       x: Type.Integer(),
       y: Type.Integer(),
       owner: Type.Union([nonEmpty, Type.Null()]),
@@ -94,6 +95,7 @@ export const BROWSER_CALL_INPUTS = {
       direction: Type.Enum(["next", "previous"]),
     }),
   ),
+  download: Compile(strict({ surface: nonEmpty, url: nonEmpty })),
   cancelDownload: Compile(strict({ surface: nonEmpty, id: nonEmpty })),
   login: Compile(
     strict({

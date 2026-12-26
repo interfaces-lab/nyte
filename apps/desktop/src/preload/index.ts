@@ -129,6 +129,7 @@ const shell: ShellBridge = {
     return () => ipcRenderer.off(SHELL_CHANNELS.onServerUpdateChange, forward);
   },
   restartServer: () => ipcRenderer.invoke(SHELL_CHANNELS.restartServer),
+  restartOnboarding: () => ipcRenderer.invoke(SHELL_CHANNELS.restartOnboarding),
   stopServer: () => ipcRenderer.invoke(SHELL_CHANNELS.stopServer),
   startServer: () => ipcRenderer.invoke(SHELL_CHANNELS.startServer),
 };

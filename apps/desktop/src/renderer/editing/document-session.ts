@@ -5,13 +5,25 @@ import type { Editor, EditorChange } from "@nyte-ai/ui/diffs/edit";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useState } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
-import { lineEdits, replaceContents } from "./outside-edits.ts";
-import { applyRemoteEdits, editedText, mergeText } from "./remote-edits.ts";
+import { replaceContents } from "./outside-edits.ts";
+import { holdText } from "./kept-text.ts";
+import type { KeptText } from "./kept-text.ts";
+import { rejoinText } from "./rejoin-text.ts";
+import { applyRemoteEdits, documentEdits, editedText, mergeText } from "./remote-edits.ts";
 
 type OpenEvent = Events<"documents.open">;
 
+const SAVE_WAIT_MS = 10_000;
+
+interface DocumentAddress {
+  readonly folder: string;
+  path: string;
+}
+
 /** A document's stream from the server, started before anything shows it. */
 export interface DocumentOpening {
+  /** Where the stream opens the document. It opens it there again when the connection returns. */
+  readonly address: DocumentAddress;
   readonly events: AsyncIterable<OpenEvent>;
   /** The document's text once it arrived. */
   readonly text: () => string | undefined;
@@ -20,10 +32,7 @@ export interface DocumentOpening {
   readonly stop: AbortController;
 }
 
-export function openDocument(
-  connection: Connection,
-  address: { readonly folder: string; readonly path: string },
-): DocumentOpening {
+export function openDocument(connection: Connection, address: DocumentAddress): DocumentOpening {
   const stop = new AbortController();
   const source = connection.watch("documents.open", address, { signal: stop.signal });
   const stream = source[Symbol.asyncIterator]();
@@ -31,6 +40,7 @@ export function openDocument(
   let text: string | undefined;
 
   return {
+    address,
     events: {
       async *[Symbol.asyncIterator]() {
         for (let next = await first; next.done !== true; next = await stream.next()) {
@@ -55,6 +65,8 @@ export interface DocumentState {
   readonly conflict: boolean;
   /** Names what the file holds on disk. */
   readonly disk: string;
+  /** Why the file can't be read as text now. The text stays as it was. */
+  readonly unreadable?: string | undefined;
 }
 
 type SessionInput = Parameters<typeof createDocumentSession>[0];
@@ -87,8 +99,17 @@ export function createDocumentSession(input: {
   readonly onReplaced?: () => void;
   /** The text is what the file holds. */
   readonly onClean?: (text: string) => void;
+  /** The text is unsaved, and was made from this text of the file. */
+  readonly onBase?: (text: string) => void;
+  /** The file moved, and the document with it. */
+  readonly onMoved?: (path: string) => void;
+  /** The server refuses the text as it is now, so it can't be saved. */
+  readonly onRefused?: (cause: Error) => void;
 }) {
-  const address = { folder: input.folder, path: input.path };
+  const address: DocumentAddress = input.opening?.address ?? {
+    folder: input.folder,
+    path: input.path,
+  };
   const origin = crypto.randomUUID();
   const listeners = new Set<() => void>();
   const seed = input.opening?.text();
@@ -100,7 +121,12 @@ export function createDocumentSession(input: {
   let sending: Promise<void> | undefined;
   let stale = false;
   let failure: Error | undefined;
+  let refused = false;
+  let link = input.connection.state.get();
+  let base = seed;
+  let rebase: string | undefined;
   let unsaved = false;
+  let unsent = false;
   let applying = false;
   let first = true;
   let state: DocumentState = { dirty: false, deleted: false, conflict: false, disk: "" };
@@ -127,7 +153,8 @@ export function createDocumentSession(input: {
     if (
       next.dirty === state.dirty &&
       next.conflict === state.conflict &&
-      next.disk === state.disk
+      next.disk === state.disk &&
+      next.unreadable === state.unreadable
     ) {
       return;
     }
@@ -135,22 +162,29 @@ export function createDocumentSession(input: {
     input.onState(state);
   };
 
-  const editsTo = (from: string, contents: string): DocumentEdit[] =>
-    lineEdits(from, contents)
-      .toReversed()
-      .map((edit) => ({ range: edit.range, text: edit.newText }));
+  const held = (): string =>
+    acceptedEdits.length === 0 ? accepted : editedText(accepted, acceptedEdits);
 
-  const merge = (latest: Pick<OpenEvent, "text" | "version" | "dirty">): void => {
+  const merge = (latest: Pick<OpenEvent, "text" | "version" | "dirty" | "base">): void => {
     const theirs = latest.text ?? "";
     const mine = text();
-    const restarted = unsaved && latest.version <= version;
-    const next = mergeText(restarted ? theirs : editedText(accepted, acceptedEdits), mine, theirs);
+    const before = held();
+    const clean = latest.dirty !== true;
+    let next: string;
 
+    if (latest.version > version || theirs === before) next = mergeText(before, mine, theirs);
+    else if (base === undefined && (unsaved || mine !== before)) next = mine;
+    else ({ text: next, base: rebase } = rejoinText({ base: base ?? before, text: mine }, latest));
+
+    if (clean) base = rebase ?? theirs;
+    else base = latest.base ?? base;
     accepted = theirs;
     acceptedEdits = [];
     version = latest.version;
-    unsaved = latest.dirty === true;
-    pending = editsTo(theirs, next);
+    link = input.connection.state.get();
+    unsaved = !clean;
+    pending = documentEdits(theirs, next);
+    unsent = pending.length > 0;
     publish({ ...state, dirty: unsaved || pending.length > 0 });
 
     if (next === mine) return;
@@ -166,6 +200,8 @@ export function createDocumentSession(input: {
     failure = undefined;
 
     while (pending.length > 0 || stale) {
+      // WARNING: another server may answer after a drop, whose versions count anew.
+      if (link !== input.connection.state.get()) stale = true;
       try {
         if (stale) {
           stale = false;
@@ -176,9 +212,20 @@ export function createDocumentSession(input: {
 
         pending = [];
         version = (
-          await input.connection.call("documents.change", { ...address, version, origin, changes })
+          await input.connection.call("documents.change", {
+            ...address,
+            version,
+            origin,
+            changes,
+            ...(rebase !== undefined && input.connection.supports("documents.change", "base")
+              ? { base: rebase }
+              : {}),
+          })
         ).version;
+        rebase = undefined;
+        refused = false;
         acceptedEdits.push(...changes);
+        unsent = pending.length > 0;
       } catch (cause) {
         stale = true;
         publish({ ...state, dirty: true });
@@ -188,6 +235,10 @@ export function createDocumentSession(input: {
           (cause.code === "conflict" || cause.code === "unknown")
         )) {
           failure = new Error(errorMessage(cause));
+          if (cause instanceof ServerError && cause.code === "bad_request" && !refused) {
+            refused = true;
+            input.onRefused?.(failure);
+          }
           break;
         }
       }
@@ -197,13 +248,36 @@ export function createDocumentSession(input: {
 
   const queue = (changes: readonly DocumentEdit[]): void => {
     pending.push(...changes);
+    unsent ||= changes.length > 0;
     if (sending === undefined && (pending.length > 0 || stale)) sending = send();
   };
 
   const settle = async (): Promise<void> => {
+    if (link !== input.connection.state.get()) stale = true;
     queue([]);
     await sending;
     if (failure !== undefined) throw failure;
+  };
+
+  const reach = async (): Promise<void> => {
+    const late = Promise.withResolvers<never>();
+    const timer = setTimeout(
+      () =>
+        late.reject(new Error("Couldn't reach the Nyte server. Try again once it's connected.")),
+      SAVE_WAIT_MS,
+    );
+
+    try {
+      await Promise.race([settle(), late.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const noteClean = (event: OpenEvent): void => {
+    if (event.dirty === true || event.version !== version) return;
+    base = accepted = held();
+    acceptedEdits = [];
   };
 
   const apply = (event: OpenEvent): void => {
@@ -212,10 +286,20 @@ export function createDocumentSession(input: {
       deleted: event.disk === "absent",
       conflict: event.conflict === true,
       disk: event.disk,
+      unreadable: event.unreadable,
     });
+
+    if (event.dirty === true && event.base !== undefined) input.onBase?.(event.base);
+
+    if (event.path !== undefined && event.path !== address.path && !event.path.startsWith("../")) {
+      address.path = event.path;
+      input.onMoved?.(event.path);
+    }
 
     if (first) {
       first = false;
+      link = input.connection.state.get();
+      base = event.dirty === true ? event.base : (event.text ?? "");
       version = event.version;
       unsaved = event.dirty === true;
       if (seed !== undefined) return;
@@ -234,14 +318,20 @@ export function createDocumentSession(input: {
     }
 
     if (event.from !== undefined) unsaved = event.dirty === true;
+    if (event.base !== undefined) base = event.base;
 
     if (event.origin === origin) {
+      noteClean(event);
       version = Math.max(version, event.version);
 
       return;
     }
 
-    if (event.from !== undefined && event.version <= version && !stale) return;
+    if (event.from !== undefined && event.version <= version && !stale) {
+      noteClean(event);
+
+      return;
+    }
     const current = attached();
 
     if (sending !== undefined || stale || event.from !== version || current === undefined) {
@@ -255,12 +345,19 @@ export function createDocumentSession(input: {
     version = event.version;
     write(() => applyRemoteEdits(current, edits));
     acceptedEdits.push(...edits);
+    noteClean(event);
     notify();
     input.onReplaced?.();
   };
 
+  const onlyCopy = (): KeptText | undefined =>
+    unsent || (state.dirty && input.connection.state.get().kind !== "open")
+      ? { ...address, base, text: text() }
+      : undefined;
+
   return {
     text,
+    unsaved: (): boolean => state.dirty || unsent,
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
 
@@ -270,7 +367,7 @@ export function createDocumentSession(input: {
       const from = latestText;
 
       latestText = contents;
-      queue(editsTo(from, contents));
+      queue(documentEdits(from, contents));
       notify();
     },
     edited: (changes: readonly EditorChange[]): boolean => {
@@ -294,17 +391,22 @@ export function createDocumentSession(input: {
     },
     flush: (): Promise<void> => sending ?? Promise.resolve(),
     save: async (overwrite: boolean): Promise<void> => {
-      await settle();
+      await reach();
       await input.connection.call(
         "documents.save",
         overwrite ? { ...address, overwrite } : address,
       );
     },
     discard: async (): Promise<void> => {
-      await settle();
+      await reach();
       await input.connection.call("documents.reload", address);
     },
+    mergeFile: async (): Promise<void> => {
+      await reach();
+      await input.connection.call("documents.reload", { ...address, merge: true });
+    },
     start: (): (() => void) => {
+      const release = holdText(onlyCopy);
       const { events, stop } = input.opening ?? openDocument(input.connection, address);
 
       void (async () => {
@@ -314,10 +416,15 @@ export function createDocumentSession(input: {
           if (event.dirty !== true && sending === undefined && !stale) input.onClean?.(text());
         }
       })().catch((cause: unknown) => {
-        if (!stop.signal.aborted && first) input.onError(cause);
+        if (stop.signal.aborted) return;
+        if (first) input.onError(cause);
+        else publish({ ...state, unreadable: errorMessage(cause) });
       });
 
-      return () => stop.abort();
+      return () => {
+        stop.abort();
+        void (sending ?? Promise.resolve()).then(release);
+      };
     },
   };
 }

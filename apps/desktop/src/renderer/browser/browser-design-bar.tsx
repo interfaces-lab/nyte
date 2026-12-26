@@ -1,6 +1,8 @@
 import { create, props } from "@stylexjs/stylex";
+import { useEffectEvent } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -14,6 +16,7 @@ import type {
   BrowserEmulation,
 } from "../../shared/browser-contract.ts";
 import { BROWSER_DESIGN_VIEW_KEYS, NO_EMULATION } from "../../shared/browser-contract.ts";
+import { keyOwner } from "../lib/focus-owner.ts";
 import { DeviceMenu } from "./browser-device-menu.tsx";
 import { describeEmulation } from "./browser-device.ts";
 
@@ -33,6 +36,38 @@ const VIEWS = {
 >;
 
 const VIEW_KEYS = new Map(Object.entries(BROWSER_DESIGN_VIEW_KEYS));
+
+export function ExitDesignOnEscape({ onExit }: { readonly onExit: () => void }): null {
+  const press = useEffectEvent((event: globalThis.KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) {
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const owner = keyOwner();
+
+    if (
+      owner !== undefined &&
+      (owner.closest("[data-composer-frame]") === null ||
+        owner.getAttribute("aria-expanded") === "true")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    onExit();
+  });
+
+  useMountEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent): void => press(event);
+
+    window.addEventListener("keydown", listener, true);
+
+    return () => window.removeEventListener("keydown", listener, true);
+  });
+
+  return null;
+}
 
 export function DesignBar({
   design: { on, views },

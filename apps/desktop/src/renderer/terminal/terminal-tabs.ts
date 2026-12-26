@@ -2,7 +2,12 @@ import type { IdTerminal } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { persisted } from "../lib/persisted.ts";
-import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
+import type {
+  KindTab,
+  WorkbenchTab,
+  WorkbenchTabId,
+  WorkbenchViewKey,
+} from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import "./terminal-kind.ts";
 import { getTerminal, terminalActions } from "./terminal-store.ts";
@@ -46,7 +51,10 @@ export function launchTerminal(view: WorkbenchViewKey): WorkbenchTabId {
   const id = crypto.randomUUID();
   const terminal: IdTerminal = `term_${crypto.randomUUID()}`;
   const tab: WorkbenchTab = { id, kind: "terminal", terminal, owner: "user" };
-  const add = (): void => workbench.dispatch(view, { kind: "add", tab, activate: true });
+  const add = (): void => {
+    workbench.dispatch(view, { kind: "add", tab, activate: true });
+    void workbench.flushed().then(() => forgetHeldShells(view));
+  };
   const host = hosts.get(view);
 
   if (!workbench.serverHolds(view)) {
@@ -79,7 +87,19 @@ export function forgetTerminalTab(view: WorkbenchViewKey, id: WorkbenchTabId): v
   saveShells(view, (shells) => shells.filter((shell) => shell.tab !== id));
 }
 
+function forgetHeldShells(view: WorkbenchViewKey): void {
+  if (!workbench.serverHolds(view)) return;
+  const held = new Set(workbench.getView(view).tabs.map((tab) => tab.id));
+
+  const noted = savedShells.get()[view] ?? [];
+
+  if (!noted.some((shell) => held.has(shell.tab))) return;
+  saveShells(view, (shells) => shells.filter((shell) => !held.has(shell.tab)));
+}
+
 export function restoreTerminalTabs(view: WorkbenchViewKey): void {
+  forgetHeldShells(view);
+
   if (restored.has(view) || workbench.serverHolds(view)) return;
   restored.add(view);
   const open = new Set(workbench.getView(view).tabs.map((tab) => tab.id));
@@ -92,6 +112,17 @@ export function restoreTerminalTabs(view: WorkbenchViewKey): void {
       activate: false,
     });
   }
+}
+
+export function followTerminalTab(
+  view: WorkbenchViewKey,
+  host: TerminalHost,
+  { id, terminal, owner }: Pick<KindTab<"terminal">, "id" | "terminal" | "owner">,
+): void {
+  if (getTerminal(id) !== undefined) return;
+
+  if (owner === "job") terminalActions.openJob({ id, host, terminal });
+  else void terminalActions.open({ id, host, terminal, folder: view });
 }
 
 export function openJobTerminal(

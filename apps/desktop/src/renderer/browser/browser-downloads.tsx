@@ -53,6 +53,8 @@ function detail(download: BrowserDownload): string {
       return "Cancelled";
     case "interrupted":
       return "Failed";
+    case "blocked":
+      return "Blocked";
     default: {
       const _exhaustive: never = download.state;
 
@@ -81,10 +83,24 @@ export function DownloadsBar({ surface, downloads }: DownloadsBarProps): ReactEl
             <span {...props(styles.glyph)}>
               {running ? <Loader /> : <Icon name={done ? "checkmark" : "x"} size="xs" />}
             </span>
-            <span {...props(truncate, styles.name)} title={download.path}>
+            <span {...props(truncate, styles.name)} title={download.path || download.url}>
               {download.filename}
             </span>
             <span {...props(styles.detail)}>{detail(download)}</span>
+            {download.state === "blocked" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  dismissDownload(surface, download.id);
+                  void browserBridge()
+                    ?.download({ surface, url: download.url })
+                    .catch(() => undefined);
+                }}
+              >
+                Download
+              </Button>
+            )}
             {running && (
               <Button
                 variant="outline"

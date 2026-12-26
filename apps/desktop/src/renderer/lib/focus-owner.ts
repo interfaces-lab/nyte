@@ -24,3 +24,11 @@ function focusPath(): readonly Element[] {
 export function keyOwner(): Element | undefined {
   return focusPath().find((element) => element.matches(KEY_OWNERS));
 }
+
+export function focusIfLost(focus: () => void): void {
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+
+    if (active === null || active === document.body) focus();
+  });
+}

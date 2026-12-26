@@ -8,7 +8,12 @@ import {
   useWatchLimit,
   useWorkspacesFeed,
 } from "@nyte-ai/sdk/react";
-import { basename, chatDisplayTitle } from "@nyte-ai/sdk/view";
+import {
+  basename,
+  chatDisplayTitle,
+  formatTimeAgo,
+  parseTimestampMs,
+} from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -27,17 +32,20 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { MotionConfig } from "motion/react";
 import { Activity, Fragment, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { addToChat, NO_CHAT, receiveChatExcerpts } from "../shared/add-to-chat.ts";
+import { chooseDraftFolder, useDraftFolders } from "../composer/draft-folder.ts";
 import { useListedDrafts } from "../composer/drafts.ts";
 import type { ComposerFocus } from "../composer/composer.tsx";
 import { referenceOpener } from "../editing/reference-opener.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import type { Persisted } from "../lib/persisted.ts";
+import { useNowMinute } from "../lib/use-now-minute.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { openSettings } from "../settings/open-settings.ts";
@@ -47,6 +55,7 @@ import type { ChatWindow } from "../screens/chat-window.ts";
 import { TrustDialogHost } from "../screens/folder-trust.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
 import { useChatStage } from "../shared/published-stage.ts";
+import { TaskMark } from "../shared/task-mark.tsx";
 import {
   cardSurface,
   PaneAction,
@@ -57,9 +66,9 @@ import {
 } from "../chrome/pane-chrome.tsx";
 import { shell } from "../theme/schema.stylex.ts";
 import {
+  chatMarks,
   clampDockWidth,
   DOCK_DEFAULT,
-  DOCK_EDITOR_MIN,
   DOCK_MIN,
   fileInFolder,
   folderChats,
@@ -67,9 +76,11 @@ import {
   rememberDock,
   showInDock,
   switcherChats,
+  windowDock,
 } from "./chat-dock-state.ts";
-import type { DockMemory, DockShows, KeptDocks } from "./chat-dock-state.ts";
+import type { ChatMark, DockMemory, DockShows, KeptDocks } from "./chat-dock-state.ts";
 import { baseName } from "./format.ts";
+import { sessionArea } from "./terminals.tsx";
 
 const SWITCHER_CHATS = 10;
 const DOCK_STEP = 16;
@@ -86,11 +97,13 @@ export function useChatDock({
   readonly docks: Persisted<KeptDocks>;
   readonly folder: string;
 }) {
-  const [dock, setDock] = useState(() => openingDock(docks.get(), folder));
+  const [own] = useState(() => windowDock(sessionArea(), folder));
+  const [dock, setDock] = useState(() => openingDock(own.read() ?? docks.get(), folder));
   const inputRef = useRef<ComposerFocus>(null);
 
   const keep = (next: DockMemory): void => {
     setDock(next);
+    own.write(next, Date.now());
     docks.set(rememberDock(docks.get(), folder, next, Date.now()));
   };
 
@@ -132,11 +145,71 @@ export function ChatDock(props: ChatDockProps): ReactElement {
       <Activity mode={props.open ? "visible" : "hidden"}>
         <DockCard {...props} />
       </Activity>
-      {!props.open && props.shows.kind === "chat" && (
+      {!props.open && props.shows.kind !== "list" && (
         <OpenOnExcerpt onOpen={() => props.onShow()} />
       )}
     </>
   );
+}
+
+/** Marks the docked chat's button while the dock is hidden. */
+export function DockedChatMark({
+  connection,
+  chat,
+}: {
+  readonly connection: Connection;
+  readonly chat: IdChat;
+}): ReactElement | null {
+  const chatsFeed = useChatsFeed(connection, useWatchLimit().limit);
+  const activityFeed = useActivityFeed(connection);
+  const { chats = [], pinned = [] } = chatsFeed.status === "ready" ? chatsFeed.data : {};
+  const records = activityFeed.status === "ready" ? activityFeed.data.records : [];
+  const mark = chatMarks([...pinned, ...chats], records)(chat);
+
+  return mark === undefined ? null : <TaskMark {...mark} />;
+}
+
+type Unlisted = { readonly kind: "gone" } | { readonly kind: "archived"; readonly title: string };
+
+const CREATE_MS = 1500;
+
+function UnlistedChat({
+  connection,
+  chat,
+  onFound,
+}: {
+  readonly connection: Connection;
+  readonly chat: IdChat;
+  readonly onFound: (why: Unlisted) => void;
+}): null {
+  const found = useEffectEvent(onFound);
+
+  useMountEffect(() => {
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = (last: boolean): void => {
+      connection.call("chats.read", { chat, brief: true }, { signal: stop.signal }).then(
+        ({ chat: header }) => {
+          if (header.archived === true) found({ kind: "archived", title: header.title });
+        },
+        (cause: unknown) => {
+          if (stop.signal.aborted) return;
+          if (!(cause instanceof ServerError) || cause.code !== "not_found") return;
+          if (last) found({ kind: "gone" });
+          else timer = setTimeout(() => look(true), CREATE_MS);
+        },
+      );
+    };
+
+    look(false);
+
+    return () => {
+      stop.abort();
+      clearTimeout(timer);
+    };
+  });
+
+  return null;
 }
 
 function DockCard({
@@ -168,7 +241,7 @@ function DockCard({
   };
   const [drag, setDrag] = useState<{ readonly from: number; readonly room: number }>();
   const [dragWidth, setDragWidth] = useState<number>();
-  const [draftFolder, setDraftFolder] = useState<string | undefined>(folder);
+  const draftFolder = useDraftFolders(folder)(shows.kind === "draft" ? shows.draft : undefined);
   const watchLimit = useWatchLimit();
   const chatsFeed = useChatsFeed(connection, watchLimit.limit);
   const activityFeed = useActivityFeed(connection);
@@ -177,6 +250,7 @@ function DockCard({
   const online = useConnectionState(connection, (state) => state.kind === "open");
   const chat = shows.kind === "chat" ? shows.chat : undefined;
   const stage = useChatStage(chat);
+  const [archived, setArchived] = useState<{ readonly chat: IdChat; readonly title: string }>();
 
   const openChatFile = (path: string, base: string, line?: number): void => {
     const inside = fileInFolder(path, base, folder);
@@ -184,8 +258,8 @@ function DockCard({
     if (inside === undefined) {
       toast.add({
         type: "error",
-        title: `Couldn't open ${baseName(path)}.`,
-        description: `It isn't in ${baseName(folder)}.`,
+        title: `Couldn’t open ${baseName(path)}`,
+        description: `It isn’t in ${baseName(folder)}.`,
       });
 
       return;
@@ -226,6 +300,11 @@ function DockCard({
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
   const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
+  const markOf = chatMarks(chats, activityRecords);
+  const archivedTitle =
+    row === undefined && archived !== undefined && archived.chat === chat
+      ? archived.title
+      : undefined;
   const more = readyChats?.more === true;
   const shown = dragWidth ?? width;
 
@@ -235,7 +314,7 @@ function DockCard({
       : shows.kind === "list"
         ? "Chats"
         : row === undefined
-          ? "Chat"
+          ? (archivedTitle ?? "Chat")
           : chatDisplayTitle(row);
   const chatFolder =
     shows.kind === "chat"
@@ -245,7 +324,6 @@ function DockCard({
         : folder;
 
   const startNewChat = (): void => {
-    setDraftFolder(folder);
     onShow({ kind: "draft", draft: crypto.randomUUID() });
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
@@ -258,17 +336,18 @@ function DockCard({
     }
   };
 
-  const pickFolder = async (): Promise<void> => {
+  const pickFolder = async (draft: string): Promise<void> => {
     const picked = await getShellBridge().pickFolder(draftFolder ?? folder);
 
     if (picked === null || picked.length === 0) return;
-    setDraftFolder(picked);
+    chooseDraftFolder(draft, picked);
+    if (workspaces.some((workspace) => workspace.path === picked)) return;
     connection
       .call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked })
       .catch((cause: unknown) =>
         toast.add({
           type: "error",
-          title: "Couldn't add the folder.",
+          title: "Couldn’t add the folder",
           description: errorMessage(cause),
         }),
       );
@@ -280,7 +359,7 @@ function DockCard({
     <aside
       ref={self}
       aria-label="Chat"
-      {...props(styles.dock, styles.width(shown, DOCK_MIN, DOCK_EDITOR_MIN))}
+      {...props(styles.dock, styles.width(shown, DOCK_MIN))}
     >
       <ResizeHandle
         orientation="vertical"
@@ -313,7 +392,13 @@ function DockCard({
         <PaneHeader edge="top">
           <PaneTitle
             label={title}
-            detail={chatFolder === undefined ? undefined : basename(chatFolder)}
+            detail={
+              archivedTitle !== undefined
+                ? "Archived"
+                : chatFolder === undefined
+                  ? undefined
+                  : basename(chatFolder)
+            }
           />
           <PaneActions>
             <ChatSwitcher
@@ -324,6 +409,7 @@ function DockCard({
                 return listed === undefined ? [] : [{ id: draft, title: listed.title }];
               })}
               current={chat}
+              markOf={markOf}
               more={more || offered.length > SWITCHER_CHATS}
               onPick={(picked) => onShow({ kind: "chat", chat: picked })}
               onPickDraft={(draft) => onShow({ kind: "draft", draft })}
@@ -341,6 +427,22 @@ function DockCard({
             <PaneAction label="Close Chat" icon="x" shortcut={["⌥", "⌘", "B"]} onClick={onClose} />
           </PaneActions>
         </PaneHeader>
+        {chat !== undefined && readyChats !== undefined && row === undefined && online && (
+          <UnlistedChat
+            key={chat}
+            connection={connection}
+            chat={chat}
+            onFound={(why) => {
+              if (why.kind === "archived") {
+                setArchived({ chat, title: why.title });
+
+                return;
+              }
+              toast.add({ title: "The docked chat was deleted" });
+              onShow({ kind: "list" });
+            }}
+          />
+        )}
         <PaneBody>
           <ManageProviders value={() => openSettings("providers")}>
             <ChatWindowContext value={chatWindow}>
@@ -351,11 +453,12 @@ function DockCard({
                     <ChatScreen
                       connection={connection}
                       chatId={shows.chat}
-                      fallbackFolder={row?.folder ?? folder}
+                      fallbackFolder={row === undefined ? folder : row.folder}
                       modelsView={modelsView}
                       activityRecords={activityRecords}
                       chats={chats}
                       onOpenChat={(child) => openNyte?.(child)}
+                      onNewChat={startNewChat}
                       disabled={!online}
                       inputRef={inputRef}
                       onMarkRead={markRead}
@@ -371,14 +474,15 @@ function DockCard({
                     modelsView={modelsView}
                     disabled={!online}
                     inputRef={inputRef}
-                    onSelectFolder={setDraftFolder}
-                    onPickFolder={() => fire(pickFolder())}
+                    onSelectFolder={(next) => chooseDraftFolder(shows.draft, next)}
+                    onPickFolder={() => fire(pickFolder(shows.draft))}
                     onCreatedChat={(created) => onShow({ kind: "chat", chat: created })}
                   />
                 ) : (
                   <FolderChats
                     folder={folder}
                     chats={offered}
+                    markOf={markOf}
                     loading={chatsFeed.status === "loading"}
                     more={more}
                     onLoadMore={() => watchLimit.loadMore(chatsFeed)}
@@ -400,6 +504,7 @@ function ChatSwitcher({
   chats,
   drafts,
   current,
+  markOf,
   more,
   onPick,
   onPickDraft,
@@ -409,12 +514,15 @@ function ChatSwitcher({
   readonly chats: readonly ChatsRow[];
   readonly drafts: readonly { readonly id: string; readonly title: string }[];
   readonly current: IdChat | undefined;
+  readonly markOf: (chat: IdChat) => ChatMark | undefined;
   readonly more: boolean;
   readonly onPick: (chat: IdChat) => void;
   readonly onPickDraft: (draft: string) => void;
   readonly onNewChat: () => void;
   readonly onShowAll: () => void;
 }): ReactElement {
+  const now = useNowMinute();
+
   return (
     <Menu>
       <MenuTrigger
@@ -446,7 +554,12 @@ function ChatSwitcher({
               }}
             >
               {chats.slice(0, SWITCHER_CHATS).map((chat) => (
-                <MenuRadioItem key={chat.id} value={chat.id} icon="bubble">
+                <MenuRadioItem
+                  key={chat.id}
+                  value={chat.id}
+                  leading={<ChatLead mark={markOf(chat.id)} />}
+                  meta={formatTimeAgo(parseTimestampMs(chat.updated_at), now)}
+                >
                   {chatDisplayTitle(chat)}
                 </MenuRadioItem>
               ))}
@@ -463,9 +576,14 @@ function ChatSwitcher({
   );
 }
 
+function ChatLead({ mark }: { readonly mark: ChatMark | undefined }): ReactElement {
+  return mark === undefined ? <Icon name="bubble" size="sm" /> : <TaskMark {...mark} />;
+}
+
 function FolderChats({
   folder,
   chats,
+  markOf,
   loading,
   more,
   onLoadMore,
@@ -474,12 +592,15 @@ function FolderChats({
 }: {
   readonly folder: string;
   readonly chats: readonly ChatsRow[];
+  readonly markOf: (chat: IdChat) => ChatMark | undefined;
   readonly loading: boolean;
   readonly more: boolean;
   readonly onLoadMore: () => void;
   readonly onPick: (chat: IdChat) => void;
   readonly onNewChat: () => void;
 }): ReactElement {
+  const now = useNowMinute();
+
   return (
     <div {...props(styles.list)}>
       <Row interactive>
@@ -499,9 +620,10 @@ function FolderChats({
             <Row key={chat.id} render={<li />} interactive>
               <Row.Primary onClick={() => onPick(chat.id)}>
                 <Row.Leading>
-                  <Icon name="bubble" size="sm" />
+                  <ChatLead mark={markOf(chat.id)} />
                 </Row.Leading>
                 <Row.Label>{chatDisplayTitle(chat)}</Row.Label>
+                <Row.Meta>{formatTimeAgo(parseTimestampMs(chat.updated_at), now)}</Row.Meta>
               </Row.Primary>
             </Row>
           ))}
@@ -566,16 +688,12 @@ const styles = create({
     position: "relative",
     display: "flex",
     flexDirection: "column",
-    flexShrink: 0,
+    flexShrink: 10_000,
     minHeight: 0,
     marginBlockStart: shell.cardInset,
     marginInlineEnd: shell.cardInset,
   },
-  width: (width: number, min: number, editorMin: number) => ({
-    width,
-    minWidth: min,
-    maxWidth: `calc(100% - ${String(editorMin)}px)`,
-  }),
+  width: (width: number, min: number) => ({ width, minWidth: min }),
   sash: {
     insetBlock: 0,
     insetInlineStart: `calc(-1 * ${shell.cardInset})`,

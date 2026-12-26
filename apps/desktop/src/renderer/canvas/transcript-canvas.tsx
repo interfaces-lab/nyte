@@ -169,7 +169,7 @@ function CanvasHeader({
   pin,
 }: {
   readonly view: CanvasView;
-  readonly pin: ((canvas: string, version: number) => void) | undefined;
+  readonly pin: ((view: CanvasView) => void) | undefined;
 }): ReactElement {
   return (
     <div {...props(text.sm, styles.header)}>
@@ -177,11 +177,7 @@ function CanvasHeader({
         {view.version > 1 ? `${view.title}, version ${String(view.version)}` : view.title}
       </span>
       {pin !== undefined && (
-        <PaneAction
-          label="Pin in Workbench"
-          icon="pin"
-          onClick={() => pin(view.canvas, view.version)}
-        />
+        <PaneAction label="Pin in Workbench" icon="pin" onClick={() => pin(view)} />
       )}
     </div>
   );

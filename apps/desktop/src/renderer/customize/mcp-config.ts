@@ -129,6 +129,17 @@ export function mcpForm(server: ExtensionsMCPServer): McpForm {
   };
 }
 
+const MCP_NAME = /^[a-z][a-z0-9_]{0,34}$/u;
+
+export function mcpNameProblem(name: string): string | undefined {
+  if (name === "") return "Give the server a name.";
+  if (name.length > 35) return "Keep the name to 35 characters.";
+
+  return MCP_NAME.test(name)
+    ? undefined
+    : "Start with a lowercase letter, then use lowercase letters, digits and underscores, like my_server.";
+}
+
 export function mcpFormProblem(
   form: McpForm,
   taken: readonly string[],
@@ -136,7 +147,9 @@ export function mcpFormProblem(
 ): string | undefined {
   const name = form.name.trim();
 
-  if (name === "") return "Give the server a name.";
+  const naming = editing ? undefined : mcpNameProblem(name);
+
+  if (naming !== undefined) return naming;
 
   if (!editing && taken.includes(name)) return `There's already a server named ${name}.`;
 

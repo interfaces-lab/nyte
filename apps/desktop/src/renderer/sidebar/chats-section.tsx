@@ -1,4 +1,4 @@
-import type { IdWorkspace } from "@nyte-ai/sdk/server";
+import type { ChatsRow, IdWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { toast } from "@nyte-ai/ui/toast";
@@ -14,8 +14,14 @@ import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
 import { useChatListContext, useFlatList } from "./hooks.ts";
 import { ChatsList, FolderList, StatusList, WorkspaceRow } from "./lists.tsx";
-import { localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
-import type { SessionPlace } from "@nyte-ai/sdk/view";
+import {
+  chatDisplayTitle,
+  groupByWorkspace,
+  localSessions,
+  sessionsForNavigation,
+  taskEnded,
+} from "@nyte-ai/sdk/view";
+import type { ChatMarks, SessionPlace } from "@nyte-ai/sdk/view";
 import { errorMessage } from "../../shared/error-message.ts";
 
 export function ChatsSection({
@@ -87,6 +93,31 @@ export function ChatsSection({
 const FOLDER_BUSY =
   "A chat in this folder, or a subagent it started, is still working. Stop each one in its chat, then try again.";
 
+const NAMED_CHATS = 3;
+
+export function archiveText(chats: readonly ChatsRow[], marks: ChatMarks): string {
+  const pinned = chats.filter((chat) => chat.pinned === true).length;
+  const working = chats.filter((chat) => !taskEnded(marks(chat))).map(chatDisplayTitle);
+  const named = working.slice(0, NAMED_CHATS).map((title) => `“${title}”`);
+  const rest = working.length - named.length;
+  const count =
+    chats.length === 1 ? "This archives 1 chat" : `This archives ${String(chats.length)} chats`;
+
+  return [
+    pinned === 0 || chats.length === 1
+      ? `${count}.`
+      : `${count}, ${String(pinned)} of them pinned.`,
+    ...(working.length === 0
+      ? []
+      : [
+          `Still working, and going on when archived: ${[
+            ...named,
+            ...(rest === 0 ? [] : [`${String(rest)} more`]),
+          ].join(", ")}.`,
+        ]),
+  ].join(" ");
+}
+
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const list = useChatListContext();
   const { entries, groups, openWorkspace } = list;
@@ -94,6 +125,56 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
   const folders = entries.filter((entry) => entry.kind === "workspace");
+
+  const [archiving, setArchiving] = useState<{
+    readonly name: string;
+    readonly chats: readonly ChatsRow[];
+  }>();
+
+  const archiveFolder = (place: SessionPlace, name: string): void => {
+    list.readAll().then(
+      (all) => {
+        const chats = sessionsForNavigation(
+          localSessions(groupByWorkspace(all, folders), place.workspace) ?? [],
+        );
+
+        if (chats.length > 0) setArchiving({ name, chats });
+      },
+      (cause: unknown) =>
+        toast.add({
+          type: "error",
+          title: `Couldn't read the chats in ${name}`,
+          description: errorMessage(cause),
+        }),
+    );
+  };
+
+  const hideHome = (): void => {
+    const id = "home-hidden";
+
+    preferences.homeVisible.set(false);
+    toast.add({
+      id,
+      type: "success",
+      title: "Home hidden",
+      description: "Show it again from Show in the sidebar's menu.",
+      actionProps: {
+        children: "Undo",
+        onClick: () => {
+          preferences.homeVisible.set(true);
+          toast.close(id);
+        },
+      },
+    });
+  };
+
+  const showMovedChats = (workspace: IdWorkspace): void => {
+    const stored = folders.find((folder) => folder.id === workspace)?.chats ?? 0;
+
+    if (stored > 0 || (localSessions(groups, workspace)?.length ?? 0) > 0) {
+      preferences.homeVisible.set(true);
+    }
+  };
 
   const [removing, setRemoving] = useState<{
     readonly workspace: IdWorkspace;
@@ -121,6 +202,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
     list.onRemoveWorkspace(workspace).then(
       (kind) => {
         if (kind === "busy") failed(FOLDER_BUSY);
+        else showMovedChats(workspace);
       },
       (cause: unknown) => failed(errorMessage(cause)),
     );
@@ -171,17 +253,10 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
               entry.kind === "home" || entry.available ? () => newWorkspaceChat(place) : undefined
             }
             onMarkAllRead={unreadHere.length === 0 ? undefined : () => list.onMarkRead(unreadHere)}
-            onArchiveAll={
-              sessions === undefined
-                ? undefined
-                : () =>
-                    list.onArchiveAll(sessionsForNavigation(sessions).map((session) => session.id))
-            }
-            onRemove={
-              entry.kind === "home"
-                ? () => preferences.homeVisible.set(false)
-                : () => removeFolder(entry.id, name)
-            }
+            onArchiveAll={sessions === undefined ? undefined : () => archiveFolder(place, name)}
+            {...(entry.kind === "home"
+              ? { onHide: hideHome }
+              : { onRemove: () => removeFolder(entry.id, name) })}
             arrange={
               entry.kind === "home"
                 ? undefined
@@ -198,13 +273,30 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
               listId={`${listId}-${encodeURIComponent(`local:${place.workspace ?? "home"}`)}`}
               place={place}
               sessions={sessions}
-              open={place.workspace === openWorkspace}
               expanded={expanded}
               stored={entry.kind === "home" ? undefined : entry.chats}
             />
           </WorkspaceRow>
         );
       })}
+      {archiving !== undefined && (
+        <ConfirmDialog
+          open
+          finalFocus={confirmationReturnRef}
+          title={`Archive Chats in ${archiving.name}`}
+          description={archiveText(archiving.chats, list.marks)}
+          confirmLabel={
+            archiving.chats.length === 1
+              ? "Archive Chat"
+              : `Archive ${String(archiving.chats.length)} Chats`
+          }
+          onClose={() => setArchiving(undefined)}
+          onConfirm={() => {
+            setArchiving(undefined);
+            list.onArchiveAll(archiving.chats.map((chat) => chat.id));
+          }}
+        />
+      )}
       {removing !== undefined && (
         <ConfirmDialog
           open
@@ -225,7 +317,9 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           onConfirm={() =>
             forgetWorkspace.mutate(removing.workspace, {
               onSuccess: (outcome) => {
-                if (outcome.kind !== "busy") setRemoving(undefined);
+                if (outcome.kind === "busy") return;
+                setRemoving(undefined);
+                showMovedChats(removing.workspace);
               },
             })
           }

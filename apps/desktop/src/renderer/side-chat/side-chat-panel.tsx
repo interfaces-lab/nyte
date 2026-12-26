@@ -1,21 +1,17 @@
 import { create, props } from "@stylexjs/stylex";
-import { Fragment, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, use, useEffect, useEffectEvent, useRef } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
-import { Spinner } from "@nyte-ai/ui/spinner";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { addToChat } from "../shared/add-to-chat.ts";
-import { Composer } from "../composer/composer.tsx";
 import type { ComposerFocus } from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { useTurnsFeed } from "@nyte-ai/sdk/react";
-import { conversation } from "../theme/schema.stylex.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
   focusChat,
@@ -28,17 +24,16 @@ import {
 } from "./side-chat-focus.ts";
 import {
   archiveSideChat,
-  askOnTheSide,
   markSideChatRead,
+  openNewSideChat,
   showSideChat,
   SideChatHostContext,
   sideChatExcerpt,
-  startSideChat,
   useShownSideChat,
   useSideChats,
 } from "./side-chats.ts";
 import type { SideChatHost } from "./side-chats.ts";
-import type { SideChatShown } from "./side-chat-state.ts";
+import { FirstQuestion } from "./first-question.tsx";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 
 const styles = create({
@@ -47,33 +42,6 @@ const styles = create({
   title: { flex: 1, minWidth: 0, color: role.contentPrimary },
   body: { position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   message: { margin: 0, padding: space.s4, color: role.contentSecondary },
-  first: {
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "flex-end",
-    flex: 1,
-    minWidth: 0,
-  },
-  about: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s2,
-    width: `min(${conversation.measure}, 100%)`,
-    marginInline: "auto",
-    paddingInline: conversation.gutter,
-    paddingBlockEnd: space.s3,
-    boxSizing: "border-box",
-  },
-  region: {
-    width: `min(${conversation.measure}, 100%)`,
-    marginInline: "auto",
-    paddingInline: conversation.gutter,
-    paddingBottom: `calc(${control.heightXs} + ${space.s0_5} * 2 + ${space.px} * 2)`,
-    boxSizing: "border-box",
-  },
-  note: { margin: 0, color: role.contentSecondary },
-  error: { margin: 0, color: role.contentAccent },
-  starting: { display: "flex", alignItems: "center", gap: space.s2, color: role.contentTertiary },
 });
 
 export function SideChatPanel({ visible }: { readonly visible: boolean }): ReactElement {
@@ -185,7 +153,7 @@ function SideChats({ host, visible, inputRef }: SideChatsProps): ReactElement {
               </MenuItem>
             ))}
             {sides.length > 0 && <MenuSeparator />}
-            <MenuItem icon="plus" onClick={() => void askOnTheSide(host, "")}>
+            <MenuItem icon="plus" onClick={() => openNewSideChat(host)}>
               New Side Chat
             </MenuItem>
           </MenuContent>
@@ -220,59 +188,6 @@ function SideChats({ host, visible, inputRef }: SideChatsProps): ReactElement {
         )}
       </div>
     </>
-  );
-}
-
-function FirstQuestion({
-  host,
-  shown,
-  inputRef,
-}: {
-  readonly host: SideChatHost;
-  readonly shown: Exclude<SideChatShown, { readonly kind: "chat" }>;
-  readonly inputRef: RefObject<ComposerFocus | null>;
-}): ReactElement {
-  const starting = shown.kind === "starting";
-
-  const [draft, setDraft] = useState<ComposerDocumentState>({
-    text: shown.question,
-    selectionStart: shown.question.length,
-    selectionEnd: shown.question.length,
-  });
-
-  return (
-    <div {...props(styles.first)}>
-      <div {...props(styles.about)}>
-        {starting ? (
-          <span {...props(text.sm, styles.starting)}>
-            <Spinner />
-            Starting the side chat
-          </span>
-        ) : (
-          <p {...props(text.sm, styles.note)}>
-            Ask about this chat while it works. Side chats read and search, but don't edit files.
-          </p>
-        )}
-        {shown.kind === "new" && shown.error !== null && (
-          <p role="alert" {...props(text.sm, styles.error)}>
-            {shown.error}
-          </p>
-        )}
-      </div>
-      <div {...props(styles.region)}>
-        <Composer
-          variant="side-chat"
-          document={draft}
-          onDocumentChange={setDraft}
-          onSubmit={(submission) =>
-            startSideChat(host.connection, host.parent, submission.text.trim())
-          }
-          placeholder="Ask on the side"
-          disabled={starting}
-          inputRef={inputRef}
-        />
-      </div>
-    </div>
   );
 }
 

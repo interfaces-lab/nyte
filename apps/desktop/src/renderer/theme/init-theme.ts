@@ -29,6 +29,7 @@ function apply(shown: Appearance): void {
   root.style.setProperty("--nyte-font-smoothing", shown.antialiased ? "antialiased" : "auto");
   root.style.setProperty("--nyte-moz-font-smoothing", shown.antialiased ? "grayscale" : "auto");
   root.style.setProperty("--nyte-conversation-measure", shown.fullWidthChat ? "100%" : "");
+  root.style.setProperty("--nyte-prose-measure", shown.fullWidthChat ? "100%" : "");
 }
 
 function keepSystemAccent(color: string | null): void {

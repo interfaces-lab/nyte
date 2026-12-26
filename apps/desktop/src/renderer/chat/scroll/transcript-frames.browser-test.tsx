@@ -68,8 +68,11 @@ const EDITING: MessageEditing = {
     folder: undefined,
   },
   onStarModel: () => undefined,
+  picksModel: true,
   upload: () => Promise.reject(new Error("The fixture takes no files")),
   onEdit: () => Promise.resolve(),
+  onMove: () => undefined,
+  moveWaits: undefined,
 };
 
 interface Shown {

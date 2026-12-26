@@ -70,7 +70,11 @@ test("it asks even when nothing would be lost, or the server can't say", async (
   for (const link of [refused, undefined]) {
     expect(await serverQuestion(() => link)("stop", null)).toBe(true);
     expect(shown).toHaveBeenLastCalledWith(
-      expect.objectContaining({ message: "Stop the Nyte server?", defaultId: 1 }),
+      expect.objectContaining({
+        message: "Stop the Nyte server?",
+        detail: expect.stringContaining("Agents wait until you start it again or reopen Nyte."),
+        defaultId: 1,
+      }),
     );
   }
 });

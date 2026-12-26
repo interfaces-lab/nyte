@@ -18,6 +18,7 @@ import {
   mcpForm,
   mcpFormProblem,
   mcpFormServer,
+  mcpNameProblem,
   mcpServerConfig,
   mcpVariable,
 } from "./mcp-config.ts";
@@ -120,6 +121,7 @@ export function McpServerDialog({
   );
   const [removing, setRemoving] = useState(false);
   const [failure, setFailure] = useState<string | undefined>();
+  const [notRemoved, setNotRemoved] = useState<string>();
   const id = useId();
   const config = editing === undefined ? undefined : mcpServerConfig(editing);
   const problem = mcpFormProblem(
@@ -127,6 +129,8 @@ export function McpServerDialog({
     servers.map((server) => server.name),
     editing !== undefined,
   );
+  const typed = form.name.trim();
+  const naming = editing !== undefined || typed === "" ? undefined : mcpNameProblem(typed);
   const update = (patch: Partial<McpForm>): void => setForm((was) => ({ ...was, ...patch }));
 
   const save = useMutation({
@@ -145,6 +149,14 @@ export function McpServerDialog({
       setRemoving(false);
       onClose();
     },
+    onError: (error) => setNotRemoved(error.message),
+  });
+
+  const signOut = useMutation({
+    mutationFn: async (name: string) => {
+      await connection.call("mcp.logout", { name });
+    },
+    onSuccess: onClose,
     onError: (error) => setFailure(error.message),
   });
 
@@ -175,8 +187,15 @@ export function McpServerDialog({
                   spellCheck={false}
                   placeholder="linear"
                   value={form.name}
+                  aria-invalid={naming !== undefined}
+                  aria-describedby={`${id}-name-problem`}
                   onValueChange={(name) => update({ name })}
                 />
+                {naming !== undefined && (
+                  <p id={`${id}-name-problem`} {...props(text.sm, styles.hint)}>
+                    {naming}
+                  </p>
+                )}
               </Field>
             )}
             <Field label="Runs as" labelId={`${id}-transport`}>
@@ -269,8 +288,19 @@ export function McpServerDialog({
           )}
           <div {...props(styles.footer)}>
             {editing !== undefined && (
-              <Button tone="danger" onClick={() => setRemoving(true)}>
+              <Button
+                tone="danger"
+                onClick={() => {
+                  setNotRemoved(undefined);
+                  setRemoving(true);
+                }}
+              >
                 Remove…
+              </Button>
+            )}
+            {editing?.signed_in === true && connection.supports("mcp.logout") && (
+              <Button loading={signOut.isPending} onClick={() => signOut.mutate(editing.name)}>
+                Sign Out
               </Button>
             )}
             <span {...props(styles.spacer)} />
@@ -292,10 +322,14 @@ export function McpServerDialog({
         <ConfirmDialog
           open={removing}
           pending={remove.isPending}
+          error={notRemoved}
           title={`Remove ${editing.name}?`}
           description="Nyte stops it, and its tools leave every chat."
           confirmLabel="Remove"
-          onConfirm={() => remove.mutate(editing.name)}
+          onConfirm={() => {
+            setNotRemoved(undefined);
+            remove.mutate(editing.name);
+          }}
           onClose={() => setRemoving(false)}
         />
       )}

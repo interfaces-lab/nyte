@@ -25,6 +25,7 @@ import { QuestionCard } from "../chat/question-card.tsx";
 import {
   useCanvasesFeed,
   useCatalogFeed,
+  useConnectionState,
   useFamilyRows,
   useGitFeed,
   useQuestionDock,
@@ -33,6 +34,7 @@ import {
   useTurnsFeed,
   useTurnSteps,
 } from "@nyte-ai/sdk/react";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { AgentsScope } from "../chat/tools/agent-citation.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
@@ -70,11 +72,13 @@ import {
 } from "../chat/trays/tray-view.ts";
 import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { MessageEditing } from "../chat/user-message.tsx";
+import { messageEditor } from "../chat/send-edit.ts";
 import { Composer } from "../composer/composer.tsx";
 import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
 import { attachmentUploader } from "@nyte-ai/sdk/connect";
+import { FileDrop } from "../composer/file-drop-zone.tsx";
+import { modelsFor } from "../composer/harness.ts";
 import { recordUse } from "../composer/last-used.ts";
-import { bindComposerFileDrop } from "../composer/file-drop.ts";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
 import type {
@@ -83,7 +87,7 @@ import type {
   PromptRecallEvent,
   RecallDirection,
 } from "@nyte-ai/sdk/view";
-import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
+import { composerDrafts, draftHasContent, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { savedEdit } from "../composer/typed-while-sending.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
@@ -93,6 +97,7 @@ import { useSameItems } from "../lib/use-same-items.ts";
 import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
+import { EscapeToStop } from "../composer/type-to-compose.ts";
 import { canvasesByCall, draftsByCall, islandsByKey } from "../canvas/canvas-context.ts";
 import { TrustOffer } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
@@ -111,6 +116,8 @@ import {
   askOnTheSide,
   markSideChatRead,
   sentFrom,
+  sideAnswerer,
+  sideModelWaits,
   SIDECHAT_COMMAND,
   SideChatHostContext,
   useSideChatList,
@@ -141,6 +148,7 @@ export interface ChatScreenProps {
   readonly activityRecords: readonly ActivityRecord[];
   readonly chats?: readonly ChatsRow[];
   readonly onOpenChat?: Subagents["open"];
+  readonly onNewChat?: ((folder: string | undefined) => void) | undefined;
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
   readonly onMarkRead?: (chatId: IdChat, unread: StoreSequence | undefined) => void;
@@ -156,6 +164,7 @@ export function ChatScreen({
   activityRecords,
   chats = [],
   onOpenChat,
+  onNewChat,
   disabled = false,
   inputRef,
   onMarkRead,
@@ -176,6 +185,7 @@ export function ChatScreen({
       activityRecords={records}
       chats={rows}
       onOpenChat={onOpenChat}
+      onNewChat={onNewChat}
       disabled={disabled}
       inputRef={inputRef}
       onMarkRead={onMarkRead}
@@ -193,6 +203,7 @@ function ChatView({
   activityRecords,
   chats,
   onOpenChat,
+  onNewChat,
   disabled,
   inputRef,
   onMarkRead,
@@ -228,7 +239,7 @@ function ChatView({
   const [attempt, setAttempt] = useState(0);
   const turnsFeed = useTurnsFeed(connection, chatId, attempt);
   const snapshot = turnsFeed.status === "ready" ? turnsFeed.data : undefined;
-  const folder = snapshot?.chat.folder ?? fallbackFolder;
+  const folder = snapshot === undefined ? fallbackFolder : snapshot.chat.folder;
 
   const activeRun = snapshot?.runs.find((run) => runIsActive(run));
   const shown = useTranscriptTurns(connection, chatId, snapshot);
@@ -255,7 +266,7 @@ function ChatView({
   usePublishedChatStage(
     chatId,
     sideOf === undefined && snapshot !== undefined
-      ? { folder, runs: shown.runs, parent, context }
+      ? { folder, runs: shown.runs, parent, context, chat: snapshot.chat }
       : undefined,
   );
   const mentions = useMentionFiles(connection, folder);
@@ -402,13 +413,33 @@ function ChatView({
   };
 
   const questions = useQuestionDock(asks.questions, handleAct);
-  const answering = questions?.ownWords === true ? questions : undefined;
-  const steerQueued =
-    questions === undefined &&
+  const composerEmpty =
     queuedEdit === undefined &&
-    draftEmpty(composerView.document.text, composerView.attachments.length)
-      ? queue.steerNext
-      : undefined;
+    draftEmpty(composerView.document.text, composerView.attachments.length);
+  const asked = questions?.ownWords === true ? questions.record.id : undefined;
+  const [answerField, setAnswerField] = useState<{
+    readonly question: string | undefined;
+    readonly open: boolean;
+  }>({ question: undefined, open: false });
+
+  if (answerField.question !== asked) {
+    setAnswerField({ question: asked, open: composerEmpty && intake.reads === 0 });
+  }
+  const answering =
+    asked === undefined ||
+    !answerField.open ||
+    questions?.pending === true ||
+    questions?.settled === true
+      ? undefined
+      : questions;
+  const steerQueued = questions === undefined && composerEmpty ? queue.steerNext : undefined;
+
+  const answerInComposer = async (dock: QuestionDock): Promise<void> => {
+    const { kind } = await dock.advance();
+
+    if (kind !== "failed" || !draftHasContent(composerDrafts.get(owner))) return;
+    setAnswerField({ question: dock.record.id, open: false });
+  };
 
   const addFiles = (
     files: readonly ComposerFile[],
@@ -491,6 +522,7 @@ function ChatView({
     const sentView = draft.composer;
     const sentImagesSettled = composerDrafts.sending(sentView);
     patchDraft({ kind: "sent" });
+    setAnswerField({ question: asked, open: true });
     stepPrompts({ kind: "ended" });
     notify(undefined);
     transcript.current?.follow();
@@ -504,7 +536,9 @@ function ChatView({
           );
     if (command?.name === SIDECHAT_COMMAND.name && sideHost !== undefined) {
       sentImagesSettled();
-      fire(askOnTheSide(sideHost, command.argument));
+      fire(
+        askOnTheSide(sideHost, command.argument, sideAnswerer(modelsView, snapshot?.chat.model)),
+      );
 
       return;
     }
@@ -532,6 +566,7 @@ function ChatView({
           if (walk !== null) patchDraft({ kind: "typed", document: walk.saved.document });
           stepPrompts({ kind: "ended" });
           patchDraft({ kind: "unsent", view: sentView });
+          setAnswerField((current) => ({ ...current, open: false }));
           notify(errorMessage(cause));
         })
         .finally(sentImagesSettled),
@@ -547,7 +582,7 @@ function ChatView({
       "Couldn't change the model",
       connection.call("chats.update", { chat: chatId, model, thinking }),
     );
-    recordUse(connection, modelsView, { model, thinking });
+    if (sideOf === undefined) recordUse(connection, modelsView, { model, thinking });
   };
 
   const handleStarModel = (model: StoreModel, starred: boolean): void => {
@@ -578,43 +613,38 @@ function ChatView({
     );
   };
 
+  const retries = useConnectionState(connection, () => connection.supports("runs.retry"));
+  const newestRun = snapshot?.runs.at(-1);
+  const failedRun =
+    retries && !disabled && row?.parent === undefined && newestRun?.status === "failed"
+      ? newestRun
+      : undefined;
   const chatModel = snapshot?.chat.model;
   const chatThinking = snapshot?.chat.thinking;
+  const modelWaits =
+    sideOf === undefined || snapshot === undefined
+      ? undefined
+      : sideModelWaits(modelsView, chatModel);
+  const picksModel = useConnectionState(connection, () =>
+    connection.supports("chats.edit", "model"),
+  );
   const messageEditing: MessageEditing = {
     branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: chatThinking },
     sources: { suggestionCatalog, mentionFiles, folder },
     onStarModel: handleStarModel,
+    picksModel,
     upload,
-    onEdit: async (entry, content, choice) => {
-      if (
-        choice.model !== undefined &&
-        (choice.model.provider !== chatModel?.provider ||
-          choice.model.id !== chatModel.id ||
-          choice.thinkingLevel !== chatThinking)
-      ) {
-        await connection.call("chats.update", {
-          chat: chatId,
-          model: choice.model,
-          ...(choice.thinkingLevel === undefined ? {} : { thinking: choice.thinkingLevel }),
-        });
-        if (sideOf === undefined) {
-          recordUse(connection, modelsView, {
-            model: choice.model,
-            ...(choice.thinkingLevel === undefined ? {} : { thinking: choice.thinkingLevel }),
-          });
-        }
-      }
-      await connection.call("chats.edit", {
-        chat: chatId,
-        id: `entry_${crypto.randomUUID()}`,
-        entry,
-        text: content.text,
-        files: [
-          ...content.files.map((file) => ({ path: file.path })),
-          ...content.attachments.map((attachment) => ({ path: attachment.upload.path })),
-        ],
-      });
-    },
+    onEdit: messageEditor(connection, chatId, sideOf === undefined ? modelsView : undefined),
+    onMove: (entry) =>
+      orNotify(
+        "Couldn't open that version",
+        connection.call("chats.move", { chat: chatId, entry }),
+      ),
+    moveWaits: disabled
+      ? "Wait for the server to answer"
+      : activeRun === undefined
+        ? undefined
+        : "Available when the agent is done",
   };
 
   const screen = (
@@ -673,10 +703,12 @@ function ChatView({
                   .catch(() => undefined),
               pin:
                 chatWindow.workbench && folder !== undefined
-                  ? (canvas, version) => pinCanvas(folder, { chat: chatId, canvas, version })
+                  ? ({ canvas, version, title }) =>
+                      pinCanvas(folder, { chat: chatId, canvas, version, title })
                   : undefined,
             },
             sendObservation: observationSender(connection, chatId),
+            away: disabled,
             recovery: {
               compact: async () => {
                 await connection.call("chats.compact", {
@@ -684,6 +716,17 @@ function ChatView({
                   id: `entry_${crypto.randomUUID()}`,
                 });
               },
+              retry:
+                failedRun === undefined
+                  ? undefined
+                  : {
+                      run: failedRun.id,
+                      go: async () => {
+                        await connection.call("runs.retry", { chat: chatId, run: failedRun.id });
+                        transcript.current?.follow();
+                      },
+                    },
+              newChat: onNewChat === undefined ? undefined : () => onNewChat(folder),
               model: {
                 modelsView,
                 model: chatModel,
@@ -758,6 +801,14 @@ function ChatView({
             dock={questions}
             origin={asks.origin(questions.record)}
             disabled={disabled}
+            onTypeAnswer={
+              asked === undefined || answerField.open
+                ? undefined
+                : () => {
+                    setAnswerField({ question: asked, open: true });
+                    inputRef?.current?.focus({ preventScroll: true });
+                  }
+            }
           />
         )}
         <QueuedTray
@@ -820,9 +871,9 @@ function ChatView({
             stopping={activeRun?.status === "stopping"}
             onStop={handleStop}
             onSteerQueued={steerQueued}
-            disabled={answering?.pending === true || answering?.settled === true}
             offline={disabled}
             modelsView={modelsView}
+            placeholder={modelWaits}
             model={chatModel}
             thinking={chatThinking}
             onSelectModel={handleSelectModel}
@@ -833,6 +884,7 @@ function ChatView({
             inputRef={inputRef}
             {...(answering === undefined
               ? {
+                  sendWaits: modelWaits,
                   document: composerView.document,
                   onDocumentChange: typeDraft,
                   onSubmit: handleSubmit,
@@ -864,9 +916,7 @@ function ChatView({
                   sendWaits: answering.sendWaits,
                   document: answering.document,
                   onDocumentChange: answering.changeDocument,
-                  onSubmit: async () => {
-                    await answering.advance();
-                  },
+                  onSubmit: () => void answerInComposer(answering),
                   tray: { open: true, close: () => void answering.dismiss() },
                 })}
           />
@@ -908,6 +958,16 @@ function ChatView({
           />
         </PaneWhenFocused>
       )}
+      {chatWindow.workbench &&
+        activeRun !== undefined &&
+        activeRun.status !== "stopping" &&
+        !disabled &&
+        answering === undefined &&
+        queuedEdit === undefined && (
+          <PaneWhenFocused>
+            <EscapeToStop onStop={handleStop} />
+          </PaneWhenFocused>
+        )}
       {opened}
     </>
   );
@@ -941,6 +1001,7 @@ export function SideConversation({
       <QueuedEditRelease key={chat} chat={chat} />
       <ChatScreen
         {...host.screen}
+        modelsView={host.screen.modelsView && modelsFor(host.screen.modelsView, { kind: "chat" })}
         connection={connection}
         chatId={chat}
         sideOf={parent}
@@ -949,18 +1010,4 @@ export function SideConversation({
       />
     </>
   );
-}
-
-function FileDrop({
-  element,
-  onFiles,
-}: {
-  readonly element: HTMLElement;
-  readonly onFiles: (files: readonly ComposerFile[]) => void;
-}): null {
-  const drop = useEffectEvent(onFiles);
-
-  useMountEffect(() => bindComposerFileDrop({ element, onFiles: drop }));
-
-  return null;
 }

@@ -11,7 +11,8 @@ import type { DownloadOptions } from "builder-util-runtime";
 import type { MacUpdater as MacUpdaterClass } from "electron-updater";
 import type { AppAdapter } from "electron-updater/out/AppAdapter";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import type { UpdateChannel, UpdateState } from "../../shared/update-state.ts";
+import { temporaryFolder } from "../../../test/temporary-folder.ts";
+import type { UpdateChannel } from "../../shared/update-state.ts";
 import { followChannel } from "./update-channel.ts";
 import { createUpdateController } from "./update-controller.ts";
 
@@ -47,21 +48,10 @@ afterAll(async () => {
 });
 
 const servers: Server[] = [];
-const folders: string[] = [];
 
-afterEach(async () => {
+afterEach(() => {
   for (const server of servers.splice(0)) server.close();
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
 });
-
-async function temporary(prefix: string): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), prefix));
-  folders.push(folder);
-
-  return folder;
-}
 
 interface Feed {
   readonly url: string;
@@ -117,7 +107,7 @@ async function fakeFeed(input: {
 }
 
 async function updaterFor(version: string, channel: UpdateChannel, feed: Feed) {
-  const folder = await temporary("nyte-updates-");
+  const folder = temporaryFolder("nyte-updates-");
   const config = join(folder, "app-update.yml");
   await writeFile(
     config,
@@ -185,7 +175,6 @@ async function click(
 ) {
   const { updater, folder } = await updaterFor(version, channel, feed);
   adjust(updater);
-  const states: UpdateState[] = [];
   const dialogs: MessageBoxOptions[] = [];
   const logs: string[] = [];
   const controller = createUpdateController({
@@ -194,7 +183,7 @@ async function click(
     activity: async () => ({ runs: 1, jobs: 0 }),
     prepare: async () => undefined,
     restart: () => true,
-    publish: (state) => void states.push(state),
+    publish: () => undefined,
     message: async (options) => {
       dialogs.push(options);
 
@@ -205,7 +194,7 @@ async function click(
 
   await controller.click();
 
-  return { controller, states, dialogs, logs, folder };
+  return { controller, dialogs, logs, folder };
 }
 
 describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () => {

@@ -631,6 +631,7 @@ export function ChangesToolbar({
           scope={scope}
           branch={branch}
           fileCount={scopeFileCount ?? 0}
+          snapshot={snapshot}
           onOpenLink={onOpenLink}
         />
       )}

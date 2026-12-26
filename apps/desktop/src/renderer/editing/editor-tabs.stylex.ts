@@ -50,7 +50,10 @@ export const editorTabStyles = create({
   selected: { backgroundColor: role.fillSecondary, color: role.contentPrimary },
   kept: { flexShrink: 0 },
   closeShown: { "--_file-close-opacity": "1", "--_file-close-events": "auto" },
-  cap: (width: number) => ({ maxWidth: `min(200px, ${String(width)}px)` }),
+  cap: (width: string) => ({
+    minWidth: `min(${tabSize.minWidth}, ${width})`,
+    maxWidth: `min(200px, ${width})`,
+  }),
   tab: {
     backgroundColor: {
       default: "transparent",

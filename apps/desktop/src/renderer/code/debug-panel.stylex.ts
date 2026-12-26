@@ -10,6 +10,7 @@ export const debugStyles = create({
     flex: 1,
     color: role.contentPrimary,
     containerType: "inline-size",
+    outlineStyle: "none",
   },
   header: {
     display: "flex",

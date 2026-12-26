@@ -1,14 +1,8 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import { Button } from "@nyte-ai/ui/button";
 import { EditProvider } from "@nyte-ai/ui/diffs/react";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
-import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast, ToastStack } from "@nyte-ai/ui/toast";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -19,11 +13,14 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
+import { focusedElement } from "../lib/focus-owner.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { cardSurface } from "../chrome/pane-chrome.tsx";
 import { WindowHead } from "../chrome/titlebar.tsx";
+import type { PaneLayoutHandle } from "../layout/pane-layout.tsx";
+import type { Edge } from "../layout/tree.ts";
 import { WindowShell } from "../chrome/window-shell.tsx";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { Sidebar } from "./sidebar.tsx";
@@ -31,13 +28,13 @@ import {
   buildCommandSpecs,
   runDocumentCommand,
   closeDeletedTabs,
-  connectionStateText,
   shortcutCommand,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { WindowSwitch } from "../shell/window-switch.tsx";
-import { ChatDock, useChatDock } from "./chat-dock.tsx";
+import { ChatDock, DockedChatMark, useChatDock } from "./chat-dock.tsx";
 import { CommandMenu } from "./command-menu.tsx";
+import { ConnectionNotice } from "./connection-notice.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle } from "./document-handle.ts";
@@ -45,36 +42,50 @@ import { primeDocument, takePrimed } from "./document-prime.ts";
 import { createEditor } from "../editing/pierre-editor.ts";
 import { Explorer } from "./explorer.tsx";
 import type { ExplorerCreateSignal } from "./explorer.tsx";
+import { FolderRow } from "./folder-row.tsx";
 import { baseName } from "./format.ts";
 import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
+import { useOutlineUnavailable } from "./outline-unavailable.ts";
+import { movedFiles } from "./moved-files.ts";
 import { OutlineSection } from "./outline.tsx";
+import { useRecentFiles } from "./recent-files.ts";
 import { PaneStage } from "./pane-stage.tsx";
+import { usePlaces } from "./places.ts";
+import type { Place } from "./places.ts";
 import { ProblemsPanel } from "./problems-panel.tsx";
 import { CodeProviders } from "./test-view.tsx";
 import { RunsDock } from "./runs-dock.tsx";
+import { saveAll } from "./save-all.ts";
 import { showLine } from "./show-line.ts";
 import { useWindowRuns } from "./window-runs.ts";
+import { selectedQueryText } from "./find-bar.tsx";
 import { SearchPanel } from "./search-panel.tsx";
+import type { SearchHandle } from "./search-panel.tsx";
 import type { DeviceSettings } from "./settings/device.ts";
 import {
+  MAX_PANES,
   activateTab,
   activeTab,
   applyLayoutAction,
   closePane,
   createLayout,
   dismissTab,
+  dismissTabs,
+  documentPane,
   findPane,
   focusedPane,
+  frontDocument,
   listPanes,
   openTab,
   pinTab,
   setTabDiffStyle,
   splitPane,
+  stepTab,
   tabKey,
   toggleZoomPane,
   updateRenamedTabs,
 } from "./split-layout.ts";
-import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
+import type { DiffStyle, DocumentTab, SplitDirection, SplitLayout, Tab } from "./split-layout.ts";
 import { useTerminals, windowTerminals, withKeptTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
 import type { DocumentSymbol } from "../language/symbols.ts";
@@ -137,7 +148,6 @@ export function App({
   readonly initialSidebarOpen?: boolean;
   readonly onTabShown?: (tab: DocumentTab | undefined) => void;
 }): ReactElement {
-  const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
   const [feed] = useState(() => createWorkspaceFeed(connection, folder));
   const workspace = useSyncExternalStore(feed.subscribe, feed.get);
 
@@ -159,6 +169,7 @@ export function App({
   const [paletteQuery, setPaletteQuery] = useState<string | undefined>(undefined);
   const [paletteLineCount, setPaletteLineCount] = useState<number | undefined>(undefined);
   const [explorerCreate, setExplorerCreate] = useState<ExplorerCreateSignal | undefined>(undefined);
+  const [explorerCollapse, setExplorerCollapse] = useState(0);
   const [findOpen, setFindOpen] = useState(false);
   const [findReplace, setFindReplace] = useState(false);
   const [diagnosticsByPath, setDiagnosticsByPath] = useState<
@@ -169,11 +180,21 @@ export function App({
   >(new Map());
 
   const openedDocs = useRef(new Map<string, DocumentHandle>());
+  const stage = useRef<PaneLayoutHandle>(null);
+  const searchPanel = useRef<SearchHandle>(null);
+  const focusPane = (pane: string): void => stage.current?.dispatch("pane.focus", pane);
+  const relayout = (change: (current: SplitLayout) => SplitLayout): void => {
+    const next = change(layout);
+
+    flushSync(() => setLayout(next));
+    if (focusedElement() === null || focusedElement() === document.body) focusPane(next.focus[0]);
+  };
   const terminals = useTerminals({
     connection,
     folder,
     layout,
     updateLayout: setLayout,
+    relayout,
     newId: nextNodeId,
     kept: keptTerminals,
   });
@@ -185,8 +206,7 @@ export function App({
   const activePath =
     currentTab === undefined || currentTab.kind === "terminal" ? null : currentTab.path;
   const activeFilePath = currentTab?.kind === "file" ? currentTab.path : null;
-  const shownTab =
-    currentTab === undefined || currentTab.kind === "terminal" ? undefined : currentTab;
+  const shownTab = frontDocument(layout);
   const shownTabKey =
     shownTab === undefined
       ? ""
@@ -206,9 +226,7 @@ export function App({
   const reviewing = useSyncExternalStore(reviews.subscribe, reviews.get);
   const [symbolSearch] = useState(() => new WorkspaceSymbolSearch(connection, folder));
   const workspaceSymbols = useSyncExternalStore(symbolSearch.subscribe, symbolSearch.get);
-  const symbolSearchPath =
-    activeFilePath ??
-    workspace.files.find((path) => /\.(?:[cm]?[jt]sx?|go|rs|py|swift|c|cc|cpp|h|hpp)$/u.test(path));
+  const recentFiles = useRecentFiles(folder, activeFilePath ?? undefined);
 
   useMountEffect(() => reviews.start());
 
@@ -217,9 +235,12 @@ export function App({
       ? openedDocs.current.get(documentSlotKey(activePane.id, currentTab.path))
       : undefined;
 
+  const paletteReturn = useRef<Element | null>(null);
+
   const changePalette = (next: string | undefined): void => {
+    if (paletteQuery === undefined) paletteReturn.current = focusedElement();
     setPaletteQuery(next);
-    symbolSearch.update(next, symbolSearchPath);
+    symbolSearch.update(next, activeFilePath ?? undefined, workspace.files);
   };
 
   const openPalette = (
@@ -227,6 +248,17 @@ export function App({
   ): void => {
     setPaletteLineCount(activeDocument()?.lineCount());
     changePalette(typeof next === "function" ? next(paletteQuery) : next);
+  };
+
+  const focusAfterPalette = (): HTMLElement | boolean => {
+    const held = paletteReturn.current;
+
+    if (held instanceof HTMLElement && held.isConnected && held !== document.body) return held;
+    const front = activeDocument();
+
+    front?.focus();
+
+    return front === undefined;
   };
 
   const togglePalette = (prefix: string): void => {
@@ -257,16 +289,37 @@ export function App({
     setExplorerCreate((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
   };
 
+  const places = usePlaces(activeFilePath, activeSlot);
+
   const goToLine = (line: number, column?: number): void => {
+    places.leave();
     activeDocument()?.scrollToLine(line, column);
   };
+
+  const fitsBeside = (paneId: string, edge: Edge): boolean =>
+    stage.current?.fits?.(paneId, edge) !== false;
 
   const split = (paneId: string, direction: SplitDirection): void => {
     const pane = panes.find((candidate) => candidate.id === paneId);
     const seed =
       pane !== undefined && activeTab(pane)?.kind === "terminal" ? terminals.fresh() : undefined;
 
+    if (paneCount >= MAX_PANES) {
+      toast.add({ id: "no-split", title: `Up to ${String(MAX_PANES)} panes` });
+
+      return;
+    }
+    if (!fitsBeside(paneId, direction === "right" ? "end" : "bottom")) {
+      toast.add({ id: "no-split", title: "No room for another pane" });
+
+      return;
+    }
     setLayout((current) => splitPane(current, paneId, direction, nextNodeId, seed));
+  };
+
+  const showTab = (step: 1 | -1 | "last"): void => {
+    flushSync(() => setLayout((current) => stepTab(current, step)));
+    focusPane(activePane.id);
   };
 
   const switchToNyte = (): void => {
@@ -282,6 +335,7 @@ export function App({
     cursorSlot: activeSlot,
     document: activeDocument,
     chat: chatDock,
+    feed,
     onStop: (path, line) => revealLine(path, line),
   });
   const { docked, setDocked } = runs;
@@ -292,9 +346,15 @@ export function App({
       if (host !== undefined) void host.openFolder();
     },
     "new-window": () => host?.windows?.newWindow(),
+    "close-window": () => host?.windows?.closeWindow(),
     "open-nyte": () => switchToNyte(),
+    "restart-onboarding": () => void getShellBridge().restartOnboarding(),
     "new-file": () => triggerExplorerCreate("file"),
     "new-folder": () => triggerExplorerCreate("folder"),
+    "collapse-folders": () => {
+      showSection("files");
+      setExplorerCollapse((count) => count + 1);
+    },
     "quick-open": () => togglePalette(""),
     "command-menu": () => togglePalette(">"),
     "go-to-symbol": () => togglePalette("@"),
@@ -310,7 +370,7 @@ export function App({
 
         return tab?.kind !== "file"
           ? current
-          : openTab(current, { kind: "diff", path: tab.path, style: "unified" }, pane.id);
+          : openTab(current, { kind: "diff", path: tab.path, style: settings.diffStyle.get() }, pane.id);
       });
     },
     "open-editable": () =>
@@ -323,19 +383,27 @@ export function App({
           : openTab(current, { kind: "file", path: tab.path }, pane.id);
       }),
     save: () => {
-      void activeDocument()?.save(false);
+      void activeDocument()?.ask.save();
     },
-    "close-tab": () =>
-      setLayout((current) => {
-        const pane = focusedPane(current);
+    "save-all": () => void saveAll({ connection, folder, opened: openedDocs.current }),
+    "close-tab": () => {
+      const key = activePane.content.activeKey;
 
-        const key = pane.content.activeKey;
-
-        return key === null ? current : dismissTab(current, pane.id, key);
-      }),
+      if (key !== null) relayout((current) => dismissTab(current, activePane.id, key));
+    },
+    "next-tab": () => showTab(1),
+    "previous-tab": () => showTab(-1),
+    "last-tab": () => showTab("last"),
+    "go-back": () => returnTo(places.back()),
+    "go-forward": () => returnTo(places.forward()),
     "toggle-sidebar": () => setSidebarOpen((open) => !open),
     "view-files": () => showSection("files"),
-    "view-search": () => showSection("search"),
+    "view-search": () => {
+      const text = selectedQueryText(activeDocument()?.editor());
+
+      flushSync(() => showSection("search"));
+      searchPanel.current?.find(text);
+    },
     "view-changes": () => showSection("changes"),
     "view-outline": () => {
       showSection("files");
@@ -349,7 +417,7 @@ export function App({
     "split-right": () => split(layout.focus[0], "right"),
     "split-down": () => split(layout.focus[0], "down"),
     "toggle-zoom": () => setLayout((current) => toggleZoomPane(current, current.focus[0])),
-    "close-pane": () => setLayout((current) => closePane(current, current.focus[0])),
+    "close-pane": () => relayout((current) => closePane(current, current.focus[0])),
     "review-next": () => stepReviewFrom(1),
     "review-previous": () => stepReviewFrom(-1),
     "review-keep": () => activeDocument()?.review()?.keep(),
@@ -377,7 +445,7 @@ export function App({
     const unsubscribeHost = host?.onCommand(handleMenuCommand);
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      const command = shortcutCommand(event, host !== undefined, host?.windows !== undefined);
+      const command = shortcutCommand(event, host !== undefined, host?.windows !== undefined, mac);
 
       if (command === null) return;
 
@@ -388,21 +456,6 @@ export function App({
           event.target instanceof HTMLTextAreaElement ||
           (event.target instanceof HTMLElement && event.target.isContentEditable))
       ) {
-        return;
-      }
-
-      if (command === "close-tab-if-open") {
-        setLayout((current) => {
-          const pane = focusedPane(current);
-
-          const key = pane.content.activeKey;
-
-          if (key === null) return current;
-          event.preventDefault();
-
-          return dismissTab(current, pane.id, key);
-        });
-
         return;
       }
 
@@ -424,11 +477,12 @@ export function App({
     windows: host?.windows,
     openedDocs,
     nextNodeId,
+    fitsBeside,
     updateLayout: setLayout,
   });
 
-  const activeSymbols =
-    (activeFilePath === null ? undefined : symbolsByPath.get(activeFilePath)) ?? [];
+  const activeSymbols = activeFilePath === null ? undefined : symbolsByPath.get(activeFilePath);
+  const symbolsUnavailable = useOutlineUnavailable(activeFilePath ?? undefined);
   const openFilePaths = new Set(
     panes.flatMap((pane) =>
       pane.content.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path),
@@ -445,9 +499,12 @@ export function App({
     tab: Tab,
     options: { readonly inSplit?: boolean; readonly paneId?: string },
   ): void => {
+    const beside = options.paneId ?? documentPane(layout).id;
+    const splits = options.inSplit === true && paneCount < MAX_PANES && fitsBeside(beside, "end");
+
     setLayout((current) =>
-      options.inSplit === true
-        ? splitPane(current, options.paneId ?? current.focus[0], "right", nextNodeId, tab)
+      splits
+        ? splitPane(current, beside, "right", nextNodeId, tab)
         : openTab(current, tab, options.paneId),
     );
   };
@@ -456,11 +513,18 @@ export function App({
     path: string,
     options: {
       readonly line?: number;
+      readonly column?: number;
+      readonly length?: number;
       readonly inSplit?: boolean;
       readonly paneId?: string;
       readonly preview?: boolean;
+      readonly focus?: boolean;
+      readonly returning?: boolean;
     } = {},
   ): void => {
+    const { line, column, length } = options;
+
+    if (options.focus !== false && options.returning !== true) places.leave();
     const tab: Tab = {
       kind: "file",
       path,
@@ -471,27 +535,46 @@ export function App({
       options.inSplit === true
         ? undefined
         : ((options.paneId === undefined ? undefined : findPane(layout, options.paneId)) ??
-          focusedPane(layout));
+          documentPane(layout));
     const key = tabKey(tab);
 
     if (targetPane?.content.tabs.some((item) => tabKey(item) === key)) {
       flushSync(() => openTargetTab(tab, options));
       const doc = openedDocs.current.get(documentSlotKey(targetPane.id, path));
 
-      if (options.line !== undefined) doc?.scrollToLine(options.line);
-      else doc?.focus();
+      if (line !== undefined) doc?.scrollToLine(line, column, length);
+      else if (options.focus !== false) doc?.focus();
 
       return;
     }
 
-    void primeDocument(connection, folder, path).then(() => {
+    const place = line === undefined ? undefined : { line, column, length };
+
+    void primeDocument(connection, folder, path, {
+      focus: options.focus !== false,
+      place,
+    }).then(() => {
       flushSync(() => openTargetTab(tab, options));
-      takePrimed(folder, path)?.stop.abort();
+      takePrimed(folder, path)?.opening.stop.abort();
     });
+  };
+
+  const returnTo = (place: Place | undefined): void => {
+    if (place === undefined) return;
+    openFile(place.path, { line: place.line, column: place.column, returning: true });
   };
 
   const revealLine = (path: string, line: number): void =>
     showLine({ layout, setLayout, opened: openedDocs, open: openFile }, path, line);
+
+  const followMove = (from: string, to: string): void => {
+    runs.provided.debug.breakpoints.renamed(from, to);
+    places.moved(from, to);
+    setLayout((current) => updateRenamedTabs(current, from, to));
+  };
+  const handleMoved = useEffectEvent(followMove);
+
+  useMountEffect(() => movedFiles.subscribe(handleMoved));
 
   const handleOpenFile = useEffectEvent((path: string, line?: number) => openFile(path, { line }));
 
@@ -528,7 +611,7 @@ export function App({
       {
         kind: "diff",
         path,
-        style: "unified",
+        style: settings.diffStyle.get(),
         ...(options.preview === true ? { preview: true } : {}),
       },
       options,
@@ -572,7 +655,6 @@ export function App({
     run: () => runMenuCommand(spec.command),
   }));
 
-  const folderName = baseName(folder);
   const changesLabel =
     workspace.changes.length > 0 ? `Changes (${String(workspace.changes.length)})` : "Changes";
 
@@ -611,78 +693,24 @@ export function App({
             ]}
           >
             <div {...props(styles.fill)}>
-              <div {...props(styles.workspaceRow)}>
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button size="sm" variant="ghost" xstyle={styles.workspaceMenu}>
-                        <span {...props(styles.folderName, truncate)}>{folderName}</span>
-                        <Icon name="chevron-down" size="xs" />
-                      </Button>
-                    }
-                  />
-                  <MenuContent align="start">
-                    {host !== undefined && (
-                      <MenuItem
-                        icon="folder-open"
-                        meta="⌘O"
-                        onClick={() => {
-                          void host.openFolder();
-                        }}
-                      >
-                        Open Folder…
-                      </MenuItem>
-                    )}
-                    <MenuItem icon="command" meta="⌘K" onClick={() => openPalette(">")}>
-                      Command Menu
-                    </MenuItem>
-                    <MenuItem icon="settings" meta="⌘," onClick={() => openSettings()}>
-                      Settings…
-                    </MenuItem>
-                  </MenuContent>
-                </Menu>
-                {section === "files" && (
-                  <div {...props(styles.workspaceActions)}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      iconOnly
-                      icon="file-add"
-                      aria-label="New File"
-                      onClick={() => triggerExplorerCreate("file")}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      iconOnly
-                      icon="folder-add"
-                      aria-label="New Folder"
-                      onClick={() => triggerExplorerCreate("folder")}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {(state.kind === "away" || state.kind === "refused") && (
-                <div role="alert" {...props(styles.connectionBanner, hairline.ringAfter)}>
-                  <span {...props(styles.connectionMessage)}>{connectionStateText(state)}</span>
-                  <Button size="sm" variant="outline" onClick={() => connection.wake()}>
-                    Retry
-                  </Button>
-                </div>
-              )}
+              <FolderRow
+                name={baseName(folder)}
+                canOpen={host !== undefined}
+                creates={section === "files"}
+                onCommand={runMenuCommand}
+              />
 
               <div hidden={section !== "files"} {...props(styles.fill)}>
                 <Explorer
                   feed={feed}
                   folder={folder}
                   connection={connection}
+                  activePath={activePath ?? undefined}
+                  shown={sidebarOpen && section === "files"}
                   createSignal={explorerCreate}
+                  collapseSignal={explorerCollapse}
                   onOpen={(path, options) => openFile(path, options)}
-                  onRenamed={(from, to) => {
-                    runs.provided.debug.breakpoints.renamed(from, to);
-                    setLayout((current) => updateRenamedTabs(current, from, to));
-                  }}
+                  onRenamed={followMove}
                   onDeleted={(deletedPath) =>
                     setLayout((current) => closeDeletedTabs(current, deletedPath))
                   }
@@ -696,13 +724,18 @@ export function App({
                   onSelectLine={goToLine}
                 />
               </div>
-              {section === "search" && (
+              <div hidden={section !== "search"} {...props(styles.fill)}>
                 <SearchPanel
+                  ref={searchPanel}
                   connection={connection}
                   folder={folder}
-                  onOpen={(path, line, options) => openFile(path, { line, ...options })}
+                  feed={feed}
+                  shown={sidebarOpen && section === "search"}
+                  onOpen={(path, { line, column, length }, options) =>
+                    openFile(path, { line, column, length, ...options })
+                  }
                 />
-              )}
+              </div>
               {section === "changes" && (
                 <ChangesPanel
                   connection={connection}
@@ -719,9 +752,11 @@ export function App({
             <EditProvider createEditor={createEditor}>
               <ReviewProvider feed={reviews} openAt={openReviewAt}>
                 <PaneStage
+                  ref={stage}
                   connection={connection}
                   folder={folder}
                   settings={settings}
+                  feed={feed}
                   layout={layout}
                   files={workspace.files}
                   changedPaths={changedPaths}
@@ -731,6 +766,12 @@ export function App({
                   symbols={symbolsByPath}
                   terminalOpen={terminals.open}
                   chatOpen={chatDock.dock.open}
+                  chatMark={
+                    !chatDock.dock.open &&
+                    chatDock.dock.shows.kind === "chat" && (
+                      <DockedChatMark connection={connection} chat={chatDock.dock.shows.chat} />
+                    )
+                  }
                   terminalHost={terminals.host}
                   dragging={
                     tabDrag.activeDrag === null
@@ -750,18 +791,26 @@ export function App({
                       }
                     },
                     onPinTab: (paneId, key) => setLayout((current) => pinTab(current, paneId, key)),
-                    onCloseTab: (paneId, key) =>
-                      setLayout((current) => dismissTab(current, paneId, key)),
+                    onCloseTabs: (paneId, keys) =>
+                      relayout((current) => dismissTabs(current, paneId, keys)),
                     onTabPointerDown: tabDrag.beginTabDrag,
                     onOpenFile: (paneId, path) => openFile(path, { paneId }),
                     onOpenDiff: (paneId, path) => openDiff(path, { paneId }),
                     onNavigate: (paneId, target: DefinitionTarget, inSplit) =>
-                      openFile(target.path, { line: target.line, inSplit, paneId }),
-                    onSetDiffStyle: (paneId, key, style: DiffStyle) =>
-                      setLayout((current) => setTabDiffStyle(current, paneId, key, style)),
+                      openFile(target.path, {
+                        line: target.line,
+                        column: target.column,
+                        inSplit,
+                        paneId,
+                      }),
+                    onSetDiffStyle: (paneId, key, style: DiffStyle) => {
+                      settings.diffStyle.set(style);
+                      setLayout((current) => setTabDiffStyle(current, paneId, key, style));
+                    },
                     onSplit: (paneId, edge) => split(paneId, edge === "bottom" ? "down" : "right"),
-                    onClosePane: (paneId) => setLayout((current) => closePane(current, paneId)),
+                    onClosePane: (paneId) => relayout((current) => closePane(current, paneId)),
                     onQuickOpen: () => changePalette(""),
+                    ...(workspace.empty ? { onNewFile: () => triggerExplorerCreate("file") } : {}),
                     onToggleTerminal: terminals.toggle,
                     onToggleChat: chatDock.toggle,
                     onCloseFind: () => setFindOpen(false),
@@ -787,11 +836,11 @@ export function App({
             {docked === "problems" && (
               <div {...props(cardSurface, styles.problemsDock)}>
                 <ProblemsPanel
-                  diagnostics={allDiagnostics}
                   connection={connection}
                   folder={folder}
                   paths={[...diagnosticsByPath.keys()].filter((path) => openFilePaths.has(path))}
-                  onSelect={(path, line) => openFile(path, { line })}
+                  diagnostics={allDiagnostics}
+                  onSelect={(path, line, column) => openFile(path, { line, column })}
                   onClose={() => setDocked(null)}
                 />
               </div>
@@ -806,9 +855,6 @@ export function App({
               />
             )}
             {terminals.sessions}
-            <span role="status" {...props(styles.srStatus)}>
-              {connectionStateText(state)}
-            </span>
           </main>
           <ChatDock
             connection={connection}
@@ -827,6 +873,7 @@ export function App({
             {...(host?.openNyte === undefined ? {} : { openNyte: host.openNyte })}
           />
         </div>
+        <ConnectionNotice connection={connection} />
         <StatusBar
           connection={connection}
           folder={folder}
@@ -853,8 +900,12 @@ export function App({
           query={paletteQuery}
           files={workspace.files}
           filesLoading={workspace.loading}
+          filesFailure={workspace.failure ?? undefined}
+          filesTruncated={workspace.truncated}
+          recent={recentFiles}
           commands={commands}
           symbols={activeSymbols}
+          symbolsUnavailable={symbolsUnavailable}
           workspaceSymbols={workspaceSymbols}
           activeFileLineCount={paletteLineCount}
           activePath={activeFilePath ?? undefined}
@@ -866,9 +917,12 @@ export function App({
             setPaletteLineCount(undefined);
             changePalette(undefined);
           }}
+          returnFocus={focusAfterPalette}
           onOpenFile={(path, inSplit) => openFile(path, { inSplit })}
           onGoToLine={goToLine}
-          onOpenSymbol={(symbol, inSplit) => openFile(symbol.path, { line: symbol.line, inSplit })}
+          onOpenSymbol={({ path, line, column }, inSplit) =>
+            openFile(path, { line, column, inSplit })
+          }
         />
 
         {tabDrag.activeDrag !== null && !tabDrag.activeDrag.outsideViewport && (
@@ -907,55 +961,6 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
   },
-  workspaceRow: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s1_5,
-    paddingBlock: space.s1,
-    paddingInlineStart: space.s1,
-    paddingInlineEnd: space.s2,
-    flexShrink: 0,
-  },
-  workspaceMenu: {
-    minWidth: 0,
-  },
-  workspaceActions: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.px,
-    flexShrink: 0,
-  },
-  folderName: {
-    color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    fontWeight: type.weightSemibold,
-    minWidth: 0,
-  },
-
-  connectionBanner: {
-    position: "relative",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s2,
-    marginInline: space.s2,
-    marginBlockEnd: space.s1_5,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2,
-    borderRadius: radius.control,
-    backgroundColor: role.fillTertiary,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-    flexShrink: 0,
-  },
-  connectionMessage: {
-    minWidth: 0,
-    overflowWrap: "break-word",
-    textWrap: "pretty",
-  },
   fill: {
     display: { default: "flex", ":is([hidden])": "none" },
     flexDirection: "column",
@@ -967,7 +972,9 @@ const styles = create({
     display: "flex",
     flexDirection: "column",
     gap: shell.cardInset,
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 360,
     minWidth: 0,
     minHeight: 0,
     paddingBlockStart: shell.cardInset,
@@ -988,12 +995,5 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
     overflow: "clip",
-  },
-  srStatus: {
-    position: "absolute",
-    width: 1,
-    height: 1,
-    overflow: "hidden",
-    clipPath: "inset(50%)",
   },
 });

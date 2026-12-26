@@ -43,6 +43,8 @@ const STATUS = counted<TailscaleStatus>(
   "status",
 );
 
+let tailscale = STATUS;
+
 const device = (connected: number): TailscalePairing["devices"][number] => ({
   key: "nodekey:phone",
   name: "iPhone",
@@ -58,6 +60,7 @@ const mounted: (() => void)[] = [];
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   reads = { status: 0, qr: 0 };
+  tailscale = STATUS;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 });
 
@@ -157,7 +160,7 @@ function fakeConnection(): {
     state: { get: () => OPEN, subscribe: () => () => undefined },
     watch: (method: string, _params: unknown, call: { signal: AbortSignal }) =>
       method === "server.tailscale.watch"
-        ? follow(() => STATUS, call.signal)
+        ? follow(() => tailscale, call.signal)
         : method === "server.watch"
           ? follow(() => server, call.signal)
           : follow(() => pairing, call.signal),
@@ -294,12 +297,19 @@ function button(name: string): HTMLButtonElement | undefined {
   return [...document.querySelectorAll("button")].find((node) => node.textContent === name);
 }
 
+async function type(field: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 async function press(name: string): Promise<void> {
   await act(async () => button(name)?.click());
   await advance(0);
 }
 
-test("the card says how long the server has run and on which build, with no Status or hostname rows", async () => {
+test("the card says how long the server has run and on which build", async () => {
   vi.setSystemTime(new Date("2026-12-19T01:57:30Z"));
   fakeShell();
   const fake = fakeConnection();
@@ -309,8 +319,6 @@ test("the card says how long the server has run and on which build, with no Stat
   expect(shown()).toContain("Running for 15h 57m · 0.4.0");
   expect(button("Restart…")).toBeDefined();
   expect(button("Stop…")).toBeDefined();
-  expect(shown()).not.toContain("Status");
-  expect(shown()).not.toContain("Hostname");
   expect(shown()).toContain("Serve over Tailscale");
   expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
 });
@@ -346,7 +354,6 @@ test("an older app, which says nothing of the update, gets the running card on a
 
   expect(STATUS_LABEL[server.status]).toBe("Running");
   expect(shown()).toContain("Running for");
-  expect(shown()).not.toContain("0.4.1");
   expect(button("Restart…")).toBeDefined();
 });
 
@@ -392,4 +399,47 @@ test("Keep the Mac awake reads and writes agents.sleep, or the two switches befo
   ]);
   expect(sleepChanges(before, "keep_awake")).toEqual([{ id: "agents.keep_awake", value: true }]);
   expect(sleepChoice([])).toBeUndefined();
+});
+
+test("a server that doesn't answer says so, and offers only a restart", async () => {
+  const asked = fakeShell();
+  const away = { kind: "away", reason: "", since: 0, unstable: false } as const;
+  await render(fakeConnection().connection, serverState({ unresponsive: true }, away));
+
+  expect(shown()).toContain("Not responding");
+  expect(button("Start")).toBeUndefined();
+  expect(button("Stop…")).toBeUndefined();
+  await press("Restart…");
+  expect(asked).toEqual(["restart"]);
+});
+
+test("a stopped Tailscale node gives its own reason, and so does a tailnet without MagicDNS", async () => {
+  fakeShell();
+  const fake = fakeConnection();
+
+  tailscale = { ...STATUS, state: "stopped", https: "unavailable", error: "No network." };
+  await render(fake.connection);
+  expect(shown()).toContain("Remote addressNo network.");
+  expect(shown()).not.toContain("MagicDNS");
+
+  for (const unmount of mounted.splice(0)) unmount();
+  tailscale = { ...STATUS, https: "unavailable", error: "MagicDNS is off for this tailnet." };
+  await render(fake.connection);
+  expect(shown()).toContain("MagicDNS is off for this tailnet.");
+});
+
+test("a name over 64 bytes isn't sent, and the row says why", async () => {
+  fakeShell();
+  const fake = fakeConnection();
+  await render(fake.connection);
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+
+  if (field === null) throw new Error("There is no name field");
+  await type(field, "Ω".repeat(47));
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+
+  expect(fake.renames).toEqual([]);
+  expect(shown()).toContain("This name is too long. Shorten it to save it");
 });

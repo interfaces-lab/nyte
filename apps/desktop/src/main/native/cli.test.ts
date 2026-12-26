@@ -1,32 +1,8 @@
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  rm,
-  readFile,
-  readlink,
-  readdir,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, rm, readFile, readlink, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { temporaryFolder } from "../../../test/temporary-folder.ts";
 import { adoptStagedCli, installCli, stageCli } from "./cli.ts";
-
-const folders: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
-});
-
-async function temporary(prefix: string): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), prefix));
-  folders.push(folder);
-
-  return folder;
-}
 
 async function bundle(root: string, version: string): Promise<string> {
   const resources = join(root, `Resources-${version}`);
@@ -50,7 +26,7 @@ async function bundle(root: string, version: string): Promise<string> {
 }
 
 test("the staged nyte has its terminal app and its engine, codemode's worker, wasm and the UI, beside it", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const staged = await stageCli({
     resources: await bundle(root, "1.2.3"),
     stages: join(root, "stages"),
@@ -69,7 +45,7 @@ test("the staged nyte has its terminal app and its engine, codemode's worker, wa
 });
 
 test("a stage made without the UI gains one, and a stage that has one keeps it", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const resources = await bundle(root, "1.2.3");
   const stages = join(root, "stages");
   const page = join(dirname(await stageCli({ resources, stages })), "ui", "index.html");
@@ -89,7 +65,7 @@ test("a stage made without the UI gains one, and a stage that has one keeps it",
 });
 
 test("installing links the Nyte home's bin/nyte, and a newer app takes over a link an older one made", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const home = join(root, "home");
   const nyteHome = join(home, ".nyte");
   const stages = join(root, "stages");
@@ -113,7 +89,7 @@ test("installing links the Nyte home's bin/nyte, and a newer app takes over a li
 });
 
 test("an older app leaves a newer command linked, and keeps the stages the server and the command run from", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const home = join(root, "home");
   const nyteHome = join(home, ".nyte");
   const stages = join(root, "stages");
@@ -134,7 +110,7 @@ test("an older app leaves a newer command linked, and keeps the stages the serve
 });
 
 test("a command whose stage is gone is linked to this app's", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const home = join(root, "home");
   const nyteHome = join(home, ".nyte");
   const stages = join(root, "stages");
@@ -151,7 +127,7 @@ test("a command whose stage is gone is linked to this app's", async () => {
 });
 
 test("a nyte the user installed elsewhere is taken over only when it is older", async () => {
-  const root = await temporary("nyte-cli-");
+  const root = temporaryFolder("nyte-cli-");
   const nyteHome = join(root, "home", ".nyte");
   const stages = join(root, "stages");
   const link = join(nyteHome, "bin", "nyte");

@@ -44,6 +44,8 @@ export interface TabTransfer {
 export interface PaneTabs {
   readonly tabs: readonly Tab[];
   readonly activeKey: string | null;
+  /** The tab that was in front before this one. */
+  readonly lastKey?: string;
 }
 
 export type Pane = PaneNode<PaneTabs>;
@@ -97,7 +99,80 @@ export function activeTab(pane: Pane): Tab | undefined {
 }
 
 function setTabs(layout: SplitLayout, paneId: string, content: PaneTabs): SplitLayout {
-  return applyLayoutAction(layout, { kind: "replace", pane: paneId, content });
+  const before = findPane(layout, paneId)?.content;
+  const left = before?.activeKey ?? undefined;
+  const lastKey = left === undefined || left === content.activeKey ? before?.lastKey : left;
+
+  return applyLayoutAction(layout, {
+    kind: "replace",
+    pane: paneId,
+    content: { tabs: content.tabs, activeKey: content.activeKey, ...(lastKey && { lastKey }) },
+  });
+}
+
+function recentPanes(layout: SplitLayout): readonly Pane[] {
+  return layout.focus.flatMap((id) => findPane(layout, id) ?? []);
+}
+
+/** Where a file opens: the pane used last that isn't only for terminals. */
+export function documentPane(layout: SplitLayout): Pane {
+  return (
+    recentPanes(layout).find(
+      ({ content: { tabs } }) =>
+        tabs.length === 0 || tabs.some((tab) => tab.kind !== "terminal"),
+    ) ?? focusedPane(layout)
+  );
+}
+
+/** The document in front, also while a terminal has the focus. */
+export function frontDocument(layout: SplitLayout): DocumentTab | undefined {
+  const panes = recentPanes(layout);
+
+  for (const pane of panes) {
+    const tab = activeTab(pane);
+
+    if (tab !== undefined && tab.kind !== "terminal") return tab;
+  }
+
+  return panes
+    .flatMap((pane) => pane.content.tabs)
+    .findLast((tab): tab is DocumentTab => tab.kind !== "terminal");
+}
+
+export function stepTab(layout: SplitLayout, step: 1 | -1 | "last"): SplitLayout {
+  const pane = focusedPane(layout);
+  const { tabs, activeKey, lastKey } = pane.content;
+  const at = tabs.findIndex((tab) => tabKey(tab) === activeKey);
+  const next =
+    step === "last"
+      ? (tabs.find((tab) => tabKey(tab) === lastKey) ?? tabs[(at + 1) % tabs.length])
+      : tabs[(at + step + tabs.length) % tabs.length];
+
+  return next === undefined ? layout : activateTab(layout, pane.id, tabKey(next));
+}
+
+/** The end of a file's folder that tells it from another tab with the same name. */
+export function tabFolder(tab: Tab, tabs: readonly Tab[]): string | undefined {
+  if (tab.kind === "terminal") return undefined;
+  const folders = (path: string): readonly string[] => path.split("/").slice(0, -1);
+  const own = folders(tab.path);
+  const others = tabs.flatMap((other) =>
+    other.kind === "terminal" || other.path === tab.path || tabTitle(other) !== tabTitle(tab)
+      ? []
+      : [folders(other.path)],
+  );
+
+  if (others.length === 0) return undefined;
+  const end = (parts: readonly string[], length: number): string =>
+    parts.slice(Math.max(0, parts.length - length)).join("/");
+  const deepest = Math.max(own.length, ...others.map((parts) => parts.length));
+  let length = 1;
+
+  while (length < deepest && others.some((parts) => end(parts, length) === end(own, length))) {
+    length += 1;
+  }
+
+  return own.length === 0 ? "./" : end(own, length);
 }
 
 function setTabsFocused(layout: SplitLayout, paneId: string, content: PaneTabs): SplitLayout {
@@ -120,7 +195,8 @@ function asPermanent(tab: Tab): Tab {
 
 export function openTab(layout: SplitLayout, tab: Tab, paneId?: string): SplitLayout {
   const target =
-    (paneId === undefined ? undefined : findPane(layout, paneId)) ?? focusedPane(layout);
+    (paneId === undefined ? undefined : findPane(layout, paneId)) ??
+    (tab.kind === "terminal" ? focusedPane(layout) : documentPane(layout));
   const current = target.content.tabs;
   const key = tabKey(tab);
   const existingIndex = current.findIndex((existing) => tabKey(existing) === key);
@@ -208,6 +284,14 @@ export function dismissTab(layout: SplitLayout, paneId: string, key: string): Sp
   return key.startsWith("terminal:")
     ? detachTab(layout, paneId, key)
     : closeTab(layout, paneId, key);
+}
+
+export function dismissTabs(
+  layout: SplitLayout,
+  paneId: string,
+  keys: readonly string[],
+): SplitLayout {
+  return keys.reduce((next, key) => dismissTab(next, paneId, key), layout);
 }
 
 export function insertTab(
@@ -396,6 +480,55 @@ export function hideTerminals(layout: SplitLayout): SplitLayout {
         .reduce((inner, tab) => detachTab(inner, pane.id, tabKey(tab)), next),
     layout,
   );
+}
+
+export interface PutAway {
+  readonly shown: SplitLayout;
+  readonly hidden: SplitLayout;
+}
+
+function sameTree(left: SplitLayout["root"], right: SplitLayout["root"]): boolean {
+  if (left.id !== right.id || left.kind !== right.kind) return false;
+  if (left.kind !== "split" || right.kind !== "split") return true;
+
+  return (
+    left.children.length === right.children.length &&
+    left.children.every((child, index) => {
+      const other = right.children[index];
+
+      return other !== undefined && sameTree(child.node, other.node);
+    })
+  );
+}
+
+/** Brings terminals back to the panes they were put away from, or together where the panes changed since. */
+export function restoreTerminals(
+  layout: SplitLayout,
+  terminals: readonly TerminalTab[],
+  away: PutAway | undefined,
+  newId: () => string,
+): SplitLayout {
+  if (away === undefined || !sameTree(layout.root, away.hidden.root)) {
+    return showTerminals(layout, terminals, newId);
+  }
+  const back = listPanes(away.shown.root).reduce((next, pane) => {
+    const now = findPane(layout, pane.id)?.content;
+    const kept = pane.content.tabs.flatMap((tab) =>
+      tab.kind === "terminal" ? terminals.filter(({ id }) => id === tab.id) : [],
+    );
+    const tabs = [...(now?.tabs ?? []), ...kept];
+    const front = pane.content.activeKey;
+
+    return setTabs(next, pane.id, {
+      tabs,
+      activeKey: kept.some((tab) => tabKey(tab) === front) ? front : (now?.activeKey ?? null),
+    });
+  }, away.shown);
+  const home = recentPanes(back).find((pane) => activeTab(pane)?.kind === "terminal");
+
+  return home === undefined
+    ? showTerminals(layout, terminals, newId)
+    : applyLayoutAction(back, { kind: "focus", pane: home.id });
 }
 
 export function renameTerminal(layout: SplitLayout, id: string, title: string): SplitLayout {

@@ -18,7 +18,7 @@ import { developerMode } from "./general.tsx";
 import { NyteAppIcon } from "./app-icon.tsx";
 import { FactRow } from "./connection-list.tsx";
 import { SettingsCardHead, SettingsSection } from "./rows.tsx";
-import { STATUS_LABEL } from "./server-state.ts";
+import { serverThere, STATUS_LABEL } from "./server-state.ts";
 import type { ServerState } from "./server-state.ts";
 
 export interface ServerInfo {
@@ -138,6 +138,7 @@ function serverDetail(server: ServerState, info: ServerInfo | undefined, now: nu
   switch (server.status) {
     case "starting":
     case "restarting":
+    case "unresponsive":
     case "stopped":
       return STATUS_LABEL[server.status];
     case "update":
@@ -181,7 +182,8 @@ export function ServerCard({
       server.refresh();
       toast.add({
         type: "error",
-        title: `Couldn't ${action} the server: ${errorMessage(cause)}`,
+        title: `Couldn't ${action} the server.`,
+        description: errorMessage(cause),
       });
     },
   });
@@ -200,7 +202,7 @@ export function ServerCard({
             <Row.Description xstyle={styles.status}>
               {serverDetail(server, info, now)}
             </Row.Description>
-            {server.status !== "stopped" && <ServerFacts server={server} info={info} />}
+            {serverThere(server.status) && <ServerFacts server={server} info={info} />}
           </>
         }
       >
@@ -226,15 +228,17 @@ export function ServerCard({
             >
               {outdated ? "Update Server…" : "Restart…"}
             </Button>
-            <Button
-              variant="outline"
-              tone="danger"
-              pill
-              disabled={busy}
-              onClick={() => act.mutate("stop")}
-            >
-              Stop…
-            </Button>
+            {server.status !== "unresponsive" && (
+              <Button
+                variant="outline"
+                tone="danger"
+                pill
+                disabled={busy}
+                onClick={() => act.mutate("stop")}
+              >
+                Stop…
+              </Button>
+            )}
           </>
         )}
       </SettingsCardHead>

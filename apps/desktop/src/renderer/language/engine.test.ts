@@ -56,6 +56,9 @@ test("a partial answer and an unavailable one say so in a line", () => {
   );
   expect(uncheckedNote({ state: "complete" })).toBeUndefined();
   expect(unavailableReason(partial)).toBeUndefined();
+  expect(
+    unavailableReason({ state: "unavailable", reason: "typescript has no diagnosticProvider" }),
+  ).toBe("typescript can’t list problems when asked");
   expect(unavailableReason({ state: "unavailable", reason: "pyright is not installed" })).toBe(
     "pyright is not installed",
   );
@@ -127,7 +130,8 @@ describe("rename", () => {
       id: "3f2a",
       places: 3,
       files: 2,
-      note: "Partial. Not checked: a_plan9.go.",
+      unchecked: [],
+      note: "Not checked: a_plan9.go.",
     });
     expect(await renameSymbol({ ...request, connection, expect: "3f2a" })).toEqual({
       kind: "applied",
@@ -148,6 +152,20 @@ describe("rename", () => {
       reason: "gopls: no",
     });
     expect(await renameSymbol({ ...request, connection })).toEqual({ kind: "nothing" });
+
+    const named = "2 files where Serve may be this name, read from a copy of its package";
+    const unchecked = ["web/built.ts", "web/lost.ts"];
+
+    for (const [why, note] of [
+      [named, ""],
+      [`6 of the 1006 files; ${named}`, "Not checked: 6 of the 1006 files."],
+    ] as const) {
+      const partial = { applied: false, id: "3f2a", files: 2, places: 3, others: [] };
+
+      Object.assign(partial, { state: "partial", why, unchecked });
+      answers.push({ ...partial, state: "partial" });
+      expect(await renameSymbol({ ...request, connection })).toMatchObject({ unchecked, note });
+    }
   });
   const partial: CodeAnswer = {
     state: "partial",
@@ -199,6 +217,7 @@ describe("rename", () => {
       id: "3f2a9c0d1b7e4a55",
       places: 3,
       files: 2,
+      unchecked: [],
       note: "Partial. Not checked: lib/lib_plan9.go (not loaded by gopls).",
     });
     expect(calls[0]?.params).not.toHaveProperty("partial");

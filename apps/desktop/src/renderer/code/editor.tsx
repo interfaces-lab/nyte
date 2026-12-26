@@ -1,9 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Icon, PanelToggleIcon, SplitPreviewIcon } from "@nyte-ai/ui/icon";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { Menu, MenuContent, MenuSwitchItem, MenuTrigger } from "@nyte-ai/ui/menu";
+import { control, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tabs } from "@nyte-ai/ui/tabs";
@@ -19,7 +20,10 @@ import { editorTabStyles } from "../editing/editor-tabs.stylex.ts";
 import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { usePane, usePaneActions, usePaneFocusTarget } from "../layout/pane-layout.tsx";
 import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../chrome/pane-chrome.tsx";
+import { DocumentNotice } from "../editing/document-notice.tsx";
 import type { DocumentState } from "../editing/document-session.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { keepChosenShown, keepShown } from "../shared/scroll-strip.tsx";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import { DiffDocumentView } from "./diff-document.tsx";
@@ -28,13 +32,16 @@ import { DocumentView } from "./document.tsx";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { FindBar } from "./find-bar.tsx";
-import { baseName } from "./format.ts";
+import { baseName, plural } from "./format.ts";
+import { primaryModifier } from "../language/hover-doc.tsx";
 import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
-import { activeTab, tabKey, tabTitle } from "./split-layout.ts";
+import { activeTab, tabFolder, tabKey, tabTitle } from "./split-layout.ts";
 import type { DiffStyle, Pane, Tab } from "./split-layout.ts";
+import type { WorkspaceFeed } from "./workspace-feed.ts";
 import type { DocumentSymbol } from "../language/symbols.ts";
 import { TabBoundary } from "./tab-boundary.tsx";
+import { TabMenuItems } from "./tab-menu.tsx";
 import { FileDebug } from "./debug-view.tsx";
 import { FileTests } from "./test-view.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
@@ -48,6 +55,33 @@ const CLEAN: DocumentState = {
 };
 
 function TerminalSlot({ host }: { readonly host: HTMLElement }): ReactElement {
+  const { focused } = usePane();
+  const actions = usePaneActions();
+  const takePane = useEffectEvent(() => {
+    if (!focused) actions.dispatch("pane.focus");
+  });
+  const stepPane = useEffectEvent((event: KeyboardEvent) => {
+    const step = event.shiftKey ? "pane.focus_previous" : "pane.focus_next";
+
+    if (event.key !== "F6" || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!actions.can(step)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    actions.dispatch(step);
+  });
+
+  // WARNING: a terminal is drawn through a portal, so React gives its events to the window and not to this pane.
+  useMountEffect(() => {
+    const stop = new AbortController();
+
+    host.addEventListener("focusin", () => takePane(), { signal: stop.signal });
+    host.addEventListener("keydown", (event) => stepPane(event), {
+      capture: true,
+      signal: stop.signal,
+    });
+
+    return () => stop.abort();
+  });
   const [adopt] = useState(() => (slot: HTMLDivElement | null) => {
     if (slot === null) return undefined;
     slot.append(host);
@@ -106,6 +140,7 @@ export function EditorPane({
   folder,
   settings,
   pane,
+  feed,
   files,
   changedPaths,
   findOpen,
@@ -114,13 +149,14 @@ export function EditorPane({
   draggingKey,
   onActivateTab,
   onPinTab,
-  onCloseTab,
+  onCloseTabs,
   onTabPointerDown,
   onOpenFile,
   onOpenDiff,
   onNavigate,
   onSetDiffStyle,
   onQuickOpen,
+  onNewFile,
   onCloseFind,
   onToggleFindReplace,
   onDiagnosticsChange,
@@ -137,6 +173,7 @@ export function EditorPane({
   readonly folder: string;
   readonly settings: DeviceSettings;
   readonly pane: Pane;
+  readonly feed: Pick<WorkspaceFeed, "subscribe" | "get">;
   readonly files: readonly string[];
   readonly changedPaths: ReadonlySet<string>;
   readonly findOpen: boolean;
@@ -145,13 +182,14 @@ export function EditorPane({
   readonly draggingKey: string | null;
   readonly onActivateTab: (key: string) => void;
   readonly onPinTab: (key: string) => void;
-  readonly onCloseTab: (key: string) => void;
+  readonly onCloseTabs: (keys: readonly string[]) => void;
   readonly onTabPointerDown: (tab: Tab, event: ReactPointerEvent<HTMLElement>) => void;
   readonly onOpenFile: (path: string) => void;
   readonly onOpenDiff: (path: string) => void;
   readonly onNavigate: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onSetDiffStyle: (key: string, style: DiffStyle) => void;
   readonly onQuickOpen: () => void;
+  readonly onNewFile?: (() => void) | undefined;
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
   readonly onDiagnosticsChange: (path: string, diagnostics: DocumentDiagnostics) => void;
@@ -162,7 +200,11 @@ export function EditorPane({
   readonly terminalOpen: boolean;
   readonly terminalHost: (id: string) => HTMLElement;
   readonly onToggleTerminal: () => void;
-  readonly chat?: { readonly open: boolean; readonly onToggle: () => void };
+  readonly chat?: {
+    readonly open: boolean;
+    readonly mark?: ReactNode;
+    readonly onToggle: () => void;
+  };
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, number>>(new Map());
@@ -170,10 +212,14 @@ export function EditorPane({
   const [views, setViews] = useState<ReadonlyMap<string, MarkdownView>>(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
   const diffs = useRef(new Map<string, DiffDocumentHandle>());
+  const openFileButton = useRef<HTMLButtonElement>(null);
+  const escapeUnused = useRef(false);
   const ids = useId();
+  const mac = getShellBridge().platform === "darwin";
 
   const tabId = (key: string): string => `${ids}-tab-${encodeURIComponent(key)}`;
   const panelId = (key: string): string => `${ids}-panel-${encodeURIComponent(key)}`;
+  const onCloseTab = (key: string): void => onCloseTabs([key]);
   const { focused, zoomed, topEdge, topStart } = usePane();
   const actions = usePaneActions();
   const { tabs, activeKey } = pane.content;
@@ -182,6 +228,9 @@ export function EditorPane({
   usePaneFocusTarget(() => {
     if (active?.kind === "file") opened.current.get(active.path)?.focus();
     else if (active?.kind === "diff") diffs.current.get(active.path)?.focus();
+    else if (active?.kind === "terminal") {
+      terminalHost(active.id).querySelector("textarea")?.focus({ preventScroll: true });
+    } else openFileButton.current?.focus();
   });
   const shown =
     active !== undefined && active.kind === "file" ? (states.get(active.path) ?? CLEAN) : CLEAN;
@@ -193,14 +242,34 @@ export function EditorPane({
 
   const activeView = active === undefined ? undefined : markdownView(active);
 
+  const chooseView = (path: string, view: MarkdownView): void => {
+    setViews((before) => new Map(before).set(path, view));
+    if (view === "document") cursorStore.set(documentSlotKey(pane.id, path), null);
+  };
+
   const showView = (path: string, view: MarkdownView): void => {
-    flushSync(() => setViews((before) => new Map(before).set(path, view)));
+    flushSync(() => chooseView(path, view));
     opened.current.get(path)?.focus();
+  };
+
+  const nothingToEscape = (event: KeyboardEvent): boolean => {
+    const target = event.composedPath()[0];
+
+    if (active?.kind !== "file") return false;
+    if (!(target instanceof HTMLElement && target.isContentEditable)) return false;
+    const { selections = [] } = opened.current.get(active.path)?.editor()?.getViewState() ?? {};
+
+    return (
+      selections.length <= 1 &&
+      selections.every(
+        ({ start, end }) => start.line === end.line && start.character === end.character,
+      )
+    );
   };
 
   const save = (overwrite: boolean): void => {
     if (active !== undefined && active.kind === "file") {
-      void opened.current.get(active.path)?.save(overwrite);
+      void opened.current.get(active.path)?.ask.save(overwrite);
     }
   };
 
@@ -218,13 +287,16 @@ export function EditorPane({
   return (
     <div
       onKeyDownCapture={(event) => {
+        if (event.key === "Escape") {
+          escapeUnused.current = zoomed && nothingToEscape(event.nativeEvent);
+        }
         if (
           active?.kind !== "file" ||
           activeView === undefined ||
           event.key.toLowerCase() !== "v" ||
           !event.shiftKey ||
           event.altKey ||
-          !(event.metaKey || event.ctrlKey)
+          !primaryModifier(event, mac)
         ) {
           return;
         }
@@ -233,7 +305,11 @@ export function EditorPane({
         showView(active.path, activeView === "document" ? "source" : "document");
       }}
       onKeyDown={(event) => {
-        if (event.key !== "s" || !(event.metaKey || event.ctrlKey)) return;
+        if (event.key === "Escape" && escapeUnused.current) {
+          event.stopPropagation();
+          actions.dispatch("pane.zoom");
+        }
+        if (event.key !== "s" || !primaryModifier(event, mac)) return;
         event.preventDefault();
         save(false);
       }}
@@ -247,13 +323,24 @@ export function EditorPane({
               xstyle={editorTabStyles.root}
               onValueChange={(value) => onActivateTab(String(value))}
             >
-              <Tabs.List aria-label="Open files" xstyle={editorTabStyles.tabs}>
+              <span
+                role="tablist"
+                aria-label="Open files"
+                aria-owns={tabs.map((tab) => tabId(tabKey(tab))).join(" ")}
+              />
+              <Tabs.List
+                ref={keepChosenShown}
+                role="presentation"
+                xstyle={[editorTabStyles.tabs, styles.tabList]}
+              >
                 {tabs.map((tab) => {
                   const key = tabKey(tab);
                   const state = tab.kind === "file" ? (states.get(tab.path) ?? CLEAN) : CLEAN;
                   const toReview = tab.kind === "file" ? reviews.get(tab.path) : undefined;
                   const selected = key === activeKey;
                   const base = tabTitle(tab);
+                  const inFolder = tabFolder(tab, tabs);
+                  const found = tab.kind === "file" ? (errors.get(tab.path) ?? 0) : 0;
                   const name = tab.kind === "terminal" ? tab.title : tab.path;
                   const preview = tab.kind !== "terminal" && tab.preview === true;
                   const label =
@@ -261,13 +348,16 @@ export function EditorPane({
                       ? `${tab.title}, terminal`
                       : tab.kind === "diff"
                         ? `${tab.path}, diff`
-                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
+                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${found === 0 ? "" : `, ${plural(found, "error")}`}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
 
-                  return (
+                  const at = tabs.indexOf(tab);
+                  const keys = tabs.map(tabKey);
+                  const item = (
                     <span
-                      key={key}
+                      ref={selected ? keepShown : undefined}
                       role="presentation"
                       data-tab-key={key}
+                      data-strip-item=""
                       onPointerDown={(event) => onTabPointerDown(tab, event)}
                       {...props(
                         editorTabStyles.item,
@@ -275,7 +365,8 @@ export function EditorPane({
                         selected && [
                           editorTabStyles.selected,
                           editorTabStyles.kept,
-                          editorTabStyles.closeShown,
+                          !state.dirty && editorTabStyles.closeShown,
+                          editorTabStyles.cap("100%"),
                         ],
                         tabDrop?.beforeKey === key && styles.insertBefore,
                         draggingKey === key && styles.draggingTab,
@@ -286,7 +377,11 @@ export function EditorPane({
                         value={key}
                         id={tabId(key)}
                         aria-controls={panelId(key)}
-                        title={name}
+                        title={[
+                          name,
+                          ...(state.dirty ? ["Unsaved changes"] : []),
+                          ...(found === 0 ? [] : [plural(found, "error")]),
+                        ].join("\n")}
                         aria-label={label}
                         xstyle={editorTabStyles.tab}
                         onDoubleClick={() => {
@@ -297,11 +392,26 @@ export function EditorPane({
                           event.preventDefault();
                           onCloseTab(key);
                         }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Delete") return;
+                          event.preventDefault();
+                          onCloseTab(key);
+                        }}
                       >
                         {tab.kind === "terminal" ? (
                           <Icon name="console" size="sm" />
                         ) : (
-                          <FileTypeIcon path={tab.path} />
+                          <span {...props(styles.fileIcon)}>
+                            <FileTypeIcon path={tab.path} />
+                            {found > 0 && (
+                              <span
+                                aria-hidden="true"
+                                {...props(surfaceTheme.red, styles.errorMark)}
+                              >
+                                <Icon name="circle-x" size="xs" variant="filled" />
+                              </span>
+                            )}
+                          </span>
                         )}
                         <span
                           {...props(
@@ -312,36 +422,50 @@ export function EditorPane({
                         >
                           {base}
                         </span>
+                        {inFolder !== undefined && (
+                          <span {...props(styles.suffix, styles.folder)}>{inFolder}</span>
+                        )}
                         {tab.kind === "diff" && <span {...props(styles.suffix)}>diff</span>}
                         {toReview !== undefined && toReview > 0 && (
                           <span {...props(styles.suffix)}>{toReview} to review</span>
                         )}
                         {state.deleted && <span {...props(styles.suffix)}>deleted</span>}
-                        {tab.kind === "file" && (errors.get(tab.path) ?? 0) > 0 && (
-                          <span
-                            aria-hidden="true"
-                            {...props(surfaceTheme.red, editorTabStyles.dirty)}
+                      </Tabs.Tab>
+                      <span data-tab-close="" {...props(styles.closeSeat)}>
+                        <span {...props(editorTabStyles.close)}>
+                          <Button
+                            size="2xs"
+                            variant="ghost"
+                            iconOnly
+                            icon="x"
+                            tabIndex={selected ? 0 : -1}
+                            aria-label={`Close ${name}`}
+                            onClick={() => onCloseTab(key)}
                           />
-                        )}
+                        </span>
                         {state.dirty && (
                           <span
                             aria-hidden="true"
-                            {...props(surfaceTheme.yellow, editorTabStyles.dirty)}
+                            {...props(surfaceTheme.yellow, editorTabStyles.dirty, styles.unsaved)}
                           />
                         )}
-                      </Tabs.Tab>
-                      <span data-tab-close="" {...props(editorTabStyles.close)}>
-                        <Button
-                          size="2xs"
-                          variant="ghost"
-                          iconOnly
-                          icon="x"
-                          tabIndex={selected ? 0 : -1}
-                          aria-label={`Close ${name}`}
-                          onClick={() => onCloseTab(key)}
-                        />
                       </span>
                     </span>
+                  );
+
+                  return (
+                    <ContextMenu key={key}>
+                      <ContextMenuTrigger render={item} />
+                      <ContextMenuContent aria-label={`Options for ${name}`}>
+                        <TabMenuItems
+                          folder={folder}
+                          tab={tab}
+                          others={keys.filter((other) => other !== key)}
+                          after={keys.slice(at + 1)}
+                          onClose={onCloseTabs}
+                        />
+                      </ContextMenuContent>
+                    </ContextMenu>
                   );
                 })}
                 {tabDrop !== null && tabDrop.beforeKey === undefined && (
@@ -354,7 +478,7 @@ export function EditorPane({
           )}
         </div>
 
-        <PaneActions>
+        <PaneActions overTitle>
           {active !== undefined && active.kind === "diff" && activeKey !== null && (
             <div {...props(styles.diffModeGroup)}>
               <ToggleGroup
@@ -381,32 +505,25 @@ export function EditorPane({
             </div>
           )}
           {active?.kind === "file" && activeView !== undefined && (
-            <Tooltip>
-              <TooltipTrigger
+            <Menu>
+              <MenuTrigger
                 render={
-                  <ToggleGroup
-                    aria-label="Markdown view"
-                    aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
-                    value={[activeView]}
-                    onValueChange={(value) => {
-                      const next = value[0];
-
-                      if (next === "document" || next === "source") showView(active.path, next);
-                    }}
-                  >
-                    <Toggle value="document" size="sm">
-                      Document
-                    </Toggle>
-                    <Toggle value="source" size="sm">
-                      Source
-                    </Toggle>
-                  </ToggleGroup>
+                  <Button size="sm" iconOnly icon="more-horizontal" aria-label="File options" />
                 }
               />
-              <TooltipContent shortcut={["⇧", "⌘", "V"]}>
-                {activeView === "document" ? "View Source" : "View Document"}
-              </TooltipContent>
-            </Tooltip>
+              <MenuContent align="end">
+                <MenuSwitchItem
+                  layout="plain"
+                  aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
+                  checked={activeView === "source"}
+                  onCheckedChange={(source) =>
+                    chooseView(active.path, source ? "source" : "document")
+                  }
+                >
+                  Show Source
+                </MenuSwitchItem>
+              </MenuContent>
+            </Menu>
           )}
           {active !== undefined && active.kind === "file" && changedPaths.has(active.path) && (
             <PaneAction
@@ -449,7 +566,7 @@ export function EditorPane({
                   size="sm"
                   iconOnly
                   indicator="glyph"
-                  aria-label={terminalOpen ? "Hide terminal" : "Show terminal"}
+                  aria-label="Terminal"
                   aria-keyshortcuts="Control+`"
                   pressed={terminalOpen}
                   onPressedChange={onToggleTerminal}
@@ -462,6 +579,7 @@ export function EditorPane({
               {terminalOpen ? "Hide Terminal" : "Show Terminal"}
             </TooltipContent>
           </Tooltip>
+          {chat?.mark}
           {chat !== undefined && (
             <Tooltip>
               <TooltipTrigger
@@ -470,7 +588,7 @@ export function EditorPane({
                     size="sm"
                     iconOnly
                     indicator="glyph"
-                    aria-label={chat.open ? "Hide chat" : "Show chat"}
+                    aria-label="Chat"
                     aria-keyshortcuts="Meta+Alt+B Control+Alt+B"
                     pressed={chat.open}
                     onPressedChange={chat.onToggle}
@@ -502,35 +620,22 @@ export function EditorPane({
           </Breadcrumbs>
         )}
 
-        {shown.conflict && active !== undefined && active.kind === "file" && (
-          <div role="alert" {...props(styles.conflict, hairline.blockEnd)}>
-            <span>The file changed on disk under your unsaved changes.</span>
-            <Button size="sm" variant="outline" onClick={() => save(true)}>
-              Keep Mine
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void connection.call("documents.reload", {
-                  folder,
-                  path: active.path,
-                  merge: true,
-                });
-              }}
-            >
-              Merge
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                void connection.call("documents.reload", { folder, path: active.path });
-              }}
-            >
-              Take the File&apos;s
-            </Button>
-          </div>
+        {active?.kind === "file" && (
+          <DocumentNotice
+            state={shown}
+            onKeepMine={() => {
+              save(true);
+              opened.current.get(active.path)?.focus();
+            }}
+            onMerge={() => {
+              void opened.current.get(active.path)?.ask.merge();
+              opened.current.get(active.path)?.focus();
+            }}
+            onTakeFile={() => {
+              void opened.current.get(active.path)?.ask.takeFile();
+              opened.current.get(active.path)?.focus();
+            }}
+          />
         )}
 
         <div {...props(styles.body)}>
@@ -547,9 +652,17 @@ export function EditorPane({
 
           {tabs.length === 0 ? (
             <div {...props(styles.empty)}>
-              <p {...props(styles.emptyCopy)}>Open a file from the explorer.</p>
-              <Button size="md" variant="outline" icon="file" onClick={onQuickOpen}>
-                Open File
+              <p {...props(styles.emptyCopy)}>
+                {onNewFile === undefined ? "No file is open." : "This folder is empty."}
+              </p>
+              <Button
+                ref={openFileButton}
+                size="md"
+                variant="outline"
+                icon={onNewFile === undefined ? "file" : "file-add"}
+                onClick={onNewFile ?? onQuickOpen}
+              >
+                {onNewFile === undefined ? "Open File" : "New File"}
               </Button>
             </div>
           ) : (
@@ -608,15 +721,15 @@ export function EditorPane({
                       }}
                       onNavigate={onNavigate}
                       view={markdownView(tab)}
-                      onViewChange={(view) =>
-                        setViews((before) => new Map(before).set(tab.path, view))
-                      }
+                      onViewChange={(view) => chooseView(tab.path, view)}
                       onOpenFile={onOpenFile}
                     />
                   ) : tab.kind === "terminal" ? (
                     <TerminalSlot host={terminalHost(tab.id)} />
                   ) : (
                     <DiffDocumentView
+                      key={tab.path}
+                      feed={feed}
                       ref={(handle) => {
                         if (handle === null) diffs.current.delete(tab.path);
                         else diffs.current.set(tab.path, handle);
@@ -667,6 +780,25 @@ const styles = create({
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
   },
+  folder: { flexShrink: 1 },
+  fileIcon: { position: "relative", display: "inline-flex", flexShrink: 0 },
+  errorMark: {
+    position: "absolute",
+    insetBlockEnd: `calc(-1 * ${space.s0_5})`,
+    insetInlineEnd: `calc(-1 * ${space.s0_5})`,
+    display: "inline-flex",
+    borderRadius: radius.pill,
+    backgroundColor: role.bgBase,
+    color: role.contentAccent,
+  },
+  closeSeat: { position: "relative", display: "flex", flexShrink: 0 },
+  unsaved: {
+    position: "absolute",
+    inset: 0,
+    margin: "auto",
+    opacity: "calc(1 - var(--_file-close-opacity))",
+    pointerEvents: "none",
+  },
   insertBefore: {
     "::before": {
       content: '""',
@@ -701,6 +833,7 @@ const styles = create({
     height: "100%",
     overflow: "clip",
   },
+  tabList: { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" },
   tabItem: {
     WebkitAppRegion: "no-drag",
   },
@@ -738,14 +871,4 @@ const styles = create({
   },
   deleted: { textDecorationLine: "line-through" },
   draggingTab: { opacity: 0.45 },
-  conflict: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    paddingBlock: space.s1,
-    paddingInline: space.s3,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    flexShrink: 0,
-  },
 });

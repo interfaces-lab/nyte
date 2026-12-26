@@ -8,6 +8,8 @@ export type ShellMenuCommand =
   | "split-right"
   | "split-down"
   | "close-pane"
+  | "open-folder"
+  | "archive-chat"
   | "toggle-sidebar"
   | "search"
   | "focus-composer"
@@ -49,6 +51,7 @@ export interface ShellGeneralSettings {
   readonly startWith: ShellApp;
   readonly installUpdates?: boolean;
   readonly dockIcon?: ShellDockIcon;
+  readonly onboarded?: boolean;
 }
 
 export type ShellDefaultApp =
@@ -79,6 +82,7 @@ export interface ShellServerBuild {
 
 export interface ShellServerFound {
   readonly running?: ShellServerBuild;
+  readonly unresponsive?: true;
 }
 
 export type ShellServerUpdate =
@@ -136,6 +140,7 @@ export interface ShellBridge {
   restartServer(): Promise<void>;
   stopServer(): Promise<void>;
   startServer(): Promise<void>;
+  restartOnboarding(): Promise<void>;
 }
 
 export const SHELL_CHANNELS = {
@@ -181,6 +186,7 @@ export const SHELL_CHANNELS = {
   restartServer: "nyte-shell:restart-server",
   stopServer: "nyte-shell:stop-server",
   startServer: "nyte-shell:start-server",
+  restartOnboarding: "nyte-shell:restart-onboarding",
 } as const satisfies Record<
   Exclude<keyof ShellBridge, "platform" | "pathForFile">,
   `nyte-shell:${string}`

@@ -21,10 +21,12 @@ export function QuestionCard({
   dock,
   origin,
   disabled = false,
+  onTypeAnswer,
 }: {
   readonly dock: QuestionDock;
   readonly origin?: AskOrigin;
   readonly disabled?: boolean;
+  readonly onTypeAnswer?: (() => void) | undefined;
 }): ReactElement {
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
@@ -120,22 +122,26 @@ export function QuestionCard({
                   ))}
                 </div>
               )}
-              <Button
-                size="2xs"
-                iconOnly
-                icon={collapsed ? "chevron-right" : "chevron-down"}
-                aria-label={collapsed ? "Show choices" : "Hide choices"}
-                aria-expanded={!collapsed}
-                disabled={blocked}
-                onClick={() => setCollapsed(!collapsed)}
-              />
+              {dock.field.options.length > 0 && (
+                <Button
+                  size="2xs"
+                  iconOnly
+                  icon={collapsed ? "chevron-right" : "chevron-down"}
+                  aria-label={collapsed ? "Show choices" : "Hide choices"}
+                  aria-expanded={!collapsed}
+                  disabled={blocked}
+                  onClick={() => setCollapsed(!collapsed)}
+                />
+              )}
             </div>
             <QuestionnaireTitle render={<h2 />} id={`${id}-title`} aria-live="polite" aria-atomic>
               {dock.field.question}
             </QuestionnaireTitle>
-            <QuestionnaireDescription>
-              {origin === undefined ? "Asked by this chat" : <AskedBy origin={origin} />}
-            </QuestionnaireDescription>
+            {origin !== undefined && (
+              <QuestionnaireDescription>
+                <AskedBy origin={origin} />
+              </QuestionnaireDescription>
+            )}
             {dock.record.late === true && (
               <QuestionnaireDescription>
                 {origin?.title ?? "This chat"} kept going. You can still answer.
@@ -169,9 +175,17 @@ export function QuestionCard({
         </Questionnaire>
         <TrayActions
           start={
-            <Button size="sm" disabled={blocked} onClick={() => void dock.dismiss()}>
-              Dismiss
-            </Button>
+            dock.leave === "none" ? null : (
+              <Button
+                size="sm"
+                disabled={blocked}
+                onClick={() =>
+                  void (dock.leave === "dismiss" ? dock.dismiss() : dock.sendAnswered())
+                }
+              >
+                {dock.leave === "dismiss" ? "Dismiss" : "Submit Answered"}
+              </Button>
+            )
           }
         >
           {dock.current > 0 && (
@@ -182,6 +196,11 @@ export function QuestionCard({
               onClick={() => dock.jump(dock.current - 1)}
             >
               Back
+            </Button>
+          )}
+          {onTypeAnswer !== undefined && (
+            <Button size="sm" variant="outline" disabled={blocked} onClick={onTypeAnswer}>
+              Type Answer
             </Button>
           )}
           <Button

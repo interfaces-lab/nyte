@@ -17,6 +17,7 @@ export interface ReviewFeed {
   readonly keep: (path: string, base?: string) => Promise<"kept" | "conflict" | "gone">;
   readonly keepAll: () => Promise<number>;
   readonly requestJump: (path: string, at: ReviewJump) => void;
+  readonly awaitsJump: (path: string) => boolean;
   readonly takeJump: (path: string) => ReviewJump | undefined;
   readonly subscribeJumps: (listener: () => void) => () => void;
 }
@@ -134,6 +135,7 @@ export function createReviewFeed(
       jumps.set(path, at);
       for (const listener of jumpListeners) listener();
     },
+    awaitsJump: (path) => jumps.has(path),
     takeJump(path) {
       const at = jumps.get(path);
 

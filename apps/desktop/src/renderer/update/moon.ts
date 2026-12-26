@@ -1,60 +1,46 @@
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-export const CELL = 6;
-
 export const FULL = Math.PI;
 
 export const NEW = 2 * Math.PI;
 
-interface Ink {
-  readonly shadow: number;
-  readonly edge: number;
-}
+const CUT = 0.618;
 
-const rgba = (red: number, green: number, blue: number, alpha: number): number =>
-  ((Math.round(alpha * 255) << 24) | (blue << 16) | (green << 8) | red) >>> 0;
+interface Ink {
+  readonly shadow: string;
+  readonly edge: string;
+}
 
 export const INK: Readonly<Record<"light" | "dark", Ink>> = {
-  light: { shadow: rgba(24, 34, 78, 0.17), edge: rgba(100, 127, 203, 0.24) },
-  dark: { shadow: rgba(3, 6, 18, 0.26), edge: rgba(193, 208, 246, 0.14) },
+  light: { shadow: "rgb(24 34 78 / 0.17)", edge: "rgb(100 127 203 / 0.5)" },
+  dark: { shadow: "rgb(3 6 18 / 0.26)", edge: "rgb(193 208 246 / 0.3)" },
 };
 
-export interface Moon {
-  paint(pixels: Uint32Array, phase: number, ink: Ink): void;
+export interface Shadow {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
 }
 
-/** Draws the spinner's moon over `width` by `height` cells: `FULL` leaves them clear and `NEW` shades them all. */
-export function createMoon(width: number, height: number): Moon {
-  const radius = Math.hypot(width, height) * 0.82;
-  const across = new Float32Array(width * height);
-  const depth = new Float32Array(width * height);
-  const lean = new Float32Array(width * height);
-  const step = new Float32Array(width * height);
+const between = (from: number, to: number, at: number): number => from + (to - from) * at;
 
-  for (let cell = 0; cell < across.length; cell += 1) {
-    const column = cell % width;
-    const row = Math.floor(cell / width);
-    const x = (column + 0.5 - width / 2) / radius;
-    const y = (row + 0.5 - height / 2) / radius;
+/**
+ * The shadow over a window of `width` by `height`, or `undefined` when the moon is `FULL`. It is the
+ * circle Nyte's mark takes out of each moon: it comes in over the top right corner, covers the window
+ * at `NEW`, and leaves by the bottom left.
+ */
+export function shadowAt(phase: number, width: number, height: number): Shadow | undefined {
+  const waning = phase > FULL;
+  const lit = waning ? 2 - phase / Math.PI : phase / Math.PI;
 
-    across[cell] = 1.5 * x;
-    lean[cell] = 0.18 * y;
-    depth[cell] = Math.sqrt(1 - x * x - y * y);
-    step[cell] = (BAYER[(row % 4) * 4 + (column % 4)] ?? 0) + 0.5;
-  }
+  if (lit >= 1) return undefined;
+  const moon = Math.hypot(width, height) * 0.51;
+  const early = Math.min(1, lit * 2);
+  const late = Math.max(0, lit * 2 - 1);
+  const away = (between(0, CUT, early) + late * (2 - CUT)) * Math.SQRT1_2 * moon;
+  const side = waning ? 1 : -1;
 
   return {
-    paint(pixels, phase, { shadow, edge }) {
-      const sin = Math.sin(phase);
-      const cos = Math.cos(phase);
-
-      for (let cell = 0; cell < pixels.length; cell += 1) {
-        const light =
-          (sin * (across[cell] ?? 0) - (lean[cell] ?? 0) - cos * (depth[cell] ?? 0)) * 38 -
-          (step[cell] ?? 0);
-
-        pixels[cell] = light <= 0 ? shadow : light < 9 ? edge : 0;
-      }
-    },
+    x: width / 2 + side * away,
+    y: height / 2 - side * away,
+    radius: (between(1, CUT, early) + late * (1 - CUT)) * moon,
   };
 }

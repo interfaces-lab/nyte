@@ -6,8 +6,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { confirmations } from "../lib/confirmations.ts";
 import { FOLDER, fakeConnection, settle, snapshot } from "../screens/chat-screen-kit.tsx";
-import { ExplorerDeleteDialog } from "./explorer-actions.tsx";
-import type { ExplorerDeleteTarget } from "./explorer-actions.tsx";
+import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
+import type { DeleteTarget } from "../editing/delete-entries.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -31,7 +31,7 @@ async function click(selector: string, text: string): Promise<void> {
 test("Don't ask again is kept once the file is deleted", async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const { calls, connection } = fakeConnection({ snapshot: snapshot([], []) });
-  const handle = createConfirmHandle<ExplorerDeleteTarget>();
+  const handle = createConfirmHandle<DeleteTarget>();
   const onDeleted = vi.fn<(path: string) => void>();
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -39,7 +39,7 @@ test("Don't ask again is kept once the file is deleted", async () => {
   document.body.append(host);
   act(() =>
     root.render(
-      <ExplorerDeleteDialog
+      <DeleteDialog
         handle={handle}
         connection={connection}
         folder={FOLDER}
@@ -47,7 +47,7 @@ test("Don't ask again is kept once the file is deleted", async () => {
       />,
     ),
   );
-  act(() => handle.openWithPayload({ path: "src/old/", entryKind: "folder" }));
+  act(() => handle.openWithPayload({ paths: ["src/old/"] }));
   await settle();
   await click("label", "Don't ask again");
   expect(confirmations.deleteFile.get()).toBe(true);
@@ -58,5 +58,49 @@ test("Don't ask again is kept once the file is deleted", async () => {
   ]);
   expect(onDeleted).toHaveBeenCalledWith("src/old");
   expect(confirmations.deleteFile.get()).toBe(false);
+  act(() => root.unmount());
+});
+
+test("deleting unsaved text asks and names the files, though questions are turned off", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const { calls, connection } = fakeConnection({
+    snapshot: snapshot([], []),
+    answer: (method) =>
+      method === "server.work"
+        ? {
+            documents: [`${FOLDER}/src/lib/util.ts`, `${FOLDER}/src/library.ts`].map((path) => ({
+              path,
+            })),
+          }
+        : undefined,
+  });
+  const handle = createConfirmHandle<DeleteTarget>();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const ask = (path: string): Promise<void> =>
+    askToDelete(handle, { connection, folder: FOLDER }, [path], () => undefined);
+
+  confirmations.deleteFile.set(false);
+  document.body.append(host);
+  act(() =>
+    root.render(
+      <DeleteDialog
+        handle={handle}
+        connection={connection}
+        folder={FOLDER}
+        onDeleted={() => undefined}
+      />,
+    ),
+  );
+  await act(() => ask("src/lib/"));
+  await settle();
+  expect(document.querySelector("[role='alertdialog']")?.textContent).toContain(
+    "Move “src/lib” and its contents to the Trash? Unsaved changes in “src/lib/util.ts” will be lost.",
+  );
+  expect(calls.map((call) => call.method)).toEqual(["server.work"]);
+
+  act(() => handle.close());
+  await act(() => ask("src/other.ts"));
+  expect(calls.map((call) => call.method)).toEqual(["server.work", "server.work", "files.remove"]);
   act(() => root.unmount());
 });

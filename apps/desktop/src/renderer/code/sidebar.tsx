@@ -2,6 +2,8 @@ import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { Type } from "typebox";
+import { persisted } from "../lib/persisted.ts";
 import { useWindowActive } from "../lib/window-active.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { SidebarHead } from "../chrome/titlebar.tsx";
@@ -11,6 +13,8 @@ const SIDEBAR_MIN = 250;
 const SIDEBAR_MAX = 420;
 const SIDEBAR_DEFAULT = 250;
 const SIDEBAR_STEP = 16;
+
+const sidebarWidth = persisted("nyte.code.sidebar-width.v1", Type.Number(), SIDEBAR_DEFAULT);
 
 function clampSidebar(width: number): number {
   return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
@@ -25,7 +29,11 @@ export function Sidebar({
   readonly head: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
-  const [width, setWidth] = useState(SIDEBAR_DEFAULT);
+  const [width, setShownWidth] = useState(() => clampSidebar(sidebarWidth.get()));
+  const setWidth = (next: number): void => {
+    setShownWidth(next);
+    sidebarWidth.set(next);
+  };
   const [drag, setDrag] = useState<number | undefined>();
   const shown = drag ?? width;
   const active = useWindowActive();

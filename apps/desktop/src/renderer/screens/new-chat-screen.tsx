@@ -43,7 +43,7 @@ import { usePersisted } from "../lib/persisted.ts";
 import { useMentionFiles } from "../lib/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
-import { TrustDialogHost, TrustOffer } from "./folder-trust.tsx";
+import { TrustOffer } from "./folder-trust.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
@@ -112,8 +112,12 @@ export function NewChatScreen({
 }: NewChatScreenProps): ReactElement {
   const owner: DraftOwner = `tab:${draftId}`;
   const draft = useComposerDraft(owner).composer;
-  const patchDraft = (event: ComposerDraftEvent): void =>
-    void composerDrafts.update(owner, (current) => nextDraft(current, event));
+  const patchDraft = (event: ComposerDraftEvent): void => {
+    if (event.kind !== "detached" && composerDrafts.start(owner).folder === undefined) {
+      composerDrafts.choose(owner, { folder: folder ?? null });
+    }
+    composerDrafts.update(owner, (current) => nextDraft(current, event));
+  };
   const [intake, setIntake] = useState(NO_INTAKE);
   const [failure, setFailure] = useState<Failure>();
   const [retrying, setRetrying] = useState(false);
@@ -241,6 +245,7 @@ export function NewChatScreen({
         />
         <Composer
           variant="new-chat"
+          receivesExcerpts
           document={draft.document}
           onDocumentChange={(document) => {
             if (document.text !== draft.document.text) setFailure(undefined);
@@ -326,7 +331,6 @@ export function NewChatScreen({
       {folder !== undefined && catalog.status === "ready" && !catalog.data.trusted && (
         <TrustOffer key={folder} connection={connection} folder={folder} catalog={catalog.data} />
       )}
-      <TrustDialogHost />
     </div>
   );
 }

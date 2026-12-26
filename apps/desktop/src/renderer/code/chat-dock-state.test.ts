@@ -1,6 +1,7 @@
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import {
+  chatMarks,
   clampDockWidth,
   DOCK_DEFAULT,
   DOCK_MIN,
@@ -10,6 +11,7 @@ import {
   rememberDock,
   showInDock,
   switcherChats,
+  windowDock,
 } from "./chat-dock-state.ts";
 import type { DockMemory, KeptDocks } from "./chat-dock-state.ts";
 
@@ -162,4 +164,38 @@ test("a file a chat names opens by its path in the editor's folder, and not from
   expect(fileInFolder("/elsewhere/a.ts", FOLDER, FOLDER)).toBeUndefined();
   expect(fileInFolder(FOLDER, FOLDER, FOLDER)).toBeUndefined();
   expect(fileInFolder("src/", FOLDER, FOLDER)).toBe("src");
+});
+
+test("a window's own dock comes back, whatever another window of the folder docked since", () => {
+  const area = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => area.get(key) ?? null,
+    setItem: (key: string, value: string) => void area.set(key, value),
+  };
+  const dock = showInDock(openingDock({}, FOLDER), { kind: "chat", chat: "chat_a" });
+  const own = windowDock(storage, FOLDER);
+
+  expect(own.read()).toBeUndefined();
+  own.write(dock, 1);
+  expect(openingDock(own.read() ?? {}, FOLDER).shows).toEqual({ kind: "chat", chat: "chat_a" });
+  expect(windowDock(storage, "/work/other").read()).toBeUndefined();
+});
+
+test("a chat is marked while it runs, waits, or has something unread, and not when it is read", () => {
+  const rows = [
+    row("chat_running", { status: "running" }),
+    row("chat_asking", { status: "running" }),
+    row("chat_done", { status: "completed", unread: true }),
+    row("chat_read", { status: "failed" }),
+  ];
+  const mark = chatMarks(rows, [
+    { id: "chat_asking", app: "agent", state: "blocked", chat: "chat_asking" },
+  ]);
+
+  expect(rows.map(({ id }) => mark(id)?.state)).toEqual([
+    "working",
+    "waiting",
+    "done",
+    undefined,
+  ]);
 });

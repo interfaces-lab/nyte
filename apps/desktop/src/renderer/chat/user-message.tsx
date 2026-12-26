@@ -5,12 +5,13 @@ import { props } from "@stylexjs/stylex";
 import { Row } from "@nyte-ai/ui/row";
 import { BubbleContent } from "@nyte-ai/ui/bubble";
 import { Message } from "@nyte-ai/ui/message";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { flushSync } from "react-dom";
-import type { IdEntry, StoreModel } from "@nyte-ai/sdk/server";
+import type { ChatsBranch, IdEntry, StoreModel } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
+import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Composer } from "../composer/composer.tsx";
 import { attachComposerFiles } from "../composer/composer-files.ts";
@@ -32,22 +33,32 @@ import {
   messageStyles,
   turnStyles,
 } from "./user-message.stylex.ts";
-import { beginEdit, decideSave, dismissible, entryText, nextEdit } from "@nyte-ai/sdk/view";
+import { decideSave, dismissible, entryText, nextEdit } from "@nyte-ai/sdk/view";
 import type {
   BranchModelChoice,
   BranchModelPicker,
   ComposerContent,
   UserContent,
   UserEditEvent,
-  UserEditState,
 } from "@nyte-ai/sdk/view";
+import {
+  closeEdit,
+  discardEdit,
+  editOwner,
+  openEdit,
+  patchEdit,
+  useMessageEdit,
+} from "./message-edits.ts";
+import { MessageVersions } from "./message-versions.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
 
 function UserMessagePreview({
-  expandable,
+  editable,
+  onExpand,
   children,
 }: {
-  expandable: boolean;
+  editable: boolean;
+  onExpand: (() => void) | undefined;
   children: ReactNode;
 }): ReactElement {
   const id = useId();
@@ -85,16 +96,19 @@ function UserMessagePreview({
       >
         <div ref={contentRef}>{children}</div>
       </div>
-      {expandable && overflowing && (
+      {overflowing && (
         <Button
           variant="ghost"
           tone="neutral"
           size="xs"
-          data-slot={expanded ? undefined : "row-primary"}
+          data-slot={editable || expanded ? undefined : "row-primary"}
           aria-controls={id}
           aria-expanded={expanded}
           xstyle={turnStyles.userPreviewToggle}
-          onClick={() => setExpanded((current) => !current)}
+          onClick={() => {
+            if (!expanded) onExpand?.();
+            setExpanded(!expanded);
+          }}
         >
           <MorphText text={expanded ? "Show Less" : "Show More"} />
         </Button>
@@ -113,21 +127,26 @@ export interface MessageEditing {
   readonly branchModel: BranchModelPicker;
   readonly sources: UserMessageSources;
   readonly onStarModel: (model: StoreModel, starred: boolean) => void;
+  readonly picksModel: boolean;
   readonly upload: UploadFile;
   readonly onEdit: (
     entry: IdEntry,
     content: ComposerContent,
     choice: BranchModelChoice,
   ) => Promise<void>;
+  readonly onMove: (entry: IdEntry) => void;
+  readonly moveWaits: string | undefined;
 }
 
 type UserMessageViewProps =
-  | { readonly content: UserContent; readonly pending: true }
+  | { readonly content: UserContent; readonly sender?: ReactNode; readonly pending: true }
   | {
       readonly content: UserContent;
+      readonly sender?: ReactNode;
       readonly pending?: false;
       readonly entry: IdEntry;
       readonly clipped: boolean;
+      readonly branch?: ChatsBranch;
       readonly editing: MessageEditing | undefined;
     };
 
@@ -142,103 +161,91 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
       ? undefined
       : (next: ComposerContent, choice: BranchModelChoice) =>
           editing.onEdit(view.entry, next, choice);
-  const [edit, setEdit] = useState<UserEditState | undefined>();
-  const [opened, setOpened] = useState<UserContent>(content);
   const rowRef = useRef<HTMLDivElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<ComposerFocus | null>(null);
-  const editGeneration = useRef(0);
   const transcript = useTranscriptControls();
   const scope = useTranscriptScope();
-  const original = content.text;
+  const [whole, setWhole] = useState<string>();
+  const original = whole ?? content.text;
   const images = messageImages(content.files);
 
-  const canDismissEdit = edit !== undefined && dismissible(edit, opened, branchModel);
-  const madePreviews = useRef(new Set<string>());
+  const owner =
+    view.pending === true || onEdit === undefined
+      ? undefined
+      : editOwner(scope?.chatId, view.entry);
+  const open = useMessageEdit(owner, content);
+  const edit = open?.state;
+  const canDismissEdit = open !== undefined && dismissible(open.state, open.original);
+  const readWhole = async (failure: string): Promise<string | undefined> => {
+    if (view.pending === true || !view.clipped || scope === undefined) return content.text;
+    if (whole !== undefined) return whole;
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- gives back the object URLs of images the committed edit no longer shows
-  useEffect(() => {
-    const shown = new Set(
-      edit?.attachments.flatMap((attachment) =>
-        attachment.kind === "image" ? [attachment.previewUrl] : [],
-      ),
+    return scope.readEntry(view.entry).then(
+      (read) => {
+        const text = entryText(read, undefined);
+
+        setWhole(text);
+
+        return text;
+      },
+      (cause: unknown) => {
+        toast.add({ type: "error", title: failure, description: errorMessage(cause) });
+
+        return undefined;
+      },
     );
-
-    for (const url of madePreviews.current) {
-      if (shown.has(url)) continue;
-      URL.revokeObjectURL(url);
-      madePreviews.current.delete(url);
-    }
-  }, [edit]);
-
-  useMountEffect(() => () => {
-    for (const url of madePreviews.current) URL.revokeObjectURL(url);
-    madePreviews.current.clear();
-  });
+  };
 
   const begin = async (): Promise<void> => {
+    if (owner === undefined) return;
     if (rowRef.current !== null) transcript?.hold(rowRef.current);
-    const text =
-      view.pending !== true && view.clipped && scope !== undefined
-        ? await scope.readEntry(view.entry).then(
-            (read) => entryText(read, undefined),
-            () => undefined,
-          )
-        : content.text;
+    const text = await readWhole("Couldn't open the message");
 
     if (text === undefined) return;
-    const whole = { ...content, text };
-    editGeneration.current += 1;
-    flushSync(() => {
-      setOpened(whole);
-      setEdit(beginEdit(whole, branchModel));
-    });
+    flushSync(() => openEdit(owner, { ...content, text }));
     editorRef.current?.focus({ preventScroll: true });
   };
 
   const cancel = (): void => {
-    flushSync(() => setEdit(undefined));
+    if (owner !== undefined) flushSync(() => discardEdit(owner));
     editButtonRef.current?.focus({ preventScroll: true });
   };
 
-  const patchEdit = (event: UserEditEvent): void => {
-    setEdit((current) => (current === undefined ? current : nextEdit(current, event)));
-  };
+  const step = (event: UserEditEvent): boolean =>
+    owner !== undefined &&
+    open !== undefined &&
+    patchEdit(owner, open.key, (state) => nextEdit(state, event));
 
   const addFiles = async (
     upload: UploadFile,
     files: readonly ComposerFile[],
     signal?: AbortSignal,
   ): Promise<string | undefined> => {
-    const generation = editGeneration.current;
-
-    const patchSameEdit = (event: UserEditEvent): void => {
-      if (generation === editGeneration.current) patchEdit(event);
-    };
-
-    patchSameEdit({ kind: "reading", delta: 1 });
+    step({ kind: "reading", delta: 1 });
 
     return attachComposerFiles({ files, upload })
       .then((result) => {
-        const previews = result.attachments.flatMap((attachment) =>
-          attachment.kind === "image" ? [attachment.previewUrl] : [],
-        );
+        const taken =
+          signal?.aborted !== true &&
+          step({ kind: "attached", attachments: result.attachments, error: result.error });
 
-        if (signal?.aborted === true || generation !== editGeneration.current) {
-          for (const url of previews) URL.revokeObjectURL(url);
-        } else {
-          for (const url of previews) madePreviews.current.add(url);
+        if (!taken) {
+          for (const attachment of result.attachments) {
+            if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
+          }
         }
         signal?.throwIfAborted();
-        patchSameEdit({ kind: "attached", attachments: result.attachments, error: result.error });
 
         return result.error;
       })
-      .finally(() => patchSameEdit({ kind: "reading", delta: -1 }));
+      .finally(() => step({ kind: "reading", delta: -1 }));
   };
 
   const save = async (submission: ComposerSubmitPayload): Promise<void> => {
-    if (edit === undefined || onEdit === undefined) return;
+    if (owner === undefined || open === undefined || edit === undefined || onEdit === undefined) {
+      return;
+    }
     const draft: ComposerContent = {
       text: submission.text,
       attachments: edit.attachments,
@@ -247,7 +254,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     const decision = decideSave(edit, draft);
 
     if (decision.kind === "busy") return;
-    setEdit(decision.edit);
+    patchEdit(owner, open.key, () => decision.edit);
 
     if (decision.kind === "empty") return;
     const messages = rowRef.current?.closest<HTMLElement>('[role="region"]');
@@ -255,12 +262,13 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     const failure = await onEdit(draft, decision.choice).then(() => undefined, errorMessage);
 
     if (failure !== undefined) {
-      patchEdit({ kind: "failed", error: failure });
+      step({ kind: "failed", error: failure });
 
       return;
     }
 
-    setEdit(undefined);
+    closeEdit(owner);
+    transcript?.follow();
     messages?.focus({ preventScroll: true });
   };
 
@@ -272,10 +280,11 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
       {...props(turnStyles.userRow, pending && turnStyles.userPending)}
     >
       <Message align="end" {...props(messageStyles.end)}>
-        {edit === undefined ? (
+        {owner === undefined || edit === undefined ? (
           <BubbleContent
             render={<Row variant="bare" data-testid="turn-user" xstyle={bubbleStyles.default} />}
           >
+            {view.sender}
             {images.length > 0 && (
               <div {...props(turnStyles.userImages)}>
                 {images.map((item) => (
@@ -284,7 +293,10 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               </div>
             )}
             {original !== "" && (
-              <UserMessagePreview expandable={onEdit === undefined}>
+              <UserMessagePreview
+                editable={onEdit !== undefined}
+                onExpand={() => void readWhole("Couldn't load the rest of the message")}
+              >
                 <UserMessageText text={original} />
               </UserMessagePreview>
             )}
@@ -310,7 +322,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
         ) : (
           <div aria-busy={edit.saving || undefined} {...props(turnStyles.userEdit)}>
             {canDismissEdit && (
-              <DismissOnOutsideClick rowRef={rowRef} onDismiss={() => setEdit(undefined)} />
+              <DismissOnOutsideClick rowRef={rowRef} onDismiss={() => closeEdit(owner)} />
             )}
             {edit.error !== undefined && (
               <Tooltip>
@@ -334,7 +346,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
                 if (document.text !== edit.document.text && rowRef.current !== null) {
                   transcript?.reveal(rowRef.current);
                 }
-                patchEdit({ kind: "document", document });
+                step({ kind: "document", document });
               }}
               onSubmit={save}
               disabled={edit.saving}
@@ -343,7 +355,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               folder={sources?.folder}
               attachments={edit.attachments}
               keptFiles={edit.kept}
-              onKeptFileRemove={(file) => patchEdit({ kind: "removed-kept", file })}
+              onKeptFileRemove={(file) => step({ kind: "removed-kept", file })}
               attachmentBusy={edit.attachmentReads !== 0}
               attachmentError={edit.attachmentError}
               onFilesSelected={
@@ -351,12 +363,15 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
                   ? undefined
                   : (files, signal) => addFiles(editing.upload, files, signal)
               }
-              onRemoveAttachment={(id) => patchEdit({ kind: "removed-attachment", id })}
+              onRemoveAttachment={(id) => step({ kind: "removed-attachment", id })}
               modelsView={branchModel?.catalog}
-              model={edit.model}
-              thinking={edit.thinkingLevel}
-              onSelectModel={(option, thinkingLevel) =>
-                patchEdit({ kind: "model", change: { option, thinkingLevel } })
+              model={edit.model ?? branchModel?.model}
+              thinking={edit.model === undefined ? branchModel?.thinkingLevel : edit.thinkingLevel}
+              onSelectModel={
+                editing?.picksModel === true
+                  ? (option, thinkingLevel) =>
+                      step({ kind: "model", change: { option, thinkingLevel } })
+                  : undefined
               }
               onStarModel={editing?.onStarModel}
               inputRef={editorRef}
@@ -365,6 +380,19 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           </div>
         )}
       </Message>
+      {view.pending !== true &&
+        edit === undefined &&
+        view.branch !== undefined &&
+        editing !== undefined && (
+          <MessageVersions
+            branch={view.branch}
+            waits={editing.moveWaits}
+            onMove={(entry) => {
+              if (rowRef.current !== null) transcript?.hold(rowRef.current);
+              editing.onMove(entry);
+            }}
+          />
+        )}
     </div>
   );
 }

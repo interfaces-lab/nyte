@@ -21,3 +21,15 @@ export function shiftLine(line: number, changes: readonly LineChange[]): number 
 
   return shifted;
 }
+
+/** Where a line is after edits that came one after another. */
+export function shiftThrough(
+  line: number,
+  edits: readonly (readonly LineChange[])[] = [],
+): number | undefined {
+  let now: number | undefined = line;
+
+  for (const changes of edits) now = now === undefined ? undefined : shiftLine(now, changes);
+
+  return now;
+}

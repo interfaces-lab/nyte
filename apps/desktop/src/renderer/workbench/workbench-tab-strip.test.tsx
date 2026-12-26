@@ -257,6 +257,54 @@ test("Split Right moves a tab out of the titlebar into a group of its own, and A
   expect(stripLabels()).toEqual(["Changes", "Terminal", "Side Chat"]);
 });
 
+test("Escape ends a tab's drag where it began, and the release moves nothing", async () => {
+  await renderStrip(fakeServer().host);
+  const slot = tabNamed("Terminal").closest<HTMLElement>("[data-strip-slot]");
+  const point = (type: string, clientX: number): void =>
+    act(() => {
+      slot?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          clientX,
+          isPrimary: true,
+          pointerId: 1,
+        }),
+      );
+    });
+  const lefts = ["Terminal", "Browser", "Changes", "Side Chat"].map((name) =>
+    tabNamed(name).closest<HTMLElement>("[data-strip-slot]"),
+  );
+  let stopped = true;
+
+  for (const [index, each] of lefts.entries()) {
+    if (each !== null) each.getBoundingClientRect = () => new DOMRect(index * 100, 0, 90, 24);
+  }
+  if (slot !== null) {
+    slot.setPointerCapture = () => undefined;
+    slot.hasPointerCapture = () => false;
+  }
+  const heard = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") stopped = false;
+  };
+
+  document.body.addEventListener("keydown", heard);
+  point("pointerdown", 10);
+  point("pointermove", 250);
+  act(() => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  point("pointerup", 250);
+  expect(stopped).toBe(true);
+  expect(stripLabels()).toEqual(["Terminal", "Browser", "Changes", "Side Chat"]);
+
+  point("pointerdown", 10);
+  point("pointermove", 250);
+  point("pointerup", 250);
+  expect(stripLabels()[0]).not.toBe("Terminal");
+  document.body.removeEventListener("keydown", heard);
+});
+
 const FILE = previewUrl({ folder: "/work", path: "site/index.html" });
 
 test.each([
@@ -284,6 +332,7 @@ test.each([
         error: undefined,
         agentHolders: 0,
         shared: false,
+        driver: undefined,
         emulation: NO_EMULATION,
         fullscreen: false,
         deniedPermissions: [],

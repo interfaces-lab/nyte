@@ -9,6 +9,7 @@ import {
 } from "@nyte-ai/ui/menu";
 import { create } from "@stylexjs/stylex";
 import type { ReactElement, RefObject } from "react";
+import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
@@ -27,12 +28,14 @@ export function FileOptionsMenu({
   menuRef,
   onCopyPath,
   onDiscard,
+  onToggleSource,
 }: {
   readonly activeFile: FileTab | undefined;
   readonly editors: RefObject<Map<string, FileEditorHandle>>;
   readonly menuRef: RefObject<HTMLButtonElement | null>;
   readonly onCopyPath: (path: string) => void;
   readonly onDiscard: (path: string | undefined) => void;
+  readonly onToggleSource: (path: string) => void;
 }): ReactElement {
   const unsaved = activeFile?.dirty === true;
   const bridge = getShellBridge();
@@ -93,6 +96,16 @@ export function FileOptionsMenu({
           </MenuItem>
         )}
         <MenuSeparator inset />
+        {activeFile !== undefined && opensAsMarkdown(activeFile.path) && (
+          <MenuSwitchItem
+            layout="plain"
+            aria-keyshortcuts={bridge.platform === "darwin" ? "Meta+Shift+V" : "Control+Shift+V"}
+            checked={activeFile.showSource}
+            onCheckedChange={() => onToggleSource(activeFile.path)}
+          >
+            Show Source
+          </MenuSwitchItem>
+        )}
         <MenuSwitchItem
           layout="plain"
           checked={gitBlame}

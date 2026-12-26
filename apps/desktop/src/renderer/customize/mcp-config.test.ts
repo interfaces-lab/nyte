@@ -109,6 +109,12 @@ test("the form says what is missing, and a new server can't take a name already 
   expect(mcpFormProblem({ ...command, name: "" }, [], false)).toBe("Give the server a name.");
   expect(mcpFormProblem(command, ["sentry"], false)).toBe("There's already a server named sentry.");
   expect(mcpFormProblem(command, ["sentry"], true)).toBeUndefined();
+  for (const name of ["Linear", "my-server", "1password"]) {
+    expect(mcpFormProblem({ ...command, name }, [], false)).toContain("like my_server");
+  }
+  expect(mcpFormProblem({ ...command, name: "a".repeat(36) }, [], false)).toBe(
+    "Keep the name to 35 characters.",
+  );
   expect(mcpFormProblem({ ...command, commandLine: " " }, [], false)).toBe(
     "Give the command that starts the server.",
   );

@@ -21,6 +21,8 @@ export interface TreeFeed {
   files(event: TreeFilesEvent): void;
   status(event: TreeStatusEvent): void;
   expanded(path: string, expanded: boolean): void;
+  /** Reads the ignored folder that holds `path` again, since the server follows none of what is in one. */
+  changed(path: string): void;
   dispose(): void;
 }
 
@@ -77,7 +79,40 @@ export function createTreeFeed(
   const loading =
     options.list === undefined
       ? undefined
-      : model.loadOnExpand((directory, { signal }) => children(directory, signal));
+      : model.loadOnExpand(async (directory, { signal }) => {
+          const page = await children(directory, signal);
+          const missing = (path: string): boolean => model.getItem(path) === null;
+
+          // WARNING: Pierre refuses a page that names a row a drop already put in the folder.
+          return {
+            paths: page.paths.filter(missing),
+            unloadedDirectories: page.unloadedDirectories?.filter(missing),
+          };
+        });
+
+  const reread = (path: string): void => {
+    if (options.list === undefined || !lazy(path)) return;
+    if (model.getItem(path) === null || model.getDirectoryLoadState(path) !== "loaded") return;
+
+    refreshes.get(path)?.abort();
+    const stop = new AbortController();
+
+    refreshes.set(path, stop);
+    void children(path, stop.signal)
+      .then((page) => {
+        if (!lazy(path) || model.getItem(path) === null) return;
+        if (model.getDirectoryLoadState(path) !== "loaded") return;
+        model.replaceChildren(path, page);
+        const gone = [...loaded].filter((item) => model.getItem(item) === null);
+
+        for (const item of gone) loaded.delete(item);
+        redraw(gone);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (refreshes.get(path) === stop) refreshes.delete(path);
+      });
+  };
 
   let waiting: TreeFilesEvent[] = [];
 
@@ -165,27 +200,16 @@ export function createTreeFeed(
     },
 
     expanded(path, expanded) {
-      if (!expanded || options.list === undefined || !lazy(path)) return;
-      if (model.getItem(path) === null || model.getDirectoryLoadState(path) !== "loaded") return;
+      if (expanded) reread(path);
+    },
 
-      refreshes.get(path)?.abort();
-      const stop = new AbortController();
+    changed(path) {
+      let slash = path.replace(/\/+$/u, "").lastIndexOf("/");
 
-      refreshes.set(path, stop);
-      void children(path, stop.signal)
-        .then((page) => {
-          if (!lazy(path) || model.getItem(path) === null) return;
-          if (model.getDirectoryLoadState(path) !== "loaded") return;
-          model.replaceChildren(path, page);
-          const gone = [...loaded].filter((item) => model.getItem(item) === null);
-
-          for (const item of gone) loaded.delete(item);
-          redraw(gone);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (refreshes.get(path) === stop) refreshes.delete(path);
-        });
+      while (slash > 0 && model.getItem(path.slice(0, slash + 1)) === null) {
+        slash = path.lastIndexOf("/", slash - 1);
+      }
+      if (slash > 0) reread(path.slice(0, slash + 1));
     },
 
     dispose() {

@@ -18,6 +18,8 @@ export interface CheckedProblems {
   readonly problems: readonly Problem[];
   /** What the check left unchecked, or why it checked nothing. */
   readonly note: string | undefined;
+  /** No file was checked, so an empty list says nothing of the files. */
+  readonly nothing?: boolean;
 }
 
 export interface ProblemsState {
@@ -59,7 +61,9 @@ function signatures(problems: readonly Problem[]): ReadonlyMap<string, string> {
 }
 
 /**
- * What `code.check` finds in the open files, which is what `nyte code check` prints for them.
+ * What `code.check` finds in the open files, which is what `nyte code check` prints for them, and
+ * what a language server that can't be asked, as typescript-language-server, reports by itself:
+ * the check names those files as published.
  * The files' language servers report live while the owner types, and that is what marks the
  * text. This list is checked again when what they report for a file is neither what the last
  * check answered for it nor what it was asked against, so a check never follows a report that the
@@ -89,6 +93,10 @@ export class ProblemsCheck {
 
   private answered: ReadonlyMap<string, string> = new Map();
 
+  private last: CheckedProblems | undefined;
+
+  private published: ReadonlySet<string> = new Set();
+
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   private running: AbortController | undefined;
@@ -103,8 +111,13 @@ export class ProblemsCheck {
   readonly get = (): ProblemsState => this.state;
 
   update(paths: readonly string[], live: readonly Problem[]): void {
+    const reported = live !== this.live && this.published.size > 0;
+
     this.paths = paths;
     this.live = live;
+    if (reported && this.last !== undefined) {
+      this.publish({ ...this.state, checked: this.listed(this.last) });
+    }
     if (this.running !== undefined && this.asked?.paths !== paths.toSorted().join("\n")) {
       this.cancel();
     }
@@ -135,6 +148,7 @@ export class ProblemsCheck {
     const against = this.asked.live;
 
     return paths.some((path) => {
+      if (this.published.has(path)) return false;
       const now = live.get(path) ?? "";
 
       return now !== (this.answered.get(path) ?? "") && now !== (against.get(path) ?? "");
@@ -156,7 +170,16 @@ export class ProblemsCheck {
   private settle(checked: CheckedProblems): void {
     clearTimeout(this.slow);
     this.slow = undefined;
-    this.publish({ checked, waiting: false });
+    this.last = checked;
+    this.publish({ checked: this.listed(checked), waiting: false });
+  }
+
+  private listed(checked: CheckedProblems): CheckedProblems {
+    const reported = this.live.filter(({ path }) => this.published.has(path));
+
+    return reported.length === 0
+      ? checked
+      : { ...checked, problems: [...checked.problems, ...reported] };
   }
 
   private async check(): Promise<void> {
@@ -173,16 +196,23 @@ export class ProblemsCheck {
       }, SLOW_MS);
     }
     try {
-      const next = paths.length === 0 ? EMPTY : await this.ask(paths, controller.signal);
+      const next =
+        paths.length === 0
+          ? { checked: EMPTY, published: [] }
+          : await this.ask(paths, controller.signal);
 
       if (controller.signal.aborted) return;
-      this.answered = signatures(next.problems);
-      this.settle(next);
+      this.answered = signatures(next.checked.problems);
+      this.published = new Set(next.published);
+      this.settle(next.checked);
     } catch (cause: unknown) {
       if (controller.signal.aborted) return;
+      const problems = this.last?.problems ?? [];
+
       this.settle({
-        problems: this.state.checked?.problems ?? [],
-        note: `Can't check: ${errorMessage(cause)}`,
+        problems,
+        note: `Can’t check: ${errorMessage(cause)}`,
+        ...(problems.length === 0 ? { nothing: true } : {}),
       });
     } finally {
       if (this.running === controller) {
@@ -192,26 +222,50 @@ export class ProblemsCheck {
     }
   }
 
-  private async ask(paths: readonly string[], signal: AbortSignal): Promise<CheckedProblems> {
-    const checked = await this.connection.call(
+  private async ask(
+    paths: readonly string[],
+    signal: AbortSignal,
+  ): Promise<{ readonly checked: CheckedProblems; readonly published: readonly string[] }> {
+    const {
+      diagnostics,
+      checkers,
+      answer,
+      published = [],
+    } = await this.connection.call(
       "code.check",
       { folder: this.folder, paths: [...paths], severity: "hint" },
       { signal },
     );
-    const unavailable = unavailableReason(checked.answer);
+    const reports = new Set(published);
+    const unchecked = answer.unchecked?.filter(
+      ({ what, files = [what] }) => !files.every((path) => reports.has(path)),
+    );
+    const unavailable = paths.every((path) => reports.has(path))
+      ? undefined
+      : unavailableReason(answer);
+    const notes = [
+      unavailable === undefined ? undefined : `Unavailable: ${unavailable}`,
+      unchecked?.length === 0 ? undefined : uncheckedNote({ ...answer, unchecked }),
+      answer.declared === undefined ? undefined : `${answer.declared}.`,
+    ].filter((note) => note !== undefined);
 
     return {
-      problems: checked.diagnostics.map((found) => ({
-        path: found.path,
-        line: found.line,
-        column: found.column,
-        severity: found.severity,
-        message: found.message,
-        source: found.source ?? null,
-        code: found.code ?? null,
-      })),
-      note:
-        unavailable === undefined ? uncheckedNote(checked.answer) : `Unavailable: ${unavailable}`,
+      checked: {
+        problems: diagnostics.map((found) => ({
+          path: found.path,
+          line: found.line,
+          column: found.column,
+          severity: found.severity,
+          message: found.message,
+          source: found.source ?? null,
+          code: found.code ?? null,
+        })),
+        note: notes.length === 0 ? undefined : notes.join(" "),
+        ...(published.length === 0 && checkers.every(({ files }) => files === 0)
+          ? { nothing: true }
+          : {}),
+      },
+      published,
     };
   }
 

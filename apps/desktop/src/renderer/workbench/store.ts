@@ -23,6 +23,7 @@ export interface WorkbenchStore {
   readonly dispatch: (view: WorkbenchViewKey, action: WorkbenchViewAction) => void;
   readonly connect: (desk: DeskStore) => () => void;
   readonly serverHolds: (key: WorkbenchViewKey) => boolean;
+  readonly flushed: () => Promise<void>;
 }
 
 interface HeldView {
@@ -98,7 +99,13 @@ export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchS
     const presentation =
       saved === undefined
         ? DEFAULT_PRESENTATION
-        : { ...DEFAULT_PRESENTATION, width: { pixels: saved.width }, maximized: saved.maximized };
+        : {
+            ...DEFAULT_PRESENTATION,
+            width: { pixels: saved.width },
+            maximized: saved.maximized,
+            expanded: saved.open === true,
+            active: saved.active ?? null,
+          };
 
     remembered.set(key, presentation);
 
@@ -201,9 +208,16 @@ export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchS
 
       if (
         next.width.pixels !== presentation.width.pixels ||
-        next.maximized !== presentation.maximized
+        next.maximized !== presentation.maximized ||
+        next.expanded !== presentation.expanded ||
+        next.active !== presentation.active
       ) {
-        memory.write(key, { width: next.width.pixels, maximized: next.maximized });
+        memory.write(key, {
+          width: next.width.pixels,
+          maximized: next.maximized,
+          open: next.expanded,
+          ...(next.active === null ? {} : { active: next.active }),
+        });
       }
 
       presentations.set(key, next);
@@ -235,6 +249,7 @@ export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchS
       };
     },
     serverHolds: (key: WorkbenchViewKey) => (benchIn(serverDesk(), key)?.tabs.length ?? 0) > 0,
+    flushed: () => shared?.flushed() ?? Promise.resolve(),
   });
 }
 

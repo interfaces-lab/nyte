@@ -280,6 +280,14 @@ test("an up-to-date copy says when it last checked", async () => {
   expect(host.textContent).toContain("Version 0.4.0 · Last checked 3 hours ago");
 });
 
+test("before a check has answered, the card gives the version alone", async () => {
+  fakeShell({ updates: { version: "0.4.0", channel: "stable", state: { kind: "idle" } } });
+  const host = await render(<UpdateCard />);
+
+  expect(host.textContent).toContain("Nyte 0.4.0");
+  expect(host.textContent).not.toContain("up to date");
+});
+
 test("the update card turns automatic installs off, and leaves the switch out of an app that has none", async () => {
   const shell = fakeShell({
     general: { openIn: "nyte", startWith: "nyte", installUpdates: true },

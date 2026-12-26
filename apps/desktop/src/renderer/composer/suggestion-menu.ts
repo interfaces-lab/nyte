@@ -137,14 +137,16 @@ export function suggestionsFor(
       icon: "command",
       command,
     })),
-    ...sources.skills.map((skill): SlashSuggestion => ({
-      kind: "skill",
-      id: `skill:${skill.name}`,
-      label: skill.name,
-      description: skill.description,
-      icon: "skills",
-      skill,
-    })),
+    ...new Map(sources.skills.map((skill) => [skill.name, skill]))
+      .values()
+      .map((skill): SlashSuggestion => ({
+        kind: "skill",
+        id: `skill:${skill.name}`,
+        label: skill.name,
+        description: skill.description,
+        icon: "skills",
+        skill,
+      })),
   ];
 
   return rankSlashChoices(listed, rawQuery, sources.frecency);

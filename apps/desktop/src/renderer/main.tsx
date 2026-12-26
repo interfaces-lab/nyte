@@ -7,11 +7,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app.tsx";
+import { keepUnsavedText } from "./editing/kept-text.ts";
 import { reportUnsavedFiles } from "./editor/report-unsaved.ts";
 import { createClientConnection } from "./shell/client-connection.ts";
 import { claimMainDesk } from "./shell/window-layout.ts";
 import { pageRevealGate, WindowReveal } from "./lib/window-reveal.tsx";
 import { initTheme } from "./theme/init-theme.ts";
+import { FirstRun } from "./onboarding/first-run.tsx";
 
 const container = document.getElementById("root");
 
@@ -21,7 +23,9 @@ if (container !== null) {
   initTheme();
   const connection = createClientConnection();
 
-  window.addEventListener("beforeunload", () => connection.close());
+  // WARNING: before the listener that closes the connection, which tells whether the server has the text.
+  keepUnsavedText(connection);
+  window.addEventListener("pagehide", () => connection.close());
   reportUnsavedFiles();
 
   const reveal = pageRevealGate();
@@ -31,7 +35,9 @@ if (container !== null) {
     <StrictMode>
       <WindowReveal gate={reveal}>
         <MotionConfig reducedMotion="user">
-          <App connection={connection} sharedDesk={sharedDesk} />
+          <FirstRun connection={connection}>
+            {(paused) => <App connection={connection} sharedDesk={sharedDesk} paused={paused} />}
+          </FirstRun>
         </MotionConfig>
       </WindowReveal>
     </StrictMode>,

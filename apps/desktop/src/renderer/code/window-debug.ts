@@ -3,8 +3,8 @@ import type { DebugStop } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent, useState, useSyncExternalStore } from "react";
-import { NO_CHAT } from "../shared/add-to-chat.ts";
-import type { DockMemory } from "./chat-dock-state.ts";
+import { sendToDock } from "./send-to-dock.ts";
+import type { SendDock } from "./send-to-dock.ts";
 import { cursorStore } from "./cursors.ts";
 import { takesQuestions, underDebugger } from "./debug-program.ts";
 import type { DebugMove } from "./debug-program.ts";
@@ -29,7 +29,7 @@ interface WindowDebugInput {
   readonly path: string | null;
   readonly cursorSlot: string | undefined;
   readonly document: () => DocumentHandle | undefined;
-  readonly chat: { readonly dock: Pick<DockMemory, "open" | "shows">; readonly show: () => void };
+  readonly chat: SendDock;
   readonly onToggle: () => void;
   /** The program that is shown changed to another, or one is on its way. */
   readonly onShow: () => void;
@@ -132,7 +132,7 @@ export function useWindowDebug(input: WindowDebugInput): {
           "toggle-debug": onToggle,
         }
       : {},
-    send: (stop) => sendStop({ connection, debug, chat }, stop),
+    send: (stop) => sendStop({ connection, folder, debug, chat }, stop),
   };
 }
 
@@ -187,19 +187,18 @@ async function debugTestAt(
 export async function sendStop(
   {
     connection,
+    folder,
     debug,
     chat,
   }: { readonly connection: Pick<Connection, "call">; readonly debug: Debugger } & Pick<
     WindowDebugInput,
-    "chat"
+    "chat" | "folder"
   >,
   stop: DebugStop,
 ): Promise<void> {
-  const { open, shows } = chat.dock;
   const { shown } = debug.get();
 
-  if (!open) chat.show();
-  if (shows.kind !== "chat") throw new Error(NO_CHAT);
+  if (!chat.dock.open) chat.show();
   if (shown === undefined) return;
   const { chosen } = shown.program.get();
 
@@ -216,15 +215,9 @@ export async function sendStop(
     );
   }
 
-  await connection.call("chats.send", {
-    chat: shows.chat,
-    id: `entry_${crypto.randomUUID()}`,
-    text: stopMessage({
-      state,
-      stop,
-      target: shown.target,
-      changed: debug.get().changed,
-    }),
-  });
-  debug.sentStop(stopKey(state.session, stop));
+  const text = stopMessage({ state, stop, target: shown.target, changed: debug.get().changed });
+
+  if (await sendToDock({ connection, folder, chat }, text)) {
+    debug.sentStop(stopKey(state.session, stop));
+  }
 }

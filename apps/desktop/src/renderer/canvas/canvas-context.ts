@@ -13,7 +13,7 @@ export interface ChatCanvases {
   readonly byCall: ReadonlyMap<string, CanvasView>;
   readonly drafts?: ReadonlyMap<string, CanvasDraftView>;
   readonly read: (canvas: string, version: number) => Promise<CanvasDrawn>;
-  readonly pin?: (canvas: string, version: number) => void;
+  readonly pin?: (view: CanvasView) => void;
   readonly save: CanvasSave;
   readonly islands?: ReadonlyMap<string, CanvasIslandView>;
   readonly report?: (

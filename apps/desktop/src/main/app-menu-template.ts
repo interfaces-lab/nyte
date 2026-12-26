@@ -45,6 +45,19 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
       accelerator: "CommandOrControl+N",
       click: () => options.dispatch("new-chat"),
     },
+    {
+      label: "Open Folder…",
+      accelerator: "CommandOrControl+O",
+      click: () => options.dispatch("open-folder"),
+    },
+  ];
+
+  const chatActions: MenuItemConstructorOptions[] = [
+    {
+      label: "Archive Chat",
+      accelerator: "Shift+CommandOrControl+A",
+      click: () => options.dispatch("archive-chat"),
+    },
   ];
 
   const paneActions: MenuItemConstructorOptions[] = [
@@ -105,11 +118,15 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
         ? [
             ...fileActions,
             { type: "separator" },
+            ...chatActions,
+            { type: "separator" },
             ...paneActions,
             { role: "close", accelerator: "Shift+CommandOrControl+W" },
           ]
         : [
             ...fileActions,
+            { type: "separator" },
+            ...chatActions,
             { type: "separator" },
             ...paneActions,
             { type: "separator" },

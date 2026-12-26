@@ -10,6 +10,7 @@ export interface BrowserSurfaceState {
   readonly error: BrowserPageError | undefined;
   readonly agentHolders: number;
   readonly shared: boolean;
+  readonly driver: string | undefined;
   readonly emulation: BrowserEmulation;
   readonly fullscreen: boolean;
   readonly deniedPermissions: readonly string[];
@@ -29,7 +30,7 @@ export interface BrowserDownload {
   readonly path: string;
   readonly received: number;
   readonly total: number;
-  readonly state: "progressing" | "completed" | "cancelled" | "interrupted";
+  readonly state: "progressing" | "completed" | "cancelled" | "interrupted" | "blocked";
 }
 
 export interface BrowserFindResult {
@@ -55,6 +56,7 @@ export type BrowserMenuAction =
   | BrowserAction
   | "hard-reload"
   | "toggle-bookmarks"
+  | "toggle-history"
   | "close-tabs"
   | "chat-screenshot"
   | "chat-console";
@@ -206,6 +208,7 @@ export interface BrowserBridge {
   menu(input: {
     surface: string;
     bookmarksVisible: boolean;
+    historyVisible: boolean;
     x: number;
     y: number;
     owner: string | null;
@@ -221,6 +224,7 @@ export interface BrowserBridge {
     text: string;
     direction: "next" | "previous";
   }): Promise<BrowserFindResult>;
+  download(input: { surface: string; url: string }): Promise<void>;
   cancelDownload(input: { surface: string; id: string }): Promise<void>;
   login(input: {
     surface: string;
@@ -247,6 +251,7 @@ export const BROWSER_CHANNELS = {
   emulate: "nyte-browser:emulate",
   excerpt: "nyte-browser:excerpt",
   find: "nyte-browser:find",
+  download: "nyte-browser:download",
   cancelDownload: "nyte-browser:cancel-download",
   login: "nyte-browser:login",
   history: "nyte-browser:history",

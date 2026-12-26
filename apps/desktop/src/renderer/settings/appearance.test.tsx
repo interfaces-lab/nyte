@@ -3,11 +3,12 @@
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { toast } from "@nyte-ai/ui/toast";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { NYTE_PALETTE, preferences } from "../theme/appearance-store.ts";
 import { initTheme } from "../theme/init-theme.ts";
 import { AppearanceSettings } from "./appearance.tsx";
-import { chooseCodeTheme } from "./code-theme.tsx";
+import { chooseCodeTheme, importCodeTheme } from "./code-theme.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -105,14 +106,6 @@ test("Mode picks System, Light or Dark for the window", async () => {
 
   expect(preferences.theme.get()).toBe("dark");
   preferences.theme.set("light");
-});
-
-test("no control is left for pointer cursors, font smoothing or reduce transparency", async () => {
-  const host = await render(<AppearanceSettings />);
-
-  expect(host.textContent).not.toContain("pointer cursors");
-  expect(host.textContent).not.toContain("Font smoothing");
-  expect(host.textContent).not.toContain("Reduce transparency");
 });
 
 test("a preset sets both modes, and Nyte takes the window back to the built-in tokens", async () => {
@@ -275,4 +268,23 @@ test("an imported code theme is chosen for its mode, and removing it returns to 
   expect(preferences.importedThemes.get()).toEqual([]);
   expect(preferences.themes.get().light).toEqual({ source: "nyte" });
   expect(root.style.getPropertyValue("--nyte-bg-base")).toBe("");
+});
+
+test("a code theme imported for the mode that isn't on screen says where it went", async () => {
+  startLight();
+  const said = vi.spyOn(toast, "add");
+  const file = new File(
+    [JSON.stringify({ name: "Ink", type: "dark", colors: { "editor.background": "#101010" } })],
+    "ink.json",
+  );
+
+  await importCodeTheme(file, "light");
+  expect(preferences.themes.get().dark).toEqual({ source: "imported", name: "Ink" });
+  expect(said).toHaveBeenCalledExactlyOnceWith({
+    type: "success",
+    title: "Added Ink for dark mode",
+  });
+
+  await importCodeTheme(file, "dark");
+  expect(said).toHaveBeenCalledOnce();
 });

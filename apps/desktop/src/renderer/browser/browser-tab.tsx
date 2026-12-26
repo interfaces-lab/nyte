@@ -4,6 +4,7 @@ import { defineTabView } from "../workbench/tab-views.ts";
 import { workbench } from "../workbench/store.ts";
 import { displayAddress } from "./browser-address.ts";
 import { browserBridge } from "./browser-bridge.ts";
+import { bringGuestHere } from "./browser-guests.tsx";
 import { browserSurface } from "./browser-kind.ts";
 import {
   closeBrowserTabs,
@@ -28,6 +29,7 @@ defineTabView({
     return !title || title.startsWith(file ? PREVIEW_SCHEME : host) ? (file ?? host) : title;
   },
   facts: (tab, label) => ({ title: `${label}\n${displayAddress(tab.url)}` }),
+  press: (tab) => bringGuestHere(browserSurface(tab)),
   launch: {
     repeats: true,
     offered: () => browserBridge() !== undefined,

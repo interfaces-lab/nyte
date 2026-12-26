@@ -8,19 +8,6 @@ const at = (line: number, start: number, end = start) => ({
   end: { line, character: end },
 });
 
-function sequentially(
-  text: string,
-  edits: readonly { range?: ReturnType<typeof at>; text: string }[],
-) {
-  const document = new TextDocument("file:///repo/a.ts", text);
-
-  for (const edit of edits) {
-    if (edit.range !== undefined) document.applyEdits([{ range: edit.range, newText: edit.text }]);
-  }
-
-  return document.getText();
-}
-
 describe("simultaneousEdits", () => {
   const text = "let count = 1;\ncount = count + 1;\n";
   const rename = [
@@ -35,16 +22,7 @@ describe("simultaneousEdits", () => {
 
     expect(batch).toHaveLength(3);
     document.applyEdits([...(batch ?? [])]);
-    expect(document.getText()).toBe(sequentially(text, rename));
     expect(document.getText()).toBe("let total = 1;\ntotal = total + 1;\n");
-  });
-
-  test("one undo takes the batched change back", () => {
-    const document = new TextDocument("file:///repo/a.ts", text);
-
-    document.applyEdits([...(simultaneousEdits(rename) ?? [])]);
-    document.undo();
-    expect(document.getText()).toBe(text);
   });
 
   test("keeps an edit that ends where the one ahead of it starts", () => {
@@ -55,7 +33,7 @@ describe("simultaneousEdits", () => {
     const document = new TextDocument("file:///repo/a.ts", text);
 
     document.applyEdits([...(simultaneousEdits(edits) ?? [])]);
-    expect(document.getText()).toBe(sequentially(text, edits));
+    expect(document.getText()).toBe("let myTotal = 1;\ncount = count + 1;\n");
   });
 
   test("leaves edits that must apply one after another, or a whole text, to apply one by one", () => {

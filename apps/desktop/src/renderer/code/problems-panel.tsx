@@ -30,7 +30,7 @@ interface ProblemsSource {
 }
 
 interface ProblemsPanelProps extends ProblemsSource {
-  readonly onSelect: (path: string, line: number) => void;
+  readonly onSelect: (path: string, line: number, column: number) => void;
   readonly onClose: () => void;
 }
 
@@ -185,10 +185,12 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
               Checking open files…
             </p>
           )
-        ) : visible.length === 0 ? (
+        ) : diagnostics.length === 0 && checked.nothing === true ? null : visible.length === 0 ? (
           <p {...props(text.sm, styles.empty)}>
             {diagnostics.length === 0
-              ? "No problems in open files."
+              ? checked.note === undefined
+                ? "No problems in open files."
+                : "No problems in the files that were checked."
               : filter === "errors"
                 ? "No errors."
                 : "No warnings."}
@@ -203,11 +205,11 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
               <Row
                 key={`${entry.path}:${String(entry.line)}:${String(entry.column)}:${entry.severity}:${String(index)}`}
                 interactive
-                title={`${entry.message} — ${fullLocation}`}
+                title={`${entry.message}\n${fullLocation}`}
               >
                 <Row.Primary
                   aria-label={`${entry.severity}: ${entry.message}, ${fullLocation}`}
-                  onClick={() => onSelect(entry.path, entry.line)}
+                  onClick={() => onSelect(entry.path, entry.line, entry.column)}
                 >
                   <Row.Leading>
                     <DiagnosticIcon severity={entry.severity} size="sm" />

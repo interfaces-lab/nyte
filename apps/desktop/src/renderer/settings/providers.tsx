@@ -2,7 +2,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { StoreModel } from "@nyte-ai/sdk/server";
-import { useRef, useState } from "react";
+import { useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -27,7 +27,12 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ConnectionMenu, ConnectionRow } from "./connection-list.tsx";
-import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
+import {
+  cancelLogin,
+  startLogin,
+  useGoingLogins,
+  useLoginAttempt,
+} from "../account/login-attempts.ts";
 import type { LoginMethod } from "../account/login-attempts.ts";
 import { AddProviderDialog } from "./add-provider.tsx";
 import { providerGroups, providerState } from "./provider-state.ts";
@@ -229,6 +234,12 @@ function InlineForm({
 
         if (!pending && ready) onSubmit(value);
       }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
     >
       <div {...props(signInStyles.keyRow)}>
         {secret ? (
@@ -239,7 +250,7 @@ function InlineForm({
         <Button type="submit" variant="solid" tone="primary" loading={pending} disabled={!ready}>
           {submitLabel}
         </Button>
-        <Button variant="outline" disabled={pending} onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -248,7 +259,7 @@ function InlineForm({
   );
 }
 
-function ProviderRow({
+export function ProviderRow({
   connection,
   provider,
   models,
@@ -283,7 +294,11 @@ function ProviderRow({
       if (outcome.kind === "cancelled") return;
       setKeyFormOpen(false);
       if (adding) setModelsOpen(true);
-      toast.add({ type: "success", title: `Connected to ${provider.name}` });
+      toast.add(
+        outcome.note === undefined
+          ? { type: "success", title: `Connected to ${provider.name}` }
+          : { type: "warning", title: `Saved the ${provider.name} key`, description: outcome.note },
+      );
     },
     onError: (error) =>
       toast.add({
@@ -386,10 +401,10 @@ function ProviderRow({
           : harness
             ? `No models yet. Sign in inside ${provider.name}`
             : undefined
-        : agent
+        : agent || harness
           ? signsInHere
             ? "Sign in to connect"
-            : `Sign in from ${provider.name} itself`
+            : `Signed out. Sign in from ${provider.name} itself`
           : (popular?.description ??
             (browser !== undefined && apiKey !== undefined
               ? "Sign in, or add an API key"
@@ -634,6 +649,26 @@ export function ProvidersSettings({
 }): ReactElement | null {
   const [finding, setFinding] = useState(false);
   const [adding, setAdding] = useState<string>();
+  const going = useGoingLogins();
+  const signedOut =
+    catalog?.providers.some(
+      (provider) =>
+        runsOwnLoop(provider.kind) && !provider.configured && provider.sign_in.length === 0,
+    ) === true;
+  const lookAgain = useEffectEvent((only: "signed out" | "any") => {
+    if (only === "any" || signedOut) {
+      void connection.call("models.refresh", {}).catch(() => undefined);
+    }
+  });
+
+  useMountEffect(() => {
+    const onFocus = (): void => lookAgain("signed out");
+
+    lookAgain("any");
+    window.addEventListener("focus", onFocus);
+
+    return () => window.removeEventListener("focus", onFocus);
+  });
 
   if (catalog === undefined) {
     if (error === undefined) return null;
@@ -650,8 +685,10 @@ export function ProvidersSettings({
     popularProviders.map((entry) => entry.id),
   );
   const addable = [...groups.suggested, ...groups.rest];
-  const pending = addable.find((provider) => provider.id === adding);
-  const modelProviders = pending === undefined ? groups.added : [...groups.added, pending];
+  const pending = addable.filter(
+    (provider) => provider.id === adding || going.includes(provider.id),
+  );
+  const modelProviders = [...groups.added, ...pending];
 
   const rows = (providers: typeof catalog.providers): ReactElement => (
     <div {...props(settingsPatterns.group, styles.providerList)}>
@@ -662,7 +699,7 @@ export function ProvidersSettings({
           provider={provider}
           models={catalog.models.filter((option) => option.provider === provider.id)}
           switchedOff={catalog.disabled.includes(provider.id)}
-          adding={provider.id === adding}
+          adding={pending.includes(provider)}
           onDismiss={() => setAdding(undefined)}
         />
       ))}

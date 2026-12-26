@@ -96,7 +96,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-async function render(connection: Connection): Promise<HTMLElement> {
+async function render(connection: Connection, view: ModelsView = VIEW): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -104,7 +104,7 @@ async function render(connection: Connection): Promise<HTMLElement> {
     root.render(
       <ProvidersSettings
         connection={connection}
-        catalog={toModelCatalog(VIEW)}
+        catalog={toModelCatalog(view)}
         error={undefined}
       />,
     ),
@@ -156,7 +156,6 @@ test("added providers, harnesses and ACP agents share one list, problems show as
 
   expect(agents.textContent).not.toContain("Anthropic");
   expect(agents.textContent).toContain("Claude Code");
-  expect(agents.textContent).not.toContain("Installed");
   expect(agents.textContent).toContain("Antigravity");
   expect(buttons(agents)).toEqual([
     "Add Provider…",
@@ -245,4 +244,50 @@ test("Add Provider offers the providers that aren't added, and the picked one si
     provider: "anthropic",
     method: "api_key",
   });
+});
+
+test("a sign-in left going keeps its provider in the list, and Cancel ends a key that waits", async () => {
+  const { connection } = signInConnection([]);
+  const first = await render(connection);
+
+  await addKey(first);
+  await press(first, "Cancel");
+  expect(section(first, "Providers").textContent).not.toContain("Anthropic");
+
+  await addKey(first);
+  for (const unmount of mounted.splice(0)) unmount();
+
+  const again = await render(connection);
+  const providers = section(again, "Providers");
+
+  expect(providers.textContent).toContain("Anthropic");
+  await press(providers, "Cancel");
+  await settle();
+  expect(providers.textContent).not.toContain("Anthropic");
+});
+
+async function addKey(first: HTMLElement): Promise<void> {
+  await press(section(first, "Providers"), "Add Provider…");
+  await pick("Anthropic");
+  const field = first.querySelector<HTMLInputElement>('input[aria-label="API key"]');
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "sk-1");
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(first, "Save API Key");
+}
+
+test("an agent that is signed out is listed with where to sign in, and looked for again on return", async () => {
+  const { sent, connection } = signInConnection([]);
+  const host = await render(connection, {
+    ...VIEW,
+    providers: [provider("codex-cli", "Codex", { kind: "harness", configured: false, models: [] })],
+  });
+  const looks = (): number => sent.filter((each) => each.method === "models.refresh").length;
+
+  expect(host.textContent).toContain("Signed out. Sign in from Codex itself");
+  expect(looks()).toBe(1);
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(looks()).toBe(2);
 });

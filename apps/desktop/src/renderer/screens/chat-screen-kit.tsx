@@ -4,6 +4,7 @@ import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { vi } from "vitest";
 import { ChatScreen } from "./chat-screen.tsx";
 import { ChatStage } from "./chat-stage.tsx";
 import { TrustDialogHost } from "./folder-trust.tsx";
@@ -183,7 +184,7 @@ function tree(fake: Fake, props: Partial<ChatScreenProps>): ReactElement {
         fallbackFolder={props.fallbackFolder}
         mac
         screen={{
-          modelsView: undefined,
+          modelsView: props.modelsView,
           activityRecords: props.activityRecords ?? [],
           chats: props.chats ?? [],
           onOpenChat: props.onOpenChat,
@@ -233,4 +234,34 @@ export async function render(
   await settle();
 
   return host;
+}
+
+export async function pick(form: HTMLFormElement, file: File): Promise<void> {
+  const input = form.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (input === null) throw new Error("no file input");
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
+export async function submit(form: HTMLFormElement): Promise<void> {
+  await act(async () => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+export function stubUpload(): { readonly urls: string[] } {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", (input: string | URL | Request) => {
+    urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+
+    return Promise.resolve(Response.json(shot));
+  });
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot" }));
+
+  return { urls };
 }

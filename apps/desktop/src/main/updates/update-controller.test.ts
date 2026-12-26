@@ -1,7 +1,7 @@
 import type { ServerActivity, UpdateState } from "../../shared/update-state.ts";
 import type { MessageBoxOptions } from "electron";
 import { describe, expect, test } from "vitest";
-import { createUpdateController } from "./update-controller.ts";
+import { createUpdateController, firstLine } from "./update-controller.ts";
 
 function setup({
   available = true,
@@ -9,31 +9,40 @@ function setup({
   prepare = async () => undefined,
 }: { available?: boolean; unreachable?: Error; prepare?: () => Promise<void> } = {}) {
   let activity: ServerActivity = { runs: 0, jobs: 0 };
-  let download = async (): Promise<string[]> => ["verified.zip"];
+  const feed = { version: "0.4.1" };
+  const archives = new Set<string>();
+  let download = async (): Promise<string[]> => [`/cache/Nyte-${feed.version}.zip`];
+  let restartFailure: Error | undefined;
   let response = 0;
   const states: UpdateState[] = [];
   const dialogs: MessageBoxOptions[] = [];
   const events: string[] = [];
-  const logs: string[] = [];
   let checks = 0;
-
-  const info = {
-    version: "0.4.1",
-    files: [],
-    path: "Nyte.zip",
-    sha512: "test",
-    releaseDate: "2026-09-04",
-  };
+  let downloads = 0;
 
   const controller = createUpdateController({
     updater: {
       checkForUpdates: async () => {
         checks++;
         if (unreachable !== undefined) throw unreachable;
+        const info = {
+          version: feed.version,
+          files: [],
+          path: "Nyte.zip",
+          sha512: "test",
+          releaseDate: "2026-09-04",
+        };
 
         return { isUpdateAvailable: available, updateInfo: info, versionInfo: info };
       },
-      downloadUpdate: () => download(),
+      downloadUpdate: async () => {
+        downloads++;
+        const paths = await download();
+
+        for (const path of paths) archives.add(path);
+
+        return paths;
+      },
     },
     currentVersion: "0.4.0",
     activity: async () => activity,
@@ -42,6 +51,7 @@ function setup({
       await prepare();
     },
     restart: () => {
+      if (restartFailure !== undefined) throw restartFailure;
       events.push("install");
 
       return true;
@@ -54,24 +64,27 @@ function setup({
 
       return { response };
     },
-    log: (event) => {
-      logs.push(event);
-    },
-    exists: () => true,
+    log: () => undefined,
+    exists: (path) => archives.has(path),
   });
 
   return {
     controller,
+    feed,
+    archives,
     states,
     dialogs,
     events,
-    logs,
     checks: () => checks,
+    downloads: () => downloads,
     setActivity: (next: ServerActivity) => {
       activity = next;
     },
     setDownload: (next: () => Promise<string[]>) => {
       download = next;
+    },
+    setRestartFailure: (next: Error | undefined) => {
+      restartFailure = next;
     },
     setResponse: (next: number) => {
       response = next;
@@ -239,5 +252,89 @@ describe("desktop updates", () => {
       version: "0.4.1",
       message: "no space left",
     });
+  });
+
+  test("an install that fails to start says why, and a later click installs", async () => {
+    const harness = setup();
+
+    await harness.controller.check();
+    harness.setRestartFailure(new Error("ENOENT: the cached update was deleted"));
+    await harness.controller.click();
+
+    expect(harness.controller.state()).toEqual({
+      kind: "failed",
+      version: "0.4.1",
+      message: "ENOENT: the cached update was deleted",
+    });
+
+    harness.setRestartFailure(undefined);
+    await harness.controller.click();
+    expect(harness.events).toEqual(["prepare", "prepare", "install"]);
+    expect(harness.controller.state()).toEqual({ kind: "installing", version: "0.4.1" });
+  });
+
+  test("an install that is called off, or that Nyte can't leave for, stays ready and is prepared once", async () => {
+    const harness = setup();
+
+    await harness.controller.check();
+    const installing = harness.controller.install(() => {
+      throw new Error("the owner is quitting");
+    });
+
+    harness.controller.callOff();
+    await installing;
+    expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
+
+    await harness.controller.install(() => false);
+    expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
+
+    await harness.controller.click();
+    expect(harness.events).toEqual(["prepare", "install"]);
+
+    harness.controller.callOff();
+    harness.feed.version = "0.4.2";
+    await harness.controller.check();
+    await harness.controller.click();
+    expect(harness.events).toEqual(["prepare", "install", "prepare", "install"]);
+  });
+
+  test("an update whose download has gone is downloaded again before it installs", async () => {
+    const harness = setup();
+
+    await harness.controller.check();
+    harness.archives.clear();
+
+    expect(harness.controller.downloaded()).toBe(false);
+    await harness.controller.relaunch();
+    expect(harness.events).toEqual([]);
+
+    await harness.controller.click();
+    expect(harness.downloads()).toBe(2);
+    expect(harness.events).toEqual(["prepare", "install"]);
+  });
+
+  test("a ready update gives way to a newer one, and only a newer one", async () => {
+    const harness = setup();
+
+    await harness.controller.check();
+    await harness.controller.check();
+    expect(harness.downloads()).toBe(1);
+    expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
+
+    harness.feed.version = "0.4.2";
+    await harness.controller.check();
+    expect(harness.downloads()).toBe(2);
+    expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.2" });
+    expect(harness.states).not.toContainEqual({ kind: "current" });
+  });
+
+  test("what an update error says keeps no credentials or query strings", () => {
+    expect(
+      firstLine(
+        new Error(
+          "HttpError: 403 https://user:secret@mirror.example/latest-mac.yml?token=ghp_1234#frag\nstack",
+        ),
+      ),
+    ).toBe("HttpError: 403 https://mirror.example/latest-mac.yml");
   });
 });

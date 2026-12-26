@@ -69,8 +69,17 @@ export function PaneTitle({
   );
 }
 
-export function PaneActions({ children }: { readonly children: ReactNode }): ReactElement {
-  return <span {...props(styles.actions)}>{children}</span>;
+export function PaneActions({
+  overTitle = false,
+  children,
+}: {
+  /** Leaves the header to its title in a pane without the focus, and draws over it when needed. */
+  readonly overTitle?: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <span {...props(styles.actions, overTitle && styles.actionsOverTitle)}>{children}</span>
+  );
 }
 
 export function PaneAction({

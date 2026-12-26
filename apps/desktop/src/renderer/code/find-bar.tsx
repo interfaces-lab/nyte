@@ -10,6 +10,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { primaryModifier } from "../language/hover-doc.tsx";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 
 interface FindBarProps {
   readonly editor: () => Editor<"file"> | undefined;
@@ -59,7 +61,7 @@ function invalidRegex(pattern: string, regex: boolean): boolean {
   }
 }
 
-function selectedQueryText(current: Editor<"file"> | undefined): string {
+export function selectedQueryText(current: Editor<"file"> | undefined): string {
   const editState = current?.getEditState();
   const selection = current?.getViewState().selections?.at(-1);
 
@@ -75,13 +77,16 @@ function selectMatchSpan(current: Editor<"file">, span: MatchSpan): void {
 
   if (doc === undefined) return;
 
-  current.setSelections([
-    {
-      start: doc.positionAt(span[0]),
-      end: doc.positionAt(span[1]),
-      direction: "forward",
-    },
-  ]);
+  current.setSelections(
+    [
+      {
+        start: doc.positionAt(span[0]),
+        end: doc.positionAt(span[1]),
+        direction: "forward",
+      },
+    ],
+    { preserveFocus: true },
+  );
 }
 
 function searchEditor(
@@ -304,7 +309,10 @@ function OpenFindBar({
           return;
         }
 
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+        if (
+          primaryModifier(event, getShellBridge().platform === "darwin") &&
+          event.key.toLowerCase() === "f"
+        ) {
           event.preventDefault();
           event.stopPropagation();
 
@@ -375,7 +383,7 @@ function OpenFindBar({
           iconOnly
           icon="arrow-up"
           size="sm"
-          aria-label="Previous match"
+          aria-label="Previous Match"
           aria-keyshortcuts="Shift+Enter"
           disabled={!found}
           onClick={() => navigate("previous")}
@@ -384,7 +392,7 @@ function OpenFindBar({
           iconOnly
           icon="arrow-down"
           size="sm"
-          aria-label="Next match"
+          aria-label="Next Match"
           aria-keyshortcuts="Enter"
           disabled={!found}
           onClick={() => navigate("next")}

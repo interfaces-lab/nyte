@@ -87,7 +87,7 @@ function importedWithout(theme: VscodeTheme): VscodeTheme[] {
     .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme);
 }
 
-export async function importCodeTheme(file: File): Promise<void> {
+export async function importCodeTheme(file: File, shown: ColorScheme): Promise<void> {
   const content = await file.text();
 
   try {
@@ -98,6 +98,9 @@ export async function importCodeTheme(file: File): Promise<void> {
       ...preferences.themes.get(),
       [theme.scheme]: { source: "imported", name: theme.name },
     });
+    if (theme.scheme !== shown) {
+      toast.add({ type: "success", title: `Added ${theme.name} for ${theme.scheme} mode` });
+    }
   } catch (cause) {
     toast.add({
       type: "error",
@@ -177,7 +180,7 @@ export function CodeThemeRow(): ReactElement {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
 
-            if (file !== undefined) void importCodeTheme(file);
+            if (file !== undefined) void importCodeTheme(file, scheme);
           }}
         />
         {removable !== undefined && (

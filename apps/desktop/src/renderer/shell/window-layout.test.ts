@@ -186,7 +186,10 @@ test("a desk emptied elsewhere gets one New Chat back", async () => {
   expect(changes(server)[0]?.params).toMatchObject({
     ops: [{ kind: "tab.open", new_tab: { id: "tab-desk_main-4" } }],
   });
-  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "draft", draft: "draft-desk_main-4" }]);
+  const [pane] = shownPanes(store.getSnapshot());
+
+  expect(pane).toMatchObject({ kind: "draft", draft: "draft-desk_main-4" });
+  expect(Date.now() - (pane?.kind === "draft" ? (pane.started_at ?? 0) : 0)).toBeLessThan(60_000);
   stop();
 });
 

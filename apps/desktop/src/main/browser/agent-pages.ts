@@ -5,7 +5,7 @@ import type { WebContents } from "electron";
 import type { ServiceHandlers } from "@nyte-ai/sdk/server";
 import { agentSurface, webUrl } from "../../shared/browser-contract.ts";
 import type { BrowserEvent, BrowserNavigationAction } from "../../shared/browser-contract.ts";
-import type { BrowserHolder } from "../../shared/browser-agent.ts";
+import type { BrowserHolder, BrowserOwner } from "../../shared/browser-agent.ts";
 import {
   capturePageRetrying,
   keepingKeyboard,
@@ -20,7 +20,7 @@ import { PageDriver } from "./page-driver.ts";
 export interface AgentSurfaces {
   readonly emit: (event: BrowserEvent) => void;
   surface(id: string): Surface | undefined;
-  retain(id: string, holder: BrowserHolder): Surface;
+  retain(id: string, holder: BrowserHolder, owner: BrowserOwner): Surface;
   release(id: string, holder: BrowserHolder): void;
   load(surface: Surface, url: string): void;
   navigate(input: { readonly surface: string; readonly action: BrowserNavigationAction }): void;
@@ -29,6 +29,7 @@ export interface AgentSurfaces {
   sharedWith(folder: string): readonly Surface[];
   reclaimIdle(): void;
   touch(surface: Surface): void;
+  driven(surface: Surface, chat: string): void;
 }
 
 export interface BrowserPages {
@@ -73,6 +74,12 @@ export const NO_WINDOW =
 
 const STAYED =
   "The page has changes the owner made and hasn't saved, so it didn't leave. Ask them before leaving it.";
+
+const DESIGN_MODE =
+  "The owner has Design Mode on in this page, which takes every click, so nothing was done. Ask them to turn it off.";
+
+const DOWNLOAD_BLOCKED =
+  "The page started a download, which was blocked. The owner can start it from the page's tab.";
 
 const OPEN_LOAD_MS = 10_000;
 const TEXT_POLL_MS = 250;
@@ -162,7 +169,12 @@ export function agentBrowserPages(options: {
   const interrupted = new WeakMap<Surface, Promise<string>>();
   let nextPage = 1;
 
-  const openPage = (chat: string, url: string, another: boolean): Page => {
+  const openPage = (
+    chat: string,
+    folder: string | undefined,
+    url: string,
+    another: boolean,
+  ): Page => {
     const held = chats.get(chat) ?? { pages: new Set<string>(), last: undefined };
     const last =
       held.last === undefined ? undefined : surfaces.surface(agentSurface(chat, held.last));
@@ -174,7 +186,11 @@ export function agentBrowserPages(options: {
     }
 
     const id = (another || busy ? undefined : held.last) ?? `p${String(nextPage++)}`;
-    const surface = surfaces.retain(agentSurface(chat, id), { kind: "session", session: chat });
+    const surface = surfaces.retain(
+      agentSurface(chat, id),
+      { kind: "session", session: chat },
+      folder === undefined ? { kind: "home" } : { kind: "project", path: folder },
+    );
 
     surfaces.load(surface, url);
 
@@ -188,8 +204,11 @@ export function agentBrowserPages(options: {
     return { id, surface };
   };
 
+  const chatFolder = (chat: string): Promise<string | undefined> =>
+    options.folder(chat).catch(() => undefined);
+
   const sharedPages = async (chat: string): Promise<readonly Page[]> => {
-    const folder = await options.folder(chat).catch(() => undefined);
+    const folder = await chatFolder(chat);
 
     return folder === undefined
       ? []
@@ -283,6 +302,7 @@ export function agentBrowserPages(options: {
       return result;
     } finally {
       surface.operations -= 1;
+      surface.agentLeftAt = Date.now();
       surfaces.touch(surface);
       if (surface.operations === 0) liveGuest(surface)?.setBackgroundThrottling(true);
       surfaces.place(surface);
@@ -317,9 +337,17 @@ export function agentBrowserPages(options: {
       return untilDialog(page, run(driver, contents));
     });
 
-  const doSteps = (page: Page, signal: AbortSignal, steps: readonly Step[]): Promise<string> => {
+  const doSteps = async (
+    page: Page,
+    signal: AbortSignal,
+    steps: readonly Step[],
+  ): Promise<string> => {
+    if (page.surface.design.on && steps.some(({ action }) => action === "click")) {
+      throw new Error(DESIGN_MODE);
+    }
     page.surface.pressed.splice(0);
     page.surface.stayed = false;
+    page.surface.downloadBlocked = false;
 
     return drive(page, signal, async (driver, contents) => {
       const url = contents.getURL();
@@ -355,6 +383,8 @@ export function agentBrowserPages(options: {
       }
 
       if (page.surface.stayed) said.push(STAYED);
+
+      if (page.surface.downloadBlocked) said.push(DOWNLOAD_BLOCKED);
 
       if (choseFile) {
         said.push("The page asked for a file. Only the person can choose one: ask them to.");
@@ -393,7 +423,8 @@ export function agentBrowserPages(options: {
     const args = { ...params.args, action } as Step;
 
     if (action === "open") {
-      const page = openPage(chat, targetUrl(required(args, "url")), args.new === true);
+      const url = targetUrl(required(args, "url"));
+      const page = openPage(chat, await chatFolder(chat), url, args.new === true);
       const text = await drive(page, signal, (driver, contents) =>
         arrive(page, signal, driver, contents),
       );
@@ -417,6 +448,8 @@ export function agentBrowserPages(options: {
     if (action === "pages") return { text: await openPages(chat) };
 
     const page = await findPage(chat, args.page);
+
+    if (page.shared === true) surfaces.driven(page.surface, chat);
     const answer = (text: string): { text: string; page: string } => ({ text, page: page.id });
 
     switch (action) {

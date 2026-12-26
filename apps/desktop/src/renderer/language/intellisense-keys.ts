@@ -31,6 +31,7 @@ export function editorKeyCommand(event: KeyChord, mac: boolean): EditorKeyComman
 
     return undefined;
   }
+  if (event.key === "Escape" && alt && !ctrl && !meta && !shift) return "triggerCompletion";
   if (event.key === "F12" && !alt) {
     if (!ctrl && !meta) return shift ? "findReferences" : "goToDefinition";
 

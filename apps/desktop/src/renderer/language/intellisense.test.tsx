@@ -1,0 +1,284 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Editor } from "@nyte-ai/ui/diffs/edit";
+import { act } from "react";
+import type { KeyboardEvent } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useIntellisense } from "./intellisense.ts";
+import type { IntellisenseController } from "./intellisense.ts";
+import { canRename } from "./intellisense-rename.ts";
+import type { DefinitionTarget, LspPosition } from "./lsp.ts";
+
+const LINE = "export const greet = 1;";
+
+const NAME = { start: { line: 0, character: 13 }, end: { line: 0, character: 18 } };
+
+interface Asked {
+  readonly method: string;
+  readonly params: { readonly new_name?: string };
+  readonly signal: AbortSignal | undefined;
+  readonly resolve: (value: unknown) => void;
+  readonly reject: (cause: Error) => void;
+}
+
+let unmount = (): void => undefined;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  unmount();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function editing(path = "src/greet.ts") {
+  const asked: Asked[] = [];
+  const went: DefinitionTarget[] = [];
+  const applied: unknown[] = [];
+  let caret: LspPosition = { line: 0, character: 15 };
+  let version = 1;
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls the editor makes, answered by the test
+  const connection = {
+    supports: () => true,
+    call: (
+      method: string,
+      params: Asked["params"] & { readonly method?: string },
+      options?: { readonly signal?: AbortSignal },
+    ) => {
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      const signal = options?.signal;
+
+      signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      asked.push({
+        method: params.method ?? method,
+        params,
+        signal,
+        resolve: (value) => resolve(method === "language.request" ? { result: value } : value),
+        reject,
+      });
+
+      return promise;
+    },
+  } as unknown as Connection;
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the parts of the editor the popups read
+  const editor = {
+    getText: () => LINE,
+    getViewState: () => ({ selections: [{ start: caret, end: caret, direction: 0 }] }),
+    getEditState: () => ({
+      document: {
+        version,
+        lineCount: 1,
+        getLineText: () => LINE,
+        normalizeEol: (text: string) => text,
+      },
+    }),
+    getRangeRect: () => new DOMRect(10, 10, 10, 10),
+    applyEdits: (edits: unknown) => applied.push(edits),
+    focus: () => undefined,
+  } as unknown as Editor<"file">;
+  let held: IntellisenseController | undefined;
+  const View = ({ active }: { readonly active: boolean }): null => {
+    held = useIntellisense({
+      connection,
+      folder: "/repo",
+      path,
+      editor: () => editor,
+      flushed: () => Promise.resolve(),
+      onNavigate: (target) => went.push(target),
+      active,
+    });
+
+    return null;
+  };
+  const root = createRoot(document.createElement("div"));
+  const render = (active: boolean): void => act(() => root.render(<View active={active} />));
+
+  render(true);
+  unmount = () => act(() => root.unmount());
+  const controller = (): IntellisenseController => {
+    if (held === undefined) throw new Error("not rendered");
+
+    return held;
+  };
+  const settle = (ms = 0): Promise<unknown> => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  return {
+    asked,
+    went,
+    applied,
+    settle,
+    leave: () => render(false),
+    popup: () => controller().popupProps.popup,
+    says: () => {
+      const popup = controller().popupProps.popup;
+
+      return popup?.kind === "message" ? [popup.message, popup.detail] : popup?.kind;
+    },
+    answer: async (value: unknown): Promise<void> => {
+      asked.at(-1)?.resolve(value);
+      await settle();
+    },
+    fail: async (reason: string): Promise<void> => {
+      asked.at(-1)?.reject(new Error(reason));
+      await settle();
+    },
+    run: async (action: keyof IntellisenseController["actions"], wait = 0): Promise<void> => {
+      act(() => void controller().actions[action]());
+      await settle(wait);
+    },
+    rename: async (name: string): Promise<void> => {
+      act(() => controller().popupProps.onSubmitRename(name));
+      await settle();
+    },
+    cancel: () => act(() => controller().popupProps.onCancelRename()),
+    escape: () =>
+      act(() => {
+        // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the fields of a key press the editor reads
+        controller().onKeyDown({
+          key: "Escape",
+          nativeEvent: { isComposing: false },
+          preventDefault: () => undefined,
+          stopPropagation: () => undefined,
+        } as unknown as KeyboardEvent<HTMLElement>);
+      }),
+    type: (text: string) =>
+      act(() => {
+        version += 1;
+        controller().onEditChange([
+          {
+            start: caret.character,
+            end: caret.character,
+            range: { start: caret, end: caret },
+            text,
+          },
+        ]);
+      }),
+    move: (character: number) =>
+      act(() => {
+        caret = { line: 0, character };
+        controller().onSelectionChange();
+      }),
+  };
+}
+
+test("closing the field of a rename that runs stops the rename", async () => {
+  const view = editing();
+
+  await view.run("startRename");
+  await view.answer({ range: NAME, placeholder: "greet" });
+  await view.rename("salute");
+  expect(view.popup()).toMatchObject({ kind: "rename", busy: true });
+  expect(view.asked.at(-1)).toMatchObject({ method: "language.rename" });
+  expect(view.asked.at(-1)?.signal?.aborted).toBe(false);
+
+  view.cancel();
+  await view.settle();
+  expect(view.asked.at(-1)?.signal?.aborted).toBe(true);
+  expect(view.popup()).toBeUndefined();
+});
+
+test("a name the language can't have is refused in the field, which stays open", async () => {
+  const view = editing();
+
+  await view.run("startRename");
+  await view.answer({ range: NAME, placeholder: "greet" });
+  await view.rename("go/add.go");
+  expect(view.popup()).toMatchObject({
+    kind: "rename",
+    busy: false,
+    problem: "“go/add.go” can’t be a name here.",
+  });
+  expect(view.asked.map(({ method }) => method)).toEqual(["textDocument/prepareRename"]);
+
+  await view.rename("salute");
+  expect(view.asked.at(-1)?.params.new_name).toBe("salute");
+  expect(view.popup()).toMatchObject({ kind: "rename", busy: true, problem: undefined });
+});
+
+test.each([
+  ["a.ts", "greet", "my names", false],
+  ["a.tsx", "greet", "9lives", false],
+  ["a.ts", "greet", "$größe", true],
+  ["a.ts", "#secret", "#hidden", true],
+  ["a.ts", "./greet", "./other file", true],
+  ["a.py", "greet", "$greet", false],
+  ["a.go", "greet", "my names", true],
+])("in %s %s may become %s: %s", (path, from, to, may) => {
+  expect(canRename(path, from, to)).toBe(may);
+});
+
+test("typing or moving the caret drops a lookup, whose late answer then goes nowhere", async () => {
+  const view = editing();
+  const found = { uri: "file:///repo/src/other.ts", range: NAME };
+
+  await view.run("goToDefinition", 400);
+  expect(view.says()).toEqual(["Resolving definition…", undefined]);
+  view.type("x");
+  await view.answer(found);
+  expect([view.says(), view.went]).toEqual([undefined, []]);
+
+  await view.run("goToDefinition");
+  view.move(3);
+  await view.answer(found);
+  expect(view.went).toEqual([]);
+
+  await view.run("goToDefinition");
+  await view.answer(found);
+  expect(view.went).toMatchObject([{ path: "src/other.ts", line: 1, column: 14 }]);
+});
+
+test("suggestions asked for by hand say that they are looked for, and why there are none", async () => {
+  const view = editing();
+
+  await view.run("triggerCompletion", 400);
+  expect(view.says()).toEqual(["Finding suggestions…", undefined]);
+  await view.fail("a.py needs a language server that isn't installed");
+  expect(view.says()).toEqual([
+    "Couldn’t find suggestions",
+    "a.py needs a language server that isn't installed",
+  ]);
+
+  await view.run("triggerCompletion", 400);
+  view.escape();
+  expect(view.says()).toBeUndefined();
+  expect(view.asked.at(-1)?.signal?.aborted).toBe(true);
+});
+
+test("formatting says that it waits, that nothing changed, and that typing dropped it", async () => {
+  const view = editing();
+
+  await view.run("formatDocument", 400);
+  expect(view.says()).toEqual(["Formatting…", undefined]);
+  await view.answer([]);
+  expect(view.says()).toEqual(["Already formatted", undefined]);
+
+  await view.run("formatDocument", 400);
+  view.type("x");
+  expect(view.says()).toEqual(["Formatting…", undefined]);
+  await view.answer([{ range: NAME, newText: "hello" }]);
+  expect(view.says()).toEqual(["Not formatted", "The text changed before the answer came."]);
+  expect(view.applied).toEqual([]);
+
+  await view.run("formatDocument");
+  await view.answer([{ range: NAME, newText: "hello" }]);
+  expect(view.applied).toEqual([[{ range: NAME, newText: "hello" }]]);
+  expect(view.says()).toBeUndefined();
+});
+
+test("a file that goes behind another closes its popup and stops what it looks up", async () => {
+  const view = editing();
+
+  await view.run("findReferences");
+  await view.answer([{ uri: "file:///repo/src/other.ts", range: NAME }]);
+  expect(view.says()).toBe("locations");
+  const search = view.asked.find(({ method }) => method === "language.uses");
+
+  view.leave();
+  expect(view.says()).toBeUndefined();
+  expect(search?.signal?.aborted).toBe(true);
+});

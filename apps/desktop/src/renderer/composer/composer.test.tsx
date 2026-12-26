@@ -12,7 +12,6 @@ import { Composer } from "./composer.tsx";
 import { mentionFile } from "../lib/use-folder-files.ts";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
 import type { DraftWorktree } from "./drafts.ts";
-import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
@@ -167,7 +166,7 @@ describe("ChatModelChip", () => {
 });
 
 describe("Composer", () => {
-  it("renders new-chat variant with default placeholder and disabled send when empty", () => {
+  it("renders new-chat variant with default placeholder and send button", () => {
     const html = render(
       <Composer
         variant="new-chat"
@@ -180,7 +179,6 @@ describe("Composer", () => {
     expect(html).toContain("Ask Nyte, or type / for skills and @ for context");
     expect(html).toContain('aria-label="Add to Message"');
     expect(html).toContain('data-testid="send-button"');
-    expect(html).toContain("disabled");
     expect(html).not.toContain('data-testid="stop-button"');
   });
 
@@ -520,23 +518,13 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
     expect(html).not.toContain("data-context-meter");
   });
 
-  it("shows how full the chat's model context is, against its own model or the default", () => {
-    const own = chatContext(
-      150_000,
-      { provider: "anthropic", id: "claude-haiku-4-5" },
-      SAMPLE_MODELS_VIEW,
+  it("shows how full the model's context is", () => {
+    const html = renderToStaticMarkup(
+      <ComposerFooterBar repository={undefined} context={{ tokens: 150_000, window: 200_000 }} />,
     );
-    const html = renderToStaticMarkup(<ComposerFooterBar repository={undefined} context={own} />);
 
-    expect(own).toEqual({ tokens: 150_000, window: 200_000 });
     expect(html).toContain("75% used");
     expect(html).toContain("150K / 200K");
-    expect(chatContext(170_000, undefined, SAMPLE_MODELS_VIEW)).toEqual({
-      tokens: 170_000,
-      window: 200_000,
-    });
-    expect(chatContext(undefined, undefined, SAMPLE_MODELS_VIEW)).toBeUndefined();
-    expect(chatContext(10, { provider: "gone", id: "x" }, SAMPLE_MODELS_VIEW)).toBeUndefined();
   });
 
   it("warns once the context is 80% full", () => {
@@ -734,6 +722,75 @@ describe("Mention suggestions", () => {
     expect(status?.textContent).toBe("No context found");
     expect(listbox?.contains(status ?? null)).toBe(false);
     expect([...(listbox?.children ?? [])].every((child) => child.role === "option")).toBe(true);
+  });
+
+  it("lets Enter send a message whose last word matches nothing, and picks when something matches", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    const sent: string[] = [];
+    const deliveries: string[] = [];
+
+    function Field(): ReactElement {
+      const [document, setDocument] = useState(EMPTY);
+
+      return (
+        <Composer
+          variant="follow-up"
+          document={document}
+          onDocumentChange={setDocument}
+          onSubmit={(payload) => {
+            sent.push(payload.text);
+            deliveries.push(payload.delivery);
+            setDocument(EMPTY);
+          }}
+          suggestionCatalog={{
+            status: "ready",
+            data: {
+              commands: [{ name: "compact", description: "Summarize the chat.", owner: "" }],
+              skills: [],
+            },
+          }}
+          mentionFiles={{
+            status: "ready",
+            data: [mentionFile("/Users/dev/nyte", { path: "README.md", kind: "file" })],
+          }}
+        />
+      );
+    }
+    render(<Field />);
+    const field = document.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (field === null) throw new Error("no field");
+    const write = async (value: string): Promise<void> => {
+      await act(async () => {
+        const paragraph = field.querySelector("p");
+        if (paragraph === null) throw new Error("no paragraph");
+        paragraph.textContent = value;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await settle();
+    };
+    const enter = async (metaKey = false): Promise<void> => {
+      await act(async () => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", metaKey, bubbles: true, cancelable: true }),
+        );
+      });
+      await settle();
+    };
+
+    for (const message of ["look in /usr/local", "ask @bob"]) {
+      await write(message);
+      expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+      await enter();
+      expect(sent.at(-1)).toBe(message);
+    }
+    await write("check /tmp/build.log");
+    await enter(true);
+    expect(sent.at(-1)).toBe("check /tmp/build.log");
+    expect(deliveries).toEqual(["steer", "steer", "queue"]);
+
+    await write("read @READ");
+    await enter();
+    expect(sent).toHaveLength(3);
   });
 
   it("previews a file's path, and a skill only when its row cuts the description", async () => {

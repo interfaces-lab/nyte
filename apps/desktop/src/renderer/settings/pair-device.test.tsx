@@ -25,7 +25,10 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function fakeConnection(window: TailscaleWindow): {
+function fakeConnection(
+  window: TailscaleWindow,
+  { closes, refuses = false }: { readonly closes?: Promise<void>; readonly refuses?: boolean } = {},
+): {
   readonly calls: { readonly method: string; readonly params: unknown }[];
   readonly connection: Connection;
 } {
@@ -33,6 +36,10 @@ function fakeConnection(window: TailscaleWindow): {
   const stub = {
     async *watch(_method: string, _params: unknown, call: { signal: AbortSignal }) {
       yield { window, devices: [] };
+      if (closes !== undefined) {
+        await closes;
+        yield { devices: [] };
+      }
       await new Promise((resolve) => call.signal.addEventListener("abort", resolve));
     },
     call: (method: string, params: unknown) => {
@@ -45,6 +52,9 @@ function fakeConnection(window: TailscaleWindow): {
           ),
           until: UNTIL,
         });
+      }
+      if (refuses && method === "server.pairing.confirm") {
+        return Promise.reject(new Error("No device with that key is waiting to pair."));
       }
       if (method === "server.version") return Promise.resolve({ name: "Studio" });
       return Promise.resolve({});
@@ -135,4 +145,31 @@ test("Turn Away rejects the device and keeps the window open for another", async
     params: { device: "nodekey:abc" },
   });
   expect(document.body.textContent).not.toContain("Paired with this Mac");
+});
+
+test("a code the server no longer has open is taken down", async () => {
+  const closes = Promise.withResolvers<void>();
+  const fake = fakeConnection({ until: UNTIL, requests: [] }, { closes: closes.promise });
+  await render(fake.connection);
+  expect(document.querySelector('[aria-label="Pairing QR code"]')).not.toBeNull();
+
+  closes.resolve();
+  await settle();
+  expect(document.querySelector('[aria-label="Pairing QR code"]')).toBeNull();
+  expect(document.body.textContent).toContain("This code no longer works.");
+  expect(button("Show New Code")).toBeDefined();
+});
+
+test("a Pair that fails says why in the dialog", async () => {
+  const fake = fakeConnection(
+    { until: UNTIL, requests: [{ device: "nodekey:abc", name: "iPhone", code: "123456" }] },
+    { refuses: true },
+  );
+  await render(fake.connection);
+
+  await act(async () => button("Pair").click());
+  await settle();
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+    "Couldn't pair iPhone: No device with that key is waiting to pair.",
+  );
 });

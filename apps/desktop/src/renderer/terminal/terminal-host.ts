@@ -24,7 +24,17 @@ function serverSocketUrl(path: string, search: string, location: Location): stri
   return url.href;
 }
 
-function deviceName(platform: string): string {
+const NAME_BYTES = 64;
+
+function deviceName(connection: Connection): string {
+  const state = connection.state.get();
+  const name = state.kind === "open" ? state.server.name : "";
+  const fits = name !== "" && new TextEncoder().encode(name).length <= NAME_BYTES;
+
+  return fits ? name : platformName(getShellBridge().platform);
+}
+
+function platformName(platform: string): string {
   switch (platform) {
     case "darwin":
       return "Mac";
@@ -72,7 +82,13 @@ export function terminalHost(connection: Connection): TerminalHost {
   let host = hosts.get(connection);
 
   if (host === undefined) {
-    host = { connection, open: openBrowserSocket, name: deviceName(getShellBridge().platform) };
+    host = {
+      connection,
+      open: openBrowserSocket,
+      get name() {
+        return deviceName(connection);
+      },
+    };
     hosts.set(connection, host);
   }
 

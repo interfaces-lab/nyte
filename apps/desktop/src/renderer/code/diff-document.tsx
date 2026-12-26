@@ -1,20 +1,30 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import type { WorkspaceChanged } from "@nyte-ai/sdk/server";
+import { EMPTY_TREE, namesRepository, patchContent } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
-import type { FileDiffMetadata, PostRenderPhase } from "@nyte-ai/ui/diffs";
-import { FileDiff } from "@nyte-ai/ui/diffs/react";
+import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
+import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
+import { CodeView } from "@nyte-ai/ui/diffs/react";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
 import { useCodeHighlighterOptions } from "../editing/syntax-themes.ts";
 import { create, props } from "@stylexjs/stylex";
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactElement, Ref } from "react";
-import { DIFF_SEPARATOR_CSS, applyDiffScopes } from "../shared/diff-view.tsx";
+import { DIFF_SEPARATOR_CSS, applyDiffScopes, diffMetrics } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
 import { fileDiff, patchDiffs } from "./git-pierre.ts";
 import { useDisplayMode } from "./appearance.ts";
-import { errorMessage } from "../../shared/error-message.ts";
+import { useRead } from "../workbench/git.ts";
+import { toRepoPath } from "./git.ts";
+import type { WorkspaceFeed } from "./workspace-feed.ts";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { DiffStyle } from "./split-layout.ts";
@@ -29,14 +39,100 @@ ${DIFF_SEPARATOR_CSS}
 `;
 
 type DiffLoad =
-  | { readonly kind: "loading" }
-  | { readonly kind: "empty" }
-  | { readonly kind: "binary" }
-  | { readonly kind: "ready"; readonly diffs: readonly FileDiffMetadata[] }
-  | { readonly kind: "error"; readonly message: string };
+  | { readonly kind: "unchanged" }
+  | { readonly kind: "notice"; readonly text: string }
+  | { readonly kind: "ready"; readonly id: string; readonly diffs: readonly FileDiffMetadata[] };
 
-function onDiffPostRender(...[node, , phase]: [HTMLElement, unknown, PostRenderPhase]): void {
-  if (phase !== "unmount") applyDiffScopes(node);
+function tooLarge(limit: number): DiffLoad {
+  return {
+    kind: "notice",
+    text: `This diff is larger than ${String(Math.round(limit / 1_000_000))} MB, so it isn’t shown.`,
+  };
+}
+
+function noticeWithoutLines(change: WorkspaceChanged): string {
+  if (change.patch?.includes("\nold mode ") === true) return "Only the file’s permissions changed.";
+  if (change.from !== undefined) return `The file was renamed from ${change.from}.`;
+
+  return "The file is empty.";
+}
+
+export async function readDiff(
+  connection: Pick<Connection, "call">,
+  input: { readonly folder: string; readonly path: string; readonly old: string },
+): Promise<DiffLoad> {
+  const { folder, path, old } = input;
+
+  if (namesRepository(path)) {
+    return { kind: "notice", text: "This folder is a Git repository of its own." };
+  }
+
+  const { patches } = await connection.call("git.patches", {
+    folder,
+    old,
+    new: "worktree",
+    paths: [path],
+  });
+
+  const change = patches.find((candidate) => candidate.path === path);
+
+  if (change === undefined) return { kind: "unchanged" };
+  const content = patchContent(change);
+
+  switch (content.kind) {
+    case "binary":
+      return { kind: "notice", text: "This is a binary file, so there are no lines to show." };
+    case "too_large":
+      return tooLarge(content.limit);
+    case "empty":
+      return { kind: "notice", text: noticeWithoutLines(change) };
+    case "text": {
+      const diffs = patchDiffs(change, "worktree");
+
+      return diffs.some((diff) => diff.hunks.length > 0)
+        ? { kind: "ready", id: change.id, diffs }
+        : { kind: "notice", text: noticeWithoutLines(change) };
+    }
+    case "conflicted": {
+      const sides = await connection.call("git.file", { folder, old, new: "worktree", path });
+
+      if (sides.old?.binary === true || sides.new?.binary === true) {
+        return { kind: "notice", text: "This is a binary file, so there are no lines to show." };
+      }
+
+      return sides.old?.truncated === true || sides.new?.truncated === true
+        ? tooLarge(SIDE_LIMIT)
+        : { kind: "ready", id: change.id, diffs: [fileDiff(change, sides, "worktree")] };
+    }
+
+    default: {
+      const exhaustive: never = content;
+
+      return exhaustive;
+    }
+  }
+}
+
+const SIDE_LIMIT = 4 << 20;
+
+const PLAIN_TEXT_OVER_LINES = 5000;
+
+const NO_HEADER = "0px";
+
+const LAYOUT = { ...DEFAULT_CODE_VIEW_LAYOUT, paddingTop: 0 };
+
+const versions = new WeakMap<readonly FileDiffMetadata[], number>();
+
+let nextVersion = 0;
+
+function versionFor(diffs: readonly FileDiffMetadata[]): number {
+  const known = versions.get(diffs);
+
+  if (known !== undefined) return known;
+  nextVersion += 1;
+  versions.set(diffs, nextVersion);
+
+  return nextVersion;
 }
 
 export interface DiffDocumentHandle {
@@ -46,6 +142,7 @@ export interface DiffDocumentHandle {
 export function DiffDocumentView({
   ref,
   connection,
+  feed,
   folder,
   path,
   diffStyle,
@@ -55,205 +152,129 @@ export function DiffDocumentView({
 }: {
   readonly ref?: Ref<DiffDocumentHandle>;
   readonly connection: Connection;
+  readonly feed: Pick<WorkspaceFeed, "subscribe" | "get">;
   readonly folder: string;
   readonly path: string;
   readonly diffStyle: DiffStyle;
   readonly settings: DeviceSettings;
   readonly active?: boolean;
   readonly onOpenFile: (path: string) => void;
-}): ReactElement {
+}): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
-
-  return (
-    <DiffSession
-      key={`${path}:${String(attempt)}`}
-      ref={ref}
-      connection={connection}
-      folder={folder}
-      path={path}
-      diffStyle={diffStyle}
-      settings={settings}
-      active={active}
-      onOpenFile={onOpenFile}
-      onRetry={() => setAttempt((count) => count + 1)}
-    />
-  );
-}
-
-function DiffSession({
-  ref,
-  connection,
-  folder,
-  path,
-  diffStyle,
-  settings,
-  active,
-  onOpenFile,
-  onRetry,
-}: {
-  readonly ref?: Ref<DiffDocumentHandle>;
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly path: string;
-  readonly diffStyle: DiffStyle;
-  readonly settings: DeviceSettings;
-  readonly active: boolean;
-  readonly onOpenFile: (path: string) => void;
-  readonly onRetry: () => void;
-}): ReactElement {
-  const [load, setLoad] = useState<DiffLoad>({ kind: "loading" });
-  const scroller = useRef<HTMLDivElement>(null);
+  const { changes, git, repository } = useSyncExternalStore(feed.subscribe, feed.get);
+  const container = useRef<HTMLDivElement | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef(active);
   const mode = useDisplayMode(settings);
   const lineNumbers = useDeviceSetting(settings.fileLineNumbers);
   const wordWrap = useDeviceSetting(settings.fileWordWrap);
+  const codeFontSize = useDeviceSetting(settings.codeFontSize);
   const highlighter = useCodeHighlighterOptions();
+  const old = repository?.head === undefined ? EMPTY_TREE : "HEAD";
+  const changed = changes.find((file) => file.path === path);
+
+  const version =
+    changed === undefined ? (git.unlisted > 0 ? git.cursor : "unchanged") : changed.id;
+
+  const read = useRead(
+    git.read ? [folder, path, old, version, String(attempt)].join("\u0000") : undefined,
+    async () => readDiff(connection, { folder, path: toRepoPath(path, folder, repository), old }),
+  );
+
+  const load = read.data;
 
   useImperativeHandle(ref, () => ({
     focus() {
-      if (scroller.current !== null) {
-        pendingFocus.current = false;
-        scroller.current.focus({ preventScroll: true });
-      } else {
-        pendingFocus.current = true;
-      }
+      pendingFocus.current = container.current === null;
+      container.current?.focus({ preventScroll: true });
     },
   }));
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- focuses the diff scroller once it mounts while this tab is active
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- focuses the diff's scroller once it mounts while this tab is active
   useLayoutEffect(() => {
-    if (load.kind !== "ready" || !active || !pendingFocus.current) return;
+    if (container.current === null || !active || !pendingFocus.current) return;
     pendingFocus.current = false;
-    scroller.current?.focus({ preventScroll: true });
-  }, [active, load.kind]);
+    container.current.focus({ preventScroll: true });
+  }, [active, load?.kind]);
 
-  useMountEffect(() => {
-    const stop = new AbortController();
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- gives the diffs their change colours on the root they inherit from
+  useLayoutEffect(() => {
+    if (root.current !== null) applyDiffScopes(root.current);
+  }, [mode, load?.kind]);
 
-    void (async () => {
-      const answered = await connection.call(
-        "git.patches",
-        { folder, old: "HEAD", new: "worktree", paths: [path] },
-        { signal: stop.signal },
-      );
+  const failure = read.error?.message ?? (git.read ? undefined : (git.failure ?? undefined));
 
-      if (stop.signal.aborted) return;
-      const change = answered.patches[0];
-
-      if (change === undefined) {
-        setLoad({ kind: "empty" });
-
-        return;
-      }
-
-      if (change.binary === true) {
-        setLoad({ kind: "binary" });
-
-        return;
-      }
-
-      const parsed = patchDiffs(change, "worktree");
-
-      if (parsed.length > 0) {
-        setLoad({ kind: "ready", diffs: parsed });
-
-        return;
-      }
-
-      const sides = await connection.call(
-        "git.file",
-        { folder, old: "HEAD", new: "worktree", path },
-        { signal: stop.signal },
-      );
-
-      if (stop.signal.aborted) return;
-      if (sides.old?.binary === true || sides.new?.binary === true) {
-        setLoad({ kind: "binary" });
-
-        return;
-      }
-
-      setLoad({ kind: "ready", diffs: [fileDiff(change, sides, "worktree")] });
-    })().catch((cause: unknown) => {
-      if (!stop.signal.aborted) setLoad({ kind: "error", message: errorMessage(cause) });
-    });
-
-    return () => stop.abort();
-  });
-
-  if (load.kind === "loading") {
-    return <div {...props(styles.state)}>Loading diff…</div>;
-  }
-
-  if (load.kind === "empty") {
-    return (
-      <div {...props(styles.state)}>
-        <p {...props(styles.message)}>No uncommitted changes in {path}.</p>
-        <Button size="sm" variant="outline" onClick={() => onOpenFile(path)}>
-          Open File
-        </Button>
-      </div>
-    );
-  }
-
-  if (load.kind === "binary") {
-    return (
-      <div {...props(styles.state)}>
-        <p {...props(styles.message)}>Binary file diff cannot be displayed for {path}.</p>
-      </div>
-    );
-  }
-
-  if (load.kind === "error") {
+  if (failure !== undefined) {
     return (
       <div role="alert" {...props(styles.state)}>
-        <p {...props(styles.message)}>{load.message}</p>
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <p {...props(styles.message)}>{failure}</p>
+        <Button size="sm" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
           Try Again
         </Button>
       </div>
     );
   }
 
-  const diffOptions = {
-    ...highlighter,
-    themeType: mode,
-    diffStyle,
-    diffIndicators: "bars" as const,
-    lineDiffType: "word" as const,
-    disableFileHeader: true,
-    disableLineNumbers: !lineNumbers,
-    overflow: wordWrap ? ("wrap" as const) : ("scroll" as const),
-    unsafeCSS: SHADOW_CSS,
-    onPostRender: onDiffPostRender,
-  };
+  if (load === undefined) return <div {...props(styles.state)}>Loading diff…</div>;
+
+  if (load.kind !== "ready") {
+    return (
+      <div {...props(styles.state)}>
+        <p {...props(styles.message)}>
+          {load.kind === "unchanged" ? `No uncommitted changes in ${path}.` : load.text}
+        </p>
+        {changed?.status !== "deleted" && !namesRepository(path) && (
+          <Button size="sm" variant="outline" onClick={() => onOpenFile(path)}>
+            Open File
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <div ref={scroller} tabIndex={-1} {...props(styles.scroller)}>
-      {load.diffs.map((diff, index) => (
-        <FileDiff
-          key={`${String(index)}:${diff.name}`}
-          disableWorkerPool
-          fileDiff={diff}
-          className={props(diffStyles.patch, styles.diff).className}
-          options={diffOptions}
-        />
-      ))}
+    <div ref={root} {...props(styles.root)}>
+      <CodeView
+        disableWorkerPool
+        items={load.diffs.map((diff, index) => ({
+          id: `${String(index)}:${diff.name}`,
+          type: "diff",
+          fileDiff: diff,
+          version: versionFor(load.diffs),
+        }))}
+        className={props(diffStyles.patch, styles.scroller).className}
+        containerRef={(node: HTMLDivElement | null) => {
+          container.current = node;
+          if (node !== null) node.tabIndex = -1;
+        }}
+        options={{
+          ...highlighter,
+          themeType: mode,
+          diffStyle,
+          diffIndicators: "bars",
+          lineDiffType: "word",
+          disableFileHeader: true,
+          disableLineNumbers: !lineNumbers,
+          overflow: wordWrap ? "wrap" : "scroll",
+          tokenizeMaxLength: PLAIN_TEXT_OVER_LINES,
+          itemMetrics: diffMetrics(codeFontSize, NO_HEADER),
+          layout: LAYOUT,
+          unsafeCSS: SHADOW_CSS,
+        }}
+      />
     </div>
   );
 }
 
 const styles = create({
+  root: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   scroller: {
-    display: "flex",
-    flexDirection: "column",
     flex: 1,
+    height: "100%",
     minWidth: 0,
     minHeight: 0,
     overflow: "auto",
     outline: "none",
-  },
-  diff: {
     "--diffs-bg-buffer-override": "transparent",
     "--diffs-bg-context-override": "transparent",
     "--diffs-bg-context-gutter-override": "transparent",

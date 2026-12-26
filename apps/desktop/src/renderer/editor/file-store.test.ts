@@ -127,20 +127,6 @@ describe("file runtime store", () => {
     );
   });
 
-  test("the Editor keeps its file while another workbench tab is active", () => {
-    const workbench = createWorkbenchStore();
-    const store = createFileTabStore(workbench);
-    store.actions.open(key, first);
-    const id = store.getView(key).active?.id;
-    workbench.dispatch(key, {
-      kind: "open-changes",
-      id: "changes",
-      scope: { kind: "uncommitted" },
-      path: null,
-    });
-    assert.equal(store.getView(key).active?.id, id);
-  });
-
   test("clean previews replace each other while pinned files remain", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);

@@ -61,6 +61,7 @@ export interface Surface {
   host: HostingWindow | undefined;
   destroyed: boolean;
   operations: number;
+  agentLeftAt: number;
   captures: number;
   lastUse: number;
   error: BrowserSurfaceState["error"];
@@ -83,7 +84,10 @@ export interface Surface {
   design: BrowserDesign;
   emulation: BrowserEmulation;
   shared: string | undefined;
+  driver: string | undefined;
   stayed: boolean;
+  downloadBlocked: boolean;
+  allowedDownload: string | undefined;
   published:
     | { readonly state: BrowserSurfaceState; readonly window: HostWindow | undefined }
     | undefined;
@@ -108,7 +112,9 @@ export function countHolders(
   return [...surface.holders.values()].filter((holder) => holder.kind === kind).length;
 }
 
-export function agentWorks(surface: Surface): boolean {
+type AgentUse = Pick<Surface, "holders" | "operations" | "shared">;
+
+export function agentWorks(surface: AgentUse): boolean {
   return (
     surface.operations > 0 && (surface.shared !== undefined || countHolders(surface, "session") > 0)
   );
@@ -116,6 +122,24 @@ export function agentWorks(surface: Surface): boolean {
 
 export function followsTabPolicy(surface: Pick<Surface, "holders">): boolean {
   return countHolders(surface, "tab") > 0;
+}
+
+const CLICK_LASTS_MS = 5000;
+
+export function mayDownload(
+  surface: AgentUse & Pick<Surface, "agentLeftAt" | "allowedDownload">,
+  item: { readonly url: string; readonly clicked: boolean; readonly at: number },
+): boolean {
+  if (!followsTabPolicy(surface)) return false;
+
+  if (surface.allowedDownload === item.url) return true;
+
+  if (agentWorks(surface)) return false;
+
+  return (
+    countHolders(surface, "session") === 0 ||
+    (item.clicked && item.at - surface.agentLeftAt > CLICK_LASTS_MS)
+  );
 }
 
 type HeldPage = Pick<Surface, "holders" | "home" | "visible">;
@@ -188,6 +212,7 @@ export function surfaceState(
     error: surface.error,
     agentHolders: countHolders(surface, "session"),
     shared: surface.shared !== undefined,
+    driver: surface.driver,
     emulation: surface.emulation,
     fullscreen: contents !== undefined && surface.fullscreen,
     deniedPermissions: [...surface.deniedPermissions],

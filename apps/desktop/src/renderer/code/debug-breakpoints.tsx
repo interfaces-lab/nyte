@@ -29,7 +29,8 @@ export function BreakpointList({
   const { breakpoints } = useSyncExternalStore(debug.breakpoints.subscribe, debug.breakpoints.get);
   const program = state.shown?.program;
   const held = useSyncExternalStore(program?.subscribe ?? NEVER, () => program?.get());
-  const chats = state.shown?.own === false ? held?.session.breakpoints : undefined;
+  const { others } = state;
+  const chats = state.shown?.chat !== undefined || state.shown?.handed === true;
   const exceptions = held?.exceptions ?? [];
   const live = held !== undefined && underDebugger(held) && held.session.status !== "starting";
   const [shown, setShown] = useState(open);
@@ -78,14 +79,34 @@ export function BreakpointList({
           ))}
         </div>
       )}
-      {chats !== undefined && chats.length > 0 && (
-        <div role="group" aria-label="The chat’s breakpoints" {...props(styles.list)}>
-          {chats.map((row) => (
-            <Row key={`${row.path}:${String(row.line)}`}>
+      {others.length > 0 && (
+        <div
+          role="group"
+          aria-label={chats ? "The chat’s breakpoints" : "Breakpoints set in another window"}
+          {...props(styles.list)}
+        >
+          {others.map((row) => (
+            <Row key={`${row.path}:${String(row.line)}`} revealActions>
               <Row.Label xstyle={styles.mono}>{placeLabel(row.path, row.line)}</Row.Label>
               <Row.Meta>
-                {row.bound ? "the chat’s" : `not bound: ${row.message ?? "no reason given"}`}
+                {row.bound
+                  ? chats
+                    ? "the chat’s"
+                    : "set in another window"
+                  : `not bound: ${row.message ?? "no reason given"}`}
               </Row.Meta>
+              {state.shown?.own === true && (
+                <Row.Actions>
+                  <Button
+                    size="2xs"
+                    variant="ghost"
+                    iconOnly
+                    icon="x"
+                    aria-label={`Clear breakpoint at ${row.path}:${String(row.line)}`}
+                    onClick={() => void debug.clear(row)}
+                  />
+                </Row.Actions>
+              )}
             </Row>
           ))}
         </div>

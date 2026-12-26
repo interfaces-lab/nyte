@@ -229,7 +229,7 @@ function oneTab(desk: Desk): readonly DeskOp[] {
             root: {
               kind: "pane",
               id: `pane-${key}`,
-              content: { kind: "draft", draft: `draft-${key}` },
+              content: { kind: "draft", draft: `draft-${key}`, started_at: Date.now() },
             },
           },
         },

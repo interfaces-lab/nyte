@@ -551,10 +551,10 @@
         "unchecked": [
           {
             "what": "web",
-            "why": "vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run"
+            "why": "vitest measures coverage with @vitest/coverage-v8, which is not installed: run npm install -D @vitest/coverage-v8. Its tests run without coverage"
           }
         ],
-        "reason": "web: vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run"
+        "reason": "web: vitest measures coverage with @vitest/coverage-v8, which is not installed: run npm install -D @vitest/coverage-v8. Its tests run without coverage"
       }
     }
   ],

@@ -3,10 +3,9 @@ import { getFiletypeFromFileName } from "@nyte-ai/ui/diffs";
 import type { TokenEventBase } from "@nyte-ai/ui/diffs";
 import type { Editor, EditorChange } from "@nyte-ai/ui/diffs/edit";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { continuesWord, WORD_CHARACTER, wordStart } from "./words.ts";
-import { indentUnit, TAB_COLUMNS } from "../editing/indentation.ts";
 import { lineText } from "../editing/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -24,8 +23,9 @@ import {
 } from "./hover-doc.tsx";
 import { editorKeyCommand } from "./intellisense-keys.ts";
 import type { EditorKeyCommand, KeyChord } from "./intellisense-keys.ts";
+import { formatEditor } from "./intellisense-format.ts";
 import { createNavigation } from "./intellisense-navigation.ts";
-import { createRename } from "./intellisense-rename.ts";
+import { createRename, NOTHING_TO_CHANGE } from "./intellisense-rename.ts";
 import type { LookupMode } from "./intellisense-navigation.ts";
 import {
   executeCommand,
@@ -36,12 +36,10 @@ import {
 import { requestDocumentSymbols } from "./lsp-navigation.ts";
 import {
   applyCompletionToEditor,
-  applyEditorEdits,
   applyWorkspaceEdit,
   rankCompletionCandidates,
   requestCodeActions,
   requestCompletions,
-  requestFormat,
   requestHover,
   resolveCodeAction,
   resolveCompletionItem,
@@ -59,6 +57,7 @@ import type {
   LspRange,
   WorkspaceEdit,
 } from "./lsp.ts";
+import type { CompletionQueryState, EditOutcome, RuntimeRefs } from "./intellisense-state.ts";
 import type {
   CompletionPopupState,
   IntellisensePopupState,
@@ -95,7 +94,7 @@ export interface IntellisenseController {
     readonly showCallHierarchy: () => void;
     readonly startRename: () => void;
     readonly openCodeActions: () => void;
-    readonly formatDocument: () => Promise<void>;
+    readonly formatDocument: () => void;
     readonly loadSymbols: () => Promise<readonly DocumentSymbol[]>;
   };
 }
@@ -115,38 +114,8 @@ interface UseIntellisenseOptions {
   readonly keys?: (event: KeyChord, mac: boolean) => EditorKeyCommand | undefined;
   /** Whether `onNavigate` can go to a file outside the folder. */
   readonly outside?: boolean;
-}
-
-interface CompletionQueryState {
-  readonly line: number;
-  readonly start: number;
-  readonly requested: LspPosition;
-  readonly explicit: boolean;
-}
-
-interface EditOutcome {
-  readonly edit: WorkspaceEdit | null;
-  readonly command: LspCommand | null;
-}
-
-interface RuntimeRefs {
-  session?: CompletionQueryState & { readonly result: CompletionResult };
-  asked?: CompletionQueryState;
-  rankedPos?: LspPosition;
-  compTicket: number;
-  compTimer?: ReturnType<typeof setTimeout>;
-  compAbort?: AbortController;
-  resolveAbort?: AbortController;
-  resolveCache: Map<string, CompletionCandidate>;
-  popupTicket: number;
-  popupAbort?: AbortController;
-  hoverAbort?: AbortController;
-  dwellTimer?: ReturnType<typeof setTimeout>;
-  leaveTimer?: ReturnType<typeof setTimeout>;
-  hovered?: { readonly element: HTMLElement; readonly position: LspPosition };
-  linked?: HTMLElement;
-  modifierHeld: boolean;
-  applyingEdit: boolean;
+  /** False while the file is not the one in front, which closes its popups. */
+  readonly active?: boolean;
 }
 
 export function useIntellisense(options: UseIntellisenseOptions): IntellisenseController {
@@ -196,6 +165,10 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   };
   const currentCaret = (): LspPosition | undefined =>
     caretFromSelection(options.editor()?.getViewState().selections?.at(-1));
+  const caretRect = (): DOMRect => {
+    const caret = currentCaret();
+    return (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect();
+  };
   const caretInfo = (): { readonly position: LspPosition; readonly line: string } | undefined => {
     const editor = options.editor();
     const selections = editor?.getViewState().selections;
@@ -252,7 +225,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     r.popupTicket += 1;
     r.popupAbort?.abort();
     r.hoverAbort?.abort();
-    r.popupAbort = r.hoverAbort = undefined;
+    r.popupAbort = r.hoverAbort = r.looking = undefined;
     clearTimeout(r.dwellTimer);
     clearTimeout(r.leaveTimer);
     setPopup(undefined);
@@ -266,6 +239,42 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   const showMessage = (anchor: DOMRect, message: string, detail?: string): void => {
     setPopup({ kind: "message", anchor, message, detail, busy: false });
   };
+  const takePopup = (): { readonly signal: AbortSignal; readonly mine: number } => {
+    const r = refs.current;
+    const controller = new AbortController();
+
+    r.popupAbort?.abort();
+    r.popupAbort = controller;
+    r.looking = undefined;
+    r.popupTicket += 1;
+    return { signal: controller.signal, mine: r.popupTicket };
+  };
+  const waitInPopup = (
+    { signal, mine }: ReturnType<typeof takePopup>,
+    place: DOMRect,
+    busyLabel: string,
+    errorLabel: string,
+    answer: Promise<void>,
+  ): void => {
+    setPopup((cur) => (cur?.kind === "message" ? undefined : cur));
+    const timer = setTimeout(() => {
+      if (refs.current.popupTicket === mine) {
+        setPopup({ kind: "message", anchor: place, message: busyLabel, busy: true });
+      }
+    }, 300);
+    void answer
+      .catch((cause: unknown) => {
+        if (!signal.aborted && refs.current.popupTicket === mine) {
+          showMessage(place, errorLabel, errorMessage(cause));
+        }
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (refs.current.popupTicket !== mine) return;
+        refs.current.looking = undefined;
+        setPopup((cur) => (cur?.kind === "message" && cur.busy ? undefined : cur));
+      });
+  };
   const runPopupTask = (
     place: DOMRect,
     busyLabel: string,
@@ -274,24 +283,9 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   ): void => {
     closeCompletion();
     signatureHelp.close();
-    refs.current.popupAbort?.abort();
-    const controller = new AbortController();
-    refs.current.popupAbort = controller;
-    refs.current.popupTicket += 1;
-    const mine = refs.current.popupTicket;
-    const timer = setTimeout(() => {
-      if (refs.current.popupTicket === mine) {
-        setPopup({ kind: "message", anchor: place, message: busyLabel, busy: true });
-      }
-    }, 300);
-    void task(controller.signal, mine)
-      .then(() => clearTimeout(timer))
-      .catch((cause: unknown) => {
-        clearTimeout(timer);
-        if (!controller.signal.aborted && refs.current.popupTicket === mine) {
-          showMessage(place, errorLabel, errorMessage(cause));
-        }
-      });
+    const taken = takePopup();
+    refs.current.looking = { mine: taken.mine, caret: currentCaret() };
+    waitInPopup(taken, place, busyLabel, errorLabel, task(taken.signal, taken.mine));
   };
   const applyEdit = (edit: WorkspaceEdit): Promise<void> => {
     refs.current.applyingEdit = true;
@@ -311,7 +305,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         if (refs.current.popupTicket !== mine) return;
         const changes = workspaceEditChanges(edit) ? edit : null;
         if (changes === null && command === null) {
-          return showMessage(anchor, errorTitle, "No document edits returned.");
+          return showMessage(anchor, errorTitle, NOTHING_TO_CHANGE);
         }
         if (changes !== null) await applyEdit(changes);
         if (command !== null) await executeCommand({ ...fileReq(), command });
@@ -397,11 +391,18 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       ...posReq(at.position, controller.signal),
       triggerKind,
       triggerCharacter,
-    }).catch(() => undefined);
+    }).catch((cause: unknown) => {
+      if (explicit && !controller.signal.aborted) throw cause;
+      return undefined;
+    });
     if (refs.current.compTicket === mine && result !== undefined) {
       showCompletionSession({ ...query, result });
     }
   };
+  const triggerCompletion = (): void =>
+    runPopupTask(caretRect(), "Finding suggestions…", "Couldn’t find suggestions", () =>
+      beginCompletion(1, true),
+    );
   const refilterCompletion = (): void => {
     const current = refs.current.session;
     const at = caretInfo();
@@ -449,9 +450,8 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     if (command.command === "editor.action.triggerParameterHints") return signatureHelp.trigger(1);
     if (command.command === "editor.action.triggerSuggest") return void beginCompletion(1, false);
     void executeCommand({ ...fileReq(), command }).catch((cause: unknown) => {
-      const caret = currentCaret();
       showMessage(
-        (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect(),
+        caretRect(),
         `Cannot run ${command.title === "" ? command.command : command.title}`,
         errorMessage(cause),
       );
@@ -558,11 +558,8 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       setPopup,
       dismissToEditor,
       popupTicket: () => refs.current.popupTicket,
-      takePopupTicket: () => {
-        refs.current.popupTicket += 1;
-
-        return refs.current.popupTicket;
-      },
+      takePopup,
+      path: options.path,
       setApplyingEdit: (applying) => {
         refs.current.applyingEdit = applying;
       },
@@ -590,30 +587,27 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       },
     );
   };
-  const formatDocument = async (): Promise<void> => {
-    const editor = options.editor();
-    if (editor === undefined) return;
+  const formatDocument = (): void => {
+    const taken = takePopup();
     closeCompletion();
-    const caret = currentCaret();
-    const place = (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect();
-    const unit = indentUnit(options.path, editor.getText()) ?? "  ";
-    const usesTabs = unit === "\t";
-    const version = editor.getEditState()?.document.version;
-    try {
-      const edits = await requestFormat({
-        ...fileReq(),
-        tabSize: usesTabs ? TAB_COLUMNS : unit.length,
-        insertSpaces: !usesTabs,
-      });
-      if (editor !== options.editor() || editor.getEditState()?.document.version !== version) {
-        return;
-      }
-      refs.current.applyingEdit = true;
-      applyEditorEdits(editor, edits);
-      refs.current.applyingEdit = false;
-    } catch (cause: unknown) {
-      showMessage(place, "Format unavailable", errorMessage(cause));
-    }
+    signatureHelp.close();
+    waitInPopup(
+      taken,
+      caretRect(),
+      "Formatting…",
+      "Cannot format",
+      formatEditor({
+        editor: options.editor,
+        request: fileReq(taken.signal),
+        current: () => refs.current.popupTicket === taken.mine,
+        apply: (edit) => {
+          refs.current.applyingEdit = true;
+          edit();
+          refs.current.applyingEdit = false;
+        },
+        say: (message, detail) => showMessage(caretRect(), message, detail),
+      }),
+    );
   };
   const showHoverAtCaret = (): void => {
     const caret = currentCaret();
@@ -656,6 +650,17 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     };
   });
 
+  const wentBehind = useEffectEvent((): void => {
+    closeCompletion();
+    signatureHelp.close();
+    closePopup();
+  });
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the popups are in portals, which hiding the file's panel doesn't hide
+  useLayoutEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- it stops the lookups too, which are outside React
+    if (options.active === false) wentBehind();
+  }, [options.active]);
+
   const keepHoverOpen = (): void => clearTimeout(refs.current.leaveTimer);
   const scheduleHoverLeave = (): void => {
     clearTimeout(refs.current.leaveTimer);
@@ -684,7 +689,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     resolveSelected(nextItem);
   };
   const actions = {
-    triggerCompletion: () => void beginCompletion(1, true),
+    triggerCompletion,
     triggerParameterHints: () => signatureHelp.trigger(1),
     goToDefinition: (inSplit = false) => lookupAtCaret("definition", inSplit),
     goToTypeDefinition: () => lookupAtCaret("typeDefinition"),
@@ -734,8 +739,13 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         return consumeKey(event, () => void acceptCompletion(completion.selected));
       }
     }
-    if (event.key === "Escape") {
-      if (popup !== undefined) return consumeKey(event, dismissToEditor);
+    if (event.key === "Escape" && !event.altKey) {
+      if (popup !== undefined) {
+        return consumeKey(event, () => {
+          closeCompletion();
+          dismissToEditor();
+        });
+      }
       if (signature !== undefined) return consumeKey(event, () => signatureHelp.close());
       if (assists.snippetActive) return consumeKey(event, () => assists.endSnippet());
     }
@@ -764,6 +774,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     const assisting = assists.applying;
     assists.edited(changes, refs.current.applyingEdit);
     if (refs.current.applyingEdit || assisting) return;
+    if (refs.current.looking !== undefined) closePopup();
     dismissTransientHover();
     const change = changes.length === 1 ? changes[0] : undefined;
     const typed =
@@ -827,24 +838,12 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         options.onNavigate?.(target, inSplit);
       },
       onPickAction: (action) => {
-        if (
-          popup?.kind !== "actions" ||
-          popup.runningId !== null ||
-          action.disabledReason !== null
-        ) {
-          return;
-        }
+        if (popup?.kind !== "actions" || popup.runningId !== null) return;
         setPopup({ ...popup, runningId: action.id });
         applyCodeAction(popup.anchor, action);
       },
       onPickHoverAction: (action) => {
-        if (
-          popup?.kind !== "hover" ||
-          popup.runningActionId !== null ||
-          action.disabledReason !== null
-        ) {
-          return;
-        }
+        if (popup?.kind !== "hover" || popup.runningActionId !== null) return;
         clearTimeout(refs.current.leaveTimer);
         setPopup({ ...popup, pinned: true, runningActionId: action.id });
         applyCodeAction(popup.anchor, action);
@@ -870,7 +869,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       onSwitchCalls: (direction) => {
         if (popup?.kind !== "calls") return;
         const { anchor, item } = popup;
-        runPopupTask(anchor, "Finding calls…", "Cannot find calls", (signal, mine) =>
+        runPopupTask(anchor, "Finding calls…", "Couldn’t find calls", (signal, mine) =>
           navigation().loadCalls(anchor, item, direction, signal, mine),
         );
       },
@@ -948,6 +947,14 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       assists.caretMoved();
       if (refs.current.applyingEdit || assists.applying) return;
       signatureHelp.caretMoved();
+      const { looking } = refs.current;
+      const caret = currentCaret();
+      if (
+        looking !== undefined &&
+        (caret?.line !== looking.caret?.line || caret?.character !== looking.caret?.character)
+      ) {
+        closePopup();
+      }
       if (refs.current.session !== undefined) return refilterCompletion();
       const pending = refs.current.asked;
       const at = caretInfo();

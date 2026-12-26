@@ -8,6 +8,8 @@ export type ServerInterruption = "update" | "restart" | "stop";
 
 const ANSWER_MS = 3000;
 
+const STAYS_OFF = "Agents wait until you start it again or reopen Nyte.";
+
 const QUESTIONS: Readonly<
   Record<ServerInterruption, { readonly message: string; readonly confirm: string }>
 > = {
@@ -32,11 +34,12 @@ export async function writeServerQuestion(
   ]);
   const { message, confirm } = QUESTIONS[interruption];
   const safe = work !== undefined && !losesWork(work);
+  const costs = workSentence(work, (id) => providers.find((each) => each.id === id)?.name ?? id);
 
   return {
     type: safe ? "question" : "warning",
     message,
-    detail: workSentence(work, (id) => providers.find((each) => each.id === id)?.name ?? id),
+    detail: interruption === "stop" ? `${costs} ${STAYS_OFF}` : costs,
     buttons: [confirm, "Cancel"],
     defaultId: safe ? 0 : 1,
     cancelId: 1,

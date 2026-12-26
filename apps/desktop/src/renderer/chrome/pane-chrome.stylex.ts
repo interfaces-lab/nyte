@@ -8,6 +8,9 @@ const UNFOCUSED = ":not([data-focused])";
 
 const AT_REST = ":not([data-focused]):not(:hover):not(:has(:focus-visible))";
 
+const OVER_TABS =
+  ":not([data-focused]):is(:not(:hover), :has([data-editor-tabs]:hover)):not(:has(:focus-visible))";
+
 const RING = `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeQuaternary}`;
 
 export const paneChromeStyles = create({
@@ -78,6 +81,14 @@ export const paneChromeStyles = create({
     marginInlineStart: "auto",
     opacity: { default: 1, [when.ancestor(AT_REST, paneHost)]: 0 },
     WebkitAppRegion: "no-drag",
+  },
+  actionsOverTitle: {
+    position: { default: "static", [when.ancestor(UNFOCUSED, paneHost)]: "absolute" },
+    insetInlineEnd: `calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2)`,
+    borderRadius: radius.control,
+    backgroundColor: { default: null, [when.ancestor(UNFOCUSED, paneHost)]: role.bgBase },
+    opacity: { default: 1, [when.ancestor(OVER_TABS, paneHost)]: 0 },
+    pointerEvents: { default: null, [when.ancestor(OVER_TABS, paneHost)]: "none" },
   },
   body: {
     position: "relative",

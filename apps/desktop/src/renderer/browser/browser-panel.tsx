@@ -35,17 +35,17 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { browserBridge } from "./browser-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { useAgentDriving } from "./browser-agents.ts";
-import { focusGuest, placeGuest } from "./browser-guests.tsx";
+import { bringGuestHere, focusGuest, placeGuest, useGuestHere } from "./browser-guests.tsx";
 import {
   applyBrowserEvent,
   claimBrowserSurface,
-  forgetBrowserSurface,
+  leaveBrowserSurface,
   onBrowserKey,
   onBrowserPick,
   setBrowserFinding,
   useBrowserSurface,
 } from "./browser-surfaces.ts";
-import { DesignBar } from "./browser-design-bar.tsx";
+import { DesignBar, ExitDesignOnEscape } from "./browser-design-bar.tsx";
 import { CommentPopover } from "./browser-comment.tsx";
 import { placePage } from "./browser-device.ts";
 import { addPickToChat } from "./browser-pick.ts";
@@ -162,13 +162,6 @@ interface SurfaceHold {
   opened: boolean;
   url: string | undefined;
   released: boolean;
-}
-
-function releaseSurface(surface: string): void {
-  forgetBrowserSurface(surface);
-  void browserBridge()
-    ?.close({ surface })
-    .catch(() => undefined);
 }
 
 interface PagePlacement {
@@ -313,7 +306,8 @@ export function BrowserPanel({
   const { state, downloads, finding, login } = useBrowserSurface(surface);
   const history = useBrowserHistory(owner);
   const [historyVisible, setHistoryVisible] = useState(false);
-  const driving = useAgentDriving(surface);
+  const driving = useAgentDriving(surface, state?.driver);
+  const here = useGuestHere(surface);
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const stateUrl = state?.url;
@@ -340,7 +334,7 @@ export function BrowserPanel({
     return () => {
       hold.released = true;
       holdRef.current = undefined;
-      releaseSurface(surface);
+      leaveBrowserSurface(surface);
     };
   }, [surface]);
 
@@ -523,12 +517,14 @@ export function BrowserPanel({
       ?.menu({
         surface,
         bookmarksVisible: bookmarks.visible,
+        historyVisible,
         x: Math.round(rect.left),
         y: Math.round(rect.bottom),
         owner,
       })
       .then(async (action) => {
         if (action === "toggle-bookmarks") toggleBookmarkBar();
+        else if (action === "toggle-history") setHistoryVisible((shown) => !shown);
         else if (action === "hard-reload") navigate(action);
         else if (action === "close-tabs") onCloseAll();
         else if (action === "chat-screenshot" || action === "chat-console") {
@@ -550,7 +546,8 @@ export function BrowserPanel({
 
   const loading = state?.loading === true;
   const secure = state?.secure ?? "none";
-  const agentActive = (state?.agentHolders ?? 0) > 0 && driving;
+  const usedByAgent = (state?.agentHolders ?? 0) > 0 || state?.driver !== undefined;
+  const agentActive = usedByAgent && driving;
 
   return (
     <section
@@ -705,6 +702,9 @@ export function BrowserPanel({
           onPointerDone={page.focus}
         />
       )}
+      {showSurface && design.on && commenting === undefined && (
+        <ExitDesignOnEscape onExit={() => changeDesign({ kind: "off" })} />
+      )}
       {commenting !== undefined && showSurface && (
         <CommentPopover
           at={() => pickRect(commenting)}
@@ -775,6 +775,14 @@ export function BrowserPanel({
           {!hasPage && failure === undefined && (
             <div {...props(styles.message)}>
               <span {...props(styles.messageTitle)}>Type an address or a search</span>
+            </div>
+          )}
+          {showSurface && !here && (
+            <div {...props(styles.message)}>
+              <span {...props(styles.messageTitle)}>Shown in another window</span>
+              <Button variant="outline" onClick={() => bringGuestHere(surface)}>
+                Show Here
+              </Button>
             </div>
           )}
           {state?.error !== undefined && state.error.untrustedHost === undefined && (

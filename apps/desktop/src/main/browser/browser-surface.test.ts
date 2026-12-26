@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { dropHolder, leaveWindow, reportVisibility } from "./browser-surface.ts";
+import { dropHolder, leaveWindow, mayDownload, reportVisibility } from "./browser-surface.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
 import type { BrowserHolder } from "../../shared/browser-agent.ts";
 
@@ -33,4 +33,29 @@ test("a page shared by two windows' tabs stays held and shown until the window s
   assert.equal(leaveWindow(page, 1), "held");
   assert.deepEqual({ home: page.home, visible: page.visible }, { home: undefined, visible: false });
   assert.equal(dropHolder(page, agent), "unheld");
+});
+
+test("a page an agent holds downloads what the person clicks, and nothing the agent sets off", () => {
+  const url = "https://files.test/report.csv";
+  const page = (holders: readonly BrowserHolder[]): Parameters<typeof mayDownload>[0] => ({
+    holders: new Map(holders.map((holder) => [holderKey(holder), holder])),
+    operations: 0,
+    shared: undefined,
+    agentLeftAt: 10_000,
+    allowedDownload: undefined,
+  });
+  const agents = page([agent, tab(1)]);
+  const later = { url, clicked: true, at: 60_000 };
+
+  assert.equal(mayDownload(page([tab(1)]), { ...later, clicked: false }), true);
+  assert.equal(mayDownload(page([agent]), later), false);
+  assert.equal(mayDownload(agents, later), true);
+  assert.equal(mayDownload(agents, { ...later, clicked: false }), false);
+  assert.equal(mayDownload(agents, { ...later, at: 12_000 }), false);
+  assert.equal(mayDownload({ ...agents, operations: 1 }, later), false);
+  assert.equal(
+    mayDownload({ ...agents, allowedDownload: url }, { ...later, clicked: false }),
+    true,
+  );
+  assert.equal(mayDownload({ ...page([tab(1)]), shared: "t1", operations: 1 }, later), false);
 });

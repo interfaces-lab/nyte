@@ -1,43 +1,62 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { Events, Params } from "@nyte-ai/sdk/server";
-import { afterEach, expect, test } from "vitest";
+import type { Events, Params, Result } from "@nyte-ai/sdk/server";
+import { afterEach, expect, test, vi } from "vitest";
 import { createDocumentSession, openDocument } from "./document-session.ts";
-import type { DocumentOpening } from "./document-session.ts";
+import type { DocumentOpening, DocumentState } from "./document-session.ts";
 
 const stops: (() => void)[] = [];
 
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
+  vi.useRealTimers();
 });
+
+type Read = Partial<Result<"documents.read">> & { version: number; text: string };
 
 interface Answers {
   readonly change?: (params: Params<"documents.change">) => Promise<{ version: number }>;
-  readonly read?: () => { version: number; text: string };
+  readonly read?: () => Read | Promise<Read>;
   readonly opening?: (connection: Connection) => { readonly opening: DocumentOpening };
 }
 
 function open(answers: Answers = {}) {
   const sent: Params<"documents.change">[] = [];
+  const saves: unknown[] = [];
   const opened: string[] = [];
   const events: ((event: Events<"documents.open">) => void)[] = [];
+  const queued: Events<"documents.open">[] = [];
   const ready = Promise.withResolvers<void>();
   const seen = Promise.withResolvers<void>();
   const dirty = Promise.withResolvers<void>();
+  const states: DocumentState[] = [];
+  const moved: string[] = [];
+  const refused: string[] = [];
+  const link: { state: unknown } = { state: { kind: "open" } };
   const stub = {
+    state: { get: () => link.state },
+    supports: () => true,
     async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
       if (method === "documents.open") {
         opened.push(method);
         yield { version: 1, text: "# Notes\n\nOne\n", disk: "d" };
       }
       while (method === "documents.open" && call?.signal?.aborted !== true) {
-        yield await new Promise<Events<"documents.open">>((resolve) => events.push(resolve));
+        yield (
+          queued.shift() ??
+          (await new Promise<Events<"documents.open">>((resolve) => events.push(resolve)))
+        );
       }
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
     },
     call: (method: string, params: Params<"documents.change">) => {
       if (method === "documents.read" && answers.read !== undefined) {
         return Promise.resolve(answers.read());
+      }
+      if (method === "documents.save") {
+        saves.push(params);
+
+        return Promise.resolve({});
       }
       if (method !== "documents.change") return new Promise(() => undefined);
       sent.push(params);
@@ -55,7 +74,10 @@ function open(answers: Answers = {}) {
     ...answers.opening?.(connection),
     onReady: () => ready.resolve(),
     onError: ready.reject,
+    onMoved: (path) => moved.push(path),
+    onRefused: (cause) => refused.push(cause.message),
     onState: (state) => {
+      states.push(state);
       seen.resolve();
       if (state.dirty) dirty.resolve();
     },
@@ -69,10 +91,20 @@ function open(answers: Answers = {}) {
     stop,
     opened,
     sent,
+    saves,
+    states,
+    moved,
+    refused,
+    link,
     ready: ready.promise,
     seen: seen.promise,
     dirty: dirty.promise,
-    push: (event: Events<"documents.open">) => events.shift()?.(event),
+    push: (event: Events<"documents.open">): void => {
+      const waiting = events.shift();
+
+      if (waiting === undefined) queued.push(event);
+      else waiting(event);
+    },
   };
 }
 
@@ -104,6 +136,7 @@ test("a restarted server's document, numbered from 1 again, is taken when nothin
   session.edit("# Title\n\nOne\n");
   session.edit("# Title\n\nTwo\n");
   await session.flush();
+  push({ version: 3, from: 3, disk: "saved" });
   const heard = Promise.withResolvers<string>();
 
   session.subscribe(() => heard.resolve(session.text()));
@@ -243,4 +276,136 @@ test("what was typed last is sent though its view closed", async () => {
   await session.flush();
 
   expect(sent.map((call) => call.changes[0]?.text)).toEqual(["One!\n", "One!!\n"]);
+});
+
+test("an edit counts as unsaved before the server has it", async () => {
+  const answer = Promise.withResolvers<{ version: number }>();
+  const { session, ready } = open({ change: () => answer.promise });
+
+  await ready;
+  expect(session.unsaved()).toBe(false);
+  session.edit("# Notes\n\nTwo\n");
+  expect(session.unsaved()).toBe(true);
+  answer.resolve({ version: 2 });
+  await session.flush();
+  expect(session.unsaved()).toBe(false);
+});
+
+test("a file that changed while the server restarted is a conflict, and the text stays", async () => {
+  const resent = Promise.withResolvers<Params<"documents.change">>();
+  const { session, sent, ready, push } = open({
+    change: (params) => {
+      if (params.base !== undefined) resent.resolve(params);
+
+      return Promise.resolve({ version: params.version + 1 });
+    },
+  });
+
+  await ready;
+  session.edit("# Mine\n\nOne\n");
+  await session.flush();
+  push({ version: 2, from: 2, disk: "d", dirty: true, origin: sent[0]?.origin ?? "" });
+  push({ version: 1, text: "# Notes\n\nTheirs\n", disk: "e" });
+
+  expect(await resent.promise).toMatchObject({ version: 1, base: "# Notes\n\nOne\n" });
+  expect(session.text()).toBe("# Mine\n\nOne\n");
+  await session.flush();
+  session.edit("# Mine too\n\nOne\n");
+  await session.flush();
+  expect(sent.at(-1)?.base).toBeUndefined();
+});
+
+test("a file saved before the server restarted is the one its next edits are made from", async () => {
+  const { session, sent, states, ready, push } = open();
+
+  await ready;
+  session.edit("# Saved\n\nOne\n");
+  await session.flush();
+  push({ version: 2, from: 2, disk: "e" });
+  await expect.poll(() => states.at(-1)?.disk).toBe("e");
+  session.edit("# Saved\n\nMine\n");
+  await session.flush();
+  push({ version: 1, text: "# Saved\n\nTheirs\n", disk: "f" });
+  await expect.poll(() => sent.at(-1)?.base).toBe("# Saved\n\nOne\n");
+});
+
+test("text typed while the server was away is joined with the document it comes back with", async () => {
+  const { session, sent, ready, link } = open({
+    read: () => ({ version: 1, text: "Above\n# Notes\n\nOne\n", disk: "e" }),
+  });
+
+  await ready;
+  link.state = { kind: "open" };
+  session.edit("# Notes\n\nMine\n");
+  await session.flush();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ version: 1, base: "# Notes\n\nOne\n" });
+  expect(session.text()).toBe("# Notes\n\nMine\n");
+});
+
+test("a save is given up after ten seconds, and doesn't land when the server comes back", async () => {
+  vi.useFakeTimers();
+  const back = Promise.withResolvers<Read>();
+  const { session, sent, saves, ready, link } = open({ read: () => back.promise });
+
+  await ready;
+  link.state = { kind: "away" };
+  session.edit("# Notes\n\nMine\n");
+  const saving = expect(session.save(false)).rejects.toThrow("Couldn't reach the Nyte server");
+
+  await vi.advanceTimersByTimeAsync(10_000);
+  await saving;
+  back.resolve({ version: 1, text: "# Notes\n\nOne\n" });
+  await session.flush();
+
+  expect(sent.at(-1)?.changes).toMatchObject([{ text: "Mine\n" }]);
+  expect(saves).toEqual([]);
+});
+
+test("a document goes where its file was moved", async () => {
+  const { session, sent, ready, moved, push } = open();
+
+  await ready;
+  push({ version: 1, from: 1, disk: "d", path: "docs/notes.md" });
+  await expect.poll(() => moved).toEqual(["docs/notes.md"]);
+  session.edit("# Notes\n\nMine\n");
+  await session.flush();
+
+  expect(sent.at(-1)?.path).toBe("docs/notes.md");
+});
+
+test("a text the server refuses is told once, until one is taken", async () => {
+  let refusing = true;
+  const { session, refused, ready } = open({
+    change: ({ version }) =>
+      refusing
+        ? Promise.reject(new ServerError("bad_request", "The text is over 8 MB."))
+        : Promise.resolve({ version: version + 1 }),
+    read: () => ({ version: 1, text: "# Notes\n\nOne\n" }),
+  });
+
+  await ready;
+  for (const text of ["a", "ab"]) {
+    session.edit(text);
+    await session.flush();
+  }
+  expect(refused).toEqual(["The text is over 8 MB."]);
+
+  refusing = false;
+  session.edit("abc");
+  await session.flush();
+  refusing = true;
+  session.edit("abcd");
+  await session.flush();
+  expect(refused).toHaveLength(2);
+});
+
+test("a file that can't be read as text says so, and the text stays", async () => {
+  const { session, states, ready, push } = open();
+
+  await ready;
+  push({ version: 1, from: 1, disk: "d", unreadable: "notes.md is a binary file, not text" });
+  await expect.poll(() => states.at(-1)?.unreadable).toBe("notes.md is a binary file, not text");
+  expect(session.text()).toBe("# Notes\n\nOne\n");
 });

@@ -1,5 +1,7 @@
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   attachTerminalOutput,
@@ -10,6 +12,8 @@ import {
 } from "./terminal-store.ts";
 import type { TerminalOutput } from "./terminal-store.ts";
 import type { TerminalHost } from "./terminal-host.ts";
+import { applyDeskOps } from "../layout/desk.ts";
+import type { Desk } from "../layout/desk.ts";
 
 const storage = new Map<string, string>();
 
@@ -22,8 +26,9 @@ vi.stubGlobal("window", {
   addEventListener: () => undefined,
 });
 
-const { launchTerminal, openJobTerminal, forgetTerminalTab, holdTerminalHost } =
+const { followTerminalTab, forgetTerminalTab, holdTerminalHost, launchTerminal, openJobTerminal } =
   await import("./terminal-tabs.ts");
+const { TerminalPanel } = await import("./terminal-panel.tsx");
 const { workbench } = await import("../workbench/store.ts");
 
 const encoder = new TextEncoder();
@@ -517,6 +522,30 @@ describe("shell terminals", () => {
     expect(socket.sizes().at(-1)).toEqual({ columns: 100, rows: 30, mode: "take" });
   });
 
+  test("the line about its size names the other device, or another window of this one", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = await openShell(fake.host);
+    const socket = await fake.socket(0);
+    const shown = () =>
+      renderToStaticMarkup(
+        createElement(TerminalPanel, {
+          tabId: id,
+          terminal,
+          owner: "user",
+          folder: "/repo",
+          host: fake.host,
+          visible: true,
+        }),
+      );
+
+    socket.open();
+    socket.welcome();
+    socket.size(40, 20, 2, "iPhone");
+    expect(shown()).toContain("Sized for iPhone");
+    socket.size(40, 20, 2, "Mac");
+    expect(shown()).toContain("Sized for another window");
+  });
+
   test("the program's title names the tab", async () => {
     const fake = fakeHost();
     const { id } = await openShell(fake.host);
@@ -583,6 +612,37 @@ describe("job terminals", () => {
     expect(getTerminal(id)).toMatchObject({ state: { kind: "exited", exitCode: -1 } });
   });
 
+  test("a job's tab follows it again after a reload, titled with the command, and reads Stopped once it is", async () => {
+    const { id, terminal } = ids();
+    const fake = fakeHost({
+      "terminals.watch": () => ({
+        cursor: "c",
+        terminals: [{ id: terminal, command: "pnpm dev" }],
+      }),
+    });
+    const shown = () =>
+      renderToStaticMarkup(
+        createElement(TerminalPanel, {
+          tabId: id,
+          terminal,
+          owner: "job",
+          folder: "/repo",
+          host: fake.host,
+          visible: true,
+        }),
+      );
+
+    followTerminalTab("/repo", fake.host, { id, terminal, owner: "job" });
+    await vi.waitFor(() => expect(getTerminal(id)).toMatchObject({ title: "pnpm dev" }));
+    expect(shown()).toContain("Working");
+    const socket = await fake.socket(0);
+
+    socket.open();
+    socket.welcome();
+    socket.exit(-1);
+    expect(shown()).toContain("Stopped");
+  });
+
   test("a job the server no longer has says so", async () => {
     vi.useFakeTimers();
     const fake = fakeHost({ "terminals.watch": () => ({ cursor: "c", terminals: [] }) });
@@ -613,6 +673,37 @@ describe("terminal tabs", () => {
     expect(workbench.getView("/jobs").tabs).toEqual([
       { id: first, kind: "terminal", terminal: job.terminal, owner: "job" },
     ]);
+  });
+
+  test("a shell the server's workbench holds leaves no note for another window to open", async () => {
+    let desk: Desk = { id: "main", label: "Main", revision: 1, tabs: [], benches: [] };
+    const listeners = new Set<() => void>();
+    const disconnect = workbench.connect({
+      subscribe: (listener) => {
+        listeners.add(listener);
+
+        return () => listeners.delete(listener);
+      },
+      getSnapshot: () => ({ status: "ready", desk, pending: 0 }),
+      change: (ops) => {
+        const result = applyDeskOps(desk, ops);
+
+        if (result.kind === "error") return false;
+        desk = result.desk;
+        for (const listener of listeners) listener();
+
+        return true;
+      },
+      flushed: () => Promise.resolve(),
+      close: () => undefined,
+    });
+
+    launchTerminal("/first");
+    expect(workbench.getView("/first").tabs).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(JSON.parse(storage.get("nyte.terminal.shells") ?? "{}")).toEqual({}),
+    );
+    disconnect();
   });
 
   test("a new shell joins the workbench once the server has started its terminal, and one that fails to start never does", async () => {

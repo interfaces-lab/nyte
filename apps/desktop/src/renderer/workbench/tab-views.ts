@@ -16,6 +16,7 @@ export interface TabPanelProps<Tab extends WorkbenchTab = WorkbenchTab> {
   readonly workspace: SelectedWorkspace;
   readonly visible: boolean;
   readonly sidebarVisible: boolean;
+  readonly chat: IdChat | undefined;
   readonly runs: readonly ChatsRunView[] | undefined;
   readonly onToggleSidebar: () => void;
 }
@@ -52,6 +53,7 @@ interface TabView<Tab extends WorkbenchTab> {
   subscribe?(listener: () => void): () => void;
   name?(tab: Tab): string | undefined;
   facts?(tab: Tab, label: string): TabFacts;
+  press?(tab: Tab): void;
   close?(view: WorkbenchViewKey, tab: Tab): Promise<boolean>;
   hold?(view: WorkbenchViewKey, connection: Connection): () => void;
   onKey?(view: WorkbenchViewKey, event: KeyboardEvent): boolean;
@@ -97,6 +99,10 @@ export function TabMark(props: TabMarkProps<WorkbenchTab>): ReactElement | null 
   const view = views.get(props.tab.kind);
 
   return view?.Mark === undefined ? null : createElement(view.Mark, props);
+}
+
+export function pressTab(tab: WorkbenchTab): void {
+  views.get(tab.kind)?.press?.(tab);
 }
 
 export async function closeTab(view: WorkbenchViewKey, id: string): Promise<boolean> {

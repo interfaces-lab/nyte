@@ -30,9 +30,11 @@ export function ConnectionBanner({
     case "away":
       return <Reconnecting key={state.since} since={state.since} unstable={state.unstable} />;
     case "refused":
-      return <Notice title="The host refused this connection." detail={state.message} />;
+      return <Notice title="The Nyte server refused this connection." detail={state.message} />;
     case "closed":
-      return <Notice title="The connection to the host is closed. Reopen Nyte to reconnect." />;
+      return (
+        <Notice title="The connection to the Nyte server is closed. Reopen Nyte to reconnect." />
+      );
   }
 }
 
@@ -76,8 +78,8 @@ function Reconnecting({
   return (
     <Notice
       loading
-      title="Can’t reach the host. Reconnecting…"
-      detail={unstable ? "The host answers, then the connection closes." : undefined}
+      title="Can’t reach the Nyte server. Reconnecting…"
+      detail={unstable ? "It answers, then the connection closes." : undefined}
     />
   );
 }

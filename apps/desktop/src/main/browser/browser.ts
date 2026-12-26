@@ -213,7 +213,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   remember(surface: Surface, url: string): void {
     const page = webUrl(url);
 
-    if (page === undefined || surface.destroyed || !followsTabPolicy(surface)) return;
+    if (page === undefined || surface.destroyed) return;
     surface.visited = page;
     void this.dependencies.history.record(surface.owner, { url: page, at: Date.now() });
   }
@@ -253,6 +253,8 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     if (target === undefined) throw new Error("Only web addresses open in the browser panel.");
 
     const surface = this.retain(input.surface, { kind: "tab", window }, readOwner(input.owner));
+
+    surface.owner = readOwner(input.owner);
 
     this.reopening.get(window)?.tabs.delete(input.surface);
 
@@ -404,6 +406,8 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     if (surface === undefined || !followsTabPolicy(surface)) return;
     surface.shared = input.shared ? (surface.shared ?? `t${String(this.nextShared++)}`) : undefined;
+
+    if (!input.shared) surface.driver = undefined;
     this.publish(surface);
   }
 
@@ -461,6 +465,21 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       surface.findText = input.text;
       surface.find = { request, resolve };
     });
+  }
+
+  download(input: Parameters<BrowserBridge["download"]>[0]): void {
+    const surface = this.surfaces.get(input.surface);
+    const contents = liveGuest(surface);
+
+    if (surface === undefined || contents === undefined) return;
+    surface.allowedDownload = input.url;
+    contents.downloadURL(input.url);
+  }
+
+  driven(surface: Surface, chat: string): void {
+    if (surface.shared === undefined) return;
+    surface.driver = chat;
+    this.publish(surface);
   }
 
   cancelDownload(input: { readonly surface: string; readonly id: string }): void {
@@ -702,6 +721,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       host: undefined,
       destroyed: false,
       operations: 0,
+      agentLeftAt: 0,
       captures: 0,
       lastUse: ++this.useClock,
       error: undefined,
@@ -722,7 +742,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       design: NO_DESIGN,
       emulation: NO_EMULATION,
       shared: undefined,
+      driver: undefined,
       stayed: false,
+      downloadBlocked: false,
+      allowedDownload: undefined,
       published: undefined,
     };
 

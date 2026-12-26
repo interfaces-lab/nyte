@@ -19,8 +19,6 @@ describe("ShellLayout", () => {
       </ShellLayout>,
     );
 
-    expect(html).not.toContain('role="tablist"');
-    expect(html).not.toContain("<header");
     const order = ["Window switch", "Sidebar Content", "Main Content", "Hide sidebar"].map((part) =>
       html.indexOf(part),
     );
@@ -50,7 +48,5 @@ describe("ShellLayout", () => {
     expect(html).toMatch(/inert=""[^>]*>(<[^>]+>)*Window switch/);
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("Full Width Main");
-    expect(html).not.toContain('role="tablist"');
-    expect(html).not.toContain("<header");
   });
 });

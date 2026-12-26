@@ -171,11 +171,8 @@ export async function run(): Promise<string> {
   first.root.unmount();
 
   return JSON.stringify({
-    started,
-    restarted,
     sameShells: started.length === 2 && started.every((id, index) => restarted[index] === id),
     stoppedOnReload,
-    stoppedOnClose,
     stoppedEvery:
       new Set(stoppedOnClose).size === started.length &&
       started.every((id) => stoppedOnClose.includes(id)),

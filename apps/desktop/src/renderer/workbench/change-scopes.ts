@@ -40,14 +40,20 @@ export interface TurnChangeOption {
   readonly comparison: GitComparison | undefined;
 }
 
-export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnChangeOption[] {
+/** Only the latest runs are loaded. `all` is every run of the chat, so each keeps its number. */
+export function turnChangeOptions(
+  runs: readonly ChatsRunView[],
+  all: readonly IdRun[] = [],
+): readonly TurnChangeOption[] {
   const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
+  const known = ordered.findIndex((run) => all.includes(run.id));
+  const earlier = known === -1 ? 0 : all.indexOf(ordered[known]?.id ?? "") - known;
 
   return ordered
     .map((run, index): TurnChangeOption => ({
       scope: { kind: "turn", turnId: run.id },
       run: run.id,
-      label: index === ordered.length - 1 ? "Latest" : `Turn ${String(index + 1)}`,
+      label: index === ordered.length - 1 ? "Latest" : `Turn ${String(earlier + index + 1)}`,
       files: (run.changes?.files ?? []).map((file) => file.path),
       comparison: runComparison(run),
     }))
@@ -104,12 +110,14 @@ export function changesRepository(snapshot: GitStatus | undefined): ChangesRepos
 function workingTreeOption(
   scope: WorkbenchChangesScope,
   files: readonly WorktreeFile[] | undefined,
+  more = 0,
 ): ChangesScopeOption {
   return {
     scope,
     label: changesScopeLabel(scope, []),
     detail: undefined,
-    read: files === undefined ? { kind: "pending" } : { kind: "files", fileCount: files.length },
+    read:
+      files === undefined ? { kind: "pending" } : { kind: "files", fileCount: files.length + more },
   };
 }
 
@@ -117,7 +125,7 @@ export function workingTreeScopeOptions(
   snapshot: GitStatus | undefined,
 ): readonly ChangesScopeOption[] {
   return [
-    workingTreeOption({ kind: "uncommitted" }, scopeFiles(snapshot, "uncommitted")),
+    workingTreeOption({ kind: "uncommitted" }, scopeFiles(snapshot, "uncommitted"), snapshot?.more),
     workingTreeOption({ kind: "staged" }, scopeFiles(snapshot, "staged")),
     workingTreeOption({ kind: "unstaged" }, scopeFiles(snapshot, "unstaged")),
   ];

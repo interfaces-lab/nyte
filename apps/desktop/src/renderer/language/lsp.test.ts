@@ -25,6 +25,19 @@ import {
 import { parseDocumentSymbols } from "./lsp-navigation.ts";
 import { enclosingSymbolIndex } from "./symbols.ts";
 
+function recording(result: unknown) {
+  const calls: { readonly method: string; readonly params: unknown }[] = [];
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls code actions and apply make
+  const connection = {
+    call: (method: string, params: unknown) => {
+      calls.push({ method, params });
+      return Promise.resolve(method === "language.request" ? { result } : {});
+    },
+  } as unknown as Connection;
+
+  return { connection, calls };
+}
+
 describe("lsp URI helpers", () => {
   test("converts workspace paths to file URIs and back", () => {
     const uri = toFileUri("/Users/dev/project", "src/my file#1.ts");
@@ -133,15 +146,7 @@ test("a diagnostic goes back to the server that sent it as it was sent", async (
     code: 2304,
     data: { fix: 7 },
   };
-  const asked: unknown[] = [];
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one call the request makes
-  const connection = {
-    call: (_method: string, { params }: { readonly params: unknown }) => {
-      asked.push(params);
-
-      return Promise.resolve({ result: [] });
-    },
-  } as unknown as Connection;
+  const { connection, calls } = recording([]);
 
   await requestCodeActions({
     connection,
@@ -150,7 +155,7 @@ test("a diagnostic goes back to the server that sent it as it was sent", async (
     range: sent.range,
     diagnostics: parseLspDiagnostics([sent], "b.ts").items,
   });
-  expect(asked).toMatchObject([{ context: { diagnostics: [sent] } }]);
+  expect(calls).toMatchObject([{ params: { params: { context: { diagnostics: [sent] } } } }]);
 });
 
 describe("parseLocationTargets", () => {
@@ -233,6 +238,7 @@ describe("parseCompletionResult and snippets", () => {
         },
         {
           label: "oldHelper",
+          detail: "oldHelper",
           kind: 2,
           tags: [1],
           documentation: "Deprecated helper",
@@ -244,6 +250,7 @@ describe("parseCompletionResult and snippets", () => {
 
     expect(parsed.incomplete).toBe(true);
     expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[1]?.detail).toBe("");
     expect(parsed.items[0]).toMatchObject({
       label: "formatDate",
       kind: "function",
@@ -350,6 +357,28 @@ describe("parseDocumentSymbols", () => {
     expect(enclosingSymbolIndex(symbols, 30)).toBeUndefined();
   });
 
+  test("lists symbols in the order of the file, each with its own under it", () => {
+    const symbol = (name: string, line: number, children: readonly object[] = []) => ({
+      name,
+      kind: 12,
+      range: { start: { line, character: 0 }, end: { line: line + 5, character: 1 } },
+      selectionRange: { start: { line, character: 9 }, end: { line, character: 12 } },
+      children,
+    });
+
+    expect(
+      parseDocumentSymbols([
+        symbol("alpha", 20),
+        symbol("beta", 2, [symbol("inner", 6), symbol("outer", 3)]),
+      ]).map(({ name, depth }) => [name, depth]),
+    ).toEqual([
+      ["beta", 0],
+      ["outer", 1],
+      ["inner", 1],
+      ["alpha", 0],
+    ]);
+  });
+
   test("parses flat SymbolInformation arrays", () => {
     const symbols = parseDocumentSymbols([
       {
@@ -439,7 +468,7 @@ describe("parseCodeActions, parsePrepareRename and workspaceEditChanges", () => 
       },
     ]);
 
-    expect(actions).toHaveLength(2);
+    expect(actions).toHaveLength(1);
     expect(actions[0]?.preferred).toBe(true);
     expect(actions[0]?.edit).toEqual({
       changes: {
@@ -451,8 +480,6 @@ describe("parseCodeActions, parsePrepareRename and workspaceEditChanges", () => 
         ],
       },
     });
-    expect(actions[1]?.disabledReason).toBe("Selection is empty");
-    expect(actions[1]?.edit).toBeNull();
 
     expect(
       parsePrepareRename({
@@ -493,19 +520,6 @@ describe("language.apply", () => {
       { kind: "rename", oldUri: "file:///repo/b.ts", newUri: "file:///repo/c.ts" },
     ],
   };
-
-  function recording(result: unknown) {
-    const calls: { readonly method: string; readonly params: unknown }[] = [];
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls rename and apply make
-    const connection = {
-      call: (method: string, params: unknown) => {
-        calls.push({ method, params });
-        return Promise.resolve(method === "language.request" ? { result } : {});
-      },
-    } as unknown as Connection;
-
-    return { connection, calls };
-  }
 
   test("hands the edit to language.apply once the editor's changes have reached the server", async () => {
     const { connection, calls } = recording(null);

@@ -5,13 +5,19 @@ import type { DocumentHandle } from "./document-handle.ts";
 import { activateTab, focusedPane, listPanes, tabKey } from "./split-layout.ts";
 import type { SplitLayout } from "./split-layout.ts";
 
-/** Brings a line of a file in view, where the file is open or else in a preview tab. */
+/**
+ * Brings a line of a file in view, where the file is open or else in a preview tab. The focus stays
+ * where it is: a program stops while its owner types somewhere else.
+ */
 export function showLine(
   input: {
     readonly layout: SplitLayout;
     readonly setLayout: (change: (layout: SplitLayout) => SplitLayout) => void;
     readonly opened: RefObject<ReadonlyMap<string, DocumentHandle>>;
-    readonly open: (path: string, options: { readonly line: number; preview: true }) => void;
+    readonly open: (
+      path: string,
+      options: { readonly line: number; readonly preview: true; readonly focus: false },
+    ) => void;
   },
   path: string,
   line: number,
@@ -23,7 +29,7 @@ export function showLine(
   );
 
   if (pane === undefined) {
-    input.open(path, { line, preview: true });
+    input.open(path, { line, preview: true, focus: false });
 
     return;
   }

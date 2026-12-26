@@ -20,6 +20,7 @@ export default defineConfig({
     stylex.vite({
       useCSSLayers: true,
       lightningcssOptions: { targets: { chrome: 123 << 16 } },
+      cssInjectionTarget: (file) => /(?:^|\/)global-[^/]+\.css$/u.test(file),
     }),
     react({ compiler: true }),
     splash,
@@ -42,7 +43,11 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       // WARNING: V8 holds a script with one character past Latin-1 at two bytes a character, so an ellipsis doubles a chunk.
-      output: { charset: "ascii" },
+      output: {
+        charset: "ascii",
+        // WARNING: StyleX puts every page's rules in one CSS file; it must be global.css, the one every page imports, or a page loads unstyled.
+        codeSplitting: { groups: [{ name: "global", test: /[\\/]theme[\\/]global\.css$/u }] },
+      },
       input: [
         resolve(import.meta.dirname, "src/renderer/index.html"),
         resolve(import.meta.dirname, "src/renderer/code.html"),

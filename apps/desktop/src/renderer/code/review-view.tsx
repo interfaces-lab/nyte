@@ -158,6 +158,7 @@ export function FileReviewBar({
   const snapshot = useReviewSnapshot();
   const openAt = use(ReviewNavigatorContext);
   const { entry, hunks } = state;
+  const inSource = session.sourceShown();
 
   if (entry === undefined) return null;
   const caret = state.caret ?? 0;
@@ -165,9 +166,13 @@ export function FileReviewBar({
   const label =
     entry.too_large === true
       ? "Too large to show its edits"
-      : hunks.length === 0
-        ? "No edits left"
-        : `Edit ${String((at < 0 ? hunks.length - 1 : at) + 1)} of ${String(hunks.length)}`;
+      : state.conflict
+        ? "In conflict with your changes"
+        : !inSource
+          ? `${String(hunks.length)} ${hunks.length === 1 ? "edit" : "edits"} to review`
+          : hunks.length === 0
+            ? "No edits left"
+            : `Edit ${String((at < 0 ? hunks.length - 1 : at) + 1)} of ${String(hunks.length)}`;
 
   const step = (direction: 1 | -1): void => {
     const next = stepReview({
@@ -195,39 +200,50 @@ export function FileReviewBar({
         <span aria-live="polite" {...props(text.sm, styles.count)}>
           {label}
         </span>
-        <Button
-          size="sm"
-          iconOnly
-          icon="arrow-up"
-          aria-label="Previous Edit"
-          disabled={!moves}
-          onClick={() => step(-1)}
-        />
-        <Button
-          size="sm"
-          iconOnly
-          icon="arrow-down"
-          aria-label="Next Edit"
-          disabled={!moves}
-          onClick={() => step(1)}
-        />
-      </div>
-      <div {...props(styles.fileActions)}>
-        {entry.too_large !== true && (
-          <Button size="sm" disabled={state.busy} onClick={() => session.undoFile()}>
-            Undo File
-          </Button>
+        {inSource && (
+          <>
+            <Button
+              size="sm"
+              iconOnly
+              icon="arrow-up"
+              aria-label="Previous Edit"
+              disabled={!moves}
+              onClick={() => step(-1)}
+            />
+            <Button
+              size="sm"
+              iconOnly
+              icon="arrow-down"
+              aria-label="Next Edit"
+              disabled={!moves}
+              onClick={() => step(1)}
+            />
+          </>
         )}
-        <Button
-          size="sm"
-          variant="solid"
-          tone="primary"
-          disabled={state.busy}
-          onClick={() => session.keepFile()}
-        >
-          Keep File
-        </Button>
       </div>
+      {!state.conflict && (
+        <div {...props(styles.fileActions)}>
+          {!inSource && (
+            <Button size="sm" onClick={() => session.showSource()}>
+              Show Edits
+            </Button>
+          )}
+          {inSource && entry.too_large !== true && (
+            <Button size="sm" disabled={state.busy} onClick={() => session.undoFile()}>
+              Undo File
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="solid"
+            tone="primary"
+            disabled={state.busy}
+            onClick={() => session.keepFile()}
+          >
+            Keep File
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -274,9 +290,11 @@ const styles = create({
     marginInline: "auto",
     zIndex: 2,
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s4,
+    columnGap: space.s4,
+    rowGap: space.s1,
     paddingBlock: space.s1,
     paddingInlineStart: space.s3,
     paddingInlineEnd: space.s1,
@@ -287,6 +305,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     gap: space.s0_5,
+    minWidth: 0,
   },
   count: {
     minWidth: 0,

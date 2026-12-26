@@ -16,6 +16,7 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
+import { plural } from "./format.ts";
 
 interface BreadcrumbSymbol {
   readonly name: string;
@@ -40,9 +41,14 @@ interface DirectoryEntry {
   readonly label: string;
 }
 
-const MAX_MENU_FILES = 80;
+const MAX_MENU_FILES = 200;
 
-function directoryEntries(files: readonly string[], directory: string): readonly DirectoryEntry[] {
+/** The files a crumb's menu lists around the one in front, and how many it leaves out. */
+export function directoryEntries(
+  files: readonly string[],
+  directory: string,
+  currentPath: string,
+): { readonly entries: readonly DirectoryEntry[]; readonly left: number } {
   const prefix = directory === "" ? "" : `${directory}/`;
   const direct: DirectoryEntry[] = [];
   const nested: DirectoryEntry[] = [];
@@ -55,11 +61,17 @@ function directoryEntries(files: readonly string[], directory: string): readonly
     else direct.push({ path: filePath, label: relative });
   }
 
-  const chosen = direct.length > 0 ? direct : nested;
+  const chosen = (direct.length > 0 ? direct : nested).toSorted((first, second) =>
+    first.label.localeCompare(second.label),
+  );
+  const current = chosen.findIndex((entry) => entry.path === currentPath);
+  const start = Math.max(
+    0,
+    Math.min(current - MAX_MENU_FILES / 2, chosen.length - MAX_MENU_FILES),
+  );
+  const entries = chosen.slice(start, start + MAX_MENU_FILES);
 
-  return chosen
-    .toSorted((first, second) => first.label.localeCompare(second.label))
-    .slice(0, MAX_MENU_FILES);
+  return { entries, left: chosen.length - entries.length };
 }
 
 export function Breadcrumbs({
@@ -136,7 +148,7 @@ function FolderCrumb({
           files={files}
           directory={directory}
           currentPath={currentPath}
-          empty="No Files in Folder"
+          empty="No files in this folder"
           onSelectFile={onSelectFile}
         />
       </MenuContent>
@@ -157,7 +169,7 @@ function DirectoryItems({
   readonly empty: string;
   readonly onSelectFile: (path: string) => void;
 }): ReactElement {
-  const entries = directoryEntries(files, directory);
+  const { entries, left } = directoryEntries(files, directory, currentPath);
 
   if (entries.length === 0) {
     return (
@@ -168,18 +180,21 @@ function DirectoryItems({
   }
 
   return (
-    <MenuRadioGroup value={currentPath} onValueChange={(next) => onSelectFile(next)}>
-      {entries.map((entry) => (
-        <MenuRadioItem
-          key={entry.path}
-          value={entry.path}
-          leading={<FileTypeIcon path={entry.path} />}
-          title={entry.path}
-        >
-          {entry.label}
-        </MenuRadioItem>
-      ))}
-    </MenuRadioGroup>
+    <>
+      <MenuRadioGroup value={currentPath} onValueChange={(next) => onSelectFile(next)}>
+        {entries.map((entry) => (
+          <MenuRadioItem
+            key={entry.path}
+            value={entry.path}
+            leading={<FileTypeIcon path={entry.path} />}
+            title={entry.path}
+          >
+            {entry.label}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+      {left > 0 && <MenuItem disabled layout="plain">{plural(left, "More File")}</MenuItem>}
+    </>
   );
 }
 
@@ -210,7 +225,7 @@ function FileCrumb({
           files={files}
           directory={directory}
           currentPath={path}
-          empty="No Sibling Files"
+          empty="No other files here"
           onSelectFile={onSelectFile}
         />
       </MenuContent>
@@ -263,7 +278,7 @@ const styles = create({
     overflowX: "auto",
     overflowY: "hidden",
   },
-  actions: { display: "flex", marginInlineStart: "auto", paddingInlineStart: space.s2 },
+  actions: { display: "flex", flexShrink: 0, marginInlineStart: "auto", paddingInlineStart: space.s2 },
   symbolLabel: { color: role.contentPrimary },
   menu: {
     maxWidth: "min(320px, var(--available-width))",

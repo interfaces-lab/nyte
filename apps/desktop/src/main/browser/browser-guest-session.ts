@@ -5,7 +5,7 @@ import { loadBlocker, shieldPaused } from "./adblock.ts";
 import type { Blocker } from "./adblock.ts";
 import type { BrowserDownloads } from "./browser-downloads.ts";
 import { permissionAllowed } from "./browser-policy.ts";
-import { agentWorks, countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
+import { followsTabPolicy, liveGuest, mayDownload } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, GuestSession, Surface } from "./browser-surface.ts";
 
 const PARTITION = "persist:nyte-agent";
@@ -102,13 +102,21 @@ export class GuestSessions {
   ): void => {
     const surface = this.options.surface(contents.id);
 
-    if (
-      surface === undefined ||
-      !followsTabPolicy(surface) ||
-      countHolders(surface, "session") > 0 ||
-      agentWorks(surface)
-    ) {
+    if (surface === undefined) {
       event.preventDefault();
+
+      return;
+    }
+    const url = item.getURL();
+    const allowed = mayDownload(surface, { url, clicked: item.hasUserGesture(), at: Date.now() });
+
+    surface.allowedDownload = undefined;
+
+    if (!allowed) {
+      event.preventDefault();
+      surface.downloadBlocked = true;
+
+      if (followsTabPolicy(surface)) this.options.downloads.block(surface, item);
 
       return;
     }

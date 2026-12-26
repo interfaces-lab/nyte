@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { defineTabView } from "../workbench/tab-views.ts";
 import "./side-chat-kind.ts";
+import { focusSideChat } from "./side-chat-focus.ts";
 import { SideChatPanel } from "./side-chat-panel.tsx";
 import { useSideChatMark } from "./side-chats.ts";
 
@@ -17,5 +18,6 @@ function SideChatMark({ parent }: { readonly parent: IdChat }): ReactElement | n
 defineTabView({
   kind: "side",
   Panel: SideChatPanel,
+  launch: { repeats: false, open: focusSideChat },
   Mark: ({ chat }) => (chat === undefined ? null : <SideChatMark key={chat} parent={chat} />),
 });

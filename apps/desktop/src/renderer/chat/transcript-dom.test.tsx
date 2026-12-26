@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveTurnStyles } from "./live-turn.tsx";
+import { activityStyles } from "./shimmer.stylex.ts";
 import { SubagentsContext } from "./tools/subagent-call.tsx";
 import type { Subagents } from "./tools/subagent-call.tsx";
 import { ChatTranscript } from "./transcript.tsx";
@@ -105,6 +106,22 @@ test("a report's agent name opens the agent beside this chat", () => {
   expect(name?.textContent).toBe("Audit the pager");
   act(() => name?.click());
   expect(open).toHaveBeenCalledWith("chat_child", "chat_parent", agent);
+});
+
+test("a message an agent sent names the model that sent it", () => {
+  const steer: StoreItem = {
+    id: "entry_steer",
+    delivery: "steer",
+    text: "Skip pinned chats.",
+    sent_by: { chat: "chat_parent", model: { provider: "openai", id: "gpt-6" } },
+  };
+  const { host } = mount(
+    <ChatTranscript turns={[]} runs={[]} work={new Map()} steered={[steer]} scope={scope} />,
+  );
+
+  expect(host.querySelector('[data-row-key="prompt:entry_steer"]')?.textContent).toContain(
+    "Sent by gpt-6",
+  );
 });
 
 test("a steer that lands stays the same row: it joins the running turn and only then sticks", () => {
@@ -248,6 +265,33 @@ test("the live row speaks up when a reply goes quiet, hides as text streams agai
   expect(row()).toBe(undefined);
   wait(15_000);
   expect(row()).toContain("Taking longer than expected…");
+});
+
+test("while the server is away the live row stands as it was, without its shimmer", () => {
+  vi.useFakeTimers();
+  vi.spyOn(Element.prototype, "animate").mockImplementation(() => new Animation());
+  const planning = (away: boolean): ReactElement => (
+    <ChatTranscript
+      turns={[asked]}
+      runs={[{ id: "run_1", status: "running", created_at: AT }]}
+      work={ready("turn_1", [])}
+      live={{ run: "run_1", items: [] }}
+      scope={{ ...scope, away }}
+    />
+  );
+  const { host, show } = mount(planning(false));
+  const shimmer = (props(activityStyles.shimmer).className ?? "").split(" ");
+  const line = (): Element | null => host.querySelector('[data-row-key="live"] [aria-busy] > span');
+  const shimmers = (): boolean => shimmer.every((name) => line()?.classList.contains(name));
+
+  act(() => void vi.advanceTimersByTime(1000));
+  expect(line()?.textContent).toContain("Planning next moves");
+  expect(shimmers()).toBe(true);
+
+  show(planning(true));
+  act(() => void vi.advanceTimersByTime(20_000));
+  expect(line()?.textContent).toContain("Planning next moves");
+  expect(shimmers()).toBe(false);
 });
 
 test("a live group opened while it thinks is the same group, still open, once the thought is saved", () => {

@@ -41,6 +41,7 @@ export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
 
   const visit = (entries: unknown, depth: number, container: string | undefined): void => {
     if (!Array.isArray(entries)) return;
+    const siblings: { readonly row: DocumentSymbol; readonly children: unknown }[] = [];
 
     for (const value of entries) {
       if (!objectRecord(value)) continue;
@@ -66,16 +67,25 @@ export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
             ? value["containerName"]
             : container;
 
-      rows.push({
-        name,
-        ...(detail === undefined ? {} : { detail }),
-        kind,
-        line: startRange.start.line + 1,
-        endLine: fullRange.end.line + 1,
-        column: startRange.start.character + 1,
-        depth,
+      siblings.push({
+        row: {
+          name,
+          ...(detail === undefined ? {} : { detail }),
+          kind,
+          line: startRange.start.line + 1,
+          endLine: fullRange.end.line + 1,
+          column: startRange.start.character + 1,
+          depth,
+        },
+        children: value["children"],
       });
-      visit(value["children"], depth + 1, name);
+    }
+
+    for (const { row, children } of siblings.toSorted(
+      (left, right) => left.row.line - right.row.line || left.row.column - right.row.column,
+    )) {
+      rows.push(row);
+      visit(children, depth + 1, row.name);
     }
   };
 

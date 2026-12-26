@@ -1,10 +1,10 @@
 import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
-import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
 import { Kbd } from "@nyte-ai/ui/kbd";
+import { Loader } from "@nyte-ai/ui/loader";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { ScrollArea } from "@nyte-ai/ui/scroll-area";
@@ -24,6 +24,7 @@ import {
   listChats,
   localSessions,
   parseTimestampMs,
+  failureLine,
   rowFailure,
   rowMark,
   taskEnded,
@@ -34,13 +35,17 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import type { ChatStatus, Settling, TaskState } from "@nyte-ai/sdk/view";
 import { chatBeside } from "./chat-steps.ts";
+import { chatMenu, ChatMenuItems, settles } from "./chat-menu.tsx";
 import { ChatsSection } from "./chats-section.tsx";
+import { useDeleteChat } from "./delete-chat.tsx";
+import type { ReadFamily } from "./delete-chat.tsx";
 import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
 import type { ChatLine, WorkspaceChange } from "./hooks.ts";
 import { PinnedSection, SettledSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences } from "./sidebar-view.ts";
+import { composes } from "../lib/composing.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import { useWarmAtRest } from "./use-warm-at-rest.ts";
@@ -54,6 +59,7 @@ export type OpenChatIntent = "here" | "beside";
 export interface SidebarDraft {
   readonly id: string;
   readonly title?: string;
+  readonly folder?: string | undefined;
   readonly updatedAt: number;
   readonly chat?: IdChat;
 }
@@ -93,6 +99,11 @@ export interface SidebarProps {
   readonly onArchiveChat: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onSettleChat?: (chatId: IdChat) => void;
   readonly onDeleteChat: (chatId: IdChat) => void;
+  readonly onForkChat?: (chatId: IdChat) => void;
+  readonly readAllChats?: () => Promise<readonly ChatsRow[]>;
+  readonly readFamily?: ReadFamily;
+  readonly deletingChatIds?: ReadonlySet<IdChat>;
+  readonly besideFull?: string | undefined;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
   readonly onCheckForUpdates: () => void;
   readonly onOpenExternal: (url: string) => void;
@@ -299,15 +310,22 @@ function ChatRow({
   project,
   now,
   showUpdated,
+  deleting,
+  besideFull,
+  readFamily,
   onSelect,
   onWarm,
   onPin,
   onArchive,
   onSettle,
   onDelete,
+  onFork,
   onRename,
 }: {
   readonly chat: ChatsRow;
+  readonly deleting: boolean;
+  readonly besideFull: string | undefined;
+  readonly readFamily: ReadFamily | undefined;
   readonly selected: boolean;
   readonly pinned: boolean;
   readonly mark: TaskState;
@@ -322,6 +340,7 @@ function ChatRow({
   readonly onArchive: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onSettle?: (chatId: IdChat) => void;
   readonly onDelete: (chatId: IdChat) => void;
+  readonly onFork?: (chatId: IdChat) => void;
   readonly onRename: (chatId: IdChat, title: string) => void;
 }): ReactElement {
   const title = chatDisplayTitle(chat);
@@ -330,8 +349,14 @@ function ChatRow({
   const updatedAt = parseTimestampMs(chat.updated_at);
 
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
-  const [confirmDialog] = useState(() => createConfirmHandle<"delete">());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
+  const question = useDeleteChat({
+    chatId: chat.id,
+    ended: taskEnded(mark),
+    readFamily,
+    finalFocus: returnFocusRef,
+    onDelete,
+  });
   const warming = useWarmAtRest(onWarm);
 
   const commitRename = (): void => {
@@ -342,6 +367,8 @@ function ChatRow({
       onRename(chat.id, normalized);
     }
   };
+
+  const menu = chatMenu(chat, mark);
 
   if (draftName !== undefined) {
     return (
@@ -360,6 +387,7 @@ function ChatRow({
             onBlur={commitRename}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== "Escape") return;
+              if (composes(event.nativeEvent)) return;
               if (event.key === "Enter") commitRename();
               if (event.key === "Escape") setDraftName(undefined);
               requestAnimationFrame(() => returnFocusRef.current?.focus());
@@ -373,6 +401,26 @@ function ChatRow({
   const handleArchive = (): void => {
     onArchive(chat.id, !archived, chatBeside(chat.id, 1) ?? chatBeside(chat.id, -1));
   };
+
+  if (deleting) {
+    return (
+      <Row
+        aria-busy
+        data-testid="chat-row"
+        xstyle={[styles.rowSurface, styles.chatRow, styles.chatRowAsk, styles.chatDetail]}
+      >
+        <Row.Leading xstyle={[styles.rowIcon, styles.rowIconAsk]}>
+          <Loader />
+        </Row.Leading>
+        <Row.Body>
+          <span {...props(styles.chatTitleLine)}>
+            <Row.Label xstyle={[styles.rowTitle, styles.chatTitle]}>{title}</Row.Label>
+          </span>
+          <Row.Description xstyle={styles.chatDetail}>Deleting…</Row.Description>
+        </Row.Body>
+      </Row>
+    );
+  }
 
   const titleLine = (
     <>
@@ -486,47 +534,28 @@ function ChatRow({
       <ContextMenu>
         <ContextMenuTrigger render={row} />
         <ContextMenuContent aria-label={`Options for ${title}`}>
-          <MenuItem icon="split-right" onClick={() => onSelect(chat.id, "beside")}>
+          <MenuItem
+            icon="split-right"
+            disabled={besideFull !== undefined}
+            title={besideFull}
+            onClick={() => onSelect(chat.id, "beside")}
+          >
             Open to the Side
           </MenuItem>
           <MenuSeparator />
-          <MenuItem icon={pinned ? "unpin" : "pin"} onClick={() => onPin(chat.id, !pinned)}>
-            {pinned ? "Unpin Chat" : "Pin Chat"}
-          </MenuItem>
-          <MenuItem icon="pencil" onClick={() => setDraftName(title)}>
-            Rename Chat…
-          </MenuItem>
-          {onSettle !== undefined && (
-            <MenuItem icon="checkmark" onClick={() => onSettle(chat.id)}>
-              Settle Chat
-            </MenuItem>
-          )}
-          <MenuItem icon={archived ? "unarchive" : "archive"} onClick={handleArchive}>
-            {archived ? "Restore Chat" : "Archive Chat"}
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem
-            icon="trash"
-            variant="danger"
-            onClick={() => confirmDialog.openWithPayload("delete")}
-          >
-            Delete Chat…
-          </MenuItem>
+          <ChatMenuItems
+            title={title}
+            chat={menu}
+            onPin={(next) => onPin(chat.id, next)}
+            onRename={() => setDraftName(title)}
+            onFork={onFork && (() => onFork(chat.id))}
+            onSettle={onSettle && (() => onSettle(chat.id))}
+            onArchive={handleArchive}
+            onDelete={question.ask}
+          />
         </ContextMenuContent>
       </ContextMenu>
-      <ConfirmDialog handle={confirmDialog} finalFocus={returnFocusRef}>
-        {() => ({
-          title: "Delete Chat",
-          confirmLabel: taskEnded(mark) ? "Delete Chat" : "Stop and Delete",
-          description: taskEnded(mark)
-            ? "This stops anything still working in the chat, then deletes it and its history. This can't be undone."
-            : "The chat is still working. This stops its agent, subagents and commands, then deletes the chat and its history. This can't be undone.",
-          onConfirm: () => {
-            confirmDialog.close();
-            onDelete(chat.id);
-          },
-        })}
-      </ConfirmDialog>
+      {question.dialog}
     </>
   );
 }
@@ -566,6 +595,11 @@ export function Sidebar({
   onArchiveChat,
   onSettleChat,
   onDeleteChat,
+  onForkChat,
+  readAllChats,
+  readFamily,
+  deletingChatIds,
+  besideFull,
   onRenameChat,
   onCheckForUpdates,
   onOpenExternal,
@@ -589,10 +623,16 @@ export function Sidebar({
   }));
   const groups = groupByWorkspace(roots, rail);
   const homeSessions = localSessions(groups, null);
+  const draftWorkspace = (draft: SidebarDraft): IdWorkspace | null =>
+    findWorkspace(draft.folder, rail)?.id ?? null;
   const homeListed =
-    homeVisible &&
-    homeSessions !== undefined &&
-    folderView(homeSessions, view, settling, rowState).some((group) => group.sessions.length > 0);
+    drafts.some((draft) => draft.title !== undefined && draftWorkspace(draft) === null) ||
+    (homeVisible &&
+      (pages.more ||
+        (homeSessions !== undefined &&
+          folderView(homeSessions, view, settling, rowState).some(
+            (group) => group.sessions.length > 0,
+          ))));
 
   const describeRow = (chat: ChatsRow, spans: boolean): ChatDetail | undefined => {
     const mark = rowState(chat);
@@ -602,7 +642,7 @@ export function Sidebar({
 
     if (ask !== undefined) return { text: ask, tone: "ask" };
     if (failure !== undefined) {
-      return { text: failure.text, tone: failure.tone === "danger" ? "failure" : "ask" };
+      return { text: failureLine(failure), tone: failure.tone === "danger" ? "failure" : "ask" };
     }
 
     return spans ? { text: statusText(mark, status), tone: "plain" } : undefined;
@@ -611,7 +651,6 @@ export function Sidebar({
   const renderChat = (chat: ChatsRow, { showUpdated, project }: ChatLine): ReactElement => {
     const mark = rowState(chat);
     const status = rowStatus(chat);
-    const settles = mark !== "waiting" && (status === "stopped" || status === "needs-you");
     return (
       <ChatRow
         key={chat.id}
@@ -628,8 +667,12 @@ export function Sidebar({
         onWarm={onWarmChat}
         onPin={onPinChat}
         onArchive={onArchiveChat}
-        onSettle={settles ? onSettleChat : undefined}
+        onSettle={settles(mark, status) ? onSettleChat : undefined}
         onDelete={onDeleteChat}
+        onFork={onForkChat}
+        deleting={deletingChatIds?.has(chat.id) === true}
+        besideFull={besideFull}
+        readFamily={readFamily}
         onRename={onRenameChat}
       />
     );
@@ -651,6 +694,7 @@ export function Sidebar({
         rowStatus,
         selectedChatId: activeDraftId === undefined ? selectedChatId : undefined,
         drafts,
+        draftWorkspace,
         activeDraftId,
         more: pages.more,
         loadMore: pages.loadMore,
@@ -671,6 +715,7 @@ export function Sidebar({
         onArchiveAll: (chatIds) => {
           for (const chatId of chatIds) onArchiveChat(chatId, true);
         },
+        readAll: () => readAllChats?.() ?? Promise.resolve(roots),
         onRemoveWorkspace: async (workspace) =>
           onRemoveWorkspace === undefined ? "ok" : onRemoveWorkspace(workspace),
         onUpdateWorkspace: (workspace, change) => onUpdateWorkspace?.(workspace, change),

@@ -83,6 +83,7 @@ export const transcriptStyles = create({
     overflowWrap: "anywhere",
     userSelect: "text",
   },
+  failureDetail: { color: role.contentSecondary },
   retryingMarker: {
     display: "flex",
     alignItems: "center",

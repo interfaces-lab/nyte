@@ -17,7 +17,7 @@ export async function showBrowserMenu({
   hasPage,
   hasConsole,
   owner,
-  input: { bookmarksVisible, x, y },
+  input: { bookmarksVisible, historyVisible, x, y },
 }: {
   readonly window: BrowserWindow | undefined;
   readonly hasPage: boolean;
@@ -47,6 +47,13 @@ export async function showBrowserMenu({
         ...item("Show Bookmark Bar", "toggle-bookmarks"),
         type: "checkbox",
         checked: bookmarksVisible,
+      },
+      {
+        ...item("Show Visit History", "toggle-history"),
+        type: "checkbox",
+        checked: historyVisible,
+        accelerator: process.platform === "darwin" ? "Command+Y" : "Control+H",
+        registerAccelerator: false,
       },
       { type: "separator" },
       item("Close All Browser Tabs", "close-tabs"),

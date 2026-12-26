@@ -40,6 +40,8 @@ interface ReviewState {
   readonly comment: CommentDraft | null;
   readonly slots: ReadonlyMap<number, ReviewSlot>;
   readonly busy: boolean;
+  /** The file on disk holds edits that the unsaved text here doesn't. */
+  readonly conflict: boolean;
 }
 
 export interface DocumentReview {
@@ -67,6 +69,10 @@ export interface ReviewSessionInput {
   readonly annotations: AnnotationLines;
   readonly onCount?: (count: number | undefined) => void;
   readonly onRemoved?: () => void;
+  /** The text while no editor holds it. */
+  readonly text?: () => string;
+  /** Edits show in the source alone. Called when one is asked for while the source isn't shown. */
+  readonly onShowSource?: () => void;
 }
 
 const IDLE: ReviewState = {
@@ -77,6 +83,7 @@ const IDLE: ReviewState = {
   comment: null,
   slots: new Map(),
   busy: false,
+  conflict: false,
 };
 
 const ADDED = "var(--diffs-addition-base)";
@@ -200,6 +207,18 @@ export class ReviewSession {
   clean(text: string): void {
     this.saved = text;
     this.edited();
+  }
+
+  conflicted(conflict: boolean): void {
+    if (conflict !== this.state.conflict) this.set({ conflict });
+  }
+
+  showSource(): void {
+    this.input.feed?.requestJump(this.input.path, "first");
+  }
+
+  sourceShown(): boolean {
+    return this.input.editor() !== undefined;
   }
 
   attach(host: HTMLElement): void {
@@ -348,6 +367,11 @@ export class ReviewSession {
     const hunk = this.state.hunks[index];
 
     if (hunk === undefined) return;
+    if (!this.sourceShown()) {
+      this.showSource();
+
+      return;
+    }
     this.hover = -1;
     this.document?.scrollToLine(hunk.start + 1);
     this.set({ caret: hunk.start });
@@ -357,21 +381,31 @@ export class ReviewSession {
     hunks: () => (this.state.entry === undefined ? undefined : this.state.hunks),
     caretLine: () => this.state.caret,
     keep: () => {
+      if (!this.sourceShown()) return this.showSource();
       const index = hunkAtLine(this.state.hunks, this.state.caret ?? -1);
 
       if (index >= 0) this.keep(index);
     },
     undo: () => {
+      if (!this.sourceShown()) return this.showSource();
       const index = hunkAtLine(this.state.hunks, this.state.caret ?? -1);
 
       if (index >= 0) this.undo(index);
     },
-    comment: () => this.openComment(),
+    comment: () => {
+      if (this.sourceShown()) this.openComment();
+      else this.showSource();
+    },
     jumpTo: (index) => this.jumpTo(index),
   };
 
   private takeJump(): void {
-    if (this.state.entry === undefined || this.input.editor() === undefined) return;
+    if (this.state.entry === undefined) return;
+    if (!this.sourceShown()) {
+      if (this.input.feed?.awaitsJump(this.input.path) === true) this.input.onShowSource?.();
+
+      return;
+    }
     const at: ReviewJump | undefined = this.input.feed?.takeJump(this.input.path);
 
     if (at !== undefined) this.jumpTo(at === "first" ? 0 : this.state.hunks.length - 1);
@@ -443,7 +477,9 @@ export class ReviewSession {
   private currentText(): string {
     const editor = this.input.editor();
 
-    return editor?.getFile() === undefined ? this.loaded : editor.getText();
+    return editor?.getFile() === undefined
+      ? (this.input.text?.() ?? this.loaded)
+      : editor.getText();
   }
 
   private recompute(entry: ReviewFile | undefined): void {

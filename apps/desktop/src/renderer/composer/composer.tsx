@@ -460,7 +460,6 @@ export function Composer({
         hairline.controlRing,
         newChat && composerStyles.frameNewChat,
         compact && composerStyles.frameFollowUpCompact,
-        compact && sideChat && composerStyles.frameSideChatCompact,
         followUpCard && composerStyles.frameFollowUpExpanded,
         messageEdit && composerStyles.frameMessageEdit,
         dragging && composerStyles.frameDragging,
@@ -588,7 +587,6 @@ export function Composer({
           composerStyles.layout,
           newChat && composerStyles.layoutNewChat,
           compact && composerStyles.layoutCompact,
-          compact && sideChat && composerStyles.layoutSideChatCompact,
         )}
       >
         <div {...props(composerStyles.editor, compact && composerStyles.editorCompact)}>
@@ -654,68 +652,60 @@ export function Composer({
             expanded && composerStyles.controlsExpanded,
           )}
         >
-          {!sideChat && (
-            <>
-              <Menu>
-                <span
-                  {...props(composerStyles.addButton, compact && composerStyles.addButtonCompact)}
-                >
-                  <MenuTrigger
-                    render={
-                      <Button
-                        iconOnly
-                        icon="plus"
-                        aria-label="Add to Message"
-                        disabled={disabled || answering}
-                        pill
-                      />
-                    }
+          <Menu>
+            <span {...props(composerStyles.addButton, compact && composerStyles.addButtonCompact)}>
+              <MenuTrigger
+                render={
+                  <Button
+                    iconOnly
+                    icon="plus"
+                    aria-label="Add to Message"
+                    disabled={disabled || answering}
+                    pill
                   />
-                </span>
-                <MenuContent
-                  side={newChat || messageEdit ? "bottom" : "top"}
-                  xstyle={composerStyles.addMenu}
-                  finalFocus={() => areaRef.current?.readElement()}
-                >
-                  <MenuItem
-                    icon={commandsEnabled ? "command" : "skills"}
-                    meta="/"
-                    onClick={() => suggestionMenu.insertTrigger("/")}
-                  >
-                    {commandsEnabled ? "Commands and Skills" : "Skills"}
-                  </MenuItem>
-                  <MenuItem icon="at" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
-                    Mention Context
-                  </MenuItem>
-                  {canAttach && (
-                    <>
-                      <MenuSeparator />
-                      <MenuItem icon="paperclip" onClick={() => fileInputRef.current?.click()}>
-                        Attach Files…
-                      </MenuItem>
-                    </>
-                  )}
-                </MenuContent>
-              </Menu>
-              {scope}
-              <span
-                {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}
+                }
+              />
+            </span>
+            <MenuContent
+              side={newChat || messageEdit ? "bottom" : "top"}
+              xstyle={composerStyles.addMenu}
+              finalFocus={() => areaRef.current?.readElement()}
+            >
+              <MenuItem
+                icon={commandsEnabled ? "command" : "skills"}
+                meta="/"
+                onClick={() => suggestionMenu.insertTrigger("/")}
               >
-                <ComposerPicker value={messageEdit ? undefined : picker}>
-                  {!answering && (
-                    <ChatModelChip
-                      modelsView={modelsView}
-                      model={model}
-                      thinking={thinking}
-                      disabled={disabled || submitting}
-                      onSelect={onSelectModel}
-                      onStar={onStarModel}
-                    />
-                  )}
-                </ComposerPicker>
-              </span>
-            </>
-          )}
+                {commandsEnabled ? "Commands and Skills" : "Skills"}
+              </MenuItem>
+              <MenuItem icon="at" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
+                Mention Context
+              </MenuItem>
+              {canAttach && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem icon="paperclip" onClick={() => fileInputRef.current?.click()}>
+                    Attach Files…
+                  </MenuItem>
+                </>
+              )}
+            </MenuContent>
+          </Menu>
+          {scope}
+          <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
+            <ComposerPicker value={messageEdit ? undefined : picker}>
+              {!answering && (
+                <ChatModelChip
+                  modelsView={modelsView}
+                  model={model}
+                  thinking={thinking}
+                  disabled={disabled || submitting}
+                  onSelect={onSelectModel}
+                  onStar={onStarModel}
+                />
+              )}
+            </ComposerPicker>
+          </span>
           <span {...props(composerStyles.sendActions, compact && composerStyles.sendCompact)}>
             {running && (
               <Button
@@ -729,7 +719,10 @@ export function Composer({
                 pill
                 disabled={disabled || onStop === undefined}
                 loading={stopping}
-                onClick={onStop}
+                onClick={() => {
+                  onStop?.();
+                  areaRef.current?.focus();
+                }}
               />
             )}
             {(!running || hasSubmission || submitting) && (

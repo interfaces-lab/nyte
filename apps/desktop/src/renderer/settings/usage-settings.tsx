@@ -7,7 +7,7 @@ import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 // oxlint-disable-next-line no-restricted-imports -- the compiler widens deriveUsage to every later call that reads it, so a hover or tab switch would re-derive the report
 import { useMemo, useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { persisted, usePersisted } from "../lib/persisted.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
@@ -95,11 +95,14 @@ export function UsageSettings({
   connection,
   modelsView,
   workspaces,
+  away,
 }: {
   readonly connection: Connection;
   readonly modelsView: ModelsView | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];
-}): ReactElement {
+  /** Stands in for figures that can't be read while the server is away. */
+  readonly away?: ReactNode;
+}): ReactNode {
   const [openedAt] = useState(() => Date.now());
   const [range, setRange] = useUsageRange();
   const [split, setSplit] = useUsageSplit();
@@ -157,6 +160,8 @@ export function UsageSettings({
 
   const showDetail = MODEL_DETAILS.find((option) => option.value === detail) ?? MODEL_DETAILS[0];
   const splitOption = SPLITS.find((option) => option.value === split) ?? SPLITS[0];
+
+  if (read === undefined && away !== undefined) return away;
   const freshness = superseded ? styles.superseded : styles.fresh;
 
   return (

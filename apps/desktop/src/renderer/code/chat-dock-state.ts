@@ -1,7 +1,15 @@
-import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
-import { findWorkspace } from "@nyte-ai/sdk/view";
+import type { ActivityRecord, ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import {
+  backgroundByParent,
+  chatsWithJobs,
+  findWorkspace,
+  rowMark,
+  taskStateForChat,
+} from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
+import { Value } from "typebox/value";
 import { persisted } from "../lib/persisted.ts";
 import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 
@@ -10,6 +18,8 @@ export const DOCK_MIN = 320;
 export const DOCK_DEFAULT = 448;
 
 export const DOCK_EDITOR_MIN = 360;
+
+const WINDOW_KEY = "nyte.code.window:chat-dock";
 
 const KEPT_FOLDERS = 40;
 
@@ -54,6 +64,30 @@ export type KeptDocks = Readonly<Record<string, KeptDock>>;
 
 export const chatDocks = persisted("nyte.code.chat-docks.v1", KeptDocks, {});
 
+/** One window's own dock, which a reload brings back as its folder's can be another window's. */
+export function windowDock(area: Pick<Storage, "getItem" | "setItem"> | undefined, folder: string) {
+  return {
+    read: (): KeptDocks | undefined => {
+      try {
+        const kept: unknown = JSON.parse(area?.getItem(WINDOW_KEY) ?? "null");
+
+        return Value.Check(KeptDocks, kept) && Object.hasOwn(kept, folder) ? kept : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    write: (dock: DockMemory, now: number): void => {
+      const kept = JSON.stringify(rememberDock({}, folder, dock, now));
+
+      try {
+        area?.setItem(WINDOW_KEY, kept);
+      } catch (cause: unknown) {
+        console.warn("The window's chat dock won't outlast a reload", cause);
+      }
+    },
+  };
+}
+
 export function openingDock(docks: KeptDocks, folder: string): DockMemory {
   const kept = Object.hasOwn(docks, folder) ? docks[folder] : undefined;
   const shows: DockShows =
@@ -86,6 +120,37 @@ export function showInDock(dock: DockMemory, shows: DockShows): DockMemory {
       : dock.recent;
 
   return { ...dock, open: true, shows, recent, drafts };
+}
+
+export interface ChatMark {
+  readonly state: TaskState;
+  readonly unread: boolean;
+}
+
+/** Each chat's state as the main window's sidebar marks it, and nothing for one that is done and read. */
+export function chatMarks(
+  chats: readonly ChatsRow[],
+  records: readonly ActivityRecord[],
+): (chat: IdChat) => ChatMark | undefined {
+  const blocked = new Set(
+    records.flatMap((record) =>
+      record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
+    ),
+  );
+  const jobs = chatsWithJobs(records);
+  const background = backgroundByParent(chats, blocked);
+
+  return (id) => {
+    const row = chats.find((chat) => chat.id === id);
+
+    if (row === undefined) {
+      return blocked.has(id) ? { state: "waiting", unread: false } : undefined;
+    }
+    const state = rowMark(taskStateForChat(row, blocked, jobs), background.get(id));
+    const unread = row.unread === true;
+
+    return (state === "done" || state === "failed") && !unread ? undefined : { state, unread };
+  };
 }
 
 export function switcherChats(

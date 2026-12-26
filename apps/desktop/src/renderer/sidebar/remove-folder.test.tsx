@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { confirmations } from "../lib/confirmations.ts";
+import { preferences } from "./sidebar-view.ts";
 import { Sidebar } from "./sidebar.tsx";
 
 declare global {
@@ -60,7 +61,7 @@ beforeEach(async () => {
                 exists: true,
                 git: true,
                 trusted: true,
-                chats: 0,
+                chats: 2,
               },
             ]}
             onRemoveWorkspace={onRemoveWorkspace}
@@ -144,4 +145,15 @@ test("without the dialog, a busy folder says why it stayed", async () => {
   expect(document.body.textContent).toContain(
     "A chat in this folder, or a subagent it started, is still working.",
   );
+});
+
+test("a removed folder's chats show Home again, and a busy one leaves it hidden", async () => {
+  confirmations.removeFolder.set(false);
+  preferences.homeVisible.set(false);
+  onRemoveWorkspace.mockResolvedValueOnce("busy");
+
+  await chooseRemove();
+  expect(preferences.homeVisible.get()).toBe(false);
+  await chooseRemove();
+  expect(preferences.homeVisible.get()).toBe(true);
 });

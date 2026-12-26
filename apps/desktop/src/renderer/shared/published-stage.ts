@@ -1,4 +1,4 @@
-import type { ChatsRunView, IdChat, StoreParent } from "@nyte-ai/sdk/server";
+import type { ChatsChatHeader, ChatsRunView, IdChat, StoreParent } from "@nyte-ai/sdk/server";
 import type { ChatContext } from "@nyte-ai/sdk/view";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
@@ -9,6 +9,7 @@ export interface ChatStage {
   readonly runs: readonly ChatsRunView[];
   readonly parent: StoreParent | undefined;
   readonly context: ChatContext | undefined;
+  readonly chat?: ChatsChatHeader;
 }
 
 const publishers = new Map<IdChat, readonly RefObject<ChatStage | undefined>[]>();
@@ -42,6 +43,8 @@ export function usePublishedChatStage(chat: IdChat, stage: ChatStage | undefined
         stage !== undefined &&
         held.folder === stage.folder &&
         held.parent === stage.parent &&
+        held.chat?.title === stage.chat?.title &&
+        held.chat?.archived === stage.chat?.archived &&
         held.context?.tokens === stage.context?.tokens &&
         held.context?.window === stage.context?.window &&
         held.runs.length === stage.runs.length &&

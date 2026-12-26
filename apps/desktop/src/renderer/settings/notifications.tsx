@@ -1,17 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ApiJSON as Json, SettingsSetting } from "@nyte-ai/sdk/server";
+import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
-import { toast } from "@nyte-ai/ui/toast";
 import type { ReactElement } from "react";
-import { errorMessage } from "../../shared/error-message.ts";
-import { useMutation } from "../lib/use-mutation.ts";
 import { SettingsSection, SettingsSwitchRow } from "./rows.tsx";
-import { chosenValues } from "./server-settings.tsx";
-
-export interface SettingChange {
-  readonly id: string;
-  readonly value: Json;
-}
+import { chosenValues, useSettingChanges } from "./server-settings.tsx";
+import type { SettingChange } from "./server-settings.tsx";
 
 const WHEN = [
   { value: "waiting", label: "Needs you", legacy: "notifications.waiting" },
@@ -62,18 +55,12 @@ export function notifyWhenChanges(
 
 export function NotificationsSettings({
   connection,
-  settings,
+  settings: saved,
 }: {
   readonly connection: Connection;
   readonly settings: readonly SettingsSetting[];
 }): ReactElement | null {
-  const change = useMutation({
-    mutationFn: async (changes: readonly SettingChange[]) => {
-      for (const each of changes) await connection.call("settings.set", each);
-    },
-    onError: (cause) =>
-      toast.add({ type: "error", title: `Couldn't change the setting: ${errorMessage(cause)}` }),
-  });
+  const { settings, change } = useSettingChanges(connection, saved);
   const when = notifyWhen(settings);
   const subagents = find(settings, "notifications.subagents");
   const dock = find(settings, "notifications.dock");
@@ -90,7 +77,7 @@ export function NotificationsSettings({
               title={entry.label}
               checked={when.includes(entry.value)}
               onCheckedChange={(checked) =>
-                change.mutate(
+                void change(
                   notifyWhenChanges(
                     settings,
                     checked
@@ -109,14 +96,14 @@ export function NotificationsSettings({
             <SettingsSwitchRow
               title="Include subagent chats"
               checked={on(subagents)}
-              onCheckedChange={(value) => change.mutate([{ id: subagents.id, value }])}
+              onCheckedChange={(value) => void change([{ id: subagents.id, value }])}
             />
           )}
           {dock !== undefined && (
             <SettingsSwitchRow
-              title="Badge the Dock icon"
+              title="Badge and bounce the Dock icon"
               checked={on(dock)}
-              onCheckedChange={(value) => change.mutate([{ id: dock.id, value }])}
+              onCheckedChange={(value) => void change([{ id: dock.id, value }])}
             />
           )}
         </SettingsSection>

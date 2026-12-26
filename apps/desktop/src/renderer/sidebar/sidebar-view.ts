@@ -55,3 +55,13 @@ export const preferences = {
     NONE_REVEALED,
   ),
 };
+
+const view = preferences.sidebarView.get();
+
+if (view.environments.length > 0 || view.grouping === "environment") {
+  preferences.sidebarView.set({
+    ...view,
+    environments: [],
+    grouping: view.grouping === "environment" ? "repository" : view.grouping,
+  });
+}

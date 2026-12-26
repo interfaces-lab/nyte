@@ -244,6 +244,62 @@ describe("Sidebar", () => {
     expect(html).toContain("Show More");
   });
 
+  test("Home offers older chats while the server has more, though none of its own are loaded", () => {
+    const html = (more: boolean): string =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <Sidebar
+            chats={[makeChat("c_repo", { folder: "/dev/nyte" })]}
+            workspaces={[
+              {
+                id: "ws_nyte",
+                path: "/dev/nyte",
+                name: "nyte",
+                exists: true,
+                git: true,
+                trusted: true,
+                chats: 1,
+              },
+            ]}
+            more={more}
+            mac
+            {...SIDEBAR_HANDLERS}
+          />
+        </TooltipProvider>,
+      );
+
+    expect(html(false)).not.toContain('aria-label="New Chat in Home"');
+    expect(html(true)).toContain('aria-label="New Chat in Home"');
+    expect(html(true).split("Show More")).toHaveLength(2);
+    expect(html(true)).not.toContain("No chats yet");
+  });
+
+  test("a project whose chats are all pinned says so", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <Sidebar
+          chats={[makeChat("c_repo", { folder: "/dev/nyte", pinned: true })]}
+          workspaces={[
+            {
+              id: "ws_nyte",
+              path: "/dev/nyte",
+              name: "nyte",
+              exists: true,
+              git: true,
+              trusted: true,
+              chats: 1,
+            },
+          ]}
+          mac
+          {...SIDEBAR_HANDLERS}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(html).toContain("All chats are pinned");
+    expect(html).not.toContain("No chats yet");
+  });
+
   test("normalizes a chat title typed into rename", () => {
     expect(normalizeChatTitle("  Fix   sidebar\nlayout  ")).toBe("Fix sidebar layout");
     expect(normalizeChatTitle("   ")).toBe("");

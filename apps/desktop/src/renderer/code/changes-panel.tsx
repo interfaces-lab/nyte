@@ -1,5 +1,15 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import {
+  commitChanges,
+  discardFile,
+  hasStagedChanges,
+  namesRepository,
+  revertConfirmation,
+  revertPaths,
+  revertTarget,
+  stagedState,
+} from "@nyte-ai/sdk/view";
 import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { Checkbox } from "@nyte-ai/ui/checkbox";
@@ -10,16 +20,31 @@ import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
+import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { VirtualList } from "@nyte-ai/ui/virtual-list";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { branchLabel, formatSyncSummary, pushBranch, toRepoPath } from "./git.ts";
-import type { WorkspaceFeed } from "./workspace-feed.ts";
+import {
+  conflictNote,
+  runGitAction,
+  setCommitMessage,
+  showGitResult,
+  useGitWork,
+} from "../shared/git-actions.ts";
+import { GitResult } from "../shared/git-result.tsx";
+import {
+  branchLabel,
+  folderPathspec,
+  formatSyncSummary,
+  pushFolder,
+  toLocalPath,
+  toRepoPath,
+} from "./git.ts";
+import type { GitReading, WorkspaceFeed } from "./workspace-feed.ts";
 
 export interface ChangesPanelProps {
   readonly connection: Connection;
@@ -46,25 +71,74 @@ function statusBadge(file: WorkspaceFile): { readonly letter: string; readonly t
   }
 }
 
-function fileStaged(file: WorkspaceFile): boolean {
-  return file.index !== undefined && file.index !== "" && file.index !== " " && file.index !== "?";
+function parentPath(path: string): string {
+  const slash = path.replace(/\/$/u, "").lastIndexOf("/");
+
+  return slash === -1 ? "" : path.slice(0, slash);
 }
 
-async function runCommit(input: {
-  readonly connection: Connection;
+function files(count: number): string {
+  return count === 1 ? "1 File" : `${String(count)} Files`;
+}
+
+export interface CommitPlan {
+  readonly label: string;
+  /** What to stage first, or nothing to commit what is staged. */
+  readonly stage: readonly string[] | undefined;
+  readonly conflicted: readonly string[];
+  readonly notes: readonly string[];
+}
+
+export function commitPlan(input: {
   readonly folder: string;
   readonly repository: WorkspaceRepository | null;
-  readonly message: string;
   readonly changes: readonly WorkspaceFile[];
-  readonly stagedCount: number;
-}): Promise<void> {
-  if (input.stagedCount === 0) {
-    await input.connection.call("git.stage", {
-      folder: input.folder,
-      paths: input.changes.map((file) => toRepoPath(file.path, input.folder, input.repository)),
-    });
+  readonly git: Pick<GitReading, "outside" | "unlisted">;
+}): CommitPlan {
+  const { changes, folder, repository } = input;
+  const { outside, unlisted } = input.git;
+  const staged = changes.filter(hasStagedChanges).length;
+  const stagedOutside = outside.filter(hasStagedChanges).length;
+  const pathspec = folderPathspec(folder, repository);
+  const listsAll = pathspec === "." || unlisted === 0;
+
+  const label =
+    staged > 0
+      ? unlisted > 0
+        ? "Commit Staged Changes"
+        : `Commit ${String(staged + stagedOutside)} Staged`
+      : changes.length === 0
+        ? "Commit"
+        : listsAll
+          ? `Commit ${files(changes.length + unlisted + stagedOutside)}`
+          : "Commit All Changes";
+
+  const notes: string[] = [];
+
+  if (unlisted > 0) {
+    notes.push(
+      `${String(unlisted)} more changed ${unlisted === 1 ? "file isn’t" : "files aren’t"} listed.`,
+    );
   }
-  await input.connection.call("git.commit", { folder: input.folder, message: input.message });
+
+  if (stagedOutside > 0) {
+    notes.push(
+      `The commit includes ${String(stagedOutside)} staged ${stagedOutside === 1 ? "file" : "files"} outside ${baseName(folder)}.`,
+    );
+  } else if (changes.length === 0 && outside.length > 0) {
+    notes.push(
+      `${String(outside.length)} changed ${outside.length === 1 ? "file is" : "files are"} outside ${baseName(folder)}.`,
+    );
+  }
+
+  return {
+    label,
+    stage: staged > 0 ? undefined : [pathspec],
+    conflicted: [...changes, ...outside]
+      .filter((file) => file.conflict !== undefined)
+      .map((file) => file.path),
+    notes,
+  };
 }
 
 export function ChangesPanel({
@@ -74,108 +148,102 @@ export function ChangesPanel({
   activePath,
   onOpenDiff,
 }: ChangesPanelProps): ReactElement {
-  const snapshot = useSyncExternalStore(feed.subscribe, feed.get);
-  const [message, setMessage] = useState("");
-  const [committing, setCommitting] = useState(false);
-  const [pushing, setPushing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { repository, changes, git } = useSyncExternalStore(feed.subscribe, feed.get);
+  const { message, running, result } = useGitWork(folder);
   const [discardDialog] = useState(() => createConfirmHandle<WorkspaceFile>());
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const focusAfterDiscard = useRef<string | undefined>(undefined);
 
-  const repository = snapshot.repository;
-  const changes = snapshot.changes;
-  const stagedCount = changes.filter(fileStaged).length;
+  const plan = commitPlan({ folder, repository, changes, git });
+  const conflict = conflictNote(plan.conflicted);
+  const staleServer = plan.stage !== undefined && !connection.supports("git.commit", "stage");
   const ahead = repository?.upstream?.ahead ?? 0;
   const behind = repository?.upstream?.behind ?? 0;
-  const canCommit = message.trim().length > 0 && changes.length > 0 && !committing;
   const branchName = repository === null ? undefined : branchLabel(repository);
 
+  const canCommit =
+    message.trim() !== "" &&
+    changes.length > 0 &&
+    conflict === undefined &&
+    !staleServer &&
+    running === undefined;
+
+  const showFailure = (text: string, cause: unknown): void =>
+    showGitResult(folder, { tone: "error", text, detail: errorMessage(cause) });
+
   const toggleStage = (file: WorkspaceFile, next: boolean): void => {
-    setError(null);
+    showGitResult(folder, undefined);
     void connection
       .call(next ? "git.stage" : "git.unstage", {
         folder,
-        paths: [toRepoPath(file.path, folder, repository)],
+        paths: [...revertPaths({ ...file, path: toRepoPath(file.path, folder, repository) })],
       })
-      .catch((cause: unknown) => {
-        setError(errorMessage(cause));
-      });
-  };
-
-  const commit = (): void => {
-    const trimmed = message.trim();
-
-    if (trimmed.length === 0 || changes.length === 0 || committing) return;
-    setCommitting(true);
-    setError(null);
-
-    void runCommit({
-      connection,
-      folder,
-      repository,
-      message: trimmed,
-      changes,
-      stagedCount,
-    }).then(
-      () => {
-        setMessage("");
-        setCommitting(false);
-      },
-      (cause: unknown) => {
-        setError(errorMessage(cause));
-        setCommitting(false);
-      },
-    );
-  };
-
-  const push = (): void => {
-    if (pushing || ahead <= 0) return;
-    setPushing(true);
-    setError(null);
-
-    void pushBranch(connection, folder).then(
-      (failure) => {
-        setPushing(false);
-
-        if (failure !== null) setError(failure);
-      },
-      (cause: unknown) => {
-        setPushing(false);
-        setError(errorMessage(cause));
-      },
-    );
-  };
-
-  const confirmDiscard = (file: WorkspaceFile): void => {
-    setDiscarding(true);
-    setDiscardError(null);
-
-    void connection
-      .call("git.discard", {
-        folder,
-        paths: [toRepoPath(file.path, folder, repository)],
-      })
-      .then(
-        () => {
-          setDiscarding(false);
-          discardDialog.close();
-        },
-        (cause: unknown) => {
-          setDiscarding(false);
-          setDiscardError(errorMessage(cause));
-        },
+      .catch((cause: unknown) =>
+        showFailure(`Couldn’t ${next ? "stage" : "unstage"} ${file.path}.`, cause),
       );
   };
 
-  if (repository === null && changes.length === 0) {
-    return <p {...props(styles.empty)}>Not a git repository.</p>;
+  const commit = (): void => {
+    if (!canCommit) return;
+
+    void runGitAction(folder, "commit", async () => {
+      const committed = await commitChanges(connection, folder, message.trim(), plan.stage);
+
+      if (committed.tone === "success") setCommitMessage(folder, "");
+
+      return committed;
+    }).then(() => {
+      const focused = document.activeElement;
+
+      if (focused === document.body || root.current?.contains(focused) === true) {
+        messageField.current?.focus();
+      }
+    });
+  };
+
+  const push = (): void => {
+    void runGitAction(folder, "push", async () => pushFolder(connection, folder));
+  };
+
+  const confirmDiscard = async (file: WorkspaceFile): Promise<void> => {
+    setDiscarding(true);
+    setDiscardError(null);
+    const target = revertTarget(
+      { ...file, path: toRepoPath(file.path, folder, repository) },
+      "uncommitted",
+    );
+    const outcome = await discardFile(connection, folder, revertPaths(target), target.staged);
+    setDiscarding(false);
+
+    if (outcome.kind === "failed") {
+      setDiscardError(outcome.reason);
+
+      return;
+    }
+
+    const at = changes.findIndex((change) => change.path === file.path);
+    focusAfterDiscard.current = (changes[at + 1] ?? changes[at - 1])?.path;
+    discardDialog.close();
+  };
+
+  const rowToFocus = (): HTMLElement | null =>
+    [...(root.current?.querySelectorAll<HTMLElement>("[data-change-path]") ?? [])]
+      .find((row) => row.dataset.changePath === focusAfterDiscard.current)
+      ?.querySelector<HTMLElement>('[data-slot="row-primary"]') ?? messageField.current;
+
+  if (!git.read && git.failure === null) return <div {...props(styles.root)} />;
+
+  if (repository === null && git.failure === null) {
+    return <p {...props(styles.empty)}>Not a Git repository</p>;
   }
 
   const syncSummary = formatSyncSummary(ahead, behind);
 
   return (
-    <div {...props(styles.root)}>
+    <div ref={root} {...props(styles.root)}>
       {repository !== null && (
         <div {...props(styles.repoBar)}>
           <div {...props(styles.repoInfo)}>
@@ -188,9 +256,16 @@ export function ChangesPanel({
             {syncSummary.length > 0 && <span {...props(styles.syncBadge)}>{syncSummary}</span>}
           </div>
           <div {...props(styles.repoActions)}>
-            {ahead > 0 && (
-              <Button size="sm" variant="outline" icon="arrow-up" loading={pushing} onClick={push}>
-                Push ↑{ahead}
+            {(ahead > 0 || git.unpublished) && (
+              <Button
+                size="sm"
+                variant="outline"
+                icon="arrow-up"
+                loading={running === "push"}
+                disabled={running !== undefined && running !== "push"}
+                onClick={push}
+              >
+                {ahead > 0 ? `Push ↑${String(ahead)}` : "Push"}
               </Button>
             )}
           </div>
@@ -199,13 +274,14 @@ export function ChangesPanel({
 
       <div {...props(styles.commitBox)}>
         <Textarea
+          ref={messageField}
           aria-label="Commit message"
           placeholder="Message (⌘↵ to commit)"
           value={message}
           size="sm"
-          readOnly={committing}
+          readOnly={running === "commit"}
           spellCheck
-          onChange={(event) => setMessage(event.currentTarget.value)}
+          onChange={(event) => setCommitMessage(folder, event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
@@ -217,26 +293,48 @@ export function ChangesPanel({
           size="sm"
           variant="solid"
           disabled={!canCommit}
-          loading={committing}
+          disabledReason={
+            conflict ??
+            (staleServer
+              ? "Committing everything needs a newer Nyte server. Stage the files to commit them."
+              : undefined)
+          }
+          loading={running === "commit"}
           onClick={commit}
           xstyle={styles.commitButton}
         >
-          {stagedCount > 0
-            ? `Commit ${String(stagedCount)} staged`
-            : `Commit ${String(changes.length)} ${changes.length === 1 ? "file" : "files"}`}
+          {plan.label}
         </Button>
+        {[...(conflict === undefined ? [] : [conflict]), ...plan.notes].map((note) => (
+          <p key={note} {...props(text.sm, styles.note)}>
+            {note}
+          </p>
+        ))}
+        {result?.tone === "error" && (
+          <GitResult result={result} onDismiss={() => showGitResult(folder, undefined)} />
+        )}
+        {git.failure !== null && (
+          <GitResult
+            result={{
+              tone: "error",
+              text: "Couldn’t read the repository. Nyte keeps trying.",
+              detail: git.failure,
+            }}
+          />
+        )}
       </div>
-      {error !== null && (
-        <div role="alert" {...props(text.sm, intent.danger, styles.error)}>
-          {error}
-        </div>
-      )}
       <div {...props(styles.sectionHeader)}>
         <span>Changes</span>
-        <span {...props(styles.count)}>{changes.length}</span>
+        <span {...props(styles.count)}>{changes.length + git.unlisted}</span>
       </div>
       {changes.length === 0 ? (
-        <p {...props(styles.empty)}>Working tree clean.</p>
+        git.failure === null && (
+          <p {...props(styles.empty)}>
+            {git.outside.length === 0
+              ? "Working tree is clean"
+              : `No changes in ${baseName(folder)}`}
+          </p>
+        )
       ) : (
         <VirtualList
           aria-label="Changes"
@@ -244,16 +342,34 @@ export function ChangesPanel({
           getItemKey={(file) => file.path}
           xstyle={styles.list}
           renderItem={(file) => {
-            const staged = fileStaged(file);
+            const staged = stagedState(file);
             const badge = statusBadge(file);
             const selected = file.path === activePath;
+            const nested = namesRepository(file.path);
+
+            const place = [
+              parentPath(file.path),
+              ...(file.from === undefined
+                ? []
+                : [`was ${toLocalPath(file.from, folder, repository) ?? file.from}`]),
+            ]
+              .filter((part) => part !== "")
+              .join(" · ");
 
             return (
-              <Row interactive revealActions selected={selected} title={file.path}>
+              <Row
+                interactive
+                revealActions
+                selected={selected}
+                title={file.path}
+                data-change-path={file.path}
+              >
                 <Row.Leading>
                   <Checkbox
                     aria-label={`Stage ${file.path}`}
-                    checked={staged}
+                    title={staged === "partly" ? "Partly staged. Stage the rest." : undefined}
+                    checked={staged === "staged"}
+                    indeterminate={staged === "partly"}
                     onCheckedChange={(checked) => toggleStage(file, checked)}
                   />
                 </Row.Leading>
@@ -267,10 +383,10 @@ export function ChangesPanel({
                   }
                 >
                   <FileTypeIcon path={file.path} />
-                  <Row.Label>{baseName(file.path)}</Row.Label>
-                  <Row.Meta>
-                    <span {...props(surfaceTheme[badge.tint], styles.badge)}>{badge.letter}</span>
-                  </Row.Meta>
+                  <Row.Label>
+                    {baseName(file.path)}
+                    {place !== "" && <span {...props(styles.place)}>{place}</span>}
+                  </Row.Label>
                 </Row.Primary>
                 <Row.Actions>
                   <Button
@@ -278,35 +394,35 @@ export function ChangesPanel({
                     variant="ghost"
                     iconOnly
                     icon="eraser"
+                    disabled={nested}
+                    disabledReason={
+                      nested ? "This folder is a Git repository of its own" : undefined
+                    }
                     aria-label={`Discard changes in ${file.path}`}
                     onClick={() => {
                       setDiscardError(null);
+                      focusAfterDiscard.current = file.path;
                       discardDialog.openWithPayload(file);
                     }}
                   />
                 </Row.Actions>
+                <span {...props(surfaceTheme[badge.tint], styles.badge)}>{badge.letter}</span>
               </Row>
             );
           }}
         />
       )}
 
-      <ConfirmDialog handle={discardDialog} pending={discarding} error={discardError ?? undefined}>
-        {(file) =>
-          file.status === "untracked"
-            ? {
-                title: "Delete untracked file?",
-                description: `Remove untracked file ${file.path} from disk?`,
-                confirmLabel: "Delete File",
-                onConfirm: () => confirmDiscard(file),
-              }
-            : {
-                title: "Discard changes?",
-                description: `Discard uncommitted changes in ${file.path}?`,
-                confirmLabel: "Discard Changes",
-                onConfirm: () => confirmDiscard(file),
-              }
-        }
+      <ConfirmDialog
+        handle={discardDialog}
+        pending={discarding}
+        error={discardError ?? undefined}
+        finalFocus={rowToFocus}
+      >
+        {(file) => ({
+          ...revertConfirmation(revertTarget(file, "uncommitted")),
+          onConfirm: () => void confirmDiscard(file),
+        })}
       </ConfirmDialog>
     </div>
   );
@@ -326,7 +442,7 @@ const styles = create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space.s1_5,
-    paddingInline: space.s2,
+    paddingInline: space.s3,
     flexShrink: 0,
   },
   repoInfo: {
@@ -375,6 +491,7 @@ const styles = create({
   count: { fontVariantNumeric: "tabular-nums" },
   list: { flex: 1, paddingInline: space.s1_5, paddingBlockEnd: space.s2 },
   badge: {
+    flexShrink: 0,
     color: role.contentAccent,
     fontFamily: type.fontMono,
     fontSize: type.fontSm,
@@ -390,12 +507,16 @@ const styles = create({
     lineHeight: type.leadingSm,
     textWrap: "pretty",
   },
-  error: {
-    paddingInline: space.s2,
-    color: role.contentAccent,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-    overflowWrap: "break-word",
+  note: {
+    margin: 0,
+    paddingInline: space.s1,
+    color: role.contentSecondary,
+    overflowWrap: "anywhere",
     textWrap: "pretty",
+  },
+  place: {
+    marginInlineStart: space.s1_5,
+    color: role.contentTertiary,
+    fontSize: type.fontSm,
   },
 });

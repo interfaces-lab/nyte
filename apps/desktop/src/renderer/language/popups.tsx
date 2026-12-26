@@ -8,7 +8,6 @@ import {
 import type { EditorPopupAnchor } from "@nyte-ai/ui/editor/popup";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 import { Icon } from "@nyte-ai/ui/icon";
-import { Input } from "@nyte-ai/ui/input";
 import { Loader } from "@nyte-ai/ui/loader";
 import {
   MENU_COLLISION,
@@ -25,7 +24,7 @@ import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import {
   DocumentationMarkdown,
@@ -34,6 +33,8 @@ import {
   preventFocusSteal,
 } from "./hover-doc.tsx";
 import { PeekCard } from "./peek.tsx";
+import { RenamePopoverCard } from "./rename-popup.tsx";
+import type { PartialRename } from "./rename-popup.tsx";
 import type { PeekSource } from "./peek.tsx";
 import type { CallHierarchyCall, CallHierarchyNode } from "./lsp-features.ts";
 import type { SignatureHelpState } from "./signature-help.ts";
@@ -52,15 +53,6 @@ export interface CompletionPopupState {
   readonly ranked: readonly RankedCompletionCandidate[];
   readonly selected: number;
   readonly resolvedDetail: CompletionCandidate | undefined;
-}
-
-/** A rename the code engine planned and left unapplied, since it could not check every use. */
-export interface PartialRename {
-  readonly newName: string;
-  readonly id: string;
-  readonly places: number;
-  readonly files: number;
-  readonly note: string;
 }
 
 export interface LocationPreviewItem {
@@ -112,7 +104,11 @@ export type IntellisensePopupState =
       readonly anchor: DOMRect;
       readonly position: LspPosition;
       readonly name: string;
+      /** The name is the text of a string, which any text may take the place of. */
+      readonly quoted: boolean;
       readonly busy: boolean;
+      /** Why the name that was typed was not sent. */
+      readonly problem?: string | undefined;
       readonly partial?: PartialRename;
     }
   | {
@@ -242,7 +238,9 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
             anchor={anchor}
             name={popup.name}
             busy={popup.busy}
+            problem={popup.problem}
             partial={popup.partial}
+            onOpenFile={(path) => p.onPickLocation({ path, line: 1, column: 1 }, false)}
             onSubmit={p.onSubmitRename}
             onCancel={p.onCancelRename}
             onClose={p.onClosePopup}
@@ -593,9 +591,7 @@ function CodeActionsPopupMenu({
                 key={action.id}
                 layout="plain"
                 closeOnClick={false}
-                disabled={
-                  action.disabledReason !== null || (runningId !== null && runningId !== action.id)
-                }
+                disabled={runningId !== null && runningId !== action.id}
                 meta={actionMetaSlot(action, runningId)}
                 onClick={() => onPick(action)}
               >
@@ -621,8 +617,6 @@ function actionMetaSlot(
       </span>
     );
   }
-
-  if (action.disabledReason !== null) return action.disabledReason;
 
   return action.preferred && runningId === null ? <Icon name="return" size="sm" /> : undefined;
 }
@@ -790,94 +784,6 @@ function CallHierarchyMenu({
   );
 }
 
-function renameCount(partial: PartialRename): string {
-  const places = `${String(partial.places)} ${partial.places === 1 ? "place" : "places"}`;
-  const files = `${String(partial.files)} ${partial.files === 1 ? "file" : "files"}`;
-
-  return `Renames ${places} in ${files}.`;
-}
-
-function RenamePopoverCard({
-  anchor,
-  name,
-  busy,
-  partial,
-  onSubmit,
-  onCancel,
-  onClose,
-}: {
-  readonly anchor: EditorPopupAnchor;
-  readonly name: string;
-  readonly busy: boolean;
-  readonly partial: PartialRename | undefined;
-  readonly onSubmit: (name: string) => void;
-  readonly onCancel: () => void;
-  readonly onClose: () => void;
-}): ReactElement {
-  const fieldRef = useRef<HTMLInputElement>(null);
-
-  const commit = (): void => {
-    if (busy) return;
-    const value = fieldRef.current?.value.trim() ?? "";
-    onSubmit(value);
-  };
-
-  return (
-    <Popover.Root open modal={false} onOpenChange={(open) => !open && onClose()}>
-      <Popover.Portal>
-        <Popover.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4}>
-          <Popover.Popup
-            initialFocus={fieldRef}
-            aria-label="Rename symbol"
-            xstyle={styles.renamePopup}
-          >
-            <Input
-              ref={fieldRef}
-              variant="code"
-              aria-label="New symbol name"
-              aria-busy={busy}
-              readOnly={busy || partial !== undefined}
-              defaultValue={name}
-              spellCheck={false}
-              autoComplete="off"
-              xstyle={styles.renameInput}
-              onFocus={(event) => event.currentTarget.select()}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-
-                if (event.nativeEvent.isComposing) return;
-
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  onCancel();
-                }
-
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commit();
-                }
-              }}
-            />
-            {partial !== undefined && (
-              <p role="note" {...props(text.sm, styles.checkedNote, styles.renameNote)}>
-                {`${partial.note} ${renameCount(partial)} Uses in what was not checked keep the old name.`}
-              </p>
-            )}
-            <div {...props(styles.renameActions)}>
-              <Button size="sm" variant="solid" disabled={busy} onClick={commit}>
-                {busy ? "Renaming…" : partial === undefined ? "Rename" : "Rename Anyway"}
-              </Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-                Cancel
-              </Button>
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
 const styles = create({
   completionPopup: {
     display: "flex",
@@ -952,13 +858,4 @@ const styles = create({
   callRow: { display: "inline-flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
   checkedNote: { margin: 0, color: role.contentSecondary, textWrap: "pretty" },
   locationsNote: { paddingBlock: menu.itemPaddingBlock, paddingInline: menu.itemPaddingInline },
-  renamePopup: { display: "flex", flexDirection: "column", gap: space.s1_5, padding: space.s1_5 },
-  renameNote: { maxWidth: menu.width, paddingInline: space.s1 },
-  renameInput: { width: menu.width, maxWidth: "var(--available-width)" },
-  renameActions: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space.s1,
-  },
 });

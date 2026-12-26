@@ -174,12 +174,11 @@ export function codeActionContextFor(
 }
 
 export function selectQuickFixes(actions: readonly CodeActionItem[]): readonly CodeActionItem[] {
-  const enabled = actions.filter((action) => action.disabledReason === null);
-  const explicit = enabled.filter(
+  const explicit = actions.filter(
     (action) => action.kind === "quickfix" || action.kind.startsWith("quickfix."),
   );
   const candidates =
-    explicit.length > 0 ? explicit : enabled.filter((action) => action.kind === "");
+    explicit.length > 0 ? explicit : actions.filter((action) => action.kind === "");
   return candidates.toSorted((left, right) => Number(right.preferred) - Number(left.preferred));
 }
 

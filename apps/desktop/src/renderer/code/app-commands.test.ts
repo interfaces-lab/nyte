@@ -1,29 +1,76 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
-import { buildCommandSpecs, shortcutCommand } from "./app-commands.ts";
+import { buildCommandSpecs, passesTerminal, shortcutCommand } from "./app-commands.ts";
 import type { DebugCommands } from "./window-debug.ts";
 
 function key(init: KeyboardEventInit): KeyboardEvent {
   return new KeyboardEvent("keydown", init);
 }
 
-test("⌘⌥B shows and hides the docked chat; ⌘B still toggles the sidebar", () => {
-  expect(
-    shortcutCommand(key({ key: "∫", code: "KeyB", metaKey: true, altKey: true }), true, true),
-  ).toBe("toggle-chat");
-  expect(
-    shortcutCommand(key({ key: "b", code: "KeyB", ctrlKey: true, altKey: true }), true, true),
-  ).toBe("toggle-chat");
-  expect(shortcutCommand(key({ key: "b", code: "KeyB", metaKey: true }), true, true)).toBe(
+function press(event: KeyboardEvent, mac = true): string | null {
+  return shortcutCommand(event, true, true, mac);
+}
+
+test("⌃ is ⌘ only where there is no ⌘, and a key a terminal used is left alone", () => {
+  const letters = ["w", "p", "k", "n", "t", "o", "f", "b", "\\"];
+  const control = (letter: string): KeyboardEvent =>
+    key({ key: letter, code: `Key${letter.toUpperCase()}`, ctrlKey: true, cancelable: true });
+
+  expect(letters.map((letter) => press(control(letter)))).toEqual(letters.map(() => null));
+  expect(letters.map((letter) => press(control(letter), false))).toEqual([
+    "close-tab",
+    "quick-open",
+    "command-menu",
+    "new-file",
+    "go-to-workspace-symbol",
+    "open-folder",
+    "find",
     "toggle-sidebar",
+    "split-right",
+  ]);
+
+  for (const mac of [true, false]) {
+    const used = control("w");
+
+    used.preventDefault();
+    expect(press(used, mac)).toBeNull();
+    expect(press(key({ key: "`", code: "Backquote", ctrlKey: true }), mac)).toBe("toggle-terminal");
+    expect(press(key({ key: "~", code: "Backquote", ctrlKey: true, shiftKey: true }), mac)).toBe(
+      "new-terminal",
+    );
+    expect(press(control("g"), mac)).toBe("go-to-line");
+    expect(press(key({ key: "Tab", code: "Tab", ctrlKey: true }), mac)).toBe("last-tab");
+  }
+});
+
+test("a terminal keeps ⌃ with a letter and passes the window's other keys on", () => {
+  const passes = (mac: boolean, init: KeyboardEventInit): boolean => passesTerminal(key(init), mac);
+
+  for (const mac of [true, false]) {
+    expect(passes(mac, { key: "w", code: "KeyW", ctrlKey: true })).toBe(false);
+    expect(passes(mac, { key: "g", code: "KeyG", ctrlKey: true })).toBe(false);
+    expect(passes(mac, { key: "`", code: "Backquote", ctrlKey: true })).toBe(true);
+    expect(passes(mac, { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true })).toBe(true);
+  }
+  const palette = { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true };
+
+  expect([passes(true, palette), passes(false, palette)]).toEqual([false, true]);
+  expect(passes(true, { key: "w", code: "KeyW", metaKey: true })).toBe(true);
+  expect(passes(false, { key: "b", code: "KeyB", ctrlKey: true, altKey: true })).toBe(true);
+  expect(passes(false, { key: "ArrowUp", code: "ArrowUp", ctrlKey: true, shiftKey: true })).toBe(
+    false,
   );
+});
+
+test("⌘⌥B shows and hides the docked chat; ⌘B still toggles the sidebar", () => {
+  expect(press(key({ key: "∫", code: "KeyB", metaKey: true, altKey: true }))).toBe("toggle-chat");
+  expect(press(key({ key: "b", code: "KeyB", ctrlKey: true, altKey: true }), false)).toBe(
+    "toggle-chat",
+  );
+  expect(press(key({ key: "b", code: "KeyB", metaKey: true }))).toBe("toggle-sidebar");
   expect(
-    shortcutCommand(
-      key({ key: "B", code: "KeyB", metaKey: true, altKey: true, shiftKey: true }),
-      true,
-      true,
-    ),
+    press(key({ key: "B", code: "KeyB", metaKey: true, altKey: true, shiftKey: true })),
   ).toBeNull();
 });
 
@@ -44,13 +91,16 @@ test("the command menu names the chat's toggle by what it will do", () => {
   expect(specs(true)).toBe("Hide Chat");
 });
 
+test("⇧⌘] and ⇧⌘[ step through the tabs", () => {
+  const bracket = (code: string): string | null =>
+    press(key({ key: "}", code, metaKey: true, shiftKey: true }));
+
+  expect([bracket("BracketRight"), bracket("BracketLeft")]).toEqual(["next-tab", "previous-tab"]);
+});
+
 test("⌘T opens the project's symbol search", () => {
-  expect(shortcutCommand(key({ key: "t", code: "KeyT", metaKey: true }), true, true)).toBe(
-    "go-to-workspace-symbol",
-  );
-  expect(
-    shortcutCommand(key({ key: "T", code: "KeyT", metaKey: true, shiftKey: true }), true, true),
-  ).toBeNull();
+  expect(press(key({ key: "t", code: "KeyT", metaKey: true }))).toBe("go-to-workspace-symbol");
+  expect(press(key({ key: "T", code: "KeyT", metaKey: true, shiftKey: true }))).toBeNull();
 });
 
 test("the commands for tests are there with something to act on, and not against a server without them", () => {
@@ -85,8 +135,7 @@ test("the commands for tests are there with something to act on, and not against
     "Clear Coverage",
     "Toggle Tests",
   ]);
-  const pressed = (init: KeyboardEventInit) =>
-    shortcutCommand(key({ metaKey: true, altKey: true, ...init }), true, true);
+  const pressed = (init: KeyboardEventInit) => press(key({ metaKey: true, altKey: true, ...init }));
 
   expect([
     pressed({ key: "†", code: "KeyT" }),
@@ -127,15 +176,15 @@ test("the debugger's commands are there with something to act on, and its keys l
     "Step Into F11",
     "Step Out ⇧F11",
     "Run to Cursor",
-    "Stop Program ⇧F5",
+    "End Program ⇧F5",
     "Toggle Debug",
   ]);
   expect(specs({ state: "running", ran: true }).slice(5)).toEqual([
     "Pause Program",
-    "Stop Program ⇧F5",
+    "End Program ⇧F5",
     "Toggle Debug",
   ]);
-  const pressed = (init: KeyboardEventInit) => shortcutCommand(key(init), true, true);
+  const pressed = (init: KeyboardEventInit) => press(key(init));
   const taken = key({ key: "F10", cancelable: true });
 
   taken.preventDefault();
@@ -150,7 +199,7 @@ test("the debugger's commands are there with something to act on, and its keys l
     pressed({ key: ";", code: "Semicolon", metaKey: true }),
     pressed({ key: ":", code: "Semicolon", metaKey: true, shiftKey: true }),
     pressed({ key: "F5", metaKey: true }),
-    shortcutCommand(taken, true, true),
+    press(taken),
   ]).toEqual([
     "debug-go",
     "debug-stop",
@@ -164,4 +213,22 @@ test("the debugger's commands are there with something to act on, and its keys l
     null,
     null,
   ]);
+});
+
+test("⌥⌘S saves every unsaved file, and the command menu has it and the suggestions", () => {
+  expect(press(key({ key: "ß", code: "KeyS", metaKey: true, altKey: true }))).toBe("save-all");
+  const specs = buildCommandSpecs({
+    hasHost: false,
+    hasWindows: false,
+    currentTab: { kind: "file", path: "a.ts" },
+    changedPaths: new Set(),
+    paneCount: 1,
+    zoomed: false,
+    sidebarOpen: true,
+    chatOpen: false,
+  });
+
+  expect(specs.map(({ command }) => command)).toEqual(
+    expect.arrayContaining(["save-all", "trigger-completion"]),
+  );
 });

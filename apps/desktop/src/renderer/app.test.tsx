@@ -225,11 +225,11 @@ test("a loss shows the banner once it has lasted a second, and an open hides it"
   advance(999);
   expect(banner()).toBeUndefined();
   advance(1);
-  expect(banner()).toBe("Can’t reach the host. Reconnecting…");
+  expect(banner()).toBe("Can’t reach the Nyte server. Reconnecting…");
 
   fake.set({ ...lost, unstable: true });
   expect(banner()).toBe(
-    "Can’t reach the host. Reconnecting…The host answers, then the connection closes.",
+    "Can’t reach the Nyte server. Reconnecting…It answers, then the connection closes.",
   );
 
   advance(500);
@@ -259,10 +259,10 @@ test("a refused or closed connection shows at once and says why", () => {
   render(fake.connection);
 
   fake.set({ kind: "refused", reason: "unpaired", message: "This device isn't paired." });
-  expect(banner()).toBe("The host refused this connection.This device isn't paired.");
+  expect(banner()).toBe("The Nyte server refused this connection.This device isn't paired.");
 
   fake.set({ kind: "closed" });
-  expect(banner()).toBe("The connection to the host is closed. Reopen Nyte to reconnect.");
+  expect(banner()).toBe("The connection to the Nyte server is closed. Reopen Nyte to reconnect.");
 });
 
 test("away states that differ only in reason don't render the window again", () => {
@@ -276,7 +276,7 @@ test("away states that differ only in reason don't render the window again", () 
 
   for (const reason of ["two", "three", "four", "five", "six"]) fake.set({ ...lost, reason });
   expect(windowRenders).toBe(settled);
-  expect(banner()).toBe("Can’t reach the host. Reconnecting…");
+  expect(banner()).toBe("Can’t reach the Nyte server. Reconnecting…");
 });
 
 test("the chat area stays empty until the window's desk arrives", async () => {
@@ -363,17 +363,12 @@ const paneHosts = (): HTMLElement[] => [
 const paneHeader = (pane: HTMLElement | undefined): HTMLElement | null =>
   pane?.querySelector<HTMLElement>("[data-pane-header]") ?? null;
 
-const tabStrip = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]');
-
-test("the one layout has no tab row: its pane's header carries the title and the pane's actions", async () => {
+test("a pane's header carries the title and the pane's actions", async () => {
   const fake = fakeConnection(OPEN);
   render(fake.connection);
   await settle();
   const header = paneHeader(paneHosts()[0]);
 
-  expect(tabStrip()).toBeNull();
-  expect(document.querySelector("[data-nyte-shell] > div > header")).toBeNull();
   expect(header?.textContent).toBe("New Chat");
   expect(header?.querySelector('[aria-label="Split Right"]')).not.toBeNull();
   expect(header?.querySelector('[aria-label="Split Down"]')).not.toBeNull();
@@ -424,8 +419,6 @@ test("Customize shows in place of the panes, and its close or New Chat brings th
 
   expect(paneHosts()).toHaveLength(0);
   expect(document.querySelector("[data-nyte-customize-surface]")).not.toBeNull();
-  expect(tabStrip()).toBeNull();
-  expect(document.querySelector("[data-nyte-shell] > div > header")).toBeNull();
 
   act(() => {
     window.dispatchEvent(
@@ -492,7 +485,6 @@ test("each pane of a split is a marked host with a header of its own, and one of
     "New Chat",
     "New Chat",
   ]);
-  expect(tabStrip()).toBeNull();
   expect(marker).not.toBe("");
   expect(paneHosts().every((pane) => pane.classList.contains(marker))).toBe(true);
   expect(
@@ -562,11 +554,7 @@ async function splitBesideFolderChat(): Promise<void> {
   const fake = fakeConnection(OPEN, [folderChat()]);
   render(fake.connection);
   await settle();
-  const row = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-primary"]')].find(
-    (candidate) => candidate.textContent.includes(CHAT),
-  );
-
-  act(() => row?.click());
+  openChat(CHAT);
   await settle();
   act(() => control(CHAT, "Split Right").click());
   await settle();
@@ -749,16 +737,13 @@ test("each pane of a split shows its controls, and they act on that pane", async
   const fake = fakeConnection(OPEN);
   render(fake.connection);
   await settle();
-  const panes = (): HTMLElement[] => [
-    ...document.querySelectorAll<HTMLElement>("[data-nyte-pane]"),
-  ];
   const control = (pane: HTMLElement | undefined, label: string): HTMLElement | null =>
     pane?.querySelector(`[aria-label="${label}"]`) ?? null;
 
   act(() => document.querySelector<HTMLElement>('[aria-label="Split Right"]')?.click());
-  expect(panes()).toHaveLength(2);
+  expect(paneHosts()).toHaveLength(2);
   expect(
-    panes().map((pane) =>
+    paneHosts().map((pane) =>
       [...pane.querySelectorAll("[aria-label]")]
         .map((node) => node.getAttribute("aria-label"))
         .filter((label) =>
@@ -776,15 +761,15 @@ test("each pane of a split shows its controls, and they act on that pane", async
     ["Split Right", "Split Down", "Open in New Window", "Maximize Pane", "Close Pane"],
   ]);
 
-  act(() => control(panes()[0], "Split Down")?.click());
-  expect(panes()).toHaveLength(3);
+  act(() => control(paneHosts()[0], "Split Down")?.click());
+  expect(paneHosts()).toHaveLength(3);
 
-  act(() => control(panes()[0], "Open in New Window")?.click());
+  act(() => control(paneHosts()[0], "Open in New Window")?.click());
   expect(opened).toHaveLength(1);
-  expect(panes()).toHaveLength(2);
+  expect(paneHosts()).toHaveLength(2);
 
-  act(() => control(panes()[0], "Maximize Pane")?.click());
-  const zoomed = panes().find((pane) => control(pane, "Restore Pane"));
+  act(() => control(paneHosts()[0], "Maximize Pane")?.click());
+  const zoomed = paneHosts().find((pane) => control(pane, "Restore Pane"));
   expect(
     ["Split Right", "Split Down", "Open in New Window", "Restore Pane", "Close Pane"].filter(
       (label) => control(zoomed, label),
@@ -818,7 +803,6 @@ test("a desk an older version left with several tabs shows one layout, its first
   await settle();
 
   expect(paneHosts().map((host) => host.getAttribute("aria-label"))).toEqual([CHAT]);
-  expect(tabStrip()).toBeNull();
 });
 
 const IDLE_FEEDS_GO_AFTER_MS = 5 * 60_000 + 1;
@@ -970,4 +954,172 @@ test("deleting a chat that works says what it stops first", async () => {
   expect(deletes).toEqual([{ chat: "chat_folder", stop: true }]);
   expect(document.body.textContent).toContain("is still working. Stop each one");
   expect(document.body.textContent).not.toContain("run_1");
+});
+
+const TWO_PROJECTS = {
+  "activity.watch": { records: [] },
+  "models.watch": {
+    connected: true,
+    default: { model: { provider: "anthropic", id: "main" } },
+    listings: [],
+    disabled: [],
+    providers: [
+      {
+        id: "anthropic",
+        name: "Anthropic",
+        kind: "api",
+        configured: true,
+        sign_in: [],
+        accounts: [],
+        models: [{ id: "main", name: "Main", context_window: 1000, max_tokens: 100 }],
+      },
+    ],
+  },
+  "workspaces.watch": {
+    workspaces: [
+      { id: "workspace_a", path: "/work/alpha", name: "alpha", exists: true, git: false },
+      { id: "workspace_b", path: "/work/beta", name: "beta", exists: true, git: false },
+    ],
+  },
+};
+
+const newChatIn = async (project: string): Promise<void> => {
+  act(() => document.querySelector<HTMLElement>(`[aria-label="New Chat in ${project}"]`)?.click());
+  await settle();
+};
+
+const writeDraft = async (text: string): Promise<void> => {
+  const paragraph = document.querySelector('form[data-composer-frame="new-chat"] p');
+
+  if (paragraph === null) throw new Error("no composer paragraph");
+  await act(async () => {
+    paragraph.textContent = text;
+    await vi.advanceTimersByTimeAsync(300);
+  });
+  await settle();
+};
+
+test("Open Folder on a folder that is a project already adds nothing", async () => {
+  const picked = { path: "/work/beta" };
+  Object.assign(window, {
+    nyteShell: { ...getShellBridge(), pickFolder: async () => picked.path },
+  });
+  const { connection } = fakeConnection(OPEN, [], [], TWO_PROJECTS);
+  const added: unknown[] = [];
+  Object.assign(connection, {
+    call: (method: string, params: unknown) => {
+      if (method === "workspaces.add") added.push(params);
+
+      return new Promise(() => undefined);
+    },
+  });
+  const press = hearMenu();
+  mounted.push(() => localStorage.clear());
+  render(connection);
+  await settle();
+  const openFolder = async (): Promise<void> => {
+    await press("search");
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent.includes("Open Folder…"))
+        ?.click(),
+    );
+    await settle();
+  };
+
+  await openFolder();
+  expect(added).toEqual([]);
+  picked.path = "/work/gamma";
+  await openFolder();
+  expect(added).toMatchObject([{ path: "/work/gamma" }]);
+});
+
+test("a draft goes to the project it was written for after another New Chat in another project", async () => {
+  const { connection } = fakeConnection(OPEN, [], [], TWO_PROJECTS);
+  const starts: unknown[] = [];
+  const call = connection.call.bind(connection);
+  Object.assign(connection, {
+    call: (method: string, params: never) => {
+      if (method === "chats.create") starts.push(params);
+
+      return call(method as never, params);
+    },
+  });
+  mounted.push(() => localStorage.clear());
+  render(connection);
+  await settle();
+
+  await newChatIn("alpha");
+  await writeDraft("Fix alpha");
+  await newChatIn("beta");
+  await writeDraft("Fix beta");
+
+  const listing = document.querySelector("aside")?.textContent ?? "";
+  const order = ["alpha", "Fix alpha", "beta", "Fix beta"].map((label) => listing.indexOf(label));
+
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((left, right) => left - right));
+
+  openChat("Fix alpha");
+  await settle();
+  act(() => document.querySelector<HTMLElement>('[data-testid="send-button"]')?.click());
+  await settle();
+
+  expect(starts).toMatchObject([{ folder: "/work/alpha" }]);
+});
+
+function hearMenu(): (command: string) => Promise<void> {
+  let hear: ((command: string) => void) | undefined;
+
+  Object.assign(window, {
+    nyteShell: {
+      ...window.nyteShell,
+      onMenuCommand: (listener: (command: string) => void) => {
+        hear = listener;
+
+        return () => undefined;
+      },
+    },
+  });
+
+  return async (command) => {
+    act(() => hear?.(command));
+    await settle();
+  };
+}
+
+async function passFrames(): Promise<void> {
+  await act(async () => {
+    for (let frame = 0; frame < 3; frame += 1) {
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
+    }
+  });
+}
+
+test("a chat opened from the sidebar has the keyboard in its composer, and a double click keeps it in the name", async () => {
+  const fake = fakeConnection(OPEN, [folderChat()]);
+
+  render(fake.connection);
+  await settle();
+  const row = document.querySelector<HTMLElement>(
+    '[data-testid="chat-row"] [data-slot="row-primary"]',
+  );
+
+  if (row === null) throw new Error("no chat row");
+  row.focus();
+  act(() => row.click());
+  await settle();
+  await passFrames();
+  expect(document.activeElement?.closest("form[data-composer-frame]")).not.toBeNull();
+
+  act(() => row.focus());
+  act(() => {
+    row.click();
+    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  await settle();
+  await passFrames();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(`Rename ${CHAT}`);
 });

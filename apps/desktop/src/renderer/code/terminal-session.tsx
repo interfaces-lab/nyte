@@ -4,6 +4,7 @@ import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/serv
 import type { LanePosition, LaneSocket, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 import { Banner } from "@nyte-ai/ui/banner";
 import { Button } from "@nyte-ai/ui/button";
+import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -11,13 +12,16 @@ import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { loadGhostty } from "../terminal/ghostty.ts";
-import { holdsTerminal, LANE_RESET } from "../terminal/holds-terminal.ts";
+import { endedWithServer, holdsTerminal, LANE_RESET } from "../terminal/holds-terminal.ts";
 import { findLink } from "../terminal/terminal-links.ts";
 import { attachPointer } from "../terminal/terminal-pointer.ts";
+import { mountScrollbar } from "../terminal/terminal-scrollbar.ts";
 import { openTerminalSurface } from "../terminal/terminal-surface.ts";
 import { terminalStyles } from "../terminal/terminal.stylex.ts";
 import type { KeyInput, Terminal } from "../terminal/vt/index.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { passesTerminal } from "./app-commands.ts";
+
 const RESIZE_DEBOUNCE_MS = 60;
 const RETRY_FIRST_MS = 250;
 const RETRY_MOST_MS = 5000;
@@ -80,7 +84,7 @@ interface TerminalRun {
 }
 
 interface SessionController {
-  show(): void;
+  show(takesFocus: boolean): void;
   hide(): void;
   focus(): void;
   dispose(): void;
@@ -163,11 +167,18 @@ function attachTerminalInput(host: {
   on(textarea, "keydown", (event) => {
     if (event.isComposing || event.key === "Process" || event.key === "Dead") return;
     committed = "";
-    if (event.ctrlKey && event.code === "Backquote") return;
     if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === "c") {
       event.preventDefault();
       const selected = terminal.selectionText();
-      if (selected !== "") void navigator.clipboard.writeText(selected).catch(() => undefined);
+      if (selected !== "") {
+        void navigator.clipboard.writeText(selected).catch((cause: unknown) =>
+          toast.add({
+            type: "error",
+            title: "Couldn’t copy selection",
+            description: errorMessage(cause),
+          }),
+        );
+      }
 
       return;
     }
@@ -182,9 +193,7 @@ function attachTerminalInput(host: {
 
       return;
     }
-    if (mac ? event.metaKey : event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v") {
-      return;
-    }
+    if (passesTerminal(event, mac)) return;
     const bytes = terminal.key(toKey(event, event.repeat ? "repeat" : "press"));
     if (bytes.length === 0) return;
     event.preventDefault();
@@ -266,6 +275,7 @@ function mountTerminalSession(input: {
   readonly terminalId: IdTerminal;
   readonly container: HTMLDivElement;
   readonly initialVisible: boolean;
+  readonly initialFocused: boolean;
   readonly onTitle: (title: string) => void;
   readonly onStatus: (status: TerminalStatus) => void;
 }): SessionController {
@@ -273,6 +283,7 @@ function mountTerminalSession(input: {
   const mac = getShellBridge().platform === "darwin";
   let disposed = false;
   let visible = input.initialVisible;
+  let takesFocus = input.initialFocused;
   let phase: "starting" | "running" | "ended" = "starting";
   let startState: "idle" | "starting" | "started" = "idle";
   let cleanedUp = false;
@@ -400,6 +411,7 @@ function mountTerminalSession(input: {
         if (clean !== "") input.onTitle(clean);
       },
       painted(cursor) {
+        scrollbar.render();
         if (cursor === null) return;
         const cell = surface.cell();
         const x = cursor.x * cell.width;
@@ -427,6 +439,7 @@ function mountTerminalSession(input: {
 
     const terminal = surface.terminal;
     stage.append(textarea);
+    const scrollbar = mountScrollbar(surface, screenElement);
     const focusInput = (): void => textarea.focus({ preventScroll: true });
 
     const stopInput = attachTerminalInput({
@@ -476,7 +489,7 @@ function mountTerminalSession(input: {
       if (!visible || disposed) return;
       surface.show();
 
-      if (screenElement.checkVisibility()) focusInput();
+      if (takesFocus && screenElement.checkVisibility()) focusInput();
     };
 
     const later = (step: () => void | Promise<void>): void => {
@@ -494,8 +507,9 @@ function mountTerminalSession(input: {
     };
 
     activeHandle = {
-      show() {
+      show(next) {
         visible = true;
+        takesFocus = next;
         const waking = surface.wake();
 
         if (waking === undefined) reveal();
@@ -512,12 +526,13 @@ function mountTerminalSession(input: {
         screenElement.removeEventListener("focus", focusInput);
         stopInput();
         stopPointer();
+        scrollbar.dispose();
         surface.dispose();
         screenElement.remove();
       },
     };
 
-    if (visible) activeHandle.show();
+    if (visible) activeHandle.show(takesFocus);
 
     const startSize = surface.fitted();
 
@@ -590,6 +605,14 @@ function mountTerminalSession(input: {
     let wait = RETRY_FIRST_MS;
 
     const connect = async (): Promise<void> => {
+      if (
+        position !== undefined &&
+        (await endedWithServer(input.connection, input.terminalId, stop.signal))
+      ) {
+        end({ kind: "exited", code: null });
+
+        return;
+      }
       const { ticket } = await input.connection.call(
         "terminals.connect",
         {},
@@ -667,9 +690,10 @@ function mountTerminalSession(input: {
   });
 
   return {
-    show: () => {
+    show: (next) => {
       visible = true;
-      activeHandle?.show();
+      takesFocus = next;
+      activeHandle?.show(next);
     },
     hide: () => {
       visible = false;
@@ -687,6 +711,14 @@ function mountTerminalSession(input: {
       if (startState === "started") cleanupServer();
     },
   };
+}
+
+/** An exit without a code is a shell its server took with it. */
+export function exitMessage(code: number | null): string {
+  if (code === null) return "The Nyte server restarted, which ended this shell.";
+  if (code === -1) return "Shell was ended by a signal";
+
+  return code === 0 ? "Shell exited" : `Shell exited with code ${String(code)}`;
 }
 
 function MountHook({
@@ -710,15 +742,17 @@ function TerminalTabSession(propsInput: {
   readonly folder: string;
   readonly tab: TerminalRun;
   readonly visible: boolean;
+  readonly focused: boolean;
   readonly onTitle: (title: string) => void;
   readonly onStart: (terminal: IdTerminal) => void;
   readonly onStatus: (status: TerminalStatus) => void;
   readonly onRestart: () => void;
 }): ReactElement {
-  const { connection, folder, tab, visible, onTitle, onStart, onStatus, onRestart } = propsInput;
+  const { connection, folder, tab, visible, focused, onTitle, onStart, onStatus, onRestart } =
+    propsInput;
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<SessionController | null>(null);
-  const initialVisible = useRef(visible);
+  const [initial] = useState({ visible, focused });
 
   useMountEffect(() => {
     const container = containerRef.current;
@@ -730,7 +764,8 @@ function TerminalTabSession(propsInput: {
       folder,
       terminalId: tab.terminalId,
       container,
-      initialVisible: initialVisible.current,
+      initialVisible: initial.visible,
+      initialFocused: initial.focused,
       onTitle,
       onStatus,
     });
@@ -746,10 +781,7 @@ function TerminalTabSession(propsInput: {
     tab.status.kind === "exited"
       ? {
           danger: false,
-          message:
-            tab.status.code === 0 || tab.status.code === null
-              ? "Shell exited"
-              : `Shell exited with code ${String(tab.status.code)}`,
+          message: exitMessage(tab.status.code),
         }
       : tab.status.kind === "failed"
         ? { danger: true, message: tab.status.message }
@@ -759,7 +791,7 @@ function TerminalTabSession(propsInput: {
     <div {...props(styles.panel)}>
       {visible && (
         <MountHook
-          onMount={() => sessionRef.current?.show()}
+          onMount={() => sessionRef.current?.show(focused)}
           onUnmount={() => sessionRef.current?.hide()}
         />
       )}
@@ -789,6 +821,7 @@ export function TerminalSession({
   folder,
   host,
   visible,
+  focused,
   kept,
   onTitle,
   onStart,
@@ -798,6 +831,7 @@ export function TerminalSession({
   readonly folder: string;
   readonly host: HTMLElement;
   readonly visible: boolean;
+  readonly focused: boolean;
   readonly kept: () => IdTerminal | undefined;
   readonly onTitle: (title: string) => void;
   readonly onStart: (terminal: IdTerminal) => void;
@@ -818,6 +852,7 @@ export function TerminalSession({
       folder={folder}
       tab={run}
       visible={visible}
+      focused={focused}
       onTitle={onTitle}
       onStart={onStart}
       onStatus={(status) => setRun((current) => ({ ...current, status }))}

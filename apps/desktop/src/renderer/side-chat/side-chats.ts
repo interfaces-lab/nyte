@@ -6,12 +6,22 @@ import type {
   ExtensionsListed,
   IdChat,
   ModelsView,
+  StoreModel,
 } from "@nyte-ai/sdk/server";
+import { nextDraft, textView } from "@nyte-ai/sdk/view";
+import type { ComposerView } from "@nyte-ai/sdk/view";
+import { toast } from "@nyte-ai/ui/toast";
 import { createContext, useEffect, useSyncExternalStore } from "react";
 import type { ComponentType, RefObject } from "react";
 import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { ComposerFocus } from "../composer/composer.tsx";
+import { composerDrafts } from "../composer/drafts.ts";
+import type { DraftOwner } from "../composer/drafts.ts";
+import { nyteModel, runsOwnModel } from "../composer/harness.ts";
+import type { ModelChoice } from "../composer/harness.ts";
+import { lastUsed } from "../composer/last-used.ts";
 import type { ComposerSuggestionCatalog } from "../composer/use-suggestions.tsx";
+import { announceArchived } from "../lib/archive-toast.ts";
 import { messageParts, referenceText } from "../shared/message-references.ts";
 import type { ExcerptReference } from "../shared/message-references.ts";
 import { listenerSet } from "../lib/listener-set.ts";
@@ -139,51 +149,109 @@ export function useSideChatMark(parent: IdChat): {
   };
 }
 
-export function askOnTheSide(
+export function sideQuestionOwner(parent: IdChat): DraftOwner {
+  return `chat:${parent}:side`;
+}
+
+export interface SideAnswerer {
+  readonly agent: string | undefined;
+  readonly choice: ModelChoice | undefined;
+}
+
+/** Only a model Nyte runs itself can be held to reading, so another answers beside any other agent. */
+export function sideAnswerer(
+  models: ModelsView | undefined,
+  model: StoreModel | undefined,
+): SideAnswerer {
+  const answers = model ?? models?.default.model;
+
+  return runsOwnModel(models, answers)
+    ? {
+        agent: models?.providers.find((provider) => provider.id === answers?.provider)?.name,
+        choice: nyteModel(models, lastUsed.get().nyte),
+      }
+    : { agent: undefined, choice: undefined };
+}
+
+/** Why a side chat's model can't answer, given the models Nyte runs itself. */
+export function sideModelWaits(
+  models: ModelsView | undefined,
+  model: StoreModel | undefined,
+): string | undefined {
+  const answers = model ?? models?.default.model;
+
+  return models === undefined ||
+    answers === undefined ||
+    models.providers.some((provider) => provider.id === answers.provider)
+    ? undefined
+    : "Choose a model Nyte runs itself";
+}
+
+export function openNewSideChat(host: Pick<SideChatHost, "parent" | "folder">): void {
+  focusSideChat(host.folder);
+  moveSideChat(host.parent, { kind: "show", shown: newQuestion(null) });
+}
+
+export async function askOnTheSide(
   host: Pick<SideChatHost, "connection" | "parent" | "folder">,
   question: string,
+  answerer: SideAnswerer,
 ): Promise<void> {
-  const asked = question.trim();
+  const text = question.trim();
 
-  if (asked !== "") {
+  if (text !== "" && (answerer.agent === undefined || answerer.choice !== undefined)) {
     showSideChatTab(host.folder);
 
-    return startSideChat(host.connection, host.parent, asked);
+    return startSideChat(host.connection, host.parent, {
+      sent: textView(text),
+      choice: answerer.choice,
+    });
   }
-
-  focusSideChat(host.folder);
-  moveSideChat(host.parent, { kind: "show", shown: newQuestion("", null) });
-
-  return Promise.resolve();
+  if (text !== "") keepQuestion(host.parent, textView(text));
+  openNewSideChat(host);
 }
 
 export function showSideChat(parent: IdChat, id: IdChat): void {
   moveSideChat(parent, { kind: "show", shown: { kind: "chat", id } });
 }
 
+function keepQuestion(parent: IdChat, view: ComposerView): void {
+  composerDrafts.update(sideQuestionOwner(parent), (current) =>
+    nextDraft(current, { kind: "unsent", view }),
+  );
+}
+
+export interface SideQuestion {
+  readonly sent: ComposerView;
+  readonly choice: Partial<ModelChoice> | undefined;
+  readonly id?: IdChat;
+}
+
 export async function startSideChat(
   connection: Connection,
   parent: IdChat,
-  question: string,
+  { sent, choice, id = `chat_${crypto.randomUUID()}` }: SideQuestion,
 ): Promise<void> {
-  const starting: SideChatShown = { kind: "starting", question };
+  const text = sent.document.text.trim();
+  const starting: SideChatShown = { kind: "starting", question: text };
   moveSideChat(parent, { kind: "show", shown: starting });
-  const id: IdChat = `chat_${crypto.randomUUID()}`;
 
   try {
-    await connection.call("chats.create", { id, side_of: parent });
+    await connection.call("chats.create", { id, side_of: parent, ...choice });
     await connection.call("chats.send", {
       chat: id,
       id: `entry_${crypto.randomUUID()}`,
-      text: question,
+      text,
+      files: sent.attachments.map((attachment) => ({ path: attachment.upload.path })),
     });
     await refreshSideChats(connection, parent);
     moveSideChat(parent, { kind: "replace", from: starting, to: { kind: "chat", id } });
   } catch (cause: unknown) {
+    keepQuestion(parent, sent);
     moveSideChat(parent, {
       kind: "replace",
       from: starting,
-      to: newQuestion(question, `Couldn't start the side chat: ${errorMessage(cause)}`),
+      to: newQuestion(`Couldn't start the side chat: ${errorMessage(cause)}`),
     });
   }
 }
@@ -197,15 +265,37 @@ export async function archiveSideChat(
   const rest = sides.findLast((side) => side.id !== id);
 
   const next: SideChatShown =
-    rest === undefined ? newQuestion("", null) : { kind: "chat", id: rest.id };
+    rest === undefined ? newQuestion(null) : { kind: "chat", id: rest.id };
 
   moveSideChat(parent, { kind: "archive", id, newest: sides.at(-1)?.id, next });
 
   try {
     await connection.call("chats.archive", { chat: id, archived: true });
-    await refreshSideChats(connection, parent);
-  } catch {
+  } catch (cause: unknown) {
     moveSideChat(parent, { kind: "replace", from: next, to: { kind: "chat", id } });
+    toast.add({
+      type: "error",
+      title: "Couldn't archive the side chat.",
+      description: errorMessage(cause),
+    });
+
+    return;
+  }
+  announceArchived(id, () => void restoreSideChat(connection, parent, id));
+  await refreshSideChats(connection, parent).catch(() => undefined);
+}
+
+async function restoreSideChat(connection: Connection, parent: IdChat, id: IdChat): Promise<void> {
+  try {
+    await connection.call("chats.archive", { chat: id, archived: false });
+    await refreshSideChats(connection, parent);
+    showSideChat(parent, id);
+  } catch (cause: unknown) {
+    toast.add({
+      type: "error",
+      title: "Couldn't bring the side chat back.",
+      description: errorMessage(cause),
+    });
   }
 }
 
@@ -279,6 +369,6 @@ function turnLines(turn: ChatsTurn): readonly string[] {
   return turn.answer === undefined ? asked : [...asked, `Assistant: ${turn.answer.text}`];
 }
 
-function newQuestion(question: string, error: string | null): SideChatShown {
-  return { kind: "new", id: crypto.randomUUID(), error, question };
+function newQuestion(error: string | null): SideChatShown {
+  return { kind: "new", id: crypto.randomUUID(), error };
 }

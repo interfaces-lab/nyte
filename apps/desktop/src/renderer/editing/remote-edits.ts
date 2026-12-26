@@ -53,6 +53,13 @@ export function editedText(text: string, edits: readonly DocumentEdit[]): string
   return document.getText();
 }
 
+/** The edits that turn `from` into `to`, last first, so that each range holds. */
+export function documentEdits(from: string, to: string): DocumentEdit[] {
+  return lineEdits(from, to)
+    .toReversed()
+    .map((edit) => ({ range: edit.range, text: edit.newText }));
+}
+
 /** Joins two edits of `base`, line by line. Where both changed the same lines, `mine` stays. */
 export function mergeText(base: string, mine: string, theirs: string): string {
   const ours = lineEdits(base, mine);

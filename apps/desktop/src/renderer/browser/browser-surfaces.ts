@@ -6,6 +6,7 @@ import type {
   BrowserKey,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
+import { browserBridge } from "./browser-bridge.ts";
 import { browserSurface, openUrl } from "./browser-kind.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
@@ -28,7 +29,11 @@ const EMPTY: BrowserSurfaceView = Object.freeze({
 
 const DOWNLOADS_SHOWN = 5;
 
+const CLOSED_PANEL_PAGES = 10;
+
 let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
+
+let closedPanelPages: readonly string[] = [];
 
 const listeners = listenerSet();
 
@@ -159,6 +164,8 @@ export function applyBrowserPick(
 }
 
 export function claimBrowserSurface(surface: string): void {
+  closedPanelPages = closedPanelPages.filter((kept) => kept !== surface);
+
   if (!views.has(surface)) set(surface, EMPTY);
 }
 
@@ -197,6 +204,34 @@ export function forgetBrowserSurface(surface: string): void {
   const next = new Map(views);
   next.delete(surface);
   publish(next);
+}
+
+function releaseSurface(surface: string): void {
+  closedPanelPages = closedPanelPages.filter((kept) => kept !== surface);
+  forgetBrowserSurface(surface);
+  void browserBridge()
+    ?.close({ surface })
+    .catch(() => undefined);
+}
+
+export function leaveBrowserSurface(surface: string): void {
+  const state = views.get(surface)?.state;
+
+  if (state === undefined || state.agentHolders > 0 || browserTab(surface) === undefined) {
+    releaseSurface(surface);
+
+    return;
+  }
+
+  closedPanelPages = [...closedPanelPages.filter((kept) => kept !== surface), surface];
+
+  for (const oldest of closedPanelPages.slice(0, -CLOSED_PANEL_PAGES)) releaseSurface(oldest);
+}
+
+export function releaseClosedTabs(): void {
+  for (const surface of closedPanelPages) {
+    if (browserTab(surface) === undefined) releaseSurface(surface);
+  }
 }
 
 export const subscribeBrowserSurfaces = listeners.subscribe;

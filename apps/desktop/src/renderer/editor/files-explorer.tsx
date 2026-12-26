@@ -1,14 +1,15 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { FileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
-import { useImperativeHandle, useLayoutEffect, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactElement, RefObject } from "react";
+import { useLayoutEffect, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { selectionWithin } from "@nyte-ai/ui/selection";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { toast } from "@nyte-ai/ui/toast";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
@@ -20,7 +21,9 @@ import { fileRow } from "../workbench/tree-paths.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
-import { createEntry, drop, duplicate, remove, rename } from "./explorer-operations.ts";
+import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
+import type { DeleteTarget } from "../editing/delete-entries.tsx";
+import { createEntry, drop, duplicate, rename } from "./explorer-operations.ts";
 import { treePaths, useShownPaths } from "./explorer-paths.ts";
 import type { Scope } from "./explorer-paths.ts";
 import { ExplorerRowMenu } from "./explorer-row-menu.tsx";
@@ -32,10 +35,6 @@ import type { FileTab } from "./file-store.ts";
 import type { FolderListing } from "./folder-listing.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
 
-export interface ExplorerHandle {
-  readonly newFile: () => void;
-}
-
 export function FilesExplorer({
   connection,
   viewKey,
@@ -43,7 +42,6 @@ export function FilesExplorer({
   files,
   changes,
   outline,
-  handle,
   onSearch,
   onCopyPath,
 }: {
@@ -56,12 +54,15 @@ export function FilesExplorer({
     readonly file: FileTab | undefined;
     readonly document: DocumentSession | undefined;
   };
-  readonly handle: RefObject<ExplorerHandle | null>;
   readonly onSearch: () => void;
   readonly onCopyPath: (path: string) => void;
 }): ReactElement {
   const tabs = useFileTabs(viewKey);
   const [rowMenu, setRowMenu] = useState<RowMenuTarget>();
+  const [trashDialog] = useState(() => createConfirmHandle<DeleteTarget>());
+  const trashed = (path: string): void => {
+    toast.add({ title: `Moved ${path.split("/").at(-1) ?? path} to the Trash`, timeout: 6000 });
+  };
 
   const [selection, setSelection] = useState<{
     readonly revision: number;
@@ -101,8 +102,6 @@ export function FilesExplorer({
 
     return path.endsWith("/") ? path : path.slice(0, path.lastIndexOf("/") + 1);
   };
-
-  useImperativeHandle(handle, () => ({ newFile: () => startNaming("file", selectedFolder()) }));
 
   const openFromTree = (event: Event, preview: boolean): void => {
     if (
@@ -155,24 +154,21 @@ export function FilesExplorer({
   return (
     <div {...props(styles.explorer)}>
       <div {...props(styles.header)}>
-        <span title={workspace.path} {...props(truncate, styles.name)}>
-          {workspace.name}
-        </span>
-        <div {...props(styles.actions)}>
-          <Button
-            iconOnly
-            size="sm"
-            icon="file-add"
-            aria-label="New File"
-            onClick={() => startNaming("file", selectedFolder())}
-          />
-          <Button
-            iconOnly
-            size="sm"
-            icon="folder-add"
-            aria-label="New Folder"
-            onClick={() => startNaming("folder", selectedFolder())}
-          />
+        <Button
+          iconOnly
+          size="sm"
+          icon="file-add"
+          aria-label="New File"
+          onClick={() => startNaming("file", selectedFolder())}
+        />
+        <Button
+          iconOnly
+          size="sm"
+          icon="folder-add"
+          aria-label="New Folder"
+          onClick={() => startNaming("folder", selectedFolder())}
+        />
+        <span {...props(styles.collapse)}>
           <Button
             iconOnly
             size="sm"
@@ -180,7 +176,7 @@ export function FilesExplorer({
             aria-label="Collapse Folders"
             onClick={collapseFolders}
           />
-        </div>
+        </span>
       </div>
       <div {...props(styles.filter)}>
         <InputGroup xstyle={styles.filterField}>
@@ -290,33 +286,46 @@ export function FilesExplorer({
             setSelection({ revision: tabs.revealRevision, scope: "all", filter: "" });
           })
         }
-        remove={(entry) => void remove(explorer, entry)}
+        remove={(entry) =>
+          void askToDelete(
+            trashDialog,
+            { connection, folder: workspace.path },
+            [entry.path],
+            trashed,
+          )
+        }
         onSearch={onSearch}
         onCopyPath={onCopyPath}
         onClose={() => setRowMenu(undefined)}
+      />
+      <DeleteDialog
+        handle={trashDialog}
+        connection={connection}
+        folder={workspace.path}
+        onDeleted={trashed}
       />
     </div>
   );
 }
 
 const styles = create({
-  explorer: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
+  explorer: {
+    containerType: "inline-size",
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
   header: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: space.px,
     flexShrink: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2_5,
+    height: control.heightXl,
+    paddingInlineStart: space.s1_5,
   },
-  name: {
-    minWidth: 0,
-    color: role.contentPrimary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-    fontWeight: type.weightMedium,
-  },
-  actions: { display: "flex", flexShrink: 0, gap: space.px, marginInlineStart: "auto" },
+  collapse: { display: { default: "flex", "@container (max-width: 140px)": "none" } },
   filter: {
     display: "flex",
     flexWrap: "wrap",

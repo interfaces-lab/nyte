@@ -128,6 +128,7 @@ export function startBrowserHost(proxy: LocalProxyHandle | undefined): BrowserHo
   handle("emulate", inputs.emulate, (input) => surfaces.emulate(input));
   handle("excerpt", inputs.excerpt, (input) => surfaces.excerpt(input));
   handle("find", inputs.find, (input) => surfaces.find(input));
+  handle("download", inputs.download, (input) => surfaces.download(input));
   handle("cancelDownload", inputs.cancelDownload, (input) => surfaces.cancelDownload(input));
   handle("login", inputs.login, (input) => surfaces.login(input));
   handle("history", inputs.history, ({ owner }) => history.entries(readOwner(owner)));

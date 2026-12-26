@@ -34,7 +34,11 @@ const row = (path: string, { line, character }: LspPosition, declaration = false
 type Engine = "language.uses" | "code.references" | false;
 
 function serving(
-  input: { readonly uses?: readonly unknown[]; readonly engine?: Engine } = {},
+  input: {
+    readonly uses?: readonly unknown[];
+    readonly engine?: Engine;
+    readonly declared?: unknown;
+  } = {},
   engine: Engine = input.engine ?? "language.uses",
 ) {
   const calls: string[] = [];
@@ -44,7 +48,7 @@ function serving(
     readonly resolve: (value: unknown) => void;
   }[] = [];
   let opening = new AbortController();
-  const declared = at(PATH, DECLARED);
+  const declared = input.declared ?? at(PATH, DECLARED);
   let popup: IntellisensePopupState | undefined;
   let ticket = 1;
   const results: Readonly<Record<string, unknown>> = {
@@ -226,7 +230,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
 
     await listed.look("references", USED);
     expect(listed.shows()).toMatchObject({
-      note: "Lists only what the language server has loaded: this server can't search every package",
+      note: "Lists only what the language server has loaded: this server can’t search every package",
     });
   });
 
@@ -246,7 +250,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
     await none.look("references", USED);
     expect(none.shows()).toEqual({ rows: [], findingMore: true, note: undefined });
     await none.answer([], refused);
-    expect(none.shows()).toEqual(["Cannot find references", "gopls has no view of it"]);
+    expect(none.shows()).toEqual(["Couldn’t find references", "gopls has no view of it"]);
   });
 
   test("closing the list cancels the full search", async () => {
@@ -272,4 +276,15 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
       note: undefined,
     });
   });
+});
+
+test("a definition outside the folder is said to be there, and not to be missing", async () => {
+  const view = serving({ declared: { ...at(PATH, DECLARED), uri: "file:///go/src/testing.go" } });
+
+  await view.look("definition", USED);
+  expect(view.shows()).toEqual([
+    "Outside this folder",
+    "It is in /go/src/testing.go:7. This window opens only files in its folder.",
+  ]);
+  expect(view.went).toEqual([]);
 });

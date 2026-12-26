@@ -1,3 +1,4 @@
+import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { afterEach, expect, test } from "vitest";
 import { expectCollected } from "../../test/collectable.ts";
 import { app, Notification, resetElectron } from "../../test/fake-electron.ts";
@@ -6,6 +7,14 @@ import { Alerts, showNotification } from "./alerts.ts";
 import { OFFLINE } from "./server-link.ts";
 
 const KEPT = 100;
+
+const CHAT: ChatsRow = {
+  id: "chat_1",
+  title: "Fix the build",
+  created_at: "2026-12-11T10:00:00Z",
+  updated_at: "2026-12-11T10:05:00Z",
+  sequence: "1",
+};
 
 afterEach(() => {
   resetElectron();
@@ -45,12 +54,23 @@ test("at most the latest 100 notifications are kept, and one that is clicked or 
 });
 
 test("telling the person, again and again, adds no listener to the app", () => {
-  const alerts = new Alerts({ focused: () => true, openChat: () => undefined });
+  let told = 0;
+
+  Notification.heard = () => {
+    told += 1;
+  };
+  const alerts = new Alerts({ focused: () => false, openChat: () => undefined });
   const after = listenerCounts(app);
 
-  for (let index = 0; index < 20; index += 1) {
-    alerts.update({ ...OFFLINE, connected: index % 2 === 0 });
+  for (let index = 0; index <= 20; index += 1) {
+    alerts.update({
+      ...OFFLINE,
+      connected: true,
+      rows: [CHAT],
+      records: [{ id: `ask_${String(index)}`, app: "chats", state: "blocked", chat: CHAT.id }],
+    });
   }
 
+  expect(told).toBe(20);
   expect(listenerCounts(app)).toEqual(after);
 });

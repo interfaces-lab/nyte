@@ -6,9 +6,10 @@ import type {
   ModelsView,
   WorkspacesWorkspace,
 } from "@nyte-ai/sdk/server";
-import { basename, chatDisplayTitle } from "@nyte-ai/sdk/view";
+import { basename, chatDisplayTitle, taskEnded, taskStateForChat } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
+import { Menu, MenuContent, MenuTrigger } from "@nyte-ai/ui/menu";
 import { SplitPreviewIcon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -27,6 +28,8 @@ import {
 } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ComposerFocus } from "../composer/composer.tsx";
+import type { DraftFolderOf } from "../composer/draft-folder.ts";
+import { focusIfLost } from "../lib/focus-owner.ts";
 import { dropAt } from "../layout/drop.ts";
 import { layoutFits, minimumLength } from "../layout/geometry.ts";
 import type { PaneMetrics } from "../layout/geometry.ts";
@@ -45,6 +48,9 @@ import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
 import type { ChatScreenProps } from "../screens/chat-screen.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
 import { useChatStage } from "../shared/published-stage.ts";
+import type { ChatStage } from "../shared/published-stage.ts";
+import { chatMenu, ChatMenuItems } from "../sidebar/chat-menu.tsx";
+import { useDeleteChat } from "../sidebar/delete-chat.tsx";
 import { WorkbenchRailSeat } from "../workbench/workbench-stage.tsx";
 import { WorkbenchToggle } from "../workbench/workbench-toggle.tsx";
 import { acceptChatDrops, useChatDrag } from "../layout/chat-drag.ts";
@@ -59,9 +65,9 @@ import {
   PaneHeader,
   PaneTitle,
 } from "../chrome/pane-chrome.tsx";
-import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES, paneMenu } from "./chat-layout.ts";
+import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES } from "./chat-layout.ts";
 import type { ChatLayout, ChatLayoutAction, ChatPane } from "./chat-layout.ts";
-import { PaneMenuItems, RenameTitle } from "./pane-menu.tsx";
+import { RenameTitle } from "./pane-menu.tsx";
 import type { PaneChatActions } from "./pane-menu.tsx";
 
 export interface ChatPaneServices {
@@ -77,10 +83,11 @@ export interface ChatPaneServices {
   readonly modelsView: ModelsView | undefined;
   readonly activityRecords: readonly ActivityRecord[];
   readonly workspaces: readonly WorkspacesWorkspace[];
-  readonly draftFolder: string | undefined;
+  readonly draftFolder: DraftFolderOf;
   readonly onLayoutAction: (action: ChatLayoutAction) => void;
-  readonly onSelectFolder: (folder: string | undefined) => void;
-  readonly onPickFolder: () => void;
+  readonly onSelectFolder: (draft: string, folder: string | undefined) => void;
+  readonly onPickFolder: (draft: string) => void;
+  readonly onNewChat: (folder: string | undefined) => void;
   readonly onOpenChat: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
   readonly onMarkRead: ChatScreenProps["onMarkRead"];
   readonly onOpenInNewWindow: (pane: PaneNode<ChatPane>) => void;
@@ -88,7 +95,11 @@ export interface ChatPaneServices {
 
 const Services = createContext<ChatPaneServices | undefined>(undefined);
 
-const METRICS: PaneMetrics = { gap: CARD_GAP, min: { width: CHAT_PANE_MIN_WIDTH, height: 200 } };
+const METRICS: PaneMetrics = {
+  gap: CARD_GAP,
+  min: { width: CHAT_PANE_MIN_WIDTH, height: 200 },
+  strict: true,
+};
 
 const PROBE: ChatPane = { kind: "draft", draft: "probe" };
 
@@ -136,9 +147,29 @@ function useServices(): ChatPaneServices {
   return services;
 }
 
-function paneTitle(content: ChatPane, rowFor: ChatPaneServices["rowFor"]): string {
+/** A chat the sidebar hasn't loaded, as the server sent it to the pane that shows it. */
+export function readRow(stage: ChatStage | undefined): ChatsRow | undefined {
+  const chat = stage?.chat;
+
+  if (stage === undefined || chat === undefined) return undefined;
+  const run = stage.runs.at(-1);
+  const at = run?.created_at ?? "";
+
+  return {
+    id: chat.id,
+    title: chat.title,
+    created_at: at,
+    updated_at: at,
+    sequence: "0",
+    ...(chat.folder === undefined ? {} : { folder: chat.folder }),
+    ...(chat.parent === undefined ? {} : { parent: chat.parent.chat }),
+    ...(chat.archived === undefined ? {} : { archived: chat.archived }),
+    ...(run?.status === undefined ? {} : { status: run.status }),
+  };
+}
+
+function paneTitle(content: ChatPane, row: ChatsRow | undefined): string {
   if (content.kind === "draft") return "New Chat";
-  const row = rowFor(content.chat);
 
   return row === undefined ? "Chat" : chatDisplayTitle(row);
 }
@@ -219,6 +250,7 @@ export function ChatPanes({
     () => ({
       dispatch: (action, target) => handle.current?.dispatch(action, target),
       element: () => handle.current?.element() ?? null,
+      fits: (target, edge) => handle.current?.fits?.(target, edge) !== false,
     }),
     [],
   );
@@ -237,7 +269,12 @@ export function ChatPanes({
         onClose={(pane) => services.onLayoutAction({ kind: "close-pane", pane })}
         maxGroups={MAX_CHAT_PANES}
         renderPane={renderChatPane}
-        paneLabel={(pane) => paneTitle(pane.content, services.rowFor)}
+        paneLabel={(pane) =>
+          paneTitle(
+            pane.content,
+            pane.content.kind === "chat" ? services.rowFor(pane.content.chat) : undefined,
+          )
+        }
         metrics={METRICS}
         separatorLabel="Resize chat panes"
         separatorRule="none"
@@ -254,6 +291,7 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
   const { focused, shown } = usePane();
   const composer = useRef<ComposerFocus>(null);
   const content = pane.content;
+  const row = content.kind === "chat" ? services.rowFor(content.chat) : undefined;
 
   usePaneFocusTarget(() => composer.current?.focus({ preventScroll: true }));
 
@@ -273,11 +311,12 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
                   key={content.chat}
                   connection={services.connection}
                   chatId={content.chat}
-                  fallbackFolder={services.rowFor(content.chat)?.folder ?? services.draftFolder}
+                  fallbackFolder={row === undefined ? services.draftFolder(undefined) : row.folder}
                   modelsView={services.modelsView}
                   activityRecords={services.activityRecords}
                   chats={services.chats}
                   onOpenChat={services.onOpenChat}
+                  onNewChat={services.onNewChat}
                   disabled={services.disabled}
                   inputRef={composer}
                   onMarkRead={services.onMarkRead}
@@ -290,13 +329,13 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
               key={content.draft}
               draftId={content.draft}
               connection={services.connection}
-              folder={services.draftFolder}
+              folder={services.draftFolder(content.draft)}
               workspaces={services.workspaces}
               modelsView={services.modelsView}
               disabled={services.disabled}
               inputRef={composer}
-              onSelectFolder={services.onSelectFolder}
-              onPickFolder={services.onPickFolder}
+              onSelectFolder={(folder) => services.onSelectFolder(content.draft, folder)}
+              onPickFolder={() => services.onPickFolder(content.draft)}
               onCreatedChat={(chatId) =>
                 services.onLayoutAction({
                   kind: "pane",
@@ -331,12 +370,14 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   const [renaming, setRenaming] = useState(false);
   const { mac, chatActions } = services;
   const chat = pane.content.kind === "chat" ? pane.content.chat : undefined;
-  const row = chat === undefined ? undefined : services.rowFor(chat);
   const stage = useChatStage(chat);
-  const folder = chat === undefined ? services.draftFolder : (stage?.folder ?? row?.folder);
-  const parent = chat === undefined ? undefined : services.findParent(chat);
-  const title = paneTitle(pane.content, services.rowFor);
-  const menu = paneMenu(row, services.blockedChatIds);
+  const row = chat === undefined ? undefined : (services.rowFor(chat) ?? readRow(stage));
+  const folder =
+    pane.content.kind === "draft"
+      ? services.draftFolder(pane.content.draft)
+      : (stage?.folder ?? row?.folder);
+  const parent = chat === undefined ? undefined : (services.findParent(chat) ?? row?.parent);
+  const title = paneTitle(pane.content, row);
 
   const name = (
     <PaneTitle label={title} detail={folder === undefined ? undefined : basename(folder)} />
@@ -361,24 +402,25 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
             title={title}
             xstyle={styles.rename}
             onRename={(next) => chatActions.onRenameChat(row.id, next)}
-            onDone={() => setRenaming(false)}
+            onDone={() => {
+              setRenaming(false);
+              focusIfLost(() => actions.dispatch("pane.focus"));
+            }}
           />
         </span>
-      ) : menu === undefined ? (
+      ) : row === undefined ? (
         name
       ) : (
-        <ContextMenu>
-          <ContextMenuTrigger render={name} />
-          <ContextMenuContent aria-label={`${title} actions`}>
-            <PaneMenuItems
-              title={title}
-              chat={menu}
-              onPinChat={chatActions.onPinChat}
-              onRename={() => setRenaming(true)}
-              onForkChat={chatActions.onForkChat}
-            />
-          </ContextMenuContent>
-        </ContextMenu>
+        <PaneChatMenu
+          row={row}
+          title={title}
+          name={name}
+          actions={chatActions}
+          blockedChatIds={services.blockedChatIds}
+          mac={mac}
+          onRename={() => setRenaming(true)}
+          onDone={() => actions.dispatch("pane.focus")}
+        />
       )}
       <PaneActions>
         {!state.zoomed && (
@@ -417,6 +459,72 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
         )}
       </PaneActions>
     </PaneHeader>
+  );
+}
+
+function PaneChatMenu({
+  row,
+  title,
+  name,
+  actions,
+  blockedChatIds,
+  mac,
+  onRename,
+  onDone,
+}: {
+  readonly row: ChatsRow;
+  readonly title: string;
+  readonly name: ReactElement;
+  readonly actions: PaneChatActions;
+  readonly blockedChatIds: ReadonlySet<IdChat>;
+  readonly mac: boolean;
+  readonly onRename: () => void;
+  readonly onDone: () => void;
+}): ReactElement {
+  const state = taskStateForChat(row, blockedChatIds);
+  const question = useDeleteChat({
+    chatId: row.id,
+    ended: taskEnded(state),
+    readFamily: actions.readFamily,
+    finalFocus: () => {
+      onDone();
+
+      return false;
+    },
+    onDelete: actions.onDeleteChat,
+  });
+  const items = (
+    <ChatMenuItems
+      title={title}
+      chat={chatMenu(row, state)}
+      archiveShortcut={mac ? ["⇧", "⌘", "A"] : ["Ctrl", "Shift", "A"]}
+      onPin={(pinned) => actions.onPinChat(row.id, pinned)}
+      onRename={onRename}
+      onFork={() => actions.onForkChat(row.id)}
+      onSettle={actions.settler(row)}
+      onArchive={() => actions.onArchiveChat(row.id, row.archived !== true)}
+      onDelete={question.ask}
+    />
+  );
+
+  return (
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger render={name} />
+        <ContextMenuContent aria-label={`${title} actions`}>{items}</ContextMenuContent>
+      </ContextMenu>
+      <span {...props(styles.control)}>
+        <Menu>
+          <MenuTrigger
+            render={<Button size="sm" iconOnly icon="more-horizontal" aria-label="Chat Actions" />}
+          />
+          <MenuContent align="start" aria-label={`${title} actions`}>
+            {items}
+          </MenuContent>
+        </Menu>
+      </span>
+      {question.dialog}
+    </>
   );
 }
 

@@ -4,6 +4,7 @@ import type { DocumentHandle } from "./document-handle.ts";
 import type { CodeProviders } from "./test-view.tsx";
 import { useWindowDebug } from "./window-debug.ts";
 import { useWindowTests } from "./window-tests.ts";
+import type { WorkspaceFeed } from "./workspace-feed.ts";
 import { useState } from "react";
 import type { ComponentProps } from "react";
 
@@ -15,12 +16,14 @@ export function useWindowRuns(input: {
   readonly cursorSlot: string | undefined;
   readonly document: () => DocumentHandle | undefined;
   readonly chat: { readonly dock: Pick<DockMemory, "open" | "shows">; readonly show: () => void };
+  readonly feed: Pick<WorkspaceFeed, "subscribe">;
   readonly onStop: (path: string, line: number) => void;
 }) {
-  const { document, onStop, ...shared } = input;
+  const { document, feed, onStop, ...shared } = input;
   const [docked, setDocked] = useState<"problems" | "tests" | "debug" | null>(null);
   const tests = useWindowTests({
     ...shared,
+    feed,
     onToggle: () => setDocked((panel) => (panel === "tests" ? null : "tests")),
     onShow: () => setDocked(() => "tests"),
   });

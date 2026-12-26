@@ -14,15 +14,20 @@ import type { WorkbenchTabId } from "../workbench/model.ts";
 import type { TerminalOwner } from "./terminal-kind.ts";
 import { focusTerminal, mountTerminal } from "./terminal-runtime.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { getTerminal, terminalActions, useTerminalRuntime } from "./terminal-store.ts";
+import { terminalActions, useTerminalRuntime } from "./terminal-store.ts";
+import { followTerminalTab } from "./terminal-tabs.ts";
 import type { TerminalTab } from "./terminal-store.ts";
 import type { TerminalHost } from "./terminal-host.ts";
 import { terminalStyles } from "./terminal.stylex.ts";
 
-function jobTaskState(state: Extract<TerminalTab, { readonly kind: "job" }>["state"]) {
+type JobEnding = "working" | "stopped" | "failed" | "done";
+
+function jobEnding(state: Extract<TerminalTab, { readonly kind: "job" }>["state"]): JobEnding {
   if (state.kind === "running") return "working";
 
-  return state.exitCode !== null && state.exitCode > 0 ? "failed" : "done";
+  if (state.exitCode === null || state.exitCode < 0) return "stopped";
+
+  return state.exitCode > 0 ? "failed" : "done";
 }
 
 function Notice({
@@ -62,11 +67,13 @@ function TerminalCanvas({
 
 function TerminalStatus({
   tab,
+  device,
   restart,
   stop,
   stopping,
 }: {
   readonly tab: TerminalTab;
+  readonly device: string;
   readonly restart: () => void;
   readonly stop: () => void;
   readonly stopping: boolean;
@@ -83,11 +90,11 @@ function TerminalStatus({
       );
     }
 
-    const state = jobTaskState(tab.state);
+    const state = jobEnding(tab.state);
 
     return (
       <Notice danger={state === "failed"}>
-        <span>{taskLabel(state)}</span>
+        <span>{state === "stopped" ? "Stopped" : taskLabel(state)}</span>
         {tab.state.kind === "running" && tab.stream.kind !== "failed" && (
           <Button variant="outline" loading={stopping} onClick={stop}>
             Stop Command
@@ -104,7 +111,7 @@ function TerminalStatus({
     case "running":
       return tab.size?.settled === true && !tab.size.yours ? (
         <Notice>
-          <span>Sized for {tab.size.owner}</span>
+          <span>Sized for {tab.size.owner === device ? "another window" : tab.size.owner}</span>
           <Button variant="outline" onClick={() => terminalActions.claim(tab.id)}>
             Fit to Window
           </Button>
@@ -157,11 +164,7 @@ export function TerminalPanel({
 }): ReactElement {
   const tab = useTerminalRuntime().get(tabId);
 
-  useMountEffect(() => {
-    if (owner === "user" && getTerminal(tabId) === undefined) {
-      void terminalActions.open({ id: tabId, host, terminal, folder });
-    }
-  });
+  useMountEffect(() => followTerminalTab(folder, host, { id: tabId, terminal, owner }));
 
   const [error, setError] = useState<string>();
   const [missing, setMissing] = useState(false);
@@ -202,6 +205,7 @@ export function TerminalPanel({
           <div {...props(terminalStyles.panel)}>
             <TerminalStatus
               tab={tab}
+              device={host.name}
               stopping={cancellation.isPending}
               stop={() => cancellation.mutate(tab)}
               restart={() => restart(tab)}

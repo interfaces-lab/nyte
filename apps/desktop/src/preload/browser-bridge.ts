@@ -14,6 +14,7 @@ const browser: BrowserBridge = {
   emulate: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.emulate, input),
   excerpt: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.excerpt, input),
   find: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.find, input),
+  download: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.download, input),
   cancelDownload: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.cancelDownload, input),
   login: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.login, input),
   history: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.history, input),

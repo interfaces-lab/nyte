@@ -114,6 +114,18 @@ test("a chat a pane already shows takes the focus there, and nothing goes to the
 
   expect(ops).toEqual([]);
   expect(focused(next)).toBe("p1");
+  expect(panes(next)).toEqual(["chat_1", "chat_2"]);
+});
+
+test("chats opened one after another take the same pane, and the first comes back to it", () => {
+  const start = source(pair(chat("chat_parent"), chat("chat_z")), ["p1"]);
+  const end = ["chat_a", "chat_grandchild", "chat_parent"].reduce(
+    (state, id) => step(state, openChat(id)).next,
+    start,
+  );
+
+  expect(panes(end)).toEqual(["chat_parent", "chat_z"]);
+  expect(focused(end)).toBe("p1");
 });
 
 test("a chat in a pane folded away or behind a zoom unfolds it to take the focus", () => {

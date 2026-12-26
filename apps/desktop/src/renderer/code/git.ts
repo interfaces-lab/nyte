@@ -1,5 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceRepository } from "@nyte-ai/sdk/server";
+import { pushBranch } from "@nyte-ai/sdk/view";
+import type { GitActionResult } from "@nyte-ai/sdk/view";
 
 function repoPrefix(folder: string, repository: WorkspaceRepository | null): string {
   const root = repository?.root ?? folder;
@@ -25,6 +27,11 @@ export function toRepoPath(
   return `${repoPrefix(folder, repository)}${path}`;
 }
 
+/** The open folder as git.commit stages it: its path in the repository, or `.` for all of it. */
+export function folderPathspec(folder: string, repository: WorkspaceRepository | null): string {
+  return repoPrefix(folder, repository).replace(/\/$/u, "") || ".";
+}
+
 export function branchLabel(repository: WorkspaceRepository): string {
   if (repository.branch !== undefined && repository.branch.length > 0) return repository.branch;
   if (repository.head !== undefined && repository.head.length > 0) {
@@ -43,27 +50,6 @@ export function formatSyncSummary(ahead: number, behind: number): string {
   return parts.join(" ");
 }
 
-export async function pushBranch(connection: Connection, folder: string): Promise<string | null> {
-  const result = await connection.call("git.push", {
-    folder,
-    id: `push_${crypto.randomUUID().toLowerCase()}`,
-  });
-
-  switch (result.outcome) {
-    case undefined:
-    case "pushed":
-    case "up_to_date":
-      return null;
-    case "rejected":
-    case "failed":
-    case "unknown":
-      return result.detail !== undefined && result.detail.length > 0
-        ? result.detail
-        : `Push ${result.outcome}.`;
-    default: {
-      const exhaustive: never = result.outcome;
-
-      return exhaustive;
-    }
-  }
+export function pushFolder(connection: Connection, folder: string): Promise<GitActionResult> {
+  return pushBranch(connection, folder, `push_${crypto.randomUUID()}`);
 }

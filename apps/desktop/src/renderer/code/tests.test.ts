@@ -124,11 +124,11 @@ test("a test file has a control at each test, a run shows how each went at its l
     partial: {
       controls: [
         "8 Run TestTotal, failed",
-        "14 Run TestTotalIsNeverNegative, not run: Partial. Not checked: shop/price_test.go (no test that ^TestGone$ matches ran).",
+        "14 Run TestTotalIsNeverNegative, not run: shop/price_test.go (no test that ^TestGone$ matches ran)",
         "24 Run TestLater, skipped",
       ],
       summary: "TestTotalIsNeverNegative: No tests ran, partial",
-      notes: ["Partial. Not checked: shop/price_test.go (no test that ^TestGone$ matches ran)."],
+      notes: ["Not everything ran: shop/price_test.go (no test that ^TestGone$ matches ran)."],
     },
     build: {
       controls: [
@@ -142,11 +142,11 @@ test("a test file has a control at each test, a run shows how each went at its l
     },
     unavailable: {
       controls: [
-        "3 Run adds, not run: web: vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run",
+        "3 Run adds, not run: web (vitest measures coverage with @vitest/coverage-v8, which is not installed: run npm install -D @vitest/coverage-v8. Its tests run without coverage)",
       ],
       summary: "add.test.ts: Unavailable",
       notes: [
-        "Unavailable: web: vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run",
+        "Nothing ran: web (vitest measures coverage with @vitest/coverage-v8, which is not installed: run npm install -D @vitest/coverage-v8. Its tests run without coverage).",
       ],
     },
   });

@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import { keptBounds, SETTINGS_WINDOW, startSettingsWindow } from "./settings-window.ts";
+import { keptBounds } from "./kept-bounds.ts";
+import { startSettingsWindow } from "./settings-window.ts";
 import type { SettingsWindowHandle, SettingsWindowStart } from "./settings-window.ts";
 import type { Rect } from "./code-window-layout.ts";
+
+const LEAST = { width: 720, height: 480 };
 
 const SCREEN: Rect = { x: 0, y: 0, width: 1728, height: 1080 };
 
@@ -279,17 +282,20 @@ test("a hidden window whose display went away opens on one that is there", () =>
 test("kept bounds come back only when they parse, fit the minimum and sit on a display", () => {
   const kept = (rect: unknown): string => JSON.stringify(rect);
 
-  expect(keptBounds(undefined, [SCREEN])).toBeUndefined();
-  expect(keptBounds("{", [SCREEN])).toBeUndefined();
-  expect(keptBounds(kept({ x: 0, y: 0, width: 300, height: 300 }), [SCREEN])).toBeUndefined();
-  expect(keptBounds(kept({ x: 4000, y: 0, width: 1000, height: 720 }), [SCREEN])).toBeUndefined();
-  expect(keptBounds(kept({ x: 1200, y: 600, width: 1000, height: 720 }), [SCREEN])).toEqual({
+  expect(keptBounds(undefined, [SCREEN], LEAST)).toBeUndefined();
+  expect(keptBounds("{", [SCREEN], LEAST)).toBeUndefined();
+  expect(
+    keptBounds(kept({ x: 0, y: 0, width: 300, height: 300 }), [SCREEN], LEAST),
+  ).toBeUndefined();
+  expect(
+    keptBounds(kept({ x: 4000, y: 0, width: 1000, height: 720 }), [SCREEN], LEAST),
+  ).toBeUndefined();
+  expect(keptBounds(kept({ x: 1200, y: 600, width: 1000, height: 720 }), [SCREEN], LEAST)).toEqual({
     x: SCREEN.width - 1000,
     y: SCREEN.height - 720,
     width: 1000,
     height: 720,
   });
-  expect(SETTINGS_WINDOW.minWidth).toBeLessThan(SETTINGS_WINDOW.width);
 });
 
 test("a page asked for after the window's renderer crashed waits for the page that loads again", () => {

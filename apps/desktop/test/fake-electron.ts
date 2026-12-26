@@ -16,7 +16,7 @@ let nextContents = 1;
 export class FakeWebContents extends EventEmitter {
   readonly id = nextContents++;
   readonly type: string;
-  readonly sent: { readonly channel: string; readonly args: readonly unknown[] }[] = [];
+  readonly send = quiet;
   session = fakeSession("default");
   readonly debugger = lenient(new EventEmitter());
   readonly ipc = lenient(new EventEmitter());
@@ -63,24 +63,10 @@ export class FakeWebContents extends EventEmitter {
     return 1;
   }
 
-  getOSProcessId(): number {
-    return 1000 + this.id;
-  }
-
-  send(channel: string, ...args: unknown[]): void {
-    this.sent.push({ channel, args });
-  }
-
   loadURL(url: string): Promise<void> {
     this.url = url;
 
     return Promise.resolve();
-  }
-
-  invalidate(): void {
-    setTimeout(() => {
-      if (!this.destroyed) this.emit("paint");
-    }, 0);
   }
 
   executeJavaScript(): Promise<unknown> {
@@ -111,14 +97,12 @@ interface Bounds {
 
 export class FakeBrowserWindow extends EventEmitter {
   readonly webContents: FakeWebContents;
-  readonly options: Record<string, unknown>;
   private bounds: Bounds;
   private destroyed = false;
   private visible: boolean;
 
   constructor(options: Record<string, unknown> = {}) {
     super();
-    this.options = options;
     this.webContents = new FakeWebContents(options["offscreen"] === true ? "offscreen" : "window");
     this.bounds = {
       x: Number(options["x"] ?? 0),
@@ -192,10 +176,6 @@ export class FakeBrowserWindow extends EventEmitter {
     this.bounds = { ...this.bounds, ...bounds };
   }
 
-  setContentSize(width: number, height: number): void {
-    this.bounds = { ...this.bounds, width, height };
-  }
-
   loadURL(url: string): Promise<void> {
     return this.webContents.loadURL(url);
   }
@@ -221,7 +201,6 @@ export const BrowserWindow = FakeBrowserWindow;
 export const webContents = {
   getAllWebContents: (): FakeWebContents[] => [...contentsById.values()],
   fromId: (id: number): FakeWebContents | undefined => contentsById.get(id),
-  getFocusedWebContents: (): FakeWebContents | null => focused?.webContents ?? null,
 };
 
 export function fakeGuest(host: { readonly id: number }, partition: string): FakeWebContents {
@@ -320,10 +299,6 @@ class FakeScreen extends EventEmitter {
     scaleFactor: 2,
   };
 
-  getPrimaryDisplay() {
-    return this.display;
-  }
-
   getAllDisplays() {
     return [this.display];
   }
@@ -359,7 +334,6 @@ function fakeSession(partition: string) {
       partition,
       webRequest: lenient({}),
       protocol: lenient({}),
-      getUserAgent: () => app.userAgentFallback,
     }),
   );
 }
@@ -384,13 +358,6 @@ export class Notification extends EventEmitter {
 
   static isSupported(): boolean {
     return true;
-  }
-
-  readonly options: Record<string, unknown>;
-
-  constructor(options: Record<string, unknown> = {}) {
-    super();
-    this.options = options;
   }
 
   show(): void {

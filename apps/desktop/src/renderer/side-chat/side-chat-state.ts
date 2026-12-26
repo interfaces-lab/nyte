@@ -5,7 +5,6 @@ export type SideChatShown =
       readonly kind: "new";
       readonly id: string;
       readonly error: string | null;
-      readonly question: string;
     }
   | { readonly kind: "starting"; readonly question: string }
   | { readonly kind: "chat"; readonly id: IdChat };
@@ -20,7 +19,7 @@ export type SideChatEvent =
       readonly next: SideChatShown;
     };
 
-const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
+const BLANK: SideChatShown = { kind: "new", id: "blank", error: null };
 
 export function sideChats(children: readonly ChatsRow[]): readonly ChatsRow[] {
   return children

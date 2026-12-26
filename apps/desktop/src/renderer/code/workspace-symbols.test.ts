@@ -39,9 +39,9 @@ test("asks the open file's server workspace/symbol through language.request as t
   const outside = { name: "Outside", kind: 12, location: { uri: "file:///elsewhere/b.ts" } };
   const { search, asked, methods } = setup((query) => (query === "Squ" ? [square, outside] : []));
 
-  search.update("#S", "src/b.ts");
-  search.update("#Sq", "src/b.ts");
-  search.update("#Squ", "src/b.ts");
+  search.update("#S", "src/b.ts", ["src/a.ts", "src/b.ts"]);
+  search.update("#Sq", "src/b.ts", ["src/a.ts", "src/b.ts"]);
+  search.update("#Squ", "src/b.ts", ["src/a.ts", "src/b.ts"]);
   expect(search.get()).toMatchObject({ needle: "Squ", loading: true });
   await vi.advanceTimersByTimeAsync(200);
 
@@ -55,15 +55,15 @@ test("asks the open file's server workspace/symbol through language.request as t
     ],
   });
 
-  search.update("> Format", "src/b.ts");
+  search.update("> Format", "src/b.ts", ["src/a.ts", "src/b.ts"]);
   expect(search.get()).toMatchObject({ needle: "", items: [], loading: false });
 });
 
 test("says what's missing without a file to pick the server, and with a failing server", async () => {
   const { search } = setup(() => undefined);
 
-  search.update("#Square", undefined);
-  expect(search.get().error).toBe("Open a source file to search its project's symbols");
+  search.update("#Square", undefined, ["README.md"]);
+  expect(search.get().error).toBe("No file here has symbols to search");
 
   const failing = new WorkspaceSymbolSearch(
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- a server that fails every call
@@ -71,7 +71,49 @@ test("says what's missing without a file to pick the server, and with a failing 
     "/repo",
   );
 
-  failing.update("#Square", "src/a.ts");
+  failing.update("#Square", "src/a.ts", ["src/a.ts"]);
   await vi.advanceTimersByTimeAsync(200);
-  expect(failing.get()).toMatchObject({ loading: false, error: "no language server" });
+  expect(failing.get()).toMatchObject({
+    loading: false,
+    error: "TypeScript and JavaScript wasn’t searched: no language server",
+  });
+});
+
+test("asks a server for each language of the folder, whatever file is in front, and names the ones that gave no answer", async () => {
+  const add = {
+    name: "Add",
+    kind: 12,
+    location: {
+      uri: "file:///repo/sum.go",
+      range: { start: { line: 4, character: 5 }, end: { line: 4, character: 8 } },
+    },
+  };
+  const asked: string[] = [];
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one call the search makes, answered by the file's language
+  const connection = {
+    call: (_method: string, { path }: { path: string }) => {
+      asked.push(path);
+      if (path.endsWith(".md")) return Promise.reject(new Error("no server for notes.md"));
+      if (path.endsWith(".py")) return Promise.reject(new Error("pyright is missing"));
+
+      return Promise.resolve({ result: path.endsWith(".go") ? [add] : [] });
+    },
+  } as unknown as Connection;
+  const search = new WorkspaceSymbolSearch(connection, "/repo");
+  const files = ["main.ts", "notes.md", "other.ts", "sum.go", "sum_test.go", "tool.py"];
+
+  search.update("#Add", "other.ts", files);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked.splice(0)).toEqual(["other.ts", "sum.go", "tool.py"]);
+  expect(search.get()).toMatchObject({
+    items: [{ name: "Add", path: "sum.go", line: 5 }],
+    loading: false,
+    error: undefined,
+    unsearched: "Python wasn’t searched: pyright is missing",
+  });
+
+  search.update("#Ad", "notes.md", files);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked).toEqual(["notes.md", "main.ts", "sum.go", "tool.py"]);
+  expect(search.get()).toMatchObject({ items: [{ name: "Add" }], error: undefined });
 });

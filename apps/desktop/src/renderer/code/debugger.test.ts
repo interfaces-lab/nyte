@@ -1,9 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { DebugSession, Params } from "@nyte-ai/sdk/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { listenerSet } from "../lib/listener-set.ts";
-import { Breakpoints } from "./breakpoints.ts";
-import type { KeptDebug } from "./breakpoints.ts";
+import { Breakpoints, debugMemory } from "./breakpoints.ts";
 import { Debugger } from "./debugger.ts";
 
 const FOLDER = "/repo";
@@ -22,21 +20,19 @@ function session(id: string, more: Partial<DebugSession> = {}): DebugSession {
   };
 }
 
-function folders() {
-  const listeners = listenerSet();
-  let kept: KeptDebug = {};
-
-  return {
-    get: () => kept,
-    set: (next: KeptDebug) => {
-      kept = next;
-      listeners.notify();
-    },
-    subscribe: listeners.subscribe,
-  };
-}
-
-function opened(save = (): Promise<void> => Promise.resolve()) {
+function opened(
+  save = (): Promise<void> => Promise.resolve(),
+  more: {
+    readonly texts?: readonly (readonly [
+      string,
+      { readonly dirty: boolean; readonly disk: string },
+    ])[];
+    readonly shut?: readonly string[];
+    readonly files?: Readonly<Record<string, string>>;
+    readonly event?: Partial<DebugSession>;
+  } = {},
+) {
+  const { texts = [], files = {} } = more;
   const calls: { readonly method: string; readonly params: unknown }[] = [];
   const watching = new Map<string, AbortSignal>();
   const launches = [
@@ -55,6 +51,10 @@ function opened(save = (): Promise<void> => Promise.resolve()) {
         listed.resolve();
 
         return { adapters: [{ name: "dlv", files: ["*.go"], state: "ready" }], answer };
+      }
+      if (method === "files.read") {
+        // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the params of files.read
+        return { text: files[(params as Params<"files.read">).path] };
       }
       if (method === "debug.launch") {
         const launch = asked("debug.launch").length === 1 ? launches[0] : launches[1];
@@ -78,7 +78,7 @@ function opened(save = (): Promise<void> => Promise.resolve()) {
     ) {
       if (method === "debug.watch") {
         watching.set(params.session, signal);
-        yield session(params.session);
+        yield session(params.session, more.event);
       }
       await new Promise((resolve) => {
         signal.addEventListener("abort", resolve);
@@ -87,15 +87,16 @@ function opened(save = (): Promise<void> => Promise.resolve()) {
   };
   const asked = (method: string): readonly unknown[] =>
     calls.filter((call) => call.method === method).map((call) => call.params);
-  const breakpoints = new Breakpoints(FOLDER, folders());
+  const breakpoints = new Breakpoints(FOLDER);
   const debug = new Debugger({
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- a stub of what a debugger asks of the server
     connection: stub as unknown as Connection,
     folder: FOLDER,
     documents: {
-      get: () => ({ files: new Map(), marks: new Map(), documents: new Map(), sent: new Set() }),
+      get: () => ({ documents: new Map(texts) }),
       subscribe: () => () => undefined,
       save,
+      look: () => Promise.resolve(more.shut ?? []),
     },
     breakpoints,
   });
@@ -118,6 +119,7 @@ function opened(save = (): Promise<void> => Promise.resolve()) {
 }
 
 beforeEach(() => {
+  debugMemory.set({});
   vi.stubGlobal("window", new EventTarget());
 });
 
@@ -207,5 +209,69 @@ test("what a program that was replaced refused is not said of the one that is th
     });
   });
   expect(states()).toEqual(["set", "unbound"]);
+  close();
+});
+
+test("a chat's program that is handed over gets this window's breakpoints, and the chat's stay listed until they are cleared", async () => {
+  const theirs = { path: "a.go", line: 31, bound: true };
+  const { debug, breakpoints, close, listed, asked } = opened(undefined, {
+    event: { breakpoints: [theirs] },
+  });
+
+  await listed;
+  breakpoints.set({ path: "a.go", line: 32 });
+  debug.open(session("theirs", { chat: "chat_1" }));
+  await vi.waitFor(() => expect(debug.get().shown?.handed).toBe(true));
+  expect(asked("debug.breakpoint")).toEqual([{ session: "theirs", path: "a.go", line: 32 }]);
+  expect([...debug.get().statuses.values()].map(({ state }) => state)).toEqual(["set"]);
+  expect(debug.get().others).toEqual([theirs]);
+  await debug.clear(theirs);
+  expect(asked("debug.breakpoint").at(-1)).toEqual({
+    session: "theirs",
+    path: "a.go",
+    line: 31,
+    remove: true,
+  });
+  close();
+});
+
+test("a breakpoint in a file that changed while it was closed is sent at the line its text is on now", async () => {
+  const { debug, breakpoints, close, launching, asked } = opened(undefined, {
+    files: { "cov.go": 'package cov\n\n\n\nreturn "pos"\n' },
+  });
+
+  breakpoints.set({ path: "cov.go", line: 2, text: 'return "pos"' });
+  const launch = debug.launch(TARGET);
+
+  (await launching(0)).resolve(session("own"));
+  await launch;
+  expect(asked("debug.launch")).toMatchObject([{ breakpoints: [{ path: "cov.go", line: 5 }] }]);
+  close();
+});
+
+test("a Go file whose package is no program is not launched, and says so", async () => {
+  const { debug, close, asked } = opened(undefined, {
+    files: { "price.go": "// package main is elsewhere\npackage shop\n" },
+  });
+
+  await debug.launch({ kind: "program", path: "price.go" });
+  expect(asked("debug.launch")).toEqual([]);
+  expect(debug.get().launching?.why).toBe(
+    "price.go is in package shop, which is no program. Debug one of its tests, or a file in package main.",
+  );
+  close();
+});
+
+test("a file that was unsaved before the program started is not said to have changed since", async () => {
+  const { debug, close, launching } = opened(undefined, {
+    texts: [["b.go", { dirty: true, disk: "1" }]],
+    shut: ["c.go"],
+  });
+  const launch = debug.launch(TARGET);
+
+  (await launching(0)).resolve(session("own"));
+  await launch;
+  expect(debug.get().shown?.unsaved).toEqual(["b.go", "c.go"]);
+  expect(debug.get().changed).toEqual([]);
   close();
 });

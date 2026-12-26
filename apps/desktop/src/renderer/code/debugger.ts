@@ -7,11 +7,12 @@ import { listenerSet } from "../lib/listener-set.ts";
 import { adapterFor, Breakpoints } from "./breakpoints.ts";
 import type { Breakpoint } from "./breakpoints.ts";
 import { fileInFolder } from "./chat-dock-state.ts";
+import { baseName } from "./format.ts";
 import { DebugProgram, underDebugger } from "./debug-program.ts";
 import type { DebugProgramState } from "./debug-program.ts";
-import { shiftLine } from "./line-shift.ts";
+import { shiftThrough } from "./line-shift.ts";
 import type { LineChange } from "./line-shift.ts";
-import type { TestRuns } from "./test-runs.ts";
+import type { TestRuns, TestRunsState } from "./test-runs.ts";
 
 const IDLE_SECONDS = 120;
 
@@ -59,7 +60,9 @@ export interface DebuggerState {
   readonly now?: DebugProgramState;
   /** How each breakpoint is in it, by the breakpoint's ID. */
   readonly statuses: ReadonlyMap<string, BreakpointStatus>;
-  /** The open files whose text is not the one it runs. */
+  /** The breakpoints in it that this window didn't set: a chat's, or another window's. */
+  readonly others: NonNullable<DebugSession["breakpoints"]>;
+  /** The open files whose text is not the one it runs, but for those unsaved as it started. */
   readonly changed: readonly string[];
   readonly launching?: Launching;
   /** What was debugged last, to do again. */
@@ -93,11 +96,14 @@ const NOTHING: DebuggerState = {
   sessions: [],
   titles: new Map(),
   statuses: new Map(),
+  others: [],
   changed: [],
   sent: new Set(),
 };
 
-type Documents = Pick<TestRuns, "get" | "subscribe" | "save">;
+interface Documents extends Pick<TestRuns, "subscribe" | "save" | "look"> {
+  readonly get: () => Pick<TestRunsState, "documents">;
+}
 
 /**
  * The debugger of one window: its breakpoints, the program it started, and the one it shows, which
@@ -245,6 +251,14 @@ export class Debugger {
 
         return;
       }
+      const why = target.kind === "program" ? await this.missingMain(target.path) : undefined;
+
+      if (why !== undefined) {
+        fail(why);
+
+        return;
+      }
+      await this.placeShut(adapter.name);
       const known = this.breakpoints.get().breakpoints;
       const breakpoints = known.filter(
         (held) => held.disabled !== true && this.adapter(held.path)?.name === adapter.name,
@@ -253,6 +267,9 @@ export class Debugger {
 
       await this.documents.save(needed);
       await this.saved(needed);
+      if (!current()) return;
+      const shut = await this.documents.look();
+
       if (!current()) return;
       const texts = [...this.documents.get().documents];
       const stops = this.breakpoints.get().stops[adapter.name];
@@ -282,14 +299,17 @@ export class Debugger {
 
       this.programSent.clear();
       for (const held of breakpoints) {
-        this.programSent.set(held.id, { path: held.path, line: held.line });
+        this.programSent.set(held.id, {
+          path: pathInProgram(session, this.folder, held.path),
+          line: held.line,
+        });
       }
       this.own = {
         program,
         target,
         own: true,
         ending: false,
-        unsaved: texts.filter(([, text]) => text.dirty).map(([path]) => path),
+        unsaved: [...texts.filter(([, text]) => text.dirty).map(([path]) => path), ...shut],
       };
       program.answered(answer);
       this.show(this.own);
@@ -419,13 +439,8 @@ export class Debugger {
   lineNow(path: string, line: number): number | undefined {
     const { shown } = this.state;
     const edits = shown === undefined ? undefined : this.texts.get(shown.program)?.edits;
-    let now: number | undefined = line;
 
-    for (const changes of edits?.get(path) ?? []) {
-      now = now === undefined ? undefined : shiftLine(now, changes);
-    }
-
-    return now;
+    return shiftThrough(line, edits?.get(path));
   }
 
   /** Says that the text of an open file is not the one a program runs, the shown one's by default. */
@@ -491,7 +506,28 @@ export class Debugger {
     }
     if (held.moved === undefined) return { state: "bound" };
 
-    return { state: "moved", line: this.lineNow(sent.path, held.moved) ?? held.moved };
+    return { state: "moved", line: this.lineNow(breakpoint.path, held.moved) ?? held.moved };
+  }
+
+  /** Clears a breakpoint of the program that is shown and that isn't this window's. */
+  async clear(place: { readonly path: string; readonly line: number }): Promise<void> {
+    await this.state.shown?.program.breakpoint({ path: place.path, line: place.line }, true);
+  }
+
+  private notMine(): DebuggerState["others"] {
+    const { shown } = this.state;
+
+    if (shown === undefined || !underDebugger(shown.program.get())) return [];
+    if (shown.own && shown.handed !== true) return [];
+    const mine = new Set(
+      shown.own
+        ? [...this.programSent.values()].map(({ path, line }) => `${path}:${String(line)}`)
+        : [],
+    );
+
+    return (shown.program.get().session.breakpoints ?? []).filter(
+      ({ path, line }) => !mine.has(`${path}:${String(line)}`),
+    );
   }
 
   sentStop(key: string): void {
@@ -572,6 +608,7 @@ export class Debugger {
 
       if (free) this.own = next;
       this.publish({ shown: next });
+      if (free) this.sendAll(program);
 
       return;
     }
@@ -638,11 +675,55 @@ export class Debugger {
     for (const gone of before.values()) void this.unsend(own.program, gone.id);
   }
 
+  private sendAll(program: DebugProgram): void {
+    const { adapter } = program.get().session;
+
+    this.programSent.clear();
+    for (const held of this.breakpoints.get().breakpoints) {
+      if (held.disabled === true || this.adapter(held.path)?.name !== adapter) continue;
+      void this.send(program, held);
+    }
+    this.publish({});
+  }
+
+  private async placeShut(adapter: string): Promise<void> {
+    await Promise.all(
+      this.breakpoints
+        .shut()
+        .filter((path) => this.adapter(path)?.name === adapter)
+        .map(async (path) => {
+          const text = await this.readText(path);
+
+          if (text !== undefined) this.breakpoints.place(path, text);
+        }),
+    );
+  }
+
+  private async readText(path: string): Promise<string | undefined> {
+    try {
+      return (await this.connection.call("files.read", { folder: this.folder, path })).text;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async missingMain(path: string): Promise<string | undefined> {
+    if (!path.endsWith(".go")) return undefined;
+    const name = /^package\s+(\w+)/mu.exec((await this.readText(path)) ?? "")?.[1];
+
+    return name === undefined || name === "main"
+      ? undefined
+      : `${baseName(path)} is in package ${name}, which is no program. Debug one of its tests, or a file in package main.`;
+  }
+
   private async send(program: DebugProgram, held: Breakpoint): Promise<void> {
     const sent = this.programSent.get(held.id);
 
     if (sent === undefined && this.changed(held.path, program)) return;
-    const { path, line } = sent ?? held;
+    const { path, line } = sent ?? {
+      path: pathInProgram(program.get().session, this.folder, held.path),
+      line: held.line,
+    };
     const now: Sent = { path, line };
 
     this.programSent.set(held.id, now);
@@ -707,10 +788,20 @@ export class Debugger {
       statuses: new Map(
         this.breakpoints.get().breakpoints.map((held) => [held.id, this.status(held)]),
       ),
-      changed: [...this.documents.get().documents.keys()].filter((path) => this.changed(path)),
+      others: this.notMine(),
+      changed: [...this.documents.get().documents.keys()].filter(
+        (path) => this.state.shown?.unsaved.includes(path) !== true && this.changed(path),
+      ),
     };
     this.listeners.notify();
   }
+}
+
+function pathInProgram(session: DebugSession, folder: string, path: string): string {
+  if (session.folder === folder) return path;
+  const whole = `${folder}/${path}`;
+
+  return whole.startsWith(`${session.folder}/`) ? whole.slice(session.folder.length + 1) : whole;
 }
 
 function sendable(held: Breakpoint): NonNullable<Params<"debug.launch">["breakpoints"]>[number] {

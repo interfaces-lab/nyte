@@ -116,12 +116,10 @@ describe("ChatTranscript", () => {
     expect(html).toContain("pnpm --dir apps/renderer test");
     expect(html.match(/displayChats/gu)).toHaveLength(1);
     expect(html).toContain("Worked for 19s");
-    expect(html).toContain("displayChats");
     expect(html).toContain("Each chat appears once.");
     expect(html).toContain("Copy reply");
     expect(html).toContain("Fork chat from here");
     expect(html).toContain("2 Files Changed");
-    expect(html).toContain("chat-pages.ts");
     expect(html).toContain("chat-pages.test.ts");
     expect(html).toContain('aria-label="12 added, 4 removed"');
     expect(html).toContain('aria-label="16 added, 3 removed"');
@@ -285,7 +283,6 @@ describe("ChatTranscript", () => {
     expect(html).toContain("Edited");
     expect(html).toContain("chat-pages.ts, ran 1 command");
     expect(html).toContain('aria-label="3 added, 1 removed"');
-    expect(html).not.toContain("Ran 2 tools");
   });
 
   it("reads a call cut off by Stop as Stopped, and says the run was stopped", () => {
@@ -463,7 +460,6 @@ describe("ChatTranscript", () => {
     expect(unclassed).toContain("Sign In Again");
 
     const provider = failed("provider", "This request was blocked.");
-    expect(provider).toContain("This request was blocked.");
     expect(provider).toContain('role="alert">This request was blocked.</div>');
   });
 
@@ -626,9 +622,9 @@ describe("QuestionCard", () => {
 
     const html = renderToStaticMarkup(<AskedQuestion record={record} />);
 
-    expect(html).toContain("Question");
+    expect(html).toContain(">Question<");
     expect(html).toContain("Which material should be the default sidebar finish on macOS?");
-    expect(html).toContain("Asked by this chat");
+    expect(html).not.toContain("Asked by");
     expect(html).toContain("Glass vibrancy");
     expect(html).toContain("Classic solid");
     expect(html).toContain("Dismiss");
@@ -705,7 +701,7 @@ describe("SecretCard", () => {
     expect(html).toContain("Saved to a private file only the agent&#x27;s commands can read.");
     expect(html).toContain("Delete after 24 hours");
     expect(html).toContain("Decline");
-    expect(html).toContain("Save");
+    expect(html).toContain(">Save<");
   });
 });
 

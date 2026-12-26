@@ -1,9 +1,17 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { props } from "@stylexjs/stylex";
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
-import { createContext, use, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CSSProperties, KeyboardEvent, ReactElement, ReactNode, Ref } from "react";
-import { boxStyle, edgeBox, layoutGeometry, WHOLE } from "./geometry.ts";
+import { boxStyle, edgeBox, layoutGeometry, splitFits, WHOLE } from "./geometry.ts";
 import type { Box, Geometry, PaneMetrics, Separator } from "./geometry.ts";
 import { layoutStyles as styles } from "./layout.stylex.ts";
 import { availablePaneActions, PANE_ACTIONS, resolvePaneAction } from "./pane-actions.ts";
@@ -51,6 +59,7 @@ export interface PaneActions {
 
 export interface PaneLayoutHandle extends PaneLayoutApi {
   readonly element: () => HTMLElement | null;
+  readonly fits?: (target: string, edge: Edge) => boolean;
 }
 
 export interface DropPreview {
@@ -107,6 +116,33 @@ const RESIZE_RULES: LayoutRules<unknown> = {
   canPlace: () => false,
 };
 
+const SPLIT_EDGES: readonly Edge[] = ["end", "bottom"];
+
+function createFrame() {
+  const listeners = new Set<() => void>();
+  let size: Frame | undefined;
+
+  return {
+    size: () => size,
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    watch: (element: HTMLElement | null): (() => void) => {
+      const observer = new ResizeObserver(([entry]) => {
+        if (entry === undefined) return;
+        size = { width: entry.contentRect.width, height: entry.contentRect.height };
+        for (const listener of listeners) listener();
+      });
+
+      if (element !== null) observer.observe(element);
+
+      return () => observer.disconnect();
+    },
+  };
+}
+
 const FOCUSABLE = 'textarea, input, [contenteditable="true"], button, [href], [tabindex="0"]';
 
 function createBus(): LayoutBus {
@@ -153,7 +189,27 @@ export function PaneLayout<C>({
   const lastFocused = useRef(new Map<string, HTMLElement>());
   const [bus] = useState(createBus);
   const [presses] = useState(createPressFocus);
-  const limits: PaneLimits = { splits: onSplit !== undefined, maxGroups };
+  const [frame] = useState(createFrame);
+  const fits = (target: string, edge: Edge): boolean => {
+    const size = frame.size();
+
+    return (
+      metrics.strict !== true ||
+      size === undefined ||
+      splitFits(layout, target, edge, size, metrics)
+    );
+  };
+  const full = useSyncExternalStore(frame.subscribe, () =>
+    listPanes(layout.root)
+      .flatMap(({ id }) => SPLIT_EDGES.map((edge) => (fits(id, edge) ? "" : `${id}:${edge}`)))
+      .filter((each) => each !== "")
+      .join(" "),
+  );
+  const limits: PaneLimits = {
+    splits: onSplit !== undefined,
+    maxGroups,
+    fits: (target, edge) => !full.split(" ").includes(`${target}:${edge}`),
+  };
   const takeFocus = useEffectEvent((pane: string) => {
     if (layout.focus[0] !== pane) onAction({ kind: "focus", pane });
   });
@@ -217,10 +273,15 @@ export function PaneLayout<C>({
     }
   });
 
+  useMountEffect(() => frame.watch(root.current));
   useMountEffect(() => presses.connect((pane) => takeFocus(pane)));
   useMountEffect(() => bus.connect((action, target) => dispatch(action, target)));
 
-  useImperativeHandle(ref, () => ({ dispatch: bus.dispatch, element: () => root.current }), [bus]);
+  useImperativeHandle(ref, () => ({
+    dispatch: bus.dispatch,
+    element: () => root.current,
+    fits,
+  }));
 
   const geometry = layoutGeometry(layout, metrics);
   const shownGroups = new Set(visibleGroups(layout).map((group) => group.id));

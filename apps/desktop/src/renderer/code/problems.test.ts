@@ -162,7 +162,7 @@ test("says why nothing was checked, and keeps the last list when a check fails",
   await settle();
   expect(check.get().checked).toEqual({
     problems: [gone],
-    note: "Can't check: The connection to the server closed.",
+    note: "Can’t check: The connection to the server closed.",
   });
 
   answer = () => ({
@@ -178,7 +178,8 @@ test("says why nothing was checked, and keeps the last list when a check fails",
   await settle();
   expect(check.get().checked).toEqual({
     problems: [],
-    note: "Unavailable: rust-analyzer has no diagnosticProvider",
+    note: "Unavailable: rust-analyzer can’t list problems when asked",
+    nothing: true,
   });
 });
 
@@ -240,4 +241,39 @@ test("cancels a check in flight when a file opens or closes and when the panel c
   await settle();
   expect(asked).toHaveLength(3);
   expect(check.get().checked).toBeUndefined();
+});
+
+test("lists what a server that can't be asked reports by itself, as it reports it, beside what the others answer", async () => {
+  const typed = problem("a.ts", 1, "Cannot find name 'gone'.");
+  const fixed = problem("a.ts", 9, "Cannot find name 'lost'.");
+  const answered = problem("b.go", 2, "undefined: gone");
+  const { connection, asked } = server((paths) => ({
+    ...complete(paths.includes("b.go") ? [answered] : []),
+    checkers: paths.includes("b.go") ? [{ name: "gopls", files: 1 }] : [],
+    published: ["a.ts"],
+    answer: paths.includes("b.go")
+      ? {
+          state: "partial",
+          unchecked: [{ what: "a.ts", why: "typescript has no diagnosticProvider" }],
+          declared:
+            ".nyte/code.json declares how gopls starts, not used: the folder is not trusted",
+        }
+      : { state: "unavailable", reason: "typescript has no diagnosticProvider" },
+  }));
+  const check = new ProblemsCheck(connection, FOLDER);
+
+  check.update(["a.ts"], [typed]);
+  await settle();
+  expect(check.get().checked).toEqual({ problems: [typed], note: undefined });
+  check.update(["a.ts"], [fixed]);
+  expect(check.get().checked).toEqual({ problems: [fixed], note: undefined });
+  await settle();
+  expect(asked).toEqual([["a.ts"]]);
+
+  check.update(["a.ts", "b.go"], [fixed, answered]);
+  await settle();
+  expect(check.get().checked).toEqual({
+    problems: [answered, fixed],
+    note: ".nyte/code.json declares how gopls starts, not used: the folder is not trusted.",
+  });
 });

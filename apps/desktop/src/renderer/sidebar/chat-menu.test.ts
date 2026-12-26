@@ -1,8 +1,8 @@
-import { expect, test } from "vitest";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
-import { paneMenu } from "./chat-layout.ts";
+import { expect, test } from "vitest";
+import { chatMenu } from "./chat-menu.tsx";
 
-test("a pane's title offers its chat's actions, and nothing for a New Chat", () => {
+test("a chat's menu follows its row, and forks only a chat that rests", () => {
   const row: ChatsRow = {
     id: "chat_1",
     title: "Fix the composer",
@@ -13,13 +13,13 @@ test("a pane's title offers its chat's actions, and nothing for a New Chat", () 
     status: "completed",
   };
 
-  expect(paneMenu(row)).toEqual({
+  expect(chatMenu(row, "done")).toEqual({
     id: "chat_1",
     pinned: false,
     pinnable: true,
     forkable: true,
+    archived: false,
     folder: "/work/nyte",
   });
-  expect(paneMenu(row, new Set(["chat_1"]))?.forkable).toBe(false);
-  expect(paneMenu(undefined)).toBeUndefined();
+  expect(chatMenu(row, "waiting").forkable).toBe(false);
 });

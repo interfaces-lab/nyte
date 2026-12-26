@@ -8,7 +8,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import {
   backgroundByParent,
@@ -49,6 +49,7 @@ export interface ChatSearchProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly chats: readonly ChatsRow[];
+  readonly findChats?: (query: string) => Promise<readonly ChatsRow[]>;
   readonly blockedChatIds?: ReadonlySet<IdChat>;
   readonly jobChatIds?: ReadonlySet<IdChat>;
   readonly mac: boolean;
@@ -58,6 +59,7 @@ export interface ChatSearchProps {
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
+  readonly onRestartOnboarding?: () => void;
 }
 
 function normalizeQuery(value: string): string {
@@ -88,12 +90,14 @@ export function buildSearchActions({
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
+  onRestartOnboarding,
 }: {
   readonly mac: boolean;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
+  readonly onRestartOnboarding?: () => void;
 }): readonly ChatSearchAction[] {
   const actions: ChatSearchAction[] = [
     {
@@ -115,6 +119,18 @@ export function buildSearchActions({
       run: onOpenFolder,
     },
   ];
+
+  if (onRestartOnboarding !== undefined) {
+    actions.push({
+      key: "restart-onboarding",
+      label: "Restart Onboarding",
+      keywords: "welcome setup first run import chats theme look",
+      icon: "sparkle",
+      group: "actions",
+      shortcut: [],
+      run: onRestartOnboarding,
+    });
+  }
 
   if (onOpenSettings !== undefined) {
     const page = (
@@ -195,6 +211,26 @@ export function filterSearchChats(chats: readonly ChatsRow[], query: string): re
     );
 }
 
+interface FoundChats {
+  readonly query: string;
+  readonly rows: readonly ChatsRow[];
+}
+
+const NOTHING_FOUND: FoundChats = { query: "", rows: [] };
+
+const FIND_AFTER_MS = 150;
+
+export function mergeFoundChats(
+  loaded: readonly ChatsRow[],
+  found: FoundChats,
+  needle: string,
+): readonly ChatsRow[] {
+  if (needle === "" || found.query !== needle) return loaded;
+  const held = new Set(loaded.map((chat) => chat.id));
+
+  return [...loaded, ...found.rows.filter((chat) => !held.has(chat.id))];
+}
+
 export function filterSearchActions(
   actions: readonly ChatSearchAction[],
   tab: ChatSearchTab,
@@ -247,6 +283,7 @@ export function ChatSearch({ open, onOpenChange, ...palette }: ChatSearchProps):
 function SearchPalette({
   onClose,
   chats,
+  findChats,
   blockedChatIds,
   jobChatIds,
   mac,
@@ -256,6 +293,7 @@ function SearchPalette({
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
+  onRestartOnboarding,
 }: Omit<ChatSearchProps, "open" | "onOpenChange"> & {
   readonly onClose: () => void;
 }): ReactElement {
@@ -266,7 +304,32 @@ function SearchPalette({
 
   const needle = query.trim();
   const includeChats = tab === "all" || tab === "chats";
-  const shownChats = includeChats ? filterSearchChats(chats, query) : [];
+  const [found, setFound] = useState<FoundChats>(NOTHING_FOUND);
+  const loaded = filterSearchChats(chats, query);
+  const shownChats = includeChats ? mergeFoundChats(loaded, found, needle) : [];
+  const searching = includeChats && findChats !== undefined && found.query !== needle;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- asks the server for the chats the sidebar hasn't loaded, once the typing rests
+  useEffect(() => {
+    if (findChats === undefined || needle === "") return undefined;
+    let current = true;
+    const timer = setTimeout(() => {
+      findChats(needle).then(
+        (rows) => {
+          if (current) setFound({ query: needle, rows });
+        },
+        () => {
+          if (current) setFound({ query: needle, rows: [] });
+        },
+      );
+    }, FIND_AFTER_MS);
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [findChats, needle]);
+
   const background = backgroundByParent(chats, blockedChatIds);
 
   const allActions = buildSearchActions({
@@ -275,6 +338,7 @@ function SearchPalette({
     onOpenFolder,
     onOpenSettings,
     onOpenCustomize,
+    onRestartOnboarding,
   });
   const shownActions = filterSearchActions(allActions, tab, query);
 
@@ -312,6 +376,7 @@ function SearchPalette({
           }
           meta={
             <span {...props(styles.chatLine, styles.age)}>
+              {chat.archived === true && "Archived · "}
               {formatTimeAgo(parseTimestampMs(chat.updated_at), now)}
             </span>
           }
@@ -382,7 +447,9 @@ function SearchPalette({
         {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
       </div>
       <Command.List aria-label={TAB_LABELS[tab]}>
-        <Command.Empty>{emptySearchMessage(tab, needle, mac)}</Command.Empty>
+        <Command.Empty>
+          {searching && needle !== "" ? "Searching…" : emptySearchMessage(tab, needle, mac)}
+        </Command.Empty>
         {actionsFirst ? actionGroup : chatGroup}
         {actionsFirst ? chatGroup : actionGroup}
       </Command.List>

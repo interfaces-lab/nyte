@@ -22,6 +22,7 @@ export type TreeChange = Extract<
 export interface PaneLimits {
   readonly splits: boolean;
   readonly maxGroups: number | undefined;
+  readonly fits?: (target: string, edge: Edge) => boolean;
 }
 
 export type PaneOutcome =
@@ -53,10 +54,16 @@ export function resolvePaneAction<C>(
     }
 
     case "pane.split.right":
-    case "pane.split.down":
-      return limits.splits && (limits.maxGroups === undefined || groups < limits.maxGroups)
-        ? { kind: "split", pane: target, edge: action === "pane.split.right" ? "end" : "bottom" }
-        : undefined;
+    case "pane.split.down": {
+      const edge = action === "pane.split.right" ? "end" : "bottom";
+      const allowed =
+        limits.splits &&
+        (limits.maxGroups === undefined || groups < limits.maxGroups) &&
+        limits.fits?.(target, edge) !== false;
+
+      return allowed ? { kind: "split", pane: target, edge } : undefined;
+    }
+
     case "pane.zoom":
       if (zoomed) return { kind: "tree", changes: [{ kind: "zoom", pane: null }] };
 

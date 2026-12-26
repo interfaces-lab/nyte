@@ -285,14 +285,20 @@ test("Escape restores a zoomed pane", () => {
 });
 
 test("a separator resizes its split from the keyboard, one step per key", () => {
-  act(() => root.render(<Harness />));
-  act(() =>
-    dispatch({ kind: "open", content: "b", place: { kind: "beside", target: "a", edge: "end" } }),
-  );
+  splitFocusedOnB();
   const separator = document.querySelector<HTMLElement>('[role="separator"]');
 
   expect(separator?.getAttribute("aria-valuenow")).toBe("50");
   expect(separator?.getAttribute("aria-label")).toBe("Resize notes");
+
+  const frame = document.querySelector<HTMLElement>("[data-nyte-layout]");
+
+  if (frame === null) throw new Error("No layout.");
+  frame.getBoundingClientRect = () => new DOMRect(0, 0, 1001, 600);
+  act(() => {
+    separator?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  expect(separator?.getAttribute("aria-valuenow")).toBe("52");
 });
 
 function paneShowing(note: string): string {

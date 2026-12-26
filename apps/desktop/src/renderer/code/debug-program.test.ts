@@ -116,6 +116,55 @@ test("what a program prints is there once over a break of the connection, and sa
   program.leave();
 });
 
+test("what a program prints without end is kept up to a limit in all, with one line for what went", async () => {
+  const { program, send } = followed();
+  const size = 200_000;
+  const kept = (): number =>
+    program
+      .get()
+      .lines.reduce((sum, line) => sum + (line.kind === "printed" ? line.text.length : 0), 0);
+  const cuts = (): readonly string[] =>
+    program.get().lines.flatMap((line) => (line.kind === "cut" ? [line.text] : []));
+
+  await send({ printed: printed(0, "a".repeat(size)) });
+  await send({
+    printed: printed(size, "b".repeat(size)),
+    logged: [{ path: "a.go", line: 3, text: "i=1" }],
+  });
+  await send({ printed: printed(2 * size, "c".repeat(size)) });
+  expect(kept()).toBe(256 * 1024);
+  expect(cuts()).toEqual([
+    `${String(3 * size - 256 * 1024)} bytes before this are no longer kept.`,
+  ]);
+
+  for (const from of [10, 20, 30]) {
+    await send({ printed: printed(from * size, "d".repeat(size)) });
+  }
+  expect(kept()).toBe(size);
+  expect(cuts()).toEqual([`${String(30 * size)} bytes before this are no longer kept.`]);
+  program.leave();
+});
+
+test("all of a value that was cut is read for its field, and not one its adapter cut itself", async () => {
+  const long = `"${"x".repeat(600)}"`;
+  const { program, send } = followed([], {
+    "debug.variables": () => ({
+      variables: [
+        { name: "s", value: long },
+        { name: "t", value: '"xx...+88 more"' },
+        { name: "u", value: "xx", cut: 9 },
+      ],
+      answer: { state: "complete" },
+    }),
+  });
+
+  await send({ status: "stopped", stop: STOP });
+  expect(await program.wholeValue({ name: "s", ref: undefined })).toBe(long);
+  expect(await program.wholeValue({ name: "t", ref: undefined })).toBeUndefined();
+  expect(await program.wholeValue({ name: "u", ref: undefined })).toBeUndefined();
+  program.leave();
+});
+
 test("a step keeps the stop it left on the panel for a moment, and a long run takes it off", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { program, send } = followed();
@@ -271,12 +320,12 @@ test("every end says how it came, and none that did not stop reads as a success"
     ["Ended with exit code 0", undefined],
     ["Ended with exit code 0, never stopped", "warning"],
     ["Ended, exit code not known, never stopped", "warning"],
-    ["Ended by a debug.stop from elsewhere", undefined],
+    ["Ended in another window", undefined],
     ["Ended, since nothing followed it", undefined],
     ["Ended with its chat's run", undefined],
     ["Ended with the Nyte server", undefined],
     ["Ended with the command that started it", undefined],
-    ["Didn't start", "danger"],
+    ["Didn’t start", "danger"],
     ["The debug adapter failed", "danger"],
   ]);
   expect(

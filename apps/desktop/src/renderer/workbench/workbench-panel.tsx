@@ -121,11 +121,13 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
 function WorkbenchSlot({
   slot,
   viewKey,
+  chat,
   runs,
   workspace,
 }: {
   readonly slot: string;
   readonly viewKey: WorkbenchViewKey;
+  readonly chat: IdChat | undefined;
   readonly runs: readonly ChatsRunView[] | undefined;
   readonly workspace: ReadyWorkspace;
 }): ReactElement | null {
@@ -153,6 +155,7 @@ function WorkbenchSlot({
           workspace={workspace.workspace}
           visible={pane.shown}
           sidebarVisible={view.sidebars.includes(slot)}
+          chat={chat}
           runs={runs}
           onToggleSidebar={() => workbench.dispatch(viewKey, { kind: "toggle-sidebar", slot })}
         />
@@ -254,7 +257,13 @@ export function WorkbenchPanel({
   }
 
   const renderPane = (pane: PaneNode<string>): ReactElement => (
-    <WorkbenchSlot slot={pane.content} viewKey={viewKey} runs={runs} workspace={workspace} />
+    <WorkbenchSlot
+      slot={pane.content}
+      viewKey={viewKey}
+      chat={chat}
+      runs={runs}
+      workspace={workspace}
+    />
   );
 
   return (

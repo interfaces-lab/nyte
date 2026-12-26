@@ -27,7 +27,8 @@ import { placeSettings } from "./placement.ts";
 import type { SettingsGroup } from "./placement.ts";
 import { NO_HISTORY, step, visit } from "./page-history.ts";
 import { PluginGroups } from "./server-settings.tsx";
-import { useServerState } from "./server-state.ts";
+import { serverThere, useServerState } from "./server-state.ts";
+import { ServerWait } from "./server-wait.tsx";
 import { settingsStyles as page } from "./settings.stylex.ts";
 import { readOpenSection, sectionPage, settingsNavigation, shownPage } from "./sections.ts";
 import type { NavigationEntry, SettingsSection } from "./sections.ts";
@@ -148,10 +149,12 @@ function SettingsPage({
   entry,
   groups,
   context,
+  blank,
 }: {
   readonly entry: NavigationEntry;
   readonly groups: readonly SettingsGroup[];
   readonly context: PageContext;
+  readonly blank: boolean;
 }): ReactElement {
   const app: SettingsPageInfo = SETTINGS_PAGES[entry.to];
 
@@ -159,7 +162,7 @@ function SettingsPage({
     <div data-nyte-scrollport="balanced" {...props(page.content)}>
       <div {...props(page.contentInner, styles.inner)}>
         {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
-        {app.View(context)}
+        {blank ? context.wait : app.View(context)}
         <PluginGroups
           connection={context.connection}
           groups={groups}
@@ -234,6 +237,11 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     return () => window.removeEventListener("keydown", listener);
   });
 
+  const needs = [
+    ...(shown === "notifications" || shown === "models" ? [settingsFeed] : []),
+    ...(shown === "models" ? [modelsFeed] : []),
+  ];
+
   const context: PageContext = {
     connection,
     server,
@@ -242,6 +250,13 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     catalog: modelsView === undefined ? undefined : toModelCatalog(modelsView),
     catalogError: modelsFeed.status === "error" ? modelsFeed.message : undefined,
     workspaces: workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [],
+    wait: (
+      <ServerWait
+        server={server}
+        failure={settingsFeed.status === "error" ? settingsFeed.message : undefined}
+        onServer={() => open("server")}
+      />
+    ),
   };
 
   return (
@@ -270,8 +285,16 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
               <SettingsPage
                 key={entry.to}
                 entry={entry}
-                groups={placed.get(entry.to) ?? []}
+                groups={
+                  entry.to === "server" && !serverThere(server.status)
+                    ? []
+                    : (placed.get(entry.to) ?? [])
+                }
                 context={context}
+                blank={
+                  needs.some((feed) => feed.status === "loading") ||
+                  (needs.length > 0 && settingsFeed.status === "error")
+                }
               />
             )}
           </main>

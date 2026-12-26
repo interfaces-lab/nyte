@@ -1,10 +1,11 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { settle } from "../../../test/settle.ts";
 import { SettingsApp, settingsPage } from "./settings-app.tsx";
 
 declare global {
@@ -68,13 +69,33 @@ interface Fake {
   readonly sets: unknown[];
 }
 
-function fakeConnection(settings: readonly SettingsSetting[] = BEFORE_PAGES): Fake {
+function fakeConnection(
+  settings: readonly SettingsSetting[] = BEFORE_PAGES,
+  {
+    state = OPEN,
+    read = state.kind === "open",
+    set = () => Promise.resolve({}),
+  }: {
+    readonly state?: Partial<ConnectionState>;
+    readonly read?: boolean;
+    readonly set?: () => Promise<unknown>;
+  } = {},
+): Fake {
   const sets: unknown[] = [];
-  const answers: Readonly<Record<string, unknown>> = {
-    "settings.watch": { settings, sections: [{ title: "Notifications", icon: "bell" }] },
-  };
+  const answers: Readonly<Record<string, unknown>> = read
+    ? {
+        "settings.watch": { settings, sections: [{ title: "Notifications", icon: "bell" }] },
+        "models.watch": {
+          connected: true,
+          disabled: [],
+          default: {},
+          listings: [],
+          providers: [],
+        },
+      }
+    : {};
   const stub = {
-    state: { get: () => OPEN, subscribe: () => () => undefined },
+    state: { get: () => state, subscribe: () => () => undefined },
     async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
       if (Object.hasOwn(answers, method)) yield answers[method];
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
@@ -83,7 +104,7 @@ function fakeConnection(settings: readonly SettingsSetting[] = BEFORE_PAGES): Fa
       if (method === "settings.set") {
         sets.push(params);
 
-        return Promise.resolve({});
+        return set();
       }
 
       return new Promise(() => undefined);
@@ -162,7 +183,7 @@ test("a server from before pages places its settings by section, and an unknown 
   expect(host.querySelector("h1")?.textContent).toBe("Notifications");
   expect(host.textContent).toContain("Notify Me When a Chat");
   expect(host.textContent).not.toContain("Show notifications");
-  expect(host.textContent).toContain("Badge the Dock icon");
+  expect(host.textContent).toContain("Badge and bounce the Dock icon");
 
   await open(host, "Extensions");
   expect(host.textContent).toContain("Diagnostics");
@@ -228,4 +249,109 @@ test("a page an earlier Settings kept opens where its settings went", async () =
 
   expect(host.querySelector("h1")?.textContent).toBe("Models");
   expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe("Models");
+});
+
+test("a switch shows what was picked at once, a second one adds to it, and a failure puts it back", async () => {
+  settingsPage.set("notifications");
+  const answer = Promise.withResolvers<unknown>();
+  const fake = fakeConnection(WITH_PAGES, { set: () => answer.promise });
+  const host = await render(fake.connection);
+
+  await flip(host, "Finishes");
+  await flip(host, "Fails");
+  expect(checked(host, "Finishes")).toBe("true");
+  expect(checked(host, "Fails")).toBe("false");
+  expect(fake.sets).toEqual([{ id: "notifications.when", value: ["waiting", "failed", "done"] }]);
+
+  await act(async () => answer.resolve({}));
+  await settle();
+  expect(fake.sets.at(-1)).toEqual({ id: "notifications.when", value: ["waiting", "done"] });
+
+  const refused = fakeConnection(WITH_PAGES, { set: () => Promise.reject(new Error("No.")) });
+  const other = await render(refused.connection);
+
+  await flip(other, "Fails");
+  await settle();
+  expect(checked(other, "Fails")).toBe("true");
+});
+
+const STOPPED = { kind: "away", reason: "", since: 0, unstable: false } as const;
+
+test("a page the server fills says when the server can't be reached, and leads to its page", async () => {
+  settingsPage.set("notifications");
+  const host = await render(fakeConnection(BEFORE_PAGES, { state: STOPPED }).connection);
+
+  for (const page of ["Notifications", "Models", "Usage"]) {
+    await open(host, page);
+    expect(host.querySelector("h1")?.textContent).toBe(page);
+    expect(host.querySelector("main")?.textContent).toContain("Can't reach the Nyte server");
+  }
+
+  const lead = [...host.querySelectorAll("main button")].find(
+    (node) => node.textContent === "Open Nyte Server",
+  );
+
+  await act(async () => lead?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(host.querySelector("h1")?.textContent).toBe("Nyte Server");
+});
+
+test("a stopped server's page leaves out the settings the server declares", async () => {
+  settingsPage.set("server");
+  const declares = [
+    declared({ id: "code.after_runs", title: "Check code after runs", page: "server" }),
+  ];
+
+  expect((await render(fakeConnection(declares).connection)).textContent).toContain(
+    "Check code after runs",
+  );
+  expect(
+    (await render(fakeConnection(declares, { state: STOPPED, read: true }).connection)).textContent,
+  ).not.toContain("Check code after runs");
+});
+
+const SEARCH: readonly SettingsSetting[] = [
+  declared({
+    id: "web.search.provider",
+    title: "Web search",
+    type: "choice",
+    page: "models",
+    choices: [{ value: "exa", title: "Exa" }],
+    value: "exa",
+  }),
+  declared({ id: "web.search.key.exa", title: "Exa API key", type: "secret", page: "models" }),
+];
+
+test("a search key that isn't saved stays in its dialog, with the reason", async () => {
+  settingsPage.set("models");
+  let taken = false;
+  const fake = fakeConnection(SEARCH, {
+    set: () => (taken ? Promise.resolve({}) : Promise.reject(new Error("The server is away."))),
+  });
+  const host = await render(fake.connection);
+  const press = async (label: string): Promise<void> => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent === label,
+    );
+
+    await act(async () => button?.click());
+    await settle();
+  };
+  const field = (): HTMLInputElement | null =>
+    document.querySelector('input[aria-label="Exa API key"]');
+
+  expect(host.textContent).toContain("Exa");
+  await press("Add Key…");
+  await act(async () => {
+    const input = field();
+
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "key");
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Save");
+  expect(field()?.value).toBe("key");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("The server is away.");
+
+  taken = true;
+  await press("Save");
+  expect(field()).toBeNull();
 });

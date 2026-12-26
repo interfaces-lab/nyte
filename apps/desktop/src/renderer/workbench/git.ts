@@ -1,13 +1,17 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type {
+  ChatsRunView,
+  IdChat,
+  IdRun,
   Result,
   WorkspaceChange,
   WorkspaceChanged,
   WorkspaceCommit,
 } from "@nyte-ai/sdk/server";
+import { defaultBranchBlocker } from "@nyte-ai/sdk/view";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useGitFeed } from "@nyte-ai/sdk/react";
+import { useConnectionState, useGitFeed } from "@nyte-ai/sdk/react";
 import { listenerSet } from "../lib/listener-set.ts";
 
 export type GitStatus = WorkspaceChange;
@@ -98,10 +102,67 @@ export function useVcsSnapshot(
   connection: Connection,
   folder: string | undefined,
   enabled: boolean,
-): { readonly data: GitStatus | undefined } {
-  const feed = useGitFeed(connection, enabled ? folder : undefined);
+): { readonly data: GitStatus | undefined; readonly error: string | undefined } {
+  const feed = useGitFeed(connection, enabled ? folder : undefined, useRefreshCount(folder));
 
-  return { data: feed.status === "ready" ? feed.data : undefined };
+  return {
+    data: feed.status === "ready" ? feed.data : undefined,
+    error: feed.status === "error" ? feed.message : undefined,
+  };
+}
+
+/** What the whole chat changed. `runs` is every run on its path, however few of them are loaded. */
+export interface ChatChanges {
+  readonly runs: readonly IdRun[] | undefined;
+  readonly comparison: GitComparison | undefined;
+  readonly isLoading: boolean;
+  readonly error: Error | null;
+}
+
+const NO_CHAT_CHANGES: ChatChanges = {
+  runs: undefined,
+  comparison: undefined,
+  isLoading: false,
+  error: null,
+};
+
+export function useChatChanges(
+  connection: Connection,
+  chat: IdChat | undefined,
+  loaded: readonly ChatsRunView[] | undefined,
+  enabled: boolean,
+): ChatChanges {
+  const supported = useConnectionState(connection, () => connection.supports("chats.changes"));
+  const latest = loaded
+    ?.toSorted((left, right) => left.created_at.localeCompare(right.created_at))
+    .at(-1);
+
+  const key =
+    !enabled || !supported || chat === undefined || latest === undefined
+      ? undefined
+      : [chat, String(loaded?.length), latest.id, latest.status ?? "", latest.ended_at ?? ""].join(
+          "\u0000",
+        );
+
+  const { data, error } = useRead(key, async () => {
+    if (chat === undefined) throw new Error("No chat to read");
+
+    return { chat, changes: await connection.call("chats.changes", { chat }) };
+  });
+
+  if (key === undefined) return NO_CHAT_CHANGES;
+  const changes = data?.chat === chat ? data?.changes : undefined;
+
+  if (changes === undefined) return { ...NO_CHAT_CHANGES, isLoading: error === null, error };
+  const { before, after } = changes;
+
+  return {
+    runs: changes.runs,
+    comparison:
+      before === undefined || after === undefined ? undefined : { old: before, new: after },
+    isLoading: false,
+    error: null,
+  };
 }
 
 export function useVcsChanges(
@@ -155,6 +216,26 @@ export function useDefaultBranch(
   return data?.folder === folder ? data?.refs.default : undefined;
 }
 
+/** Why the branch can't have a pull request, when pushing it would push to the default branch. */
+export function useDefaultBranchBlocker(
+  connection: Connection | undefined,
+  folder: string | undefined,
+  branch: string,
+): string | undefined {
+  const refresh = useRefreshCount(folder);
+  const key =
+    connection === undefined || folder === undefined
+      ? undefined
+      : [folder, branch, String(refresh)].join("\u0000");
+
+  const { data } = useRead(key, async () => ({
+    folder,
+    refs: await connected(connection).call("git.refs", { folder: folder ?? "" }),
+  }));
+
+  return data === undefined || data.folder !== folder ? undefined : defaultBranchBlocker(data.refs);
+}
+
 export interface LogPage {
   readonly items: readonly WorkspaceCommit[];
   readonly next: number | null;
@@ -202,12 +283,4 @@ export async function readGitPatches(
   });
 
   return answer.patches;
-}
-
-export async function dirtyPaths(connection: Connection, folder: string): Promise<string[]> {
-  const status = await connection.call("git.status", { folder }, { waits: false });
-
-  return status.files.flatMap((file) =>
-    file.from === undefined ? [file.path] : [file.path, file.from],
-  );
 }

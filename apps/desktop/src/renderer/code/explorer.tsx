@@ -11,39 +11,43 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { FileTree as FileTreeModel } from "@nyte-ai/ui/trees";
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
+import { Button } from "@nyte-ai/ui/button";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   ReactElement,
 } from "react";
+import { errorMessage } from "../../shared/error-message.ts";
+import { copyPath } from "../editing/copy-path.ts";
 import { createDragHold, saveDrop } from "../editing/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
 import type { TreeFeed } from "./tree-feed.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
+import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { mentionFileAt } from "../lib/use-folder-files.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
+import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
+import type { DeleteTarget } from "../editing/delete-entries.tsx";
+import { addToChat, NO_CHAT } from "../shared/add-to-chat.ts";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
   ExplorerActionBar,
-  deleteEntry,
-  ExplorerDeleteDialog,
   joinAbsolutePath,
   parentDirectory,
   stripTrailingSlash,
   warnMoved,
 } from "./explorer-actions.tsx";
-import type {
-  ExplorerDeleteTarget,
-  ExplorerPrompt,
-  ExplorerPromptOutcome,
-} from "./explorer-actions.tsx";
+import type { ExplorerPrompt, ExplorerPromptOutcome } from "./explorer-actions.tsx";
+import { baseName } from "./format.ts";
 import { moveEntry } from "./move-entry.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
@@ -58,10 +62,20 @@ interface ExplorerProps {
   readonly feed: WorkspaceFeed;
   readonly folder: string;
   readonly connection: Connection;
+  /** The file in front, which the tree unfolds to and marks. */
+  readonly activePath?: string | undefined;
+  /** False while another view of the sidebar covers the tree. */
+  readonly shown?: boolean;
   readonly createSignal: ExplorerCreateSignal | undefined;
+  /** Folds every folder each time it counts up. */
+  readonly collapseSignal?: number;
   readonly onOpen: (
     path: string,
-    options: { readonly inSplit: boolean; readonly preview: boolean },
+    options: {
+      readonly inSplit: boolean;
+      readonly preview: boolean;
+      readonly focus?: boolean;
+    },
   ) => void;
   readonly onRenamed: (from: string, to: string) => void;
   readonly onDeleted: (path: string) => void;
@@ -70,7 +84,20 @@ interface ExplorerProps {
 type ExplorerMenuTarget =
   | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "folder"; readonly path: string }
+  | { readonly kind: "many"; readonly paths: readonly string[] }
   | { readonly kind: "root" };
+
+const MENU_ROW_CSS = `
+[data-type="item"][data-menu-open]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--trees-border-radius);
+  outline: var(--trees-focus-ring-width) solid var(--trees-focus-ring-color);
+  outline-offset: var(--trees-focus-ring-offset);
+  pointer-events: none;
+}
+`;
 
 function resolveMenuTarget(event: Event): ExplorerMenuTarget {
   const pathNodes = event.composedPath();
@@ -108,6 +135,7 @@ function targetDirectory(target: ExplorerMenuTarget): string {
       return stripTrailingSlash(target.path);
     case "file":
       return parentDirectory(target.path);
+    case "many":
     case "root":
       return "";
     default: {
@@ -141,6 +169,19 @@ function focusedTreeEntry(
     kind: item.isDirectory() ? "folder" : "file",
     path: item.getPath(),
   };
+}
+
+function selectedRows(model: FileTreeModel): readonly string[] {
+  const selected = model.getSelectedPaths();
+  const folders = selected.filter((path) => path.endsWith("/"));
+
+  return selected.filter(
+    (path) => !folders.some((folder) => folder !== path && path.startsWith(folder)),
+  );
+}
+
+function rowsWith(model: FileTreeModel, path: string): readonly string[] {
+  return model.getSelectedPaths().includes(path) ? selectedRows(model) : [path];
 }
 
 function selectedDirectory(model: FileTreeModel): string {
@@ -190,11 +231,34 @@ function expandAncestors(model: FileTreeModel, path: string): void {
   }
 }
 
+function showRow(model: FileTreeModel, path: string): void {
+  expandAncestors(model, path);
+
+  if (!model.getSelectedPaths().includes(path)) {
+    for (const selected of model.getSelectedPaths()) model.getItem(selected)?.deselect();
+    model.getItem(path)?.select();
+    model.focusPath(path);
+  }
+  model.scrollToPath(path, { offset: "nearest", focus: false });
+}
+
+function focusedRow(model: FileTreeModel): HTMLElement | undefined {
+  const path = model.getFocusedPath();
+  const rows = model
+    .getFileTreeContainer()
+    ?.shadowRoot?.querySelectorAll<HTMLElement>('[data-type="item"]');
+
+  return [...(rows ?? [])].find((row) => row.dataset["itemPath"] === path);
+}
+
 export function Explorer({
   feed,
   folder,
   connection,
+  activePath,
+  shown = true,
   createSignal,
+  collapseSignal = 0,
   onOpen,
   onRenamed,
   onDeleted,
@@ -206,13 +270,28 @@ export function Explorer({
   const [drag] = useState(createDragHold);
   const treeFeed = useRef<TreeFeed | null>(null);
 
+  const moved = (from: string, to: string): void => {
+    treeFeed.current?.changed(from);
+    treeFeed.current?.changed(to);
+    onRenamed(from, to);
+  };
+
+  const deleted = (path: string): void => {
+    treeFeed.current?.changed(path);
+    onDeleted(path);
+  };
+
   const { model } = useFileTree({
     paths: [],
     density: "compact",
     itemHeight: ROW_HEIGHT,
-    unsafeCSS: PIERRE_TREE_CSS,
+    unsafeCSS: `${PIERRE_TREE_CSS}${MENU_ROW_CSS}`,
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
+    renderRowDecoration: ({ item }) =>
+      feed.unreadable(`${stripTrailingSlash(item.path)}/`)
+        ? { text: "No access", title: "Nyte isn’t allowed to read this folder" }
+        : null,
     onExpandedChange: (path, expanded) => treeFeed.current?.expanded(path, expanded),
     search: false,
     dragAndDrop: {
@@ -225,7 +304,7 @@ export function Explorer({
         void saveDrop(model, event, async (move, entryKind) => {
           warnMoved(move.from, await moveEntry(connection, folder, { ...move, entryKind }));
         }).then((moves) => {
-          for (const move of moves) onRenamed(move.from, move.to);
+          for (const move of moves) moved(move.from, move.to);
         });
       },
       onDropError: (message) => toast.add({ type: "error", title: message }),
@@ -259,9 +338,16 @@ export function Explorer({
     expansion.clear();
   };
 
+  const collapseOnSignal = useEffectEvent(collapseAll);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- folds the imperative tree when the window's command asks for it
+  useLayoutEffect(() => {
+    if (collapseSignal > 0) collapseOnSignal();
+  }, [collapseSignal]);
+
   const [menuTarget, setMenuTarget] = useState<ExplorerMenuTarget>({ kind: "root" });
   const confirmDelete = usePersisted(confirmations.deleteFile);
-  const [deleteDialog] = useState(() => createConfirmHandle<ExplorerDeleteTarget>());
+  const [deleteDialog] = useState(() => createConfirmHandle<DeleteTarget>());
   const [promptState, setPromptState] = useState<{
     readonly signalSeq: number;
     readonly prompt: ExplorerPrompt | null;
@@ -269,6 +355,34 @@ export function Explorer({
 
   const nextPromptId = useRef(1);
   const skipMenuFocusReturn = useRef(false);
+  const menuRow = useRef<HTMLElement | undefined>(undefined);
+  const [entered, setEntered] = useState(false);
+
+  const followed = useRef<string | undefined>(undefined);
+  const madeFolder = useRef<string | undefined>(undefined);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- shows the front file in the imperative tree once it is listed there
+  useLayoutEffect(() => {
+    if (activePath === undefined) followed.current = undefined;
+    else if (followed.current !== activePath && model.getItem(activePath) !== null) {
+      followed.current = activePath;
+      showRow(model, activePath);
+    }
+
+    if (madeFolder.current !== undefined && model.getItem(madeFolder.current) !== null) {
+      showRow(model, madeFolder.current);
+      madeFolder.current = undefined;
+    }
+  }, [model, activePath, snapshot, promptState]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a hidden tree has no height to scroll in, so it scrolls as it shows
+  useLayoutEffect(() => {
+    const path = followed.current;
+
+    if (shown && path !== undefined && model.getSelectedPaths().includes(path)) {
+      model.scrollToPath(path, { offset: "nearest", focus: false });
+    }
+  }, [model, shown]);
 
   const signalActive =
     createSignal !== undefined &&
@@ -279,7 +393,7 @@ export function Explorer({
     ? {
         kind: createSignal.kind === "file" ? "create-file" : "create-folder",
         id: -createSignal.seq,
-        directory: selectedDirectory(model),
+        directory: entered || model.getSelectedPaths().length > 0 ? selectedDirectory(model) : "",
       }
     : promptState.prompt;
 
@@ -322,15 +436,18 @@ export function Explorer({
     switch (outcome.kind) {
       case "created-file":
         expandAncestors(model, outcome.path);
+        treeFeed.current?.changed(outcome.path);
         onOpen(outcome.path, { inSplit: false, preview: false });
 
         return;
       case "created-folder":
         expandAncestors(model, outcome.path);
+        treeFeed.current?.changed(outcome.path);
+        madeFolder.current = `${outcome.path}/`;
 
         return;
       case "renamed":
-        onRenamed(outcome.from, outcome.to);
+        moved(outcome.from, outcome.to);
 
         return;
       default: {
@@ -341,11 +458,47 @@ export function Explorer({
     }
   };
 
+  const duplicate = async (path: string, kind: "file" | "folder"): Promise<void> => {
+    const from = stripTrailingSlash(path);
+    const to = copyPath(
+      from,
+      kind,
+      (at) => model.getItem(at) !== null || model.getItem(`${at}/`) !== null,
+    );
+
+    try {
+      await connection.call("files.copy", { folder, from, to });
+    } catch (cause: unknown) {
+      toast.add({
+        type: "error",
+        title: `Couldn’t duplicate ${baseName(from)}`,
+        description: errorMessage(cause),
+      });
+
+      return;
+    }
+    treeFeed.current?.changed(to);
+    if (kind === "file") onOpen(to, { inSplit: false, preview: true, focus: false });
+    else madeFolder.current = `${to}/`;
+    startRename(kind === "file" ? to : `${to}/`, kind);
+  };
+
+  const addFileToChat = (path: string, kind: "file" | "folder"): void => {
+    const file = mentionFileAt(joinAbsolutePath(folder, path), kind);
+
+    if (!addToChat({ reference: { kind: "file", file } })) {
+      toast.add({
+        type: "error",
+        title: `Couldn’t add ${baseName(path)} to the chat`,
+        description: NO_CHAT,
+      });
+    }
+  };
+
   const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
-      event.metaKey ||
       event.ctrlKey ||
       event.altKey ||
       event.shiftKey
@@ -365,6 +518,17 @@ export function Explorer({
       return;
     }
 
+    if (event.metaKey) {
+      const path = model.getFocusedPath();
+
+      if (event.key === "Backspace" && path !== null) {
+        event.preventDefault();
+        void askToDelete(deleteDialog, { connection, folder }, rowsWith(model, path), deleted);
+      }
+
+      return;
+    }
+
     if (event.key === "F2") {
       const entry = focusedTreeEntry(model);
 
@@ -380,6 +544,7 @@ export function Explorer({
       const focused = model.getFocusedItem();
 
       if (focused !== null && !focused.isDirectory()) {
+        event.preventDefault();
         onOpen(focused.getPath(), { inSplit: false, preview: true });
       }
     }
@@ -390,8 +555,34 @@ export function Explorer({
   };
 
   const menuDirectory = targetDirectory(menuTarget);
-  const menuRelativePath = menuTarget.kind === "root" ? "" : stripTrailingSlash(menuTarget.path);
-  const menuFullPath = joinAbsolutePath(folder, menuRelativePath);
+  const menuPaths =
+    menuTarget.kind === "many"
+      ? menuTarget.paths
+      : menuTarget.kind === "root"
+        ? [""]
+        : [menuTarget.path];
+  const relativePaths = menuPaths.map(stripTrailingSlash);
+  const fullPaths = relativePaths.map((path) => joinAbsolutePath(folder, path));
+  const bridge = getShellBridge();
+
+  const openMenuOn = (event: MouseEvent): void => {
+    const target = resolveMenuTarget(event);
+    const rows =
+      target.kind === "root" || target.kind === "many" ? [] : rowsWith(model, target.path);
+
+    setMenuTarget(rows.length > 1 ? { kind: "many", paths: rows } : target);
+    menuRow.current?.removeAttribute("data-menu-open");
+    menuRow.current =
+      target.kind === "root"
+        ? undefined
+        : event
+            .composedPath()
+            .find(
+              (node): node is HTMLElement =>
+                node instanceof HTMLElement && node.dataset["type"] === "item",
+            );
+    menuRow.current?.setAttribute("data-menu-open", "");
+  };
 
   return (
     <div {...props(styles.root)}>
@@ -412,29 +603,46 @@ export function Explorer({
         </div>
       )}
 
-      <ContextMenu>
+      {snapshot.empty && (
+        <div {...props(styles.empty)}>
+          <p {...props(text.sm, styles.emptyCopy)}>This folder is empty.</p>
+          <Button
+            size="sm"
+            variant="outline"
+            icon="file-add"
+            onClick={() => startCreate("file", "")}
+          >
+            New File
+          </Button>
+        </div>
+      )}
+
+      <ContextMenu
+        onOpenChange={(open) => {
+          if (!open) menuRow.current?.removeAttribute("data-menu-open");
+        }}
+      >
         <ContextMenuTrigger
           render={<div {...props(styles.treeRegion)} />}
-          onContextMenu={(event) => {
-            setMenuTarget(resolveMenuTarget(event.nativeEvent));
-          }}
+          onContextMenu={(event) => openMenuOn(event.nativeEvent)}
         >
           <FileTree
             model={model}
             onClick={(event: ReactMouseEvent<HTMLElement>) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
               const path = fileRow(event.nativeEvent)?.dataset["itemPath"];
 
-              if (path !== undefined) {
-                onOpen(path, { inSplit: event.altKey, preview: !event.altKey });
-              }
+              if (path === undefined) return;
+              if (!event.altKey) onOpen(path, { inSplit: false, preview: true, focus: false });
+              else if (event.detail < 2) onOpen(path, { inSplit: true, preview: false });
             }}
             onDoubleClick={(event: ReactMouseEvent<HTMLElement>) => {
+              if (event.altKey) return;
               const path = fileRow(event.nativeEvent)?.dataset["itemPath"];
 
-              if (path !== undefined) {
-                onOpen(path, { inSplit: event.altKey, preview: false });
-              }
+              if (path !== undefined) onOpen(path, { inSplit: false, preview: false });
             }}
+            onFocus={() => setEntered(true)}
             onKeyDown={handleTreeKeyDown}
             {...props(workbenchStyles.treeTheme, treeStatusTheme, styles.tree)}
           />
@@ -448,7 +656,7 @@ export function Explorer({
               return false;
             }
 
-            return true;
+            return menuRow.current?.isConnected === true ? menuRow.current : true;
           }}
         >
           {menuTarget.kind === "file" && (
@@ -465,26 +673,48 @@ export function Explorer({
               <ContextMenuSeparator />
             </>
           )}
-          <ContextMenuItem
-            icon="file-add"
-            onClick={() => {
-              skipMenuFocusReturn.current = true;
-              startCreate("file", menuDirectory);
-            }}
-          >
-            New File…
-          </ContextMenuItem>
-          <ContextMenuItem
-            icon="folder-add"
-            onClick={() => {
-              skipMenuFocusReturn.current = true;
-              startCreate("folder", menuDirectory);
-            }}
-          >
-            New Folder…
-          </ContextMenuItem>
-          {menuTarget.kind !== "root" && (
+          {menuTarget.kind !== "many" && (
             <>
+              <ContextMenuItem
+                icon="file-add"
+                onClick={() => {
+                  skipMenuFocusReturn.current = true;
+                  startCreate("file", menuDirectory);
+                }}
+              >
+                New File…
+              </ContextMenuItem>
+              <ContextMenuItem
+                icon="folder-add"
+                onClick={() => {
+                  skipMenuFocusReturn.current = true;
+                  startCreate("folder", menuDirectory);
+                }}
+              >
+                New Folder…
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+            </>
+          )}
+          {(menuTarget.kind === "file" || menuTarget.kind === "folder") && (
+            <>
+              {bridge.platform !== "web" && (
+                <ContextMenuItem
+                  icon="folder-open"
+                  onClick={() => void bridge.revealInFolder(fullPaths[0] ?? folder)}
+                >
+                  {revealLabel(bridge.platform)}
+                </ContextMenuItem>
+              )}
+              <ContextMenuItem
+                icon="bubble"
+                onClick={() => {
+                  skipMenuFocusReturn.current = true;
+                  addFileToChat(menuTarget.path, menuTarget.kind);
+                }}
+              >
+                {menuTarget.kind === "file" ? "Add File to Chat" : "Add Folder to Chat"}
+              </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem
                 icon="pencil"
@@ -496,37 +726,42 @@ export function Explorer({
               >
                 Rename…
               </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem icon="copy" onClick={() => writeClipboard(menuRelativePath)}>
-                Copy Relative Path
+              <ContextMenuItem
+                onClick={() => {
+                  skipMenuFocusReturn.current = true;
+                  void duplicate(menuTarget.path, menuTarget.kind);
+                }}
+              >
+                Duplicate
               </ContextMenuItem>
-              <ContextMenuItem onClick={() => writeClipboard(menuFullPath)}>
-                Copy Full Path
+              <ContextMenuSeparator />
+            </>
+          )}
+          {menuTarget.kind !== "root" && (
+            <>
+              <ContextMenuItem icon="copy" onClick={() => writeClipboard(relativePaths.join("\n"))}>
+                {menuTarget.kind === "many" ? "Copy Relative Paths" : "Copy Relative Path"}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => writeClipboard(fullPaths.join("\n"))}>
+                {menuTarget.kind === "many" ? "Copy Full Paths" : "Copy Full Path"}
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem
                 icon="trash"
                 variant="danger"
+                meta="⌘⌫"
                 onClick={() => {
-                  const target = { path: menuTarget.path, entryKind: menuTarget.kind };
-
-                  if (!confirmDelete) {
-                    void deleteEntry(connection, folder, target, onDeleted);
-
-                    return;
-                  }
-                  skipMenuFocusReturn.current = true;
-                  deleteDialog.openWithPayload(target);
+                  skipMenuFocusReturn.current = confirmDelete;
+                  void askToDelete(deleteDialog, { connection, folder }, menuPaths, deleted);
                 }}
               >
-                {confirmDelete ? "Delete…" : "Delete"}
+                {`Delete${menuTarget.kind === "many" ? ` ${String(menuPaths.length)} Items` : ""}${confirmDelete ? "…" : ""}`}
               </ContextMenuItem>
             </>
           )}
           {menuTarget.kind === "root" && (
             <>
-              <ContextMenuSeparator />
-              <ContextMenuItem icon="copy" onClick={() => writeClipboard(menuFullPath)}>
+              <ContextMenuItem icon="copy" onClick={() => writeClipboard(fullPaths.join("\n"))}>
                 Copy Full Path
               </ContextMenuItem>
               <ContextMenuItem icon="collapse" onClick={collapseAll}>
@@ -537,11 +772,18 @@ export function Explorer({
         </ContextMenuContent>
       </ContextMenu>
 
-      <ExplorerDeleteDialog
+      {snapshot.truncated && (
+        <p role="status" {...props(text.sm, styles.truncated)}>
+          This folder has too many files to list. The ones in its deepest folders are left out.
+        </p>
+      )}
+
+      <DeleteDialog
         handle={deleteDialog}
         connection={connection}
         folder={folder}
-        onDeleted={onDeleted}
+        finalFocus={() => focusedRow(model) ?? true}
+        onDeleted={deleted}
       />
     </div>
   );
@@ -575,6 +817,22 @@ const styles = create({
     width: "100%",
     minHeight: 0,
     paddingBlockStart: space.s0_5,
+  },
+  empty: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space.s2,
+    paddingBlock: space.s2,
+    paddingInline: space.s3,
+  },
+  emptyCopy: { margin: 0, color: role.contentTertiary },
+  truncated: {
+    margin: 0,
+    paddingBlock: space.s2,
+    paddingInline: space.s3,
+    color: role.contentTertiary,
+    textWrap: "pretty",
   },
   failure: {
     paddingBlock: space.s2,

@@ -1,13 +1,11 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
-import { TooltipProvider } from "@nyte-ai/ui/tooltip";
-import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
 import { receiveChatExcerpts } from "../shared/add-to-chat.ts";
 import type { MessageReference } from "../shared/message-references.ts";
-import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { applyAppearance } from "./appearance.ts";
+import { mountCode } from "./mount-code.tsx";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -192,23 +190,16 @@ export async function run(): Promise<string> {
 
     return document.body;
   });
-  const host = document.createElement("div");
 
-  host.style.cssText = "width:100vw;height:100vh;display:flex;";
-  document.body.append(host);
-  const root = createRoot(host);
+  const view = mountCode({
+    connection: stubConnection(calls),
+    folder: FOLDER,
+    initialTab: { kind: "file", path: PATH },
+    flex: true,
+  });
 
   try {
-    root.render(
-      <TooltipProvider>
-        <App
-          connection={stubConnection(calls)}
-          folder={FOLDER}
-          settings={deviceSettings}
-          initialTab={{ kind: "file", path: PATH }}
-        />
-      </TooltipProvider>,
-    );
+    view.render();
 
     const shadow = await until(editorRoot, "the editor");
 
@@ -308,7 +299,6 @@ export async function run(): Promise<string> {
     });
   } finally {
     stopReceiving();
-    root.unmount();
-    host.remove();
+    view.unmount();
   }
 }

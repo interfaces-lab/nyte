@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
@@ -39,6 +39,7 @@ import type { BrowserHost } from "./browser/browser-host.ts";
 import { createDefaultApp } from "./default-app.ts";
 import { installStagedCli, mayDropChanges } from "./dialogs.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
+import { boundsKeeper } from "./kept-bounds.ts";
 import { frontOrder } from "./front-order.ts";
 import { followDockIcon } from "./dock-icon.ts";
 import { createHostTray } from "./host-tray.ts";
@@ -55,17 +56,22 @@ import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
+import { followUnsavedFiles, readUnsaved } from "./unsaved-files.ts";
+import type { UnsavedFiles } from "./unsaved-files.ts";
+import { serverForSettings } from "./settings-server.ts";
 import {
   drifted,
   ensureServer,
+  restartServer,
+  reviveServer,
   runServer,
-  serverStatus,
+  serverCrashed,
   stopServerIfSaved,
 } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
-import type { SettingsServer, SettingsUpdates } from "./settings-verbs.ts";
+import type { SettingsUpdates } from "./settings-verbs.ts";
 import type { SettingsWindowStart } from "./settings-window.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
@@ -115,6 +121,10 @@ const CODE_MIN_WIDTH = 720;
 const ZOOM_STEP = 0.1;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
+const mainWindowPlace = boundsKeeper(join(app.getPath("userData"), "main-window.json"), {
+  workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
+  least: { width: MIN_WIDTH, height: MIN_HEIGHT },
+});
 const quietLaunchPath = join(app.getPath("userData"), "quiet-launch.json");
 
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
@@ -128,6 +138,7 @@ let codeWindows: CodeWindows | undefined;
 let settingsWindow: WarmSettings | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
+let unsavedFiles: UnsavedFiles | undefined;
 let hostTray: HostTray | undefined;
 let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
@@ -245,7 +256,11 @@ function createWindow(
     width: parentBounds?.width ?? 1280,
     height: parentBounds?.height ?? 820,
     ...(parentBounds === undefined ? {} : { x: parentBounds.x + 24, y: parentBounds.y + 24 }),
-    ...(code?.bounds ?? bounds),
+    ...(code?.bounds ??
+      bounds ??
+      (code === undefined && parentBounds === undefined && appWindows().length === 0
+        ? mainWindowPlace.bounds()
+        : undefined)),
     minWidth: code === undefined ? MIN_WIDTH : "html" in code ? code.minWidth : CODE_MIN_WIDTH,
     minHeight: code !== undefined && "html" in code ? code.minHeight : MIN_HEIGHT,
     show: false,
@@ -265,7 +280,10 @@ function createWindow(
 
   trustAppWindow(window);
   windowsInFront.follow(window);
-  if (code === undefined) browserHost?.hostWindow(window);
+  if (code === undefined) {
+    browserHost?.hostWindow(window);
+    mainWindowPlace.follow(window);
+  }
 
   let shown = false;
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
@@ -390,7 +408,12 @@ function openNyte(): void {
   else if (window.isVisible() || window.isMinimized()) revealWindow(window);
 }
 
-const general = generalSettingsStore(join(app.getPath("userData"), "general.json"));
+const general = generalSettingsStore(
+  join(app.getPath("userData"), "general.json"),
+  undefined,
+  undefined,
+  !existsSync(join(app.getPath("userData"), "Local Storage")),
+);
 
 let launched = false;
 
@@ -516,7 +539,6 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     updates: shellUpdates,
     check: async () => updates?.check(),
     restart: async () => {
-      if (relaunch.unsaved() && !(await mayDropChanges("Restart"))) return;
       await restartToUpdate({
         staged: () => readStagedBuild(stagedJson),
         installStaged,
@@ -527,6 +549,8 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     setChannel: async (channel) => updates?.setChannel(channel),
   };
 }
+
+const unsavedText = () => readUnsaved(relaunch.unsaved(), unsavedFiles);
 
 const IDLE: ServerActivity = { runs: 0, jobs: 0 };
 
@@ -547,7 +571,7 @@ function controlledServer(): Promise<ServerCommand> {
 
 const updatingServer = serverUpdate({
   restart: async () => {
-    await runServer(await controlledServer(), "restart");
+    await restartServer(await controlledServer());
   },
   changed: (update) => {
     broadcast(SHELL_CHANNELS.onServerUpdateChange, update);
@@ -555,37 +579,17 @@ const updatingServer = serverUpdate({
   },
 });
 
-const mayInterruptServer = serverQuestion(() => serverLink?.connection);
-
-const settingsServer: SettingsServer = {
-  found: async () => {
-    const { state, version, build } = await serverStatus(await controlledServer());
-
-    return state === "running" ? { running: { version, build } } : {};
-  },
-  update: () => updatingServer.state(),
-  restart: async (window) => {
-    await controlledServer();
-    const interruption = updatingServer.state().kind === "available" ? "update" : "restart";
-
-    if (!(await mayInterruptServer(interruption, window))) return;
-    await updatingServer.restart();
-    hostTray?.refresh();
-  },
-  stop: async (window) => {
-    const command = await controlledServer();
-
-    if (!(await mayInterruptServer("stop", window))) return;
-    await runServer(command, "stop");
-    hostTray?.refresh();
-  },
+const settingsServer = serverForSettings({
+  command: controlledServer,
+  updating: updatingServer,
+  mayInterrupt: serverQuestion(() => serverLink?.connection),
   start: async () => {
-    const started = await ensureServer(await controlledServer());
+    await startup;
 
-    if (started.kind === "failed") throw new Error(started.message);
-    hostTray?.refresh();
+    return keepServer();
   },
-};
+  changed: () => hostTray?.refresh(),
+});
 
 let serverWork: Promise<ServerStart> | undefined;
 let startup: Promise<void> | undefined;
@@ -736,11 +740,15 @@ const quitting = quitWithServer({
   stopServer: async () => {
     updates?.callOff();
     if (serverCommand === undefined) return true;
-    if (!relaunch.unsaved() && (await stopForQuit(stopServerIfSaved))) return true;
+    if (!(await unsavedText()).unsaved && (await stopForQuit(stopServerIfSaved))) return true;
     if (process.platform === "darwin") app.show();
     else for (const window of BrowserWindow.getAllWindows()) window.show();
 
-    return (await mayDropChanges("Quit")) && stopForQuit((command) => runServer(command, "stop"));
+    const { files } = await unsavedText();
+
+    return (
+      (await mayDropChanges(files)) && stopForQuit((command) => runServer(command, "stop"))
+    );
   },
   installUpdate: async () => updates?.installOnQuit(),
   quit: () => app.quit(),
@@ -790,6 +798,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
     updates: settingsUpdates,
     server: settingsServer,
+    openNyte,
   });
 
   stagedBuild = readStagedBuild(stagedJson);
@@ -820,7 +829,13 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   );
 
   serverLink = link;
+  unsavedFiles = followUnsavedFiles(link.connection);
   followSnapshot(link);
+  reviveServer(link.connection, {
+    crashed: async () =>
+      serverCommand !== undefined && serverCrashed(await serverCommand, socketPath),
+    start: () => updatingServer.state().kind !== "restarting" && void keepServer(),
+  });
 
   guardAppSession(session.defaultSession);
   if (localProxy !== undefined) {

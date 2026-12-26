@@ -1,0 +1,365 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { WorkspaceChange, WorkspaceFile } from "@nyte-ai/sdk/server";
+import { act } from "react";
+import type { ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { settle } from "../../../test/settle.ts";
+import { setCommitMessage, showGitResult } from "../shared/git-actions.ts";
+import { ChangesPanel, commitPlan } from "./changes-panel.tsx";
+import { GitBranchMenu } from "./git-branch-menu.tsx";
+import { createWorkspaceFeed } from "./workspace-feed.ts";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const REPOSITORY = {
+  root: "/repo",
+  head: "abc1234",
+  branch: "topic",
+  upstream: { name: "origin/topic", ahead: 0, behind: 0 },
+};
+
+const unmounts: (() => void)[] = [];
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("requestIdleCallback", () => 0);
+});
+
+afterEach(() => {
+  for (const unmount of unmounts.splice(0)) unmount();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  setCommitMessage("/repo", "");
+  showGitResult("/repo", undefined);
+  document.body.innerHTML = "";
+});
+
+const file = (path: string, changes: Partial<WorkspaceFile> = {}): WorkspaceFile => ({
+  id: path,
+  path,
+  status: "modified",
+  worktree: "modified",
+  ...changes,
+});
+
+type Answer = (params: Record<string, unknown>) => unknown;
+
+function gitServer(answers: Record<string, Answer> = {}) {
+  const calls: { readonly method: string; readonly params: Record<string, unknown> }[] = [];
+  const watches: { send(change: Partial<WorkspaceChange>): void; fail(cause: Error): void }[] = [];
+
+  const connection = {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    supports: () => true,
+    call: async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+
+      return answers[method]?.(params) ?? { cursor: "1", branches: [], remotes: [] };
+    },
+    watch: (method: string) => {
+      const waiting = Promise.withResolvers<IteratorResult<unknown>>();
+      let next = waiting;
+
+      if (method === "git.watch") {
+        watches.push({
+          send(change) {
+            const { resolve } = next;
+            next = Promise.withResolvers();
+            resolve({ done: false, value: { cursor: "1", files: [], ...change } });
+          },
+          fail: (cause) => next.reject(cause),
+        });
+      }
+
+      return { [Symbol.asyncIterator]: () => ({ next: () => next.promise }) };
+    },
+  };
+
+  return {
+    calls,
+    watches,
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the git calls the Changes view makes.
+    connection: connection as unknown as Connection,
+  };
+}
+
+async function draw(element: ReactElement): Promise<() => void> {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const unmount = (): void => act(() => root.unmount());
+  act(() => root.render(element));
+  await settle();
+  unmounts.push(unmount);
+
+  return unmount;
+}
+
+async function openChanges(server: ReturnType<typeof gitServer>, change: Partial<WorkspaceChange>) {
+  const feed = createWorkspaceFeed(server.connection, "/repo");
+  unmounts.push(feed.start());
+
+  const panel = (): Promise<() => void> =>
+    draw(
+      <ChangesPanel
+        connection={server.connection}
+        feed={feed}
+        folder="/repo"
+        activePath={null}
+        onOpenDiff={() => undefined}
+      />,
+    );
+
+  const unmount = await panel();
+  await act(async () => server.watches[0]?.send({ repository: REPOSITORY, ...change }));
+  await settle();
+
+  return { feed, unmount, reopen: panel };
+}
+
+function button(name: string | RegExp): HTMLButtonElement {
+  const found = [...document.querySelectorAll("button")].find((candidate) => {
+    const label = candidate.getAttribute("aria-label") ?? candidate.textContent;
+
+    return typeof name === "string" ? label === name : name.test(label);
+  });
+
+  if (found === undefined) throw new Error(`no button ${String(name)}`);
+
+  return found;
+}
+
+function field(): HTMLTextAreaElement {
+  const found = document.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]');
+
+  if (found === null) throw new Error("no commit message field");
+
+  return found;
+}
+
+const plan = (
+  changes: readonly WorkspaceFile[],
+  git: { readonly outside?: readonly WorkspaceFile[]; readonly unlisted?: number } = {},
+  folder = "/repo/src",
+) =>
+  commitPlan({
+    folder,
+    repository: REPOSITORY,
+    changes,
+    git: { outside: git.outside ?? [], unlisted: git.unlisted ?? 0 },
+  });
+
+test("a commit in a subfolder stages that folder and says which staged files go with it", () => {
+  const outside = [file("docs/notes.md", { index: "modified", worktree: undefined })];
+
+  expect(plan([file("a.ts")], { outside })).toEqual({
+    label: "Commit 2 Files",
+    stage: ["src"],
+    conflicted: [],
+    notes: ["The commit includes 1 staged file outside src."],
+  });
+  expect(plan([file("a.ts", { index: "modified" })], { outside })).toMatchObject({
+    label: "Commit 2 Staged",
+    stage: undefined,
+  });
+  expect(plan([], { outside: [file("docs/notes.md")] })).toMatchObject({
+    label: "Commit",
+    notes: ["1 changed file is outside src."],
+  });
+});
+
+test("files the server left out of its list are counted and committed", () => {
+  expect(plan([file("a.ts")], { unlisted: 100 }, "/repo")).toEqual({
+    label: "Commit 101 Files",
+    stage: ["."],
+    conflicted: [],
+    notes: ["100 more changed files aren’t listed."],
+  });
+  expect(plan([file("a.ts")], { unlisted: 100 })).toMatchObject({
+    label: "Commit All Changes",
+    stage: ["src"],
+  });
+});
+
+test("the commit is off while a file is in conflict, and names it", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [file("f.txt", { status: "conflicted", conflict: "both_modified" })],
+  });
+  act(() => setCommitMessage("/repo", "Merge"));
+
+  expect(button(/^Commit 1 File/u).getAttribute("aria-disabled")).toBe("true");
+  expect(document.body.textContent).toContain(
+    "f.txt has a conflict. Resolve and stage it to commit.",
+  );
+});
+
+test("a commit message and a running commit outlive the view, and so does its failure", async () => {
+  const committing = Promise.withResolvers<unknown>();
+  const server = gitServer({ "git.commit": () => committing.promise });
+  const { unmount, reopen } = await openChanges(server, { files: [file("a.ts")] });
+  act(() => setCommitMessage("/repo", "Ship it"));
+  await act(async () => button("Commit 1 File").click());
+  expect(server.calls.find((call) => call.method === "git.commit")?.params).toEqual({
+    folder: "/repo",
+    message: "Ship it",
+    stage: ["."],
+  });
+
+  unmount();
+  await reopen();
+  expect(field().value).toBe("Ship it");
+  await act(async () => button(/Commit 1 File/u).click());
+  expect(server.calls.filter((call) => call.method === "git.commit")).toHaveLength(1);
+
+  await act(async () => committing.reject(new ServerError("conflict", "line one\nline two")));
+  await settle();
+  const alert = document.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain("The commit didn’t go through.");
+  expect(alert?.textContent).toContain("line one\nline two");
+  expect(field().value).toBe("Ship it");
+
+  await act(async () => button("Dismiss").click());
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("a commit leaves the caret in the message field", async () => {
+  const server = gitServer();
+  await openChanges(server, { files: [file("a.ts")] });
+  act(() => setCommitMessage("/repo", "Ship it"));
+  const press = button("Commit 1 File");
+  press.focus();
+  await act(async () => press.click());
+  await settle();
+
+  expect(field().value).toBe("");
+  expect(document.activeElement).toBe(field());
+});
+
+test("a partly staged file is half ticked, and a click stages the rest", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [file("a.ts", { index: "modified", worktree: "modified" })],
+  });
+  const box = document.querySelector<HTMLElement>('[aria-label="Stage a.ts"]');
+
+  expect(box?.getAttribute("aria-checked")).toBe("mixed");
+  await act(async () => box?.click());
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.stage",
+    params: { folder: "/repo", paths: ["a.ts"] },
+  });
+});
+
+test("a renamed file is unstaged and discarded under both its names", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [
+      file("lib/new.ts", {
+        status: "renamed",
+        index: "renamed",
+        worktree: undefined,
+        from: "old.ts",
+      }),
+    ],
+  });
+  expect(document.querySelector("[data-change-path]")?.textContent).toContain(
+    "new.tslib · was old.ts",
+  );
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="Stage lib/new.ts"]')?.click(),
+  );
+  const both = { folder: "/repo", paths: ["lib/new.ts", "old.ts"] };
+  expect(server.calls.at(-1)).toEqual({ method: "git.unstage", params: both });
+
+  await act(async () => button("Discard changes in lib/new.ts").click());
+  await act(async () => button("Revert Changes").click());
+  await settle();
+  expect(server.calls.slice(-2)).toEqual([
+    { method: "git.unstage", params: both },
+    { method: "git.discard", params: both },
+  ]);
+});
+
+test("a repository inside the folder can't be discarded", async () => {
+  await openChanges(gitServer(), {
+    files: [file("nested/", { status: "untracked", worktree: "untracked" })],
+  });
+
+  expect(button("Discard changes in nested/").getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a branch without an upstream can be pushed when there is a remote", async () => {
+  const server = gitServer({
+    "git.refs": () => ({ branches: [], remotes: ["origin"] }),
+    "git.push": () => ({ outcome: "pushed" }),
+  });
+  await openChanges(server, {
+    repository: { root: "/repo", head: "abc", branch: "topic" },
+    files: [],
+  });
+  await act(async () => button("Push").click());
+
+  expect(server.calls.at(-1)?.method).toBe("git.push");
+});
+
+test("a repository that can't be read says why, and is followed again", async () => {
+  const server = gitServer();
+  await openChanges(server, { files: [] });
+  expect(document.body.textContent).toContain("Working tree is clean");
+
+  vi.useFakeTimers();
+  await act(async () => server.watches[0]?.fail(new Error("index file corrupt")));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(document.body.textContent).toContain("index file corrupt");
+  expect(document.body.textContent).not.toContain("Working tree is clean");
+
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(server.watches).toHaveLength(2);
+  await act(async () =>
+    server.watches[1]?.send({ repository: REPOSITORY, files: [file("later.ts")] }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(document.body.textContent).not.toContain("index file corrupt");
+  expect(document.body.textContent).toContain("later.ts");
+});
+
+test("a push that fails after its popover closed is told in a toast", async () => {
+  const { toast } = await import("@nyte-ai/ui/toast");
+  const told = vi.spyOn(toast, "add").mockReturnValue("");
+  const pushing = Promise.withResolvers<unknown>();
+  const server = gitServer({
+    "git.refs": () => ({ branches: [], remotes: ["origin"] }),
+    "git.push": () => pushing.promise,
+  });
+  await draw(
+    <GitBranchMenu
+      connection={server.connection}
+      folder="/repo"
+      repository={{ ...REPOSITORY, upstream: { name: "origin/topic", ahead: 1, behind: 0 } }}
+    />,
+  );
+  await act(async () => button(/^topic/u).click());
+  await settle();
+  await act(async () => button("Push ↑1").click());
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  await settle();
+  await act(async () => pushing.resolve({ outcome: "rejected", detail: "fetch first" }));
+  await settle();
+
+  expect(told).toHaveBeenCalledWith({
+    type: "error",
+    title: "The push didn’t go through.",
+    description: "fetch first",
+  });
+  told.mockRestore();
+});

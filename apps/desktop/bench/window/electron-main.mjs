@@ -5,7 +5,16 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, webContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  session,
+  webContents,
+} from "electron";
 
 const shots = process.env["WINDOW_BENCH_SHOTS"];
 
@@ -17,7 +26,7 @@ if (process.env["WINDOW_BENCH_REDUCED_MOTION"] === "1") {
   app.commandLine.appendSwitch("force-prefers-reduced-motion");
 }
 const now = () => performance.timeOrigin + performance.now();
-const electron = { app, BrowserWindow, Menu, nativeTheme, webContents };
+const electron = { app, BrowserWindow, Menu, nativeImage, nativeTheme, webContents };
 
 if (shots !== undefined) mkdirSync(shots, { recursive: true });
 

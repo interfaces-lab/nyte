@@ -1,10 +1,17 @@
 import type { AppWork, AppWorkRun } from "@nyte-ai/sdk/server";
 import { basename } from "@nyte-ai/sdk/view";
 
-export function losesWork({ runs, terminals, documents = [], debugging = [] }: AppWork): boolean {
+export function losesWork({
+  runs,
+  terminals,
+  subagents = [],
+  documents = [],
+  debugging = [],
+}: AppWork): boolean {
   return (
     runs.some((run) => run.fate === "fails") ||
     terminals.some((terminal) => !terminal.resumes) ||
+    subagents.length > 0 ||
     debugging.length > 0 ||
     documents.length > 0
   );
@@ -48,6 +55,8 @@ function stopped(work: AppWork, providerName: (provider: string) => string): str
       : ended.length <= 2 && !ended.includes("")
         ? [`the ${series(ended)} ${ended.length === 1 ? "terminal" : "terminals"}`]
         : [plural(ended.length, "terminal", "terminals")];
+  const count = work.subagents?.length ?? 0;
+  const subagents = count === 0 ? [] : [plural(count, "subagent", "subagents")];
   const waiting = countChats(failing.filter((run) => run.waiting));
   const starts =
     waiting === 0
@@ -56,7 +65,7 @@ function stopped(work: AppWork, providerName: (provider: string) => string): str
         ? ", and 1 chat's waiting message will start"
         : `, and ${String(waiting)} chats' waiting messages will start`;
 
-  const ending = [...chats, ...terminals, ...programs];
+  const ending = [...chats, ...subagents, ...terminals, ...programs];
 
   return ending.length === 0 ? undefined : `This stops ${series(ending)}${starts}.`;
 }

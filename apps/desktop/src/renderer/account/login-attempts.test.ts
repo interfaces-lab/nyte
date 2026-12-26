@@ -225,3 +225,25 @@ test("cancelling ends the sign-in on the server too", async () => {
   await expect(outcome).resolves.toEqual({ kind: "cancelled" });
   expect(login.cancels()).toBe(1);
 });
+
+test("a sign-in followed again after a lost connection keeps its page, and answers a key once", async () => {
+  const login = fakeLogin();
+  const page: ModelsStep = { type: "open", url: "https://claude.ai/oauth/authorize?x=1" };
+  login.push(page, page, { type: "done" });
+  await runLogin("anthropic", { kind: "browser" }, () => login);
+  expect(opened).toEqual(["https://claude.ai/oauth/authorize?x=1"]);
+
+  const paste: ModelsStep = { type: "paste", secret: true };
+  const keyed = fakeLogin();
+  keyed.push(
+    paste,
+    paste,
+    { type: "waiting", message: "The key wasn't checked." },
+    { type: "done" },
+  );
+  await expect(runLogin("openai", { kind: "api_key", key: "sk-1" }, () => keyed)).resolves.toEqual({
+    kind: "connected",
+    note: "The key wasn't checked.",
+  });
+  expect(keyed.answers).toEqual(["sk-1"]);
+});

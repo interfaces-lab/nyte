@@ -5,7 +5,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 export const markdownStyles = create({
   heading: { scrollMarginBlockStart: space.s4 },
   pre: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
-  taskItem: { position: "relative", listStyleType: "none" },
+  taskItem: { "--_prose-bullet": "none", position: "relative", listStyleType: "none" },
   checkbox: {
     position: "absolute",
     insetInlineStart: "-1.5em",

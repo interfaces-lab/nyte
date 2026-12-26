@@ -1,21 +1,21 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { drifted, ensureServer, runServer, stopServerIfSaved } from "./server-process.ts";
+import type { ConnectionState } from "@nyte-ai/sdk/connect";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { temporaryFolder } from "../../test/temporary-folder.ts";
+import {
+  drifted,
+  ensureServer,
+  restartServer,
+  reviveServer,
+  runServer,
+  serverCrashed,
+  stopServerIfSaved,
+} from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
-const folders: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
-});
-
 async function fakeNyte(status: Record<string, string>) {
-  const home = await mkdtemp(join(tmpdir(), "nyte-server-process-"));
-  folders.push(home);
+  const home = temporaryFolder("nyte-server-process-");
   const nyte = join(home, "nyte");
   await writeFile(join(home, "status.json"), JSON.stringify(status));
   await writeFile(
@@ -26,7 +26,7 @@ async function fakeNyte(status: Record<string, string>) {
       'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; exit; fi',
       'if [ "$1" = api ]; then cat "$NYTE_HOME/work.json"; exit; fi',
       'case "$*" in *--if-saved) [ -f "$NYTE_HOME/lacks-if-saved" ] && exit 2 ;; esac',
-      'if [ -f "$NYTE_HOME/exit" ]; then echo "work would be lost" >&2; exit "$(cat "$NYTE_HOME/exit")"; fi',
+      'if [ -f "$NYTE_HOME/exit" ]; then cat "$NYTE_HOME/stderr" >&2 2>/dev/null; exit "$(cat "$NYTE_HOME/exit")"; fi',
       'echo "$*" > "$NYTE_HOME/last"',
       "",
     ].join("\n"),
@@ -98,7 +98,13 @@ test("a restart runs this app's build and Electron, and one that fails says why"
   const exit = join(command.nyteHome, "exit");
 
   await writeFile(exit, "1");
-  await expect(runServer(command, "restart")).rejects.toThrow("work would be lost");
+  await writeFile(
+    join(command.nyteHome, "stderr"),
+    `  Restarting the Nyte server…\nError: The Nyte server didn't answer server.stop within 30 s\n  Home  ${command.nyteHome}\n\n  Check it:\n    nyte server status\n`,
+  );
+  await expect(runServer(command, "restart")).rejects.toThrow(
+    /^The Nyte server didn't answer within 30 s$/u,
+  );
   await rm(exit);
   await runServer(command, "restart");
   expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
@@ -125,4 +131,73 @@ test("a nyte without --if-saved stops the server only when no document has unsav
   await writeFile(work, JSON.stringify({ documents: [] }));
   await expect(stopServerIfSaved(command)).resolves.toBe(true);
   expect(await calls()).toEqual([...asked, ...asked, "server stop"]);
+});
+
+test("a server that doesn't answer is restarted by force, and one that does isn't", async () => {
+  const hung = await fakeNyte({ state: "unresponsive", this_build: "aaa" });
+
+  await restartServer(hung.command);
+  expect(await readFile(join(hung.command.nyteHome, "last"), "utf8")).toContain("--force");
+
+  const running = await fakeNyte({ state: "running", this_build: "aaa" });
+
+  await restartServer(running.command);
+  expect(await readFile(join(running.command.nyteHome, "last"), "utf8")).not.toContain("--force");
+});
+
+test("a server that left its socket behind crashed, and one that stopped took it away", async () => {
+  const { command } = await fakeNyte({ state: "stopped", this_build: "aaa" });
+  const socket = join(command.nyteHome, "nyte.sock");
+
+  await expect(serverCrashed(command, socket)).resolves.toBe(false);
+  await writeFile(socket, "");
+  await expect(serverCrashed(command, socket)).resolves.toBe(true);
+});
+
+test("a crashed server is started again, once a minute at most, and a stopped one isn't", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const OPEN: ConnectionState = {
+    kind: "open",
+    fit: "fits",
+    server: { version: "1", build: "a", schema: "s", id: "server", name: "Studio" },
+  };
+  const AWAY: ConnectionState = { kind: "away", reason: "", since: 0, unstable: false };
+  let state: ConnectionState = OPEN;
+  let heard = (): void => undefined;
+  let crashed = false;
+  const start = vi.fn();
+  const become = async (next: ConnectionState): Promise<void> => {
+    state = next;
+    heard();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  reviveServer(
+    {
+      state: {
+        get: () => state,
+        subscribe: (listener) => {
+          heard = listener;
+
+          return () => undefined;
+        },
+      },
+    },
+    { crashed: async () => crashed, start },
+  );
+
+  await become(AWAY);
+  expect(start).not.toHaveBeenCalled();
+
+  crashed = true;
+  await become(OPEN);
+  await become(AWAY);
+  expect(start).toHaveBeenCalledTimes(1);
+
+  await become(OPEN);
+  await become(AWAY);
+  expect(start).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(start).toHaveBeenCalledTimes(2);
 });

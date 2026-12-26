@@ -1,3 +1,4 @@
+import { focusIfLost } from "../lib/focus-owner.ts";
 import { layoutFits } from "../layout/geometry.ts";
 import { findGroup, listGroups } from "../layout/tree.ts";
 import type { Edge, Place } from "../layout/tree.ts";
@@ -98,6 +99,33 @@ export function closeGroup(view: WorkbenchViewKey, group: string): void {
       },
     });
   }
+}
+
+export function holdsKeyboard(): boolean {
+  return (
+    document.activeElement?.closest("[data-nyte-workbench], [data-nyte-browser-guests]") != null
+  );
+}
+
+export function closeShownTab(view: WorkbenchViewKey): void {
+  const { active } = workbench.getView(view);
+
+  if (active !== null) {
+    void closeTab(view, active).then((closed) => {
+      if (closed) focusIfLost(() => focusShownTab(view));
+    });
+
+    return;
+  }
+
+  workbench.dispatch(view, { kind: "toggle" });
+}
+
+function focusShownTab(view: WorkbenchViewKey): void {
+  const { active, tabs } = workbench.getView(view);
+  const tab = tabs.find((candidate) => candidate.id === active);
+
+  if (tab !== undefined) document.getElementById(`${view}-tab-${tabSlot(tab)}`)?.focus();
 }
 
 export async function closeSlot(view: WorkbenchViewKey, slot: string): Promise<boolean> {

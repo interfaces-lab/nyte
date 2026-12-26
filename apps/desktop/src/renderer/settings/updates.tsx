@@ -72,6 +72,7 @@ export function updateSummary(
 
   switch (state.kind) {
     case "idle":
+      return { title: `Nyte ${updates.version}`, detail: last };
     case "current":
       return { title: "Nyte is up to date", detail: line(`Version ${updates.version}`, last) };
     case "checking":

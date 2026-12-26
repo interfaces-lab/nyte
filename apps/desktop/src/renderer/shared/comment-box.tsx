@@ -8,7 +8,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { ADD_TO_CHAT_LABEL, addToChat, NO_CHAT } from "./add-to-chat.ts";
+import { ADD_TO_CHAT_LABEL, addToChat, NO_CHAT, onceChatOpens } from "./add-to-chat.ts";
 
 export interface CommentLines {
   readonly side: "new" | "old";
@@ -37,7 +37,13 @@ export function addCommentToChat({
   });
 
   if (!added) {
-    toast.add({ type: "error", title: "Couldn’t add the comment", description: NO_CHAT });
+    const said = toast.add({
+      type: "error",
+      title: "Couldn’t add the comment",
+      description: NO_CHAT,
+    });
+
+    onceChatOpens(() => toast.close(said));
   }
 
   return added;

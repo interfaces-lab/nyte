@@ -41,6 +41,7 @@ import {
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { CompactingMarker, CompactionMarker } from "./compaction-marker.tsx";
 import { EarlierSteps } from "./earlier-steps.tsx";
+import { FilesChangedCard } from "./files-changed-card.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { OpeningChat } from "./opening-chat.tsx";
@@ -57,6 +58,7 @@ import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
+import { SentBy } from "./sent-by.tsx";
 import { ToolCallView } from "./tools/tool-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type {
@@ -210,6 +212,7 @@ function LeadRow({
   text,
   files = [],
   clipped,
+  branch,
   waiting,
   editing,
 }: {
@@ -218,10 +221,11 @@ function LeadRow({
   readonly text: string;
   readonly files: UserContent["files"] | undefined;
   readonly clipped: boolean;
+  readonly branch?: ChatsTurn["branch"];
   readonly waiting: "held" | "next" | undefined;
   readonly editing: MessageEditing | undefined;
 }): ReactElement | null {
-  if (source.kind !== "owner") {
+  if (source.kind !== "owner" && source.kind !== "agent") {
     return (
       <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
         <ReportLine source={source} waiting={waiting} />
@@ -231,6 +235,7 @@ function LeadRow({
 
   if (text === "" && files.length === 0) return null;
   const content = { text, files };
+  const sender = source.kind === "agent" ? <SentBy model={source.model} /> : undefined;
 
   return (
     <div
@@ -239,9 +244,16 @@ function LeadRow({
       {...props(transcriptStyles.row, waiting === undefined && userMessageStyles.userSticky)}
     >
       {waiting === undefined ? (
-        <UserMessageView content={content} entry={id} clipped={clipped} editing={editing} />
+        <UserMessageView
+          content={content}
+          sender={sender}
+          entry={id}
+          clipped={clipped}
+          branch={branch}
+          editing={editing}
+        />
       ) : (
-        <UserMessageView content={content} pending />
+        <UserMessageView content={content} sender={sender} pending />
       )}
     </div>
   );
@@ -255,6 +267,7 @@ function TurnRows({
   files,
   readReply,
   onFork,
+  onOpenChanges,
   onOpenUrl,
 }: {
   readonly shown: TurnView;
@@ -264,6 +277,7 @@ function TurnRows({
   readonly files: readonly MentionFile[] | undefined;
   readonly readReply: ((reply: ChatsReply) => Promise<string>) | undefined;
   readonly onFork: ((entryId: IdEntry) => void) | undefined;
+  readonly onOpenChanges: ((path: string | null) => void) | undefined;
   readonly onOpenUrl: ((url: string) => void) | undefined;
 }): ReactElement {
   const { turn, working, groups, reply, retry } = shown;
@@ -273,6 +287,7 @@ function TurnRows({
     : shown.state === "stopped"
       ? STOPPED
       : runFailure(shown.run);
+  const changes = shown.latest || !shown.lastOfRun ? undefined : shown.run?.changes;
 
   return (
     <>
@@ -323,13 +338,23 @@ function TurnRows({
 
       {failure !== undefined && (
         <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
-          <TurnFailure failure={failure} />
+          <TurnFailure failure={failure} run={shown.run?.id} />
         </div>
       )}
 
       {shown.lastOfRun && shown.run?.observation !== undefined && (
         <div data-row-key={`observation:${turn.id}`} {...props(transcriptStyles.row)}>
           <TurnObservation run={shown.run.id} observation={shown.run.observation} cwd={cwd} />
+        </div>
+      )}
+
+      {changes !== undefined && changes.files.length > 0 && (
+        <div data-row-key={`changes:${turn.id}`} {...props(transcriptStyles.row)}>
+          <FilesChangedCard
+            files={changes.files}
+            more={changes.more}
+            onOpenChanges={onOpenChanges}
+          />
         </div>
       )}
     </>
@@ -435,7 +460,7 @@ export function ChatTranscript({
 
   return (
     <TranscriptScopeProvider value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
-      <TranscriptControlsContext value={{ hold: onHold, reveal: onReveal }}>
+      <TranscriptControlsContext value={{ hold: onHold, reveal: onReveal, follow }}>
         <FileOpenerContext value={onOpenFile}>
           <div data-testid="transcript" {...props(transcriptStyles.frame)}>
             <FileTypeIconSprite />
@@ -509,6 +534,7 @@ export function ChatTranscript({
                               text={turn.text ?? ""}
                               files={turn.files}
                               clipped={turn.clipped !== undefined}
+                              branch={turn.branch}
                               waiting={undefined}
                               editing={messageEditing}
                             />
@@ -528,6 +554,7 @@ export function ChatTranscript({
                               files={files}
                               readReply={readReply}
                               onFork={onFork}
+                              onOpenChanges={onOpenChanges}
                               onOpenUrl={onOpenUrl}
                             />
                           </Fragment>

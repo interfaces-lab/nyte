@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { Type } from "typebox";
+import { persisted } from "../../lib/persisted.ts";
 import type { Persisted } from "../../lib/persisted.ts";
 import { editorSettings } from "../../lib/editor-settings.ts";
 import { preferences } from "../../theme/appearance-store.ts";
@@ -18,6 +20,11 @@ export const deviceSettings = {
   codeFontSize: preferences.codeFontSize,
   fileLineNumbers: editorSettings.lineNumbers,
   fileWordWrap: editorSettings.wordWrap,
+  diffStyle: persisted(
+    "nyte.desktop.code.diff-style.v1",
+    Type.Union([Type.Literal("unified"), Type.Literal("split")]),
+    "unified" as const,
+  ),
   chatDocks,
 };
 

@@ -1,6 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsChange, ChatsRow } from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
 import { nextDraft } from "@nyte-ai/sdk/view";
 import { MotionGlobalConfig } from "motion/react";
 import { act, createRef } from "react";
@@ -13,6 +14,7 @@ import type { MessageReference } from "../shared/message-references.ts";
 import { CHAT, FOLDER, fakeConnection, settle, snapshot } from "../screens/chat-screen-kit.tsx";
 import type { Fake } from "../screens/chat-screen-kit.tsx";
 import { workbench } from "../workbench/store.ts";
+import type { DockShows } from "./chat-dock-state.ts";
 import { ChatDock } from "./chat-dock.tsx";
 import type { ChatDockProps } from "./chat-dock.tsx";
 
@@ -229,7 +231,12 @@ test("with no chat docked, it offers the folder's chats and New Chat", async () 
   expect(list?.textContent).toContain("Older chat");
   expect(list?.textContent).not.toContain("Another folder");
 
-  await press(button(host, "Older chat"));
+  const older = [...(list?.querySelectorAll("button") ?? [])].find((each) =>
+    each.textContent.startsWith("Older chat"),
+  );
+
+  if (older === undefined) throw new Error("no row for the older chat");
+  await press(older);
   expect(onShow).toHaveBeenLastCalledWith({ kind: "chat", chat: "chat_other" });
 
   await press(button(host, "New Chat"));
@@ -262,8 +269,8 @@ test("the dock's menu lists the New Chats it left that have text, then its chats
   expect(items.map((item) => item.textContent)).toEqual([
     "New Chat",
     "Add a test for the draft row",
-    "Older chat",
-    "Clear viewed marks on rename",
+    expect.stringMatching(/^Older chat/u),
+    expect.stringMatching(/^Clear viewed marks on rename/u),
   ]);
 
   const draft = items.find((item) => item.textContent === "Add a test for the draft row");
@@ -271,4 +278,61 @@ test("the dock's menu lists the New Chats it left that have text, then its chats
   if (draft === undefined) throw new Error("no draft item");
   await press(draft);
   expect(onShow).toHaveBeenLastCalledWith({ kind: "draft", draft: "draft_kept" });
+});
+
+test("a docked chat that was deleted gives way to the folder's chats, and an archived one says so", async () => {
+  const left = Promise.withResolvers<DockShows | undefined>();
+  const gone = fakeConnection({
+    snapshot: changed(),
+    streams: { "chats.watch": { chats: ROWS.slice(1) } },
+    answer: (method) =>
+      method === "chats.read"
+        ? Promise.reject(new ServerError("not_found", "There is no such chat."))
+        : undefined,
+  });
+
+  await mount(gone, { onShow: left.resolve });
+  await expect(left.promise).resolves.toEqual({ kind: "list" });
+
+  const { chat, ...rest } = changed();
+  const archived = fakeConnection({
+    snapshot: changed(),
+    streams: { "chats.watch": { chats: ROWS.slice(1) } },
+    answer: (method) =>
+      method === "chats.read"
+        ? { ...rest, chat: { ...chat, title: "Clear viewed marks", archived: true } }
+        : undefined,
+  });
+  const { host } = await mount(archived);
+  const header = host.querySelector("[data-pane-header]");
+
+  expect(header?.textContent).toContain("Clear viewed marks");
+  expect(header?.textContent).toContain("Archived");
+});
+
+test("words for the chat land in the composer of a new chat that has no message yet", async () => {
+  const fake = fakeConnection({ snapshot: changed() });
+  const { host } = await mount(fake, { shows: { kind: "draft", draft: "draft_new" } });
+
+  unmounts.push(() => composerDrafts.forget("tab:draft_new"));
+  let added = false;
+
+  await act(async () => {
+    added = addToChat({ reference: REFERENCE });
+  });
+  expect(added).toBe(true);
+  await vi.waitFor(() => expect(host.textContent).toContain("changes-panel.tsx"));
+});
+
+test("a new chat in a folder that isn't trusted asks once", async () => {
+  const fake = fakeConnection({
+    snapshot: changed(),
+    catalog: { context_files: [], skills: [], trusted: false },
+    answer: (method) => (method === "files.stat" ? { exists: true } : undefined),
+  });
+
+  await mount(fake, { shows: { kind: "draft", draft: "draft_trust" } });
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).toHaveLength(1),
+  );
 });

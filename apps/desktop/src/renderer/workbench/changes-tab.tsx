@@ -12,7 +12,7 @@ const ChangesPanel = deferredComponent(
 defineTabView({
   kind: "changes",
   launch: { repeats: false, open: openUncommittedChanges },
-  Panel({ tab, viewKey, visible, sidebarVisible, runs, onToggleSidebar }) {
+  Panel({ tab, viewKey, visible, sidebarVisible, chat, runs, onToggleSidebar }) {
     const change = (patch: ChangesTabPatch): void =>
       workbench.dispatch(viewKey, {
         kind: "patch",
@@ -28,6 +28,7 @@ defineTabView({
         revealPathRevision={tab.pathRevealRevision}
         scrollTop={tab.scrollTop}
         fileTreeVisible={sidebarVisible}
+        chat={chat}
         runs={runs}
         onScopeChange={(scope) => change({ scope, selectedPath: null, scrollTop: 0 })}
         onToggleFileTree={onToggleSidebar}
