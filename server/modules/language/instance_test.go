@@ -397,3 +397,20 @@ func TestConcurrentToldCallsOnSameFileBothSucceed(t *testing.T) {
 		t.Fatal("second Told superseded the first publish before it arrived")
 	}
 }
+
+func TestCompletionsAreAskedForWithoutACharacterTheServerDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	for character, want := range map[string]string{
+		".": `{"textDocument":{"uri":"file:///a.ts"},"position":{"line":0},"context":{"triggerKind":2,"triggerCharacter":"."}}`,
+		":": `{"context":{"triggerKind":1},"position":{"line":0},"textDocument":{"uri":"file:///a.ts"}}`,
+	} {
+		asked := `{"textDocument":{"uri":"file:///a.ts"},"position":{"line":0},"context":{"triggerKind":2,"triggerCharacter":"` + character + `"}}`
+		sent, err := triggered(jsontext.Value(asked), jsontext.Value(`{"triggerCharacters":["."]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := json.Marshal(sent, json.Deterministic(true)); string(raw) != want {
+			t.Errorf("asked for by %q, the server is sent %s, want %s", character, raw, want)
+		}
+	}
+}
