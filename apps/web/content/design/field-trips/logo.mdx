@@ -7,7 +7,9 @@ This document logs the redesign of Nyte's app icon and brand mark across a two-d
 
 Content is reconstructed from session notes and surviving artifacts; gaps in the record are noted explicitly. Feedback callouts paraphrase session notes rather than verbatim transcripts.
 
-Current status:
+The shipped mark is four crescents, not the two circles this log ends on. That later change is not recorded here.
+
+Status when the log was written:
 
 - The new icon exists in the working tree only (uncommitted and unreleased).
 - Eight animation prototypes exist; none has been selected or shipped.
@@ -488,7 +490,7 @@ Implementation findings from `ictool` / Icon Composer:
 - Plain fills ignore per-appearance overrides; every fill must be declared as an appearance list.
 - macOS SVG rendering ignores `fill-opacity` on inherited fills; monochrome marks use `opacity` instead.
 
-Intentional holdovers still using the dithered moon: terminal welcome animation, landing page ASCII moons, docs OG share image, and the spinner component.
+The dithered moon stays as the spinner, which means an agent is working. The command palette, the terminal welcome, the landing page and the share image draw the shipped mark.
 
 ## Brief audit
 

@@ -232,15 +232,6 @@ export default defineConfig({
       rules: { "shadcn/no-inline-styles": "off" },
     },
     {
-      files: ["apps/web/src/components/rex-study/**", "apps/web/src/routes/rex-study.tsx"],
-      rules: {
-        "shadcn/no-unknown-classes": "off",
-        "shadcn/no-arbitrary-values": "off",
-        "shadcn/no-raw-colors": "off",
-        "shadcn/no-inline-styles": "off",
-      },
-    },
-    {
       files: ["**/*.cjs", "**/*.test.{ts,tsx}", "scripts/**"],
       rules: {
         "eslint/no-restricted-globals": ["error", reflectGlobal],
@@ -389,6 +380,22 @@ export default defineConfig({
       },
     },
     {
+      files: ["apps/ios/src/composer/**/*.{ts,tsx}"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [
+            compilerMemoImport,
+            {
+              name: "../ui/glass.tsx",
+              importNames: ["GlassDisc"],
+              message:
+                "iOS can fail to draw a glass disc on the composer's glass, which leaves its ink on the capsule. Fill the disc with a solid colour, as ActionDisc does.",
+            },
+          ],
+        }),
+      },
+    },
+    {
       files: [...uiSource, "apps/web/src/**"],
       excludeFiles: [
         "packages/ui/src/styles/**",
@@ -426,10 +433,7 @@ export default defineConfig({
     },
     {
       files: ["apps/web/src/**/*.{ts,tsx}"],
-      excludeFiles: [
-        "apps/web/src/components/landing/hero-5/core-mosaic.tsx",
-        "apps/web/src/components/rex-study/**",
-      ],
+      excludeFiles: ["apps/web/src/components/landing/hero-5/core-mosaic.tsx"],
       rules: {
         "react/forbid-elements": [
           "error",

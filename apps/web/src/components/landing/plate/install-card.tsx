@@ -3,9 +3,9 @@ import { props } from "@stylexjs/stylex";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Link } from "@tanstack/react-router";
 import { releasesUrl } from "~/lib/releases";
+import { NyteMark } from "~/components/brand/mark";
 import { useMacRelease } from "~/lib/site-data";
 import { CopyCommand } from "./copy-command";
-import { ScanMoon } from "./scan-moon";
 
 export function InstallCard() {
   const release = useMacRelease();
@@ -15,10 +15,7 @@ export function InstallCard() {
       id="install"
       className="group plate-edge relative isolate scroll-mt-6 overflow-clip rounded-3xl bg-(--site-panel)"
     >
-      <ScanMoon
-        rows={64}
-        className="pointer-events-none absolute right-[4%] -bottom-[42%] -z-10 w-[min(460px,72%)] text-foreground/30 transition-transform duration-700 ease-nav group-focus-within:-translate-y-3 group-hover:-translate-y-3 motion-reduce:transition-none max-sm:-right-[22%] max-sm:-bottom-[30%] max-sm:opacity-60"
-      />
+      <NyteMark className="pointer-events-none absolute right-[4%] -bottom-[42%] -z-10 w-[min(460px,72%)] text-foreground/8 transition-transform duration-700 ease-nav group-focus-within:-translate-y-3 group-hover:-translate-y-3 motion-reduce:transition-none max-sm:-right-[22%] max-sm:-bottom-[30%] max-sm:opacity-60" />
 
       <div className="flex flex-col items-start px-panel-x py-panel-y">
         <h2 className="font-display text-title font-medium">Download Nyte</h2>

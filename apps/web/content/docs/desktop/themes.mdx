@@ -3,11 +3,19 @@ title: Themes
 description: Configure light and dark color themes or import VS Code and iTerm2 themes.
 ---
 
-The desktop app stores one active theme for light mode and one for dark mode. **Settings › Appearance › Color scheme** controls whether the app follows the OS setting or locks to light or dark.
+**Settings › Appearance** sets the colors of the desktop app and Nyte Code. **Mode** follows macOS or locks to light or dark.
 
-## Built-in themes [#pick]
+## Themes [#pick]
 
-Select light and dark palettes under **Settings › Themes**. **Nyte** is the default palette. Built-in themes:
+**Theme** has five presets, each with a light and a dark version: Linear, Vercel, Nyte, Claude and Vesper. **Nyte** is the default. **Accent** and **Contrast** change the preset in both modes.
+
+**Custom** sets **Base**, **Accent** and **Contrast** for light and dark mode separately. A base color outside the readable range is toned down, and its row says so.
+
+**Advanced** holds **Hue** and **Tint**, which move the background of any theme toward a hue, and on macOS **Transparency**.
+
+## Code themes [#code]
+
+**Code theme** colors syntax in Nyte Code, and the window's surfaces, text and accent in both apps. It is picked for the mode on screen, so switch **Mode** to pick the other one. **Same as Theme** is the default and leaves the theme's own colors.
 
 | Light mode       | Dark mode        |
 | ---------------- | ---------------- |
@@ -18,11 +26,18 @@ Select light and dark palettes under **Settings › Themes**. **Nyte** is the de
 |                  | Nord             |
 |                  | Tokyo Night      |
 
-**Hue** and **Intensity** under **Settings › Appearance** tint the default Nyte palette. Third-party themes define explicit surface colors, so accent tinting has minimal visible effect on them.
+Syntax colors in Nyte Code come from:
+
+| Code theme     | Syntax color source                                                          |
+| -------------- | ---------------------------------------------------------------------------- |
+| Same as Theme  | Nyte default syntax palette                                                  |
+| Built-in       | Matching Shiki theme                                                         |
+| VS Code import | Theme `tokenColors` (falls back to Nyte defaults if absent)                  |
+| iTerm2 import  | ANSI palette mapping (magenta keywords, green strings, blue functions, etc.) |
 
 ## Importing VS Code and iTerm2 themes [#import]
 
-Click **Import…** under **Import** and choose a VS Code theme (`.json` or `.jsonc`) or an iTerm2 preset (`.itermcolors`). VS Code themes are classified as light or dark using their `type` field (falling back to background luminance) and activated immediately. Re-importing a theme with the same name in the same mode overwrites the previous entry.
+Click **Import…** in the **Code theme** row and choose a VS Code theme (`.json` or `.jsonc`) or an iTerm2 preset (`.itermcolors`). VS Code themes are classified as light or dark by their `type` field, falling back to background luminance, and chosen for that mode at once. Re-importing a theme with the same name in the same mode overwrites the previous entry.
 
 VS Code theme token mapping:
 
@@ -37,17 +52,4 @@ Secondary text, borders, and fills are derived from the imported text and backgr
 
 iTerm2 presets are classified by background luminance. Background and foreground colors style the window surfaces, and the ANSI blue slot becomes the accent color.
 
-Click **Remove** next to an imported theme to delete it; if active, that mode reverts to Nyte.
-
-## Nyte Code themes [#code]
-
-Nyte Code maintains its own **Themes** settings locally on the machine, separate from the main app. It defaults to Pierre Light and Pierre Dark and falls back to Pierre when an active imported theme is removed.
-
-In Nyte Code, the active theme also colors syntax highlighting, peeks, hover popups, and diffs:
-
-| Theme source   | Syntax color source                                                          |
-| -------------- | ---------------------------------------------------------------------------- |
-| Built-in       | Matching Shiki theme                                                         |
-| VS Code import | Theme `tokenColors` (falls back to Nyte defaults if absent)                  |
-| iTerm2 import  | ANSI palette mapping (magenta keywords, green strings, blue functions, etc.) |
-| Nyte           | Nyte default syntax palette                                                  |
+While an imported theme is chosen, **Remove** deletes it and that mode goes back to **Same as Theme**.

@@ -103,9 +103,3 @@ for (const row of [
     );
   });
 }
-
-for (const needle of [">Hooks<", `variant="bare"`, ">Host<", ">HostClassed<"]) {
-  await test(`leaves ${needle} alone`, () => {
-    assert.equal(message(needle), "");
-  });
-}

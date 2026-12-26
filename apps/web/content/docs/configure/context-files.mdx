@@ -31,7 +31,7 @@ Duplicate paths (via symlinks or when `~/.nyte` is an ancestor of the workspace)
 
 Context files are read when a run starts (when a message is submitted). Edits take effect on the next message; active runs keep the prompt they started with.
 
-Context files load regardless of directory [trust](#trust).
+The files of the chat directory and its ancestors load only once you [trust the directory](#trust). `~/.nyte` always loads.
 
 ## System prompt overrides [#system-prompt]
 
@@ -46,7 +46,7 @@ Two optional files modify the base system prompt. Nyte checks `~/.nyte` and `<ch
 
 ## Directory trust [#trust]
 
-Workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. So does what a directory's [`.nyte/code.json`](/docs/configure/code) declares: its checkers, its test runners, and how language servers are started there are used only once the directory is trusted. Directories are untrusted by default. Trust does not gate context file loading or restrict agent tool execution.
+Context files of the directory and its ancestors, workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. So does what a directory's [`.nyte/code.json`](/docs/configure/code) declares: its checkers, its test runners, and how language servers are started there are used only once the directory is trusted. Directories are untrusted by default. Trust does not restrict agent tool execution.
 
 ```sh
 nyte api call workspace.trust '{"folder":"/Users/you/code/app","trusted":true}'

@@ -1,10 +1,10 @@
+import { NyteMark } from "~/components/brand/mark";
 import { HrefLink } from "~/components/site/href-link";
 import { useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, PointerEvent } from "react";
 import { githubUrl } from "~/lib/shared";
 import { AsciiArt } from "./ascii-art";
 import { ASCII_LOGOS } from "./ascii-logos";
-import { AsciiMoon } from "./ascii-moon";
 import { HARNESSES, harnessMeta } from "./harnesses";
 import { BlockPrint } from "./block-print";
 import { Section, brandTileClass, tileClass } from "./section";
@@ -136,7 +136,7 @@ function CoreGrid() {
             {...stop(HARNESSES.length)}
             className={`group/nyte relative flex size-full flex-col justify-between overflow-clip p-3 ${brandTileClass}`}
           >
-            <AsciiMoon className="w-[44%] self-end transition-transform duration-500 ease-nav group-hover/nyte:-translate-y-1 motion-reduce:transition-none" />
+            <NyteMark className="w-[44%] self-end transition-transform duration-500 ease-nav group-hover/nyte:-translate-y-1 motion-reduce:transition-none" />
             <span>
               <span className="block text-body/5 font-medium">Nyte</span>
               <span className="block font-mono text-micro/4 text-white/70">MIT · GitHub</span>
