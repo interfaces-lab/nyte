@@ -63,15 +63,6 @@ export function useTranscriptFont() {
   return useChoice("transcript.font", transcriptFontChoices);
 }
 
-const homeBarChoices = [
-  { value: "buttons", label: "Three buttons" },
-  { value: "field", label: "Ask field" },
-] as const satisfies Choices<string>;
-
-export function useHomeBar() {
-  return useChoice("home.bar", homeBarChoices);
-}
-
 export function useAppliedAppearance(): void {
   const appearance = useAppearance();
   useMountEffect(() => {

@@ -1,11 +1,11 @@
 import { StyleSheet, View } from "react-native";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
-import { useReduceTransparency } from "./glass.tsx";
-import { useScreenInsets } from "./layout.tsx";
-import { sizes, space, useTheme } from "./theme.ts";
+import { useReduceTransparency } from "../ui/glass.tsx";
+import { useScreenInsets } from "../ui/layout.tsx";
+import { sizes, space, useTheme } from "../ui/theme.ts";
 
-export function BottomFade() {
-  const { paper } = useTheme();
+export function GroupedEdge() {
+  const { groupedPage } = useTheme();
   const opaque = useReduceTransparency();
   const { bottom } = useScreenInsets();
   const height = Math.max(sizes.target, bottom + space.section);
@@ -16,7 +16,7 @@ export function BottomFade() {
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={[styles.edge, { height, backgroundColor: paper }]}
+        style={[styles.edge, { height: bottom, backgroundColor: groupedPage }]}
       />
     );
   }
@@ -27,13 +27,7 @@ export function BottomFade() {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[
-        styles.edge,
-        {
-          height,
-          backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1F 42%, ${paper}4D 100%)`,
-        },
-      ]}
+      style={[styles.edge, { height }]}
     />
   );
 }

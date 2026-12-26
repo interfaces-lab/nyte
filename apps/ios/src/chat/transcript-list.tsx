@@ -6,11 +6,11 @@ import type { IdRun } from "@nyte-ai/sdk/server";
 import { firstUnread, taskEnded, visitBoundary } from "@nyte-ai/sdk/view";
 import type { Reply, TurnView } from "@nyte-ai/sdk/view";
 import { AskCards, useAsking } from "../answers/ask-cards.tsx";
-import { ChangesStrip } from "../changes/changes-strip.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space } from "../ui/theme.ts";
 import { useActiveChat, useChatStructure } from "./active-chat.tsx";
 import type { ActiveChat } from "./active-chat.tsx";
+import { ChangesCard } from "./changes-card.tsx";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { MessageScroller } from "./message-scroller.tsx";
 import { TranscriptEntry } from "./transcript-entry.tsx";
@@ -100,7 +100,7 @@ function TranscriptFooter() {
     return null;
   }
 
-  return <ChangesStrip card={card} chat={chat.id} />;
+  return <ChangesCard card={card} chat={chat.id} />;
 }
 
 function allTurnsLoaded(turns: readonly TurnView[]): boolean {

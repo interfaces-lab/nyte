@@ -16,7 +16,8 @@ import {
 import {
   accessibilityHidden,
   accessibilityHint,
-  accessibilityLabel,
+  buttonStyle,
+  controlSize,
   disabled,
   font,
   foregroundStyle,
@@ -128,7 +129,17 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
             <ContentUnavailableView
               title={`No folders on ${host.name}`}
               systemImage="folder"
-              actions={<Button label="Add Folder…" onPress={addFolder} />}
+              actions={
+                <Button
+                  label="Add Folder…"
+                  onPress={addFolder}
+                  modifiers={[
+                    buttonStyle("glassProminent"),
+                    controlSize("large"),
+                    tint(theme.accent),
+                  ]}
+                />
+              }
             />
           )}
         </Overlay.Content>
@@ -140,9 +151,11 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
 function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPress: () => void }) {
   const theme = useTheme();
   const { location } = folderLabel(project.path);
-  const detail = [location, project.trusted ? "Trusted" : undefined].filter(
-    (part) => part !== undefined,
-  );
+  const detail = [
+    location,
+    project.trusted ? "Trusted" : undefined,
+    project.pinned === true ? "Pinned" : undefined,
+  ].filter((part) => part !== undefined);
   const available = project.exists;
 
   return (
@@ -163,16 +176,7 @@ function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPres
           ]}
         />
         <VStack alignment="leading">
-          <HStack spacing={space.glyphLabel}>
-            <Text modifiers={[foregroundStyle(theme.label)]}>{projectName(project)}</Text>
-            {project.pinned === true ? (
-              <Image
-                systemName="pin.fill"
-                color={theme.secondaryLabel}
-                modifiers={[font({ textStyle: "caption" }), accessibilityLabel("Pinned")]}
-              />
-            ) : null}
-          </HStack>
+          <Text modifiers={[foregroundStyle(theme.label)]}>{projectName(project)}</Text>
           {detail.length === 0 ? null : (
             <Text
               modifiers={[
@@ -187,15 +191,7 @@ function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPres
           )}
         </VStack>
         <Spacer />
-        {available ? (
-          <Image
-            systemName="square.and.pencil"
-            color={theme.link}
-            modifiers={[accessibilityHidden()]}
-          />
-        ) : (
-          <Text modifiers={[font({ textStyle: "footnote" })]}>Unavailable</Text>
-        )}
+        {available ? null : <Text modifiers={[font({ textStyle: "footnote" })]}>Unavailable</Text>}
       </HStack>
     </Button>
   );

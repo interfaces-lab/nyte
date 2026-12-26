@@ -76,6 +76,8 @@ Notes:
   The native project and the canvas bundle are generated when they're missing.
   Pass --prebuild after changing native modules, config plugins or app.config.ts.
   The build log is in apps/ios/$LOG.
+  Away from this Mac's Wi-Fi, publish JavaScript changes to the installed preview
+  with pnpm --dir apps/ios update:preview. Install over the app: don't delete it.
 EOF
 }
 

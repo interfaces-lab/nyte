@@ -18,6 +18,7 @@
     "device:preview": "sh scripts/device-preview.sh",
     "update:preview": "pnpm canvas:build && NYTE_RELEASE_VERSION=$(sh scripts/preview-version.sh) APP_VARIANT=preview eas update --channel preview --environment preview --platform ios --non-interactive --message \"${MESSAGE:-$(git log -1 --format=%s)}\"",
     "eas-build-post-install": "pnpm canvas:build",
+    "check:controls": "swift scripts/check-controls.swift",
     "canvas:build": "pnpm --dir ../../packages/canvas build",
     "icons:sync": "node ../../scripts/icons.mjs && node scripts/sync-completion-icons.mjs",
     "test": "vitest --run",

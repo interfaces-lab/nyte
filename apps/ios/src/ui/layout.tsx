@@ -8,7 +8,8 @@ import type { EdgeInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
 import { useReduceTransparency } from "./glass.tsx";
-import { KeyboardDock } from "./keyboard.tsx";
+import { dockTranslateY } from "./keyboard-math.ts";
+import { KeyboardDock, useSettledKeyboardHeight } from "./keyboard.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
 type InsetStop = "screen" | "sheet" | "text" | "composer";
@@ -20,6 +21,8 @@ export const BottomChrome = createContext(0);
 const DockHeight = createContext(0);
 
 const ColumnMargin = createContext(0);
+
+const PageColor = createContext<string | undefined>(undefined);
 
 export interface ScreenInsets {
   readonly safe: EdgeInsets;
@@ -91,10 +94,21 @@ function createHeightBox(initial: number): HeightBox {
   };
 }
 
-function DockBody({ box, children }: { box: HeightBox; children: ReactNode }) {
+function DockBody({
+  box,
+  bottomInset,
+  rides,
+  children,
+}: {
+  box: HeightBox;
+  bottomInset: number;
+  rides: boolean;
+  children: ReactNode;
+}) {
   const height = useSyncExternalStore(box.subscribe, box.read, box.read);
+  const lift = -dockTranslateY(useSettledKeyboardHeight(), bottomInset, rides);
 
-  return <DockHeight value={height}>{children}</DockHeight>;
+  return <DockHeight value={height + lift}>{children}</DockHeight>;
 }
 
 export function Screen({
@@ -103,6 +117,7 @@ export function Screen({
   centered = false,
   readingColumn = false,
   background = "paper",
+  page,
   dock,
   dockKeyboard = false,
   dockKeyboardEnabled = true,
@@ -114,7 +129,8 @@ export function Screen({
   bottom?: "inset" | "none";
   centered?: boolean;
   readingColumn?: boolean;
-  background?: "paper" | "transparent";
+  background?: "paper" | "grouped" | "transparent";
+  page?: "paper" | "grouped";
   dock?: ReactNode;
   dockKeyboard?: boolean;
   dockKeyboardEnabled?: boolean;
@@ -165,29 +181,43 @@ export function Screen({
     </View>
   );
 
+  const grouped = (page ?? background) === "grouped";
+  const pageColor = grouped ? theme.groupedPage : theme.paper;
+
   return (
-    <View
-      style={[
-        screenFrame.root,
-        background === "paper" ? { backgroundColor: theme.paper } : undefined,
-      ]}
-    >
-      {dock !== undefined ? <DockBody box={dockBox}>{body}</DockBody> : body}
-      {renderedDock}
-    </View>
+    <PageColor value={pageColor}>
+      <View
+        style={[
+          screenFrame.root,
+          background === "transparent" ? undefined : { backgroundColor: pageColor },
+        ]}
+      >
+        {dock === undefined ? (
+          body
+        ) : (
+          <DockBody
+            box={dockBox}
+            bottomInset={insets.bottom}
+            rides={dockKeyboard && dockKeyboardEnabled}
+          >
+            {body}
+          </DockBody>
+        )}
+        {renderedDock}
+      </View>
+    </PageColor>
   );
 }
 
+// WARNING: the system adds automatic insets outside the content, so content grown to the frame always scrolls by them. Only the padding form fills the screen.
 export function useScrollLayout({
   header = "padding",
   extraTop = 0,
   extraBottom = 0,
-  fill = true,
 }: {
   header?: "automatic" | "padding";
   extraTop?: number;
   extraBottom?: number;
-  fill?: boolean;
 } = {}) {
   const insets = useScreenInsets();
 
@@ -200,7 +230,6 @@ export function useScrollLayout({
       contentInsetAdjustmentBehavior: "automatic" as const,
       automaticallyAdjustsScrollIndicatorInsets: true,
       contentContainerStyle: {
-        ...(fill ? { flexGrow: 1 } : {}),
         ...(extraTop > 0 ? { paddingTop: extraTop } : {}),
         ...(paddingBottom > 0 ? { paddingBottom } : {}),
       } satisfies ViewStyle,
@@ -213,7 +242,7 @@ export function useScrollLayout({
     contentInsetAdjustmentBehavior: "never" as const,
     automaticallyAdjustsScrollIndicatorInsets: false,
     contentContainerStyle: {
-      ...(fill ? { flexGrow: 1 } : {}),
+      flexGrow: 1,
       paddingTop: insets.top + extraTop,
       paddingBottom: insets.contentBottom + extraBottom,
     } satisfies ViewStyle,
@@ -258,7 +287,8 @@ export function OverlayDockSurface({
   onLayout?: ViewProps["onLayout"];
   children: ReactNode;
 }) {
-  const { paper } = useTheme();
+  const theme = useTheme();
+  const paper = use(PageColor) ?? theme.paper;
   const opaque = useReduceTransparency();
   const { bottom } = useScreenInsets();
   const content = (

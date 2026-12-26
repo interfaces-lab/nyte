@@ -1,7 +1,7 @@
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
-import { Button, HStack, Menu, Section, Spacer } from "@expo/ui/swift-ui";
+import { Button, HStack, Label, Menu, Section, Spacer, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
   buttonStyle,
@@ -9,25 +9,21 @@ import {
   frame,
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
-import { useHost, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
-import { machineSymbol, statusCopy, statusShown } from "../computers/host-status.ts";
+import { useHost, useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
+import { machineSymbol, statusShown } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 
 const BAR_MARGINS = space.sheet * 2;
-const BUTTON_GAP = space.gutter;
 
-export function HostMenu({ actions, hasFilter }: { actions: InboxActions; hasFilter: boolean }) {
+export function HostMenu({ actions }: { actions: InboxActions }) {
   const { host, hosts } = useHost();
   const machine = useHostPresentation((shown) => machineSymbol(shown.server));
-  const live = useHostLive();
-  const spoken = useHostPresentation((shown) =>
-    statusShown(shown.status) ? `, ${statusCopy(shown.status, host.name).label}` : "",
-  );
+  const { status, copy } = useHostStatus();
+  const spoken = statusShown(status) ? `, ${copy.label}` : "";
   const windowWidth = useWindowDimensions().width;
-  const trailing = hasFilter ? sizes.target * 2 + BUTTON_GAP : sizes.target;
-  const reserve = BAR_MARGINS + space.turn + trailing;
+  const reserve = BAR_MARGINS + space.turn + sizes.target;
   const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, windowWidth - reserve));
 
   return (
@@ -56,22 +52,21 @@ export function HostMenu({ actions, hasFilter }: { actions: InboxActions; hasFil
             accessibilityLabel(`Host ${host.name}${spoken}, switch host`),
           ]}
         >
-          {live ? null : (
-            <Section>
-              <Button label="Connection" systemImage="network" onPress={actions.openConnection} />
-            </Section>
-          )}
           <Section title="Hosts">
-            {hosts.map((saved) => (
-              <Button
-                key={saved.id}
-                label={saved.name}
-                systemImage={saved.id === host.id ? "checkmark" : undefined}
-                onPress={() => {
-                  if (saved.id !== host.id) actions.switchHost(saved);
-                }}
-              />
-            ))}
+            {hosts.map((saved) =>
+              saved.id === host.id ? (
+                <Button key={saved.id}>
+                  <Label title={saved.name} systemImage="checkmark" />
+                  <Text>{copy.label}</Text>
+                </Button>
+              ) : (
+                <Button
+                  key={saved.id}
+                  label={saved.name}
+                  onPress={() => actions.switchHost(saved)}
+                />
+              ),
+            )}
           </Section>
           <Section>
             <Button

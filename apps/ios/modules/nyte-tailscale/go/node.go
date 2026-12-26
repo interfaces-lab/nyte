@@ -34,6 +34,7 @@ var redialAfter = []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisec
 
 type options struct {
 	Dir        string
+	State      ipn.StateStore
 	Hostname   string
 	ControlURL string
 	Logf       logger.Logf
@@ -75,6 +76,7 @@ func (n *node) start(o options) error {
 
 	server := &tsnet.Server{
 		Dir:        o.Dir,
+		Store:      o.State,
 		Hostname:   o.Hostname,
 		ControlURL: o.ControlURL,
 		Logf:       o.Logf,

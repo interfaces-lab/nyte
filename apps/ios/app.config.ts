@@ -38,6 +38,13 @@ function runtimeVersion(variant: AppVariant): ExpoConfig["runtimeVersion"] {
   return variant === "development" ? { policy: "appVersion" } : { policy: "fingerprint" };
 }
 
+// WARNING: EAS Build adds the channel only to builds it makes. Without this, no update reaches a preview built on a Mac.
+function updates(variant: AppVariant, base: ExpoConfig["updates"]): ExpoConfig["updates"] {
+  return variant === "preview"
+    ? { ...base, requestHeaders: { "expo-channel-name": variant } }
+    : base;
+}
+
 function infoPlist(
   variant: AppVariant,
   base: NonNullable<ExpoConfig["ios"]>["infoPlist"],
@@ -67,6 +74,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug ?? "nyte-ios",
     scheme: variant.scheme,
     runtimeVersion: runtimeVersion(variantName),
+    updates: updates(variantName, config.updates),
     ios: {
       ...config.ios,
       bundleIdentifier,

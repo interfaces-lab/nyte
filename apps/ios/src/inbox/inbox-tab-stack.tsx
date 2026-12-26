@@ -37,7 +37,7 @@ export function InboxTabStack() {
           sheetAllowedDetents: [0.5, 1],
           sheetGrabberVisible: true,
           headerShown: true,
-          contentStyle: { backgroundColor: theme.elevated },
+          contentStyle: { backgroundColor: theme.groupedPage },
         }}
       />
     </Stack>

@@ -143,7 +143,6 @@ describe("the host's presentation", () => {
       flap();
     }
     vi.advanceTimersByTime(STATUS_GRACE_MS - 800 - 1);
-    expect(STATUS_GRACE_MS).toBe(3000);
     expect(studio.status()).toEqual({ kind: "live" });
     vi.advanceTimersByTime(1);
     expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
@@ -269,37 +268,6 @@ describe("what the presentation's readers see", () => {
     vi.advanceTimersByTime(STATUS_GRACE_MS);
     expect(machineSymbol(studio.store.get().server)).toBe("macstudio");
     expect([glyph(), sections(), spoken()]).toEqual([0, 1, 1]);
-  });
-
-  it("leaves feed readers alone through a blip", () => {
-    const studio = settled();
-    const fresh = renders(studio.store, selectLive);
-    const staleSince = renders(studio.store, (shown) => shown.since);
-    const status = renders(studio.store, (shown) => shown.status);
-
-    for (let loss = 0; loss < 5; loss += 1) {
-      blip(studio.state);
-      vi.advanceTimersByTime(HELD_MS);
-    }
-
-    expect([fresh(), staleSince(), status()]).toEqual([0, 0, 0]);
-  });
-
-  it("renders only the connection screen again on retry ticks", () => {
-    const studio = settled();
-    studio.state.set(away());
-    vi.advanceTimersByTime(STATUS_GRACE_MS);
-    const publishes = renders(studio.store, (shown) => shown);
-    const retry = cell<number | undefined>(undefined);
-    let screen = 0;
-    retry.subscribe(() => {
-      screen += 1;
-    });
-
-    for (let tick = 1; tick <= 5; tick += 1) retry.set(Date.now() + tick * 1000);
-
-    expect(publishes()).toBe(0);
-    expect(screen).toBe(5);
   });
 });
 

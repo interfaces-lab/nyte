@@ -134,11 +134,11 @@ function PhotoCell({
           pointerEvents="none"
           style={[
             frame.badge,
-            { backgroundColor: theme.selectedAccent, borderColor: theme.inkOnSolid },
+            { backgroundColor: theme.accent, borderColor: theme.inkOnAccent },
             badgeStyle,
           ]}
         >
-          <Text size="base" tone="secondary" tabular style={textTones.inkOnSolid}>
+          <Text size="base" tone="secondary" tabular style={textTones.inkOnAccent}>
             {order}
           </Text>
         </Animated.View>

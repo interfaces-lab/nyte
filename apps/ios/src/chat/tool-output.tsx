@@ -29,10 +29,12 @@ export function ToolOutput({
   command,
   text,
   tail,
+  surface,
 }: {
   command: string | undefined;
   text: string;
   tail: boolean;
+  surface: "block" | "card";
 }) {
   const theme = useTheme();
   const openWebLink = useOpenWebLink();
@@ -49,7 +51,7 @@ export function ToolOutput({
         onPress={() => setReach("block")}
       >
         {({ pressed }) => (
-          <html.div style={[styles.folded, pressed && styles.pressed]}>
+          <html.div style={[styles.folded, wells[surface], pressed && styles.pressed]}>
             <html.span style={[textStyles.code, styles.firstLine]}>{line}</html.span>
             <NdsText size="base" tone="info" tabular>
               Show output
@@ -67,7 +69,7 @@ export function ToolOutput({
   const textStyle = { ...typeScale.code, fontWeight: "400" as const, color: theme.label };
 
   return (
-    <html.div style={styles.output}>
+    <html.div style={[styles.output, wells[surface]]}>
       {command === undefined ? null : (
         <Text selectable style={{ ...textStyle, color: theme.secondaryLabel }}>
           {`$ ${command}`}
@@ -98,7 +100,7 @@ export function ToolOutput({
         <html.div style={styles.more}>
           <Button
             variant="outline"
-            size="md"
+            well={surface}
             onClick={() => setReach("whole")}
           >{`Show all ${String(lines.length)} lines`}</Button>
         </html.div>
@@ -129,7 +131,6 @@ const styles = css.create({
     paddingInline: space.slot,
     borderRadius: radii.code,
     borderCurve: "continuous",
-    backgroundColor: tokens.opaqueCard,
   },
   pressed: { opacity: opacities.pressed },
   firstLine: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
@@ -140,8 +141,12 @@ const styles = css.create({
     paddingInline: space.slot,
     borderRadius: radii.code,
     borderCurve: "continuous",
-    backgroundColor: tokens.opaqueCard,
     overflow: "hidden",
   },
   more: { display: "flex", flexDirection: "row", paddingTop: space.control },
+});
+
+const wells = css.create({
+  block: { backgroundColor: tokens.groupedCard },
+  card: { backgroundColor: tokens.opaqueCard },
 });

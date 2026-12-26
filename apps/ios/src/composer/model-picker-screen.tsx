@@ -121,9 +121,9 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
       onAccessibilityEscape={back}
     >
       <Stack.Screen options={{ title: effort ? title : "Model" }} />
-      <Stack.Toolbar placement="left">
+      <Stack.Toolbar placement={fromWheel ? "left" : "right"}>
         <Stack.Toolbar.Button
-          icon={fromWheel ? "arrow.left" : "xmark"}
+          icon={fromWheel ? "chevron.left" : "xmark"}
           accessibilityLabel={fromWheel ? "Back to models" : "Close"}
           onPress={back}
         />
@@ -366,47 +366,49 @@ function ModelWheel({
   }, [height, chosenKey, holdsChosen]);
 
   return (
-    <Animated.ScrollView
-      ref={scroller}
-      style={sheet.fill}
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      contentInsetAdjustmentBehavior="never"
-      scrollIndicatorInsets={{ bottom: bottomInset }}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      onLayout={(event) => {
-        const next = event.nativeEvent.layout.height;
+    <View style={[sheet.fill, { marginBottom: bottomInset }]}>
+      <Inset grow>
+        <Animated.ScrollView
+          ref={scroller}
+          style={sheet.fill}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onLayout={(event) => {
+            const next = event.nativeEvent.layout.height;
 
-        viewport.set(next);
-        setHeight(next);
-      }}
-    >
-      <Inset>
-        <html.div style={styles.wheel}>
-          <View style={{ height: rest }} />
-          {models.map((model) => {
-            const key = model.key;
+            viewport.set(next);
+            setHeight(next);
+          }}
+        >
+          <html.div style={styles.wheel}>
+            <View style={{ height: rest }} />
+            {models.map((model) => {
+              const key = model.key;
 
-            return (
-              <WheelItem
-                key={key}
-                scroll={scroll}
-                viewport={viewport}
-                onLayout={(layout) => {
-                  rows.current.set(key, layout);
+              return (
+                <WheelItem
+                  key={key}
+                  scroll={scroll}
+                  viewport={viewport}
+                  onLayout={(layout) => {
+                    rows.current.set(key, layout);
 
-                  if (key === chosenKey) centre();
-                }}
-              >
-                {renderRow(model)}
-              </WheelItem>
-            );
-          })}
-          <View style={{ height: rest + bottomInset }} />
-        </html.div>
+                    if (key === chosenKey) centre();
+                  }}
+                >
+                  {renderRow(model)}
+                </WheelItem>
+              );
+            })}
+            <View style={{ height: rest }} />
+          </html.div>
+        </Animated.ScrollView>
       </Inset>
-    </Animated.ScrollView>
+    </View>
   );
 }
 
@@ -594,7 +596,10 @@ function ModeSwitches({
   return (
     <Inset>
       <Host matchContents={{ vertical: true }}>
-        <VStack spacing={space.control} modifiers={[disabledModifier(disabled), tint(theme.link)]}>
+        <VStack
+          spacing={space.control}
+          modifiers={[disabledModifier(disabled), tint(theme.accent)]}
+        >
           {offered.map((mode) => (
             <Toggle
               key={mode}
@@ -631,21 +636,24 @@ const styles = css.create({
     paddingTop: space.section,
   },
   search: { display: "flex", paddingBottom: space.control },
-  wheel: { display: "flex", flexDirection: "column", gap: space.glyphLabel },
+  wheel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.glyphLabel,
+  },
   row: {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
     gap: space.control,
     minHeight: sizes.wheelRow,
-    paddingInline: space.sheet,
-    borderRadius: radii.capsule,
-    borderCurve: "continuous",
+    paddingInline: space.gutter,
   },
   chosen: {
     minHeight: sizes.wheelChoice,
-    paddingInlineEnd: space.control,
-    backgroundColor: tokens.buttonFill,
+    borderRadius: radii.groupedCard,
+    borderCurve: "continuous",
+    backgroundColor: tokens.groupedCard,
   },
   name: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   chip: {
@@ -655,13 +663,6 @@ const styles = css.create({
     flexShrink: 4,
     minWidth: 0,
     gap: space.control,
-    minHeight: sizes.effortChip,
-    paddingInlineStart: space.slot,
-    paddingInlineEnd: space.control,
-    borderRadius: radii.capsule,
-    borderCurve: "continuous",
-    backgroundColor: tokens.chipOnFill,
-    boxShadow: tokens.cardShadow,
   },
   chipLabel: { flexShrink: 1, minWidth: 0, lineClamp: 1 },
   caption: { margin: 0, paddingTop: space.slot, textAlign: "center" },
@@ -672,7 +673,6 @@ const styles = css.create({
     height: "100%",
     justifyContent: "center",
     gap: space.turn,
-    paddingBottom: space.section,
   },
   effortStage: { display: "flex", flexDirection: "column", gap: space.turn },
   effortValue: { textAlign: "center" },

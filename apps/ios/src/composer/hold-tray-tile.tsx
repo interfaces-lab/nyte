@@ -164,7 +164,7 @@ export function HoldTrayTile({
           {
             backgroundColor: theme.opaqueCard,
             boxShadow: selected
-              ? `0 0 0 ${String(HOLD_TRAY.selectedRing)}px ${theme.selectedAccent}, ${theme.elevatedShadow}`
+              ? `0 0 0 ${String(HOLD_TRAY.selectedRing)}px ${theme.accent}, ${theme.elevatedShadow}`
               : theme.elevatedShadow,
           },
         ]}
@@ -178,8 +178,8 @@ export function HoldTrayTile({
         style={[
           frame.badge,
           {
-            backgroundColor: theme.selectedAccent,
-            borderColor: theme.inkOnSolid,
+            backgroundColor: theme.accent,
+            borderColor: theme.inkOnAccent,
             opacity: selected ? 1 : 0,
             transform: [{ scale: selected ? 1 : 0.4 }],
             transitionProperty: ["opacity", "transform"],
@@ -192,7 +192,7 @@ export function HoldTrayTile({
           name="checkmark"
           size={HOLD_TRAY.badgeMark}
           weight="bold"
-          tintColor={theme.inkOnSolid}
+          tintColor={theme.inkOnAccent}
         />
       </Animated.View>
     </Animated.View>

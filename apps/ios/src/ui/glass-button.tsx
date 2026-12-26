@@ -44,12 +44,8 @@ export function GlassButton(
   const prominent = props.prominent === true;
   const inactive = props.disabled === true;
   const danger = props.tone === "danger";
-  const accent = prominent ? (props.tint ?? theme.link) : undefined;
-  const glassTint = danger
-    ? theme.glassDangerTint
-    : accent === undefined
-      ? theme.glassButtonTint
-      : `${accent}38`;
+  const accent = prominent ? (props.tint ?? theme.accent) : undefined;
+  const glassTint = danger ? theme.glassDangerTint : (accent ?? theme.glassTint);
 
   function activate() {
     if (!inactive) props.onPress?.();
@@ -60,7 +56,7 @@ export function GlassButton(
   const style = [
     buttonStyle("plain"),
     menuIndicator("hidden"),
-    tint(accent ?? theme.label),
+    tint(accent === undefined ? theme.label : theme.inkOnAccent),
     padding({ horizontal: iconOnly ? 0 : large ? space.gutter : sizes.chipPadding }),
     frame({
       minWidth: iconOnly ? diameter : undefined,
@@ -78,6 +74,7 @@ export function GlassButton(
     frame({ minWidth: sizes.target, minHeight: sizes.target }),
     contentShape(shapes.rectangle()),
     ...(danger ? [foregroundStyle(theme.glassDangerInk)] : []),
+    ...(accent === undefined ? [] : [foregroundStyle(theme.inkOnAccent)]),
     disabled(inactive),
   ];
 
@@ -101,7 +98,7 @@ export function GlassButton(
               <Image
                 systemName="chevron.down"
                 size={iconSizes.chevron}
-                color={prominent ? theme.link : theme.secondaryLabel}
+                color={prominent ? theme.inkOnAccent : theme.secondaryLabel}
               />
             </HStack>
           }

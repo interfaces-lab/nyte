@@ -143,12 +143,9 @@ const styles = css.create({
   card: {
     display: "flex",
     flexDirection: "column",
-    borderRadius: radii.code,
+    borderRadius: radii.groupedCard,
     borderCurve: "continuous",
-    borderWidth: sizes.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.divider,
-    backgroundColor: tokens.paper,
+    backgroundColor: tokens.opaqueCard,
     overflow: "hidden",
   },
   header: {

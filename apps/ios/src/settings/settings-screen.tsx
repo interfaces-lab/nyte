@@ -30,7 +30,7 @@ import type { TileTint } from "../ui/theme.ts";
 import { HostsSection } from "./hosts-screen.tsx";
 import { listingLabel, providerModels } from "./model-listing.ts";
 import { ModelsPage } from "./models-page.tsx";
-import { useAppearance, useDelivery, useHomeBar, useTranscriptFont } from "./preferences.ts";
+import { useAppearance, useDelivery, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
 import { ServerSettingsPage } from "./server-settings-page.tsx";
 import { NOTIFICATIONS_PAGE, pageSummary, settingPages } from "./server-settings.ts";
@@ -47,7 +47,6 @@ export function SettingsScreen() {
   const theme = useTheme();
   const projects = useProjects();
   const appearance = useAppearance();
-  const homeBar = useHomeBar();
   const delivery = useDelivery();
   const transcriptFont = useTranscriptFont();
   const route = useTailnet();
@@ -108,10 +107,6 @@ export function SettingsScreen() {
                   <TileLabel title="Appearance" symbol="circle.lefthalf.filled" tile="black" />
                 }
                 setting={appearance}
-              />
-              <ChoicePicker
-                label={<TileLabel title="Home Bar" symbol="dock.rectangle" tile="blue" />}
-                setting={homeBar}
               />
               <ChoicePicker
                 label={<TileLabel title="Message Font" symbol="textformat" tile="indigo" />}
@@ -212,6 +207,7 @@ interface PageLook {
 
 const PAGE_LOOKS: ReadonlyMap<string, PageLook> = new Map([
   [NOTIFICATIONS_PAGE, { symbol: "bell.badge.fill", tile: "red" }],
+  ["Chats", { symbol: "bubble.left.fill", tile: "gray" }],
   ["Agents", { symbol: "cpu", tile: "indigo" }],
   ["Storage", { symbol: "internaldrive.fill", tile: "gray" }],
   ["General", { symbol: "gearshape.fill", tile: "gray" }],

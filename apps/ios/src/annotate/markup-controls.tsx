@@ -32,6 +32,8 @@ const INKS = [
 
 const RING = 2;
 
+const CHOSEN_TINT = 0.15;
+
 export function InkSwatches({
   ink,
   disabled,
@@ -97,10 +99,11 @@ export function PointChips({
               <html.div
                 style={[
                   styles.chip,
-                  point.number === selected && styles.ringed,
+                  point.number === selected && styles.chosen,
                   pressed && styles.pressed,
                 ]}
               >
+                {point.number === selected ? <html.div style={styles.tint} /> : null}
                 <html.div style={styles.badge}>
                   <PointNumber number={point.number} />
                 </html.div>
@@ -138,7 +141,7 @@ export function CommentField({
           onChangeText={(comment) => dispatch({ kind: "comment", number: point.number, comment })}
           placeholder="What should change here?"
           placeholderTextColor={theme.secondaryLabel}
-          selectionColor={theme.selectedAccent}
+          selectionColor={theme.accent}
           keyboardAppearance="dark"
           returnKeyType="done"
           onSubmitEditing={() => dispatch({ kind: "select", number: undefined })}
@@ -202,6 +205,7 @@ const styles = css.create({
   chip: {
     display: "flex",
     flexDirection: "row",
+    position: "relative",
     alignItems: "center",
     gap: space.control,
     minHeight: sizes.target,
@@ -211,6 +215,14 @@ const styles = css.create({
     borderStyle: "solid",
     borderColor: "transparent",
     backgroundColor: tokens.buttonFill,
+    overflow: "hidden",
+  },
+  chosen: { borderColor: tokens.accent, backgroundColor: "transparent" },
+  tint: {
+    position: "absolute",
+    inset: 0,
+    backgroundColor: tokens.accent,
+    opacity: CHOSEN_TINT,
   },
   pressed: { opacity: opacities.pressed },
   badge: {

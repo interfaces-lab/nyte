@@ -1,4 +1,5 @@
-import { useWindowDimensions } from "react-native";
+import type { ReactNode } from "react";
+import { Keyboard, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
@@ -13,8 +14,9 @@ import {
 import { useSessionActions } from "../inbox/session-actions.ts";
 import { GlassSurface } from "../ui/glass.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
+import { ProviderTile } from "../ui/provider-tile.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
-import { sizes, space, textStyles } from "../ui/theme.ts";
+import { providerTile, sizes, space, textStyles } from "../ui/theme.ts";
 import { useChatStructure } from "./active-chat.tsx";
 import type { ChatStructure } from "./active-chat.tsx";
 import { useFork } from "./chat-actions.ts";
@@ -24,6 +26,7 @@ export function ChatHeader() {
   const actions = useSessionActions(active.host.status);
   const row = chatRowOrHeader(active);
   const pinned = row.pinned === true;
+  const parent = active.parent?.id;
   const startedByAgent = (active.header?.parent ?? row.parent) !== undefined;
   const fork = useFork();
   const models = useModelsFeed(active.connection);
@@ -33,6 +36,7 @@ export function ChatHeader() {
     models.status === "ready" ? models.data : undefined,
   );
   const percent = context === undefined ? undefined : contextPercent(context);
+  const provider = (active.header?.model ?? row.model)?.provider;
 
   return (
     <>
@@ -40,12 +44,22 @@ export function ChatHeader() {
         options={{
           title: active.title,
           // WARNING: the native stack calls headerTitle as a function, so a component with hooks there takes over the screen's hooks.
-          headerTitle: renderChatTitle,
+          headerTitle: chatTitleFor(provider, parent !== undefined),
           // WARNING: screens sets the edge only on push or when this changes, so flip it once the transcript mounts.
           scrollEdgeEffects: active.hasSnapshot ? SOFT_HEADER : HIDDEN_EDGES,
         }}
       />
       <Stack.Toolbar placement="right">
+        {parent === undefined ? null : (
+          <Stack.Toolbar.Button
+            icon="arrow.up.backward"
+            accessibilityLabel="Open Parent"
+            onPress={() => {
+              Keyboard.dismiss();
+              router.dismissTo(`/chat/${parent}`);
+            }}
+          />
+        )}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Chat options">
           {context === undefined || percent === undefined ? null : (
             <Stack.Toolbar.Menu inline>
@@ -69,14 +83,12 @@ export function ChatHeader() {
               icon: "apple.terminal",
               children: "Terminals",
             })}
-            {active.parent === undefined ? (
-              <Stack.Toolbar.MenuAction
-                icon="cpu"
-                onPress={() => router.push({ pathname: "/model", params: { chat: active.id } })}
-              >
-                Model…
-              </Stack.Toolbar.MenuAction>
-            ) : null}
+            <Stack.Toolbar.MenuAction
+              icon="cpu"
+              onPress={() => router.push({ pathname: "/model", params: { chat: active.id } })}
+            >
+              Model…
+            </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction icon="pencil" onPress={() => actions.rename(row)}>
               Rename Chat…
             </Stack.Toolbar.MenuAction>
@@ -141,31 +153,63 @@ const TITLE_GAP = space.control;
 
 const BAR_ITEM_SPAN = BAR_EDGE_MARGIN + sizes.target + TITLE_GAP;
 
-function renderChatTitle(props: { children: string }) {
-  return <ChatTitle {...props} />;
+const TITLE_TILE_INSET = (sizes.target - providerTile.title.size) / 2;
+
+type TitleRenderer = (props: { children: string }) => ReactNode;
+
+const titleRenderers = new Map<string, TitleRenderer>();
+
+function chatTitleFor(provider: string | undefined, subagent: boolean): TitleRenderer {
+  const key = `${String(provider)}:${String(subagent)}`;
+  const known = titleRenderers.get(key);
+
+  if (known !== undefined) return known;
+
+  const render: TitleRenderer = (props) => (
+    <ChatTitle provider={provider} subagent={subagent} {...props} />
+  );
+
+  titleRenderers.set(key, render);
+
+  return render;
 }
 
-function ChatTitle({ children: title }: { children: string }) {
+function ChatTitle({
+  provider,
+  subagent,
+  children: title,
+}: {
+  provider: string | undefined;
+  subagent: boolean;
+  children: string;
+}) {
   const windowWidth = useWindowDimensions().width;
-  const maxWidth = windowWidth - 2 * BAR_ITEM_SPAN;
+  const maxWidth = windowWidth - 2 * BAR_ITEM_SPAN - (subagent ? sizes.target + TITLE_GAP : 0);
 
   if (title === "") return null;
 
   return (
     <GlassSurface variant="compact">
-      <html.span role="heading" style={[textStyles.hostName, styles.title(maxWidth)]}>
-        {title}
-      </html.span>
+      <html.div style={styles.capsule(maxWidth)}>
+        <ProviderTile provider={provider} size="title" />
+        <html.span role="heading" style={[textStyles.hostName, styles.title]}>
+          {title}
+        </html.span>
+      </html.div>
     </GlassSurface>
   );
 }
 
 const styles = css.create({
-  title: (maxWidth: number) => ({
+  capsule: (maxWidth: number) => ({
     boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.control,
     maxWidth,
-    paddingInline: sizes.chipPadding,
-    lineClamp: 1,
-    textAlign: "center",
+    paddingInlineStart: TITLE_TILE_INSET,
+    paddingInlineEnd: sizes.chipPadding,
   }),
+  title: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
 });

@@ -9,7 +9,7 @@ export function NotFound({ title, description }: { title: string; description: s
         title={title}
         description={description}
         systemImage="questionmark.circle"
-        actions={[{ label: "Back to Inbox", onPress: () => router.navigate("/") }]}
+        actions={[{ label: "Back to Inbox", prominent: true, onPress: () => router.navigate("/") }]}
       />
     </Screen>
   );

@@ -6,13 +6,16 @@ import { taskEnded, terminalText } from "@nyte-ai/sdk/view";
 import type { JobTask } from "@nyte-ai/sdk/view";
 import { useConnection, useHost } from "../computers/host-context.tsx";
 import { openTerminal } from "../terminal/terminal-actions.ts";
+import { Card } from "../ui/card.tsx";
+import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { space } from "../ui/theme.ts";
+import { Disclosure } from "../ui/row.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { space, textStyles, textTones } from "../ui/theme.ts";
+import { BlockRow, BlockRule } from "./block-row.tsx";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { ToolOutput } from "./tool-output.tsx";
-import { lineHitSlop } from "./transcript-sizes.ts";
-import type { WorkWords } from "./transcript-items.ts";
-import { WorkLineBody } from "./work-line.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 export function JobReportLine({ run }: { run: IdRun }) {
   const jobs = useChatTasks().jobs.filter((job) => job.run === run && taskEnded(job.state));
@@ -20,43 +23,67 @@ export function JobReportLine({ run }: { run: IdRun }) {
   if (jobs.length === 0) return null;
 
   return (
-    <Inset start="composer" end="composer">
-      <html.div style={styles.reports}>
-        {jobs.map((job) => (
-          <JobReport key={job.id} job={job} />
-        ))}
-      </html.div>
+    <Inset>
+      <Card tone="block" inset="none">
+        <html.div style={styles.reports}>
+          {jobs.map((job, index) => (
+            <JobReport key={job.id} job={job} ruled={index < jobs.length - 1} />
+          ))}
+        </html.div>
+      </Card>
     </Inset>
   );
 }
 
-function JobReport({ job }: { job: JobTask }) {
+function JobReport({ job, ruled }: { job: JobTask; ruled: boolean }) {
   const output = useJobOutput(job);
   const failed = job.state === "failed";
-  const words: WorkWords = {
-    tone: failed ? "failed" : job.stopped ? "stopped" : "done",
-    lead: failed ? "Failed" : job.stopped ? "Stopped" : "Done",
-    detail: job.title,
-    note: job.exit,
-  };
+  const lead = failed ? "Failed" : job.stopped ? "Stopped" : "Done";
   const terminal = job.terminal;
+  const head = (pressed: boolean) => (
+    <BlockRow
+      mark={
+        !failed && job.stopped ? (
+          <Glyph name="stop.circle" size="activity" />
+        ) : (
+          <StatusGlyph status={failed ? "failed" : "finished"} size="activity" />
+        )
+      }
+      trailing={terminal === undefined ? null : <Disclosure />}
+      pressed={pressed}
+    >
+      <html.span style={[textStyles.content, styles.line]}>
+        <html.span style={textTones[failed ? "errorInk" : "secondaryLabel"]}>{lead}</html.span>
+        {` · ${job.title}`}
+      </html.span>
+      {job.exit === undefined ? null : (
+        <Text size="base" tone="secondary" tabular>
+          {job.exit}
+        </Text>
+      )}
+    </BlockRow>
+  );
 
   return (
     <html.div style={styles.report}>
       {terminal === undefined ? (
-        <WorkLineBody words={words} pressed={false} />
+        head(false)
       ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={[words.lead, words.detail, words.note].filter(Boolean).join(" ")}
+          accessibilityLabel={[lead, job.title, job.exit].filter(Boolean).join(" ")}
           accessibilityHint="Open terminal"
-          hitSlop={lineHitSlop}
           onPress={() => openTerminal(terminal.id)}
         >
-          {({ pressed }) => <WorkLineBody words={words} pressed={pressed} opens />}
+          {({ pressed }) => head(pressed)}
         </Pressable>
       )}
-      {output === "" ? null : <ToolOutput command={undefined} text={output} tail />}
+      {output === "" ? null : (
+        <html.div style={styles.output}>
+          <ToolOutput command={undefined} text={output} tail surface="block" />
+        </html.div>
+      )}
+      {ruled ? <BlockRule /> : null}
     </html.div>
   );
 }
@@ -86,6 +113,13 @@ function useJobOutput(job: JobTask): string {
 }
 
 const styles = css.create({
-  reports: { display: "flex", flexDirection: "column", gap: space.control },
-  report: { display: "flex", flexDirection: "column", gap: space.tight },
+  reports: { display: "flex", flexDirection: "column", paddingBlock: space.tight },
+  report: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    paddingBottom: space.control,
+  },
+  line: { fontVariant: "tabular-nums", textAlign: "start" },
+  output: { paddingInline: space.slot },
 });

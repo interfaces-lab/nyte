@@ -1,9 +1,6 @@
 import { createContext, use, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState, Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
-import { Host } from "@expo/ui";
-import { Rectangle } from "@expo/ui/swift-ui";
-import { foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -13,6 +10,8 @@ import {
 import type { GestureTouchEvent } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
+  Extrapolation,
+  interpolate,
   useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
@@ -31,6 +30,7 @@ const AnimatedSidebarBackdrop = Animated.createAnimatedComponent(SidebarBackdrop
 
 const HORIZONTAL_INTENT = 12;
 const VERTICAL_TOLERANCE = 8;
+const PAGE_FROM = 0.5;
 const SETTLE = { duration: 300, dampingRatio: 0.8, overshootClamping: true } as const;
 
 export interface DrawerControl {
@@ -286,8 +286,12 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
     },
   });
   const backdropProps = useAnimatedProps(() => ({ progress: progress.get() }));
-  const backdrop = useAnimatedStyle(() => ({
-    opacity: opaque ? (progress.get() > 0 ? 1 : 0) : progress.get(),
+  const page = useAnimatedStyle(() => ({
+    opacity: opaque
+      ? progress.get() > 0
+        ? 1
+        : 0
+      : interpolate(progress.get(), [PAGE_FROM, 1], [0, 1], Extrapolation.CLAMP),
   }));
   const content = useAnimatedStyle(() => ({
     opacity: reduced ? progress.get() : 1,
@@ -325,38 +329,10 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
                   )}
                   <Animated.View
                     pointerEvents="none"
-                    style={[StyleSheet.absoluteFill, backdrop]}
+                    style={[StyleSheet.absoluteFill, { backgroundColor: theme.groupedPage }, page]}
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
-                  >
-                    {opaque ? (
-                      <View
-                        style={[StyleSheet.absoluteFill, { backgroundColor: theme.elevated }]}
-                      />
-                    ) : (
-                      <Host
-                        style={StyleSheet.absoluteFill}
-                        colorScheme={scheme}
-                        ignoreSafeArea="all"
-                        pointerEvents="none"
-                      >
-                        <Rectangle
-                          modifiers={[
-                            foregroundStyle({
-                              type: "linearGradient",
-                              colors: [
-                                theme.sidebarShadeLeading,
-                                theme.sidebarShadeMiddle,
-                                theme.sidebarShadeTrailing,
-                              ],
-                              startPoint: { x: 0, y: 0.5 },
-                              endPoint: { x: 1, y: 0.5 },
-                            }),
-                          ]}
-                        />
-                      </Host>
-                    )}
-                  </Animated.View>
+                  />
                   <Animated.View
                     accessibilityElementsHidden={!presented}
                     importantForAccessibility={presented ? "yes" : "no-hide-descendants"}

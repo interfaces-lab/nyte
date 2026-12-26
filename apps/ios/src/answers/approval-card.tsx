@@ -5,8 +5,8 @@ import type { ActivityRecord, Params } from "@nyte-ai/sdk/server";
 import { approvalTitle } from "@nyte-ai/sdk/view";
 import { Button } from "../ui/button.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { cards, sizes, textStyles, typeScale, useTheme } from "../ui/theme.ts";
-import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
+import { textStyles, useTheme } from "../ui/theme.ts";
+import { AskCard, AskNote, askFieldStyle, askStyles } from "./ask-card.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 type Submission =
@@ -77,31 +77,20 @@ export function ApprovalCard({
       )}
       {actions.length === 0 ? (
         <html.div style={askStyles.actions}>
-          <TextInput
-            accessibilityLabel={title}
-            placeholder="Enter response"
-            placeholderTextColor={theme.secondaryLabel}
-            selectionColor={theme.link}
-            value={value}
-            editable={!blocked}
-            returnKeyType="send"
-            onChangeText={setValue}
-            onSubmitEditing={reply}
-            style={{
-              ...typeScale.content,
-              flex: 1,
-              fontWeight: "400",
-              color: theme.label,
-              backgroundColor: theme.groupedCard,
-              minHeight: sizes.target,
-              paddingVertical: cards.insetBlock - sizes.hairline,
-              paddingHorizontal: cards.optionInline - sizes.hairline,
-              borderWidth: sizes.hairline,
-              borderColor: theme.divider,
-              borderRadius: cards.optionRadius,
-              borderCurve: "continuous",
-            }}
-          />
+          <html.div style={[askStyles.well, askStyles.spacer]}>
+            <TextInput
+              accessibilityLabel={title}
+              placeholder="Enter response"
+              placeholderTextColor={theme.secondaryLabel}
+              selectionColor={theme.accent}
+              value={value}
+              editable={!blocked}
+              returnKeyType="send"
+              onChangeText={setValue}
+              onSubmitEditing={reply}
+              style={askFieldStyle(theme)}
+            />
+          </html.div>
           <Button
             variant="solid"
             size="md"

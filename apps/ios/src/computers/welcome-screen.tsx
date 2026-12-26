@@ -4,36 +4,43 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { PAIR_COPY } from "./connect-copy.ts";
 import { useActiveHost } from "./host-context.tsx";
-import { AppMark } from "./nyte-mark.tsx";
+import { NyteMark } from "./nyte-mark.tsx";
+
+const MARK_SIZE = 64;
 
 export function WelcomeScreen() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const active = useActiveHost();
   const notice = active.kind === "pairing" ? active.notice : undefined;
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={scrollContent}>
+    <ScrollView
+      style={{ backgroundColor: theme.groupedPage }}
+      contentInsetAdjustmentBehavior="never"
+      contentContainerStyle={scrollContent}
+    >
       <html.div style={[styles.page(height), styles.safeArea(insets.top, insets.bottom)]}>
         <html.div style={styles.middle}>
           <Inset>
             <html.div style={styles.intro}>
               <html.div style={styles.mark}>
-                <AppMark />
+                <NyteMark size={MARK_SIZE} />
               </html.div>
-              <html.p role="heading" style={[textStyles.title, styles.centered]}>
+              <html.p role="heading" style={[textStyles.screenTitle, styles.centered]}>
                 {PAIR_COPY.title}
               </html.p>
-              <html.p style={[textStyles.content, textTones.secondaryLabel, styles.centered]}>
+              <html.p style={[textStyles.body, textTones.secondaryLabel, styles.centered]}>
                 {PAIR_COPY.body}
               </html.p>
             </html.div>
           </Inset>
         </html.div>
-        <Inset start="sheet" end="sheet">
+        <Inset>
           <html.div style={styles.actions}>
             {notice === undefined ? null : (
               <html.p
@@ -69,11 +76,10 @@ const styles = css.create({
     flexDirection: "column",
     boxSizing: "border-box",
     minHeight,
-    backgroundColor: tokens.paper,
   }),
   safeArea: (top: number, bottom: number) => ({
     paddingTop: top,
-    paddingBottom: bottom + space.control,
+    paddingBottom: bottom + space.gutter,
   }),
   middle: {
     display: "flex",
@@ -85,18 +91,24 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space.control,
+    gap: space.slot,
     paddingBlock: space.empty,
+    paddingInline: space.gutter,
   },
-  mark: { paddingBottom: space.gutter },
+  mark: { paddingBottom: space.slot },
   centered: { margin: 0, textAlign: "center" },
   actions: {
     display: "flex",
     flexDirection: "column",
-    gap: space.control,
+    gap: space.slot,
     width: "100%",
     maxWidth: sizes.actionColumn,
     alignSelf: "center",
   },
-  notice: { margin: 0, paddingBottom: space.control, textAlign: "center" },
+  notice: {
+    margin: 0,
+    paddingInline: space.gutter,
+    paddingBottom: space.tight,
+    textAlign: "center",
+  },
 });

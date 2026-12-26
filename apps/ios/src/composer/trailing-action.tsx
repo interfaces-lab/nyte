@@ -1,4 +1,5 @@
-import { StyleSheet } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { Host } from "@expo/ui";
 import { Button, HStack, Menu, Spacer } from "@expo/ui/swift-ui";
 import {
@@ -12,9 +13,8 @@ import {
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import type { StopControl } from "@nyte-ai/sdk/view";
-import { GlassDisc } from "../ui/glass.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { useTheme, sizes, iconSizes, opacities } from "../ui/theme.ts";
+import { useTheme, sizes, iconSizes, opacities, radii } from "../ui/theme.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { FIELD } from "./composer-geometry.ts";
 
@@ -29,6 +29,16 @@ export function TrailingActions() {
   );
 }
 
+function ActionDisc({ prominent, children }: { prominent?: boolean; children: ReactNode }) {
+  const theme = useTheme();
+
+  return (
+    <View style={[surface.disc, { backgroundColor: prominent ? theme.accent : theme.buttonFill }]}>
+      {children}
+    </View>
+  );
+}
+
 function StopAction({ control }: { control: StopControl }) {
   const theme = useTheme();
   const composer = useComposerContext();
@@ -40,15 +50,15 @@ function StopAction({ control }: { control: StopControl }) {
       aria-busy={stopping}
       disabled={stopping}
       onClick={composer.stop}
-      style={styles.slot}
+      style={[styles.slot, styles.plain]}
     >
-      <GlassDisc diameter={FIELD.trailingDisc}>
+      <ActionDisc>
         {stopping ? (
           <Loader size={iconSizes.activity} color={theme.label} />
         ) : (
           <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.label} />
         )}
-      </GlassDisc>
+      </ActionDisc>
     </html.button>
   );
 }
@@ -64,32 +74,32 @@ function MainAction() {
         <html.button
           aria-label="Stop dictation"
           onClick={composer.stopDictation}
-          style={styles.slot}
+          style={[styles.slot, styles.plain]}
         >
-          <GlassDisc diameter={FIELD.trailingDisc}>
-            <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.link} />
-          </GlassDisc>
+          <ActionDisc prominent>
+            <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnAccent} />
+          </ActionDisc>
         </html.button>
       );
     case "busy":
       return (
         <html.button aria-label={trailing.label} aria-busy disabled style={styles.slot}>
-          <GlassDisc diameter={FIELD.trailingDisc}>
+          <ActionDisc>
             <Loader size={iconSizes.activity} color={theme.label} />
-          </GlassDisc>
+          </ActionDisc>
         </html.button>
       );
     case "send": {
       const disc = (
-        <GlassDisc diameter={FIELD.trailingDisc}>
+        <ActionDisc prominent>
           <SymbolView
             name="arrow.up"
             size={FIELD.arrow}
             weight="bold"
-            tintColor={theme.label}
+            tintColor={theme.inkOnAccent}
             style={trailing.blocked && { opacity: opacities.disabled }}
           />
-        </GlassDisc>
+        </ActionDisc>
       );
 
       if (!composer.chooses || trailing.blocked) {
@@ -98,7 +108,7 @@ function MainAction() {
             aria-label={trailing.label}
             disabled={trailing.blocked}
             onClick={() => composer.submit()}
-            style={styles.slot}
+            style={[styles.slot, styles.plain]}
           >
             {disc}
           </html.button>
@@ -108,7 +118,7 @@ function MainAction() {
       return (
         <html.div style={[styles.slot, styles.anchor]}>
           {disc}
-          <Host style={StyleSheet.absoluteFill}>
+          <Host style={StyleSheet.absoluteFill} ignoreSafeArea="all">
             <Menu
               onPrimaryAction={() => composer.submit()}
               label={
@@ -165,6 +175,16 @@ function MainAction() {
     }
   }
 }
+
+const surface = StyleSheet.create({
+  disc: {
+    width: FIELD.trailingDisc,
+    height: FIELD.trailingDisc,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.capsule,
+  },
+});
 
 const styles = css.create({
   slot: {

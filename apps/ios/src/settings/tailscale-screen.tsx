@@ -1,12 +1,15 @@
 import { Alert } from "react-native";
-import { Button, Form, LabeledContent, Picker, Section, Text } from "@expo/ui/swift-ui";
+import { Button, Form, LabeledContent, Picker, Section, Text, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
+  font,
   foregroundStyle,
   frame,
+  lineLimit,
   pickerStyle,
   tag,
   textSelection,
+  truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
 import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { TailscaleStatus } from "@nyte-ai/sdk/server";
@@ -22,7 +25,7 @@ import { tailnet, useTailnet } from "../computers/tailnet.ts";
 import type { TailnetRoute } from "../computers/tailnet-gate.ts";
 import { DEVICE } from "../ui/device.ts";
 import { toast } from "../ui/toast.tsx";
-import { useTheme } from "../ui/theme.ts";
+import { cards, useTheme } from "../ui/theme.ts";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 
@@ -97,11 +100,25 @@ export function TailscalePage() {
         title="Active Host"
         footer={<Text>{`Manage Remote Access on ${host.name} in Nyte › ${SHARE_LOCATION}.`}</Text>}
       >
-        <LabeledContent label={host.name}>
+        <LabeledContent
+          label={
+            <VStack alignment="leading" spacing={cards.headerGap}>
+              <Text>{host.name}</Text>
+              <Text
+                modifiers={[
+                  font({ textStyle: "footnote" }),
+                  foregroundStyle(theme.secondaryLabel),
+                  textSelection(true),
+                  lineLimit(1),
+                  truncationMode("middle"),
+                ]}
+              >
+                {displayAddress(host)}
+              </Text>
+            </VStack>
+          }
+        >
           <HostStatusBadge copy={copy} />
-        </LabeledContent>
-        <LabeledContent label="Address">
-          <Text modifiers={[textSelection(true)]}>{displayAddress(host)}</Text>
         </LabeledContent>
         {server.status === "ready" ? <ServerTailscale status={server.data} /> : null}
       </Section>

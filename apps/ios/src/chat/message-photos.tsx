@@ -8,7 +8,7 @@ import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { opacities, radii, space, tokens } from "../ui/theme.ts";
+import { opacities, radii, space, textStyles, tokens } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import type { MessageChoice } from "./chat-actions.ts";
 import { MessageContextMenu } from "./message-context-menu.tsx";
@@ -19,6 +19,8 @@ import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 const THUMB = 180;
+
+const FILE_CHIP = { height: 52, tile: 36 } as const;
 
 export function MessagePhotos({
   chat,
@@ -106,11 +108,13 @@ export function MessagePhotos({
                 {...actions}
               >
                 {({ pressed }) => (
-                  <html.div style={[styles.tile, pressed && styles.pressed, box]}>
-                    <Glyph name="doc" size="row" />
-                    <Text size="base" tone="secondary" tabular style={styles.name}>
+                  <html.div style={[styles.chip, pressed && styles.pressed]}>
+                    <html.div style={styles.chipTile}>
+                      <Glyph name="doc" size="row" />
+                    </html.div>
+                    <html.span style={[textStyles.cardButton, styles.chipName]}>
                       {file.name}
-                    </Text>
+                    </html.span>
                   </html.div>
                 )}
               </Pressable>
@@ -244,6 +248,30 @@ const styles = css.create({
     backgroundColor: tokens.opaqueCard,
     overflow: "hidden",
   },
+  chip: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.slot,
+    minHeight: FILE_CHIP.height,
+    paddingInlineStart: space.control,
+    paddingInlineEnd: space.gutter,
+    borderRadius: radii.card,
+    borderCurve: "continuous",
+    backgroundColor: tokens.opaqueCard,
+  },
+  chipTile: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: FILE_CHIP.tile,
+    height: FILE_CHIP.tile,
+    borderRadius: radii.tile,
+    borderCurve: "continuous",
+    backgroundColor: tokens.groupedCard,
+  },
+  chipName: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   name: { textAlign: "center", lineClamp: 3 },
   pressed: { opacity: opacities.pressed },
   standIn: { opacity: 0 },

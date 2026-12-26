@@ -15,17 +15,24 @@
 extern "C" {
 #endif
 
-// Starts the node with the identity kept in dir, or without one, in which
-// case it waits for a login. hostname is the node's name on the tailnet.
+// Keeps the node's state, which holds its private keys, in place of the one
+// kept before. It is called from any thread, and has kept the state when it
+// returns 0.
+typedef int (*NyteTailscaleSave)(const char *state);
+
+// Starts the node with the identity in state, as save was last given it, or
+// with an empty state, in which case it waits for a login. dir holds files
+// the node can lose. hostname is the node's name on the tailnet.
 // control_url is the coordination server, empty for Tailscale's own.
 // Returns at once: follow NyteTailscaleWatch for the rest. A node that is
 // already started stays as it is.
 //
 // Returns NULL, or why it couldn't start.
-extern char *NyteTailscaleStart(const char *dir, const char *hostname, const char *control_url);
+extern char *NyteTailscaleStart(const char *dir, const char *state, const char *hostname,
+                                const char *control_url, NyteTailscaleSave save);
 
-// Takes the node off the tailnet and waits until it has left. Its identity
-// stays in dir, so the next start needs no login.
+// Takes the node off the tailnet and waits until it has left. The state it
+// saved stays good, so the next start needs no login.
 extern void NyteTailscaleStop(void);
 
 // Asks the coordination server for a sign-in page. The status then says

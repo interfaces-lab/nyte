@@ -25,7 +25,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { useKeyboardHandler } from "react-native-keyboard-controller";
 import { scheduleOnRN } from "react-native-worklets";
 import { html, css } from "react-strict-dom";
-import { useComposerFold } from "../inbox/composer-fold.tsx";
+import { BAR_BUTTON, BAR_INSET, useComposerFold } from "../inbox/composer-fold.tsx";
 import { GlassSurface } from "../ui/glass.tsx";
 import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
 import {
@@ -112,7 +112,7 @@ export function ComposerCapsule({
   const fold = useComposerFold();
   const amount = fold?.amount;
   const folded = fold?.folded === true;
-  const foldedWidth = fold?.width ?? 0;
+  const foldedWidth = BAR_BUTTON + BAR_INSET;
   const busy = expanded || composer.status !== undefined || surface.shown;
 
   const holdOpen = useEffectEvent((held: boolean) => fold?.hold(held));
@@ -176,6 +176,7 @@ export function ComposerCapsule({
 
     return {
       marginStart: by * (card.width - foldedWidth),
+      marginEnd: by * BAR_INSET,
       transform: [{ translateY: by * drop }, { scale: reduced ? 1 : (1 - 0.04 * ext) * swell }],
     };
   });
@@ -485,7 +486,7 @@ function Field({
         onBlur={field.onBlur}
         placeholder={placeholder}
         placeholderTextColor={theme.secondaryLabel}
-        selectionColor={theme.link}
+        selectionColor={theme.accent}
         editable={field.editable}
         multiline
         submitBehavior="newline"

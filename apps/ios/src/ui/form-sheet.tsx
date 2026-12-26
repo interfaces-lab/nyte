@@ -1,17 +1,15 @@
-import type { ReactNode } from "react";
 import { router } from "expo-router";
-import { Button, Form, Host, NavigationStack, Toolbar, ToolbarItem } from "@expo/ui/swift-ui";
 import {
+  background,
   listSectionSpacing,
   listSectionMargins,
   navigationBarTitleDisplayMode,
   navigationTitle,
+  scrollContentBackground,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { Theme } from "./theme.ts";
-import { space, useTheme } from "./theme.ts";
-
-const fill = { flex: 1 } as const;
+import { space } from "./theme.ts";
 
 export const firstSectionMargin = listSectionMargins({ edges: "top", length: space.control });
 
@@ -21,27 +19,9 @@ export function formModifiers(title: string, theme: Theme) {
     navigationBarTitleDisplayMode("inline"),
     listSectionSpacing(space.gutter),
     tint(theme.link),
+    scrollContentBackground("hidden"),
+    background(theme.groupedPage),
   ];
-}
-
-export function FormSheet({ title, children }: { title: string; children: ReactNode }) {
-  const theme = useTheme();
-
-  return (
-    <Host style={fill}>
-      <NavigationStack>
-        <Toolbar>
-          <Form modifiers={formModifiers(title, theme)}>{children}</Form>
-          <Toolbar.Content>
-            <ToolbarItem placement="topBarTrailing">
-              {/* oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role */}
-              <Button role="close" onPress={closeSheet} />
-            </ToolbarItem>
-          </Toolbar.Content>
-        </Toolbar>
-      </NavigationStack>
-    </Host>
-  );
 }
 
 export function closeSheet(): void {

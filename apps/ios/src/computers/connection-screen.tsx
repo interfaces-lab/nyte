@@ -21,11 +21,12 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useConnectionState } from "@nyte-ai/sdk/react";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
-import { FormSheet, firstSectionMargin } from "../ui/form-sheet.tsx";
+import { firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { blockedFix } from "./connect-copy.ts";
 import { displayAddress } from "./connection.ts";
+import { GroupedSheet } from "./grouped-sheet.tsx";
 import { openHost } from "./host-actions.ts";
 import { lastSeen, useHost, useHostPresentation, useHostStatus } from "./host-context.tsx";
 import { DEVICE } from "../ui/device.ts";
@@ -53,7 +54,7 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
     status.kind === "blocked" && (status.reason === "unpaired" || status.reason === "other-server");
 
   return (
-    <FormSheet title={host.name}>
+    <GroupedSheet title={host.name}>
       <Section
         modifiers={[firstSectionMargin]}
         footer={
@@ -86,17 +87,21 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
         ) : null}
         {state.kind === "open" || seen === undefined ? null : (
           <LabeledContent label="Last seen">
-            <Text modifiers={[monospacedDigit()]}>{lastSeenLabel(seen, now)}</Text>
+            <Text modifiers={[monospacedDigit(), foregroundStyle(theme.secondaryLabel)]}>
+              {lastSeenLabel(seen, now)}
+            </Text>
           </LabeledContent>
         )}
         {state.kind === "away" ? (
           <LabeledContent label="Next try">
-            <Text modifiers={[monospacedDigit()]}>{nextTryLabel(retryAt, now)}</Text>
+            <Text modifiers={[monospacedDigit(), foregroundStyle(theme.secondaryLabel)]}>
+              {nextTryLabel(retryAt, now)}
+            </Text>
           </LabeledContent>
         ) : null}
         {lastRecovery?.steps.open === undefined ? null : (
           <LabeledContent label="Last reconnect">
-            <Text modifiers={[monospacedDigit()]}>
+            <Text modifiers={[monospacedDigit(), foregroundStyle(theme.secondaryLabel)]}>
               {`${(lastRecovery.steps.open / 1000).toFixed(1)} s`}
             </Text>
           </LabeledContent>
@@ -160,7 +165,7 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
           </Section>
         </Menu>
       </Section>
-    </FormSheet>
+    </GroupedSheet>
   );
 }
 

@@ -49,6 +49,7 @@ export function useInboxActions({
     },
     openSettings: () => push("/settings"),
     openConnection: () => push("/connection"),
+    openUsage: () => openProject(),
     openPalette,
     scanPairingCode: () => push("/scan"),
     addHost: () => push("/connect"),

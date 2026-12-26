@@ -11,9 +11,11 @@ import type { InboxContent } from "./inbox-data.ts";
 export function InboxEmpty({
   content,
   actions,
+  tinted,
 }: {
   content: Exclude<InboxContent, { kind: "rows" }>;
   actions: InboxActions;
+  tinted: boolean;
 }) {
   const { host } = useHost();
   let message: ComponentProps<typeof Unavailable>;
@@ -27,14 +29,14 @@ export function InboxEmpty({
       message = {
         title: "Couldn’t load chats",
         systemImage: "exclamationmark.arrow.circlepath",
-        actions: [{ label: "Try again", onPress: content.retry }],
+        actions: [{ label: "Try again", prominent: tinted, onPress: content.retry }],
       };
       break;
     case "empty":
       message = {
         title: `No chats on ${host.name}`,
         systemImage: "tray.fill",
-        actions: [{ label: "New chat", prominent: true, onPress: () => actions.startAgent() }],
+        actions: [{ label: "New chat", onPress: () => actions.startAgent() }],
       };
       break;
     case "noMatches":
@@ -49,9 +51,8 @@ export function InboxEmpty({
         content.show === "archived"
           ? { title: "Hold a chat and choose Archive", systemImage: "archivebox" }
           : {
-              title: "No active chats",
-              description:
-                "Chats appear here while an agent is working, waiting for you or stopped by an error.",
+              title: "Nothing needs you",
+              description: "Chats that wait for you, fail, finish or are working show here.",
               systemImage: "eye",
               actions: [{ label: "Show all chats", onPress: () => actions.show("all") }],
             };
@@ -59,7 +60,7 @@ export function InboxEmpty({
     case "emptyProject":
       message = {
         title: content.active
-          ? `No active chats in ${content.name}`
+          ? `Nothing needs you in ${content.name}`
           : `No chats in ${content.name}`,
         systemImage: "folder.fill",
         actions: [{ label: "Show all folders", onPress: () => actions.chooseProject(undefined) }],

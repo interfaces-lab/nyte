@@ -1,15 +1,19 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
+import { Card } from "../ui/card.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { cards, radii, sizes, space, tokens } from "../ui/theme.ts";
+import { cards, sizes, space, tokens, typeScale } from "../ui/theme.ts";
+import type { Theme } from "../ui/theme.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 export function AskCard({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
   return (
-    <Inset start="composer" end="composer">
-      <html.div role="group" aria-labelledby={labelledBy} style={styles.card}>
-        {children}
-      </html.div>
+    <Inset>
+      <Card tone="block" inset="none">
+        <html.div role="group" aria-labelledby={labelledBy} style={styles.card}>
+          {children}
+        </html.div>
+      </Card>
     </Inset>
   );
 }
@@ -40,11 +44,33 @@ export function AskNote({
   );
 }
 
+export function askFieldStyle(theme: Theme) {
+  return {
+    ...typeScale.content,
+    flex: 1,
+    fontWeight: "400",
+    color: theme.label,
+    minHeight: sizes.target,
+    paddingVertical: cards.insetBlock,
+    paddingHorizontal: cards.optionInline,
+  } as const;
+}
+
 export const askStyles = css.create({
   heading: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   asker: { fontWeight: 500 },
   flush: { margin: 0 },
   spacer: { flexGrow: 1 },
+  plain: { marginInlineStart: -space.sheet },
+  well: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: cards.optionRadius,
+    borderCurve: "continuous",
+    backgroundColor: tokens.groupedCard,
+    overflow: "hidden",
+  },
   actions: {
     display: "flex",
     flexDirection: "row",
@@ -60,12 +86,6 @@ const styles = css.create({
     display: "flex",
     flexDirection: "column",
     gap: space.control,
-    padding: cards.questionInset,
-    borderWidth: sizes.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.divider,
-    borderRadius: radii.group,
-    borderCurve: "continuous",
-    backgroundColor: tokens.buttonFill,
+    padding: space.slot,
   },
 });

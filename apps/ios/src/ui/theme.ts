@@ -26,34 +26,28 @@ function ndsRoles(scheme: ColorScheme) {
     secondaryLabel: role.contentSecondary,
     tertiaryLabel: role.contentTertiary,
     inkOnSolid: role.contentOnInteractiveStrong,
-    link: tint.blue.contentAccent,
+    link: scheme === "light" ? tint.blue.buttonFill : tint.blue.contentAccent,
+    accent: tint.blue.bgInteractiveStrong,
+    inkOnAccent: tint.blue.contentOnInteractiveStrong,
     errorInk: tint.red.contentAccent,
     successInk: tint.green.contentAccent,
     warningInk: tint.yellow.contentAccent,
-    needsYou: tint.blue.contentAccent,
+    needsYou: scheme === "light" ? tint.blue.buttonFill : tint.blue.contentAccent,
     divider: role.strokeQuaternary,
     quietRule: role.strokeTertiary,
-    selectedAccent: tint.blue.contentAccent,
-    mergeAction: tint.purple.contentAccent,
     buttonFill: role.fillSecondary,
   };
 }
 
 const light = {
   ...ndsRoles("light"),
-  humanBubble: "#F0EFED",
-  strongAction: "#09090B",
-  inkOnStrong: "#FFFFFF",
-  groupedSheet: "#FBFBFA",
-  sidebarShadeLeading: "#FFFFFF70",
-  sidebarShadeMiddle: "#FFFFFFB8",
-  sidebarShadeTrailing: "#FFFFFFF7",
+  groupedPage: "#F1F1EF",
+  opaqueCard: "#F1F1EF",
+  humanBubble: "#F1F1EF",
   glassTint: "#F5F5F794",
-  glassButtonTint: "#F3F3F599",
   glassDangerTint: `${platformScopes.light.red.buttonFill}24`,
   glassDangerInk: platformScopes.light.red.contentAccent,
   scrim: "#09090B24",
-  chipOnFill: "#FFFFFF",
   trackMark: "#9A9AA2",
   trackMarkOnFill: "#FFFFFF6B",
   mediaControl: "#3A3A3C",
@@ -73,19 +67,12 @@ export type Theme = Record<keyof typeof light, string>;
 
 const dark: Theme = {
   ...ndsRoles("dark"),
+  groupedPage: "#141414",
   humanBubble: "#2E2E2D",
-  strongAction: "#FFFFFF",
-  inkOnStrong: "#0B0B0B",
-  groupedSheet: "#191919",
-  sidebarShadeLeading: "#00000070",
-  sidebarShadeMiddle: "#000000B8",
-  sidebarShadeTrailing: "#000000F7",
-  glassTint: "#1C1C1EA8",
-  glassButtonTint: "#1C1C1E88",
+  glassTint: "#1C1C1E88",
   glassDangerTint: `${platformScopes.dark.red.buttonFill}73`,
   glassDangerInk: platformScopes.dark.red.contentPrimary,
   scrim: "#00000066",
-  chipOnFill: "#3A3A3C",
   trackMark: "#636366",
   trackMarkOnFill: "#0B0B0B6B",
   mediaControl: "#5A5A5E",
@@ -132,16 +119,12 @@ function adaptive(role: keyof Theme) {
 
 export const tokens = css.defineVars({
   paper: adaptive("paper"),
-  sidebarShadeLeading: adaptive("sidebarShadeLeading"),
-  sidebarShadeMiddle: adaptive("sidebarShadeMiddle"),
-  sidebarShadeTrailing: adaptive("sidebarShadeTrailing"),
-  groupedSheet: adaptive("groupedSheet"),
+  groupedPage: adaptive("groupedPage"),
   groupedCard: adaptive("groupedCard"),
   elevated: adaptive("elevated"),
   opaqueCard: adaptive("opaqueCard"),
   translucentCard: adaptive("translucentCard"),
   glassTint: adaptive("glassTint"),
-  glassButtonTint: adaptive("glassButtonTint"),
   glassDangerTint: adaptive("glassDangerTint"),
   glassDangerInk: adaptive("glassDangerInk"),
   scrim: adaptive("scrim"),
@@ -150,6 +133,8 @@ export const tokens = css.defineVars({
   tertiaryLabel: adaptive("tertiaryLabel"),
   inkOnSolid: adaptive("inkOnSolid"),
   link: adaptive("link"),
+  accent: adaptive("accent"),
+  inkOnAccent: adaptive("inkOnAccent"),
   errorInk: adaptive("errorInk"),
   successInk: adaptive("successInk"),
   warningInk: adaptive("warningInk"),
@@ -157,12 +142,7 @@ export const tokens = css.defineVars({
   divider: adaptive("divider"),
   quietRule: adaptive("quietRule"),
   humanBubble: adaptive("humanBubble"),
-  strongAction: adaptive("strongAction"),
-  inkOnStrong: adaptive("inkOnStrong"),
-  selectedAccent: adaptive("selectedAccent"),
-  mergeAction: adaptive("mergeAction"),
   buttonFill: adaptive("buttonFill"),
-  chipOnFill: adaptive("chipOnFill"),
   trackMark: adaptive("trackMark"),
   trackMarkOnFill: adaptive("trackMarkOnFill"),
   mediaControl: adaptive("mediaControl"),
@@ -217,7 +197,6 @@ export const sizes = {
   formLabel: 96,
   wheelRow: 46,
   wheelChoice: 54,
-  effortChip: 36,
   actionColumn: 400,
 } as const;
 
@@ -230,7 +209,6 @@ export const iconSizes = {
   button: 20,
   chevron: 12,
   section: 13,
-  sidebarSection: 20,
 } as const;
 
 export type IconSize = keyof typeof iconSizes;
@@ -238,6 +216,22 @@ export type IconSize = keyof typeof iconSizes;
 export const settingsTile = { size: 29, radius: 8, glyph: 19 } as const;
 
 export const statusDot = { size: 12, ring: 2, overhang: 3 } as const;
+
+export const providerTile = {
+  list: { size: 32, radius: 8, glyph: 22 },
+  compact: { size: settingsTile.size, radius: settingsTile.radius, glyph: 20 },
+  title: { size: 24, radius: 6, glyph: 16 },
+} as const;
+
+export type ProviderTileSize = keyof typeof providerTile;
+
+export const providerPlates = {
+  claude: { plate: "#D97757", ink: "#FFFFFF" },
+  codex: { plate: "#000000", ink: "#FFFFFF" },
+  agent: { plate: PlatformColor("systemGray"), ink: "#FFFFFF" },
+} as const;
+
+export type ProviderMark = keyof typeof providerPlates;
 
 export const tileTints = {
   blue: PlatformColor("systemBlue"),
@@ -278,6 +272,7 @@ export const radii = {
   card: radius.surface,
   bubble: ndsSpace.s5,
   group: radius.surface,
+  groupedCard: 22,
   capsule: radius.pill,
   composer: sizes.target / 2 + space.glyphLabel,
 } as const;
@@ -294,30 +289,14 @@ export const cards = {
 export const commandPanel = {
   height: 456,
   maxWidth: 560,
-  inset: 10,
-  rowRadius: 14,
   slot: settingsTile.size,
   grabberWidth: 36,
   grabberHeight: 4,
 } as const;
 
 export const sidebarMetrics = {
-  navRow: 56,
-  navGap: space.tight,
-  navTop: space.control,
-  navBelow: space.gutter,
-  sectionGap: space.control,
-  header: sizes.target,
-  pinnedHeader: 36,
-  headerStart: space.tight,
-  sectionGlyph: iconSizes.sidebarSection,
   row: sizes.target,
-  activityRow: 56,
-  rowStart: 32,
-  rowEnd: space.glyphLabel,
   detailGap: 2,
-  timestampWidth: 32,
-  activityStampTop: 3,
 } as const;
 
 export const opacities = {
@@ -325,26 +304,13 @@ export const opacities = {
   pressed: 0.6,
 } as const;
 
-export const appMark = {
-  size: 96,
-  glyph: 72,
-  radius: 26,
-  edge: 1,
-  plateTop: "#232A44",
-  plateBottom: "#0C1020",
-  plateEdge: "#FFFFFF24",
-  plateShadow: "0 8px 20px #0C10203D",
-  moonFar: "#AFC1EE",
-  moonNear: "#E6EEFF",
-} as const;
-
 const MONOSPACE_FONT = "Menlo";
 
 export const typeScale = {
-  sidebarNav: { fontSize: 22, lineHeight: 28, fontWeight: 400 },
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
   greeting: { fontSize: 34, lineHeight: 40, fontWeight: 600, letterSpacing: -1 },
   effortValue: { fontSize: 28, lineHeight: 34, fontWeight: 500, letterSpacing: -0.7 },
+  screenTitle: { fontSize: 28, lineHeight: 34, fontWeight: 600, letterSpacing: 0.36 },
   chipLabel: { fontSize: 14, lineHeight: 18, fontWeight: 500 },
   title: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   hostName: { fontSize: 16, lineHeight: 20, fontWeight: 600 },
@@ -363,10 +329,6 @@ export const typeScale = {
   listDetail: { ...ndsText.base, fontWeight: 400 },
   sectionLabel: { fontSize: 13, lineHeight: 16, fontWeight: 500 },
   stamp: { ...ndsText.sm, fontWeight: 400 },
-  sidebarSection: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
-  sidebarPinned: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
-  sidebarRow: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
-  sidebarMore: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONOSPACE_FONT },
   monoReading: { fontSize: 14, lineHeight: 22, fontWeight: 400, fontFamily: MONOSPACE_FONT },
   monoTitle: { fontSize: 15, lineHeight: 21, fontWeight: 600, fontFamily: MONOSPACE_FONT },
@@ -375,10 +337,10 @@ export const typeScale = {
 } as const;
 
 export const textStyles = css.create({
-  sidebarNav: { ...typeScale.sidebarNav, lineHeight: "28px", color: tokens.label },
   sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
   greeting: { ...typeScale.greeting, lineHeight: "40px", color: tokens.label },
   effortValue: { ...typeScale.effortValue, lineHeight: "34px", color: tokens.label },
+  screenTitle: { ...typeScale.screenTitle, lineHeight: "34px", color: tokens.label },
   chipLabel: { ...typeScale.chipLabel, lineHeight: "18px", color: tokens.secondaryLabel },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },
   hostName: { ...typeScale.hostName, lineHeight: "20px", color: tokens.label },
@@ -396,10 +358,6 @@ export const textStyles = css.create({
     color: tokens.secondaryLabel,
     fontVariant: "tabular-nums",
   },
-  sidebarSection: { ...typeScale.sidebarSection, lineHeight: "22px", color: tokens.secondaryLabel },
-  sidebarPinned: { ...typeScale.sidebarPinned, lineHeight: "22px", color: tokens.secondaryLabel },
-  sidebarRow: { ...typeScale.sidebarRow, lineHeight: "24px", color: tokens.label },
-  sidebarMore: { ...typeScale.sidebarMore, lineHeight: "24px", color: tokens.secondaryLabel },
   mono: { ...typeScale.mono, lineHeight: "21px", color: tokens.label },
   code: { ...typeScale.code, lineHeight: "18px", color: tokens.label },
 });
@@ -414,7 +372,7 @@ export const textTones = css.create({
   warningInk: { color: tokens.warningInk },
   needsYou: { color: tokens.needsYou },
   inkOnSolid: { color: tokens.inkOnSolid },
-  inkOnStrong: { color: tokens.inkOnStrong },
+  inkOnAccent: { color: tokens.inkOnAccent },
 });
 
 export type Tone = keyof typeof textTones;

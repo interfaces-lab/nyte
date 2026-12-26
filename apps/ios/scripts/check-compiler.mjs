@@ -29,7 +29,6 @@ const requiredHotFiles = new Set([
   join(iosSrc, "chat", "message-scroller.tsx"),
   join(iosSrc, "chat", "run-sheet.tsx"),
   join(iosSrc, "chat", "run-sheet-row.tsx"),
-  join(iosSrc, "chat", "subagent-bar.tsx"),
   join(iosSrc, "chat", "terminals-pill.tsx"),
   join(iosSrc, "chat", "transcript-entry.tsx"),
   join(iosSrc, "chat", "transcript-keeper.ts"),

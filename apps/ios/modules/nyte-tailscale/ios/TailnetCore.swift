@@ -5,7 +5,16 @@ enum TailnetCore {
   private static let unreadable = "Tailscale sent a status Nyte can't read."
 
   static func start(directory: URL, hostname: String, controlURL: String) throws {
-    try check(NyteTailscaleStart(directory.path, hostname, controlURL))
+    let state = try TailnetIdentity.load(from: directory) ?? ""
+
+    try check(
+      NyteTailscaleStart(directory.path, state, hostname, controlURL) { state in
+        guard let state, (try? TailnetIdentity.save(String(cString: state))) != nil else {
+          return 1
+        }
+        return 0
+      }
+    )
   }
 
   static func stop() {

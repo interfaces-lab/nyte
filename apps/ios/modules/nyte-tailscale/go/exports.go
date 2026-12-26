@@ -3,6 +3,8 @@ package main
 /*
 #include <stdint.h>
 #include <stdlib.h>
+
+typedef int (*nyte_save)(const char *state);
 */
 import "C"
 
@@ -40,15 +42,19 @@ func chooseLog() logger.Logf {
 }
 
 //export NyteTailscaleStart
-func NyteTailscaleStart(dir, hostname, controlURL *C.char) *C.char {
-	err := phone.start(options{
+func NyteTailscaleStart(dir, state, hostname, controlURL *C.char, save C.nyte_save) *C.char {
+	kept, err := newKeptState(C.GoString(state), saveWith(save))
+	if err != nil {
+		return failure(err)
+	}
+
+	return failure(phone.start(options{
 		Dir:        C.GoString(dir),
+		State:      kept,
 		Hostname:   C.GoString(hostname),
 		ControlURL: C.GoString(controlURL),
 		Logf:       logf,
-	})
-
-	return failure(err)
+	}))
 }
 
 //export NyteTailscaleStop

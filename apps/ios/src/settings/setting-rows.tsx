@@ -17,42 +17,50 @@ import { settingsTile, tileTints, useTheme } from "../ui/theme.ts";
 import type { TileTint } from "../ui/theme.ts";
 import type { Setting } from "./preferences.ts";
 
+export function TileIcon({ symbol, tile }: { symbol: SFSymbol; tile: TileTint }) {
+  const theme = useTheme();
+
+  return (
+    <Image
+      systemName={symbol}
+      color={theme.inkOnSolid}
+      modifiers={[
+        font({ textStyle: "body", weight: "semibold" }),
+        resizable(),
+        aspectRatio({ contentMode: "fit" }),
+        frame({ width: settingsTile.glyph, height: settingsTile.glyph }),
+        frame({ width: settingsTile.size, height: settingsTile.size }),
+        background(
+          tileTints[tile],
+          shapes.roundedRectangle({
+            cornerRadius: settingsTile.radius,
+            roundedCornerStyle: "continuous",
+          }),
+        ),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
 export function TileLabel({
   title,
   symbol,
   tile,
+  tone = "label",
 }: {
   title: string;
   symbol: SFSymbol;
   tile: TileTint;
+  tone?: "label" | "link";
 }) {
   const theme = useTheme();
 
   return (
     <Label
       title={title}
-      modifiers={[foregroundStyle(theme.label)]}
-      icon={
-        <Image
-          systemName={symbol}
-          color={theme.inkOnSolid}
-          modifiers={[
-            font({ textStyle: "body", weight: "semibold" }),
-            resizable(),
-            aspectRatio({ contentMode: "fit" }),
-            frame({ width: settingsTile.glyph, height: settingsTile.glyph }),
-            frame({ width: settingsTile.size, height: settingsTile.size }),
-            background(
-              tileTints[tile],
-              shapes.roundedRectangle({
-                cornerRadius: settingsTile.radius,
-                roundedCornerStyle: "continuous",
-              }),
-            ),
-            accessibilityHidden(),
-          ]}
-        />
-      }
+      modifiers={[foregroundStyle(theme[tone])]}
+      icon={<TileIcon symbol={symbol} tile={tile} />}
     />
   );
 }

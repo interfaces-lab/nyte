@@ -24,7 +24,7 @@ export interface Story {
   readonly link: string;
 }
 
-const ASKS: Record<AskKind, string> = {
+export const ASKS: Record<AskKind, string> = {
   question: "Needs your answer",
   permission: "Needs your approval",
   secret: "Needs a secret",

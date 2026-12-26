@@ -442,14 +442,36 @@ describe("what waits, and what an agent says by itself", () => {
     ]);
   });
 
-  it("shows what a parent sent its subagent as the parent's while it waits", () => {
-    const inbox: StoreItem[] = [{ id: "entry_p", delivery: "steer", text: "Also the tests" }];
-
-    expect(rows({ inbox, parent: "chat_parent" }).at(-1)).toMatchObject({
-      kind: "parent",
+  it("shows what an agent sent its subagent as the agent's, and the rest as the owner's", () => {
+    const model = { provider: "anthropic", id: "claude-opus" };
+    const sent_by = { chat: "chat_parent" as const, model };
+    const turns = [makeTurn(0, { sent_by }), makeTurn(1), makeTurn(2, { sent_by })];
+    const inbox: StoreItem[] = [
+      { id: "entry_p", delivery: "steer", text: "Also the tests", sent_by },
+      { id: "entry_o", delivery: "steer", text: "And the docs" },
+    ];
+    const shown = rows({
+      turns,
+      runs: turns.map((_, i) => makeRun(i)),
+      inbox,
       parent: "chat_parent",
-      note: "Lands at the next response",
     });
+
+    expect(shown.filter((row) => row.kind === "parent" || row.kind === "user")).toMatchObject([
+      { kind: "parent", text: "Prompt 0", parent: "chat_parent", model },
+      { kind: "user", text: "Prompt 1" },
+      { kind: "parent", text: "Prompt 2", model },
+      { kind: "parent", text: "Also the tests", model, note: "Lands at the next response" },
+      { kind: "user", text: "And the docs" },
+    ]);
+  });
+
+  it("takes a task no sender is recorded for as the parent's once the chat's start has loaded", () => {
+    const first = (earlier: boolean) =>
+      rows({ parent: "chat_parent", earlier }).find((row) => row.id === "prompt:entry_turn_0");
+
+    expect(first(true)?.kind).toBe("user");
+    expect(first(false)?.kind).toBe("parent");
   });
 
   it("gives a report that landed without text its row", () => {

@@ -32,7 +32,7 @@ export function Unavailable({
       modifiers={[
         buttonStyle(action.prominent ? "glassProminent" : "glass"),
         controlSize("large"),
-        tint(action.prominent ? theme.selectedAccent : theme.label),
+        tint(action.prominent ? theme.accent : theme.label),
       ]}
     />
   ));

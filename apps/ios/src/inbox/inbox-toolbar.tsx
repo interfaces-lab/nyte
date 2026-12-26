@@ -3,81 +3,73 @@ import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { useTheme } from "../ui/theme.ts";
 import { HostMenu } from "./host-menu.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox } from "./inbox-data.ts";
 
 export function InboxToolbar({
-  inbox,
   actions,
-  primary,
-  chatScope,
   workspace,
+  home,
 }: {
-  inbox: Inbox;
   actions: InboxActions;
-  primary: boolean;
-  chatScope?: "all" | "active";
   workspace?: IdWorkspace;
+  home?: { readonly connection: string; readonly collapseAll: () => void };
 }) {
   const theme = useTheme();
-  const selected = inbox.projects.find((project) => project.workspace === workspace);
+
+  if (home === undefined) {
+    return (
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon="square.and.pencil"
+          accessibilityLabel="New chat"
+          disabled={!actions.canStartAgent(workspace)}
+          variant="prominent"
+          tintColor={theme.accent}
+          separateBackground
+          onPress={() => actions.startAgent(workspace)}
+        >
+          New chat
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+    );
+  }
 
   return (
     <>
-      {primary ? (
-        <Stack.Toolbar placement="left">
-          <Stack.Toolbar.View>
-            <HostMenu actions={actions} hasFilter={chatScope !== undefined} />
-          </Stack.Toolbar.View>
-        </Stack.Toolbar>
-      ) : null}
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.View>
+          <HostMenu actions={actions} />
+        </Stack.Toolbar.View>
+      </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        {chatScope === undefined ? null : (
-          <Stack.Toolbar.Menu
-            icon={
-              workspace === undefined
-                ? "line.3.horizontal.decrease"
-                : "line.3.horizontal.decrease.circle.fill"
-            }
-            tintColor={workspace === undefined ? theme.label : theme.link}
-            accessibilityLabel={`Filter chats, ${selected?.name ?? "All folders"}`}
-            accessibilityHint="Choose a folder or open archived chats"
+        <Stack.Toolbar.Menu
+          icon="ellipsis"
+          tintColor={theme.label}
+          accessibilityLabel="More"
+          accessibilityHint="Connection, usage, archived chats and folders"
+        >
+          <Stack.Toolbar.Label>More</Stack.Toolbar.Label>
+          <Stack.Toolbar.MenuAction
+            icon="network"
+            subtitle={home.connection}
+            onPress={actions.openConnection}
           >
-            <Stack.Toolbar.Label>Filter chats</Stack.Toolbar.Label>
-            <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => actions.show("archived")}>
-              Archived chats
+            Connection
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="chart.bar" onPress={actions.openUsage}>
+            Usage
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => actions.show("archived")}>
+            Archived Chats
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.Menu inline>
+            <Stack.Toolbar.MenuAction
+              icon="arrow.down.and.line.horizontal.and.arrow.up"
+              onPress={home.collapseAll}
+            >
+              Collapse All Folders
             </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.Menu inline>
-              <Stack.Toolbar.MenuAction
-                isOn={workspace === undefined}
-                onPress={() => actions.chooseProject(undefined)}
-              >
-                All folders
-              </Stack.Toolbar.MenuAction>
-              {inbox.projects.map((project) => (
-                <Stack.Toolbar.MenuAction
-                  key={project.workspace}
-                  isOn={workspace === project.workspace}
-                  onPress={() => actions.chooseProject(project.workspace)}
-                >
-                  {project.name}
-                </Stack.Toolbar.MenuAction>
-              ))}
-            </Stack.Toolbar.Menu>
           </Stack.Toolbar.Menu>
-        )}
-        {chatScope === undefined ? (
-          <Stack.Toolbar.Button
-            icon="square.and.pencil"
-            accessibilityLabel="New chat"
-            disabled={!actions.canStartAgent(workspace)}
-            variant="prominent"
-            tintColor={theme.selectedAccent}
-            separateBackground
-            onPress={() => actions.startAgent(workspace)}
-          >
-            New chat
-          </Stack.Toolbar.Button>
-        ) : null}
+        </Stack.Toolbar.Menu>
       </Stack.Toolbar>
     </>
   );

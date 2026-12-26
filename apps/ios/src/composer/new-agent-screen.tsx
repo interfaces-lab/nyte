@@ -47,6 +47,7 @@ export function ComposerTab({ children }: { children: ReactNode }) {
     <Screen
       top="under-header"
       background="transparent"
+      page="grouped"
       dock={<NewAgentComposer projects={projects} shortcutsEnabled={focused} />}
       dockKeyboard
       dockKeyboardEnabled={focused}

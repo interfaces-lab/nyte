@@ -172,13 +172,15 @@ function slashSuggestions(
       description: command.description,
       command,
     })),
-    ...catalog.data.skills.map((skill): Suggestion => ({
-      kind: "skill",
-      id: `skill:${skill.name}`,
-      label: skill.name,
-      description: skill.description,
-      skill,
-    })),
+    ...[...new Map(catalog.data.skills.map((skill) => [skill.name, skill])).values()].map(
+      (skill): Suggestion => ({
+        kind: "skill",
+        id: `skill:${skill.name}`,
+        label: skill.name,
+        description: skill.description,
+        skill,
+      }),
+    ),
   ];
 
   return { kind: "ready", value: rankSlashChoices(choices, typed) };

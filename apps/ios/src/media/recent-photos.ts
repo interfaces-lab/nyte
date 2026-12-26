@@ -1,4 +1,5 @@
 import {
+  Asset,
   AssetField,
   getPermissionsAsync,
   MediaType,
@@ -31,23 +32,22 @@ export async function readRecentPhotos(limit: number): Promise<PhotoAccess> {
     .within(AssetField.MEDIA_TYPE, [MediaType.IMAGE, MediaType.VIDEO])
     .orderBy({ key: AssetField.CREATION_TIME, ascending: false })
     .limit(limit)
-    .exe();
+    .exeForMetadata();
 
-  const photos = await Promise.all(
-    assets.map(async (asset): Promise<RecentPhoto> => {
-      if ((await asset.getMediaType()) !== MediaType.VIDEO) {
-        return { kind: "photo", id: asset.id, uri: await asset.getUri() };
-      }
-
-      const milliseconds = (await asset.getDuration()) ?? 0;
-
-      return { kind: "video", id: asset.id, uri: asset.id, seconds: milliseconds / 1000 };
-    }),
+  const photos = assets.map(({ id, mediaType, duration }): RecentPhoto =>
+    mediaType === MediaType.VIDEO
+      ? { kind: "video", id, uri: id, seconds: (duration ?? 0) / 1000 }
+      : { kind: "photo", id, uri: id },
   );
 
   return permission.accessPrivileges === "limited"
     ? { kind: "limited", photos }
     : { kind: "granted", photos };
+}
+
+/** The photo's own file. Photos downloads it first when only iCloud has it, so ask for one at a time. */
+export function photoFile(id: string): Promise<string> {
+  return new Asset(id).getUri();
 }
 
 export async function requestPhotoAccess(limit: number): Promise<PhotoAccess> {

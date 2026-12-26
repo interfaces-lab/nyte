@@ -11,10 +11,12 @@ import type {
   StoreEnd,
   StoreFile,
   StoreItem,
+  StoreModel,
 } from "@nyte-ai/sdk/server";
 import {
   clippedStep,
   earlierQueued,
+  failureLine,
   failureNotice,
   jobLine,
   mayHoldIslands,
@@ -81,6 +83,7 @@ export type TranscriptRow =
       readonly id: string;
       readonly text: string;
       readonly parent: IdChat;
+      readonly model: StoreModel | undefined;
       readonly note: string | undefined;
     }
   | {
@@ -238,7 +241,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
       ...words(
         "failed",
         "Failed",
-        notice.text,
+        failureLine(notice),
         notice.recovery === undefined ? "Reply to retry" : undefined,
       ),
       recovery: notice.recovery,
@@ -280,8 +283,13 @@ const EMPTY_FILES: readonly StoreFile[] = [];
 
 function agentRow(
   id: string,
-  { job, from, end, text = "" }: Pick<ChatsTurn, "job" | "from" | "end" | "text">,
-  parent: IdChat | undefined,
+  {
+    job,
+    from,
+    end,
+    sent_by: sender,
+    text = "",
+  }: Pick<ChatsTurn, "job" | "from" | "end" | "sent_by" | "text">,
   note?: string,
 ): TranscriptRow | undefined {
   if (job !== undefined) {
@@ -289,15 +297,20 @@ function agentRow(
     return { kind: "marker", id, text: note === undefined ? line : `${line} · ${note}` };
   }
   if (from !== undefined) return { kind: "relayed", id, from, text, end, note };
-  if (parent !== undefined && text !== "") return { kind: "parent", id, text, parent, note };
+  if (sender !== undefined) {
+    return { kind: "parent", id, text, parent: sender.chat, model: sender.model, note };
+  }
   return undefined;
 }
 
 function promptRow({ turn }: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {
   const id = `prompt:${turn.id}`;
-  const agent = agentRow(id, turn, parent);
+  const agent = agentRow(id, turn);
   if (agent !== undefined) return agent;
   const { text = "", clipped, files = EMPTY_FILES } = turn;
+  if (parent !== undefined && text !== "") {
+    return { kind: "parent", id, text, parent, model: undefined, note: undefined };
+  }
   if (text === "" && files.length === 0) return undefined;
   return { kind: "user", id, entry: turn.id, text, clipped, files, delivery: SENT_DELIVERY };
 }
@@ -470,7 +483,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   for (let i = 0; i < inbox.length; i += 1) {
     const item = inbox[i];
     if (item === undefined) continue;
-    const agent = agentRow(`inbox:${item.id}`, item, source.parent, note);
+    const agent = agentRow(`inbox:${item.id}`, item, note);
     if (agent !== undefined) {
       rows.push(agent);
       continue;
@@ -720,7 +733,7 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     generation += 1;
     const gen = generation;
     const stale: TranscriptItem[] = [];
-    const { turns, parent, fresh, unread, reports } = source;
+    const { turns, fresh, unread, reports } = source;
     const turnCount = turns.length;
 
     const resolveItem = (row: TranscriptRow, afterWork: boolean): TranscriptItem => {
@@ -758,6 +771,7 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
       const view = turns[i];
       if (view === undefined) continue;
       const turnId = view.turn.id;
+      const parent = i === 0 && !source.earlier ? source.parent : undefined;
       const atSameIndex = prevSlices[i];
       const cached =
         atSameIndex !== undefined && atSameIndex.view.turn.id === turnId

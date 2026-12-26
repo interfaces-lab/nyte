@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -18,6 +19,7 @@ import { pasteboardHoldsAttachments, readPastedAttachments } from "../media/past
 import type { Intake } from "../media/pasteboard.ts";
 import {
   chooseSharedPhotos,
+  photoFile,
   readRecentPhotos,
   requestPhotoAccess,
 } from "../media/recent-photos.ts";
@@ -95,6 +97,7 @@ export function useAttachments({
   const [pasteOffered, setPasteOffered] = useState(false);
   const progress = useSharedValue(0);
   const extend = useSharedValue(0);
+  const reads = useRef(0);
   const closings = useRef(0);
   const closeFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const afterClose = useRef<() => void>(undefined);
@@ -120,18 +123,31 @@ export function useAttachments({
   const order = sourceOrder(selection);
   const disabled = !idle || remaining <= 0;
 
+  const showLatest = async (read: Promise<PhotoAccess>) => {
+    reads.current += 1;
+    const turn = reads.current;
+    const access = await read;
+
+    if (turn === reads.current) setRecent(access);
+  };
+
   const loadRecent = () =>
-    readRecentPhotos(RECENT_PHOTOS)
-      .then(setRecent)
-      .catch(() => setRecent({ kind: "denied" }));
+    showLatest(readRecentPhotos(RECENT_PHOTOS).catch(() => ({ kind: "denied" }) as const));
+
+  const reloadRecent = useEffectEvent(() => void loadRecent());
 
   const checkPasteboard = () => setPasteOffered(pasteboardHoldsAttachments());
 
   useMountEffect(() => {
     void loadRecent();
     checkPasteboard();
+    // WARNING: the system doesn't say when photo access changes in Settings, so read it again on every return.
+    const returning = AppState.addEventListener("change", (state) => {
+      if (state === "active") reloadRecent();
+    });
 
     return () => {
+      returning.remove();
       clearCloseFallback();
       for (const id of activeExports.current) {
         dropped.current.add(id);
@@ -396,6 +412,7 @@ export function useAttachments({
       show: (mode?: PanelMode) => {
         if (disabled || phase !== "closed") return;
         checkPasteboard();
+        void loadRecent();
         tray.close();
         progress.set(0);
         extend.set(mode !== undefined ? 1 : 0);
@@ -412,7 +429,7 @@ export function useAttachments({
       tray.close();
     },
     loadRecent,
-    requestRecent: async () => setRecent(await requestPhotoAccess(RECENT_PHOTOS)),
+    requestRecent: () => showLatest(requestPhotoAccess(RECENT_PHOTOS)),
     manageRecent: async () => {
       await chooseSharedPhotos();
       await loadRecent();
@@ -437,7 +454,11 @@ export function useAttachments({
         return;
       }
 
-      addPhoto({ source: photo.id, uri: photo.uri }, () => prepareImage(photo.uri), from);
+      addPhoto(
+        { source: photo.id, uri: photo.uri },
+        async () => prepareImage(await photoFile(photo.id)),
+        from,
+      );
     },
     addPrepared: (prepared: PreparedImage) =>
       addPhoto({ source: undefined, uri: prepared.uri }, () => Promise.resolve(prepared)),

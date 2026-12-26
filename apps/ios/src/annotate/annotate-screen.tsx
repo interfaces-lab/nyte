@@ -147,6 +147,7 @@ function MarkupEditor({
         <Stack.Toolbar.Button
           icon="checkmark"
           variant="prominent"
+          tintColor={theme.accent}
           accessibilityLabel="Save markup"
           disabled={saving}
           onPress={save}

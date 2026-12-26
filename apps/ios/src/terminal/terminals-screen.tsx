@@ -7,10 +7,11 @@ import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import { useProjects } from "../inbox/server-feeds.tsx";
 import { useHost } from "../computers/host-context.tsx";
+import { Card } from "../ui/card.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { Row } from "../ui/row.tsx";
+import { Disclosure, Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { useClockValue } from "../ui/second-clock.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
@@ -38,7 +39,7 @@ export function TerminalsScreen({
   const projects = useProjects();
   const actions = useTerminalActions();
   const now = useClockValue(true, (time) => time - (time % MINUTE));
-  const scroll = useScrollLayout({ header: "automatic", extraTop: space.gutter });
+  const scroll = useScrollLayout({ extraTop: space.slot });
   const workspaces = projects.kind === "ready" ? projects.all : [];
   const workspace =
     scope.kind === "folder" ? workspaces.find((item) => item.id === scope.workspace) : undefined;
@@ -91,16 +92,22 @@ export function TerminalsScreen({
       );
     }
 
-    return rows.map((terminal, index) => (
-      <TerminalRow
-        key={terminal.id}
-        terminal={terminal}
-        root={cwd}
-        now={now}
-        actions={actions}
-        last={index === rows.length - 1}
-      />
-    ));
+    return (
+      <Inset>
+        <Card inset="none">
+          {rows.map((terminal, index) => (
+            <TerminalRow
+              key={terminal.id}
+              terminal={terminal}
+              root={cwd}
+              now={now}
+              actions={actions}
+              last={index === rows.length - 1}
+            />
+          ))}
+        </Card>
+      </Inset>
+    );
   })();
 
   return (
@@ -125,7 +132,7 @@ export function TerminalsScreen({
       </Stack.Toolbar>
       <ReadingColumn>
         <ScrollView
-          style={frame.fill}
+          style={[frame.fill, { backgroundColor: theme.groupedPage }]}
           contentContainerStyle={scroll.contentContainerStyle}
           contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
           automaticallyAdjustsScrollIndicatorInsets={
@@ -196,6 +203,7 @@ function TerminalRow({
           {time}
         </Text>
       }
+      trailing={<Disclosure />}
     />
   );
 
@@ -262,7 +270,8 @@ const styles = css.create({
     flexDirection: "row",
     gap: space.control,
     alignItems: "center",
-    paddingBottom: space.gutter,
+    paddingInline: space.control,
+    paddingBottom: space.control,
   },
   path: { margin: 0, minWidth: 0, flexShrink: 1 },
   title: { lineClamp: 1, textAlign: "start" },

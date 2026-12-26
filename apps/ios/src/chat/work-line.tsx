@@ -65,6 +65,8 @@ function RecoveryNote({ recovery }: { recovery: Recovery }) {
       return <Note text="Choose another model below, then reply." />;
     case "sign-in":
       return <Note text={`Sign in to the provider again on ${host}, then reply.`} />;
+    case "new-chat":
+      return null;
     default: {
       const exhaustive: never = recovery;
 
@@ -108,7 +110,7 @@ function CompactAction() {
         <Button
           icon="arrow.down.right.and.arrow.up.left"
           variant="outline"
-          size="md"
+          well="block"
           loading={compacting}
           onClick={compact}
         >
