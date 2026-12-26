@@ -137,30 +137,7 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	}()
 
 	for {
-		taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
-			if c.paused() {
-				return store.Run{}, store.Chat{}, nil
-			}
-			run, found, err := store.OldestQueuedRun(ctx, tx)
-			if err != nil || !found {
-				return store.Run{}, store.Chat{}, err
-			}
-			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunRunning, "", ""); statusErr != nil {
-				return store.Run{}, store.Chat{}, statusErr
-			}
-			run.Status = store.RunRunning
-			chat, err := requireChat(ctx, tx, run.Chat)
-			if err != nil || run.Compact != nil {
-				return run, chat, err
-			}
-			waiting, err := store.Inbox(ctx, tx, chat.ID)
-			if steering := steers(waiting); err == nil && len(steering) > 0 {
-				var head id.Entry
-				head, err = land(ctx, tx, chat.ID, chat.Head, run.ID, steering)
-				chat.Head = &head
-			}
-			return run, chat, err
-		})
+		taken, work, err := c.claimOldest(ctx, engine)
 		if err != nil {
 			return claimResult{}, err
 		}
@@ -187,8 +164,63 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 	}
 }
 
+func (c *Chats) claimOldest(ctx context.Context, engine api.Engine) (*claimed, *working, error) {
+	read, err := c.readAhead(ctx, func(from store.Reader) (store.Run, store.Chat, error) {
+		if c.paused() {
+			return store.Run{}, store.Chat{}, nil
+		}
+		run, found, err := store.OldestQueuedRun(ctx, from)
+		if err != nil || !found {
+			return store.Run{}, store.Chat{}, err
+		}
+		chat, err := requireChat(ctx, from, run.Chat)
+		return run, chat, err
+	})
+	if err != nil || len(read) == 0 {
+		return nil, nil, err
+	}
+	return c.claimInTx(ctx, engine, read, func(tx *store.Tx) (store.Run, store.Chat, error) {
+		if c.paused() {
+			return store.Run{}, store.Chat{}, nil
+		}
+		run, found, err := store.OldestQueuedRun(ctx, tx)
+		if err != nil || !found {
+			return store.Run{}, store.Chat{}, err
+		}
+		if statusErr := store.SetRunStatus(ctx, tx, run, store.RunRunning, "", ""); statusErr != nil {
+			return store.Run{}, store.Chat{}, statusErr
+		}
+		run.Status = store.RunRunning
+		chat, err := requireChat(ctx, tx, run.Chat)
+		if err != nil || run.Compact != nil {
+			return run, chat, err
+		}
+		waiting, err := store.Inbox(ctx, tx, chat.ID)
+		if steering := steers(waiting); err == nil && len(steering) > 0 {
+			var head id.Entry
+			head, err = land(ctx, tx, chat.ID, chat.Head, run.ID, steering)
+			chat.Head = &head
+		}
+		return run, chat, err
+	})
+}
+
 func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continueParams, emit func(claimed) error) (claimResult, error) {
-	taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
+	read, err := c.readAhead(ctx, func(from store.Reader) (store.Run, store.Chat, error) {
+		chat, err := requireChat(ctx, from, p.Chat)
+		if err != nil || chat.Head == nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		// An engine asks again until it isn't refused, which mustn't read a long chat each time.
+		if _, live, err := store.LiveRun(ctx, from, p.Chat); err != nil || live || chat.Held || p.After != nil && *chat.Head != *p.After {
+			return store.Run{}, store.Chat{}, err
+		}
+		return store.Run{Input: *chat.Head}, chat, nil
+	})
+	if err != nil {
+		return claimResult{}, err
+	}
+	taken, work, err := c.claimInTx(ctx, engine, read, func(tx *store.Tx) (store.Run, store.Chat, error) {
 		chat, err := requireChat(ctx, tx, p.Chat)
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
@@ -237,7 +269,7 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 // below the agent's own, and a run there for the engine to record it in.
 func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegateParams, emit func(claimed) error) (claimResult, error) {
 	var parentRun id.Run
-	taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
+	taken, work, err := c.claimInTx(ctx, engine, nil, func(tx *store.Tx) (store.Run, store.Chat, error) {
 		parent, err := requireChat(ctx, tx, p.Chat)
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
@@ -293,7 +325,28 @@ func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegatePa
 	return c.serveClaim(ctx, taken, work, emit)
 }
 
-func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*store.Tx) (store.Run, store.Chat, error)) (*claimed, *working, error) {
+var readingAhead = func(id.Chat) {}
+
+// readAhead reads the history of the run next finds, so that the write that
+// claims the run, which every other write waits for, reads only what the chat
+// gained since. next queries first: that is what pins the snapshot, which an
+// outline held in memory could otherwise be ahead of.
+func (c *Chats) readAhead(ctx context.Context, next func(store.Reader) (store.Run, store.Chat, error)) (read []store.Node[Message], err error) {
+	err = c.store.Read(ctx, func(from *store.Snapshot) error {
+		run, chat, err := next(from)
+		if err != nil || chat.Head == nil {
+			return err
+		}
+		read, _, err = history(ctx, from, chat, run, nil)
+		return err
+	})
+	if len(read) > 0 {
+		readingAhead(read[0].Chat)
+	}
+	return read, err
+}
+
+func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, read []store.Node[Message], pick func(*store.Tx) (store.Run, store.Chat, error)) (*claimed, *working, error) {
 	var taken *claimed
 	var work *working
 	var running id.Run
@@ -322,7 +375,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			}
 			chosen = c.catalog.Starting(chosen, listings, disabled)
 		}
-		path, replaceable, err := history(ctx, tx, chat, run)
+		path, replaceable, err := history(ctx, tx, chat, run, read)
 		if err != nil {
 			return err
 		}
@@ -381,29 +434,38 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 // history reads what the run's model is given: the chat's path from the last
 // compaction before the run, or from its start. untitled is as claimed has it.
-func history(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) (path []store.Node[Message], untitled bool, err error) {
-	outline, err := store.Outline(ctx, tx, chat.ID, *chat.Head)
+// What read, an earlier history, has in common with the path isn't read again:
+// an entry never changes, and one taken back can return under its ID only in
+// another run.
+func history(ctx context.Context, from store.Reader, chat store.Chat, run store.Run, read []store.Node[Message]) (path []store.Node[Message], untitled bool, err error) {
+	outline, err := store.Outline(ctx, from, chat.ID, *chat.Head)
 	if err != nil {
 		return nil, false, err
 	}
-	from, wanted := 0, make([]id.Entry, 0, len(outline))
+	start, wanted := 0, make([]id.Entry, 0, len(outline))
 	for i, entry := range outline {
 		if entry.ID == run.Input {
 			break
 		}
 		if Role(entry.Role) == RoleCompaction {
-			from = i
+			start = i
 		}
 	}
-	for _, entry := range outline[from:] {
+	for _, entry := range outline[start:] {
 		wanted = append(wanted, entry.ID)
 	}
-	if path, err = store.EntriesByID[Message](ctx, tx, chat.ID, wanted); err != nil {
+	common := 0
+	for common < min(len(read), len(wanted)) && read[common].ID == wanted[common] && read[common].Run == outline[start+common].Run {
+		common++
+	}
+	rest, err := store.EntriesByID[Message](ctx, from, chat.ID, wanted[common:])
+	if err != nil {
 		return nil, false, err
 	}
+	path = append(slices.Clip(read[:common]), rest...)
 	first := path[0]
-	if from > 0 {
-		if first, _, err = store.Lookup[Message](ctx, tx, outline[0].ID); err != nil {
+	if start > 0 {
+		if first, _, err = store.Lookup[Message](ctx, from, outline[0].ID); err != nil {
 			return nil, false, err
 		}
 	}

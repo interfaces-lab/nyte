@@ -173,9 +173,11 @@ func (s *scene) in(folder string) string {
 // Raise a limit only for a change that is worth what it adds to every such
 // action, and lower it when an action comes to ask less.
 var limits = map[string]store.Costs{
+	"idle claim": {Statements: 3, Snapshots: 1},
+
 	"new create":      {Statements: 6, Commits: 1},
 	"new send":        {Statements: 13, Commits: 1},
-	"new claim":       {Statements: 22, Commits: 2, Snapshots: 2, Read: 1 << 10, ReadHeld: 1 << 10},
+	"new claim":       {Statements: 26, Commits: 2, Snapshots: 3, Read: 1 << 10},
 	"new append":      {Statements: 5, Commits: 1},
 	"new result":      {Statements: 5, Commits: 1},
 	"new take":        {Statements: 11, Commits: 1, Read: 8 << 10},
@@ -187,10 +189,10 @@ var limits = map[string]store.Costs{
 	"new open edited": {Statements: 12, Snapshots: 1, Read: 8 << 10},
 	"new move":        {Statements: 6, Commits: 1, Read: 8 << 10, ReadHeld: 8 << 10},
 	"new side":        {Statements: 7, Commits: 1},
-	"new side claim":  {Statements: 22, Commits: 2, Snapshots: 2, Read: 8 << 10, ReadHeld: 1 << 10},
+	"new side claim":  {Statements: 26, Commits: 2, Snapshots: 3, Read: 8 << 10},
 
 	"long send":        {Statements: 12, Commits: 1},
-	"long claim":       {Statements: 19, Commits: 2, Snapshots: 1, Read: 8 << 20, ReadHeld: 8 << 20},
+	"long claim":       {Statements: 23, Commits: 2, Snapshots: 2, Read: 8 << 20},
 	"long append":      {Statements: 5, Commits: 1},
 	"long result":      {Statements: 5, Commits: 1},
 	"long take":        {Statements: 11, Commits: 1, Read: 8 << 10},
@@ -202,7 +204,7 @@ var limits = map[string]store.Costs{
 	"long open edited": {Statements: 11, Snapshots: 1, Read: 400 << 10},
 	"long move":        {Statements: 6, Commits: 1, Read: 8 << 20, ReadHeld: 8 << 20},
 	"long side":        {Statements: 7, Commits: 1},
-	"long side claim":  {Statements: 22, Commits: 2, Snapshots: 2, Read: 8 << 20, ReadHeld: 1 << 10},
+	"long side claim":  {Statements: 26, Commits: 2, Snapshots: 3, Read: 8 << 20},
 }
 
 func TestNoActionAsksMoreOfTheStoreThanItDid(t *testing.T) {
@@ -215,6 +217,8 @@ func TestNoActionAsksMoreOfTheStoreThanItDid(t *testing.T) {
 	s.Server().Costs()
 	fresh := s.in(repo.Dir)
 	did := []action{{"new create", s.Server().Costs()}}
+	s.engine.Call("runs.claim", params{}).AssertOK()
+	did = append(did, action{"idle claim", s.Server().Costs()})
 	s.chat = fresh
 	did = append(did, s.plays("new")...)
 	s.chat = long
