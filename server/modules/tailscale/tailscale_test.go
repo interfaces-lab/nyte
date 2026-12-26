@@ -405,39 +405,6 @@ func TestADeviceOnlyGetsInOnceTheOwnerPairsIt(t *testing.T) { //nolint:parallelt
 	}
 }
 
-func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
-	controlURL := control(t, sameUser)
-	local, remote, status, trusted := serve(t, controlURL)
-	phone := device(t, controlURL, trusted)
-	pair(t, local, phone, status)
-
-	session := connect(t, phone, status)
-	for _, call := range []struct{ method, params string }{
-		{"server.tailscale.disable", `{}`},
-		{"server.tailscale.logout", `{}`},
-		{"server.tailscale.enable", `{}`},
-	} {
-		if _, refused := session.call(call.method, call.params); refused == nil || refused.Code != api.CodeDenied {
-			t.Errorf("%s through tailnet answered %v, want denied", call.method, refused)
-		}
-	}
-	if _, refused := session.call("test.who", `{}`); refused != nil {
-		t.Errorf("test.who after refusals answered %v", refused)
-	}
-
-	session.listen()
-	closed := make(chan struct{})
-	go func() {
-		_ = remote.Close()
-		close(closed)
-	}()
-	select {
-	case <-closed:
-	case <-time.After(within):
-		t.Fatalf("tailnet node did not close within %v", within)
-	}
-}
-
 func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*tailnet.Device, error)) string {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

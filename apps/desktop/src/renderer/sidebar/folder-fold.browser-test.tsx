@@ -46,7 +46,7 @@ async function toggle() {
 
   document.querySelector<HTMLElement>('[title="/dev/nyte"]')?.click();
 
-  for (let frame = 0; frame < 40; frame += 1) {
+  for (let rest = 0; rest < 5; rest = document.getAnimations().length === 0 ? rest + 1 : 0) {
     await nextFrame();
     tops.push(open.getBoundingClientRect().top);
     whole &&=
@@ -97,9 +97,11 @@ async function foldAndUnfold(chats: readonly ChatsRow[]) {
         />
       </TooltipProvider>,
     );
-    await new Promise((resolve) => {
-      setTimeout(resolve, 300);
-    });
+    for (let rest = 0; rest < 5;) {
+      await nextFrame();
+      const ready = document.querySelector('[data-chat-id="chat_open"]') !== null;
+      rest = ready && document.getAnimations().length === 0 ? rest + 1 : 0;
+    }
 
     return { fold: await toggle(), unfold: await toggle() };
   } finally {

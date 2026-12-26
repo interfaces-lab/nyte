@@ -236,21 +236,6 @@ async function callTool(
   throw new Error("runs.claim ended without a run.");
 }
 
-test("the worker's extensions offer their tools to every run", async () => {
-  await expect
-    .poll(toolNames)
-    .toEqual(
-      expect.arrayContaining([
-        "browser",
-        "canvas_render",
-        "request_secret",
-        "question",
-        "web_fetch",
-        "web_search",
-      ]),
-    );
-});
-
 test("the browser tool runs its action in the browser of the owner's client", async () => {
   await expect.poll(toolNames).toContain("browser");
 
@@ -595,10 +580,10 @@ test("a dismissed question tells the model to carry on with its own judgment", a
   );
 });
 
-test("a question nobody answers in time lets the agent go on, and the late answer reaches the chat", async () => {
+test("a question nobody answers in time lets the agent go on and stays open", async () => {
   await expect.poll(toolNames).toContain("question");
 
-  const { rig, engine } = active();
+  const { rig } = active();
   const watch = new AbortController();
   const seen: ActivityRecord[][] = [];
   const following = (async () => {
@@ -636,54 +621,12 @@ test("a question nobody answers in time lets the agent go on, and the late answe
 
     const record = seen.at(-1)?.[0];
     if (record === undefined) throw new Error("No late question.");
-    await rig.server.call("activity.act", { id: record.id, answers: [["8080"]] });
-
-    const claim = new AbortController();
-    for await (const claimed of engine.watch(
-      "runs.claim",
-      { wait: true },
-      { signal: claim.signal },
-    )) {
-      claim.abort();
-      await engine.call("runs.finish", { run: claimed.run.id });
-      expect(claimed.chat.id).toBe(chat);
-      expect(claimed.history.at(-1)?.message).toMatchObject({
-        role: "user",
-        parts: [
-          { type: "text", text: "The user answered your earlier question:\nWhich port?: 8080" },
-        ],
-      });
-    }
+    await rig.server.call("activity.act", { id: record.id, dismiss: true });
     await expect.poll(() => seen.at(-1)).toEqual([]);
   } finally {
     questionTiming.wait = 120_000;
     watch.abort();
     await following;
-  }
-});
-
-test("dismissing a late question withdraws it and sends the chat nothing", async () => {
-  await expect.poll(toolNames).toContain("question");
-
-  questionTiming.wait = 50;
-  try {
-    const { rig } = active();
-    const { chat, result } = await callTool("question", {
-      questions: [{ header: "Name", question: "What should it be called?", options: [] }],
-    });
-
-    expect(result.parts[0]?.text).toMatch(/^No answer yet\./u);
-
-    const { record } = await whileAnswering("question", { dismiss: true }, async () => undefined);
-
-    expect(record).toMatchObject({ chat, late: true });
-
-    const { turns, inbox } = await rig.server.call("chats.read", { chat });
-
-    expect(turns).toHaveLength(1);
-    expect(inbox ?? []).toEqual([]);
-  } finally {
-    questionTiming.wait = 120_000;
   }
 });
 

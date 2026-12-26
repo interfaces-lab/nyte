@@ -46,23 +46,27 @@ func TestProfilesAreServedOnlyOnTheDebugSocketAndOnlyWhenNYTE_PPROFAsks(t *testi
 		{env: []string{"NYTE_PPROF=0"}, served: false},
 		{env: []string{"NYTE_PPROF=1"}, served: true},
 	} {
-		server := filepath.Join(serve(t, tc.env...), "server")
+		t.Run(strings.Join(tc.env, " "), func(t *testing.T) {
+			t.Parallel()
 
-		if servesHeap(t, filepath.Join(server, "nyte.sock")) {
-			t.Errorf("with %q the owner's socket served the heap profile; profiles go on debug.sock alone, in cli/profile.go", tc.env)
-		}
-		debug := filepath.Join(server, "debug.sock")
-		if tc.served {
-			for deadline := time.Now().Add(10 * time.Second); !servesHeap(t, debug); {
-				if time.Now().After(deadline) {
-					t.Fatalf("with %q debug.sock never served the heap profile", tc.env)
+			server := filepath.Join(serve(t, tc.env...), "server")
+
+			if servesHeap(t, filepath.Join(server, "nyte.sock")) {
+				t.Errorf("with %q the owner's socket served the heap profile; profiles go on debug.sock alone, in cli/profile.go", tc.env)
+			}
+			debug := filepath.Join(server, "debug.sock")
+			if tc.served {
+				for deadline := time.Now().Add(10 * time.Second); !servesHeap(t, debug); {
+					if time.Now().After(deadline) {
+						t.Fatalf("with %q debug.sock never served the heap profile", tc.env)
+					}
 				}
+				if info, err := os.Stat(debug); err != nil || info.Mode().Perm() != 0o600 {
+					t.Errorf("debug.sock is %v, %v; want only its owner to open it", info.Mode(), err)
+				}
+			} else if _, err := os.Stat(debug); err == nil {
+				t.Errorf("with %q the server made debug.sock; want it only with NYTE_PPROF=1", tc.env)
 			}
-			if info, err := os.Stat(debug); err != nil || info.Mode().Perm() != 0o600 {
-				t.Errorf("debug.sock is %v, %v; want only its owner to open it", info.Mode(), err)
-			}
-		} else if _, err := os.Stat(debug); err == nil {
-			t.Errorf("with %q the server made debug.sock; want it only with NYTE_PPROF=1", tc.env)
-		}
+		})
 	}
 }

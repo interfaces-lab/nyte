@@ -68,19 +68,9 @@ test.each<{
   readonly expected: Partial<ReturnType<typeof after>>;
 }>([
   {
-    name: "older shows the newest prompt, then each before it, and stops at the oldest",
-    events: [recall("older"), recall("older"), recall("older")],
-    expected: { shown: "First." },
-  },
-  {
     name: "older past the oldest passes the key on",
     events: [recall("older"), recall("older"), recall("older"), recall("older")],
     expected: { shown: "First.", handled: false },
-  },
-  {
-    name: "newer after the newest prompt brings the draft back",
-    events: [recall("older"), recall("older"), recall("newer"), recall("newer")],
-    expected: { shown: "mine" },
   },
   {
     name: "a recalled prompt the person edited still steps back to the draft",

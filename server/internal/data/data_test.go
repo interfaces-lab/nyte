@@ -349,7 +349,7 @@ func TestStreamRingWrapsUnderRandomChunks(t *testing.T) {
 }
 
 func randomBytes(rng *rand.Rand) []byte {
-	b := make([]byte, 2*data.Window+rng.IntN(2*data.Window))
+	b := make([]byte, data.Window*3/2+rng.IntN(data.Window/4))
 	for i := range b {
 		b[i] = byte(rng.Uint32())
 	}

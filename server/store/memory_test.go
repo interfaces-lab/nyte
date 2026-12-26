@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/metrics"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -258,7 +257,7 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
 		}
 		for e := range 40 {
 			entry := id.NewEntry()
-			if _, err := store.Append(ctx, tx, chat, entry, head, run, budgetBody{Role: "tool", Text: strings.Repeat(strconv.Itoa(e), 300<<10)}); err != nil {
+			if _, err := store.Append(ctx, tx, chat, entry, head, run, budgetBody{Role: "tool", Text: strings.Repeat("x", 300<<10)}); err != nil {
 				return err
 			}
 			if e == 0 {

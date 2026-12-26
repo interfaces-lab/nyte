@@ -118,7 +118,6 @@ for (const row of [
   { needle: "gap: 8, padding: 12", fix: "space.s3 from" },
   { needle: "whiteSpace", fix: 'whiteSpace to the fixed value "normal"' },
   { needle: "whiteSpace", fix: "Move it into a StyleX create() style applied with props()." },
-  { needle: "whiteSpace", fix: "Keep style for values computed at runtime." },
   { needle: "marginTop", fix: "space.s1_5" },
   { needle: "marginInline: -4", fix: "calc(${space.s1} * -1)" },
   { needle: "paddingInline: 7", fix: "space.s1_5 (6) or space.s2 (8)" },

@@ -33,7 +33,7 @@ test("a window made later is in front of one that never took focus, and a closed
   const made = new BrowserWindow();
 
   order.follow(made);
-  expect(order.front([made, unfollowed])).toBe(made);
+  expect(order.front([unfollowed, made])).toBe(made);
 
   made.close();
   expect(order.front([made, unfollowed])).toBe(unfollowed);

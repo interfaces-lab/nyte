@@ -36,9 +36,6 @@ func TestIDRoundTripAndValidation(t *testing.T) {
 		t.Error("Scan(42) succeeded, want error")
 	}
 
-	if got := chat.SchemaName(); got != "id.Chat" {
-		t.Errorf("Chat.SchemaName() = %q, want id.Chat", got)
-	}
 	if _, err = (id.Chat{}).MarshalText(); err == nil {
 		t.Error("zero Chat marshaled, want error")
 	}

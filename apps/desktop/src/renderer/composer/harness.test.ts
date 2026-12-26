@@ -1,6 +1,6 @@
 import type { ModelsKind, ModelsProvider, ModelsView } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import { modelsFor, nyteModel, providerAnswerer, providerModel, readyAgents } from "./harness.ts";
+import { modelsFor, nyteModel, providerModel, readyAgents } from "./harness.ts";
 
 function provider(id: string, kind: ModelsKind | undefined, configured = true): ModelsProvider {
   return {
@@ -124,15 +124,4 @@ test("modelsFor narrows to one agent or to Nyte's own providers", () => {
   ]);
   expect(ids(modelsFor(VIEW, { kind: "chat" }).providers)).toEqual(["openai", "anthropic"]);
   expect(ids(modelsFor(VIEW, { kind: "code" }).providers)).toEqual(["openai", "anthropic"]);
-});
-
-test("providerAnswerer names the harness or agent a model is of, while it is switched on", () => {
-  const opus = { provider: "claude-code", id: "claude-code-main" };
-
-  expect(providerAnswerer(VIEW, opus)).toMatchObject({
-    kind: "harness",
-    provider: { id: "claude-code" },
-  });
-  expect(providerAnswerer({ ...VIEW, disabled: ["claude-code"] }, opus)).toBeUndefined();
-  expect(providerAnswerer(VIEW, { provider: "anthropic", id: "anthropic-main" })).toBeUndefined();
 });

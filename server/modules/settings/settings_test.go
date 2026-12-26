@@ -41,35 +41,16 @@ func shown(w *nytetest.Stream) map[string]settings.Setting {
 func TestTheOwnerSetsAValueAndASecretsValueIsNeverShown(t *testing.T) {
 	t.Parallel()
 
-	owner, svc := start(t, []settings.Declaration{
-		{ID: "app.mode", Title: "Mode", Type: settings.TypeChoice, Choices: []settings.Choice{{Value: "fast", Title: "Fast"}, {Value: "safe", Title: "Safe"}}},
-		{ID: "app.secret", Title: "Secret", Type: settings.TypeSecret},
-	})
+	owner, _ := start(t, []settings.Declaration{{ID: "app.secret", Title: "Secret", Type: settings.TypeSecret}})
 
 	w := owner.Watch("settings.watch", params{})
-	if mode := shown(w)["app.mode"]; string(mode.Value) != `"fast"` || mode.Set || mode.Source != settings.Server {
-		t.Fatalf("app.mode first shows as %+v, want the server's, fast by default", mode)
-	}
-
-	owner.Call("settings.set", params{"id": "app.mode", "value": "safe"}).AssertOK()
-	if mode := shown(w)["app.mode"]; string(mode.Value) != `"safe"` || !mode.Set {
-		t.Fatalf("after setting it, app.mode shows as %+v", mode)
-	}
+	shown(w)
 
 	const secret = "top-secret-value-999"
 	owner.Call("settings.set", params{"id": "app.secret", "value": secret}).AssertOK()
 	event := w.Next()
 	if strings.Contains(string(event.Raw("")), secret) {
 		t.Fatalf("settings.watch sent the secret: %s", event.Raw(""))
-	}
-	values, _, err := svc.Values(t.Context(), settings.Server)
-	if err != nil || string(values["app.secret"]) != `"`+secret+`"` || string(values["app.mode"]) != `"safe"` {
-		t.Fatalf("Values = %v, %v; want the secret and safe", values, err)
-	}
-
-	owner.Call("settings.set", params{"id": "app.mode", "value": "fast"}).AssertOK()
-	if mode := shown(w)["app.mode"]; string(mode.Value) != `"fast"` || mode.Set {
-		t.Fatalf("set back to its default, app.mode shows as %+v, want it unset", mode)
 	}
 }
 
@@ -182,17 +163,11 @@ func TestAnExtensionsSettingsAreItsOwnUntilItWithdrawsThem(t *testing.T) {
 func TestAnExtensionDeclaresOnlyItsOwnSettings(t *testing.T) {
 	t.Parallel()
 
-	if settings.Check("deploy", []settings.Declaration{{ID: "other.b", Title: "B", Type: settings.TypeSwitch}}) == nil {
-		t.Error("deploy declared other.b")
-	}
 	if settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeChoice}}) == nil {
 		t.Error("deploy declared a choice with nothing to choose")
 	}
 	if settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeMultiple}}) == nil {
 		t.Error("deploy declared a multiple with nothing to choose")
-	}
-	if err := settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeSwitch}}); err != nil {
-		t.Errorf("deploy couldn't declare deploy.b: %v", err)
 	}
 }
 

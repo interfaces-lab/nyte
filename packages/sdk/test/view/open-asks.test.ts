@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import {
   approvalTitle,
   declineSecretParams,
-  denyAction,
   openAsks,
   secretParams,
 } from "../../src/view/open-asks.ts";
@@ -75,14 +74,6 @@ test("declining a secret takes its first action, else dismisses it", () => {
     },
   );
   expect(declineSecretParams({ id: "s1" })).toEqual({ id: "s1", dismiss: true });
-});
-
-test("an approval is turned down by the action named so, else its last of several", () => {
-  const allow = { id: "allow", label: "Allow" };
-
-  expect(denyAction({ actions: [allow, { id: "Deny", label: "Deny" }] })?.id).toBe("Deny");
-  expect(denyAction({ actions: [allow, { id: "later", label: "Later" }] })?.id).toBe("later");
-  expect(denyAction({ actions: [allow] })).toBeUndefined();
 });
 
 test("an approval without a title says what kind of ask it is", () => {

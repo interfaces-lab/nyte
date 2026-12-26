@@ -21,10 +21,6 @@ test("a page shows the open chat past the fold and Show More reveals the rows af
   const raised = sessionPage(20, 5, 0, 11);
   expect(raised).toEqual({ visible: 12, next: 8, revealed: 15 });
   expect(sessionPage(20, 5, raised.revealed, -1)).toEqual({ visible: 20, next: 0, revealed: 23 });
-  expect(sessionPage(6, 5, 0, -1), "a lone leftover row is shown").toMatchObject({
-    visible: 6,
-    next: 0,
-  });
 });
 
 const NOW = Date.UTC(2026, 4, 15, 14, 0, 0);

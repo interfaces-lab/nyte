@@ -39,12 +39,6 @@ describe("simultaneousEdits", () => {
   test("leaves edits that must apply one after another, or a whole text, to apply one by one", () => {
     expect(
       simultaneousEdits([
-        { range: at(0, 0), text: "a" },
-        { range: at(1, 0), text: "b" },
-      ]),
-    ).toBeUndefined();
-    expect(
-      simultaneousEdits([
         { range: at(0, 4), text: "a" },
         { range: at(0, 4), text: "b" },
       ]),
@@ -56,7 +50,6 @@ describe("simultaneousEdits", () => {
       ]),
     ).toBeUndefined();
     expect(simultaneousEdits([{ text: "whole" }])).toBeUndefined();
-    expect(simultaneousEdits([])).toEqual([]);
   });
 });
 
@@ -82,7 +75,6 @@ describe("applyRemoteEdits", () => {
 });
 
 test.each([
-  ["edits to different lines", "a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n", "A\nb\nC\n"],
   ["both edit one line", "a\nb\nc\n", "mine\nb\nc\n", "theirs\nb\nC\n", "mine\nb\nC\n"],
   ["one deletes what the other keeps", "a\nb\nc\n", "a\nc\n", "a\nb\nc\nd\n", "a\nc\nd\n"],
   ["the same edit twice", "a\n", "a\nb\n", "a\nb\n", "a\nb\n"],

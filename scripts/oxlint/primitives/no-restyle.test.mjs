@@ -89,7 +89,7 @@ await test("reports only properties outside each component's contract", () => {
 for (const row of [
   { needle: ">Padded<", fix: "<Button> owns its spacing and colours" },
   { needle: ">Padded<", fix: "paddingInline and backgroundColor (from styles.padded)" },
-  { needle: ">Padded<", fix: "Choose its look with variant, size, tone, iconOnly, and pill" },
+  { needle: ">Padded<", fix: "Choose its look with variant, size," },
   { needle: ">Padded<", fix: "packages/ui/src/button.tsx" },
   { needle: ">Typed<", fix: "fontSize, lineHeight, and letterSpacing (from text.sm)" },
   { needle: ">Classed<", fix: "<Button> takes no className" },

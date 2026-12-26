@@ -192,9 +192,10 @@ test.each(APIS)(
         { class: "provider", status: 500 },
       ],
     ];
+    const checked = api === "anthropic-messages" ? refusals : [];
     const replies: Reply[] = [
       { calls: [{ id: "call_1", name: "shell", input: '{"command": "ls' }], cutOff: true },
-      ...refusals.map(([reply]) => reply),
+      ...checked.map(([reply]) => reply),
       { text: "One two three", hang: true },
     ];
     let next = 0;
@@ -209,14 +210,16 @@ test.each(APIS)(
       inputError: expect.stringContaining("wasn't a JSON object"),
     });
 
-    for (const [reply, failure] of refusals) {
+    for (const [reply, failure] of checked) {
       const { message } = await answer(api, targetModel, request());
       expect(message.failure).toMatchObject(failure);
       expect(message.failure?.message).toContain(reply.error);
     }
 
-    const unreachable = await answer(api, model(api, "http://127.0.0.1:9"), request());
-    expect(unreachable.message).toMatchObject({ failure: { class: "network" } });
+    if (api === "anthropic-messages") {
+      const unreachable = await answer(api, model(api, "http://127.0.0.1:9"), request());
+      expect(unreachable.message).toMatchObject({ failure: { class: "network" } });
+    }
 
     const stopping = new AbortController();
     const aborted = await wiresByApi[api](

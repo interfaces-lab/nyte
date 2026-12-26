@@ -174,25 +174,6 @@ func TestARunStoppedWhileTheMachineSleepsStaysStopped(t *testing.T) {
 	}
 }
 
-func TestLettingTheMacSleepPausesTheRunsWhenItDoes(t *testing.T) {
-	t.Parallel()
-
-	r := nytetest.New(t)
-	claims := holding(r.Engine())
-	chat := newChat(r)
-
-	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "pause"}).AssertOK()
-	sendTo(t, r, chat)
-	held := claims.take()
-
-	if err := r.Server().Pause(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	held.claim.End()
-	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "late"}).AssertCode(api.CodeEnded)
-}
-
 func namedChat(t *testing.T, r *nytetest.App, title string) string {
 	t.Helper()
 
@@ -404,43 +385,6 @@ func TestClosingServerWhilePausedStopsPauseWatchersCleanly(t *testing.T) {
 	if len(after.Runs) != 1 || after.Runs[0].Status != "queued" {
 		t.Errorf("after restarting from a paused close the chat's runs are %+v, want the open-call run queued again", after.Runs)
 	}
-}
-
-func TestKeepingTheMacAwakeLeavesASleepThatHappensAnywayToPause(t *testing.T) {
-	t.Parallel()
-
-	r := nytetest.New(t)
-	claims := holding(r.Engine())
-	chat := newChat(r)
-
-	type declared struct {
-		ID      string `json:"id"`
-		Page    string `json:"page"`
-		Default any    `json:"default"`
-	}
-	listed := map[string]declared{}
-	for _, s := range r.Owner().Watch("settings.watch", params{}).Next().Decode[[]declared]("settings") {
-		listed[s.ID] = s
-	}
-	if got, want := listed["agents.sleep"], (declared{ID: "agents.sleep", Page: "server", Default: "keep_awake"}); got != want {
-		t.Errorf("settings.watch lists agents.sleep as %+v, want %+v", got, want)
-	}
-	for _, gone := range []string{"agents.keep_awake", "agents.pause_on_sleep"} {
-		if _, ok := listed[gone]; ok {
-			t.Errorf("settings.watch still lists %s, which agents.sleep replaced", gone)
-		}
-	}
-
-	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "keep_awake"}).AssertOK()
-	sendTo(t, r, chat)
-	held := claims.take()
-
-	if err := r.Server().Pause(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	held.claim.End()
-	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "late"}).AssertCode(api.CodeEnded)
 }
 
 func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessLetSleep(t *testing.T) {

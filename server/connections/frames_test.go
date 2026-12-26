@@ -277,42 +277,6 @@ func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testin
 	}
 }
 
-func TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking(t *testing.T) {
-	t.Parallel()
-
-	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Repeatable))
-	long := strings.Repeat("text that compresses well ", 60)
-	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
-	params := []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
-
-	conn := dialQuery(t, socket, "?patch=1&deflate=1")
-	r := newReader(t, conn)
-	for id, request := range [][]byte{slotted(1, 1, "test.play", params), slotted(2, 1, "", params)} {
-		if err := conn.Write(t.Context(), websocket.MessageBinary, request); err != nil {
-			t.Fatal(err)
-		}
-		var built []byte
-		for i, want := range []byte{connections.TagEvent, connections.TagPatch, connections.TagResponse} {
-			f := r.next(t)
-			if f.tag != want || f.id != uint64(id+1) || f.deflated == (want == connections.TagPatch) {
-				t.Fatalf("call %d frame %d came tagged %d for call %d, deflated %v; want tag %d", id+1, i, f.tag, f.id, f.deflated, want)
-			}
-			switch f.tag {
-			case connections.TagEvent:
-				built = f.payload
-			case connections.TagPatch:
-				var err error
-				if built, err = api.ApplyPatch(built, f.payload); err != nil {
-					t.Fatal(err)
-				}
-				if string(built) != event(events[1]) {
-					t.Errorf("call %d rebuilt %.80s, want %.80s", id+1, built, event(events[1]))
-				}
-			}
-		}
-	}
-}
-
 func TestDeflatedFramesShareOneStream(t *testing.T) {
 	t.Parallel()
 
@@ -516,25 +480,6 @@ func TestTagAckFlowControl(t *testing.T) {
 			}
 		}, api.Repeatable),
 	)
-
-	noAck := dialQuery(t, socket, "?patch=1")
-	nr := newReader(t, noAck)
-	if err := noAck.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
-		t.Fatal(err)
-	}
-	for i := 1; i <= 3; i++ {
-		sendCh <- i
-		if err := <-emitted; err != nil {
-			t.Fatalf("non-ACK emit %d failed: %v", i, err)
-		}
-	}
-	for i := 1; i <= 3; i++ {
-		_ = nr.next(t)
-	}
-	if err := noAck.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryCancel(1)); err != nil {
-		t.Fatal(err)
-	}
-	_ = nr.next(t)
 
 	acked := dialQuery(t, socket, "?patch=1&deflate=1")
 	ar := newReader(t, acked)

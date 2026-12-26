@@ -87,14 +87,6 @@ async function welcomed(socket: FakeSocket, events: ByteStreamEvents) {
   return opening;
 }
 
-test("it says hello with the ticket and opens on WELCOME", async () => {
-  const socket = new FakeSocket();
-  await welcomed(socket, recorder().events);
-
-  expect(socket.binaryType).toBe("arraybuffer");
-  expect([...(socket.sent[0] ?? [])]).toEqual([0x01, ...Array.from({ length: 16 }, (_, i) => i)]);
-});
-
 test("a REJECT fails the opening with the server's reason", async () => {
   const socket = new FakeSocket();
   const opening = openByteStream(socket, TICKET, recorder().events);

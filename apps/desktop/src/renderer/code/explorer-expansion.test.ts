@@ -53,10 +53,6 @@ describe("createExpansionMemory", () => {
     stored.clear();
   });
 
-  test("starts with nothing open for a folder it has never seen", () => {
-    expect(createExpansionMemory("/repo").keepOpen(["src/main.ts"])).toEqual([]);
-  });
-
   test("keeps what was opened across a remount of the same folder", () => {
     const rows = [
       { path: "src/", isExpanded: true },

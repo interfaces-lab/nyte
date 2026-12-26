@@ -656,7 +656,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (line.trim() === "") continue;
   const message = JSON.parse(line);
   if (env.FAKE_ACP_LOG) {
-    appendFileSync(env.FAKE_ACP_LOG, `${JSON.stringify({ agent: name, ...message })}\n`);
+    appendFileSync(
+      env.FAKE_ACP_LOG,
+      `${JSON.stringify({ agent: name, pid: process.pid, ...message })}\n`,
+    );
   }
   if (message.method === undefined) {
     waiting.get(message.id)?.(message);

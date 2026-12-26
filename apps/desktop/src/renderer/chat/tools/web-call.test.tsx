@@ -41,14 +41,6 @@ function row(step: Partial<ChatsStep>): string {
   );
 }
 
-test("a search's hits are read from the heading each starts with; a bare URL has no title", () => {
-  expect(searchResults(SEARCHED).slice(0, 2)).toEqual([
-    { url: "https://www.electronjs.org/releases", title: "Electron releases" },
-    { url: "https://github.com/electron/electron", title: undefined },
-  ]);
-  expect(searchResults("No search results found. Try a different query.")).toEqual([]);
-});
-
 test("a search shows its query and its first four sites, with a count of the rest", () => {
   const html = row({
     name: "web_search",

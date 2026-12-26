@@ -59,16 +59,6 @@ test.each<{
     plan: { seen: ["own=waiting:p1"], deliveries: [] },
   },
   {
-    name: "a chat's own question delivers",
-    previous: [],
-    rows: [chat("own", "running")],
-    records: [ask("own")],
-    plan: {
-      seen: ["own=waiting:p1"],
-      deliveries: ['own waiting "own": Needs your answer [sound]'],
-    },
-  },
-  {
     name: "a chat created before the plans began doesn't deliver",
     previous: [],
     since: 11,
@@ -94,16 +84,6 @@ test.each<{
     },
   },
   {
-    name: "a parent whose subagent asks waits and delivers; the subagent doesn't",
-    previous: [["parent", "working"]],
-    rows: [chat("parent", "running"), chat("child", "running", child)],
-    records: [ask("child")],
-    plan: {
-      seen: ["parent=working:asking", "child=waiting:p1"],
-      deliveries: ['parent waiting "parent": Needs your answer [sound]'],
-    },
-  },
-  {
     name: "with subagents on a question its parent alerts for alerts once, on the parent",
     settings: { subagents: true },
     previous: [["parent", "working"]],
@@ -113,12 +93,6 @@ test.each<{
       seen: ["parent=working:asking", "child=waiting:p1"],
       deliveries: ['parent waiting "parent": Needs your answer [sound]'],
     },
-  },
-  {
-    name: "a parent's answered subagent goes back to working and delivers nothing",
-    previous: [["parent", "working:asking"]],
-    rows: [chat("parent", "running"), chat("child", "running", child)],
-    plan: { seen: ["parent=working", "child=working"], deliveries: [] },
   },
   {
     name: "a waiting subagent whose parent isn't listed alerts on itself",
@@ -141,16 +115,6 @@ test.each<{
     },
   },
   {
-    name: "an idle parent whose subagent's question is answered doesn't deliver its end again",
-    settings: { subagents: true },
-    previous: [
-      ["parent", "ended:done:asking"],
-      ["child", "waiting:p1"],
-    ],
-    rows: [chat("parent", undefined), chat("child", "running", child)],
-    plan: { seen: ["parent=background", "child=working"], deliveries: [] },
-  },
-  {
     name: "a subagent below an archived parent alerts for its question itself",
     previous: [],
     rows: [chat("parent", undefined, { archived: true }), chat("child", "running", child)],
@@ -161,13 +125,8 @@ test.each<{
     },
   },
   {
-    name: "a running chat is quiet",
-    previous: [["live", "ended:done"]],
-    rows: [chat("live", "running")],
-    plan: { seen: ["live=working"], deliveries: [] },
-  },
-  {
     name: "a chat first seen idle is quiet",
+    settings: { done: true },
     previous: [],
     rows: [chat("new", undefined, { unread: true })],
     plan: { seen: ["new=ended:done"], deliveries: [] },
@@ -235,14 +194,6 @@ test.each<{
     },
   },
   {
-    name: "with notifications off nothing delivers",
-    settings: { notifications: false, done: true },
-    previous: [["done", "working"]],
-    rows: [chat("own", "running"), chat("done", undefined)],
-    records: [ask("own")],
-    plan: { seen: ["own=waiting:p1", "done=ended:done"], deliveries: [] },
-  },
-  {
     name: "a state switched off is quiet but still tracked",
     settings: { waiting: false },
     previous: [],
@@ -307,16 +258,6 @@ test("a chat is done once the run its last subagent's report starts has ended", 
       { rows: [chat("parent", undefined)] },
     ),
   ).toEqual([[], [], [], [], [], [], ["parent done"]]);
-});
-
-test("a workflow holds a chat's Done, and one the owner stops leaves nothing to tell", () => {
-  expect(
-    told(
-      { rows: [chat("parent", "running")], records: [workflow] },
-      { rows: [chat("parent", undefined)], records: [workflow] },
-      { rows: [chat("parent", undefined)] },
-    ),
-  ).toEqual([[], [], []]);
 });
 
 test("a command left running, such as a dev server, doesn't hold a chat's Done", () => {

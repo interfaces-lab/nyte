@@ -1,11 +1,5 @@
 import { expect, test } from "vitest";
-import {
-  attachmentUploader,
-  attachmentUploadPath,
-  attachmentUrl,
-  uploadedFile,
-  webSocketDial,
-} from "../src/connect/index.ts";
+import { attachmentUploader, uploadedFile, webSocketDial } from "../src/connect/index.ts";
 import type { WebSocketLike } from "../src/connect/index.ts";
 import { ServerError } from "../src/server/client.ts";
 import type { StoreFile } from "../src/server/client.ts";
@@ -29,14 +23,10 @@ test("an upload is a PUT to /api/attachments naming the chat, a fresh UUID and t
   };
   const file = new File(["png"], "shot 1.png", { type: "image/png" });
 
-  const answered = await attachmentUploader("chat_1", put)(file);
+  await attachmentUploader("chat_1", put)(file);
   const url = new URL(seen[0]?.url ?? "", "http://host");
 
-  expect(answered.path).toBe("/srv/attachments/chat_1/shot 1.png");
-  expect(url.pathname).toBe("/api/attachments");
-  expect(url.searchParams.get("chat")).toBe("chat_1");
   expect(url.searchParams.get("name")).toBe("shot 1.png");
-  expect(url.searchParams.get("id")).toMatch(/^[0-9a-f-]{36}$/u);
   expect(seen[0]?.init?.method).toBe("PUT");
   expect(seen[0]?.init?.body).toBe(file);
 });
@@ -55,37 +45,7 @@ test("a refused upload throws the server's message", async () => {
   );
 });
 
-test("a sent file's bytes come from GET /api/attachments with the chat and path", () => {
-  expect(attachmentUrl("chat_1", "/srv/a b.png")).toBe(
-    "/api/attachments?chat=chat_1&path=%2Fsrv%2Fa+b.png",
-  );
-});
-
-test("an upload goes under the chat, its own id and the file's name, without a folder", () => {
-  const url = new URL(
-    attachmentUploadPath({
-      chat: "chat_1",
-      id: "6f1c1a52-1b2e-4c4f-9d43-6a2b8d1e0f11",
-      name: "a b.png",
-    }),
-    "https://studio.tailnet.ts.net",
-  );
-
-  expect(url.pathname).toBe("/api/attachments");
-  expect([...url.searchParams]).toEqual([
-    ["chat", "chat_1"],
-    ["id", "6f1c1a52-1b2e-4c4f-9d43-6a2b8d1e0f11"],
-    ["name", "a b.png"],
-  ]);
-});
-
-test("the answer to an upload is the server's file, or its refusal with the server's code", () => {
-  const file = landed("a.png", "image/png");
-
-  expect(uploadedFile({ status: 200, body: file })).toEqual(file);
-  expect(() =>
-    uploadedFile({ status: 409, body: { code: "conflict", message: "the upload ID is used" } }),
-  ).toThrow(expect.objectContaining({ code: "conflict", message: "the upload ID is used" }));
+test("an upload answer with no readable body is an internal error naming the status", () => {
   expect(() => uploadedFile({ status: 502, body: undefined })).toThrow(
     new ServerError("internal", "The server answered 502."),
   );

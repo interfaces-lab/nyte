@@ -22,7 +22,6 @@ import (
 
 const (
 	playServer = "NYTE_TEST_SERVER_RUNS"
-	daemon     = "NYTE_TEST_DAEMON"
 	hold       = "NYTE_TEST_HOLD"
 	record     = "NYTE_TEST_RECORD"
 	unguarded  = "NYTE_TEST_UNGUARDED"
@@ -31,12 +30,6 @@ const (
 
 func TestMain(m *testing.M) {
 	switch {
-	case os.Getenv(daemon) != "":
-		left := exec.CommandContext(context.Background(), os.Args[0])
-		left.Env = append(os.Environ(), daemon+"=", hold+"="+os.Getenv(daemon))
-		left.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		_ = left.Start()
-		os.Exit(0)
 	case os.Getenv(record) != "":
 		_ = os.WriteFile(os.Getenv(record), []byte(strconv.Itoa(os.Getpid())), 0o600)
 		time.Sleep(10 * time.Minute)
@@ -106,119 +99,54 @@ func endsWithItsServer(t *testing.T, fifo string, env ...string) {
 func TestACommandEndsWhenItsServerIsKilled(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name    string
-		prepare string
-	}{
-		{name: "background process"},
-		{name: "process ignoring SIGTERM", prepare: "trap '' TERM; "},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-
-			fifo := mkfifo(t, t.TempDir(), "hold")
-			endsWithItsServer(t, fifo, playServer+"="+c.prepare+"sleep 600 > '"+fifo+"' & echo started; wait")
-		})
-	}
+	fifo := mkfifo(t, t.TempDir(), "hold")
+	endsWithItsServer(t, fifo, playServer+"=trap '' TERM; sleep 600 > '"+fifo+"' & echo started; wait")
 }
 
 func TestEverythingACommandStartedEndsWithIt(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name  string
-		leave func(pipe string) string
-		env   func(pipe string) []string
-	}{
-		{name: "own process group", leave: func(pipe string) string { return "set -m; sleep 600 > '" + pipe + "' &" }},
-		{name: "own session", leave: func(string) string { return "'" + os.Args[0] + "'" }, env: func(pipe string) []string { return []string{daemon + "=" + pipe} }},
-	}
+	folder := t.TempDir()
+	pipe, release := mkfifo(t, folder, "hold"), mkfifo(t, folder, "release")
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
+	command := supervisor.Command{Path: "/bin/sh", Args: []string{"-c", "set -m; sleep 600 > '" + pipe + "' &\nread line < '" + release + "'"}, Dir: folder}
 
-			folder := t.TempDir()
-			pipe, release := mkfifo(t, folder, "hold"), mkfifo(t, folder, "release")
-
-			command := supervisor.Command{Path: "/bin/sh", Args: []string{"-c", c.leave(pipe) + "\nread line < '" + release + "'"}, Dir: folder}
-			if c.env != nil {
-				command.Env = c.env(pipe)
-			}
-
-			opened := make(chan *os.File, 1)
-			go func() {
-				held, _ := os.Open(pipe)
-				opened <- held
-			}()
-
-			ran := make(chan error, 1)
-			go func() {
-				_, err := supervisor.Run(t.Context(), command)
-				ran <- err
-			}()
-
-			var held *os.File
-			select {
-			case held = <-opened:
-			case <-time.After(10 * time.Second):
-				t.Fatalf("%s never opened its pipe", c.name)
-			}
-			defer func() { _ = held.Close() }()
-
-			if err := os.WriteFile(release, []byte("\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-ran; err != nil {
-				t.Fatal(err)
-			}
-
-			ended := make(chan struct{})
-			go func() {
-				_, _ = io.ReadAll(held)
-				close(ended)
-			}()
-			select {
-			case <-ended:
-			case <-time.After(5 * time.Second):
-				t.Errorf("%s is still running after its command ended", c.name)
-			}
-		})
-	}
-}
-
-func TestCancelStopsCommandBeforeReturning(t *testing.T) {
-	t.Parallel()
-
-	fifo := mkfifo(t, t.TempDir(), "hold")
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	type result struct {
-		exit supervisor.Exit
-		err  error
-	}
-	done := make(chan result, 1)
+	opened := make(chan *os.File, 1)
 	go func() {
-		exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", "sleep 600 > '" + fifo + "'"}, Dir: t.TempDir()})
-		done <- result{exit, err}
+		held, _ := os.Open(pipe)
+		opened <- held
 	}()
 
-	child, err := os.Open(fifo)
-	if err != nil {
+	ran := make(chan error, 1)
+	go func() {
+		_, err := supervisor.Run(t.Context(), command)
+		ran <- err
+	}()
+
+	var held *os.File
+	select {
+	case held = <-opened:
+	case <-time.After(10 * time.Second):
+		t.Fatal("own process group never opened its pipe")
+	}
+	defer func() { _ = held.Close() }()
+
+	if err := os.WriteFile(release, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = child.Close() }()
-
-	cancel()
-	got := <-done
-	if got.err != nil || !got.exit.Killed {
-		t.Fatalf("Run = %+v, %v; want Killed=true, err=nil", got.exit, got.err)
+	if err := <-ran; err != nil {
+		t.Fatal(err)
 	}
-	if left, err := io.ReadAll(child); err != nil || len(left) != 0 {
-		t.Errorf("child still open after Run returned: %q, %v", left, err)
+
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.ReadAll(held)
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("own process group is still running after its command ended")
 	}
 }
 

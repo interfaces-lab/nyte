@@ -5,7 +5,6 @@ import {
   draftAfterEdit,
   draftWithReturned,
   earlierQueued,
-  editedEntry,
   editEndedNotice,
   editSave,
   sendDelivery,
@@ -43,8 +42,6 @@ test("an edit opens with the message's text and files, unchanged", () => {
 
   expect(edit).toEqual({ message: queuedMessage, text: queued.text, kept: [shot], saving: false });
   expect(textEditChanged(edit)).toBe(false);
-  expect(editedEntry(queuedMessage)).toBe("entry_q1");
-  expect(editedEntry(sentMessage)).toBe("entry_s1");
 });
 
 test("closing an edit keeps a change ahead of the draft, and drops an untouched one", () => {

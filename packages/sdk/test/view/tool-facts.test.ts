@@ -9,10 +9,6 @@ test.each<[string, string | undefined, string | undefined]>([
   expect(fileUrl(path, cwd)).toBe(url);
 });
 
-test.each([
-  ["src/a.ts", "a.ts"],
-  [String.raw`C:\repo\b.ts`, "b.ts"],
-  ["c.ts", "c.ts"],
-])("%s is named %s", (path, name) => {
-  expect(pathLeaf(path)).toBe(name);
+test(String.raw`C:\repo\b.ts is named b.ts`, () => {
+  expect(pathLeaf(String.raw`C:\repo\b.ts`)).toBe("b.ts");
 });

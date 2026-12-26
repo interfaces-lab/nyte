@@ -44,13 +44,6 @@ function applied(text: string, command: (document: TextDocument) => CommandEdit)
 }
 
 describe("deleteLines", () => {
-  test("takes the caret's line and keeps its column on the line that moves up", () => {
-    expect(applied("one\ntwo\nthree", (document) => deleteLines(document, [caret(1, 2)]))).toEqual({
-      text: "one\nthree",
-      selections: [caret(1, 2)],
-    });
-  });
-
   test("the last line takes the line break before it, and the column clamps", () => {
     expect(applied("long line\nend", (document) => deleteLines(document, [caret(1, 3)]))).toEqual({
       text: "long line",

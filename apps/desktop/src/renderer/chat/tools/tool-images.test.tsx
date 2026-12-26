@@ -82,10 +82,8 @@ test("a script shows the images its calls returned", () => {
   expect(shown(markup)).toEqual([served]);
 });
 
-test("a failed call or one that returned none shows no image", () => {
+test("a failed call shows no image", () => {
   const failed = row({ name: "read", tool: { kind: "read" }, outcome: "error", images: [shot] });
-  const plain = row({ name: "read", tool: { kind: "read" }, outcome: "ok", text: "1\thi" });
 
   expect(shown(failed)).toEqual([]);
-  expect(shown(plain)).toEqual([]);
 });

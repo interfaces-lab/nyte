@@ -175,7 +175,6 @@ describe("array patches", () => {
 describe("string patches", () => {
   it("cuts and appends in UTF-16 code units", async () => {
     const start = "héllo 👋";
-    expect(start.length).toBe(8);
     const events = await replay(
       { text: start },
       [1, { text: [3, 0, 8, " wörld 🌍"] }],

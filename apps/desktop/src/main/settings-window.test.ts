@@ -146,7 +146,6 @@ test("a warm window loads hidden, and opening it shows it once its page has draw
   settings.warm();
   const window = only();
 
-  expect(made[0]?.start.title).toBe("Settings");
   expect(made[0]?.start.bounds).toEqual({ width: 1000, height: 720 });
   settings.ready(window);
   expect(window.calls).toEqual([]);

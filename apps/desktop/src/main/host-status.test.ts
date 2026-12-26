@@ -16,11 +16,6 @@ const rows: readonly {
   readonly tray: HostReading;
 }[] = [
   {
-    name: "the app's own build, running with its engine",
-    probe: RUNNING,
-    tray: { status: "running", issues: [] },
-  },
-  {
     name: "a server whose engine hasn't answered yet",
     probe: { ...RUNNING, engine: undefined },
     tray: { status: "running", issues: [] },

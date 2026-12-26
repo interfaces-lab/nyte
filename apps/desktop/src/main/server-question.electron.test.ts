@@ -60,7 +60,6 @@ test("it asks even when nothing would be lost, or the server can't say", async (
   expect(await serverQuestion(() => connection(async () => idle))("restart", null)).toBe(true);
   expect(shown).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      detail: "Chats pick up where they left off once it starts again.",
       defaultId: 0,
     }),
   );

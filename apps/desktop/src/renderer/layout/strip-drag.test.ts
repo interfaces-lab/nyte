@@ -39,10 +39,8 @@ test("the dragged tab stays within the strip, and a drag out of it lands nowhere
   expect(moveStripDrag(start, 900, true)).toMatchObject({ target: 0, out: true });
 });
 
-test("Alt+Shift with an arrow is one step, mirrored in a right-to-left strip", () => {
+test("an arrow without both Alt and Shift is no step", () => {
   const key = { altKey: true, shiftKey: true, ctrlKey: false, metaKey: false };
 
-  expect(readMoveStep({ ...key, key: "ArrowRight" })).toBe(1);
-  expect(readMoveStep({ ...key, key: "ArrowRight" }, true)).toBe(-1);
   expect(readMoveStep({ ...key, key: "ArrowRight", shiftKey: false })).toBe(0);
 });

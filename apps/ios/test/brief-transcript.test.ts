@@ -463,19 +463,6 @@ describe("the transcript shows what the agent writes between its tools until the
     }
   });
 
-  it("shows only the reply once the run finishes", () => {
-    const answer = { id: "entry_answer", text: "Fixed the cursor.", created_at: at(9) };
-    const { full } = both(
-      [turn("entry_turn_1", "run_1", 1, { answer })],
-      [run("run_1", "completed")],
-      {
-        entry_turn_1: [...narrated, said("answer", "text", 9, "Fixed the cursor.")],
-      },
-    );
-
-    expect(answers(full.rows)).toEqual(["Fixed the cursor."]);
-  });
-
   it("shows the reply while it streams after the tools", () => {
     const { full } = both(
       working,

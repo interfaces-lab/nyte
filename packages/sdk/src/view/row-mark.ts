@@ -59,10 +59,6 @@ export function rowRunStart(chat: ChatsRow): number | undefined {
   return chat.started_at === undefined ? undefined : parseTimestampMs(chat.started_at);
 }
 
-export function rowIsNew(chat: ChatsRow, mark: TaskState): boolean {
-  return chat.new === true && mark === "done";
-}
-
 export function backgroundLabel(background: BackgroundWork): string | undefined {
   if (background.waiting > 0) return `${taskLabel("waiting")} in the background`;
 

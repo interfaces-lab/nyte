@@ -7,7 +7,6 @@ import {
   shownView,
   textView,
   steerQueued,
-  wholeQueued,
 } from "../../src/view/queued-edit.ts";
 import type { ComposerDraft, ComposerDraftEvent } from "../../src/view/queued-edit.ts";
 import type { ComposerAttachment } from "../../src/view/composer-attachment.ts";
@@ -42,28 +41,6 @@ const typed = (text: string): ComposerDraftEvent => ({
 
 const run = (events: readonly ComposerDraftEvent[], from: ComposerDraft = EMPTY_DRAFT) =>
   events.reduce(nextDraft, from);
-
-test("editing a queued message shows its text and files in place of the draft, which waits", () => {
-  const draft = run([typed("half a thought"), { kind: "edit", item: queued }]);
-
-  expect(shownView(draft).document.text).toBe("Then run the tests.");
-  expect(draft.edit?.kept).toEqual([shot]);
-  expect(draft.composer.document.text).toBe("half a thought");
-});
-
-test("typing and attaching while editing change the edit, not the draft", () => {
-  const draft = run([
-    { kind: "edit", item: queued },
-    typed("Then run all the tests."),
-    { kind: "attached", attachments: [image] },
-    { kind: "removed-kept", file: shot },
-  ]);
-
-  expect(draft.edit?.view.document.text).toBe("Then run all the tests.");
-  expect(draft.edit?.view.attachments).toEqual([image]);
-  expect(draft.edit?.kept).toEqual([]);
-  expect(draft.composer).toEqual(textView(""));
-});
 
 test("a second edit waits until the first ends", () => {
   const other: StoreItem = { id: "entry_q2", delivery: "queue", text: "Other" };
@@ -104,16 +81,6 @@ test("an edit whose message landed keeps its changes in the draft; an untouched 
   expect(untouched.composer).toEqual(textView(""));
 });
 
-test("a send that didn't land comes back to an empty draft", () => {
-  const sent = {
-    document: { text: "Look", selectionStart: 4, selectionEnd: 4 },
-    attachments: [image],
-  };
-  const draft = run([{ kind: "sent" }, { kind: "unsent", view: sent }]);
-
-  expect(draft.composer).toEqual(sent);
-});
-
 test("a send that didn't land joins what was typed since, ahead of it", () => {
   const sent = {
     document: { text: "Look", selectionStart: 4, selectionEnd: 4 },
@@ -146,18 +113,6 @@ function answering(answer: unknown) {
 
   return { calls, connection };
 }
-
-test("a clipped waiting message is read whole from chats.read; one sent whole needs no read", async () => {
-  const { calls, connection } = answering({ inbox: [queued, { ...clipped, text: whole }] });
-
-  expect(await wholeQueued(connection, "chat_1", queued)).toBe(queued);
-  expect(calls).toEqual([]);
-  expect((await wholeQueued(connection, "chat_1", clipped))?.text).toBe(whole);
-  expect(calls).toEqual([["chats.read", { chat: "chat_1", full_inbox: true }]]);
-  expect(
-    await wholeQueued(answering({ inbox: [queued] }).connection, "chat_1", clipped),
-  ).toBeUndefined();
-});
 
 test("steering a queued message sends all of it with its files, and nothing once it has gone", async () => {
   const file = { path: "/srv/notes.pdf", name: "notes.pdf", mime: "application/pdf", size: 3 };

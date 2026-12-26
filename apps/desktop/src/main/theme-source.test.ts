@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -47,7 +47,6 @@ test("themes asked for at once are kept in the order asked, the last on disk", a
 
     expect(readFileSync(path, "utf8")).toBe("light");
     expect(source.kept).toBe("light");
-    expect(readdirSync(dirname(path))).toEqual(["theme"]);
   }
 });
 

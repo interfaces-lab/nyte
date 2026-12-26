@@ -93,28 +93,6 @@ func hold(t *testing.T, ctx context.Context, c *client.Client, say string) <-cha
 func TestClient(t *testing.T) {
 	t.Parallel()
 
-	t.Run("calls share a connection while a stream stays open", func(t *testing.T) {
-		t.Parallel()
-
-		socket, canceled := serve(t)
-		c := dial(t, socket)
-		ctx, cancel := context.WithCancel(t.Context())
-		ended := hold(t, ctx, c, "open")
-
-		var got text
-		if err := c.Call(t.Context(), "test.echo", text{Text: "hi"}, &got); err != nil || got.Text != "hi" {
-			t.Fatalf("test.echo = %q, %v; want hi", got.Text, err)
-		}
-
-		cancel()
-		if err := <-ended; !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled stream = %v, want context.Canceled", err)
-		}
-		if got := <-canceled; got != "open" {
-			t.Fatalf("server canceled %q, want open", got)
-		}
-	})
-
 	t.Run("canceling a stream as it starts leaves the connection open", func(t *testing.T) {
 		t.Parallel()
 

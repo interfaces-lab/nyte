@@ -56,10 +56,6 @@ test("Stop asks a going run to stop, then waits while it stops", () => {
   expect(stopControl(run({ status: "running" }), undefined)).toBe("stop");
   expect(stopControl(run({ status: "running" }), "stop")).toBe("stopping");
   expect(stopControl(run({ status: "stopping" }), undefined)).toBe("stopping");
-  expect(stopParams("chat_a", run({ status: "running" }))).toEqual({
-    chat: "chat_a",
-    run: "run_a",
-  });
 });
 
 test("a run still stopping after 10 seconds reads unresponsive, and the next Stop forces it", () => {

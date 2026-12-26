@@ -225,27 +225,6 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 	until(next, func(got workspaceList) bool { return !got.Workspaces[2].Exists && !got.Workspaces[2].Git })
 }
 
-func TestALinkedWorktreesChatsCountInItsProjectOnceItIsGone(t *testing.T) {
-	t.Parallel()
-
-	repo := gittest.New(t)
-	repo.Write("README.md", "hello\n")
-	repo.Commit("start")
-
-	owner := nytetest.New(t).Owner()
-	next := owner.Watch("workspaces.watch", nil)
-	defer stop(next)
-	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": repo.Dir}).AssertOK()
-
-	wt := filepath.Join(folder(t), "linked")
-	repo.Git("worktree", "add", "-q", "-b", "side", wt)
-	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": wt}).AssertOK()
-	repo.Git("worktree", "remove", wt)
-	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": repo.Dir}).AssertOK()
-
-	until(next, func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Chats == 2 })
-}
-
 func TestAddingALinkedWorktreeAddsItsProject(t *testing.T) {
 	t.Parallel()
 

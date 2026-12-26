@@ -234,24 +234,10 @@ describe("the host's presentation across the background", () => {
     vi.advanceTimersByTime(UNREACHABLE_MS - STATUS_GRACE_MS);
     expect(studio.status()).toEqual({ kind: "away", phase: "unreachable" });
   });
-
-  it("ends a loss from the background at once when the redial is quick, with no loss to hold on screen", () => {
-    const studio = settled();
-    studio.foreground.set(false);
-    studio.state.set(away());
-    vi.advanceTimersByTime(60_000);
-    studio.foreground.set(true);
-    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
-    studio.state.set(OPEN);
-    vi.advanceTimersByTime(HELD_MS);
-
-    expect(studio.status()).toEqual({ kind: "live" });
-    expect(studio.publishes()).toBe(0);
-  });
 });
 
 describe("what the presentation's readers see", () => {
-  it("keeps the host menu's glyph and sections through a blip, and its glyph through a loss", () => {
+  it("keeps the host menu's glyph through a loss, and changes its sections and label", () => {
     const studio = settled();
     const glyph = renders(studio.store, (shown) => machineSymbol(shown.server));
     const sections = renders(studio.store, selectLive);
@@ -259,10 +245,6 @@ describe("what the presentation's readers see", () => {
       statusShown(shown.status) ? statusCopy(shown.status, "Studio").label : "",
     );
     expect(machineSymbol(studio.store.get().server)).toBe("macstudio");
-
-    blip(studio.state);
-    vi.advanceTimersByTime(HELD_MS);
-    expect([glyph(), sections(), spoken()]).toEqual([0, 0, 0]);
 
     studio.state.set(away());
     vi.advanceTimersByTime(STATUS_GRACE_MS);

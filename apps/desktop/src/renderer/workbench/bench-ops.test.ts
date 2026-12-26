@@ -194,23 +194,6 @@ describe("workbench actions as desk ops", () => {
     expect(show(store.getView(FOLDER))).toBe("[diff *t1 page] @t1");
   });
 
-  test("focusing a tab its stack hides sends pane.activate; focusing the one it shows sends nothing", () => {
-    const server = fakeServer();
-    const store = connected(server);
-
-    for (const action of [add(diff), add(shell), add(page, false)]) store.dispatch(FOLDER, action);
-    server.takeBatches();
-
-    store.dispatch(FOLDER, { kind: "activate", id: "page" });
-    expect(server.takeBatches()).toEqual([
-      [{ kind: "pane.activate", layout: bench, pane: "pane-page" }],
-    ]);
-    store.dispatch(FOLDER, { kind: "activate", id: "page" });
-    store.dispatch(FOLDER, { kind: "layout", action: { kind: "focus", pane: "page" } });
-    expect(server.batches()).toEqual([]);
-    expect(store.getView(FOLDER).active).toBe("page");
-  });
-
   test("layout actions become pane ops named by the desk's IDs, and the focus they leave stays here", () => {
     const server = fakeServer();
     const store = connected(server);

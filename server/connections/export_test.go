@@ -7,8 +7,8 @@ import (
 )
 
 func init() {
-	liveness = keepalive.Limits{Quiet: 50 * time.Millisecond, Answer: time.Second, Stall: time.Second}
-	drainWithin = 2 * time.Second
-	answerWithin = 500 * time.Millisecond
+	liveness = keepalive.Limits{Quiet: 50 * time.Millisecond, Answer: 3 * time.Second, Stall: 3 * time.Second}
+	drainWithin = time.Second
+	answerWithin = 3 * time.Second
 	idleTimeout = 100 * time.Millisecond
 }

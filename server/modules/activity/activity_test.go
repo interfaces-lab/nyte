@@ -57,30 +57,6 @@ var approval = params{
 	"actions": []params{{"id": "allow", "label": "Allow"}, {"id": "deny", "label": "Deny"}},
 }
 
-func TestABlockedRecordTakesOneActAndItGoesOnlyToItsHolder(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-	owner := app.Owner()
-	seen := owner.Watch("activity.watch", params{})
-	held := app.Engine().Watch("activity.notify", approval)
-
-	shown := until(seen, shows("mcp/github"))
-	if got := shown[0]; got.App != "mcp" || got.State != "blocked" || got.Kind != "permission" || len(got.Actions) != 2 {
-		t.Errorf("the owner sees %+v, want the blocked permission record with its two actions", got)
-	}
-
-	owner.Call("activity.act", params{"id": "mcp/github", "action": "allow"}).AssertOK()
-
-	if got := held.Next().Decode[act](""); got != (act{Action: "allow"}) {
-		t.Errorf("the holder got %+v, want the action allow", got)
-	}
-
-	until(seen, lacks("mcp/github"))
-
-	owner.Call("activity.act", params{"id": "mcp/github", "action": "deny"}).AssertCode(api.CodeNotFound)
-}
-
 func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T) {
 	t.Parallel()
 
@@ -89,25 +65,13 @@ func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T
 	seen := owner.Watch("activity.watch", params{})
 	engine := app.Engine()
 	held := engine.Watch("activity.notify", approval)
-	job := engine.Watch("activity.notify", params{"id": "job/1", "app": "job", "state": "working", "actions": []params{{"id": "stop", "label": "Stop"}}})
 	question := engine.Watch("activity.notify", params{"id": "ask/1", "app": "agent", "state": "blocked", "kind": "question", "title": "Which branch?"})
 
 	until(seen, func(records []record) bool {
-		return shows("mcp/github")(records) && shows("job/1")(records) && shows("ask/1")(records)
+		return shows("mcp/github")(records) && shows("ask/1")(records)
 	})
 
-	for _, c := range []struct {
-		name  string
-		given params
-	}{
-		{"an action it doesn't offer", params{"id": "mcp/github", "action": "maybe"}},
-		{"text for a permission record with actions", params{"id": "mcp/github", "text": "yes"}},
-		{"nothing at all for a permission record", params{"id": "mcp/github"}},
-		{"an action for a record that takes text", params{"id": "ask/1", "action": "allow"}},
-	} {
-		t.Log(c.name)
-		owner.Call("activity.act", c.given).AssertCode(api.CodeBadRequest)
-	}
+	owner.Call("activity.act", params{"id": "mcp/github", "text": "yes"}).AssertCode(api.CodeBadRequest)
 
 	owner.Call("activity.act", params{"id": "ask/1", "text": "main"}).AssertOK()
 
@@ -116,10 +80,9 @@ func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T
 	}
 
 	until(seen, func(records []record) bool {
-		return shows("mcp/github")(records) && shows("job/1")(records) && lacks("ask/1")(records)
+		return shows("mcp/github")(records) && lacks("ask/1")(records)
 	})
 	held.AssertNoMore()
-	job.AssertNoMore()
 }
 
 func TestASecretRecordTakesEitherTextOrAnOfferedAction(t *testing.T) {

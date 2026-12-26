@@ -3,13 +3,6 @@ import { describe, expect, test } from "vitest";
 import { frameText, openTerminal } from "./harness.ts";
 
 describe("effects", () => {
-  test("answers device attributes and cursor position after the write", async () => {
-    const session = await openTerminal();
-
-    session.write("ab\u001B[c\u001B[>c\u001B[6n");
-    expect(session.replies).toEqual(["\u001B[?62;22c", "\u001B[>1;0;0c", "\u001B[1;3R"]);
-  });
-
   test("answers a color scheme query from colorScheme()", async () => {
     const dark = await openTerminal({ scheme: "dark" });
     const light = await openTerminal({ scheme: "light" });

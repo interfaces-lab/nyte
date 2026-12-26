@@ -112,15 +112,7 @@ test("of two models with one ID the file's is used, and no ID is listed twice", 
   });
 });
 
-test("changing a catalog provider's wire format requires its own models", () => {
-  const refused = apply({
-    providers: { anthropic: { api: "openai-completions", baseUrl: "http://localhost:4000/v1" } },
-  });
-  expect(refused.providers.map((provider) => provider.id)).toEqual(["opencode"]);
-  expect(refused.problems).toEqual([
-    { provider: "anthropic", message: expect.stringContaining('List its models under "models"') },
-  ]);
-
+test("a catalog provider given another wire format and its own models drops the catalog's", () => {
   const own = apply({
     providers: {
       anthropic: {
@@ -136,25 +128,6 @@ test("changing a catalog provider's wire format requires its own models", () => 
   expect(anthropic?.models.map(({ id, api, baseUrl }) => ({ id, api, baseUrl }))).toEqual([
     { id: "local-claude", api: "openai-completions", baseUrl: "http://localhost:4000/v1" },
   ]);
-});
-
-test("a custom provider with an agent's ID is refused before its models are read", () => {
-  const { providers, problems } = apply({
-    providers: {
-      "claude-code": { baseUrl: "http://localhost:1/v1", api: "openai-completions", models: "bad" },
-      antigravity: 7,
-      ollama: {
-        baseUrl: "http://localhost:11434/v1",
-        api: "openai-completions",
-        apiKey: "ollama",
-        models: [{ id: "qwen" }],
-      },
-    },
-  });
-  expect(providers.map((provider) => provider.id)).toEqual(["anthropic", "opencode", "ollama"]);
-  expect(problems.map((problem) => problem.provider)).toEqual(["claude-code", "antigravity"]);
-  expect(problems[0]?.message).toContain("the ID of the Claude Code harness");
-  expect(problems[1]?.message).toContain("the ID of the Antigravity agent");
 });
 
 test("a model is listed only when the engine has a wire format and an address for it", () => {

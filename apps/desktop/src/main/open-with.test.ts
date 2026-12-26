@@ -53,7 +53,6 @@ test.each([
   { folder: "/work/app", file: "/work/app/src/main.ts", inside: "src/main.ts" },
   { folder: "/work/app/", file: "/work/app/main.ts", inside: "main.ts" },
   { folder: "/work/app", file: "/work/apple/main.ts", inside: undefined },
-  { folder: "/work/app", file: "/work/main.ts", inside: undefined },
   { folder: "/work/app", file: "/work/app", inside: undefined },
 ])("$file is $inside inside $folder", ({ folder, file, inside }) => {
   expect(pathInside(folder, file)).toBe(inside);

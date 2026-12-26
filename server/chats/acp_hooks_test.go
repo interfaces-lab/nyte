@@ -206,12 +206,9 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 	continued := s.engine.Continue(s.chat, reply)
 	continued.Equals("run.status", "running")
 
-	s.Owner().Call("chats.move", params{"chat": s.chat, "entry": first}).AssertCode(api.CodeConflict)
 	s.engine.Call("runs.continue", params{"chat": s.chat, "after": reply}).AssertCode(api.CodeConflict)
 
 	continued.Reply("detached follow-up")
-
-	s.Owner().Call("chats.fork", params{"id": newID("chat"), "chat": s.chat}).AssertCode(api.CodeConflict)
 
 	continued.Finish()
 

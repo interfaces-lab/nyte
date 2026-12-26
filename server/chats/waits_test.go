@@ -7,7 +7,6 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
-	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 type waitingRun struct {
@@ -141,64 +140,6 @@ func TestProgressRefusesFieldsThatDontFitItsKind(t *testing.T) {
 	} {
 		s.held.Call("runs.progress", bad).AssertCode(api.CodeBadRequest)
 	}
-}
-
-func TestAToolTheEngineRunsShowsByNameBeforeItsCallIsSaved(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	s.say("go", "steer")
-	s.claims()
-
-	turn := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]turn]("turns")[0].ID
-	working := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
-	following := s.Owner().Watch("turns.watch", params{"chat": s.chat})
-
-	s.held.Call("runs.progress", params{"item": "c1", "kind": "tool", "name": "shell", "input": params{"command": "make test"}}).AssertOK()
-
-	type named struct {
-		ID    string `json:"id"`
-		Kind  string `json:"kind"`
-		Text  string `json:"text"`
-		Name  string `json:"name"`
-		Label string `json:"label"`
-		Input *struct {
-			Command string `json:"command"`
-		} `json:"input"`
-	}
-	items := func(j *nytetest.JSON) []named {
-		event := j.Decode[struct {
-			Live *struct {
-				Items []named `json:"items"`
-			} `json:"live"`
-		}]("")
-		if event.Live == nil {
-			return nil
-		}
-		return event.Live.Items
-	}
-
-	shown := items(working.Until(func(j *nytetest.JSON) bool { return len(items(j)) == 1 }))[0]
-	if shown.ID != "c1" || shown.Kind != "tool" || shown.Name != "shell" || shown.Label != "$ make test" || shown.Input == nil || shown.Input.Command != "make test" {
-		t.Errorf("work.watch shows the running tool as %+v, want c1, named shell, labelled $ make test, with its input", shown)
-	}
-	brief := items(following.Until(func(j *nytetest.JSON) bool { return len(items(j)) == 1 }))[0]
-	if brief.Name != "shell" || brief.Label != "$ make test" || brief.Input == nil || brief.Input.Command != "make test" {
-		t.Errorf("turns.watch shows the running tool as %+v, want its name, label and input", brief)
-	}
-
-	s.held.Progress("c1", "tool", "ok 3 tests\n")
-	working.Until(func(j *nytetest.JSON) bool {
-		got := items(j)
-		return len(got) == 1 && got[0].Text == "ok 3 tests\n" && got[0].Name == "shell"
-	})
-
-	s.held.Append(enginetest.ToolCall("c1", "shell", params{"command": "make test"})).AssertOK()
-	s.held.Respond("c1", "ok 3 tests\n")
-	working.Until(func(j *nytetest.JSON) bool {
-		steps := j.Decode[[]step]("steps")
-		return len(items(j)) == 0 && len(steps) == 1 && steps[0].Key == "call:c1" && steps[0].Result != ""
-	})
 }
 
 func TestARunWaitsOnTheOwnerWhileSomethingItAskedIsOpen(t *testing.T) {

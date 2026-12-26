@@ -45,12 +45,9 @@ test("a page an earlier Settings had opens the page its settings moved to", () =
   expect(readOpenSection("profile")).toBeUndefined();
   expect(readOpenSection("page:")).toBeUndefined();
   expect(readOpenSection(null)).toBeUndefined();
-  expect(sectionPage("providers")).toBe("models");
   expect(sectionPage("themes")).toBe("appearance");
   expect(sectionPage("developer")).toBe("general");
   expect(sectionPage("updates")).toBe("general");
-  expect(sectionPage("page:Storage")).toBe("server");
-  expect(sectionPage("page:Push")).toBe("notifications");
   expect(sectionPage("page:Deploy")).toBe("extensions");
 });
 

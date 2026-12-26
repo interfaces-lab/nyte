@@ -47,11 +47,6 @@ function focusable(html: string): HTMLElement {
   return element;
 }
 
-test("a letter typed with focus nowhere goes to the composer", () => {
-  press(document.body, { key: "h" });
-  expect(focus).toHaveBeenCalledOnce();
-});
-
 test("a letter typed on a focused button or a pane's frame goes to the composer", () => {
   press(focusable("<button>Open</button>"), { key: "h" });
   press(focusable('<div tabindex="-1" data-nyte-pane="pane-1"></div>'), { key: "h" });

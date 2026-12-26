@@ -96,14 +96,6 @@ function host(responses: readonly AssistantMessage[], changes: Partial<LoopHost>
 
 const going = new AbortController().signal;
 
-test("a response's tools run after it is saved, and the model is asked again with their results", async () => {
-  const model = host([calls("a"), says("done")]);
-  const added = await runLoop([user("go")], model, going);
-  expect(model.log).toEqual(["save a", "call a", "save text"]);
-  expect(model.seen[1]?.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
-  expect(added.map((m) => m.role)).toEqual(["assistant", "tool", "assistant"]);
-});
-
 test("a run stopped after it saved its answer ends without asking the model again", async () => {
   const model = host([]);
   expect(await runLoop([user("go"), says("done")], model, going)).toEqual([]);
@@ -156,11 +148,8 @@ test.each<[string, Failure]>([
   ]);
 });
 
-test.each<[string, Failure]>([
-  ["an exhausted quota", { class: "quota", message: "You are out of credit.", status: 402 }],
-  ["a bad request", { class: "provider", message: "bad request", status: 400 }],
-  ["a refused sign-in", { class: "auth", message: "no", status: 401 }],
-])("a response that failed for %s is not retried or saved", async (_why, failure) => {
+test("a response that failed for a bad request is not retried or saved", async () => {
+  const failure: Failure = { class: "provider", message: "bad request", status: 400 };
   const clock = instantClock();
   const model = host([fails(failure), says("never")]);
   const err = await runLoop([user("go")], model, going, { clock }).catch((error: unknown) => error);

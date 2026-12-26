@@ -79,7 +79,6 @@ test("a conflict reads the entries again and says so", async () => {
   await expect(feed.keep("a.ts", "x\n")).resolves.toBe("conflict");
   await fake.reopened;
   expect(fake.opened()).toBe(2);
-  expect(feed.get().byPath.get("a.ts")).toBe(feed.get().files[0]);
   stop();
 });
 

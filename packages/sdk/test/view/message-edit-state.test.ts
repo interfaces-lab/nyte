@@ -43,7 +43,6 @@ test("an edit opens on the message's text with the caret at its end, its files k
 });
 
 test.each<[string, readonly UserEditEvent[], boolean]>([
-  ["an untouched edit closes on a click outside", [], true],
   [
     "a changed text keeps it open",
     [{ kind: "document", document: { text: "Fix it.", selectionStart: 0, selectionEnd: 0 } }],

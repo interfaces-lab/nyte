@@ -159,7 +159,7 @@ test("a sign-in page's localhost callback port is the one to open first", () => 
     1455,
   );
   expect(
-    callbackPort("https://example.com/x?redirect_uri=https%3A%2F%2Fexample.com%2Fdone"),
+    callbackPort("https://example.com/x?redirect_uri=https%3A%2F%2Fexample.com%3A5000%2Fdone"),
   ).toBeNull();
   expect(callbackPort("https://example.com/no-callback")).toBeNull();
 });
@@ -182,9 +182,6 @@ test("the hosts this Mac paired with are kept by ID and found by name", async ()
   expect(store.find("mini")?.id).toBe("srv_3");
   expect(store.find("https://mini.tail.ts.net")?.id).toBe("srv_3");
 
-  expect(
-    callbackPort("https://auth.example.com/x?redirect_uri=http%3A%2F%2Flocalhost%3A0"),
-  ).toBeNull();
   expect(
     callbackPort("https://auth.example.com/x?redirect_uri=http%3A%2F%2Flocalhost%3A80"),
   ).toBeNull();

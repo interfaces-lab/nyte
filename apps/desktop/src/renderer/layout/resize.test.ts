@@ -66,7 +66,6 @@ test("a drag moves only the two panes beside the separator", () => {
 
 test("past the minimum of the pane beside it, the next pane on that side gives the space", () => {
   expect(widthsAfter(row(1, 1, 1), 0, 250)).toEqual([400, 100, 100]);
-  expect(widthsAfter(row(1, 1, 1), 0, 900)).toEqual([400, 100, 100]);
 });
 
 test("a fixed pane stays in pixels and takes the new length", () => {

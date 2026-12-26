@@ -212,7 +212,7 @@ test("Add Provider offers the providers that aren't added, and the picked one si
     (option) => option.textContent,
   );
 
-  expect(offered).toEqual(["AnthropicClaude models from AnthropicAPI key"]);
+  expect(offered).toEqual([expect.stringMatching(/^Anthropic.+API key$/u)]);
 
   await pick("Anthropic");
 

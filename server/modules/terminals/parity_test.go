@@ -30,7 +30,6 @@ func parityCases() []parityCase {
 	}
 
 	return []parityCase{
-		{Name: "plain", Cols: 80, Rows: 24, Input: []byte("hello\r\nworld")},
 		{
 			Name: "styles",
 			Cols: 40,

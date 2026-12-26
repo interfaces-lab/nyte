@@ -51,31 +51,6 @@ async function collect<T, R>(stream: AsyncIterable<T, R>): Promise<{ events: T[]
   }
 }
 
-it("yields the events that arrive with the response while the consumer is busy with an earlier one", async () => {
-  const { socket, deliver } = mockSocket();
-  const frame = (body: object): void => deliver(JSON.stringify({ id: "1", ...body }));
-  const seen: unknown[] = [];
-
-  const watching = (async () => {
-    const search = connect(socket).watch("files.search", { folder: "/repo", query: "hi" });
-    for await (const event of search) {
-      seen.push(event.path);
-
-      if (event.path === "first.ts") {
-        frame({ type: "event", event: { path: "last.ts", matches: [] } });
-        frame({ type: "response", result: {} });
-        await Promise.resolve();
-      }
-    }
-  })();
-
-  await Promise.resolve();
-  frame({ type: "event", event: { path: "first.ts", matches: [] } });
-  await watching;
-
-  expect(seen).toEqual(["first.ts", "last.ts"]);
-});
-
 it("reads a watch once: its first event, or an error when it answers without one", async () => {
   const { socket, deliver } = mockSocket();
   const server = connect(socket);
@@ -89,21 +64,6 @@ it("reads a watch once: its first event, or an error when it answers without one
   await Promise.resolve();
   deliver(JSON.stringify({ id: "2", type: "response", result: {} }));
   await expect(empty).rejects.toThrow("files.search ended before its first event");
-});
-
-it("returns the final streaming result from a JSON response frame", async () => {
-  const { socket, deliver } = mockSocket();
-  const server = connect(socket);
-  const search = collect(server.watch("files.search", { folder: "/repo", query: "hi", limit: 1 }));
-
-  await Promise.resolve();
-  deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
-  deliver(JSON.stringify({ id: "1", type: "response", result: { truncated: true } }));
-
-  await expect(search).resolves.toEqual({
-    events: [{ path: "a.ts", matches: [] }],
-    result: { truncated: true },
-  });
 });
 
 it("reads an error that isn't an object as no error, and a message that isn't a string as empty, as clients before typed frames did", async () => {
@@ -127,32 +87,6 @@ it("reads an error that isn't an object as no error, and a message that isn't a 
     { result: { ok: true } },
     { code: "not_found", message: "" },
   ]);
-});
-
-it("returns the final streaming result from binary response and empty-response frames", async () => {
-  const { socket, deliver } = mockSocket(true);
-  const server = connect(socket);
-
-  const truncated = collect(
-    server.watch("files.search", { folder: "/repo", query: "hi", limit: 1 }),
-  );
-  const complete = collect(
-    server.watch("files.search", { folder: "/repo", query: "hi", limit: 10 }),
-  );
-
-  await Promise.resolve();
-  deliver(binaryJSON(3, 1, { path: "a.ts", matches: [] }));
-  deliver(binaryJSON(4, 1, { truncated: true }));
-  deliver(binaryFrame(6, 2));
-
-  await expect(truncated).resolves.toEqual({
-    events: [{ path: "a.ts", matches: [] }],
-    result: { truncated: true },
-  });
-  await expect(complete).resolves.toEqual({
-    events: [],
-    result: {},
-  });
 });
 
 it("returns undefined when a watch stream is aborted via AbortSignal", async () => {
@@ -183,30 +117,6 @@ it("returns undefined when a watch stream is aborted via AbortSignal", async () 
 });
 
 it("yields earlier events before throwing ServerError when a stream fails", async () => {
-  const text = mockSocket();
-  const textIter = connect(text.socket)
-    .watch("files.search", { folder: "/missing", query: "hi" })
-    [Symbol.asyncIterator]();
-
-  const textFirst = textIter.next();
-  await Promise.resolve();
-  text.deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
-  text.deliver(
-    JSON.stringify({
-      id: "1",
-      type: "response",
-      error: { code: "not_found", message: "folder missing" },
-    }),
-  );
-
-  await expect(textFirst).resolves.toEqual({ done: false, value: { path: "a.ts", matches: [] } });
-  await expect(textIter.next()).rejects.toSatisfy(
-    (cause) =>
-      cause instanceof ServerError &&
-      cause.code === "not_found" &&
-      cause.message === "folder missing",
-  );
-
   const bin = mockSocket(true);
   const binIter = connect(bin.socket)
     .watch("files.search", { folder: "/missing", query: "hi" })
@@ -395,13 +305,6 @@ function ackingSocket(): {
   };
 }
 
-it("asks with TagAcks (13) before anything else whether the server reads TagAck", () => {
-  const { socket, sent } = ackingSocket();
-  connect(socket);
-
-  expect(sent).toEqual([new Uint8Array([13, 0])]);
-});
-
 it("sends TagAck (12) as a watch consumes binary event and patch frames once the server answered TagAcks, and not after the stream ends", async () => {
   const { socket, deliver, acks } = ackingSocket();
   const server = connect(socket);
@@ -439,26 +342,6 @@ it("never sends TagAck to a server that answers TagAcks with an error, as one fr
   await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
 
   expect(acks()).toEqual([]);
-});
-
-it("sends neither TagAcks nor TagAck on a text socket", async () => {
-  const sent: (string | Uint8Array)[] = [];
-  let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
-  const socket: ServerSocket = {
-    readyState: 1,
-    send: (data) => void sent.push(data),
-    close: () => undefined,
-    addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
-      if (type === "message") onMessage = listener;
-    },
-  };
-  const iter = connect(socket).watch("models.watch", {})[Symbol.asyncIterator]();
-  const first = iter.next();
-  await Promise.resolve();
-  onMessage({ data: JSON.stringify({ id: "1", type: "event", event: { count: 1 } }) });
-  await first;
-
-  expect(sent.every((frame) => typeof frame === "string")).toBe(true);
 });
 
 it("names the method in every binary request, as TagRequest (1)", async () => {

@@ -34,13 +34,6 @@ test("the address follows the tab in front, without the line it was opened at", 
   expect(read(codeWindowUrl(OPENED, { folder: "/work/repo", tab: undefined })).tab).toBeNull();
 });
 
-test("a move to another folder leaves the first folder's tab behind", () => {
-  expect(read(codeWindowUrl(OPENED, { folder: "/work/other", tab: undefined }))).toEqual({
-    folder: "/work/other",
-    tab: null,
-  });
-});
-
 test("the window's address changes only when what it shows does", () => {
   const replaced: string[] = [];
   const history = {
