@@ -46,6 +46,6 @@ export function useWindowRuns(input: {
       send: tests.send,
       debug: debug.debug,
       sendStop: debug.send,
-    } satisfies Omit<ComponentProps<typeof CodeProviders>, "children">,
+    } satisfies Omit<ComponentProps<typeof CodeProviders>, "children" | "problems">,
   };
 }

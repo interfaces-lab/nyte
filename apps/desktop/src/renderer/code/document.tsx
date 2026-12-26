@@ -35,7 +35,9 @@ import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { useDisplayMode } from "./appearance.ts";
 import { useIntellisense } from "../language/intellisense.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
+import { diagnosticMarkers } from "../language/lsp.ts";
 import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
+import { RunProblemsContext } from "./run-problems.ts";
 import { editorSemanticColors, SemanticColoring } from "./semantic-paint.ts";
 import type { SemanticSource } from "./semantic-paint.ts";
 import { servedLanguage } from "../language/languages.ts";
@@ -138,7 +140,13 @@ function DocumentSession(
   const [load, setLoad] = useState<DocumentLoad>(
     seed === undefined ? { kind: "loading" } : { kind: "ready" },
   );
-  const [diagnosticItems, setDiagnosticItems] = useState<readonly DiagnosticItem[]>([]);
+  const [reported, setReported] = useState<readonly DiagnosticItem[]>([]);
+  const { during } = use(RunProblemsContext);
+  const diagnosticItems = reported.map((item) => {
+    const runs = during(item);
+
+    return runs === undefined ? item : { ...item, during: runs };
+  });
   const mode = useDisplayMode(settings);
   const codeFontSize = useDeviceSetting(settings.codeFontSize);
   const lineNumbers = useDeviceSetting(settings.fileLineNumbers);
@@ -210,6 +218,15 @@ function DocumentSession(
     latestCallbacks.set(input);
     latestIntellisense.set(intellisense);
   });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the editor's underlines are its own, set as problems come and as the runs they appeared during end
+  useLayoutEffect(() => {
+    const markers = diagnosticMarkers(diagnosticItems);
+
+    markersRef.current = markers;
+    getEditor()?.setMarkers(markers);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- getEditor reads a ref
+  }, [diagnosticItems]);
 
   const loadSymbolsNow = (): void => {
     clearTimeout(symbolTimer.current);
@@ -358,11 +375,9 @@ function DocumentSession(
     });
     const stopDiagnostics = new AbortController();
 
-    void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found, markers) => {
-      markersRef.current = markers;
-      setDiagnosticItems(found.items);
+    void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found) => {
+      setReported(found.items);
       latestCallbacks.get().onDiagnostics(found);
-      getEditor()?.setMarkers(markers);
     });
 
     return () => {

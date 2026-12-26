@@ -45,6 +45,16 @@ partial: 1 error; typescript checked 1 file; not checked: oxlint (declared in .n
 
 Trust is of the folder, not of one version of the file. Trusting a folder lets it run commands as you, as a `Makefile` or a `package.json` script you run does.
 
+## Problems during a run [#during-a-run]
+
+While an agent works in a folder, a problem that appears after a file changes on disk is listed under **Appeared during a run**, with the chat's name. It has a dotted grey underline and is in neither the error nor the warning count. The files a run changes are checked whether or not they are open, up to 100 at a time.
+
+- **When the run ends**, what is left is a problem like any other.
+- **What you type** is yours: a problem that follows your own edit is an ordinary one, though a run is going.
+- **May be older** marks a problem in a file that was not checked before the run.
+
+The list says when a problem appeared, not that the agent made it or will fix it.
+
 ## Checks after a run [#after-a-run]
 
 When a run that changed files ends, the server checks what it changed and keeps the result with the run, for you. The agent is told nothing: the result is in no message, no tool result, and no prompt. When errors are new, the turn shows a row such as `2 new errors in server/modules/code`. It opens to each finding and to what was not checked. A run with no error to show has no row, also when its check was partial, did not end, or could not be made.

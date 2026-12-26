@@ -17,6 +17,8 @@ import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
 import { ProblemsCheck } from "./problems.ts";
 import type { Problem, ProblemsState } from "./problems.ts";
+import type { RunProblems } from "./run-problems.ts";
+import type { DuringRun } from "../language/lsp.ts";
 
 type ProblemEntry = Problem;
 
@@ -30,6 +32,7 @@ interface ProblemsSource {
 }
 
 interface ProblemsPanelProps extends ProblemsSource {
+  readonly runs: RunProblems;
   readonly onSelect: (path: string, line: number, column: number) => void;
   readonly onClose: () => void;
 }
@@ -109,10 +112,100 @@ function useProblems(source: ProblemsSource): ProblemsState {
   return checks ? state : { checked: { problems: diagnostics, note: undefined }, waiting: false };
 }
 
-export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelProps): ReactElement {
+interface RunGroup {
+  readonly chats: DuringRun["chats"];
+  readonly problems: { readonly entry: ProblemEntry; readonly older: boolean }[];
+}
+
+function splitByRun(
+  entries: readonly ProblemEntry[],
+  runs: RunProblems,
+): { readonly settled: readonly ProblemEntry[]; readonly groups: readonly RunGroup[] } {
+  const settled: ProblemEntry[] = [];
+  const groups = new Map<string, RunGroup>();
+
+  for (const entry of entries) {
+    const during = runs.during(entry);
+
+    if (during === undefined) {
+      settled.push(entry);
+      continue;
+    }
+    const key = JSON.stringify(during.chats);
+    const group = groups.get(key) ?? { chats: during.chats, problems: [] };
+
+    groups.set(key, group);
+    group.problems.push({ entry, older: during.older });
+  }
+
+  return { settled, groups: [...groups.values()] };
+}
+
+function uncheckedFiles(paths: readonly string[]): string {
+  const named = paths.slice(0, 2).map(baseName).join(", ");
+  const rest = paths.length - 2;
+
+  return `Changed during a run and not checked: ${named}${rest > 0 ? ` and ${String(rest)} more` : ""}.`;
+}
+
+function ProblemRow({
+  entry,
+  muted = false,
+  older = false,
+  onSelect,
+}: {
+  readonly entry: ProblemEntry;
+  readonly muted?: boolean;
+  readonly older?: boolean;
+  readonly onSelect: ProblemsPanelProps["onSelect"];
+}): ReactElement {
+  const origin = formatSourceCode(entry.source, entry.code);
+  const location = `${baseName(entry.path)}:${String(entry.line)}`;
+  const fullLocation = `${entry.path}:${String(entry.line)}:${String(entry.column)}`;
+
+  return (
+    <Row interactive title={`${entry.message}\n${fullLocation}`}>
+      <Row.Primary
+        aria-label={`${entry.severity}: ${entry.message}, ${fullLocation}${older ? ", may be older than the run" : ""}`}
+        onClick={() => onSelect(entry.path, entry.line, entry.column)}
+      >
+        <Row.Leading>
+          <DiagnosticIcon severity={entry.severity} size="sm" muted={muted} />
+        </Row.Leading>
+        <Row.Label>
+          <span {...props(muted && styles.muted)}>{entry.message}</span>
+        </Row.Label>
+        {origin !== null && <span {...props(styles.origin, truncate)}>{origin}</span>}
+        <Row.Meta>
+          {older && (
+            <span title="This file wasn’t checked before the run" {...props(text.sm, styles.older)}>
+              May be older
+            </span>
+          )}
+          <span {...props(styles.location)}>{location}</span>
+        </Row.Meta>
+      </Row.Primary>
+    </Row>
+  );
+}
+
+function rowKey(entry: ProblemEntry, index: number): string {
+  return `${entry.path}:${String(entry.line)}:${String(entry.column)}:${entry.severity}:${String(index)}`;
+}
+
+export function ProblemsPanel({
+  runs,
+  onSelect,
+  onClose,
+  ...source
+}: ProblemsPanelProps): ReactElement {
   const [filter, setFilter] = useState<ProblemFilter>("all");
   const { checked, waiting } = useProblems(source);
-  const diagnostics = checked?.problems ?? [];
+  const open = new Set(source.paths);
+  const { settled: diagnostics, groups } = splitByRun(
+    [...(checked?.problems ?? []), ...runs.found.filter(({ path }) => !open.has(path))],
+    runs,
+  );
 
   const errorCount = diagnostics.filter((entry) => entry.severity === "error").length;
   const warningCount = diagnostics.filter((entry) => entry.severity === "warning").length;
@@ -177,6 +270,15 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
           {checked.note}
         </p>
       )}
+      {runs.unchecked.length > 0 && (
+        <p
+          role="note"
+          title={runs.unchecked.join("\n")}
+          {...props(text.sm, styles.note, hairline.blockEnd)}
+        >
+          {uncheckedFiles(runs.unchecked)}
+        </p>
+      )}
       <div aria-busy={checked === undefined} {...props(styles.list)}>
         {checked === undefined ? (
           waiting && (
@@ -185,7 +287,8 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
               Checking open files…
             </p>
           )
-        ) : diagnostics.length === 0 && checked.nothing === true ? null : visible.length === 0 ? (
+        ) : diagnostics.length === 0 &&
+          (checked.nothing === true || groups.length > 0) ? null : visible.length === 0 ? (
           <p {...props(text.sm, styles.empty)}>
             {diagnostics.length === 0
               ? checked.note === undefined
@@ -196,34 +299,38 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
                 : "No warnings."}
           </p>
         ) : (
-          visible.map((entry, index) => {
-            const origin = formatSourceCode(entry.source, entry.code);
-            const location = `${baseName(entry.path)}:${String(entry.line)}`;
-            const fullLocation = `${entry.path}:${String(entry.line)}:${String(entry.column)}`;
-
-            return (
-              <Row
-                key={`${entry.path}:${String(entry.line)}:${String(entry.column)}:${entry.severity}:${String(index)}`}
-                interactive
-                title={`${entry.message}\n${fullLocation}`}
-              >
-                <Row.Primary
-                  aria-label={`${entry.severity}: ${entry.message}, ${fullLocation}`}
-                  onClick={() => onSelect(entry.path, entry.line, entry.column)}
-                >
-                  <Row.Leading>
-                    <DiagnosticIcon severity={entry.severity} size="sm" />
-                  </Row.Leading>
-                  <Row.Label>{entry.message}</Row.Label>
-                  {origin !== null && <span {...props(styles.origin, truncate)}>{origin}</span>}
-                  <Row.Meta>
-                    <span {...props(styles.location)}>{location}</span>
-                  </Row.Meta>
-                </Row.Primary>
-              </Row>
-            );
-          })
+          visible.map((entry, index) => (
+            <ProblemRow key={rowKey(entry, index)} entry={entry} onSelect={onSelect} />
+          ))
         )}
+        {groups.map(({ chats, problems }) => (
+          <section
+            key={JSON.stringify(chats)}
+            aria-label={`Appeared during a run: ${chats.map(({ title }) => title).join(", ")}`}
+            {...props(styles.group)}
+          >
+            <header {...props(text.sm, styles.groupHead)}>
+              <span {...props(styles.groupTitle)}>Appeared during a run ({problems.length})</span>
+              {chats.map(({ title, waiting: asks }, index) => (
+                <span key={`${title}:${String(index)}`}>
+                  {title} · {asks ? "waiting for your answer" : "still working"}
+                </span>
+              ))}
+            </header>
+            {problems
+              .filter(({ entry }) => matchesFilter(entry, filter))
+              .toSorted((left, right) => compareProblems(left.entry, right.entry))
+              .map(({ entry, older }, index) => (
+                <ProblemRow
+                  key={rowKey(entry, index)}
+                  entry={entry}
+                  muted
+                  older={older}
+                  onSelect={onSelect}
+                />
+              ))}
+          </section>
+        ))}
       </div>
     </section>
   );
@@ -290,6 +397,17 @@ const styles = create({
     color: role.contentSecondary,
     textWrap: "pretty",
   },
+  muted: { color: role.contentSecondary },
+  older: { color: role.contentTertiary, marginInlineEnd: space.s2 },
+  group: { display: "flex", flexDirection: "column", gap: space.px, paddingBlockStart: space.s3 },
+  groupHead: {
+    display: "flex",
+    flexDirection: "column",
+    paddingBlockEnd: space.s1,
+    paddingInline: space.s1_5,
+    color: role.contentTertiary,
+  },
+  groupTitle: { color: role.contentSecondary, fontWeight: type.weightMedium },
   origin: {
     flexShrink: 1,
     maxWidth: 160,

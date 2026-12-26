@@ -27,6 +27,13 @@ interface DiagnosticSummary {
   readonly warnings: number;
 }
 
+/** The runs that were going when a problem appeared, and still are. */
+export interface DuringRun {
+  readonly chats: readonly { readonly title: string; readonly waiting: boolean }[];
+  /** Its file was not checked before the run, so the problem may have been there. */
+  readonly older: boolean;
+}
+
 export interface DiagnosticItem {
   readonly path: string;
   readonly line: number;
@@ -38,6 +45,7 @@ export interface DiagnosticItem {
   readonly range: LspRange;
   /** As its server sent it, which is how the server takes it back. */
   readonly raw: Record<string, unknown>;
+  readonly during?: DuringRun;
 }
 
 export interface DefinitionTarget {
@@ -306,21 +314,12 @@ export function parseLspDiagnostics(
 } {
   let errors = 0;
   let warnings = 0;
-  const markers: Marker[] = [];
   const items: DiagnosticItem[] = [];
   for (const item of raw) {
     const parsed = parseDiagnostic(item);
     if (parsed === undefined) continue;
     if (parsed.severity === "error") errors += 1;
     else if (parsed.severity === "warning") warnings += 1;
-    const entry: Marker = {
-      start: parsed.range.start,
-      end: parsed.range.end,
-      severity: MARKER_SEVERITY[parsed.severity],
-      message: parsed.message,
-    };
-    if (parsed.source !== null) entry.source = parsed.source;
-    markers.push(entry);
     items.push({
       path,
       line: parsed.range.start.line + 1,
@@ -333,7 +332,29 @@ export function parseLspDiagnostics(
       raw: parsed.raw,
     });
   }
-  return { markers, summary: { errors, warnings }, items };
+  return { markers: diagnosticMarkers(items), summary: { errors, warnings }, items };
+}
+
+/** The editor's underlines: a problem from a run that goes on is drawn as a hint is, whatever its severity. */
+export function diagnosticMarkers(items: readonly DiagnosticItem[]): Marker[] {
+  return items.map((item) => ({
+    start: item.range.start,
+    end: item.range.end,
+    severity: item.during === undefined ? MARKER_SEVERITY[item.severity] : "hint",
+    message: item.message,
+    ...(item.source === null ? {} : { source: item.source }),
+  }));
+}
+
+/** Says when a problem appeared, and not whose it is or that it will be fixed. */
+export function duringText({ chats, older }: DuringRun): readonly string[] {
+  return [
+    ...chats.map(
+      ({ title, waiting }) =>
+        `Appeared while ${title} was working. It’s ${waiting ? "waiting for your answer" : "still working"}.`,
+    ),
+    ...(older ? ["May be older: this file wasn’t checked before the run."] : []),
+  ];
 }
 
 function parseLocationTarget(value: unknown, folder: string): LocatedTarget | undefined {

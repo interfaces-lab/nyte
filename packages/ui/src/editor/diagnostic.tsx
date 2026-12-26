@@ -30,11 +30,14 @@ const styles = create({
 export function DiagnosticIcon({
   severity,
   size = "sm",
+  muted = false,
 }: {
   readonly severity: DiagnosticSeverity;
   readonly size?: "sm" | "md";
+  /** Draws the severity's shape without its color. */
+  readonly muted?: boolean;
 }): ReactElement {
-  const scope = SCOPES[severity];
+  const scope = muted ? undefined : SCOPES[severity];
 
   return (
     <span aria-hidden="true" {...props(scope, styles.mark, scope === undefined && styles.hint)}>

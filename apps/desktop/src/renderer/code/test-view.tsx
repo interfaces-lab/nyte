@@ -32,19 +32,23 @@ import { testControl } from "./test-marker.stylex.ts";
 import { resultHolds, marksIn, TestRunsContext, testState, useTestRuns } from "./test-runs.ts";
 import type { TestMark, TestRuns, TestState } from "./test-runs.ts";
 import type { DocumentTests } from "./test-session.ts";
+import { RunProblemsContext } from "./run-problems.ts";
+import type { RunProblems } from "./run-problems.ts";
 
 type SendFailure = (failure: TestsFailure) => Promise<void>;
 
 const SendFailureContext = createContext<SendFailure | null>(null);
 
-/** What the panes of a code window share: its toasts, its tests and its debugger, with the ways to send a failure and a stop. */
+/** What the panes of a code window share: its toasts, the problems of runs, its tests and its debugger, with the ways to send a failure and a stop. */
 export function CodeProviders({
+  problems,
   runs,
   send,
   debug,
   sendStop,
   children,
 }: {
+  readonly problems: RunProblems;
   readonly runs: TestRuns;
   readonly send: SendFailure;
   readonly debug: Debugger;
@@ -56,7 +60,9 @@ export function CodeProviders({
       <TestRunsContext value={runs}>
         <SendFailureContext value={send}>
           <DebuggerContext value={debug}>
-            <SendStopContext value={sendStop}>{children}</SendStopContext>
+            <SendStopContext value={sendStop}>
+              <RunProblemsContext value={problems}>{children}</RunProblemsContext>
+            </SendStopContext>
           </DebuggerContext>
         </SendFailureContext>
       </TestRunsContext>

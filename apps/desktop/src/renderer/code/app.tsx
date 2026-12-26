@@ -54,6 +54,7 @@ import { usePlaces } from "./places.ts";
 import type { Place } from "./places.ts";
 import { ProblemsPanel } from "./problems-panel.tsx";
 import { CodeProviders } from "./test-view.tsx";
+import { countProblems, useRunProblems } from "./run-problems.ts";
 import { RunsDock } from "./runs-dock.tsx";
 import { saveAll } from "./save-all.ts";
 import { showLine } from "./show-line.ts";
@@ -175,6 +176,7 @@ export function App({
   const [diagnosticsByPath, setDiagnosticsByPath] = useState<
     ReadonlyMap<string, readonly DiagnosticItem[]>
   >(new Map());
+  const runProblems = useRunProblems(connection, folder);
   const [symbolsByPath, setSymbolsByPath] = useState<
     ReadonlyMap<string, readonly DocumentSymbol[]>
   >(new Map());
@@ -370,7 +372,11 @@ export function App({
 
         return tab?.kind !== "file"
           ? current
-          : openTab(current, { kind: "diff", path: tab.path, style: settings.diffStyle.get() }, pane.id);
+          : openTab(
+              current,
+              { kind: "diff", path: tab.path, style: settings.diffStyle.get() },
+              pane.id,
+            );
       });
     },
     "open-editable": () =>
@@ -491,8 +497,7 @@ export function App({
   const allDiagnostics = [...diagnosticsByPath.entries()]
     .filter(([path]) => openFilePaths.has(path))
     .flatMap(([, items]) => items);
-  const totalErrors = allDiagnostics.filter((item) => item.severity === "error").length;
-  const totalWarnings = allDiagnostics.filter((item) => item.severity === "warning").length;
+  const problems = countProblems(allDiagnostics, openFilePaths, runProblems);
   const changedPaths = new Set(workspace.changes.map((file) => file.path));
 
   const openTargetTab = (
@@ -659,7 +664,7 @@ export function App({
     workspace.changes.length > 0 ? `Changes (${String(workspace.changes.length)})` : "Changes";
 
   return (
-    <CodeProviders {...runs.provided}>
+    <CodeProviders problems={runProblems} {...runs.provided}>
       <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
         <FileTypeIconSprite />
         <div {...props(styles.body)}>
@@ -840,6 +845,7 @@ export function App({
                   folder={folder}
                   paths={[...diagnosticsByPath.keys()].filter((path) => openFilePaths.has(path))}
                   diagnostics={allDiagnostics}
+                  runs={runProblems}
                   onSelect={(path, line, column) => openFile(path, { line, column })}
                   onClose={() => setDocked(null)}
                 />
@@ -880,8 +886,7 @@ export function App({
           repository={workspace.repository}
           activePath={activeFilePath}
           cursorSlot={activeSlot}
-          errors={totalErrors}
-          warnings={totalWarnings}
+          problems={problems}
           problemsOpen={docked === "problems"}
           terminalOpen={terminals.open}
           testsOpen={docked === "tests"}

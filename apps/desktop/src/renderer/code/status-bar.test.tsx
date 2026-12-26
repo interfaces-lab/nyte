@@ -55,8 +55,7 @@ test("the status bar shows a server's work while it loads the project, and nothi
         folder="/repo"
         repository={null}
         activePath="src/a.tsx"
-        errors={0}
-        warnings={0}
+        problems={{ errors: 0, warnings: 0, during: 0 }}
         onToggleProblems={() => undefined}
         onToggleTerminal={() => undefined}
         onGoToLine={() => undefined}

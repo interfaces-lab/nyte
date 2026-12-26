@@ -21,6 +21,7 @@ import type { StatusPolling } from "./language-status.ts";
 import { takesQuestions, underDebugger } from "./debug-program.ts";
 import { placeLabel, programLabel, programLabelNow, sessionLabel } from "./debug-text.ts";
 import { useDebugger } from "./debugger.ts";
+import type { ProblemCounts } from "./run-problems.ts";
 import { askedLabel, needsLook, runSummary, useTestRuns } from "./test-runs.ts";
 
 export interface CursorLocation {
@@ -34,8 +35,7 @@ interface StatusBarProps {
   readonly repository: WorkspaceRepository | null;
   readonly activePath: string | null;
   readonly cursorSlot?: string | undefined;
-  readonly errors: number;
-  readonly warnings: number;
+  readonly problems: ProblemCounts;
   readonly problemsOpen?: boolean;
   readonly terminalOpen?: boolean;
   readonly testsOpen?: boolean;
@@ -338,8 +338,7 @@ export function StatusBar({
   repository,
   activePath,
   cursorSlot,
-  errors,
-  warnings,
+  problems: { errors, warnings, during },
   problemsOpen = false,
   terminalOpen = false,
   testsOpen = false,
@@ -371,11 +370,12 @@ export function StatusBar({
         <Toggle
           size="xs"
           pressed={problemsOpen}
-          title={`Problems: ${plural(errors, "error")}, ${plural(warnings, "warning")}`}
+          title={`Problems: ${plural(errors, "error")}, ${plural(warnings, "warning")}${during > 0 ? `, and ${String(during)} during a run` : ""}`}
           onPressedChange={onToggleProblems}
         >
           <span {...props(srOnly)}>
             Problems: {plural(errors, "error")}, {plural(warnings, "warning")}
+            {during > 0 && `, and ${String(during)} during a run`}
           </span>
           <span aria-hidden="true" {...props(styles.problems)}>
             <span
@@ -398,6 +398,7 @@ export function StatusBar({
               <Icon name="triangle-alert" size="xs" />
               <span>{warnings}</span>
             </span>
+            {during > 0 && <span>{during} during a run</span>}
           </span>
         </Toggle>
         {onToggleTests !== undefined && <TestsToggle open={testsOpen} onToggle={onToggleTests} />}

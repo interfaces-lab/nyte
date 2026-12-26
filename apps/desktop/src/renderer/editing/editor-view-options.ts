@@ -60,6 +60,12 @@ const EDITOR_WIDGET_CSS = `
 [data-marker-popover] {
   display: none !important;
 }
+[data-marker-range][data-marker-hint] {
+  box-sizing: border-box;
+  border-block-end: 2px dotted ${role.contentTertiary};
+  background: none;
+  mask: none;
+}
 `;
 
 let widgetSheet: CSSStyleSheet | undefined;

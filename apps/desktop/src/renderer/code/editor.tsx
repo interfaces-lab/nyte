@@ -13,7 +13,7 @@ import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useEffectEvent, useId, useRef, useState } from "react";
+import { use, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
 import { editorTabStyles } from "../editing/editor-tabs.stylex.ts";
@@ -46,6 +46,7 @@ import { FileDebug } from "./debug-view.tsx";
 import { FileTests } from "./test-view.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
 import type { DropTarget } from "./tab-drag.ts";
+import { RunProblemsContext } from "./run-problems.ts";
 
 const CLEAN: DocumentState = {
   dirty: false,
@@ -207,7 +208,10 @@ export function EditorPane({
   };
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
-  const [errors, setErrors] = useState<ReadonlyMap<string, number>>(new Map());
+  const [problems, setProblems] = useState<ReadonlyMap<string, DocumentDiagnostics["items"]>>(
+    new Map(),
+  );
+  const { during } = use(RunProblemsContext);
   const [reviews, setReviews] = useState<ReadonlyMap<string, number>>(new Map());
   const [views, setViews] = useState<ReadonlyMap<string, MarkdownView>>(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
@@ -276,7 +280,7 @@ export function EditorPane({
   const pruneFileTab = (path: string): void => {
     opened.current.delete(path);
     setStates((before) => pruneMapKey(before, path));
-    setErrors((before) => pruneMapKey(before, path));
+    setProblems((before) => pruneMapKey(before, path));
     setReviews((before) => pruneMapKey(before, path));
     setViews((before) => pruneMapKey(before, path));
     onDocumentClosed?.(path);
@@ -340,7 +344,12 @@ export function EditorPane({
                   const selected = key === activeKey;
                   const base = tabTitle(tab);
                   const inFolder = tabFolder(tab, tabs);
-                  const found = tab.kind === "file" ? (errors.get(tab.path) ?? 0) : 0;
+                  const found =
+                    tab.kind === "file"
+                      ? (problems.get(tab.path) ?? []).filter(
+                          (item) => item.severity === "error" && during(item) === undefined,
+                        ).length
+                      : 0;
                   const name = tab.kind === "terminal" ? tab.title : tab.path;
                   const preview = tab.kind !== "terminal" && tab.preview === true;
                   const label =
@@ -698,7 +707,7 @@ export function EditorPane({
                         if (state.dirty && tab.preview === true) onPinTab(key);
                       }}
                       onDiagnostics={(diagnostics) => {
-                        setErrors((before) => new Map(before).set(tab.path, diagnostics.errors));
+                        setProblems((before) => new Map(before).set(tab.path, diagnostics.items));
                         onDiagnosticsChange(tab.path, diagnostics);
                       }}
                       onCursor={(cursor) =>

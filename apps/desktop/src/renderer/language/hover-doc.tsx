@@ -20,7 +20,7 @@ import type { ComponentProps, ReactElement, SyntheticEvent } from "react";
 import { WORD_CHARACTER, wordStart } from "./words.ts";
 import { highlightCode } from "@nyte-ai/ui/highlights";
 import { absolutePath, fileAddress } from "../workbench/paths.ts";
-import { fileUriToRelative } from "./lsp.ts";
+import { duringText, fileUriToRelative } from "./lsp.ts";
 import { editorHighlighterOptions } from "../editing/syntax-themes.ts";
 import type {
   CodeActionItem,
@@ -467,6 +467,12 @@ export function HoverPopupCard({
                     {origin !== null && (
                       <span {...props(text.xs, styles.diagnosticMeta)}>{origin}</span>
                     )}
+                    {diagnostic.during !== undefined &&
+                      duringText(diagnostic.during).map((line) => (
+                        <p key={line} {...props(text.xs, styles.diagnosticDuring)}>
+                          {line}
+                        </p>
+                      ))}
                   </div>
                 </div>
               );
@@ -565,6 +571,7 @@ const styles = create({
     overflowWrap: "anywhere",
     userSelect: "text",
   },
+  diagnosticDuring: { margin: 0, color: role.contentSecondary, overflowWrap: "anywhere" },
   diagnosticMeta: {
     color: role.contentTertiary,
     fontFamily: type.fontMono,
