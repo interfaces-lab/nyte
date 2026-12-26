@@ -22,43 +22,6 @@ env:
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      filter: ${{ steps.plan.outputs.filter }}
-      tests: ${{ steps.plan.outputs.tests }}
-      server: ${{ steps.plan.outputs.server }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/setup
-        with:
-          go: "false"
-      - name: Plan the test jobs
-        id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-        run: |
-          filter="--affected"
-          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = merge_group ]; then filter=""; fi
-          echo "filter=$filter" >> "$GITHUB_OUTPUT"
-          pnpm exec turbo ls $filter --output=json > "$RUNNER_TEMP/packages.json"
-          node -e '
-            const { packages } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-            const names = new Set(packages.items.map((item) => item.name));
-            console.error(`${packages.count} packages: ${[...names].join(" ")}`);
-            const { EVENT, REF } = process.env;
-            // Nyte ships for the Mac only, so the tests run on macOS, and only nightly, on demand
-            // and on release branches. Pushes and pull requests get the checks and the build.
-            const tests = EVENT === "schedule" || EVENT === "workflow_dispatch" || (EVENT === "push" && REF.startsWith("refs/heads/release/"));
-            console.log(`tests=${tests}`);
-            console.log(`server=${names.has("server")}`);
-          ' "$RUNNER_TEMP/packages.json" >> "$GITHUB_OUTPUT"
-
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -67,9 +30,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           bun: "true"
-      - run: pnpm format
-      - run: pnpm lint
-      - run: pnpm typecheck
+          go-lint: "true"
+      - run: pnpm exec turbo run //#format:ts format //#lint:ts lint typecheck --continue
 
   binary:
     runs-on: ubuntu-latest
@@ -82,8 +44,9 @@ jobs:
       - run: pnpm build
 
   unit:
-    needs: plan
-    if: needs.plan.outputs.tests == 'true'
+    # Nyte ships for the Mac only, so the tests run on macOS, and only nightly, on demand
+    # and on release branches. Pushes and pull requests get the checks and the build.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 40
     defaults:
@@ -91,9 +54,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
       - uses: ./.github/actions/setup
         with:
           bun: "true"
@@ -106,13 +66,10 @@ jobs:
           echo "NYTE_BIN=$RUNNER_TEMP/nyte" >> "$GITHUB_ENV"
       - name: Run unit tests
         timeout-minutes: 30
-        env:
-          FILTER: ${{ needs.plan.outputs.filter }}
-        run: pnpm exec turbo run test $FILTER --filter=!server --filter=!go-workspace --concurrency=1 --continue
+        run: pnpm exec turbo run test --filter=!server --filter=!go-workspace --concurrency=1 --continue
 
   server:
-    needs: plan
-    if: needs.plan.outputs.tests == 'true' && needs.plan.outputs.server == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 40
     defaults:

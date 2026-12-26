@@ -188,6 +188,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: ./.github/actions/setup
         with:
+          go-lint: "true"
           bun: "true"
           test-dependencies: "true"
           browsers: chromium-headless-shell

@@ -5,6 +5,9 @@ inputs:
   go:
     description: Install Go, for jobs that build or check the server
     default: "true"
+  go-lint:
+    description: Install golangci-lint and sqlc, for jobs that lint the server
+    default: "false"
   bun:
     description: Install Bun
     default: "false"
@@ -22,10 +25,13 @@ runs:
     - uses: actions/setup-node@v7
       with:
         node-version: 26
+    # On Linux the registry is faster than restoring a 1.9 GB store. On the Mac runners it isn't.
     - id: store
+      if: runner.os == 'macOS'
       shell: bash
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
     - id: store-cache
+      if: runner.os == 'macOS'
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.store.outputs.path }}
@@ -62,25 +68,25 @@ runs:
         path: ~/.cache/nyte/libghostty-vt
         key: ${{ steps.vt-cache.outputs.cache-primary-key }}
     - id: golangci
-      if: inputs.go == 'true'
+      if: inputs.go == 'true' && inputs.go-lint == 'true'
       shell: bash
       run: |
         version=$(sed -n 's/^golangci-lint = "\(.*\)"$/\1/p' mise.toml)
         [ -n "$version" ] || { echo "::error::mise.toml has no golangci-lint = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - if: inputs.go == 'true'
+    - if: inputs.go == 'true' && inputs.go-lint == 'true'
       uses: golangci/golangci-lint-action@v9
       with:
         version: v${{ steps.golangci.outputs.version }}
         install-only: true
     - id: sqlc
-      if: inputs.go == 'true'
+      if: inputs.go == 'true' && inputs.go-lint == 'true'
       shell: bash
       run: |
         version=$(sed -n 's/^sqlc = "\(.*\)"$/\1/p' mise.toml)
         [ -n "$version" ] || { echo "::error::mise.toml has no sqlc = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - if: inputs.go == 'true'
+    - if: inputs.go == 'true' && inputs.go-lint == 'true'
       uses: sqlc-dev/setup-sqlc@v5
       with:
         sqlc-version: ${{ steps.sqlc.outputs.version }}
@@ -98,7 +104,7 @@ runs:
         bun-version: ${{ steps.bun.outputs.version }}
     - shell: bash
       run: pnpm install --frozen-lockfile
-    - if: steps.store-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+    - if: runner.os == 'macOS' && steps.store-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
       uses: actions/cache/save@v6
       with:
         path: ${{ steps.store.outputs.path }}

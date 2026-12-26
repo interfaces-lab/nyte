@@ -6,7 +6,7 @@
       "command": ["sh", "scripts/build.sh"],
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "!nyte"],
+      "inputs": ["$TURBO_DEFAULT$", "!nyte", "!**/*_test.go", "!**/testdata/**"],
       "outputs": ["nyte"]
     },
     "test": {
