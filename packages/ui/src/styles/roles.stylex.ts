@@ -78,7 +78,8 @@ export const roles = defineVars({
     "color-mix(in srgb, var(--nyte-bg-base) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent)",
   "--nyte-surface-recessed-material":
     "light-dark(color-mix(in srgb, var(--nyte-bg-muted) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent), oklab(from var(--nyte-surface-material) calc(l * 0.94) a b))",
-  "--nyte-popup-material": "var(--nyte-bg-elevated)",
+  "--nyte-popup-material":
+    "color-mix(in srgb, var(--nyte-bg-elevated) calc(80% + 20% * var(--nyte-reduce-transparency)), transparent)",
   "--nyte-layer-hover": "linear-gradient(var(--nyte-fill-tertiary), var(--nyte-fill-tertiary))",
   "--nyte-layer-pressed": "linear-gradient(var(--nyte-fill-secondary), var(--nyte-fill-secondary))",
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(70, 90)} 50%, transparent)`,

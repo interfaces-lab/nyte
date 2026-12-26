@@ -145,7 +145,7 @@ const styles = create({
     paddingInline: space.s2,
     paddingBlock: space.s1,
     borderRadius: radius.control,
-    backgroundColor: role.popupMaterial,
+    backgroundColor: role.bgElevated,
     color: role.contentAccent,
   },
 });

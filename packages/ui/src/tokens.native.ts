@@ -45,7 +45,7 @@ const roleSchemes = {
   sidebarMaterial: scheme("#f0efeda3", "#151515a3"),
   surfaceMaterial: scheme("#ffffffd6", "#1b1b1bd6"),
   surfaceRecessedMaterial: scheme("#f9f8f7d6", "#181818d6"),
-  popupMaterial: scheme("#ffffff", "#202020"),
+  popupMaterial: scheme("#ffffffcc", "#202020cc"),
   scrollbarThumb: scheme("#a19e9980", "#7d7a7580"),
   conversationUserShellBg: scheme("#fbfbfa99", "#19191999"),
 };

@@ -16,10 +16,7 @@ const surface = create({
     boxSizing: "border-box",
     position: "relative",
     borderRadius: radius.surface,
-    backgroundColor: role.popupMaterial,
-    backdropFilter: appearance.popupMaterialFilter,
     "--nyte-hairline-elevation": shadow.shadowLg,
-    WebkitAppRegion: "no-drag",
   },
   positioner: { zIndex: layer.menu, outline: "none" },
 });
@@ -27,6 +24,6 @@ const surface = create({
 export const floatingSurfaceStyles = {
   material: surface.material,
   modalPopup: surface.modalPopup,
-  popup: [surface.popup, hairline.floatingRing],
+  popup: [surface.material, surface.popup, hairline.floatingRing],
   positioner: surface.positioner,
 } as const;

@@ -55,7 +55,7 @@ Import `role` from `@nyte-ai/ui/styles/vars.stylex`, and `surfaceTheme` and `int
 | `role.sidebarMaterial` | `#f0efeda3` | `#151515a3` |
 | `role.surfaceMaterial` | `#ffffffd6` | `#1b1b1bd6` |
 | `role.surfaceRecessedMaterial` | `#f9f8f7d6` | `#181818d6` |
-| `role.popupMaterial` | `#ffffff` | `#202020` |
+| `role.popupMaterial` | `#ffffffcc` | `#202020cc` |
 
 ## Action
 

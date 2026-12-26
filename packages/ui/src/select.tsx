@@ -171,7 +171,7 @@ const styles = create({
     height: SCROLL_ARROW_HEIGHT,
     borderEndStartRadius: SCROLL_ARROW_RADIUS,
     borderEndEndRadius: SCROLL_ARROW_RADIUS,
-    backgroundColor: role.popupMaterial,
+    backgroundColor: role.bgElevated,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",

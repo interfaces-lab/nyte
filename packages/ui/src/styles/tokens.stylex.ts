@@ -3,7 +3,7 @@ import "./theme.stylex.ts";
 import "./roles.stylex.ts";
 
 export const displayMode = defineVars({
-  "--nyte-popup-material-filter": "none",
+  "--nyte-popup-material-filter": "blur(12px)",
 });
 
 export const pointerCursor = defineVars({
