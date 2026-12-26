@@ -253,7 +253,9 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 	t.Parallel()
 	dir := typescriptProject(t, map[string]string{
 		"package.json":  "{}\n",
-		"tsconfig.json": `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "noEmit": true}}`,
+		"tsconfig.json": `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "allowJs": true, "noEmit": true}}`,
+		"crate.js":      "class Crate {}\nexports.Crate = Crate;\n",
+		"main.js":       "const { Crate } = require(\"./crate\");\nexports.made = new Crate();\n",
 		"user.ts":       "class User { name = \"\"; }\nexport default User;\n",
 		"index.ts":      "export { default as User } from \"./user\";\n",
 		"types.ts":      "import type { User } from \"./index\";\nexport const read = (user: User) => ({ User: user });\n",
@@ -277,6 +279,9 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 	port, side := rename("props.ts", "port: number", "gate"), rename("props.ts", "side);", "edge")
 	if got := files(t, dir)["uses.ts"]; !port.Applied || !side.Applied || !strings.HasSuffix(got, "open({ gate: new Box(1).edge });\n") {
 		t.Errorf("renaming two members answered %+v and %+v and left %q", port, side, got)
+	}
+	if done := rename("crate.js", "Crate {", "Chest"); !done.Applied || files(t, dir)["main.js"] != "const { Chest } = require(\"./crate\");\nexports.made = new Chest();\n" {
+		t.Errorf("renaming a CommonJS export answered %+v and left %q", done, files(t, dir)["main.js"])
 	}
 	before = files(t, dir)
 	if hidden := rename("user.ts", "User {", "Guest"); hidden.Applied || hidden.Answer.State != code.Partial {

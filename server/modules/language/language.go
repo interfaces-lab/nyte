@@ -494,12 +494,18 @@ func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (a
 	return answered{Result: value(result)}, nil
 }
 
+// edits is the requests a server answers with an edit.
+var edits = []string{"textDocument/rename", "textDocument/codeAction", "codeAction/resolve", "workspace/willRenameFiles"}
+
 func (l *Language) Request(ctx context.Context, folder, path, method string, params any) (jsontext.Value, error) {
 	_, in, release, err := l.open(ctx, folder, path)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	if slices.Contains(edits, method) {
+		in.flush()
+	}
 	// An edit the server sends while it runs a command is applied, unless
 	// it is the edit of a command whose edits are collected: the two never
 	// run at once.
@@ -516,7 +522,7 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 		}
 	}
 	answer, err := in.call(ctx, method, params)
-	if err != nil || !slices.Contains([]string{"textDocument/rename", "textDocument/codeAction", "codeAction/resolve", "workspace/willRenameFiles"}, method) {
+	if err != nil || !slices.Contains(edits, method) {
 		return answer, err
 	}
 	return asked.versioned(answer)

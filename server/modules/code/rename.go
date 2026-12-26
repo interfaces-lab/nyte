@@ -109,7 +109,25 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 		}
 		// A variable that is named by taking the thing from an object keeps the
 		// old name there for the object's sake, which is renamed too.
-		more.Reword(from.file, workspace.Position(from.at), t.name+": "+p.NewName, p.NewName)
+		for _, each := range more.Replaces() {
+			at := place{each.File, position(each.Range.Start)}
+			if each.NewText != t.name+": "+p.NewName {
+				continue
+			}
+			if !slices.Contains(found.places, at) {
+				leads, err := q.definitionAt(server, at)
+				if err != nil {
+					return err
+				}
+				if !slices.ContainsFunc(edit.Replaces(), func(is language.Replaced) bool {
+					return slices.ContainsFunc(leads, func(to place) bool { return is.File == to.file && within(to.at, is.Range) })
+				}) {
+					q.doubt([]string{at.file}, "it takes "+t.name+" from an object that may have it under the new name now")
+					continue
+				}
+			}
+			more.Reword(each, p.NewName)
+		}
 		if err := edit.JoinRename(more, p.NewName); err != nil {
 			return &api.Error{Code: api.CodeConflict, Message: server.Name() + " answers the rename differently from " + q.rel(from.file) + ": " + err.Error() + "; nothing was changed"}
 		}
@@ -159,10 +177,11 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 		delete(mine, use)
 	}
 	// Uses left untouched may be of another build of the code, or of a name a
-	// file exports the thing under by itself: each file with one is asked too.
+	// file exports the thing under by itself: each is asked too, unless another
+	// was asked that brought it.
 	from := map[string]bool{}
 	for _, use := range uses[:len(uses)-strange] {
-		if !mine[use] || from[use.file] || slices.ContainsFunc(edit.Replaces(), func(each language.Replaced) bool {
+		if !mine[use] || slices.ContainsFunc(edit.Replaces(), func(each language.Replaced) bool {
 			return each.File == use.file && within(use.at, each.Range)
 		}) {
 			continue
@@ -390,13 +409,9 @@ func (q *query) try(server *language.Server, made plan, declared, own []place, n
 		}
 		files = slices.Compact(slices.Sorted(slices.Values(slices.Concat(files, having))))
 	}
-	// The first place of a file leads to a declaration the edit renames, or it
-	// says nothing of the edit.
+	// A place that leads to one the edit renames has to lead to one after it.
 	leads := make([]bool, len(was))
 	if err := each(len(was), func(i int) error {
-		if i > 0 && was[i-1].file == was[i].file {
-			return nil
-		}
 		to, err := ask(q.ctx, defines, was[i], nil)
 		leads[i] = leadsTo(to, was)
 		return err

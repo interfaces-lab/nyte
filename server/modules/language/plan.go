@@ -78,13 +78,11 @@ func (e *Edit) Replaces() []Replaced {
 	return all
 }
 
-// Reword has an edit put another text at a place, where it puts was.
-func (e *Edit) Reword(file string, at workspace.Position, was, text string) {
+// Reword has an edit put another text where it puts one now.
+func (e *Edit) Reword(is Replaced, text string) {
 	for _, step := range e.steps {
-		for i, edit := range step.edits {
-			if step.path == file && edit.Range.Start == at && edit.NewText == was {
-				step.edits[i].NewText = text
-			}
+		if i := slices.Index(step.edits, is.TextEdit); i >= 0 && step.path == is.File {
+			step.edits[i].NewText = text
 		}
 	}
 }
@@ -167,9 +165,10 @@ func (s *Server) Plan(e *Edit) ([]Planned, error) {
 func (in *instance) current(file string, version int, text string) bool {
 	rel, _ := in.within(file)
 	in.syncing.Lock()
-	_, shown := in.shown[rel]
+	now, shown := in.shown[rel]
 	in.syncing.Unlock()
-	return version == 0 && !shown || in.line.texts.had(file, version, hashed(text))
+	sum := hashed(text)
+	return version == 0 && !shown || shown && now.number == version && now.sum == sum || in.line.texts.had(file, version, sum)
 }
 
 // Further says what a plan would do if an edit were applied after it: an
