@@ -102,6 +102,7 @@ async function closeHttpServer(server: HttpServer): Promise<void> {
 
 async function startFakeHttpMcp(
   options: FakeHttpMcpOptions,
+  port = 0,
 ): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
   const server = createServer((req, res) => {
     void (async () => {
@@ -167,7 +168,7 @@ async function startFakeHttpMcp(
   openHttpServers.add(server);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(port, "127.0.0.1", () => {
       server.off("error", reject);
       resolve();
     });
@@ -519,3 +520,28 @@ test("HTTP MCP server dropping the socket mid-call answers unknown", async () =>
     await http.close();
   }
 }, 15_000);
+
+test("an MCP server at an address that doesn't answer yet connects once it does, and reads failed until then", async () => {
+  const ping = {
+    tools: [
+      { name: "ping", description: "Ping.", inputSchema: { type: "object", properties: {} } },
+    ],
+    onCall: () => undefined,
+  };
+  const taken = await startFakeHttpMcp(ping);
+  const port = Number(new URL(taken.baseUrl).port);
+
+  await taken.close();
+
+  await active().rig.server.call("mcp.add", { name: "late_http", url: `${taken.baseUrl}/mcp` });
+  await expect.poll(() => mcpState("late_http"), POLL).toBe("failed");
+
+  const http = await startFakeHttpMcp(ping, port);
+
+  try {
+    await expect.poll(() => mcpState("late_http"), POLL).toBe("connected");
+  } finally {
+    await removeMcp("late_http");
+    await http.close();
+  }
+}, 20_000);

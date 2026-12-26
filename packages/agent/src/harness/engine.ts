@@ -179,12 +179,15 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             limits: result.limits,
             models: [...result.models],
           });
-        } else if (result.signedOut === true && harness.signIn !== undefined) {
+        } else if (result.signedOut === true) {
           providers.push({
             id,
             name,
             configured: false,
-            sign_in: [{ method: "agent", name: `Sign in with ${name}` }],
+            sign_in:
+              harness.signIn === undefined
+                ? []
+                : [{ method: "agent", name: `Sign in with ${name}` }],
             accounts: result.accounts ?? [],
             models: [],
           });

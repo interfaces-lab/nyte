@@ -640,6 +640,12 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
             `${provider.name} refused that key, so it wasn't saved. Check it and paste it again.`,
           );
         }
+        if (checked.kind === "unreadable" && checked.down === true) {
+          request.show({
+            type: "waiting",
+            message: `${provider.name} couldn't be reached, so the key wasn't checked.`,
+          });
+        }
         account = {
           id: randomUUIDv7(),
           label: request.label ?? "API key",

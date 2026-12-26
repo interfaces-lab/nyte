@@ -18,7 +18,7 @@ interface HistoryItem {
 }
 
 export const GO_ON =
-  "The Nyte server restarted and cut you off while you worked on the user's last message above. Go on from where you were. The last thing you did may not be shown, and a tool that was still running may have done part of its work, so check before you do it again.";
+  "You were cut off while you worked on the user's last message above. Go on from where you were. The last thing you did may not be shown, and a tool that was still running may have done part of its work, so check before you do it again.";
 
 type Told = Pick<Turn, "history" | "input" | "cutOff">;
 

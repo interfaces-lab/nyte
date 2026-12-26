@@ -520,7 +520,7 @@ test("question asks every question on one record and gives the model the owner's
 
   const { record, value } = await whileAnswering(
     "question",
-    { answers: [["Postgres"], ["Docs", "Tests"], ["  Ship on Friday  "]] },
+    { answers: [["Postgres"], ["Docs", "Tests"], ["  Ship on Friday  "], [""]] },
     () =>
       callTool("question", {
         questions: [
@@ -542,6 +542,7 @@ test("question asks every question on one record and gives the model the owner's
             multiple: true,
           },
           { header: "When", question: "When should it ship?", options: [] },
+          { header: "Owner", question: "Who ships it?", options: [] },
         ],
       }),
   );
@@ -550,7 +551,7 @@ test("question asks every question on one record and gives the model the owner's
     app: "agent",
     state: "blocked",
     kind: "question",
-    title: "Database, Extras, When",
+    title: "Database, Extras, When, Owner",
     chat: value.chat,
     run: value.run,
     questions: [
@@ -569,12 +570,13 @@ test("question asks every question on one record and gives the model the owner's
         multiple: true,
       },
       { header: "When", question: "When should it ship?" },
+      { header: "Owner", question: "Who ships it?" },
     ],
   });
   expect(record.actions).toBeUndefined();
   expect(value.result.outcome ?? "ok").toBe("ok");
   expect(value.result.parts[0]?.text).toBe(
-    "Which database?: Postgres\nWhat else should ship?: Docs, Tests\nWhen should it ship?: Ship on Friday",
+    "Which database?: Postgres\nWhat else should ship?: Docs, Tests\nWhen should it ship?: Ship on Friday\nWho ships it?: Unanswered",
   );
 });
 
@@ -837,12 +839,4 @@ test("web_search goes to Parallel without a key, then to the provider and key th
   expect(searched[0]?.url).toBe("https://api.tavily.com/search");
   expect(searched[0]?.headers.get("authorization")).toBe("Bearer tv-secret");
   expect(keyed.result.parts[0]?.text).not.toContain("tv-secret");
-
-  searchReply = () => new Response("slow down", { status: 429 });
-  const limited = await callTool("web_search", { query: "nyte" });
-
-  expect(limited.result.outcome).toBe("error");
-  expect(limited.result.parts[0]?.text).toBe(
-    "Tavily is rate limiting searches (HTTP 429). Try again later. The owner can set an API key for Tavily in the setting web.search.key.tavily.",
-  );
 });

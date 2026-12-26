@@ -154,7 +154,10 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
 
   await signedOut.refresh(AbortSignal.timeout(10_000));
   await missing.refresh(AbortSignal.timeout(10_000));
-  expect(signedOut.list().providers).toEqual([]);
+  expect(signedOut.list().providers).toMatchObject([
+    { name: "Claude Code", configured: false, sign_in: [], models: [] },
+    { name: "Codex", configured: false, sign_in: [], models: [] },
+  ]);
   expect(missing.list().providers).toEqual([]);
   expect(lines).toEqual(
     expect.arrayContaining([

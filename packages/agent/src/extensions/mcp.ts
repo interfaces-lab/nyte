@@ -1,4 +1,5 @@
 import process from "node:process";
+import { setTimeout } from "node:timers/promises";
 import {
   createMcpToolName,
   JSON_RPC_ERROR_CODES,
@@ -27,6 +28,12 @@ import type {
 import type { Namespaces } from "./codemode.ts";
 import { answerImages } from "./images.ts";
 import { CLIENT, oauthStore, signIn } from "./mcp-oauth.ts";
+
+const RETRY_FROM_MS = 1000;
+
+const RETRY_WITHIN_MS = 60_000;
+
+type Ended = "restart" | "failed" | "needs_sign_in";
 
 type Kept = Events<"mcp.watch">["servers"][number];
 
@@ -198,18 +205,35 @@ export async function followMcp(
     const stop = new AbortController();
     const lifetime = AbortSignal.any([signal, stop.signal]);
     const done = (async () => {
+      let pause = RETRY_FROM_MS;
+      let again = false;
       while (!lifetime.aborted) {
         const attempt = new AbortController();
+        const startedAt = Date.now();
+        let ended: Ended = "failed";
         const stopAttempt = () => attempt.abort(lifetime.reason);
         lifetime.addEventListener("abort", stopAttempt, { once: true });
         try {
-          if (!(await serveMcp(server, host, kept, version, list, control, attempt.signal))) {
-            break;
-          }
+          ended = await serveMcp(
+            server,
+            host,
+            kept,
+            version,
+            list,
+            control,
+            attempt.signal,
+            again ? "again" : "first",
+          );
         } finally {
           lifetime.removeEventListener("abort", stopAttempt);
           attempt.abort();
         }
+        again = ended === "failed";
+        if (ended === "restart") continue;
+        if (ended === "needs_sign_in" || kept.url === undefined) break;
+        if (Date.now() - startedAt > RETRY_WITHIN_MS) pause = RETRY_FROM_MS;
+        await setTimeout(pause, undefined, { signal: lifetime }).catch(() => undefined);
+        pause = Math.min(2 * pause, RETRY_WITHIN_MS);
       }
     })();
     running.set(kept.name, { config: launchConfig(kept), stop, done });
@@ -264,12 +288,13 @@ async function serveMcp(
   list: (name: string, entry?: Listed) => void,
   control: McpControl,
   signal: AbortSignal,
-): Promise<boolean> {
+  attempt: "first" | "again",
+): Promise<Ended> {
   let restart = false;
   let signInNeeded = false;
   const report = (state: "starting" | "failed" | "needs_sign_in", error?: string) =>
     server.call("mcp.report", { name: kept.name, state, error }, { signal }).catch(() => undefined);
-  await report("starting");
+  if (attempt === "first") await report("starting");
   const { url, headers } = kept;
   const transport =
     url === undefined
@@ -385,8 +410,9 @@ async function serveMcp(
       }
     }
   } catch (error) {
+    signInNeeded = error instanceof McpOAuthAuthorizationRequiredError;
     if (!signal.aborted) {
-      await (error instanceof McpOAuthAuthorizationRequiredError
+      await (signInNeeded
         ? report("needs_sign_in")
         : report("failed", fmt(lastError || errorText(error))));
     }
@@ -396,7 +422,8 @@ async function serveMcp(
     list(kept.name);
     await client.close().catch(() => undefined);
   }
-  return restart;
+
+  return restart ? "restart" : signInNeeded ? "needs_sign_in" : "failed";
 }
 
 function errorText(error: unknown): string {

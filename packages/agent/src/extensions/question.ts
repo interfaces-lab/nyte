@@ -104,7 +104,7 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
         title: "Ask",
         kind: "ask",
         description:
-          "Ask the user when a decision is theirs. Waits two minutes; then keep working, and the answer arrives as a message. If they dismiss it, use your best judgment.",
+          "Ask the user when a decision is theirs. Waits two minutes; then keep working, and the answer arrives as a message. If they dismiss it or leave a question unanswered, use your best judgment.",
         input: questionParameters,
       },
     ],

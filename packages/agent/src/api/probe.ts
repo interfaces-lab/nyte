@@ -12,7 +12,7 @@ export interface Probe {
 export type Probed =
   | { readonly kind: "listed"; readonly models: readonly string[] }
   | { readonly kind: "refused" }
-  | { readonly kind: "unreadable"; readonly message: string };
+  | { readonly kind: "unreadable"; readonly message: string; readonly down?: true };
 
 const PROBE_TIMEOUT_MS = 10_000;
 
@@ -39,12 +39,18 @@ export async function probeModels(
     });
   } catch {
     signal.throwIfAborted();
-    return { kind: "unreadable", message: `${url} couldn't be reached` };
+    return { kind: "unreadable", message: `${url} couldn't be reached`, down: true };
   }
   if (response.status === 401 || response.status === 403) {
     return { kind: "refused" };
   }
-  if (!response.ok) return { kind: "unreadable", message: `${url} answered ${response.status}` };
+  if (!response.ok) {
+    return {
+      kind: "unreadable",
+      message: `${url} answered ${response.status}`,
+      ...(response.status >= 500 ? { down: true } : {}),
+    };
+  }
   const data: unknown = record(await response.json().catch(() => undefined))?.["data"];
   if (!Array.isArray(data)) {
     return { kind: "unreadable", message: `${url} didn't answer with a list of models` };

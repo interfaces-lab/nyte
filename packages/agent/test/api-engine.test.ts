@@ -78,9 +78,12 @@ const clock: Clock & { readonly slept: number[] } = {
 
 const tokenRequests: { readonly url: string; readonly body: Record<string, string> }[] = [];
 
+let modelsDown = false;
+
 const routed: typeof fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url === `${acme.url}/v1/models`) {
+    if (modelsDown) throw new TypeError("fetch failed");
     const auth = new Headers(init?.headers).get("authorization");
     return auth === "Bearer sk-wrong"
       ? new Response("no", { status: 401 })
@@ -666,4 +669,20 @@ test("a refused key leaves the provider signed out", async () => {
     message: expect.stringContaining("refused"),
   });
   expect(await provider("unsigned")).toMatchObject({ configured: false });
+});
+
+test("a key that can't be checked is saved, and the sign-in says so", async () => {
+  modelsDown = true;
+
+  try {
+    const steps = await signIn({ provider: "unsigned", method: "api_key" }, () => "sk-unchecked");
+
+    expect(steps.at(-1)?.type).toBe("done");
+    expect(steps.at(-2)).toEqual({
+      type: "waiting",
+      message: "Unsigned couldn't be reached, so the key wasn't checked.",
+    });
+  } finally {
+    modelsDown = false;
+  }
 });

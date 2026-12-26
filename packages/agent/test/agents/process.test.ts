@@ -60,16 +60,15 @@ test("start failure rejects, and a write to a dead process says how it ended", a
 
   const dying = await agent(`console.error("no licence"); process.exit(4)`, "Dying");
   const written = await Promise.allSettled(
-    Array.from({ length: 50 }, () => dying.notify("filler", "x".repeat(4096))),
+    Array.from({ length: 50 }, () => dying.notify("filler", "x".repeat(65_536))),
+  );
+  const failures = written.flatMap((each) =>
+    each.status === "rejected" ? [String(each.reason)] : [],
   );
 
-  for (const each of written) {
-    if (each.status === "rejected") {
-      expect(String(each.reason)).toContain(
-        "Dying exited with code 4 before it was done. It said: no licence",
-      );
-    }
-  }
+  expect(new Set(failures)).toEqual(
+    new Set(["Error: Dying exited with code 4 before it was done. It said: no licence"]),
+  );
 
   expect((await dying.exited).code).toBe(4);
 });
