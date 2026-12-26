@@ -962,6 +962,25 @@ func (q *Queries) ExitTerminal(ctx context.Context, arg ExitTerminalParams) erro
 	return err
 }
 
+const firstOfRunsFrom = `-- name: FirstOfRunsFrom :one
+SELECT CAST(coalesce(min(entries.number), 0) AS INTEGER) FROM entries WHERE entries.run IN (
+	SELECT runs.id FROM runs WHERE runs.chat = ?1
+		AND runs.input IN (SELECT inputs.id FROM entries AS inputs WHERE inputs.chat = ?1 AND inputs.number >= ?2)
+)
+`
+
+type FirstOfRunsFromParams struct {
+	Chat   id.Chat
+	Cutoff int64
+}
+
+func (q *Queries) FirstOfRunsFrom(ctx context.Context, arg FirstOfRunsFromParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, firstOfRunsFrom, arg.Chat, arg.Cutoff)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const firstSpent = `-- name: FirstSpent :one
 SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs INDEXED BY runs_spent WHERE usage != '' AND copied = 0
 `

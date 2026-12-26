@@ -135,6 +135,12 @@ SELECT CAST(coalesce(min(number), 0) AS INTEGER) AS cutoff, count(*) AS entries 
 	SELECT number FROM entries INDEXED BY entries_chat_outline WHERE chat = sqlc.arg(chat) ORDER BY number DESC LIMIT sqlc.arg(count)
 );
 
+-- name: FirstOfRunsFrom :one
+SELECT CAST(coalesce(min(entries.number), 0) AS INTEGER) FROM entries WHERE entries.run IN (
+	SELECT runs.id FROM runs WHERE runs.chat = sqlc.arg(chat)
+		AND runs.input IN (SELECT inputs.id FROM entries AS inputs WHERE inputs.chat = sqlc.arg(chat) AND inputs.number >= sqlc.arg(cutoff))
+);
+
 -- name: DeleteRunsFrom :exec
 DELETE FROM runs WHERE runs.chat = sqlc.arg(chat)
 	AND runs.input IN (SELECT entries.id FROM entries WHERE entries.chat = sqlc.arg(chat) AND entries.number >= sqlc.arg(cutoff));

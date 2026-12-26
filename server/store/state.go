@@ -161,10 +161,14 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 				if err != nil {
 					return err
 				}
-				if err := tx.write.DeleteRunsFrom(ctx, db.DeleteRunsFromParams{Chat: chat, Cutoff: newest.Cutoff}); err != nil {
+				cutoff, err := wholeRuns(ctx, tx, chat, newest.Cutoff)
+				if err != nil {
 					return err
 				}
-				return tx.write.DeleteEntriesFrom(ctx, db.DeleteEntriesFromParams{Chat: chat, Cutoff: newest.Cutoff})
+				if err := tx.write.DeleteRunsFrom(ctx, db.DeleteRunsFromParams{Chat: chat, Cutoff: cutoff}); err != nil {
+					return err
+				}
+				return tx.write.DeleteEntriesFrom(ctx, db.DeleteEntriesFromParams{Chat: chat, Cutoff: cutoff})
 			}
 		}
 
@@ -178,6 +182,19 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 
 		return tx.write.DeleteChats(ctx, batch)
 	})
+}
+
+// wholeRuns moves the cutoff back to the first message of every run whose input
+// is past it. The input is the last of the messages that started the run, and
+// one left behind would name a run that is gone, which fails the commit.
+func wholeRuns(ctx context.Context, tx *Tx, chat id.Chat, cutoff int64) (int64, error) {
+	for {
+		first, err := tx.write.FirstOfRunsFrom(ctx, db.FirstOfRunsFromParams{Chat: chat, Cutoff: cutoff})
+		if err != nil || first == 0 || first >= cutoff {
+			return cutoff, err
+		}
+		cutoff = first
+	}
 }
 
 func Deleting(ctx context.Context, from Reader) ([]id.Chat, error) {
