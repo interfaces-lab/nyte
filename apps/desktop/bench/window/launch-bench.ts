@@ -103,6 +103,19 @@ function connects(path: string): Promise<boolean> {
   });
 }
 
+const WORKSPACES = 6;
+
+async function addWorkspaces(nyte: string, home: string, folder: string): Promise<void> {
+  for (let index = 1; index <= WORKSPACES; index += 1) {
+    const path = join(folder, `project-${String(index)}`);
+
+    await execute("git", ["init", "--quiet", path]);
+    const params = JSON.stringify({ id: `workspace_${crypto.randomUUID()}`, path });
+
+    await execute(nyte, ["api", "call", "workspaces.add", params, "--home", home]);
+  }
+}
+
 async function firstAnswer(path: string, stop: AbortSignal): Promise<number | undefined> {
   while (!stop.aborted) {
     if (await connects(path)) return now();
@@ -192,6 +205,7 @@ export async function launches(options: BenchOptions): Promise<LaunchReport> {
 
   try {
     const first = await launch("first", "sidebar", async (opened, id) => {
+      await addWorkspaces(nyte, join(userData, "nyte"), join(scratch, "code"));
       await opened.inPage(
         id,
         `document.querySelector('[data-testid="chat-row"] [data-slot="row-primary"]').click()`,
