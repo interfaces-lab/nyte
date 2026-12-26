@@ -73,7 +73,6 @@ type (
 			Unchecked []unchecked `json:"unchecked"`
 			Declared  string      `json:"declared"`
 		} `json:"answer"`
-		Sent string `json:"sent"`
 	}
 	runView struct {
 		ID          string       `json:"id"`
@@ -396,41 +395,6 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 
 	// The owner's reads are not the engine's to make.
 	w.engine.Call("chats.read", params{"chat": w.chat}).AssertCode(api.CodeDenied)
-	w.engine.Call("runs.send_observation", params{"chat": w.chat, "run": broke, "id": nytetest.NewID("entry")}).AssertCode(api.CodeDenied)
-
-	// Until the owner sends it: then it is their message, and the next run's
-	// history has it as one.
-	message := nytetest.NewID("entry")
-	w.owner.Call("runs.send_observation", params{"chat": w.chat, "run": broke, "id": message}).AssertOK()
-	sent := w.engine.Claim()
-	type entry struct {
-		ID      string `json:"id"`
-		Message struct {
-			Role  string `json:"role"`
-			Parts []struct {
-				Text string `json:"text"`
-			} `json:"parts"`
-		} `json:"message"`
-	}
-	history := sent.Decode[[]entry]("history")
-	last := history[len(history)-1]
-	want := "1 new error in app since your last run started:\n\napp/main.ts:2:5 undefined: greet (typescript undefined)"
-	if last.ID != message || last.Message.Role != "user" || len(last.Message.Parts) != 1 || last.Message.Parts[0].Text != want {
-		t.Errorf("the run the sent observation started has %+v as its last message, want the owner's, with the ID given, saying\n%s", last, want)
-	}
-	sent.Reply("fixing")
-	sent.Finish()
-	if got := w.observed(broke); got == nil || got.Sent != message {
-		t.Errorf("once sent, the observation is %+v, want it to name the message %s", got, message)
-	}
-	// It is sent once.
-	w.owner.Call("runs.send_observation", params{"chat": w.chat, "run": broke, "id": nytetest.NewID("entry")}).AssertOK()
-	w.owner.Call("runs.send_observation", params{"chat": w.chat, "run": sent.ID, "id": nytetest.NewID("entry")}).AssertCode(api.CodeConflict)
-	if turns := w.owner.Call("chats.read", params{"chat": w.chat}).Decode[[]struct {
-		Text string `json:"text"`
-	}]("turns"); !strings.HasPrefix(turns[len(turns)-1].Text, "1 new error in app") || strings.HasPrefix(turns[len(turns)-2].Text, "1 new error in app") {
-		t.Errorf("the chat's last turns are %+v, want the observation sent once, as the last", turns[len(turns)-2:])
-	}
 }
 
 func TestObservingOffChecksNothing(t *testing.T) {

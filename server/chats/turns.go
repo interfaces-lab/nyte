@@ -118,7 +118,7 @@ type RunView struct {
 	Waiting   *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
 	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
 	// Observation is for the owner. No entry holds it, so no engine is sent it.
-	Observation *Observation `json:"observation,omitzero" jsonschema:"what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off. Send its findings to the agent with runs.send_observation"`
+	Observation *Observation `json:"observation,omitzero" jsonschema:"what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off"`
 }
 
 type WaitKind string

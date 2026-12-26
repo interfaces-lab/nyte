@@ -344,7 +344,7 @@ function TurnRows({
 
       {shown.lastOfRun && shown.run?.observation !== undefined && (
         <div data-row-key={`observation:${turn.id}`} {...props(transcriptStyles.row)}>
-          <TurnObservation run={shown.run.id} observation={shown.run.observation} cwd={cwd} />
+          <TurnObservation observation={shown.run.observation} cwd={cwd} />
         </div>
       )}
 

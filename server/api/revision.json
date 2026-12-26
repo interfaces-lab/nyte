@@ -1,5 +1,5 @@
 {
-  "revision": 23,
+  "revision": 24,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -130,7 +130,6 @@
     "profile.saved": 11,
     "profile.top": 11,
     "runs.retry": 23,
-    "runs.send_observation": 11,
     "server.rename.result.oldest_client": 2,
     "server.rename.result.revision": 2,
     "server.stop.params.if_safe": 1,

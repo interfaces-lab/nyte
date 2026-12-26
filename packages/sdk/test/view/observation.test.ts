@@ -138,7 +138,3 @@ test("nothing is said of a run that left no new or present error", () => {
     }),
   ).toBeUndefined();
 });
-
-test("an observation that was sent says so", () => {
-  expect(observationNotice({ ...base, sent: "entry_1" })?.sent).toBe(true);
-});

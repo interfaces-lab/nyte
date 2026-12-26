@@ -1,6 +1,5 @@
 // Package observe checks the folders a run changed after it ends. It is saved
-// beside the run, in no entry, so no agent reads it; the owner sends it on or
-// doesn't.
+// beside the run, in no entry, so no agent reads it.
 package observe
 
 import (

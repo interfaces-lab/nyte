@@ -4,20 +4,17 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 // An observation is what the server found in a folder after a run that
 // changed files there ended. It is the owner's: a run view carries it, and it
-// is in no entry, so in nothing a model is given, until the owner sends it.
+// is in no entry, so in nothing a model is given.
 
 type ObservationState string
 
@@ -67,7 +64,6 @@ type Observation struct {
 	More     int               `json:"more,omitzero" jsonschema:"how many new or present errors findings leaves out"`
 	Counts   ObservedCounts    `json:"counts"`
 	Answer   *ObservedAnswer   `json:"answer,omitzero" jsonschema:"how much of the scopes was checked, as code.check ended its result; absent when the check did not answer"`
-	Sent     *id.Entry         `json:"sent,omitzero" jsonschema:"the owner's message that sent the findings to the chat's agent, once runs.send_observation did"`
 }
 
 type ObservedScope struct {
@@ -172,116 +168,4 @@ func observationOf(run store.Run) (*Observation, error) {
 		return nil, fmt.Errorf("run %s: its observation: %w", run.ID, err)
 	}
 	return &observed, nil
-}
-
-type sendObservationParams struct {
-	api.Object
-	Chat id.Chat  `json:"chat"`
-	Run  id.Run   `json:"run"`
-	ID   id.Entry `json:"id" jsonschema:"the ID the message takes"`
-}
-
-func (c *Chats) sendObservation(ctx context.Context, _ api.Owner, p sendObservationParams) (api.None, error) {
-	return c.write(ctx, func(tx *store.Tx) error {
-		chat, err := requireChat(ctx, tx, p.Chat)
-		if err != nil {
-			return err
-		}
-		run, err := requireRun(ctx, tx, p.Run)
-		if err != nil {
-			return err
-		}
-		if run.Chat != p.Chat {
-			return apiErrf(api.CodeNotFound, "run %s isn't a run of chat %s", p.Run, p.Chat)
-		}
-		observed, err := observationOf(run)
-		if err != nil {
-			return err
-		}
-		if observed == nil || !observed.Shown() {
-			return apiErrf(api.CodeConflict, "runs.send_observation: nothing new was found after run %s, so there is nothing to send", p.Run)
-		}
-		if observed.Sent != nil {
-			return nil
-		}
-		text := ObservationText(*observed)
-		if dup, err := resent(ctx, tx, p.Chat, p.ID, text, nil); err != nil || dup {
-			return err
-		}
-		if err := enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: store.DeliverySteer, Text: text}); err != nil {
-			return err
-		}
-		observed.Sent = &p.ID
-		encoded, err := json.Marshal(*observed)
-		if err != nil {
-			return err
-		}
-		return store.SetRunObservation(ctx, tx, run, string(encoded))
-	})
-}
-
-// ObservationText writes the findings of an observation as the message that
-// sends them to an agent: what was checked, then each finding on a line, as
-// path:line:column and its message, with paths relative to the chat's folder.
-func ObservationText(observed Observation) string {
-	var text strings.Builder
-	scopes := map[FindingStatus][]string{}
-	compared := map[string]Compared{}
-	for _, scope := range observed.Scopes {
-		compared[scope.Path] = scope.Compared
-	}
-	for _, found := range observed.Findings {
-		if !slices.Contains(scopes[found.Status], found.Scope) {
-			scopes[found.Status] = append(scopes[found.Status], found.Scope)
-		}
-	}
-	list := func(status FindingStatus) {
-		for _, found := range observed.Findings {
-			if found.Status != status {
-				continue
-			}
-			by := strings.Join(found.Checkers, ", ")
-			if found.Code != "" {
-				by += " " + found.Code
-			}
-			fmt.Fprintf(&text, "%s:%d:%d %s (%s)\n", found.Path, max(found.Line, 1), max(found.Column, 1), strings.Join(strings.Fields(found.Message), " "), by)
-		}
-	}
-	if observed.Counts.New > 0 {
-		since := "since your last run started"
-		for _, scope := range scopes[FindingNew] {
-			if compared[scope] != ComparedStart {
-				since = "after your last run, not there at the check before it"
-			}
-		}
-		fmt.Fprintf(&text, "%s in %s %s:\n\n", errorsCount(observed.Counts.New, "new "), strings.Join(scopes[FindingNew], ", "), since)
-		list(FindingNew)
-	}
-	if observed.Counts.Present > 0 {
-		if text.Len() > 0 {
-			text.WriteString("\n")
-		}
-		fmt.Fprintf(&text, "%s in %s after your last run. Nothing checked there before, so they may be older than the run:\n\n", errorsCount(observed.Counts.Present, ""), strings.Join(scopes[FindingPresent], ", "))
-		list(FindingPresent)
-	}
-	if observed.More > 0 {
-		fmt.Fprintf(&text, "\n%d more are not listed. nyte code check lists them all.\n", observed.More)
-	}
-	if observed.Answer != nil && len(observed.Answer.Unchecked) > 0 {
-		text.WriteString("\nNot checked:\n")
-		for _, left := range observed.Answer.Unchecked {
-			fmt.Fprintf(&text, "%s: %s\n", left.What, left.Why)
-		}
-	}
-	if observed.Answer != nil && observed.Answer.Declared != "" {
-		fmt.Fprintf(&text, "\n%s\n", observed.Answer.Declared)
-	}
-	return strings.TrimSuffix(text.String(), "\n")
-}
-
-func errorsCount(n int, kind string) string {
-	if n == 1 {
-		return "1 " + kind + "error"
-	}
-	return fmt.Sprintf("%d %serrors", n, kind)
 }

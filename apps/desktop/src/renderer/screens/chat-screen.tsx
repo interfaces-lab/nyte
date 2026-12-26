@@ -18,7 +18,6 @@ import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } fro
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
 import { dockAsks } from "../chat/ask-origin.tsx";
-import { observationSender } from "../chat/send-observation.ts";
 import { ChatTranscript } from "../chat/transcript.tsx";
 import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
@@ -707,7 +706,6 @@ function ChatView({
                       pinCanvas(folder, { chat: chatId, canvas, version, title })
                   : undefined,
             },
-            sendObservation: observationSender(connection, chatId),
             away: disabled,
             recovery: {
               compact: async () => {

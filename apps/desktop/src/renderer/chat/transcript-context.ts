@@ -22,7 +22,6 @@ export interface TranscriptScope {
   readonly openUrl?: (url: string) => void;
   readonly canvases?: ChatCanvases;
   readonly recovery?: TranscriptRecovery;
-  readonly sendObservation?: (run: IdRun) => Promise<void>;
   /** The server is away, so what a run does now is not known. */
   readonly away?: boolean;
 }

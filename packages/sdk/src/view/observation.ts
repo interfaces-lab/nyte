@@ -16,7 +16,6 @@ export interface ObservationNotice {
   readonly more: string | undefined;
   readonly unchecked: readonly string[];
   readonly declared: string | undefined;
-  readonly sent: boolean;
 }
 
 const SCOPES_NAMED = 2;
@@ -95,6 +94,5 @@ export function observationNotice(
         : `${count(observation.more, "more error")} not listed`,
     unchecked,
     declared: answer?.declared,
-    sent: observation.sent !== undefined,
   };
 }

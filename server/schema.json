@@ -5871,28 +5871,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "runs.send_observation": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "run": { "$ref": "#/$defs/id.Run" },
-            "id": { "$ref": "#/$defs/id.Entry", "description": "the ID the message takes" }
-          },
-          "required": ["chat", "run", "id"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Send what the server found after a run to the chat's agent, as the owner's message. When a run that changed files ends, the server checks the folders it changed, as code.check does, and keeps what it finds with the run as its observation, which turns.watch carries for the owner. Nothing of it reaches an agent by itself: it is in no entry, no tool result and no prompt. This call writes the observation's findings as a message, each on a line as path:line:column and its text, with what was checked and what was not, and sends it as chats.send does with the ID given: on an idle chat it lands and starts a run, and while a run is live it joins that run at its next step. The observation then names the message in sent, and a second call for the same run sends nothing. A run with no observation, or one with nothing new or present in it, is refused as a conflict. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
     "runs.stop": {
       "type": "object",
       "properties": {
@@ -8075,10 +8053,6 @@
         "answer": {
           "$ref": "#/$defs/chats.ObservedAnswer",
           "description": "how much of the scopes was checked, as code.check ended its result; absent when the check did not answer"
-        },
-        "sent": {
-          "$ref": "#/$defs/id.Entry",
-          "description": "the owner's message that sent the findings to the chat's agent, once runs.send_observation did"
         }
       },
       "required": ["state", "at", "changed", "scopes", "findings", "counts"]
@@ -8299,7 +8273,7 @@
         },
         "observation": {
           "$ref": "#/$defs/chats.Observation",
-          "description": "what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off. Send its findings to the agent with runs.send_observation"
+          "description": "what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off"
         }
       },
       "required": ["id", "created_at"]
@@ -11957,7 +11931,6 @@
     "runs.report",
     "runs.result",
     "runs.retry",
-    "runs.send_observation",
     "runs.stop",
     "runs.take",
     "secrets.list",
@@ -12085,7 +12058,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "f48c195de5f2",
+  "hash": "b6fc0eb78e16",
   "services": {
     "type": "object",
     "properties": {

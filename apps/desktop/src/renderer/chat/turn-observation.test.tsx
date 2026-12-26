@@ -1,13 +1,11 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { ChatsObservation, ChatsRunView, ChatsTurn, Params } from "@nyte-ai/sdk/server";
+import type { ChatsObservation, ChatsRunView, ChatsTurn } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OpenFile } from "../shared/open-file-context.ts";
-import { observationSender } from "./send-observation.ts";
-import type { ObservationServer } from "./send-observation.ts";
 import { ChatTranscript } from "./transcript.tsx";
 import type { TranscriptScope } from "./transcript-context.ts";
 
@@ -73,32 +71,10 @@ function run(observation?: ChatsObservation): readonly ChatsRunView[] {
   return [{ id: "run_1", status: "completed", created_at: AT, ended_at: AT, observation }];
 }
 
-function server(supported: boolean): {
-  readonly connection: ObservationServer;
-  readonly sent: Params<"runs.send_observation">[];
-} {
-  const sent: Params<"runs.send_observation">[] = [];
-
-  return {
-    sent,
-    connection: {
-      supports: () => supported,
-      call: (_method, params) => {
-        sent.push(params);
-
-        return Promise.resolve({});
-      },
-    },
-  };
-}
-
-function scopeFor(connection: ObservationServer): TranscriptScope {
-  return {
-    chatId: "chat_1",
-    readEntry: () => Promise.reject(new Error("unread")),
-    sendObservation: observationSender(connection, "chat_1"),
-  };
-}
+const scope: TranscriptScope = {
+  chatId: "chat_1",
+  readEntry: () => Promise.reject(new Error("unread")),
+};
 
 const mounted: (() => void)[] = [];
 
@@ -140,7 +116,7 @@ test("a run that left new errors has a row under its turn that opens to them and
       runs={run(observed)}
       work={new Map()}
       cwd="/repo"
-      scope={scopeFor(server(true).connection)}
+      scope={scope}
       onOpenFile={open}
     />,
   );
@@ -170,41 +146,7 @@ test("a run that left new errors has a row under its turn that opens to them and
   expect(open).toHaveBeenCalledWith("server/modules/code/check.go", { start: 120, end: 120 });
 });
 
-test("Send to Agent sends the run's findings once, and the row then says they were sent", async () => {
-  const { connection, sent } = server(true);
-  const scope = scopeFor(connection);
-  const { host, show } = mount(
-    <ChatTranscript turns={turns} runs={run(observed)} work={new Map()} scope={scope} />,
-  );
-  const send = [...(row(host)?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === "Send to Agent",
-  );
-
-  expect(send).toBeDefined();
-  await act(async () => {
-    send?.click();
-    await Promise.resolve();
-  });
-
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ chat: "chat_1", run: "run_1" });
-  expect(sent[0]?.id).toMatch(/^entry_/u);
-
-  show(
-    <ChatTranscript
-      turns={turns}
-      runs={run({ ...observed, sent: "entry_sent" })}
-      work={new Map()}
-      scope={scope}
-    />,
-  );
-
-  expect(row(host)?.textContent).toContain("Sent to agent");
-  expect(row(host)?.textContent).not.toContain("Send to Agent");
-});
-
-test("a clean observation, one with nothing new, and a server without the method show no row", () => {
-  const scope = scopeFor(server(true).connection);
+test("a clean observation, and one with nothing new, show no row", () => {
   const quiet: readonly ChatsObservation[] = [
     {
       ...observed,
@@ -233,16 +175,4 @@ test("a clean observation, one with nothing new, and a server without the method
   const none = mount(<ChatTranscript turns={turns} runs={run()} work={new Map()} scope={scope} />);
 
   expect(row(none.host)).toBeNull();
-
-  const older = mount(
-    <ChatTranscript
-      turns={turns}
-      runs={run(observed)}
-      work={new Map()}
-      scope={scopeFor(server(false).connection)}
-    />,
-  );
-
-  expect(row(older.host)?.textContent ?? "").toBe("");
-  expect(older.host.textContent).not.toContain("new errors");
 });
