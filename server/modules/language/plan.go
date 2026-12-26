@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -60,6 +61,34 @@ func EditFromPlanned(planned []Planned, diff func(before, after string) []TextEd
 	return &Edit{steps: steps}, out
 }
 
+// A Replaced is one text an edit puts in the place of another.
+type Replaced struct {
+	File string
+	TextEdit
+}
+
+// Replaces lists what an edit puts in the place of what, file by file.
+func (e *Edit) Replaces() []Replaced {
+	var all []Replaced
+	for _, step := range e.steps {
+		for _, edit := range step.edits {
+			all = append(all, Replaced{step.path, edit})
+		}
+	}
+	return all
+}
+
+// Reword has an edit put another text at a place, where it puts was.
+func (e *Edit) Reword(file string, at workspace.Position, was, text string) {
+	for _, step := range e.steps {
+		for i, edit := range step.edits {
+			if step.path == file && edit.Range.Start == at && edit.NewText == was {
+				step.edits[i].NewText = text
+			}
+		}
+	}
+}
+
 // Empty says the edit changes nothing: it has no change in it.
 func (e *Edit) Empty() bool { return len(e.steps) == 0 }
 
@@ -68,7 +97,14 @@ func (e *Edit) Empty() bool { return len(e.steps) == 0 }
 // answers for a file from one view of the code and for another file from a
 // second gives two edits for one change, which mostly say the same. Two
 // edits that change one span of a text differently can't be joined.
-func (e *Edit) Join(more *Edit) error {
+func (e *Edit) Join(more *Edit) error { return e.join(more, "") }
+
+// JoinRename joins two renames to one name. Where each keeps the old name
+// beside the new one for the other's sake, both are renamed, and the new name
+// stands alone.
+func (e *Edit) JoinRename(more *Edit, newName string) error { return e.join(more, newName) }
+
+func (e *Edit) join(more *Edit, newName string) error {
 	for _, add := range more.steps {
 		at := slices.IndexFunc(e.steps, func(c change) bool { return c.kind == add.kind && c.path == add.path && c.to == add.to })
 		if at < 0 {
@@ -80,12 +116,19 @@ func (e *Edit) Join(more *Edit) error {
 			if slices.Contains(e.steps[at].edits, edit) {
 				continue
 			}
-			for _, have := range e.steps[at].edits {
+			settled := false
+			for i, have := range e.steps[at].edits {
+				if newName != "" && have.Range == edit.Range && strings.Contains(have.NewText, newName) && strings.Contains(edit.NewText, newName) {
+					e.steps[at].edits[i].NewText, settled = newName, true
+					break
+				}
 				if before(have.Range.Start, edit.Range.End) && before(edit.Range.Start, have.Range.End) || have.Range == edit.Range {
 					return fmt.Errorf("two edits change line %d of %s differently", edit.Range.Start.Line+1, add.path)
 				}
 			}
-			e.steps[at].edits = append(e.steps[at].edits, edit)
+			if !settled {
+				e.steps[at].edits = append(e.steps[at].edits, edit)
+			}
 		}
 	}
 	return nil
@@ -95,33 +138,38 @@ func before(a, b workspace.Position) bool {
 	return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Character, b.Character)) < 0
 }
 
-// text is a file's text as its editors share it, and whether the file or a
-// document for it is there.
-func (in *instance) text(file string) (text string, there bool, err error) {
-	folder, path := filepath.Dir(file), filepath.Base(file)
+// text is a file's text as its editors share it. Its version is
+// workspace.Absent when neither the file nor a document for it is there.
+func (in *instance) text(file string) (workspace.Shared, error) {
+	folder, path := in.place(file)
+	return in.files.Text(folder, path, "")
+}
+
+// place is the folder a file is changed in, and its path there.
+func (in *instance) place(file string) (folder, path string) {
 	if rel, ok := in.within(file); ok {
-		folder, path = in.root, rel
+		return in.root, rel
 	}
-	shared, err := in.files.Text(folder, path, "")
-	return shared.Text, shared.Version != workspace.Absent, err
+	return filepath.Dir(file), filepath.Base(file)
 }
 
 // Plan says what applying an edit would do, file by file in path order,
-// without doing it. The text before is the text the server is shown, unsaved
-// text included, which is the text the edit was made for. An edit that can't
-// be applied to it, such as one to a file that isn't there, or one made for a
-// version of a text the server is no longer shown, is a conflict.
+// without doing it. The text before is the text the server answers from,
+// unsaved text included. An edit that can't be applied to it is a conflict: one
+// to a file that isn't there, one made for a version of a text the server is no
+// longer shown, or one to a file that changed since the question was asked.
 func (s *Server) Plan(e *Edit) ([]Planned, error) {
-	s.in.syncing.Lock()
-	for _, step := range e.steps {
-		rel, _ := s.in.within(step.path)
-		if was, shown := s.in.shown[rel]; step.version != nil && shown && was.number != *step.version {
-			s.in.syncing.Unlock()
-			return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s changed since %s made the edit; nothing was changed", rel, s.in.server.name)}
-		}
-	}
-	s.in.syncing.Unlock()
-	return s.Further(nil, e)
+	return s.in.plan(nil, e.steps, s.fits)
+}
+
+// current says whether a text is the one a file had under a version. A server can
+// name a file it was never shown as version 0.
+func (in *instance) current(file string, version int, text string) bool {
+	rel, _ := in.within(file)
+	in.syncing.Lock()
+	_, shown := in.shown[rel]
+	in.syncing.Unlock()
+	return version == 0 && !shown || in.line.texts.had(file, version, hashed(text))
 }
 
 // Further says what a plan would do if an edit were applied after it: an
@@ -130,10 +178,18 @@ func (s *Server) Plan(e *Edit) ([]Planned, error) {
 // spans are the plan's own: those of the further edit are of a text no file
 // has.
 func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
+	steps := slices.Clone(e.steps)
+	for i := range steps {
+		steps[i].version = nil
+	}
+	return s.in.plan(planned, steps, s.fits)
+}
+
+func (in *instance) plan(planned []Planned, steps []change, fits func(file string, shared workspace.Shared) bool) ([]Planned, error) {
 	// While the steps are followed, Made says a file wasn't there before.
 	type file struct {
 		Planned
-		there bool
+		there, unsaved bool
 	}
 	files := map[string]*file{}
 	spans := map[string][]workspace.Span{}
@@ -142,25 +198,32 @@ func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 		files[p.File].Gone = false
 		spans[p.File] = p.Spans
 	}
-	load := func(path string) (*file, error) {
+	load := func(path string, version *int) (*file, error) {
 		if f, ok := files[path]; ok {
 			return f, nil
 		}
-		text, there, err := s.in.text(path)
+		shared, err := in.text(path)
 		if err != nil {
 			return nil, err
 		}
-		f := &file{File: path, Before: text, After: text, Made: !there, there: there}
+		there := shared.Version != workspace.Absent
+		if there && (!fits(path, shared) || version != nil && !in.current(path, *version, shared.Text)) {
+			return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s changed since %s made the edit", path, in.server.name)}
+		}
+		f := &file{File: path, Before: shared.Text, After: shared.Text, Made: !there, there: there, unsaved: shared.Unsaved}
 		files[path] = f
 		return f, nil
 	}
 	conflict := func(format string, args ...any) error {
 		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf(format, args...)}
 	}
-	for _, step := range e.steps {
-		f, err := load(step.path)
+	for _, step := range steps {
+		f, err := load(step.path, step.version)
 		if err != nil {
 			return nil, err
+		}
+		if f.unsaved && (step.kind == renameFile || step.kind == deleteFile || step.kind == createFile && step.options.Overwrite) {
+			return nil, conflict("%s has unsaved changes; save them or drop them first", step.path)
 		}
 		switch step.kind {
 		case editText:
@@ -181,7 +244,7 @@ func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 				return nil, conflict("the edit makes %s, which is already there", step.path)
 			}
 		case renameFile:
-			to, err := load(step.to)
+			to, err := load(step.to, nil)
 			switch {
 			case err != nil:
 				return nil, err
@@ -191,6 +254,8 @@ func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 				continue
 			case to.there && !step.options.Overwrite:
 				return nil, conflict("the edit moves %s to %s, which is already there", step.path, step.to)
+			case to.unsaved:
+				return nil, conflict("%s has unsaved changes; save them or drop them first", step.to)
 			}
 			to.After, to.there, f.After, f.there = f.After, true, "", false
 		case deleteFile:
@@ -223,5 +288,5 @@ func (s *Server) Apply(ctx context.Context, e *Edit, planned []Planned) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return refusal(s.in.apply(context.WithoutCancel(ctx), e.steps, planned))
+	return s.in.apply(context.WithoutCancel(ctx), e.steps, planned).refused()
 }

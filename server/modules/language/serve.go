@@ -6,10 +6,16 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"hash/maphash"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 // Server is the language server that serves a file, for one question asked of
@@ -23,7 +29,17 @@ type Server struct {
 
 	mu   sync.Mutex
 	held []func()
+
+	// began is when the question was asked, and seen what the server had been
+	// shown then, or was first shown since, by path under its root. An edit it
+	// answers with fits only those texts. seen is under in.syncing.
+	began time.Time
+	seen  map[string]uint64
 }
+
+var textSeed = maphash.MakeSeed()
+
+func hashed(text string) uint64 { return maphash.String(textSeed, text) }
 
 // An UnservedError is why no language server answers for a file: none in the table
 // serves it, the one that does isn't installed, or it failed to start. It
@@ -68,6 +84,23 @@ func (l *Language) ProviderFor(folder, path string) (ProviderKey, error) {
 	return ProviderKey{}, nil
 }
 
+// Ready says whether a server that serves the file at path in folder runs and
+// is ready, without starting one.
+func (l *Language) Ready(folder, path string) bool {
+	file := filepath.Join(folder, path)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, in := range l.running {
+		if _, ok := in.within(file); !ok || in.server.language(path) == "" || in.server.starts.diagnoser {
+			continue
+		}
+		if state, _ := in.status(); state == StateReady {
+			return true
+		}
+	}
+	return false
+}
+
 // Serve answers with the server for the file at path in folder, as
 // language.request finds it: started when it isn't running, waited for until
 // it is ready, and shown the file and every file an editor has open under its
@@ -84,12 +117,8 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 	if err != nil {
 		return nil, err
 	}
-	in.mu.Lock()
-	watch := in.watch
-	in.mu.Unlock()
-	if watch != nil {
-		watch.Flush()
-	}
+	began := time.Now()
+	in.flush()
 	if in.server.loads == loadsRoot {
 		in.syncing.Lock()
 		err = in.follow()
@@ -101,7 +130,28 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 		release()
 		return nil, err
 	}
-	return &Server{l: l, in: in, folder: t.folder, release: release}, nil
+	return l.server(in, t.folder, began, release), nil
+}
+
+// flush has the server told of every change made on disk before it, where it
+// asked to be.
+func (in *instance) flush() {
+	in.mu.Lock()
+	watch := in.watch
+	in.mu.Unlock()
+	if watch != nil {
+		watch.Flush()
+	}
+}
+
+func (l *Language) server(in *instance, folder string, began time.Time, release func()) *Server {
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
+	seen := make(map[string]uint64, len(in.shown))
+	for path, text := range in.shown {
+		seen[path] = text.sum
+	}
+	return &Server{l: l, in: in, folder: folder, release: release, began: began, seen: seen}
 }
 
 // LoadsRoot says the server loaded every project under its root when it
@@ -109,6 +159,11 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 // a file without being shown it, loading the file then if it can, and refuses
 // one it can't load until it is shown it.
 func (s *Server) LoadsRoot() bool { return s.in.server.loads == loadsRoot }
+
+// Aliased is what the server writes between a thing's two names where a rename
+// gives an import or an export one of its own, as its row says. It is empty for
+// a server that renames across files by itself.
+func (s *Server) Aliased() string { return s.in.server.aliased }
 
 // Name is the server's name in the table, such as gopls or typescript.
 func (s *Server) Name() string { return s.in.server.name }
@@ -232,8 +287,27 @@ func (s *Server) Show(files ...string) error {
 		if _, err := s.in.show(rel); err != nil {
 			return err
 		}
+		if _, had := s.seen[rel]; !had {
+			s.seen[rel] = s.in.shown[rel].sum
+		}
 	}
 	return nil
+}
+
+// fits says whether a file's text is still the one the server answers from: the
+// one it was shown, or, for a file it reads itself, one that nobody has changed
+// since the question was asked, on disk or in a document.
+func (s *Server) fits(file string, shared workspace.Shared) bool {
+	if rel, ok := s.in.within(file); ok {
+		s.in.syncing.Lock()
+		sum, seen := s.seen[rel]
+		s.in.syncing.Unlock()
+		if seen {
+			return sum == hashed(shared.Text)
+		}
+	}
+	var info unix.Stat_t
+	return !shared.Unsaved && unix.Stat(file, &info) == nil && time.Unix(info.Ctim.Unix()).Before(s.began)
 }
 
 // Text is a file's text as the server is shown it: as its editors share it

@@ -186,7 +186,7 @@ func ownFirst[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 	}
 	own := make([]bool, len(files))
 	err = each(len(files), func(i int) (err error) {
-		if _, own[i] = slices.BinarySearch(listed, q.rel(files[i])); !own[i] {
+		if _, own[i] = slices.BinarySearch(listed, q.rel(files[i])); !own[i] || strings.Contains(files[i], "/node_modules/") {
 			own[i], err = q.ours(files[i])
 		}
 		return err

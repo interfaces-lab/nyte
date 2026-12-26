@@ -1022,7 +1022,7 @@ func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spre
 		}
 	}
 	if len(kept) > 0 {
-		q.skipFiles("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
+		q.skipFiles("uses in ", kept, server.Name()+" leaves them as they are")
 	}
 }
 

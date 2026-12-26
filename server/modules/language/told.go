@@ -56,7 +56,7 @@ func (s *Server) Told(ctx context.Context, file string) (told []jsontext.Value, 
 		in.mu.Unlock()
 		select {
 		case <-wait:
-		case <-in.done:
+		case <-in.dead:
 			_, message := in.status()
 			return nil, false, fmt.Errorf("%s failed: %s", in.server.name, message)
 		case <-ctx.Done():
@@ -103,7 +103,7 @@ func (s *Server) Told(ctx context.Context, file string) (told []jsontext.Value, 
 	}
 
 	for {
-		published, version, woken := in.published(uri)
+		published, version, _, woken := in.published(uri)
 		if version != nil && *version == opened {
 			told = make([]jsontext.Value, len(published))
 			for i, each := range published {
@@ -113,7 +113,7 @@ func (s *Server) Told(ctx context.Context, file string) (told []jsontext.Value, 
 		}
 		select {
 		case <-woken:
-		case <-in.done:
+		case <-in.dead:
 			_, message := in.status()
 			return nil, false, fmt.Errorf("%s failed: %s", in.server.name, message)
 		case <-ctx.Done():

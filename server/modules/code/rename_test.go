@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -178,6 +179,160 @@ func TestARenameChangesADocumentInPlace(t *testing.T) {
 	}
 	if after["lib/host.ts"] != "def guest\nclass Box\n  def open\n  def shut\nuse guest\n" {
 		t.Errorf("lib/host.ts is %q, want it renamed on disk", after["lib/host.ts"])
+	}
+}
+
+func TestARenameNeverLandsInTextTypedWhileItIsAsked(t *testing.T) {
+	t.Parallel()
+	dir, at := repository(t, packages), t.TempDir()
+	hung, wait := filepath.Join(at, "hung"), filepath.Join(at, "wait")
+	for _, fifo := range []string{hung, wait} {
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_HOLD=textDocument/rename", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
+	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	version := owner.Watch("documents.open", params{"folder": dir, "path": "app/main.ts"}).Next().Decode[int]("version")
+
+	answered := make(chan *nytetest.Result, 1)
+	go func() {
+		answered <- owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": "guest"})
+	}()
+	if _, err := os.ReadFile(hung); err != nil {
+		t.Fatal(err)
+	}
+	typed := "a line typed while the server works\n" + before["app/main.ts"]
+	owner.Call("documents.change", params{"folder": dir, "path": "app/main.ts", "version": version, "changes": []params{{"text": typed}}}).AssertOK()
+	if err := os.WriteFile(wait, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	(<-answered).AssertCode(api.CodeConflict)
+	owner.Call("documents.read", params{"folder": dir, "path": "app/main.ts"}).JSON().Equals("text", typed)
+	sameFiles(t, "after the rename was refused", files(t, dir), before)
+}
+
+func TestARenameThatCannotWriteOneFileWritesNone(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, packages)
+	lsptest.Install(t, dir, "typescript-language-server")
+	// The rename makes the unsaved text the file's own, and nobody follows it.
+	unsaved := packages["app/main.ts"]
+	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte(strings.ReplaceAll(unsaved, "use host", "use guest")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner, before, lib := nytetest.New(t).Owner(), files(t, dir), filepath.Join(dir, "lib")
+	owner.Call("documents.change", params{"folder": dir, "path": "app/main.ts", "version": 1, "changes": []params{{"text": unsaved}}}).AssertOK()
+	if err := os.Chmod(lib, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(lib, 0o755) })
+
+	refused := owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": "guest"})
+	if err := refused.Err(); err == nil || !strings.HasSuffix(err.Error(), "nothing was changed") {
+		t.Errorf("the rename was refused with %v, want it to say that nothing was changed", err)
+	}
+	owner.Call("documents.read", params{"folder": dir, "path": "app/main.ts"}).JSON().Equals("text", unsaved).Equals("dirty", true)
+	sameFiles(t, "after the rename failed", files(t, dir), before)
+}
+
+func TestARenameWhoseServerDiesIsAskedOfTheNextOne(t *testing.T) {
+	t.Parallel()
+	dir, once := repository(t, packages), filepath.Join(t.TempDir(), "once")
+	if err := os.WriteFile(once, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/rename", "NYTE_TEST_ONCE="+once)
+	done := nytetest.New(t).Owner().Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": "guest"}).Decode[renamed]("")
+	if _, err := os.Stat(once); err == nil || !done.Applied || len(done.Changes) != 3 {
+		t.Errorf("the rename answered %+v, want it applied by the server started after the one that died", done)
+	}
+}
+
+func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
+	t.Parallel()
+	dir := typescriptProject(t, map[string]string{
+		"package.json":  "{}\n",
+		"tsconfig.json": `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "noEmit": true}}`,
+		"user.ts":       "class User { name = \"\"; }\nexport default User;\n",
+		"index.ts":      "export { default as User } from \"./user\";\n",
+		"types.ts":      "import type { User } from \"./index\";\nexport const read = (user: User) => ({ User: user });\n",
+		"taken.ts":      "import { User } from \"./index\";\nexport function f(Guest: number) { return [Guest, new User()]; }\n",
+		"shape.ts":      "export interface Shape { wide: boolean }\nexport function draw(shape: Shape) { return shape.wide; }\n",
+		"made.ts":       "export const made = { wide: true };\n",
+		"drawn.ts":      "import { made } from \"./made\";\nimport { draw } from \"./shape\";\nexport const drawn = draw(made);\n",
+		"props.ts":      "export interface Props { port: number }\nexport class Box { constructor(public side: number) { console.log(side); } }\nexport function open(p: Props) { const { port } = p; return port; }\n",
+		"uses.ts":       "import { Box, open } from \"./props\";\nexport const opened = open({ port: new Box(1).side });\n",
+		"local.ts":      "export function g(name: string) { const { user } = { user: name }; return { user }; }\n",
+	})
+	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	rename := func(path, of, to string) renamed {
+		line, column := spotted(t, before[path], of)
+		return owner.Call("code.rename", params{"folder": dir, "path": path, "line": line, "column": column, "new_name": to}).Decode[renamed]("")
+	}
+	if done := rename("local.ts", "user }", "use"); !done.Applied || files(t, dir)["local.ts"] != "export function g(name: string) { const { user: use } = { user: name }; return { user: use }; }\n" {
+		t.Errorf("renaming a local answered %+v and left %q", done, files(t, dir)["local.ts"])
+	}
+	// Each has a namesake that is local to a function of the same file.
+	port, side := rename("props.ts", "port: number", "gate"), rename("props.ts", "side);", "edge")
+	if got := files(t, dir)["uses.ts"]; !port.Applied || !side.Applied || !strings.HasSuffix(got, "open({ gate: new Box(1).edge });\n") {
+		t.Errorf("renaming two members answered %+v and %+v and left %q", port, side, got)
+	}
+	before = files(t, dir)
+	if hidden := rename("user.ts", "User {", "Guest"); hidden.Applied || hidden.Answer.State != code.Partial {
+		t.Errorf("a name that a parameter hides in taken.ts answered %+v, want it partial", hidden)
+	}
+	if apart := rename("shape.ts", "wide:", "broad"); apart.Applied || apart.Answer.State != code.Partial || apart.Answer.Unchecked[0].What != "drawn.ts" {
+		t.Errorf("a member of an object that made.ts spells out, and drawn.ts hands on, answered %+v, want it partial", apart)
+	}
+	sameFiles(t, "after a partial rename", files(t, dir), before)
+	if done := rename("user.ts", "User {", "Person"); !done.Applied {
+		t.Errorf("the rename answered %+v, want it applied", done)
+	}
+	for path, want := range map[string]string{
+		"index.ts": "export { default as Person } from \"./user\";\n",
+		"types.ts": "import type { Person } from \"./index\";\nexport const read = (user: Person) => ({ User: user });\n",
+	} {
+		if got := files(t, dir)[path]; got != want {
+			t.Errorf("the rename left %s as %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestAGoLocalIsLookedForInItsFileAlone(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod":  "module example.com/m\n\ngo 1.26\n",
+		"a.go":    "package m\n\nfunc F(name string) string { return name }\n",
+		"skip.go": "//go:build never\n\npackage m\n\nvar name = 1\n",
+	})
+	line, column := spotted(t, files(t, dir)["a.go"], "name string")
+	done := nytetest.New(t).Owner().Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": "title"}).Decode[renamed]("")
+	if !done.Applied || done.Answer.Checked != "1 file mentions name" {
+		t.Errorf("the rename answered %+v, want it applied and one file looked at", done)
+	}
+}
+
+func TestAGoRenameLooksInOtherBuilds(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.26\n",
+		"a.go":       "package m\n\ntype T struct{}\n\nfunc (T) Shut() {}\n\nfunc Open() {}\n",
+		"b_plan9.go": "package m\n\nfunc Start() {}\n\nvar _ interface{ Shut() } = T{}\n\ntype Shutter interface{ Shut() }\n",
+		"c_test.go":  "package m_test\n\nfunc Begin() {}\n",
+	})
+	owner, before := nytetest.New(t).Owner(), files(t, dir)
+	for of, to := range map[string]string{"Open": "Start", "Shut": "Close"} {
+		line, column := spotted(t, before["a.go"], of+"()")
+		if made := owner.Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": to}).Decode[renamed](""); made.Applied || made.Answer.State != code.Partial {
+			t.Errorf("renaming %s to %s answered %+v, want it partial for b_plan9.go", of, to, made)
+		}
+	}
+	line, column := spotted(t, before["a.go"], "Open()")
+	if made := owner.Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": "Begin"}).Decode[renamed](""); !made.Applied {
+		t.Errorf("a name that only the test's own package has answered %+v, want it applied", made)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
@@ -238,4 +239,35 @@ func TestWhatTheOwnerBreaksDuringARunIsTheirs(t *testing.T) {
 	})
 	run.Reply("done")
 	run.Finish()
+}
+
+func TestAFileWhoseServerFailedIsFollowedOnceOneIsReady(t *testing.T) {
+	t.Parallel()
+	w := in(t, map[string]string{".gitignore": "node_modules\n", "package.json": "{}\n", "a.ts": "use missing\n"})
+	ran := filepath.Join(t.TempDir(), "ran")
+	if err := syscall.Mkfifo(ran, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Open for both, it waits for no writer, and what is written stays in it.
+	started, err := os.OpenFile(ran, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer started.Close()
+	command := filepath.Join(w.folder, "node_modules", ".bin", "typescript-language-server")
+	if err := os.MkdirAll(filepath.Dir(command), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(command, []byte("#!/bin/sh\necho > '"+ran+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.open("a.ts")
+	following := w.owner.Watch("problems.watch", params{"folder": w.folder})
+	if _, err := started.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	lsptest.Install(t, w.folder, "typescript-language-server")
+	w.owner.Call("language.request", params{"folder": w.folder, "path": "a.ts", "method": "textDocument/references", "params": params{"textDocument": params{"uri": "file://" + filepath.Join(w.folder, "a.ts")}, "position": params{"line": 0, "character": 5}, "context": params{"includeDeclaration": true}}})
+	w.until(following, "a.ts: undefined: missing")
 }

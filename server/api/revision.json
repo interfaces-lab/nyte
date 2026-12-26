@@ -1,5 +1,5 @@
 {
-  "revision": 26,
+  "revision": 27,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -120,7 +120,6 @@
     "imports.run": 17,
     "imports.scan": 17,
     "language.Status.declared": 18,
-    "language.rename": 16,
     "language.uses": 16,
     "mcp.logout": 18,
     "moves.apply": 26,

@@ -3,14 +3,14 @@ package language
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -50,11 +50,6 @@ type (
 		Line   int      `json:"line" jsonschema:"counted from 1"`
 		Column int      `json:"column" jsonschema:"counted from 1, in UTF-16 units; anywhere in the name, or just after it"`
 	}
-	newNameParams struct {
-		placeParams
-		NewName string `json:"new_name"`
-		Expect  string `json:"expect,omitzero" jsonschema:"the id of a partial answer: apply the edit if it is still that one"`
-	}
 	// Checked ends an answer about a name: how much of the code it is for.
 	Checked struct {
 		Others    []string `json:"others" jsonschema:"the files that have the name in their text and are not in the answer, relative to folder, in path order"`
@@ -71,14 +66,6 @@ type (
 	used struct {
 		api.Object
 		Uses []Use `json:"uses" jsonschema:"sorted by path, line and column"`
-		Checked
-	}
-	renamed struct {
-		api.Object
-		Applied bool   `json:"applied" jsonschema:"the changes were made"`
-		ID      string `json:"id,omitzero" jsonschema:"names the edit by what it changes: the same files and texts give the same id"`
-		Files   int    `json:"files" jsonschema:"how many files the edit changes"`
-		Places  int    `json:"places" jsonschema:"how many places in them"`
 		Checked
 	}
 )
@@ -160,8 +147,7 @@ func (s *Server) keep() {
 
 // check takes the files of an answer from its others, and asks a server
 // that answers only for what it is shown where the name leads in each of the
-// rest that it serves: at each place it is written at, until one makes the
-// file unchecked or places of them have led anywhere. A file is unchecked
+// rest that it serves, at each place it is written at. A file is unchecked
 // when the name leads to the file the asked name is declared in;
 // out of the files that have the name into that file's package, as to a
 // built copy of it; or to the file itself where the server has nothing to
@@ -169,12 +155,11 @@ func (s *Server) keep() {
 // The path of an import has the name when a file is named after what it
 // declares. It leads to the file, not to a place in it, and is no use.
 // A file is unchecked too when the server fails to answer for it, and every
-// file when it does not say where the asked name is declared.
-func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, places int, in func(file string) bool) Checked {
+// file when it does not say where the asked name is declared. A server that loads
+// its root is asked which files it loaded, and the rest are unchecked.
+func (s *Server) check(ctx context.Context, c Checked, name string, at map[string]any, in func(file string) bool) Checked {
 	had := slices.Clone(c.Others)
-	if c.Others = slices.DeleteFunc(c.Others, in); s.LoadsRoot() {
-		return c
-	}
+	c.Others = slices.DeleteFunc(c.Others, in)
 	leads := func(at map[string]any) (to string, whole bool, err error) {
 		raw, err := s.Request(ctx, "textDocument/definition", at)
 		var places []struct {
@@ -187,7 +172,8 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 			return "", false, err
 		}
 		to, _ = uriPath(cmp.Or(places[0].URI, places[0].Target))
-		return to, cmp.Or(places[0].Range, places[0].TargetRange) == workspace.Span{}, nil
+		target := cmp.Or(places[0].Range, places[0].TargetRange)
+		return to, target.Start == workspace.Position{} && target.End.Character == 0, nil
 	}
 	declared, path, failed := leads(at)
 	if failed == nil && declared == "" {
@@ -195,8 +181,17 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 	}
 	home, word := s.Package(declared), regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`)
 	apart := func(file string) (bool, error) {
+		if s.LoadsRoot() {
+			// It knows every use in the files it loaded, and is asked which those are.
+			if _, err := s.Request(ctx, "workspace/executeCommand", map[string]any{
+				"command": s.in.server.places.loaded, "arguments": []any{map[string]any{"URI": fileURI(file)}},
+			}); err != nil || s.Package(file) == home {
+				return err != nil, err
+			}
+			placed, err := s.Placed(ctx, file)
+			return !placed, err
+		}
 		text, _ := s.Text(file)
-		led := 0
 		for _, found := range word.FindAllStringIndex(text, -1) {
 			before := text[:found[0]]
 			here := spot(file, strings.Count(before, "\n"), len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))))
@@ -209,25 +204,31 @@ func (s *Server) check(ctx context.Context, c Checked, name string, at map[strin
 				said, failed := s.Request(ctx, "textDocument/hover", here)
 				is, err = said.Kind() == 'n', failed
 			}
-			if to != "" {
-				led++
-			}
-			if is || err != nil || led == places {
-				return is || err != nil, err
+			if is || err != nil {
+				return true, err
 			}
 		}
 		return false, nil
 	}
-	for _, other := range c.Others {
+	is, errs := make([]bool, len(c.Others)), make([]error, len(c.Others))
+	var asking sync.WaitGroup
+	most := make(chan struct{}, 16)
+	for i, other := range c.Others {
 		file := filepath.Join(s.folder, other)
 		if s.Language(file) == "" {
 			continue
 		}
-		is, err := true, failed
-		if declared != "" {
-			is, err = apart(file)
-		}
-		if failed = cmp.Or(failed, err); is {
+		most <- struct{}{}
+		asking.Go(func() {
+			if is[i] = true; declared != "" {
+				is[i], errs[i] = apart(file)
+			}
+			<-most
+		})
+	}
+	asking.Wait()
+	for i, other := range c.Others {
+		if failed = cmp.Or(failed, errs[i]); is[i] {
 			c.Unchecked = append(c.Unchecked, other)
 		}
 	}
@@ -255,16 +256,72 @@ func (l *Language) uses(ctx context.Context, _ api.Owner, p placeParams) (used, 
 		return used{State: Unavailable, Why: err.Error()}, ctx.Err()
 	}
 	defer s.keep()
-	raw, err := s.Request(ctx, "textDocument/references", map[string]any{"textDocument": at["textDocument"], "position": at["position"], "context": map[string]any{"includeDeclaration": true}})
-	if err != nil {
-		return used{State: Unavailable, Why: err.Error()}, ctx.Err()
-	}
-	var places []struct {
+	type found struct {
 		URI   string         `json:"uri"`
 		Range workspace.Span `json:"range"`
 	}
-	if err := json.Unmarshal(raw, &places); err != nil {
+	find := func() (places []found, err error) {
+		raw, err := s.Request(ctx, "textDocument/references", map[string]any{"textDocument": at["textDocument"], "position": at["position"], "context": map[string]any{"includeDeclaration": true}})
+		if err == nil {
+			err = json.Unmarshal(raw, &places)
+		}
+		return places, err
+	}
+	places, err := find()
+	// A file that has it under another name is shown too, by that name or by that
+	// of the module whose default it is, until no other name turns up.
+	names, renamed := map[string]bool{name: true}, regexp.MustCompile(`^[\w$]+`+regexp.QuoteMeta(s.Aliased())+`([\w$]+)`)
+	for more := s.Aliased() != ""; more && err == nil; {
+		more = false
+		for _, place := range places {
+			file, _ := uriPath(place.URI)
+			text, _ := s.Text(file)
+			lines := strings.Split(text, "\n")
+			if place.Range.Start.Line >= len(lines) {
+				continue // It has changed since.
+			}
+			line := lines[place.Range.Start.Line]
+			from := utf16.Encode([]rune(line))
+			other := ""
+			if as := renamed.FindStringSubmatch(string(utf16.Decode(from[min(place.Range.Start.Character, len(from)):]))); as != nil {
+				other = as[1]
+			}
+			if other == "default" || strings.Contains(line, "export default ") || strings.Contains(line, "export { default }") {
+				if other = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file)); other == "index" {
+					other = filepath.Base(filepath.Dir(file))
+				}
+			}
+			if other == "" || names[other] {
+				continue
+			}
+			names[other] = true
+			paths, err := workspace.Mentioning(ctx, s.Root(), workspace.Mention{Text: other, CaseSensitive: true, WholeWord: true})
+			if err != nil {
+				return used{}, err
+			}
+			if over := len(paths) - usesLimit; over > 0 {
+				paths = paths[:usesLimit]
+				c.State, c.Why = Partial, strings.TrimPrefix(fmt.Sprintf("%s; %d of the files that have %s, another name of it", c.Why, over, other), "; ")
+			}
+			for _, path := range paths {
+				if s.Language(path) == "" {
+					continue
+				}
+				if err := s.Show(filepath.Join(s.Root(), path)); err != nil && !errors.Is(err, errSpared) {
+					return used{}, err
+				}
+				more = true
+			}
+		}
+		if more {
+			places, err = find()
+		}
+	}
+	if _, died := errors.AsType[*DiedError](err); died {
 		return used{}, err
+	}
+	if err != nil {
+		return used{State: Unavailable, Why: err.Error()}, ctx.Err()
 	}
 	var uses []Use
 	for _, place := range places {
@@ -294,44 +351,7 @@ func (l *Language) uses(ctx context.Context, _ api.Owner, p placeParams) (used, 
 			uses[i].Text = strings.ToValidUTF8(text[:min(len(text), 400)], "")
 		}
 	}
-	return used{Uses: uses, Checked: s.check(ctx, c, name, at, 1, func(file string) bool {
+	return used{Uses: uses, Checked: s.check(ctx, c, name, at, func(file string) bool {
 		return slices.ContainsFunc(uses, func(use Use) bool { return use.Path == file })
 	})}, nil
-}
-
-func (l *Language) rename(ctx context.Context, _ api.Owner, p newNameParams) (renamed, error) {
-	s, c, name, at, err := l.place(ctx, p.placeParams)
-	if err != nil {
-		return renamed{State: Unavailable, Why: err.Error()}, ctx.Err()
-	}
-	defer s.keep()
-	raw, err := s.Request(ctx, "textDocument/rename", map[string]any{"textDocument": at["textDocument"], "position": at["position"], "newName": p.NewName})
-	if err != nil {
-		return renamed{State: Unavailable, Why: err.Error()}, ctx.Err()
-	}
-	edit, err := ReadEdit(raw)
-	if err != nil {
-		return renamed{}, err
-	}
-	planned, err := s.Plan(edit)
-	if err != nil {
-		return renamed{}, err
-	}
-	// An edit is written, so each place a file has the name at is asked about.
-	c = s.check(ctx, c, name, at, usesLimit, func(file string) bool {
-		return slices.ContainsFunc(planned, func(change Planned) bool { return s.rel(change.File) == file })
-	})
-	result, sum := renamed{Files: len(planned), Checked: c}, sha256.New()
-	for _, change := range planned {
-		result.Places += len(change.Spans)
-		fmt.Fprintf(sum, "%q %q\n", change.File, change.After)
-	}
-	result.ID = hex.EncodeToString(sum.Sum(nil)[:8])
-	if len(planned) > 0 && (c.State == Complete || p.Expect == result.ID) {
-		if err := s.Apply(ctx, edit, planned); err != nil {
-			return renamed{}, err
-		}
-		result.Applied = true
-	}
-	return result, nil
 }

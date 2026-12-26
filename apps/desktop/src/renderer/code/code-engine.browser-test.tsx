@@ -110,7 +110,7 @@ function answer(
             why: "typescript has no referencesProvider",
           }
         : { uses: REFERENCES, ...PARTIAL };
-    case "language.rename": {
+    case "code.rename": {
       const confirmed = params["expect"] === RENAME_ID;
 
       if (confirmed) apply();
@@ -118,11 +118,14 @@ function answer(
       return {
         applied: confirmed,
         id: RENAME_ID,
-        files: 2,
-        places: 3,
-        ...PARTIAL,
-        unchecked: ["apps/web/public/twin.js"],
-        why: "1 files where extensionHost may be this name, as apps/web/public/twin.js",
+        changes: [
+          { path: PATH, edits: 2 },
+          { path: "packages/agent/src/main.ts", edits: 1 },
+        ],
+        answer: {
+          state: "partial",
+          unchecked: [{ what: "apps/web/public/twin.js", why: "over 512 KiB" }],
+        },
       };
     }
     case "code.check":
@@ -172,11 +175,7 @@ function stubConnection(recorded: Recorded): Connection {
     close: () => {},
     supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
-      if (
-        method.startsWith("code.") ||
-        method === "language.uses" ||
-        method === "language.rename"
-      ) {
+      if (method.startsWith("code.") || method === "language.uses") {
         recorded.code.push({ method, params });
         const answered = answer(method, params, applyRename);
 
@@ -466,7 +465,7 @@ export async function run(): Promise<string> {
       note: note.textContent,
       actions: texts('[aria-label="Rename symbol"] button'),
       text: lineText(shadow, 1),
-      asked: asked("language.rename"),
+      asked: asked("code.rename"),
     };
 
     await press("Enter");
@@ -476,7 +475,7 @@ export async function run(): Promise<string> {
     );
     const renamed = {
       lines: [lineText(shadow, 1), lineText(shadow, 4)],
-      asked: asked("language.rename"),
+      asked: asked("code.rename"),
     };
 
     await press("z", primary);

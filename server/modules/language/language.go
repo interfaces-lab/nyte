@@ -2,9 +2,11 @@ package language
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"iter"
 	"maps"
@@ -30,10 +32,17 @@ const (
 	// file an editor has open, so that changes at once are looked at once and
 	// a single one is not waited on. A file only the disk holds is left to
 	// settle, since it can be empty while it is written.
-	passEvery  = 10 * time.Millisecond
-	settleFor  = 40 * time.Millisecond
-	stopWithin = 2 * time.Second
-	idleFor    = 5 * time.Minute
+	passEvery = 10 * time.Millisecond
+	settleFor = 40 * time.Millisecond
+	// quietFor is how long nothing has to change elsewhere before a file is
+	// asked about again for it.
+	quietFor = 200 * time.Millisecond
+	// mostDeaths is how many times servers die of one text before it is left.
+	mostDeaths = 3
+	// troubledFor is how long servers have to die less often than that.
+	troubledFor = time.Minute
+	stopWithin  = 2 * time.Second
+	idleFor     = 5 * time.Minute
 )
 
 type server struct {
@@ -87,6 +96,10 @@ type server struct {
 	// not asked for, each with why, which the answer to a caller that names
 	// the kind says.
 	withholds map[string]string
+	// aliased is what stands between a thing's two names where a file imports
+	// or exports it under another one. A server with it answers a rename with
+	// such an alias where the name crosses files, and goes no further.
+	aliased string
 	// uncoded is what the server writes as the code of a finding it has no
 	// code for, which says nothing of the finding. An answer leaves it out.
 	uncoded string
@@ -158,6 +171,9 @@ type placing struct {
 	command, files, found string
 	// outside is what an answer says of a file in none.
 	outside string
+	// loaded is a cheap command that fails for a file the server hasn't loaded,
+	// such as one of another build.
+	loaded string
 }
 
 // scope says how much one process of a server is run for: the package a
@@ -202,7 +218,7 @@ var servers = []server{
 		// where the analyzer has none.
 		uncoded:  "default",
 		unparsed: "syntax",
-		places:   placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
+		places:   placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here", loaded: "gopls.list_imports"},
 		views:    viewing{command: "gopls.views", id: "ID"},
 		options:  jsontext.Value(goplsSettings),
 		settings: jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
@@ -281,6 +297,7 @@ var servers = []server{
 		options:  jsontext.Value(typescriptOptions),
 		settings: jsontext.Value(typescriptSettings),
 		announce: true,
+		aliased:  " as ",
 		// The TypeScript servers format with 4 spaces unless told otherwise.
 		formatting: jsontext.Value(`{"tabSize": 4, "insertSpaces": true}`),
 		operations: map[string]Operation{
@@ -334,6 +351,7 @@ type Language struct {
 	mu      sync.Mutex
 	closed  bool
 	running map[key]*instance
+	texts   *texts
 }
 
 type (
@@ -412,7 +430,7 @@ const (
 // servers, as its owner lets it.
 func New(files *workspace.Workspace, trees *tree.Ledger, declares func(ctx context.Context, folder string) (Declared, error)) *Language {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Language{files: files, trees: trees, declares: declares, ctx: ctx, stop: stop, running: map[key]*instance{}}
+	return &Language{files: files, trees: trees, declares: declares, ctx: ctx, stop: stop, running: map[key]*instance{}, texts: &texts{of: map[int]text{}}}
 }
 
 func (l *Language) Close() error {
@@ -441,13 +459,12 @@ func (l *Language) Close() error {
 func (l *Language) Methods() []api.Method {
 	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted the file starts nothing, and the server runs as it does without it."
 	return []api.Method{
-		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not."+within, l.request),
-		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. A change that fails is a conflict that says why, and how many changes before it were applied. The server is then shown the files it was shown, as they are now."+within, l.edit),
-		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says a change to another file changed them. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
+		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not."+within, l.request),
+		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now."+within, l.edit),
+		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
 		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
-		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at the first place it leads anywhere, and the file is unchecked when that is the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. The check looks at that one place of a file: where the name is something else there and the name asked about further down, the file is not unchecked. language.rename looks at every place. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is not asked, and a file of another build of the code is among its others. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, l.uses, api.Repeatable),
-		api.Define("language.rename", "Rename what is named at a place wherever it is used, as the server for the file answers textDocument/rename once it has been shown the files language.uses shows it. A complete rename is applied as language.apply applies an edit, if every file is still as the server read it, and applied says so. A partial one, and one that changes nothing, is not applied: id names the edit, which changes that many places in that many files, and a call with expect set to the id applies it if it is still that edit. others lists the files that have the old name and are left as they are, and unchecked, state and why are as language.uses has them, but that the name is asked about at every place a file has it at, its first 1000, until one makes the file unchecked: an edit is written, and a file that has another name first and this one further down is then not passed over. A call canceled before the edit is applied changes nothing, and one canceled while it is applied is applied whole."+within, l.rename),
+		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, Again(l.uses), api.Repeatable),
 		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
 	}
 }
@@ -468,6 +485,9 @@ func (l *Language) open(ctx context.Context, folder, path string) (t target, in 
 
 func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
 	result, err := l.Request(ctx, string(p.Folder), p.Path, p.Method, p.Params)
+	if _, died := errors.AsType[*DiedError](err); died && p.Method != "workspace/executeCommand" {
+		result, err = l.Request(ctx, string(p.Folder), p.Path, p.Method, p.Params)
+	}
 	if err != nil {
 		return answered{}, err
 	}
@@ -483,23 +503,108 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 	// An edit the server sends while it runs a command is applied, unless
 	// it is the edit of a command whose edits are collected: the two never
 	// run at once.
+	asked := l.server(in, folder, time.Now(), nil)
 	if method == "workspace/executeCommand" {
 		in.commands.RLock()
 		defer in.commands.RUnlock()
+		defer in.commanded(asked)()
 	}
-	return in.call(ctx, method, params)
+	answer, err := in.call(ctx, method, params)
+	if err != nil || !slices.Contains([]string{"textDocument/rename", "textDocument/codeAction", "codeAction/resolve", "workspace/willRenameFiles"}, method) {
+		return answer, err
+	}
+	return asked.versioned(answer)
+}
+
+// versioned names the versions of the texts that the edits in an answer were
+// made for, where the server left them out, so that language.apply can tell that
+// a text has changed since.
+func (s *Server) versioned(answer jsontext.Value) (jsontext.Value, error) {
+	var whole any
+	if err := json.Unmarshal(answer, &whole); err != nil {
+		return nil, err
+	}
+	name := func(edit any) {
+		edits, _ := edit.(map[string]any)
+		all, _ := edits["documentChanges"].([]any)
+		made := map[string]bool{}
+		if changes, ok := edits["changes"].(map[string]any); ok && all == nil {
+			for _, uri := range slices.Sorted(maps.Keys(changes)) {
+				all = append(all, map[string]any{"textDocument": map[string]any{"uri": uri}, "edits": changes[uri]})
+			}
+			delete(edits, "changes")
+			edits["documentChanges"] = all
+		}
+		for _, each := range all {
+			change, _ := each.(map[string]any)
+			// What a step before makes, or moves there, has no text yet.
+			for _, field := range []string{"uri", "newUri"} {
+				uri, _ := change[field].(string)
+				made[uri] = true
+			}
+			document, ok := change["textDocument"].(map[string]any)
+			uri, _ := document["uri"].(string)
+			file, _ := uriPath(uri)
+			rel, _ := s.in.within(file)
+			sum, shown := s.seen[rel]
+			// A server can name a file it was never shown as version 0.
+			if !ok || made[uri] || document["version"] != nil && (shown || document["version"] != 0.0) {
+				continue
+			}
+			// The text of one that has changed since is known only where it was
+			// shown. The edit of any other then fits none.
+			if shared, err := s.in.text(file); err == nil && s.fits(file, shared) {
+				sum = hashed(shared.Text)
+			}
+			document["version"] = s.in.line.texts.number(file, sum)
+		}
+	}
+	name(whole)
+	actions, _ := whole.([]any)
+	for _, action := range append(actions, whole) {
+		if action, ok := action.(map[string]any); ok {
+			name(action["edit"])
+		}
+	}
+	return json.Marshal(whole)
 }
 
 func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
 	var sent []api.JSONObject
 	first := true
-	return api.None{}, l.Diagnostics(ctx, string(p.Folder), p.Path, func(found []api.JSONObject, _ bool) error {
+	tell := func(found []api.JSONObject, _ bool) error {
 		if !first && sameDiagnostics(found, sent) {
 			return nil
 		}
 		first, sent = false, found
 		return emit(diagnosed{Diagnostics: found})
-	})
+	}
+	for {
+		err := l.Diagnostics(ctx, string(p.Folder), p.Path, tell)
+		died, ok := errors.AsType[*DiedError](err)
+		if !ok {
+			return api.None{}, err
+		}
+		if err := cmp.Or(tell(nil, false), l.Rewritten(ctx, string(p.Folder), p.Path, died.Text)); err != nil {
+			return api.None{}, err
+		}
+	}
+}
+
+// Rewritten waits until a file has another text. A server that died of a text is
+// not asked about it again: that would take it from every other file.
+func (l *Language) Rewritten(ctx context.Context, folder, path, text string) error {
+	for {
+		shared, err := l.files.Text(folder, path, "")
+		if err != nil || shared.Text != text {
+			return err
+		}
+		select {
+		case <-shared.Changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func sameDiagnostics(a, b []api.JSONObject) bool {
@@ -532,71 +637,73 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 
 // Diagnostics is language.diagnostics for the server's own callers. checked is
 // false while a server that publishes what it finds has said nothing of the
-// file yet, so that it has no diagnostics says nothing of the file either.
+// file yet, so that it has no diagnostics says nothing of the file either. It
+// ends with a DiedError when the file's text is what its server dies of.
 func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool) error) error {
 	t, err := locate(folder, path)
 	if err != nil {
 		return err
 	}
-	uri := t.uri()
 	var (
-		sent    []api.JSONObject
-		told    bool
-		params  textDocParams
-		release func()
+		f    = follower{l: l, t: t, release: func() {}}
+		sent []api.JSONObject
+		told bool
 	)
-	params.TextDocument.URI = uri
 	defer func() {
-		if release != nil {
-			release()
+		f.release()
+		if f.free != nil {
+			f.free()
 		}
 	}()
 
 	for first := true; ; first = false {
 		began := time.Now()
-		in, done, err := l.serving(ctx, t)
-		if release != nil {
-			release()
+		found, err := f.ask(ctx)
+		if _, died := errors.AsType[*DiedError](err); died {
+			if err := f.died(); err != nil {
+				return err
+			}
+			continue
 		}
-		if release = done; err != nil {
-			return err
-		}
-		changed, err := in.sync(t)
 		if err != nil {
 			return err
 		}
-		diagnostics, version, published := in.published(uri)
-		in.mu.Lock()
-		refreshed := in.refreshed
-		in.mu.Unlock()
-		if in.pulling {
-			result, err := in.call(ctx, "textDocument/diagnostic", params)
-			if err != nil {
-				return err
-			}
-			var report struct {
-				Items []api.JSONObject `json:"items"`
-			}
-			if err := json.Unmarshal(result, &report); err != nil {
-				return err
-			}
-			diagnostics = append(report.Items, diagnostics...)
-		}
 
-		// Only some servers say the version they publish for.
-		checked := in.pulling || version != nil || !first
-		if first || checked != told || !sameDiagnostics(diagnostics, sent) {
-			if err := emit(diagnostics, checked); err != nil {
+		if first || found.heard != told || !sameDiagnostics(found.diagnostics, sent) {
+			if err := emit(found.diagnostics, found.heard); err != nil {
 				return err
 			}
-			sent, told = diagnostics, checked
+			sent, told = found.diagnostics, found.heard
+		}
+		// Alone, it is watched a while longer: a server can answer first and die
+		// of the text after.
+		if f.free != nil {
+			select {
+			case <-f.in.dead:
+				found.heard = false
+			case <-time.After(stopWithin / 2):
+			case <-ctx.Done():
+			}
+			f.free()
+			f.free = nil
+		}
+		if f.behind = false; found.heard {
+			f.in.settle()
+			f.deaths = 0
 		}
 
 		select {
-		case <-changed:
-		case <-published:
-		case <-refreshed:
-		case <-in.done:
+		case <-found.changed:
+		case <-found.published:
+		case <-found.refreshed:
+		case <-found.elsewhere:
+			f.behind = f.in.quiet(ctx, found.changed)
+		case <-f.in.dead:
+			if f.alone = true; !found.heard {
+				if err := f.died(); err != nil {
+					return err
+				}
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -612,6 +719,130 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 	}
 }
 
+type (
+	// A follower asks a file's server what it finds in the file, time after time.
+	// Questions at once die together, whichever the server died of. Each is then
+	// asked again alone, and a text a server dies of again is left.
+	follower struct {
+		l       *Language
+		t       target
+		in      *instance
+		release func()
+		text    string
+		deaths  int
+		// alone says it is asked with no other, and free ends that.
+		alone bool
+		free  func()
+		// behind says it asks for a change to another file, and waits for the
+		// others that do.
+		behind bool
+	}
+	found struct {
+		diagnostics []api.JSONObject
+		// heard says the server has said what it finds, if only that it is
+		// nothing.
+		heard bool
+
+		changed, published, refreshed, elsewhere <-chan struct{}
+	}
+)
+
+func (f *follower) ask(ctx context.Context) (found, error) {
+	if f.alone {
+		only := f.in.line.alone
+		select {
+		case only <- struct{}{}:
+			f.free = func() { <-only }
+		case <-ctx.Done():
+			return found{}, ctx.Err()
+		}
+	}
+	in, release, err := f.l.serving(ctx, f.t)
+	f.release()
+	if f.release = release; err != nil {
+		f.release = func() {}
+		return found{}, err
+	}
+	f.in = in
+	shared, err := f.l.files.Text(f.t.folder, f.t.path, "")
+	if err != nil {
+		return found{}, err
+	}
+	if shared.Text != f.text {
+		f.text, f.deaths = shared.Text, 0
+	}
+	if f.behind {
+		select {
+		case in.turn <- struct{}{}:
+			defer func() { <-in.turn }()
+		case <-shared.Changed:
+		case <-in.dead:
+		case <-ctx.Done():
+			return found{}, ctx.Err()
+		}
+	}
+
+	var now found
+	if now.changed, err = in.syncAlone(f.t); errors.Is(err, errSpared) {
+		f.deaths = mostDeaths
+		return found{}, &DiedError{message: err.Error()}
+	}
+	uri := f.t.uri()
+	now.diagnostics, _, now.heard, now.published = in.published(uri)
+	in.mu.Lock()
+	now.refreshed = in.refreshed
+	if in.pulling && in.linked {
+		now.elsewhere = in.told
+	}
+	in.mu.Unlock()
+	switch {
+	case err != nil:
+	case in.pulling:
+		var params textDocParams
+		params.TextDocument.URI = uri
+		var report struct {
+			Items []api.JSONObject `json:"items"`
+		}
+		var answer jsontext.Value
+		if answer, err = in.call(ctx, "textDocument/diagnostic", params); err == nil {
+			err = json.Unmarshal(answer, &report)
+		}
+		now.diagnostics, now.heard = append(report.Items, now.diagnostics...), true
+	case f.alone:
+		select {
+		case <-now.published:
+			now.diagnostics, _, now.heard, now.published = in.published(uri)
+		case <-in.dead:
+			return now, in.died()
+		case <-time.After(stopWithin):
+		case <-ctx.Done():
+			return now, ctx.Err()
+		}
+	}
+	if err != nil && in.gone(ctx) {
+		return now, in.died()
+	}
+	if err == nil {
+		f.alone = false
+	}
+	return now, err
+}
+
+// died has the file asked about alone, and says when its text is to be left.
+func (f *follower) died() error {
+	if f.free != nil {
+		f.free()
+		f.free = nil
+	}
+	f.alone = true
+	if f.deaths++; f.deaths < mostDeaths {
+		return nil
+	}
+	rel, _ := f.in.within(f.t.file())
+	f.in.line.spare(rel, hashed(f.text))
+	return &DiedError{f.in.died().Error(), f.text}
+}
+
 func (l *Language) hold(s *server, argv []string, root string, t target, policy launchPolicy) (in *instance, release func(), err error) {
 	path, _ := filepath.Rel(root, t.file())
 	l.mu.Lock()
@@ -621,13 +852,22 @@ func (l *Language) hold(s *server, argv []string, root string, t target, policy 
 	}
 	k := key{s.name, root, argv[0], s.starts.id}
 	in = l.running[k]
+	was := in
 	if in != nil && policy == restartFailed {
 		if state, _ := in.status(); state == StateFailed {
 			in = nil
 		}
 	}
 	if in == nil {
-		in = launch(l.ctx, s, slices.Concat(s.starts.wrap, argv), root, t.folder, l.files, l.trees)
+		line := newLineage(l.texts)
+		if was != nil {
+			line = was.line
+			line.died()
+		}
+		in = launch(l.ctx, s, slices.Concat(s.starts.wrap, argv), root, t.folder, l.files, l.trees, line)
+		if was == nil {
+			close(in.calm)
+		}
 		in.key, l.running[k] = k, in
 	}
 	return in, l.keep(k, in, path), nil

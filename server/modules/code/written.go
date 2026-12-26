@@ -31,9 +31,10 @@ var (
 
 func (q *query) inside(file string) bool { return q.rel(file) != file }
 
-// What is declared anywhere else is not the folder's to change.
+// What is declared anywhere else is not the folder's to change, and neither is
+// what is installed in it, though git may not ignore it yet.
 func (q *query) ours(file string) (bool, error) {
-	if !q.inside(file) {
+	if !q.inside(file) || slices.Contains(strings.Split(q.rel(file), "/"), "node_modules") {
 		return false, nil
 	}
 	ignored, err := workspace.Ignores(q.ctx, q.folder, q.rel(file))

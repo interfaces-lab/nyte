@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
@@ -68,14 +69,18 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 
 	renamed := renameParams{Files: []fileRename{{OldURI: from.uri(), NewURI: to.uri()}}}
 	type plan struct {
-		in    *instance
-		steps []change
+		in      *instance
+		steps   []change
+		planned []Planned
 	}
 	var plans []plan
 	for _, in := range asked {
 		if !in.renames.will.match(from.file(), kind) {
 			continue
 		}
+		asked := time.Now()
+		in.flush()
+		s := l.server(in, from.folder, asked, nil)
 		result, err := in.call(ctx, "workspace/willRenameFiles", renamed)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -87,6 +92,10 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 		if err != nil {
 			return api.None{}, fmt.Errorf("nothing was moved: %s answered workspace/willRenameFiles with %w", in.server.name, err)
 		}
+		planned, err := s.Plan(&Edit{steps: steps})
+		if err != nil {
+			return api.None{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing was moved: %v", err)}
+		}
 		for i := range steps {
 			step := &steps[i]
 			if path, ok := relocated(step.path, from.file(), to.file()); ok {
@@ -96,7 +105,10 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 				step.to = path
 			}
 		}
-		plans = append(plans, plan{in: in, steps: steps})
+		for i := range planned {
+			planned[i].File, _ = relocated(planned[i].File, from.file(), to.file())
+		}
+		plans = append(plans, plan{in: in, steps: steps, planned: planned})
 	}
 
 	if err := l.files.Move(ctx, string(p.Folder), p.From, p.To); err != nil {
@@ -104,7 +116,7 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 	}
 	var failures []error
 	for _, plan := range plans {
-		if done := plan.in.apply(ctx, plan.steps, nil); !done.Applied {
+		if done := plan.in.apply(ctx, plan.steps, plan.planned); !done.Applied {
 			failures = append(failures, fmt.Errorf("%s: %s", plan.in.server.name, done.FailureReason))
 		}
 	}

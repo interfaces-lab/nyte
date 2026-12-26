@@ -17,9 +17,8 @@ export interface PartialRename {
   readonly id: string;
   readonly places: number;
   readonly files: number;
-  /** The files that have the name and could not be checked for this one. */
-  readonly unchecked: readonly string[];
-  /** What was not checked, where that is no list of files. */
+  /** The files it may miss a use in, or leave wrong. */
+  readonly doubtful: readonly string[];
   readonly note: string;
 }
 
@@ -30,34 +29,22 @@ function renameCount(partial: PartialRename): string {
   return `Renames ${places} in ${files}.`;
 }
 
-const UNCHECKED_LISTED = 5;
+const DOUBTFUL_LISTED = 5;
 
 function PartialRenameNote({
-  name,
   partial,
   onOpenFile,
 }: {
-  readonly name: string;
   readonly partial: PartialRename;
   readonly onOpenFile: (path: string) => void;
 }): ReactElement {
-  const { unchecked } = partial;
-  const listed = unchecked.slice(0, UNCHECKED_LISTED);
-  const more = unchecked.length - listed.length;
+  const { doubtful } = partial;
+  const listed = doubtful.slice(0, DOUBTFUL_LISTED);
+  const more = doubtful.length - listed.length;
 
   return (
     <div role="note" {...props(text.sm, styles.checkedNote, styles.renameNote)}>
-      <p {...props(styles.renameNoteText)}>
-        {[
-          renameCount(partial),
-          ...(partial.note === "" ? [] : [partial.note, "Uses there keep the old name."]),
-          ...(listed.length === 0
-            ? []
-            : [
-                `${unchecked.length === 1 ? "This file" : "These files"} may also use ${name}, and will keep the old name:`,
-              ]),
-        ].join(" ")}
-      </p>
+      <p {...props(styles.renameNoteText)}>{`${renameCount(partial)} ${partial.note}`}</p>
       {listed.map((path) => (
         <Row key={path} interactive title={path}>
           <Row.Primary onClick={() => onOpenFile(path)}>
@@ -137,7 +124,7 @@ export function RenamePopoverCard({
               }}
             />
             {partial !== undefined && (
-              <PartialRenameNote name={name} partial={partial} onOpenFile={onOpenFile} />
+              <PartialRenameNote partial={partial} onOpenFile={onOpenFile} />
             )}
             {problem !== undefined && (
               <p role="alert" {...props(text.sm, intent.danger, styles.renameProblem)}>

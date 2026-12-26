@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
@@ -82,7 +83,7 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 			Equals("includeInlayParameterNameHints", "all").
 			Equals("includeInlayFunctionLikeReturnTypeHints", true).
 			// A rename at a use of an import renames the symbol, and not only the import.
-			Equals("providePrefixAndSuffixTextForRename", false)
+			Equals("providePrefixAndSuffixTextForRename", true)
 	})
 	started.Scope("result.asked", func(asked *nytetest.JSON) {
 		asked.Count("", 5).
@@ -192,7 +193,7 @@ func TestAnEditMadeForTextThatHasChangedSinceChangesNothing(t *testing.T) {
 	command(owner, dir, "a.ts", "apply", params{"documentChanges": []params{
 		{"textDocument": params{"uri": fileURL(dir, "b.ts"), "version": nil}, "edits": []params{{"range": span(0, 4, 0, 5), "newText": "c"}}},
 		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": shown.Version}, "edits": []params{{"range": span(0, 4, 0, 5), "newText": "z"}}},
-	}}).Equals("result.answer.applied", false).Equals("result.answer.failedChange", 1).Where("result.answer.failureReason", func(reason string) bool { return strings.Contains(reason, "a.ts changed") })
+	}}).Equals("result.answer.applied", false).Where("result.answer.failureReason", func(reason string) bool { return strings.Contains(reason, "a.ts changed") })
 
 	owner.Call("documents.read", params{"folder": dir, "path": "a.ts"}).JSON().Equals("text", "let a = 2;\n")
 	if onDisk := readFile(t, dir, "b.ts"); onDisk != "let b = 1;\n" {
@@ -284,7 +285,7 @@ func TestMovingAFileUpdatesWhatRefersToIt(t *testing.T) {
 	owner := nytetest.New(t).Owner()
 	command(owner, dir, "b.ts", "moving", params{"documentChanges": []params{
 		{"textDocument": params{"uri": fileURL(dir, "b.ts"), "version": nil}, "edits": []params{{"range": span(0, 19, 0, 22), "newText": "./lib/sum"}}},
-		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": 1}, "edits": []params{{"range": span(0, 0, 0, 0), "newText": "// moved\n"}}},
+		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": nil}, "edits": []params{{"range": span(0, 0, 0, 0), "newText": "// moved\n"}}},
 	}})
 
 	at := params{"folder": dir, "path": "a.ts"}
@@ -329,6 +330,73 @@ func TestAServerThatFailsToSayWhatAMoveChangesFailsTheMove(t *testing.T) {
 	if a := readFile(t, dir, "a.ts"); a != "export const a = 1;\n" {
 		t.Errorf("a.ts is %q, want it left where it was", a)
 	}
+}
+
+func TestAnEditAnsweredForAnOlderTextIsRefused(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+	owner, at := nytetest.New(t).Owner(), params{"folder": dir, "path": "a.ts"}
+	version := owner.Watch("documents.open", at).Next().Decode[int]("version")
+	edit := owner.Call("language.request", params{
+		"folder": dir, "path": "a.ts", "method": "textDocument/rename",
+		"params": params{"textDocument": params{"uri": fileURL(dir, "a.ts")}, "position": params{"line": 0, "character": 4}, "newName": "b"},
+	}).Decode[any]("result")
+	owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": version, "changes": []params{{"text": "use a\ndef a\n"}}}).AssertOK()
+	owner.Call("language.apply", params{"folder": dir, "path": "a.ts", "edit": edit}).AssertCode(api.CodeConflict)
+	owner.Call("documents.read", at).JSON().Equals("text", "use a\ndef a\n")
+}
+
+func TestUnsavedTextInOneFileIsFoundWrongInAnother(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n", "b.ts": "import ./a.ts\nuse a\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+	version := owner.Watch("documents.open", params{"folder": dir, "path": "a.ts"}).Next().Decode[int]("version")
+	found := owner.Watch("language.diagnostics", params{"folder": dir, "path": "b.ts"})
+	found.Next().Count("diagnostics", 0)
+
+	// Nobody asks what is wrong in a.ts.
+	change := func(text string) {
+		version = owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": version, "changes": []params{{"text": text}}}).Decode[int]("version")
+	}
+	change("def b\n")
+	found.Next().Count("diagnostics", 1)
+	change("def a\n")
+	found.Next().Count("diagnostics", 0)
+}
+
+func TestAServerThatDiesWhileAskedWhatIsWrongIsStartedAgain(t *testing.T) {
+	t.Parallel()
+	dir, once := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def a\n"}), filepath.Join(t.TempDir(), "once")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/diagnostic", "NYTE_TEST_ONCE="+once)
+	owner := nytetest.New(t).Owner()
+	version := owner.Watch("documents.open", params{"folder": dir, "path": "a.ts"}).Next().Decode[int]("version")
+	found := owner.Watch("language.diagnostics", params{"folder": dir, "path": "a.ts"})
+	found.Next().Count("diagnostics", 0)
+
+	if err := os.WriteFile(once, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": version, "changes": []params{{"text": "use missing\n"}}}).AssertOK()
+	found.Next().Equals("diagnostics.0.message", "undefined: missing")
+	if _, err := os.Stat(once); err == nil {
+		t.Error("the server never died")
+	}
+}
+
+func TestAFileAServerDiesOfLeavesTheOthersTheirs(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "use missing\n", "b.ts": "use missing\n", "bad.ts": "def bad\n"})
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/diagnostic:bad.ts")
+	owner := nytetest.New(t).Owner()
+	follow := func(path string) *nytetest.Stream {
+		return owner.Watch("language.diagnostics", params{"folder": dir, "path": path})
+	}
+	a, bad, b := follow("a.ts"), follow("bad.ts"), follow("b.ts")
+	a.Next().Count("diagnostics", 1)
+	bad.Next().Count("diagnostics", 0)
+	b.Next().Count("diagnostics", 1)
 }
 
 func TestDiagnosticsAreAskedForAgainWhenTheServerSaysTheyChanged(t *testing.T) {

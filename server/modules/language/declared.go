@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
@@ -195,7 +196,7 @@ func (l *Language) Diagnose(ctx context.Context, folder, name string, row Diagno
 		}
 		select {
 		case <-again:
-		case <-in.done:
+		case <-in.dead:
 			release()
 			return nil, failed()
 		case <-ctx.Done():
@@ -210,5 +211,5 @@ func (l *Language) Diagnose(ctx context.Context, folder, name string, row Diagno
 		release()
 		return nil, err
 	}
-	return &Server{l: l, in: in, folder: t.folder, release: release}, nil
+	return l.server(in, t.folder, time.Now(), release), nil
 }

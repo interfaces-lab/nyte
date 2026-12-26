@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
@@ -40,6 +41,10 @@ type (
 		Applied       bool   `json:"applied"`
 		FailureReason string `json:"failureReason,omitzero"`
 		FailedChange  *int   `json:"failedChange,omitzero"`
+		// left is the files that stay changed though the edit failed, and planned
+		// what it was to do.
+		left    []string
+		planned []Planned
 	}
 )
 
@@ -71,19 +76,50 @@ func (in *instance) edit(ctx context.Context, edit jsontext.Value) error {
 	if err != nil {
 		return &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
 	}
-	return refusal(in.apply(ctx, steps, nil))
+	return in.applied(ctx, steps, func(string, workspace.Shared) bool { return true }).refused()
 }
 
-func refusal(done applied) error {
+func (done applied) refused() error {
 	switch {
 	case done.Applied:
 		return nil
-	case *done.FailedChange > 0:
-		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s; the %d changes before it were applied", done.FailureReason, *done.FailedChange)}
+	case len(done.left) == 0:
+		return &api.Error{Code: api.CodeConflict, Message: done.FailureReason + "; nothing was changed"}
 	}
-	return &api.Error{Code: api.CodeConflict, Message: done.FailureReason + "; nothing was changed"}
+	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s; the edit was undone, but not in %s", done.FailureReason, strings.Join(done.left, ", "))}
 }
 
+// applied plans an edit's steps for the files as they are now, where each fits,
+// and applies them. A folder has no text to plan.
+func (in *instance) applied(ctx context.Context, steps []change, fits func(file string, shared workspace.Shared) bool) applied {
+	files := slices.DeleteFunc(slices.Clone(steps), func(step change) bool {
+		info, err := os.Stat(step.path)
+		return err == nil && info.IsDir() && (step.kind == renameFile || step.kind == deleteFile)
+	})
+	planned, err := in.plan(nil, files, fits)
+	if err != nil {
+		return applied{FailureReason: err.Error()}
+	}
+	done := in.apply(ctx, steps, planned)
+	done.planned = planned
+	return done
+}
+
+// commanded counts a command among those that run, until done.
+func (in *instance) commanded(command *Server) (done func()) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.running = append(in.running, command)
+	return func() {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		in.running = slices.DeleteFunc(in.running, func(each *Server) bool { return each == command })
+	}
+}
+
+// applyEdit applies an edit the server sends, which only a command does: what
+// asks a question can ask it again. The files have to be as the server was shown
+// them when the command began, or as the command left them.
 func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applied {
 	var p struct {
 		Edit jsontext.Value `json:"edit"`
@@ -95,7 +131,31 @@ func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applie
 	if err != nil {
 		return applied{FailureReason: err.Error()}
 	}
-	return in.apply(ctx, steps, nil)
+	in.mu.Lock()
+	running := slices.Clone(in.running)
+	if in.trying {
+		running = nil
+	}
+	in.mu.Unlock()
+	if len(running) == 0 {
+		return applied{FailureReason: "no command is running"}
+	}
+	done := in.applied(ctx, steps, func(file string, shared workspace.Shared) bool {
+		return slices.ContainsFunc(running, func(command *Server) bool { return command.fits(file, shared) })
+	})
+	if !done.Applied {
+		return done
+	}
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
+	for _, p := range done.planned {
+		if rel, ok := in.within(p.File); ok {
+			for _, command := range running {
+				command.seen[rel] = hashed(p.After)
+			}
+		}
+	}
+	return done
 }
 
 func changes(raw jsontext.Value) ([]change, error) {
@@ -154,95 +214,166 @@ func changes(raw jsontext.Value) ([]change, error) {
 	return steps, nil
 }
 
-// apply applies an edit's steps. With what the edit was planned to do, it
-// first finds each file as the plan read it, or changes nothing.
+// apply applies an edit's steps to the files as the plan read them: all of
+// them, or none. A step that fails has the ones before it undone.
 func (in *instance) apply(ctx context.Context, steps []change, planned []Planned) applied {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
-	for _, p := range planned {
-		if text, there, err := in.text(p.File); err != nil || there == p.Made || text != p.Before {
-			return applied{FailureReason: p.File + " changed since the edit was planned", FailedChange: new(0)}
+	at := map[string]string{}
+	var held []func()
+	defer func() {
+		for _, release := range held {
+			release()
 		}
-	}
-	versions := make([]string, len(steps))
-	for i, step := range steps {
-		rel, _ := in.within(step.path)
-		was, shown := in.shown[rel]
-		if step.version == nil || !shown {
+	}()
+	for _, step := range steps {
+		if _, had := at[step.path]; had {
 			continue
 		}
-		if was.number != *step.version {
-			return applied{FailureReason: fmt.Sprintf("%s changed since %s made the edit", rel, in.server.name), FailedChange: &i}
+		held = append(held, in.files.Hold(in.place(step.path)))
+		if shared, err := in.text(step.path); err == nil {
+			at[step.path] = shared.Version
 		}
-		versions[i] = was.version
 	}
-
+	for _, p := range planned {
+		shared, err := in.text(p.File)
+		if err != nil || shared.Text != p.Before || (shared.Version == workspace.Absent) != p.Made {
+			return applied{FailureReason: p.File + " changed since the edit was planned"}
+		}
+	}
 	touched := map[string]bool{}
 	defer in.reshow(touched)
-	done := applied{Applied: true}
+	type made struct {
+		path string
+		undo func() error
+	}
+	var before []made
 	for i, step := range steps {
 		touched[step.path] = true
 		if step.to != "" {
 			touched[step.to] = true
 		}
-		if err := in.step(ctx, step, versions[i]); err != nil {
-			done = applied{FailureReason: err.Error(), FailedChange: &i}
-			break
+		back, err := in.step(ctx, step, at)
+		if back != nil {
+			before = append(before, made{step.path, back})
 		}
+		if err == nil {
+			continue
+		}
+		done := applied{FailureReason: err.Error(), FailedChange: &i}
+		for _, each := range slices.Backward(before) {
+			if !slices.Contains(done.left, each.path) && each.undo() != nil {
+				done.left = append(done.left, each.path)
+			}
+		}
+		slices.Sort(done.left)
+		return done
 	}
 	// The writes under the root did not each wait for the folder's watch to
 	// see them, which takes longer than the write. It is waited for once.
-	if err := in.files.Settle(ctx, in.root); err != nil && done.Applied {
-		return applied{FailureReason: err.Error(), FailedChange: new(len(steps) - 1)}
+	if err := in.files.Settle(ctx, in.root); err != nil {
+		return applied{FailureReason: err.Error(), left: slices.Sorted(maps.Keys(touched))}
 	}
-	return done
+	return applied{Applied: true}
 }
 
-func (in *instance) step(ctx context.Context, c change, version string) error {
-	folder, path := filepath.Dir(c.path), filepath.Base(c.path)
-	if rel, ok := in.within(c.path); ok {
-		folder, path, ctx = in.root, rel, workspace.Unsettled(ctx)
+var errKept = errors.New("this can't be undone")
+
+// step makes one change, and answers with what undoes it: nil when it changed
+// nothing. at has the version each file is at, as the steps and what undid them
+// left it.
+func (in *instance) step(ctx context.Context, c change, at map[string]string) (undo func() error, err error) {
+	folder, path := in.place(c.path)
+	if folder == in.root {
+		ctx = workspace.Unsettled(ctx)
+	}
+	change := func(edits []workspace.Edit) error {
+		now, err := in.files.Change(ctx, folder, path, at[c.path], edits, "language")
+		if err == nil {
+			at[c.path] = now
+		}
+		return err
+	}
+	// write puts a text in a file that is at a version, and says how to put
+	// back what it held, if nobody has changed it since.
+	write := func(edits []workspace.Edit) (func() error, error) {
+		before, err := in.text(c.path)
+		if err != nil {
+			return nil, err
+		}
+		if err := change(edits); err != nil {
+			return nil, err
+		}
+		return func() error { return change([]workspace.Edit{{Text: before.Text}}) }, nil
 	}
 	switch c.kind {
 	case editText:
-		return in.files.Change(ctx, folder, path, version, ordered(c.edits), "language")
+		return write(ordered(c.edits))
 	case createFile:
-		_, err := os.Lstat(c.path)
-		switch exists := err == nil; {
-		case exists && c.options.Overwrite:
-			return in.files.Create(ctx, folder, path, "")
-		case exists && c.options.IgnoreIfExists:
-			return nil
+		if _, err := os.Lstat(c.path); err == nil {
+			if c.options.Overwrite {
+				return write([]workspace.Edit{{}})
+			}
+			if c.options.IgnoreIfExists {
+				return nil, nil
+			}
 		}
-		return in.files.Create(ctx, folder, path, workspace.Absent)
+		if err := in.files.Create(ctx, folder, path, workspace.Absent); err != nil {
+			return nil, err
+		}
+		made, err := in.text(c.path)
+		at[c.path] = made.Version
+		return func() error {
+			if now, err := in.text(c.path); err != nil || now.Text != "" {
+				return errKept
+			}
+			return os.Remove(c.path)
+		}, err
 	case renameFile:
 		to, err := filepath.Rel(folder, c.to)
 		if err != nil || !filepath.IsLocal(to) || folder != in.root && filepath.Dir(to) != "." {
-			return fmt.Errorf("%s would move to %s, outside %s, which only moves within it", c.path, c.to, in.root)
+			return nil, fmt.Errorf("%s would move to %s, outside %s, which only moves within it", c.path, c.to, in.root)
 		}
+		over := false
 		if _, err := os.Lstat(c.to); err == nil {
 			switch {
 			case c.options.Overwrite:
 				if err := in.files.Remove(ctx, folder, to); err != nil {
-					return err
+					return nil, err
 				}
+				over = true
 			case c.options.IgnoreIfExists:
-				return nil
+				return nil, nil
 			}
 		}
-		return in.files.Move(ctx, folder, path, to)
+		at[c.to] = at[c.path]
+		moved := in.files.Move(ctx, folder, path, to)
+		if moved != nil && !over {
+			return nil, moved
+		}
+		return func() error {
+			at[c.path] = at[c.to]
+			err := in.files.Move(ctx, folder, to, path)
+			if over {
+				return errKept
+			}
+			return err
+		}, moved
 	}
 	info, err := os.Lstat(c.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && c.options.IgnoreIfNotExists:
-		return nil
+		return nil, nil
 	case err == nil && info.IsDir() && !c.options.Recursive:
 		if entries, _ := os.ReadDir(c.path); len(entries) > 0 {
-			return fmt.Errorf("%s is a folder with files in it, and the edit doesn't delete them", c.path)
+			return nil, fmt.Errorf("%s is a folder with files in it, and the edit doesn't delete them", c.path)
 		}
 	}
-	return in.files.Remove(ctx, folder, path)
+	if err := in.files.Remove(ctx, folder, path); err != nil {
+		return nil, err
+	}
+	return func() error { return errKept }, nil
 }
 
 // ordered returns edits, which LSP applies all at once to the text as it

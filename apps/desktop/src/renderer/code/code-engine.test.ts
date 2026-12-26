@@ -18,17 +18,17 @@ const REFERENCES = {
   selected: { row: KNOWN[1], highlighted: true, moved: false },
 };
 
-test("the editor asks the language server for the outline and the references it knows, the server for the references it missed and a rename, the code engine for the problems of the open files, keeps the selected reference in its place while others are added, shows what an answer left unchecked, and says it is checking once a check has run for a second", async () => {
+test("the editor asks the language server for the outline and the references it knows, the server for the references it missed, the code engine for a rename and the problems of the open files, keeps the selected reference in its place while others are added, shows what an answer left unchecked, and says it is checking once a check has run for a second", async () => {
   const output = await testRenderer(new URL("./code-engine.browser-test.tsx", import.meta.url));
 
   expect(output).toEqual({
     outline: ["extensionHost, function, line 1", "made, constant, line 4"],
-    engine: ["language.uses", "language.rename", "code.check"],
+    engine: ["language.uses", "code.rename", "code.check"],
     references: { below: REFERENCES, above: REFERENCES },
     referencesAsked: [1, 4, 34].map((line) => ({ folder: FOLDER, path: PATH, line, column: 19 })),
     unavailable: "Couldn’t find referencestypescript can’t list the uses of a name",
     partial: {
-      note: "Renames 3 places in 2 files. This file may also use extensionHost, and will keep the old name:apps/web/public/twin.js",
+      note: "Renames 3 places in 2 files. Check first: apps/web/public/twin.js (over 512 KiB).apps/web/public/twin.js",
       actions: ["apps/web/public/twin.js", "Rename Anyway", "Cancel"],
       text: "export function extensionHost(): number {",
       asked: [{ folder: FOLDER, path: PATH, line: 1, column: 19, new_name: "host" }],
@@ -44,6 +44,7 @@ test("the editor asks the language server for the outline and the references it 
           column: 19,
           new_name: "host",
           expect: "3f2a9c0d1b7e4a55",
+          partial: true,
         },
       ],
     },

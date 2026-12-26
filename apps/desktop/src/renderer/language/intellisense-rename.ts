@@ -127,7 +127,7 @@ export function createRename(input: RenameInput) {
                 id: renamed.id,
                 places: renamed.places,
                 files: renamed.files,
-                unchecked: renamed.unchecked,
+                doubtful: renamed.doubtful,
                 note: renamed.note,
               },
             });

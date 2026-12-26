@@ -677,6 +677,8 @@ func (w *Workspace) startChange() (changed func(), err error) {
 type Shared struct {
 	Text    string
 	Version string
+	// Unsaved says a document holds a text its file doesn't.
+	Unsaved bool
 	Edits   []Edit
 	Changed <-chan struct{}
 }
@@ -691,7 +693,7 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	if doc := w.loaded(t.root, path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		shared := Shared{Text: doc.text, Version: doc.versionName(), Changed: doc.woken}
+		shared := Shared{Text: doc.text, Version: doc.versionName(), Unsaved: doc.Dirty, Changed: doc.woken}
 		if was, ok := strings.CutPrefix(since, fmt.Sprintf("document %d.", doc.id)); ok {
 			if version, err := strconv.Atoi(was); err == nil {
 				steps, _ := doc.stepsAfter(version)

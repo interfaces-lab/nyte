@@ -105,6 +105,10 @@ func occurrences(lines []string, name string) []position {
 
 func wordAt(line string, character int) string {
 	at := byteOffset(line, character)
+	// A private name in JavaScript begins with a #.
+	if strings.HasPrefix(line[at:], "#") {
+		at++
+	}
 	start, end := at, at
 	for start > 0 {
 		r, size := utf8.DecodeLastRuneInString(line[:start])
@@ -119,6 +123,9 @@ func wordAt(line string, character int) string {
 			break
 		}
 		end += size
+	}
+	if start > 0 && start < end && line[start-1] == '#' {
+		start--
 	}
 	return line[start:end]
 }

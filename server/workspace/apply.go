@@ -13,15 +13,18 @@ import (
 
 const Absent = absent
 
-func (w *Workspace) Change(ctx context.Context, folder, path, version string, edits []Edit, origin string) error {
+// Change makes edits to a file's text as its editors share it, or on disk when
+// none has it, if the text is still the version given, as Text names one. It
+// answers with the version the text has then.
+func (w *Workspace) Change(ctx context.Context, folder, path, version string, edits []Edit, origin string) (string, error) {
 	t, root, done, err := w.opened(folder)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer done()
 	changed, err := w.startChange()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer changed()
 	if doc := w.held(t.root, path); doc != nil {
@@ -29,24 +32,34 @@ func (w *Workspace) Change(ctx context.Context, folder, path, version string, ed
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
 		if version != "" && version != doc.versionName() && (doc.Dirty || version != doc.Disk) {
-			return &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
+			return "", &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
 		}
-		return doc.apply(edits, origin)
+		err := doc.apply(edits, origin)
+		return doc.versionName(), err
 	}
 	text, ver, _, err := onDisk(root, path)
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case ver == absent:
-		return &api.Error{Code: api.CodeNotFound, Message: path + " is not there"}
+		return "", &api.Error{Code: api.CodeNotFound, Message: path + " is not there"}
 	case version != "" && version != ver:
-		return &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
+		return "", &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
 	}
 	if text, _, err = splice(path, text, edits); err != nil {
-		return err
+		return "", err
 	}
-	_, err = w.store(ctx, t, root, path, ver, strings.NewReader(text))
-	return err
+	saved, err := w.store(ctx, t, root, path, ver, strings.NewReader(text))
+	return saved.Version, err
+}
+
+// Hold keeps the document that holds a file, if one does, until release, though
+// its text comes to be the file's and nobody follows it.
+func (w *Workspace) Hold(folder, path string) (release func()) {
+	if doc := w.held(folder, path); doc != nil {
+		return func() { w.release(doc) }
+	}
+	return func() {}
 }
 
 func (w *Workspace) held(folder, path string) *document {

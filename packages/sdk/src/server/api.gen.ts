@@ -3463,26 +3463,6 @@ export interface Methods {
     };
     result: {};
   };
-  "language.rename": {
-    params: {
-      folder: string;
-      path: string;
-      line: number;
-      column: number;
-      new_name: string;
-      expect?: string;
-    };
-    result: {
-      applied: boolean;
-      id?: string;
-      files: number;
-      places: number;
-      others: string[];
-      unchecked?: string[];
-      state: LanguageCoverage;
-      why?: string;
-    };
-  };
   "language.request": {
     params: {
       folder: AbsPath;
@@ -5161,9 +5141,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "language.move": {},
-  "language.rename": {
-    "since": 16
-  },
   "language.request": {},
   "language.status": {
     "repeatable": true
@@ -5443,4 +5420,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":26,"oldestServer":0} as const;
+export const api = {"revision":27,"oldestServer":0} as const;

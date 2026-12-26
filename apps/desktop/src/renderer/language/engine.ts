@@ -26,9 +26,9 @@ export type Renamed =
       readonly id: string;
       readonly places: number;
       readonly files: number;
-      /** The files that have the name and could not be checked for this one. */
-      readonly unchecked: readonly string[];
-      /** What the rename did not check, in a line. */
+      /** The files the rename may miss a use in, or leave wrong. */
+      readonly doubtful: readonly string[];
+      /** Those files and what else it may not be right for, with why, in a line. */
       readonly note: string;
     };
 
@@ -50,19 +50,22 @@ function inWords(why: string): string {
   );
 }
 
-/** What a partial answer left unchecked, in a line. Undefined for any other answer. */
-export function uncheckedNote(answer: Answer | undefined): string | undefined {
-  if (answer?.state !== "partial") return undefined;
-  const unchecked = answer.unchecked ?? [];
+function gapsNamed({ unchecked = [] }: Answer): string {
   const named = unchecked
     .slice(0, UNCHECKED_NAMED)
     .map((gap) => `${gap.what} (${inWords(gap.why)})`)
     .join("; ");
   const more = unchecked.length - UNCHECKED_NAMED;
 
-  if (named === "") return "Partial.";
+  return `${named}${more > 0 ? `; and ${String(more)} more` : ""}`;
+}
 
-  return `Partial. Not checked: ${named}${more > 0 ? `; and ${String(more)} more` : ""}.`;
+/** What a partial answer left unchecked, in a line. Undefined for any other answer. */
+export function uncheckedNote(answer: Answer | undefined): string | undefined {
+  if (answer?.state !== "partial") return undefined;
+  const named = gapsNamed(answer);
+
+  return named === "" ? "Partial." : `Partial. Not checked: ${named}.`;
 }
 
 /** Why an answer has nothing. Undefined for an answer that checked something. */
@@ -87,13 +90,6 @@ function cursor(input: LspPositionRequest) {
 
 function partialNote(why: string | undefined): string {
   return why === undefined ? "Partial." : `Partial. Not checked: ${why}.`;
-}
-
-function beyondFiles(why: string | undefined, unchecked: readonly string[]): string {
-  const named = unchecked.length === 0 ? -1 : (why?.search(/\d+ files where /u) ?? -1);
-  const rest = (named === -1 ? why : why?.slice(0, named).replace(/; $/u, "")) ?? "";
-
-  return rest === "" ? "" : `Not checked: ${rest}.`;
 }
 
 /**
@@ -146,31 +142,6 @@ export async function findEveryUse(
 export async function renameSymbol(
   input: LspPositionRequest & { readonly newName: string; readonly expect?: string },
 ): Promise<Renamed> {
-  if (input.connection.supports("language.rename")) {
-    await input.flushed?.();
-    const { applied, id, files, places, unchecked, state, why } = await input.connection.call(
-      "language.rename",
-      {
-        ...cursor(input),
-        new_name: input.newName,
-        ...(input.expect === undefined ? {} : { expect: input.expect }),
-      },
-      callOptions(input),
-    );
-
-    if (state === "unavailable") return { kind: "unavailable", reason: inWords(why ?? UNANSWERED) };
-    if (applied) return { kind: "applied" };
-    if (files === 0 || id === undefined) return { kind: "nothing" };
-
-    return {
-      kind: "partial",
-      id,
-      places,
-      files,
-      unchecked: unchecked ?? [],
-      note: beyondFiles(why, unchecked ?? []),
-    };
-  }
   if (!input.connection.supports("code.rename")) {
     const edit = await languageCall(
       input,
@@ -204,7 +175,7 @@ export async function renameSymbol(
     id: renamed.id,
     places: renamed.changes.reduce((sum, change) => sum + change.edits, 0),
     files: renamed.changes.length,
-    unchecked: [],
-    note: uncheckedNote(renamed.answer) ?? "Partial.",
+    doubtful: [...new Set((renamed.answer.unchecked ?? []).flatMap(({ files }) => files ?? []))],
+    note: `Check first: ${gapsNamed(renamed.answer)}.`,
   };
 }

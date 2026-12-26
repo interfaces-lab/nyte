@@ -52,7 +52,7 @@ func (s *Server) Manifest() string { return s.in.server.manifest }
 // LSP writes diagnostics. A server publishes in its own time: what says it
 // has published is the caller's to know.
 func (s *Server) Published(file string) []jsontext.Value {
-	found, _, _ := s.in.published(fileURI(file))
+	found, _, _, _ := s.in.published(fileURI(file))
 	published := make([]jsontext.Value, len(found))
 	for i, each := range found {
 		published[i] = jsontext.Value(each)
@@ -104,14 +104,14 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 		select {
 		case m := <-answer:
 			got.result, got.err = in.answerOf(m)
-		case <-in.done:
+		case <-in.dead:
 			_, msg := in.status()
 			got.err = fmt.Errorf("%s failed: %s", in.server.name, msg)
 		case <-ctx.Done():
 			in.cancel(id)
 			select {
 			case <-answer:
-			case <-in.done:
+			case <-in.dead:
 			}
 			got.err = ctx.Err()
 		}
@@ -172,7 +172,7 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 	in.supposed = over
 	defer func() {
 		in.mu.Lock()
-		in.supposed = nil
+		in.supposed, in.trying = nil, false
 		in.mu.Unlock()
 		close(over)
 	}()
@@ -185,13 +185,14 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 		select {
 		case <-drained:
 			in.mu.Lock()
-		case <-in.done:
+		case <-in.dead:
 			_, msg := in.status()
 			return fmt.Errorf("%s failed: %s", in.server.name, msg)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+	in.trying = true
 	in.mu.Unlock()
 	ctx = context.WithValue(ctx, supposing{}, over)
 
@@ -225,7 +226,7 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 		}
 		for _, rel := range changing {
 			if shared, err := in.files.Text(in.root, rel, ""); err == nil {
-				_ = change(rel, shared.Text, shown{version: shared.Version, number: in.shown[rel].number + 1})
+				_ = change(rel, shared.Text, shown{version: shared.Version, number: in.line.texts.number(filepath.Join(in.root, rel), hashed(shared.Text)), sum: hashed(shared.Text)})
 			}
 		}
 	}()
@@ -236,12 +237,12 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 		}
 		if was, had := in.shown[rel]; had {
 			changing = append(changing, rel)
-			if err := change(rel, texts[file], shown{version: was.version, number: was.number + 1}); err != nil {
+			if err := change(rel, texts[file], shown{version: was.version, number: in.line.texts.number(filepath.Join(in.root, rel), hashed(texts[file])), sum: was.sum}); err != nil {
 				return err
 			}
 			continue
 		}
-		now := shown{number: in.closed[rel] + 1}
+		now := shown{number: in.line.texts.number(filepath.Join(in.root, rel), hashed(texts[file]))}
 		opened = append(opened, rel)
 		in.opened++
 		in.shown[rel] = now

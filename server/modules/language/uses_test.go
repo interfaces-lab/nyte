@@ -19,13 +19,6 @@ type (
 		Uses []language.Use `json:"uses"`
 		language.Checked
 	}
-	renamed struct {
-		Applied bool   `json:"applied"`
-		ID      string `json:"id"`
-		Files   int    `json:"files"`
-		Places  int    `json:"places"`
-		language.Checked
-	}
 )
 
 func rows(uses []language.Use) []string {
@@ -66,7 +59,7 @@ func packages(t *testing.T, ext string) string {
 	return dir
 }
 
-func TestUsesAndARenameReachEveryFileThatHasTheName(t *testing.T) {
+func TestUsesReachEveryFileThatHasTheName(t *testing.T) {
 	t.Parallel()
 	dir := packages(t, ".ts")
 	lsptest.Install(t, dir, "typescript-language-server")
@@ -96,24 +89,9 @@ func TestUsesAndARenameReachEveryFileThatHasTheName(t *testing.T) {
 	if nothing.State != language.Unavailable || nothing.Why != "no name is written at lib/host.ts:3:1" {
 		t.Errorf("a place with no name is %s, %q, want it unavailable", nothing.State, nothing.Why)
 	}
-	unserved := owner.Call("language.rename", params{"folder": dir, "path": "docs/host.md", "line": 1, "column": 1, "new_name": "guest"}).Decode[renamed]("")
+	unserved := owner.Call("language.uses", params{"folder": dir, "path": "docs/host.md", "line": 1, "column": 1}).Decode[used]("")
 	if unserved.State != language.Unavailable || unserved.Why != "no language server serves docs/host.md" {
 		t.Errorf("a file no server serves is %s, %q, want it unavailable", unserved.State, unserved.Why)
-	}
-
-	at["new_name"] = "guest"
-	done := owner.Call("language.rename", at).Decode[renamed]("")
-	if !done.Applied || done.Files != 2 || done.Places != 3 || !slices.Equal(done.Others, others) || done.State != language.Complete {
-		t.Errorf("the rename answered %+v, want 3 places in 2 files changed beside %q", done, others)
-	}
-	for name, text := range map[string]string{
-		"lib/host.ts":  "def guest\nuse guest\n",
-		"app/main.ts":  "import ../lib/host.ts\nuse guest\n",
-		"app/other.ts": "def host\nuse host\n",
-	} {
-		if got := readFile(t, dir, name); got != text {
-			t.Errorf("after the rename %s is %q, want %q", name, got, text)
-		}
 	}
 }
 
@@ -127,19 +105,18 @@ func TestAServerThatLoadsItsRootIsShownNothing(t *testing.T) {
 	owner := nytetest.New(t).Owner()
 
 	every := owner.Call("language.uses", params{"folder": dir, "path": "lib/host.go", "line": 2, "column": 6}).Decode[used]("")
-	// A file the server did not load is not one it answers for: it is among
-	// the others.
+	// The server did not load app/main_late.go.
 	want := []string{"app/main.go:2:5 use host", "lib/host.go:1:5 def host", "lib/host.go:2:5 use host"}
 	others := []string{"app/main_late.go", "app/notes.go", "app/other.go", "docs/host.md"}
-	if !slices.Equal(rows(every.Uses), want) || !slices.Equal(every.Others, others) || every.State != language.Complete {
-		t.Errorf("the uses are %q beside %q, %s, want %q beside %q, complete", rows(every.Uses), every.Others, every.State, want, others)
+	if !slices.Equal(rows(every.Uses), want) || !slices.Equal(every.Others, others) || every.State != language.Partial || !slices.Equal(every.Unchecked, []string{"app/main_late.go"}) {
+		t.Errorf("the uses are %q beside %q, %s, unchecked %q, want %q beside %q, partial for app/main_late.go", rows(every.Uses), every.Others, every.State, every.Unchecked, want, others)
 	}
 	if shown, err := os.ReadFile(log); err == nil && len(shown) > 0 {
 		t.Errorf("the server was shown\n%swant it shown nothing", shown)
 	}
 }
 
-func TestANameInMoreFilesThanACallLooksAtIsPartialAndRenamedOnlyWhenAskedAgain(t *testing.T) {
+func TestANameInMoreFilesThanACallLooksAtIsPartial(t *testing.T) {
 	t.Parallel()
 	dir := packages(t, ".ts")
 	for i := range 1000 {
@@ -155,18 +132,9 @@ func TestANameInMoreFilesThanACallLooksAtIsPartialAndRenamedOnlyWhenAskedAgain(t
 	if len(every.Uses) != 3 || len(every.Others) != 998 || every.State != language.Partial || every.Why != why {
 		t.Errorf("the answer has %d uses beside %d files, %s, %q, want 3 beside 998, partial, %q", len(every.Uses), len(every.Others), every.State, every.Why, why)
 	}
-	at["new_name"] = "guest"
-	plan := owner.Call("language.rename", at).Decode[renamed]("")
-	if plan.Applied || plan.Files != 2 || plan.State != language.Partial || plan.Why != why || readFile(t, dir, "lib/host.ts") != "def host\nuse host\n" {
-		t.Errorf("the rename answered %+v, want 2 files, partial and nothing changed", plan)
-	}
-	at["expect"] = plan.ID
-	if done := owner.Call("language.rename", at).Decode[renamed](""); !done.Applied || readFile(t, dir, "lib/host.ts") != "def guest\nuse guest\n" || readFile(t, dir, "past/use.ts") != "import ../lib/host.ts\nuse host\n" {
-		t.Errorf("asked again with its id, the rename answered %+v, want the files it looked at changed", done)
-	}
 }
 
-func TestAUseTheServerDoesNotConnectIsPartialAndNotRenamedUntilAskedAgain(t *testing.T) {
+func TestAUseTheServerDoesNotConnectIsPartial(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
 	r.Write(".gitignore", "node_modules\nout\n")
@@ -201,11 +169,6 @@ func TestAUseTheServerDoesNotConnectIsPartialAndNotRenamedUntilAskedAgain(t *tes
 	if others := []string{"web/built.ts", "web/lost.ts", "web/notes.ts", "web/own.ts"}; !slices.Equal(every.Others, others) {
 		t.Errorf("the others are %q, want %q", every.Others, others)
 	}
-	at["new_name"] = "guest"
-	plan := owner.Call("language.rename", at).Decode[renamed]("")
-	if plan.Applied || plan.Files != 2 || !slices.Equal(plan.Unchecked, unchecked) || plan.State != language.Partial || readFile(t, r.Dir, "lib/host.ts") != "def host\n" {
-		t.Errorf("the rename answered %+v, want 2 files, partial with %q and nothing changed", plan, unchecked)
-	}
 }
 
 func TestTheFilesShownForAQuestionStayShownAndFollowTheDisk(t *testing.T) {
@@ -231,38 +194,19 @@ func TestTheFilesShownForAQuestionStayShownAndFollowTheDisk(t *testing.T) {
 	}
 }
 
-func TestARenameWhoseCheckTheServerFailsIsNotApplied(t *testing.T) {
-	t.Parallel()
-	dir := packages(t, ".ts")
-	// The name in app/other.ts leads to the file itself, which the server
-	// is then asked what it says of, and at that it exits.
-	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_DIES=textDocument/hover")
-	owner := nytetest.New(t).Owner()
-
-	plan := owner.Call("language.rename", params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5, "new_name": "guest"}).Decode[renamed]("")
-	if why := "1 files where host was not told from this name, as app/other.ts: typescript failed: "; plan.Applied || plan.Files != 2 || plan.State != language.Partial || !slices.Equal(plan.Unchecked, []string{"app/other.ts"}) || !strings.HasPrefix(plan.Why, why) {
-		t.Errorf("the rename answered %+v, want 2 files, partial with app/other.ts unchecked and %q", plan, why)
-	}
-	for name, text := range map[string]string{"lib/host.ts": "def host\nuse host\n", "app/main.ts": "import ../lib/host.ts\nuse host\n"} {
-		if got := readFile(t, dir, name); got != text {
-			t.Errorf("after the rename %s is %q, want it as it was, %q", name, got, text)
-		}
-	}
-}
-
 func TestTheNameInAnImportPathIsNoUse(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{
 		"package.json": "{}\n", "host.ts": "def host\ndef port\n", "app.ts": "import ./host.ts\nuse port\n",
 	})
 	lsptest.Install(t, dir, "typescript-language-server")
-	done := nytetest.New(t).Owner().Call("language.rename", params{"folder": dir, "path": "host.ts", "line": 1, "column": 5, "new_name": "guest"}).Decode[renamed]("")
-	if !done.Applied || done.State != language.Complete || !slices.Equal(done.Others, []string{"app.ts"}) {
-		t.Errorf("the rename answered %+v, want it applied and complete, with app.ts among the others", done)
+	every := nytetest.New(t).Owner().Call("language.uses", params{"folder": dir, "path": "host.ts", "line": 1, "column": 5}).Decode[used]("")
+	if every.State != language.Complete || !slices.Equal(every.Others, []string{"app.ts"}) {
+		t.Errorf("the uses end %+v, want them complete, with app.ts among the others", every.Checked)
 	}
 }
 
-func TestARenameAsksAboutEveryPlaceAFileHasTheNameAt(t *testing.T) {
+func TestEveryPlaceAFileHasTheNameAtIsAskedAbout(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
 	r.Write(".gitignore", "node_modules\nout\n")
@@ -282,12 +226,7 @@ func TestARenameAsksAboutEveryPlaceAFileHasTheNameAt(t *testing.T) {
 	owner := nytetest.New(t).Owner()
 	at := params{"folder": r.Dir, "path": "lib/host.ts", "line": 1, "column": 5}
 
-	if every := owner.Call("language.uses", at).Decode[used](""); every.State != language.Complete || !slices.Equal(every.Others, []string{"web/mixed.ts"}) {
-		t.Errorf("the uses end %+v, want them complete beside web/mixed.ts: one place of a file is asked about", every.Checked)
-	}
-	at["new_name"] = "guest"
-	plan := owner.Call("language.rename", at).Decode[renamed]("")
-	if plan.Applied || plan.State != language.Partial || !slices.Equal(plan.Unchecked, []string{"web/mixed.ts"}) || readFile(t, r.Dir, "lib/host.ts") != "def host\n" {
-		t.Errorf("the rename answered %+v, want it partial with web/mixed.ts unchecked and nothing changed", plan)
+	if every := owner.Call("language.uses", at).Decode[used](""); every.State != language.Partial || !slices.Equal(every.Unchecked, []string{"web/mixed.ts"}) {
+		t.Errorf("the uses end %+v, want web/mixed.ts unchecked for the host further down", every.Checked)
 	}
 }

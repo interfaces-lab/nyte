@@ -24,7 +24,7 @@ import (
 
 const (
 	// Showing a file may load a project; asking a root-loading server costs it one package check.
-	showLimit = 400
+	showLimit = 1000
 	askLimit  = 1000
 	asking    = 16
 	sizeLimit = 512 << 10
@@ -1098,13 +1098,89 @@ type mentioned struct {
 	at    map[string][]position
 }
 
+// local says whether a name is known only inside a function of its file, as far
+// as the server tells: a variable that is declared there, or a parameter. gopls
+// lists no local in an outline. The TypeScript servers list the variables, and a
+// parameter only where it makes a property of its class.
+func (q *query) local(t *target) (bool, error) {
+	server := t.server
+	if !server.LoadsRoot() && server.Aliased() == "" || !outlines.offeredBy(server) || !defines.offeredBy(server) {
+		return false, nil
+	}
+	said, err := q.said(server, t.place)
+	kind, _, _ := strings.Cut(said, " ")
+	if err != nil || !slices.Contains([]string{"var", "let", "const", "(parameter)"}, kind) {
+		return false, err
+	}
+	symbols, err := q.outlineAt(server, t.file)
+	if err != nil {
+		return false, err
+	}
+	listed := func(at place) string {
+		i := slices.IndexFunc(symbols, func(s symbol) bool { return s.place == at })
+		if i < 0 {
+			return ""
+		}
+		return kindName(symbols[i].kind)
+	}
+	inside := func(at place) bool {
+		return slices.ContainsFunc(symbols, func(s symbol) bool {
+			return s.place != at && s.holds(at.at) && slices.Contains([]string{"function", "method", "constructor", "variable", "constant"}, kindName(s.kind))
+		})
+	}
+	if server.LoadsRoot() || kind == "(parameter)" {
+		leads, err := q.definitionAt(server, t.place)
+		return len(leads) > 0 && !slices.ContainsFunc(leads, func(to place) bool {
+			return server.LoadsRoot() && (to.file != t.file || !inside(to)) || listed(to) != "" && inside(to)
+		}), err
+	}
+	// The variable at a place that takes an object apart leads to the object's
+	// member, and is marked with it, as is any other taken from there.
+	same, err := server.Request(q.ctx, "textDocument/documentHighlight", textDocPos(t.place))
+	if err != nil {
+		return false, err
+	}
+	var marked []struct {
+		Range workspace.Span `json:"range"`
+	}
+	err = json.Unmarshal(same, &marked)
+	declared := false
+	for _, each := range marked {
+		at := place{t.file, position(each.Range.Start)}
+		if is := listed(at); is != "variable" && is != "constant" {
+			continue
+		}
+		if !inside(at) {
+			return false, nil
+		}
+		declared = true
+	}
+	return declared, err
+}
+
+// said is the first line of code in what a server's hover says of a name, such
+// as (parameter) name: string.
+func (q *query) said(server *language.Server, at place) (string, error) {
+	answer, err := server.Request(q.ctx, "textDocument/hover", textDocPos(at))
+	_, code, _ := strings.Cut(string(answer), "```")
+	_, code, _ = strings.Cut(code, `\n`)
+	line, _, _ := strings.Cut(code, `\n`)
+	return line, err
+}
+
 func (q *query) mentions(t *target) (mentioned, error) {
 	server := t.server
-	onDisk, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
-	if err != nil {
+	local, err := q.local(t)
+	if err != nil && !refused(err) {
 		return mentioned{}, err
 	}
-	files := slices.Concat(onDisk, q.code.files.Open(q.folder))
+	onDisk, files := []string{}, []string{q.rel(t.file)}
+	if !local {
+		if onDisk, err = workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true}); err != nil {
+			return mentioned{}, err
+		}
+		files = slices.Concat(onDisk, q.code.files.Open(q.folder))
+	}
 	slices.Sort(files)
 	var (
 		found   = mentioned{at: map[string][]position{}}

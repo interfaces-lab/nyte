@@ -40,7 +40,7 @@
 // gopls.packages asks, it names none for a file with tagged in its name, and
 // none for a file with module in its name unless it is shown one of those:
 // until then it answers for such a file alone, with an error it doesn't
-// have.
+// have. gopls.list_imports it refuses for a file it hasn't loaded.
 //
 // With NYTE_TEST_ACTS it offers to change code, as acts says.
 //
@@ -62,7 +62,9 @@
 // NYTE_TEST_WHILE names is there when it names one, and the server makes the
 // file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
 // and the file the request is about, to the file NYTE_TEST_ASKED names. It
-// exits when it gets the request NYTE_TEST_DIES names.
+// exits when it gets the request NYTE_TEST_DIES names, about a file whose path
+// ends in what follows it there after a colon, or, where NYTE_TEST_ONCE names a file, when that
+// is there, which it removes.
 //
 // With NYTE_TEST_CONFIGURES it is like oxlint --lsp: it finds nothing until
 // it has asked for its configuration and been answered, and then asks to be
@@ -211,6 +213,7 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				Command   string `json:"command"`
 				Arguments []struct {
 					Files []string
+					URI   string
 				} `json:"arguments"`
 				ContentChanges []struct {
 					Text string `json:"text"`
@@ -243,8 +246,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 			continue
 		}
-		if os.Getenv("NYTE_TEST_DIES") == m.Method {
-			return
+		if method, of, _ := strings.Cut(os.Getenv("NYTE_TEST_DIES"), ":"); method == m.Method && strings.HasSuffix(file, of) {
+			if once := os.Getenv("NYTE_TEST_ONCE"); once == "" || os.Remove(once) == nil {
+				return
+			}
 		}
 		if os.Getenv("NYTE_TEST_HANGS") == m.Method {
 			if _, err := os.Stat(os.Getenv("NYTE_TEST_WHILE")); err == nil || os.Getenv("NYTE_TEST_WHILE") == "" {
@@ -328,6 +333,14 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		case "workspace/executeCommand":
 			if m.Params.Command == "gopls.views" {
 				result = f.views()
+				break
+			}
+			if m.Params.Command == "gopls.list_imports" {
+				if asked, _ := url.Parse(m.Params.Arguments[0].URI); strings.Contains(filepath.Base(asked.Path), "late") {
+					write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + asked.Path}})
+					continue
+				}
+				result = map[string]any{}
 				break
 			}
 			asked, _ := url.Parse(m.Params.Arguments[0].Files[0])

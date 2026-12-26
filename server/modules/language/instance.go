@@ -3,6 +3,7 @@ package language
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,21 +112,31 @@ type instance struct {
 	tree         tree.Tree
 	trees        *tree.Ledger
 
-	ready, done          chan struct{}
+	ready chan struct{}
+	// dead is closed once the server has exited, and done once nothing of it is
+	// left.
+	dead, done chan struct{}
+	// calm is closed once the server has answered something. One started after
+	// another died, which can have been of any open file, is shown only the files
+	// it is asked about until then.
+	calm                 chan struct{}
+	line                 *lineage
 	offered              jsontext.Value
 	pulling, incremental bool
-	legend               legend
-	renames              renames
+	// linked says what the server finds in a file can depend on other files,
+	// and that it doesn't say when.
+	linked bool
+	// turn is held while a file is asked about again for a change elsewhere,
+	// so that a file that changed itself doesn't wait behind all the others.
+	turn    chan struct{}
+	legend  legend
+	renames renames
 
 	writing sync.Mutex
 	stdin   io.WriteCloser
 
 	syncing sync.Mutex
 	shown   map[string]shown
-	// closed is the version each file that was shown and closed had last,
-	// so that a file opened again counts on from it: what the server
-	// publishes for the file is then known from what it published before.
-	closed map[string]int
 	// opened counts each time the server was shown a file, or a change to
 	// one, since it started.
 	opened uint64
@@ -140,6 +152,9 @@ type instance struct {
 	// alone by one whose edits are collected, so that an edit the server
 	// sends is the edit of the one command that could have made it send it.
 	commands sync.RWMutex
+	// running is the commands the client runs now, each as a question asked of
+	// the texts the server had been shown when it began.
+	running []*Server
 
 	mu sync.Mutex
 	// collected is the edits the server sent while a request that collects
@@ -147,7 +162,9 @@ type instance struct {
 	collected *[]jsontext.Value
 	// supposed is open while the server is shown texts no file has. Only
 	// requests about those texts go to the server until it is closed.
-	supposed     chan struct{}
+	supposed chan struct{}
+	// trying says those texts are shown, and the requests before them answered.
+	trying       bool
 	normalActive int
 	drained      chan struct{}
 	state        State
@@ -160,6 +177,8 @@ type instance struct {
 	holds        map[string]int
 	idle         *time.Timer
 	refreshed    chan struct{}
+	// told is closed when the server is told of a change to some file.
+	told chan struct{}
 	// refreshes counts the times the server asked to be asked again for
 	// what it finds.
 	refreshes int
@@ -180,15 +199,19 @@ type (
 		Types     []string `json:"tokenTypes"`
 		Modifiers []string `json:"tokenModifiers"`
 	}
+	// shown is a text the server was shown: its version, as Workspace.Text
+	// names it, the number the server knows it by, and its hash.
 	shown struct {
 		version string
 		number  int
+		sum     uint64
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
 		// version is the version of the file the diagnostics are for, where
 		// the server said it.
 		version *int
+		heard   bool
 		woken   chan struct{}
 	}
 	message struct {
@@ -222,7 +245,7 @@ type (
 	}
 )
 
-func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger) *instance {
+func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger, line *lineage) *instance {
 	in := &instance{
 		server:    s,
 		root:      root,
@@ -232,14 +255,18 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		trees:     trees,
 		ready:     make(chan struct{}),
 		done:      make(chan struct{}),
+		dead:      make(chan struct{}),
+		calm:      make(chan struct{}),
+		line:      line,
 		shown:     map[string]shown{},
-		closed:    map[string]int{},
 		state:     StateStarting,
 		waiting:   map[int64]chan message{},
 		pushed:    map[string]*pushed{},
 		telling:   map[string]chan struct{}{},
 		holds:     map[string]int{},
 		refreshed: make(chan struct{}),
+		turn:      make(chan struct{}, 1),
+		told:      make(chan struct{}),
 		watchers:  map[string][]watcher{},
 		dynamic:   map[string]string{},
 	}
@@ -268,6 +295,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 	if err != nil {
 		in.fail(err.Error())
 		close(in.ready)
+		close(in.dead)
 		close(in.done)
 		return in
 	}
@@ -365,12 +393,17 @@ func (in *instance) initialize(ctx context.Context) {
 			in.fail(err.Error())
 		}
 		_ = in.cmd.Process.Kill()
-		<-in.done
+		<-in.dead
 		return
 	}
 
 	in.offered = answer.Capabilities
 	in.pulling = len(offered.DiagnosticProvider) > 0 && !bytes.Equal(offered.DiagnosticProvider, []byte("null"))
+	var pulls struct {
+		InterFileDependencies bool `json:"interFileDependencies"`
+	}
+	_ = json.Unmarshal(offered.DiagnosticProvider, &pulls)
+	in.linked = pulls.InterFileDependencies
 	in.legend = offered.SemanticTokensProvider.Legend
 	moves := offered.Workspace.FileOperations
 	in.renames = renames{will: compileFilters(moves.WillRename.Filters), did: compileFilters(moves.DidRename.Filters)}
@@ -391,6 +424,43 @@ func (in *instance) initialize(ctx context.Context) {
 		in.state = StateReady
 	}
 	in.mu.Unlock()
+	go in.attend()
+}
+
+// A DiedError is a question that a server died of, or before it was asked. The
+// next question starts another server. Text is what the file asked about held,
+// where Diagnostics says it.
+type DiedError struct{ message, Text string }
+
+func (e *DiedError) Error() string { return e.message }
+
+func (in *instance) died() error {
+	_, message := in.status()
+	return &DiedError{message: in.server.name + " failed: " + message}
+}
+
+// Again is a method that is asked once more, of a new server, when the server
+// died of it. It changes nothing before the server's last answer.
+func Again[P, R any](ask func(context.Context, api.Owner, P) (R, error)) func(context.Context, api.Owner, P) (R, error) {
+	return func(ctx context.Context, owner api.Owner, p P) (R, error) {
+		result, err := ask(ctx, owner, p)
+		if _, died := errors.AsType[*DiedError](err); died {
+			return ask(ctx, owner, p)
+		}
+		return result, err
+	}
+}
+
+// gone says whether the server has died, waiting for one that is dying: its
+// pipe can break before the system says so.
+func (in *instance) gone(ctx context.Context) bool {
+	select {
+	case <-in.dead:
+		return true
+	case <-ctx.Done():
+	case <-time.After(passEvery * 10):
+	}
+	return false
 }
 
 func (in *instance) shutdown(ctx context.Context) {
@@ -445,6 +515,8 @@ func (in *instance) wait() {
 		reason += "; it said: " + stderr
 	}
 	in.fail(reason)
+	// What waits for an answer can hold what the watch waits for.
+	close(in.dead)
 	in.mu.Lock()
 	in.unwatched = true
 	watch := in.watch
@@ -600,28 +672,28 @@ func (in *instance) publish(params jsontext.Value) {
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	if in.supposed != nil {
+		return // It is of a text no file has.
+	}
 	pushed := in.pushedFor(p.URI)
-	pushed.diagnostics, pushed.version = p.Diagnostics, p.Version
-	switch {
-	case pushed.woken != nil:
+	pushed.diagnostics, pushed.version, pushed.heard = p.Diagnostics, p.Version, true
+	if pushed.woken != nil {
 		close(pushed.woken)
 		pushed.woken = nil
-	case len(p.Diagnostics) == 0 && p.Version == nil:
-		delete(in.pushed, p.URI)
 	}
 }
 
-// published is what the server last published for a file, the version of
-// the file it said that was for, and a channel closed when it publishes for
-// the file again.
-func (in *instance) published(uri string) ([]api.JSONObject, *int, <-chan struct{}) {
+// published is what the server last published for a file, the version of the
+// file it said that was for, whether it published anything, and a channel closed
+// when it publishes for the file again.
+func (in *instance) published(uri string) (found []api.JSONObject, version *int, heard bool, woken <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	p := in.pushedFor(uri)
 	if p.woken == nil {
 		p.woken = make(chan struct{})
 	}
-	return p.diagnostics, p.version, p.woken
+	return p.diagnostics, p.version, p.heard, p.woken
 }
 
 func (in *instance) pushedFor(uri string) *pushed {
@@ -645,6 +717,19 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 	return changed, in.follow()
 }
 
+// syncAlone is sync that leaves out the other files while the server isn't calm.
+func (in *instance) syncAlone(t target) (<-chan struct{}, error) {
+	select {
+	case <-in.calm:
+		return in.sync(t)
+	default:
+	}
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
+	rel, _ := filepath.Rel(in.root, t.file())
+	return in.show(rel)
+}
+
 // follow shows the server the files editors have open under its root, as
 // they share them, and closes the rest as tidy does.
 func (in *instance) follow() error {
@@ -652,7 +737,7 @@ func (in *instance) follow() error {
 		if in.server.language(path) == "" {
 			continue
 		}
-		if _, err := in.show(path); err != nil {
+		if _, err := in.show(path); err != nil && !errors.Is(err, errSpared) {
 			return err
 		}
 	}
@@ -697,10 +782,11 @@ func (in *instance) close(path string) error {
 	if err := in.notify("textDocument/didClose", params); err != nil {
 		return err
 	}
-	in.closed[path] = in.shown[path].number
 	delete(in.shown, path)
 	return nil
 }
+
+var errSpared error = &api.Error{Code: api.CodeConflict, Message: "language servers die of the text this file has now, so it isn't shown to one until it changes"}
 
 func (in *instance) show(path string) (<-chan struct{}, error) {
 	was, opened := in.shown[path]
@@ -708,8 +794,18 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	if opened && was.version == shared.Version {
+		return shared.Changed, nil
+	}
+	sum := hashed(shared.Text)
+	if in.line.spares(path, sum) {
+		if opened {
+			err = in.hide(path)
+		}
+		return shared.Changed, cmp.Or(err, errSpared)
+	}
 	uri := fileURI(filepath.Join(in.root, path))
-	now := shown{version: shared.Version, number: max(was.number, in.closed[path]) + 1}
+	now := shown{version: shared.Version, number: in.line.texts.number(filepath.Join(in.root, path), sum), sum: sum}
 
 	switch {
 	case !opened:
@@ -723,7 +819,7 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 		err = in.notify("textDocument/didOpen", struct {
 			TextDocument doc `json:"textDocument"`
 		}{TextDocument: doc{URI: uri, LanguageID: in.server.language(path), Version: now.number, Text: shared.Text}})
-	case was.version != shared.Version:
+	default:
 		type doc struct {
 			URI     string `json:"uri"`
 			Version int    `json:"version"`
@@ -737,8 +833,6 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 			TextDocument   doc              `json:"textDocument"`
 			ContentChanges []workspace.Edit `json:"contentChanges"`
 		}{TextDocument: doc{URI: uri, Version: now.number}, ContentChanges: changes})
-	default:
-		return shared.Changed, nil
 	}
 	if err == nil {
 		in.shown[path] = now
@@ -754,10 +848,12 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 	defer release()
 	select {
 	case m := <-answer:
+		if method != "initialize" {
+			in.settle()
+		}
 		return in.answerOf(m)
-	case <-in.done:
-		_, msg := in.status()
-		return nil, fmt.Errorf("%s failed: %s", in.server.name, msg)
+	case <-in.dead:
+		return nil, in.died()
 	case <-ctx.Done():
 		in.cancel(id)
 		return nil, ctx.Err()
@@ -807,6 +903,9 @@ func (in *instance) ask(ctx context.Context, method string, params any) (int64, 
 	})
 	if err := in.send(outMessage{ID: id, Method: method, Params: params}); err != nil {
 		release()
+		if in.gone(ctx) {
+			err = in.died()
+		}
 		return 0, nil, nil, err
 	}
 	return id, answer, release, nil
@@ -827,7 +926,88 @@ func (in *instance) answerOf(m message) (jsontext.Value, error) {
 }
 
 func (in *instance) notify(method string, params any) error {
-	return in.send(outMessage{Method: method, Params: params})
+	if err := in.send(outMessage{Method: method, Params: params}); err != nil {
+		return err
+	}
+	if strings.HasPrefix(method, "textDocument/did") || method == "workspace/didChangeWatchedFiles" {
+		in.mu.Lock()
+		close(in.told)
+		in.told = make(chan struct{})
+		in.mu.Unlock()
+	}
+	return nil
+}
+
+// attend shows the server every change to the files editors have open under its
+// root, as they make them, until it is gone. What it finds in one file can come
+// from a change to another that nobody asks it about.
+func (in *instance) attend() {
+	select {
+	case <-in.calm:
+	case <-in.dead:
+		return
+	}
+	for {
+		_, opened := in.files.Documents(in.root)
+		wait := []<-chan struct{}{in.dead, opened}
+		in.syncing.Lock()
+		err := in.tidy()
+		for _, path := range in.files.Open(in.root) {
+			if err != nil || in.server.language(path) == "" {
+				continue
+			}
+			var changed <-chan struct{}
+			if changed, err = in.show(path); err == nil || errors.Is(err, errSpared) {
+				wait, err = append(wait, changed), nil
+			}
+		}
+		in.syncing.Unlock()
+		cases := make([]reflect.SelectCase, len(wait))
+		for i, each := range wait {
+			cases[i] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(each)}
+		}
+		if which, _, _ := reflect.Select(cases); which == 0 {
+			return
+		}
+		time.Sleep(passEvery)
+	}
+}
+
+// settle has the server shown every open file from now on, once servers for its
+// root have not died for a while.
+func (in *instance) settle() {
+	if wait := in.line.troubled(); wait > 0 {
+		time.AfterFunc(wait, in.settle)
+		return
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	select {
+	case <-in.calm:
+	default:
+		close(in.calm)
+	}
+}
+
+// quiet waits until the server has been told of nothing for quietFor. It
+// answers no when own is closed before that.
+func (in *instance) quiet(ctx context.Context, own <-chan struct{}) bool {
+	for {
+		in.mu.Lock()
+		told := in.told
+		in.mu.Unlock()
+		select {
+		case <-told:
+		case <-own:
+			return false
+		case <-time.After(quietFor):
+			return true
+		case <-in.dead:
+			return true
+		case <-ctx.Done():
+			return true
+		}
+	}
 }
 
 func (in *instance) send(m outMessage) error {

@@ -173,7 +173,7 @@ test("closing the field of a rename that runs stops the rename", async () => {
   await view.answer({ range: NAME, placeholder: "greet" });
   await view.rename("salute");
   expect(view.popup()).toMatchObject({ kind: "rename", busy: true });
-  expect(view.asked.at(-1)).toMatchObject({ method: "language.rename" });
+  expect(view.asked.at(-1)).toMatchObject({ method: "code.rename" });
   expect(view.asked.at(-1)?.signal?.aborted).toBe(false);
 
   view.cancel();

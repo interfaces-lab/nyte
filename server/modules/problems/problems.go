@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -22,8 +23,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// mostFollowed is how many files that runs changed are followed at once.
-const mostFollowed = 100
+const (
+	// mostFollowed is how many files that runs changed are followed at once.
+	mostFollowed = 100
+	// askAgain is how often a server is looked for that is ready for a file
+	// whose server failed.
+	askAgain = 2 * time.Second
+)
 
 type Problems struct {
 	files    *workspace.Workspace
@@ -220,15 +226,28 @@ func (f *folder) start(ctx context.Context, path string) {
 	f.files[path] = followed
 	go func() {
 		defer stop()
-		_ = f.language.Diagnostics(following, f.path, path, func(found []api.JSONObject, checked bool) error {
-			f.report(path, followed, found, checked)
-			return nil
-		})
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if following.Err() == nil {
-			followed.failed, followed.found = true, nil
-			f.wake()
+		for {
+			err := f.language.Diagnostics(following, f.path, path, func(found []api.JSONObject, checked bool) error {
+				f.report(path, followed, found, checked)
+				return nil
+			})
+			f.mu.Lock()
+			if following.Err() == nil {
+				followed.failed, followed.found = true, nil
+				f.wake()
+			}
+			f.mu.Unlock()
+			death, died := errors.AsType[*language.DiedError](err)
+			if died && f.language.Rewritten(following, f.path, path, death.Text) != nil {
+				return
+			}
+			for ready := died; !ready; ready = f.language.Ready(f.path, path) {
+				select {
+				case <-time.After(askAgain):
+				case <-following.Done():
+					return
+				}
+			}
 		}
 	}()
 }
@@ -261,7 +280,7 @@ func (f *folder) report(path string, followed *file, found []api.JSONObject, che
 		}
 		now[i].diagnostic, now[i].key = diagnostic, key
 	}
-	followed.found = now
+	followed.failed, followed.found = false, now
 	if checked {
 		followed.checked = time.Now()
 	}

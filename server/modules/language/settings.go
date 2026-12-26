@@ -27,6 +27,10 @@ const goplsSettings = `{
 // has none for: tsserver, and tsc --lsp after it, would run npm install into
 // a cache of its own by itself. typescript-language-server is started with
 // that off, and tsc --lsp and tsgo read it from the js/ts settings.
+//
+// Asked to rename, they are to keep the other name where one word names two
+// things, as in { width }, and where a file imports or exports a name: without
+// that they rename both, in an installed package too.
 const typescriptOptions = `{
 	"disableAutomaticTypingAcquisition": true,
 	"preferences": {
@@ -49,7 +53,7 @@ const typescriptOptions = `{
 		"organizeImportsCollation": "ordinal",
 		"allowTextChangesInNewFiles": true,
 		"allowRenameOfImportPath": true,
-		"providePrefixAndSuffixTextForRename": false,
+		"providePrefixAndSuffixTextForRename": true,
 		"provideRefactorNotApplicableReason": true,
 		"includeInlayParameterNameHints": "all",
 		"includeInlayParameterNameHintsWhenArgumentMatchesName": false,
@@ -80,7 +84,7 @@ const typescriptSettings = `{
 			"importModuleSpecifier": "shortest",
 			"importModuleSpecifierEnding": "auto",
 			"jsxAttributeCompletionStyle": "auto",
-			"useAliasesForRenames": false,
+			"useAliasesForRenames": true,
 			"organizeImports": {"caseSensitivity": "auto", "typeOrder": "auto", "unicodeCollation": "ordinal"}
 		},
 		"inlayHints": {
