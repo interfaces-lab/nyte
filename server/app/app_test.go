@@ -181,7 +181,7 @@ func TestTheManifestListsEveryService(t *testing.T) {
 		services = append(services, s.Name)
 	}
 
-	if want := []string{"browser", "canvas", "extension", "mcp", "models"}; !slices.Equal(services, want) {
+	if want := []string{"browser", "canvas", "extension", "imports", "mcp", "models"}; !slices.Equal(services, want) {
 		t.Fatalf("manifest services = %v, want %v", services, want)
 	}
 }
