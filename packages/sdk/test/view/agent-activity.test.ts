@@ -6,16 +6,6 @@ const rows = [{ id: "chat_timer", title: "Timer rules" }];
 
 test.each<[string, ChatsActivity | undefined, string | undefined]>([
   [
-    "a read names its file",
-    {
-      kind: "tool",
-      name: "read",
-      tool: { kind: "read" },
-      input: { path: "/repo/src/chat/transcript.tsx" },
-    },
-    "Reading transcript.tsx",
-  ],
-  [
     "a command drops the cd into the folder",
     {
       kind: "tool",
@@ -47,7 +37,6 @@ test.each<[string, ChatsActivity | undefined, string | undefined]>([
   ],
   ["a thought", { kind: "thinking" }, "Thinking"],
   ["a reply being written", { kind: "writing" }, "Writing a response"],
-  ["a run between steps", undefined, undefined],
 ])("%s", (_name, activity, expected) => {
   expect(agentActivity(activity, "/repo", rows)).toBe(expected);
 });

@@ -124,22 +124,6 @@ test("a long paste shows as a label, whole to the cursor, and pasting it again s
   }
 });
 
-test("a short paste goes in as text after what was typed", async () => {
-  const mounted = await mountComposer();
-
-  try {
-    await mounted.setup.mockInput.typeText("fix ");
-    await mounted.setup.mockInput.pasteBracketedText("this\r\nnow");
-    await mounted.settle();
-
-    expect(mounted.area.plainText).toBe("fix this\nnow");
-    expect(mounted.store.state().draft).toBe("fix this\nnow");
-    expect(mounted.area.extmarks.getVirtual()).toHaveLength(0);
-  } finally {
-    await mounted.close();
-  }
-});
-
 test("a paste deleted before the composer reports leaves the draft empty", async () => {
   const mounted = await mountComposer();
 

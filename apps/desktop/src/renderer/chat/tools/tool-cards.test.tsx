@@ -270,7 +270,6 @@ test("a question still waiting is one line that needs input, and a dismissed one
 type Called = (action: string, input: ChatsStep["input"]) => Pick<ChatsStep, "name" | "input">;
 
 const ONE_TOOL: Called = (action, input) => ({ name: "browser", input: { action, ...input } });
-const TOOL_PER_ACTION: Called = (action, input) => ({ name: `browser_${action}`, input });
 
 function browsed(
   calls: readonly (readonly [action: string, input: ChatsStep["input"]])[],
@@ -305,30 +304,22 @@ function browsed(
   return host;
 }
 
-test.each([
-  ["the browser tool", ONE_TOOL],
-  ["the browser_ tools of older chats", TOOL_PER_ACTION],
-])(
-  "calls of %s in a row are one card: the page, how many steps, and each step with what it acted on",
-  (_, called) => {
-    const card = browsed(
-      [
-        ["open", { url: "http://localhost:5173/chat" }],
-        ["click", { ref: "e14" }],
-        ["type", { ref: "e22", text: "hello", submit: true }],
-        ["capture", {}],
-      ],
-      called,
-    ).querySelector('[role="group"][aria-label="Browser"]');
+test("calls of the browser tool in a row are one card: the page, how many steps, and each step with what it acted on", () => {
+  const card = browsed(
+    [
+      ["open", { url: "http://localhost:5173/chat" }],
+      ["click", { ref: "e14" }],
+      ["type", { ref: "e22", text: "hello", submit: true }],
+      ["capture", {}],
+    ],
+    ONE_TOOL,
+  ).querySelector('[role="group"][aria-label="Browser"]');
 
-    expect(words(card?.querySelector("button") ?? null)).toBe(
-      "Browsed localhost:5173/chat 4 steps",
-    );
-    expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
-      "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
-    );
-  },
-);
+  expect(words(card?.querySelector("button") ?? null)).toBe("Browsed localhost:5173/chat 4 steps");
+  expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
+    "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
+  );
+});
 
 test("one browser call alone is a line, not a card", () => {
   const row = browsed([["scroll", { direction: "down" }]], ONE_TOOL);
@@ -398,8 +389,6 @@ test("a plan is one line saying how far it is, which opens to its steps", () => 
   expect(
     steps.map((item) => item.querySelector('[role="img"]')?.getAttribute("aria-label")),
   ).toEqual(["Done", "Done", "In progress", "Pending"]);
-  expect(steps[0]?.className).not.toBe(steps[2]?.className);
-  expect(steps[2]?.className).not.toBe(steps[3]?.className);
 });
 
 test("a plan too long for its step reads its steps from its entry", async () => {

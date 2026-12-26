@@ -205,13 +205,6 @@ test("the rail stands in for the closed panel: what the chat cost, its context, 
   expect(document.querySelector("nav")?.textContent).toContain("On rail-");
 });
 
-test("a folder that is no repository has no branch or changes rows, and offers Changes among what to open", async () => {
-  publish({});
-  await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
-
-  expect(rows()).toEqual(["$0.42", "42% used | 84K / 200K", "Editor", "Changes", "Terminal"]);
-});
-
 test("a subagent's rail adds up its own runs, and a chat that spent nothing says so", async () => {
   publish({
     parent: { chat: "chat_parent", run: "run_parent", call: "call" },

@@ -128,8 +128,6 @@ test("General names what opens code files now, and Make Nyte Default goes once N
   const shell = fakeShell({});
   const host = await render(<GeneralSettings />);
 
-  expect(host.textContent).toContain("Open folders and files in");
-  expect(host.textContent).toContain("Start with");
   expect(host.textContent).toContain("Visual Studio Code opens them now");
 
   await click(button(host, "Make Nyte Default"));
@@ -194,7 +192,6 @@ test("Updates checks on a click, then offers the restart once the update is read
 
   expect(host.textContent).toContain("Nyte is up to date");
   expect(host.textContent).toContain("Version 0.4.0");
-  expect(host.textContent).toContain("Nightly gets a build each day, before it reaches Stable");
 
   await click(button(host, "Check Now"));
   expect(shell.calls).toEqual(["find"]);

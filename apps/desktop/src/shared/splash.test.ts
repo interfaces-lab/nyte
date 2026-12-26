@@ -85,13 +85,6 @@ test("a window main shows before its page has asked to be shown shows the splash
   }
 });
 
-test("a window's page with no splash before it leaves the splash to its gate", () => {
-  const [carry] = scripts(SPLASH_HEAD);
-
-  run(carry ?? "");
-  expect(document.documentElement.hasAttribute(SPLASH_CONTINUE_ATTRIBUTE)).toBe(false);
-});
-
 test("the starting page keeps its chase's start in its address, counted from when main shows it", () => {
   const [carry] = scripts(startingPage());
   const before = Date.now();

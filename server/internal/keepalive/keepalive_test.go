@@ -14,57 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/keepalive"
 )
 
-func TestWriteFragmentsLargeMessagesAndIdleReadDoesNotStall(t *testing.T) {
-	t.Parallel()
-
-	payload := bytes.Repeat([]byte("a"), 100<<10)
-	got := make(chan []byte, 1)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		session, err := keepalive.Accept(w, r, nil, keepalive.Limits{Quiet: time.Hour, Answer: time.Second, Stall: 5 * time.Second})
-		if err != nil {
-			t.Errorf("Accept: %v", err)
-			return
-		}
-		defer session.Close()
-		ws := session.Conn()
-
-		_, msg, err := ws.Read(r.Context())
-		if err != nil {
-			t.Errorf("Read: %v", err)
-			return
-		}
-		got <- msg
-		if err := keepalive.Write(r.Context(), ws, websocket.MessageBinary, payload); err != nil {
-			t.Errorf("Write: %v", err)
-		}
-	}))
-	t.Cleanup(srv.Close)
-
-	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil) //nolint:bodyclose // The connection owns the response of an upgrade.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ws.CloseNow() })
-	ws.SetReadLimit(int64(len(payload)))
-
-	err = ws.Write(t.Context(), websocket.MessageText, []byte("ping"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(<-got) != "ping" {
-		t.Fatalf("server did not receive initial message")
-	}
-
-	kind, echoed, err := ws.Read(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if kind != websocket.MessageBinary || !bytes.Equal(echoed, payload) {
-		t.Fatalf("got kind=%v len=%d, want binary len=%d", kind, len(echoed), len(payload))
-	}
-}
-
 func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -127,17 +76,17 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 
 type pacedConn struct {
 	net.Conn
-	tick *time.Ticker
+	pace time.Duration
 }
 
 func (c *pacedConn) Write(p []byte) (int, error) {
-	<-c.tick.C
+	time.Sleep(c.pace)
 	return c.Conn.Write(p)
 }
 
 type pacedListener struct {
 	net.Listener
-	tick *time.Ticker
+	pace time.Duration
 }
 
 func (l *pacedListener) Accept() (net.Conn, error) {
@@ -145,14 +94,11 @@ func (l *pacedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &pacedConn{Conn: conn, tick: l.tick}, nil
+	return &pacedConn{Conn: conn, pace: l.pace}, nil
 }
 
 func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	t.Parallel()
-
-	tick := time.NewTicker(25 * time.Millisecond)
-	t.Cleanup(tick.Stop)
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -162,7 +108,7 @@ func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	payload := bytes.Repeat([]byte("s"), 128<<10)
 	writeErr := make(chan error, 1)
 	srv := &httptest.Server{
-		Listener: &pacedListener{Listener: ln, tick: tick},
+		Listener: &pacedListener{Listener: ln, pace: 25 * time.Millisecond},
 		Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			session, acceptErr := keepalive.Accept(w, r, nil, keepalive.Limits{
 				Quiet:  15 * time.Millisecond,

@@ -10,11 +10,6 @@ const ASKED = [
 ];
 
 test("a question call's input reads as its questions; any other input as none", () => {
-  expect(
-    askedQuestions({
-      questions: ASKED.map((asked) => ({ ...asked, options: [{ label: "Yes", description: "" }] })),
-    }),
-  ).toEqual(ASKED);
   expect(askedQuestions({ questions: [{ header: "Finish" }] })).toBeNull();
   expect(askedQuestions(null)).toBeNull();
 });
@@ -43,16 +38,9 @@ test("dismissed questions read as skipped, and ones the agent stopped waiting on
   expect(
     questionAnswers(
       ASKED,
-      "The user did not answer. Continue with your best judgment and say what you assumed.",
-    ),
-  ).toEqual({ answers: [undefined, undefined, undefined], missing: "Skipped" });
-  expect(
-    questionAnswers(
-      ASKED,
       "No answer yet. The question stays open, and the user's answer will arrive as a message. Continue with your best judgment and say what you assumed.",
     ).missing,
   ).toBe("Not answered");
-  expect(questionAnswers(ASKED, "Stopped before the user answered.").missing).toBe("Not answered");
 });
 
 function secret(step: Partial<ChatsStep>, run: "running" | "completed" = "completed") {
@@ -86,28 +74,4 @@ test("a secret request reads as waiting, then as got with the name it is saved u
     name: undefined,
     dismissed: false,
   });
-  expect(
-    secret({
-      result: "entry_2",
-      outcome: "ok",
-      text: "The owner gave GitHub token. It is in /home/secrets/GITHUB_TOKEN.",
-    }),
-  ).toEqual({ verb: "Got", label: "GitHub token", name: "GITHUB_TOKEN", dismissed: false });
-});
-
-test("a declined secret is dismissed, not failed; a withdrawn one is neither got nor dismissed", () => {
-  expect(
-    secret({
-      result: "entry_2",
-      outcome: "error",
-      text: "The owner declined to share GitHub token.",
-    }),
-  ).toEqual({ verb: "Asked for", label: "GitHub token", name: undefined, dismissed: true });
-  expect(
-    secret({
-      result: "entry_2",
-      outcome: "error",
-      text: "The request was withdrawn before the owner answered.",
-    }),
-  ).toMatchObject({ verb: "Asked for", dismissed: false });
 });

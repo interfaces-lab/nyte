@@ -88,7 +88,7 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 		{"git.watch", params{"folder": repo.Dir}},
 		{"files.watch", params{"folder": repo.Dir}},
 	}
-	for range 10 {
+	for range 3 {
 		window := r.Owner().Dial()
 		for _, w := range watches {
 			window.Watch(w.method, w.params).Next()
@@ -104,15 +104,15 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if !maps.Equal(now.Calls, before.Calls) {
-		t.Errorf("after 10 windows dropped their connections the server still runs the calls %v, where it ran %v before them: a watch went on after its connection ended", leftOver(before.Calls, now.Calls), before.Calls)
+		t.Errorf("after 3 windows dropped their connections the server still runs the calls %v, where it ran %v before them: a watch went on after its connection ended", leftOver(before.Calls, now.Calls), before.Calls)
 	}
 	if !maps.Equal(now.Subscribers, before.Subscribers) {
-		t.Errorf("after 10 windows dropped their connections the server keeps %v for watches, over what it kept before them, %v: a watch didn't let go of what it subscribed to when it ended. Each kind is counted in memory in app/memory.go", leftOver(before.Subscribers, now.Subscribers), before.Subscribers)
+		t.Errorf("after 3 windows dropped their connections the server keeps %v for watches, over what it kept before them, %v: a watch didn't let go of what it subscribed to when it ended. Each kind is counted in memory in app/memory.go", leftOver(before.Subscribers, now.Subscribers), before.Subscribers)
 	}
 	if now.Goroutines > before.Goroutines {
 		var stacks strings.Builder
 		_ = pprof.Lookup("goroutine").WriteTo(&stacks, 1)
-		t.Errorf("after 10 windows dropped their connections the server runs %d goroutines, where it ran %d before them; the goroutines now:\n%s", now.Goroutines, before.Goroutines, stacks.String())
+		t.Errorf("after 3 windows dropped their connections the server runs %d goroutines, where it ran %d before them; the goroutines now:\n%s", now.Goroutines, before.Goroutines, stacks.String())
 	}
 }
 

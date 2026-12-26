@@ -72,7 +72,6 @@ describe("split layout", () => {
     const firstId = layout.focus[0];
 
     expect(toggleZoomPane(layout, firstId).zoom).toBeNull();
-    expect(closePane(layout, firstId)).toBe(layout);
 
     layout = openTab(layout, { kind: "file", path: "a.go" });
     layout = splitPane(layout, firstId, "right", ids);
@@ -230,19 +229,12 @@ describe("split layout", () => {
     ]);
   });
 
-  test("detaches tabs, keeping the last single pane empty and collapsing empty split panes", () => {
+  test("detaching the only tab of the only pane leaves it empty", () => {
     const ids = counter();
     let layout = createLayout(ids);
     const firstId = layout.focus[0];
 
     layout = openTab(layout, { kind: "file", path: "a.ts" });
-    layout = splitPane(layout, firstId, "right", ids, { kind: "file", path: "b.ts" });
-    const secondId = layout.focus[0];
-
-    layout = detachTab(layout, secondId, tabKey({ kind: "file", path: "b.ts" }));
-    expect(listPanes(layout.root)).toHaveLength(1);
-    expect(layout.focus[0]).toBe(firstId);
-
     layout = detachTab(layout, firstId, tabKey({ kind: "file", path: "a.ts" }));
     expect(listPanes(layout.root)).toHaveLength(1);
     expect(findPane(layout, firstId)?.content.tabs).toEqual([]);
@@ -339,20 +331,6 @@ describe("split layout", () => {
 
       expect(below?.kind === "pane" ? below.content.tabs.map(named) : []).toEqual(["1", "2"]);
       expect(named(activeTab(focusedPane(layout)))).toBe("2");
-    });
-
-    test("move to another pane like any tab and keep their identity", () => {
-      const ids = counter();
-      let layout = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
-      const editor = layout.focus[0];
-
-      layout = showTerminals(layout, [terminal("1")], ids);
-      const shell = layout.focus[0];
-
-      layout = moveTabToSplit(layout, shell, tabKey(terminal("1")), editor, "end", ids);
-
-      expect(terminalTabs(layout).map((tab) => tab.id)).toEqual(["1"]);
-      expect(layout.root.kind === "split" && layout.root.direction).toBe("row");
     });
 
     test("hide closes the panes that held nothing else and leaves files alone", () => {

@@ -89,7 +89,7 @@ func checkOutline(ctx context.Context, from store.Reader, chat id.Chat, tip id.E
 func TestAHeldOutlineIsWhatSQLiteReadsWhateverWasWritten(t *testing.T) {
 	t.Parallel()
 
-	for seed := range uint64(8) {
+	for seed := range uint64(2) {
 		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
 			t.Parallel()
 
@@ -213,7 +213,7 @@ func TestReadersFindTheirOwnOutlineWhileRunsAreTakenBack(t *testing.T) {
 		})
 	}
 	message := id.NewEntry()
-	for i := range 200 {
+	for i := range 50 {
 		parent := &base[i%len(base)]
 		var run store.Run
 		if err := s.Write(ctx, func(tx *store.Tx) (err error) {

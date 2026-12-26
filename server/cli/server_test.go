@@ -17,6 +17,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/cli"
 	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 )
 
 const stopping = "NYTE_TEST_STOPPING"
@@ -49,6 +50,11 @@ func TestMain(m *testing.M) {
 	}
 
 	if err := os.Setenv("NYTE_HOME", filepath.Join(dir, "home")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	if err := os.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -109,10 +115,26 @@ func runNyte(t *testing.T, home string, args ...string) (stdout, stderr string, 
 	return out.String(), errBuf.String(), 0
 }
 
+func seedDatabase(t *testing.T, home string) {
+	t.Helper()
+
+	database, err := os.ReadFile(storetest.Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "server"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "server", "nyte.db"), database, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func serve(t *testing.T, env ...string) string {
 	t.Helper()
 
 	home := shortHome(t, "nf-")
+	seedDatabase(t, home)
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, "server", "run", "--home", home, "--engine=false")
 	server.Env = append(os.Environ(), env...)
 	server.Stdout, server.Stderr = t.Output(), t.Output()

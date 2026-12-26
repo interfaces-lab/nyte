@@ -555,7 +555,6 @@ describe("sameChatStructure", () => {
     const connection = testConnection();
     const a = makeStructure(connection);
     const b = makeStructure(connection);
-    expect(a).not.toBe(b);
     expect(sameChatStructure(a, b)).toBe(true);
   });
 

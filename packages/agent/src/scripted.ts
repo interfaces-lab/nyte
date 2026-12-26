@@ -24,12 +24,14 @@ export const SCRIPTED_PROVIDER: Listed = {
 
 export interface ScriptedOptions {
   readonly wordDelayMs?: number;
+  readonly retryDelayMs?: number;
 }
 
 interface Script {
   readonly turn: Turn;
   readonly signal: AbortSignal;
   readonly wordDelayMs: number;
+  readonly retryDelayMs: number;
   linesLeft: string[];
   thinkingForNextMessage: ChatsPart[];
   started?: string;
@@ -51,6 +53,7 @@ export function scriptedEngine(options: ScriptedOptions = {}): Engine {
         turn,
         signal,
         wordDelayMs: options.wordDelayMs ?? 0,
+        retryDelayMs: options.retryDelayMs ?? RETRY_MS,
         linesLeft: userLines(userEntriesForTurn(turn)),
         thinkingForNextMessage: [],
       };
@@ -227,8 +230,8 @@ async function retry(script: Script, line: string): Promise<void> {
   }
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    script.turn.retrying(attempt, RETRY_MS, reason);
-    await sleep(RETRY_MS, undefined, { signal: script.signal });
+    script.turn.retrying(attempt, script.retryDelayMs, reason);
+    await sleep(script.retryDelayMs, undefined, { signal: script.signal });
   }
 }
 

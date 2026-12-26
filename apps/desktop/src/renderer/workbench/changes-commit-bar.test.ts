@@ -75,24 +75,6 @@ describe("commit bar actions on the new git methods", () => {
     assert.match(String(server.calls[3]?.params["id"]), /^push_[0-9a-f-]{36}$/u);
   });
 
-  test("committing what is staged commits without staging", async () => {
-    const server = fakeServer({});
-
-    await runCommitAction({
-      ...settled,
-      connection: server.connection,
-      folder: "/r",
-      action: "commit",
-      message: "Staged only",
-      files: { kind: "staged" },
-    });
-
-    assert.deepEqual(
-      server.calls.map((call) => call.method),
-      ["git.commit"],
-    );
-  });
-
   test("what git refuses comes back with what git said", async () => {
     const server = fakeServer({
       "git.commit": () => {

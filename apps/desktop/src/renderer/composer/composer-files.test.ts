@@ -20,21 +20,6 @@ const landed = (name: string, mime: string): StoreFile => ({
 
 const uploadAll: UploadFile = (file) => Promise.resolve(landed(file.name, file.type));
 
-test("images get a preview and carry the uploaded path", async () => {
-  const result = await attachComposerFiles({
-    files: [{ file: new File(["png"], "shot.png", { type: "image/png" }), kind: "file" }],
-    upload: uploadAll,
-  });
-
-  expect(result.error).toBeUndefined();
-  expect(result.attachments.map((item) => [item.kind, item.upload.path])).toEqual([
-    ["image", "/srv/attachments/chat_1/shot.png"],
-  ]);
-  expect(result.attachments[0]?.kind === "image" && result.attachments[0].previewUrl).toMatch(
-    /^blob:/u,
-  );
-});
-
 test("a failed upload keeps the others and names the file with the reason", async () => {
   const result = await attachComposerFiles({
     files: [

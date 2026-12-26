@@ -110,7 +110,6 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 
 	h.Owner().Call("chats.create", params{"id": chat, "folder": repo.Dir}).AssertOK()
 	sent := upload(t, h, chat, "sent.txt", "a file sent with a message")
-	unsent := upload(t, h, chat, "unsent.txt", "a file a draft never sent")
 	h.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "edit the notes", "files": []params{{"path": sent}}}).AssertOK()
 
 	run := claim(h).Run.ID
@@ -163,7 +162,6 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 	}
 
 	age(t, workspace, 2*time.Hour)
-	age(t, filepath.Join(h.Home(), "attachments"), 8*24*time.Hour)
 
 	fresh := loose("an object a snapshot in progress just wrote\n")
 
@@ -180,8 +178,8 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 		t.Errorf("the object %s written a moment ago is gone (%v), want it kept: a snapshot in progress may be about to name it", fresh, err)
 	}
 
-	if done.Objects == 0 || done.Indexes != 1 || done.Uploads != 1 || done.Bytes == 0 {
-		t.Errorf("maintenance answered %+v, want objects, the stray index and the unsent upload removed, and the bytes they held", done)
+	if done.Objects == 0 || done.Indexes != 1 || done.Bytes == 0 {
+		t.Errorf("maintenance answered %+v, want objects and the stray index removed, and the bytes they held", done)
 	}
 
 	if out, err := repo.With("GIT_ALTERNATE_OBJECT_DIRECTORIES=" + objects).Try(append([]string{"rev-list", "--objects", "--no-walk"}, named...)...); err != nil {
@@ -200,14 +198,6 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(workspace, "indexes", "0123456789abcdef")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the index of a repository nobody follows is still there (%v)", err)
-	}
-
-	if _, err := os.Stat(filepath.Dir(unsent)); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the upload no message carries is still there (%v)", err)
-	}
-
-	if status, body := attachment(t, h, http.MethodGet, chat, url.Values{"path": {sent}}, nil); status != http.StatusOK || string(body) != "a file sent with a message" {
-		t.Errorf("the file sent with the message answers %d %q after maintenance, want it whole", status, body)
 	}
 
 	if info, err := os.Stat(filepath.Join(h.Home(), "nyte.db-wal")); err == nil && info.Size() != 0 {

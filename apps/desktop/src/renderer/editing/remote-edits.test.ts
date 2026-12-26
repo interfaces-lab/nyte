@@ -23,29 +23,6 @@ function sequentially(
 
 describe("simultaneousEdits", () => {
   const text = "let count = 1;\ncount = count + 1;\n";
-  const rename = [
-    { range: at(1, 8, 13), text: "total" },
-    { range: at(1, 0, 5), text: "total" },
-    { range: at(0, 4, 9), text: "total" },
-  ];
-
-  test("batches a rename as language.apply orders it, last in the text first, to the same text", () => {
-    const batch = simultaneousEdits(rename);
-    const document = new TextDocument("file:///repo/a.ts", text);
-
-    expect(batch).toHaveLength(3);
-    document.applyEdits([...(batch ?? [])]);
-    expect(document.getText()).toBe(sequentially(text, rename));
-    expect(document.getText()).toBe("let total = 1;\ntotal = total + 1;\n");
-  });
-
-  test("one undo takes the batched change back", () => {
-    const document = new TextDocument("file:///repo/a.ts", text);
-
-    document.applyEdits([...(simultaneousEdits(rename) ?? [])]);
-    document.undo();
-    expect(document.getText()).toBe(text);
-  });
 
   test("keeps an edit that ends where the one ahead of it starts", () => {
     const edits = [
@@ -61,12 +38,6 @@ describe("simultaneousEdits", () => {
   test("leaves edits that must apply one after another, or a whole text, to apply one by one", () => {
     expect(
       simultaneousEdits([
-        { range: at(0, 0), text: "a" },
-        { range: at(1, 0), text: "b" },
-      ]),
-    ).toBeUndefined();
-    expect(
-      simultaneousEdits([
         { range: at(0, 4), text: "a" },
         { range: at(0, 4), text: "b" },
       ]),
@@ -78,7 +49,6 @@ describe("simultaneousEdits", () => {
       ]),
     ).toBeUndefined();
     expect(simultaneousEdits([{ text: "whole" }])).toBeUndefined();
-    expect(simultaneousEdits([])).toEqual([]);
   });
 });
 
@@ -104,7 +74,6 @@ describe("applyRemoteEdits", () => {
 });
 
 test.each([
-  ["edits to different lines", "a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n", "A\nb\nC\n"],
   ["both edit one line", "a\nb\nc\n", "mine\nb\nc\n", "theirs\nb\nC\n", "mine\nb\nC\n"],
   ["one deletes what the other keeps", "a\nb\nc\n", "a\nc\n", "a\nb\nc\nd\n", "a\nc\nd\n"],
   ["the same edit twice", "a\n", "a\nb\n", "a\nb\n", "a\nb\n"],

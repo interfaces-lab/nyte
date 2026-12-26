@@ -48,10 +48,6 @@ function original(message: EditedMessage): {
     : { text: message.text, files: message.files };
 }
 
-export function editedEntry(message: EditedMessage): IdEntry {
-  return message.kind === "queued" ? message.item.id : message.entry;
-}
-
 export function beginTextEdit(message: EditedMessage): TextEdit {
   const { text, files } = original(message);
 

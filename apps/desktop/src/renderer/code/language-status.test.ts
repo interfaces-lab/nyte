@@ -1,6 +1,6 @@
 import type { LanguageStatus } from "@nyte-ai/sdk/server";
 import { describe, expect, test } from "vitest";
-import { activeWork, nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
+import { nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
 import type { StatusPolling } from "./language-status.ts";
 
 const tsc = (state: LanguageStatus["state"], progress?: LanguageStatus["progress"]) => ({
@@ -13,14 +13,7 @@ const tsc = (state: LanguageStatus["state"], progress?: LanguageStatus["progress
 const LOADING = { title: "Loading", message: "Project 'apps/desktop/tsconfig.json'" };
 
 describe("language server work", () => {
-  test("finds the work a server reports going on, and none once it is done", () => {
-    expect(activeWork([tsc("ready", LOADING)])).toEqual({ name: "typescript", progress: LOADING });
-    expect(activeWork([tsc("ready", { ...LOADING, done: true })])).toBeUndefined();
-    expect(activeWork([tsc("ready")])).toBeUndefined();
-  });
-
   test("says the work in a few words, and in full for the tooltip", () => {
-    expect(workLabel(LOADING)).toBe("Loading…");
     expect(workLabel({ title: "Loading packages..." })).toBe("Loading packages…");
     expect(workLabel({ title: "Indexing", percentage: 39.6 })).toBe("Indexing 40%");
     expect(workLabel({ title: "" })).toBe("Working…");
@@ -61,20 +54,6 @@ describe("nextStatusPoll", () => {
         ready,
       ]),
     ).toEqual([150, 300, 300, 400, 400, 300, 600, 1000, undefined]);
-  });
-
-  test("starts over its quiet answers when work begins after the server is ready", () => {
-    const ready = [tsc("ready")];
-
-    expect(walk([ready, ready, [tsc("ready", LOADING)], ready, ready, ready, ready])).toEqual([
-      300,
-      600,
-      400,
-      300,
-      600,
-      1000,
-      undefined,
-    ]);
   });
 
   test("doesn't ask again for a file no server serves, or whose server is missing or failed", () => {

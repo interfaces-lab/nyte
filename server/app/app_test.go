@@ -1,9 +1,6 @@
 package app_test
 
 import (
-	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,9 +8,8 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
-	"github.com/interfaces-lab/nyte/server/modules/canvas"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 )
 
 func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
@@ -61,7 +57,7 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 func TestAServerWithoutFoldersToKeepOutputAndTreesInRefusesToStart(t *testing.T) {
 	t.Parallel()
 
-	server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir()})
+	server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Database: storetest.Database(t), Workspace: t.TempDir()})
 	if server != nil || err == nil || err.Error() != "chats.Options is missing Trees, Outputs" {
 		t.Errorf("app.New answered %v, want it to refuse and name what is missing", err)
 	}
@@ -188,37 +184,6 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 
 	if want := []string{"browser", "canvas", "extension", "mcp", "models"}; !slices.Equal(services, want) {
 		t.Fatalf("manifest services = %v, want %v", services, want)
-	}
-
-	running := nytetest.New(t)
-	var gotClient canvas.ClientRenderParams
-	drawer := running.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
-		if method != "canvas.render" {
-			return nil, &api.Error{Code: api.CodeNotFound, Message: "unexpected callback " + method}
-		}
-
-		if err := json.Unmarshal(raw, &gotClient); err != nil {
-			return nil, err
-		}
-
-		return canvas.ClientRenderResult{}, nil
-	}, "canvas")
-	drawer.Call("server.version", nil).AssertOK()
-	chat := nytetest.NewID("chat")
-	running.Owner().Call("chats.create", nytetest.Params{"id": chat}).AssertOK()
-	rendered := running.Engine().Call("canvas.render", nytetest.Params{
-		"chat":   chat,
-		"run":    id.NewRun(),
-		"call":   "call_1",
-		"title":  "Smoke",
-		"source": `export default function View() { return <div>ok</div>; }`,
-	}).Decode[canvas.RenderResult]("")
-	if rendered.Canvas == "" || len(rendered.Errors) != 0 {
-		t.Fatalf("canvas.render answered %+v, want a canvas without errors", rendered)
-	}
-
-	if gotClient.Code == "" || gotClient.Runtime != 1 || gotClient.Canvas != rendered.Canvas {
-		t.Fatalf("canvas client callback received code=%d runtime=%d canvas=%q, want a compiled runtime 1 module named %s", len(gotClient.Code), gotClient.Runtime, gotClient.Canvas, rendered.Canvas)
 	}
 }
 

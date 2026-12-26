@@ -10,6 +10,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -98,6 +99,22 @@ func (s *scene) plays(chat string) []action {
 		do()
 		did = append(did, action{chat + " " + name, s.Server().Costs()})
 	}
+	opens := func(name string) {
+		s.t.Helper()
+		var opened *nytetest.Stream
+		costs(name, func() {
+			opened = s.Owner().Watch("turns.watch", params{"chat": s.chat})
+			opened.Next()
+		})
+		// The server ends a watch some time after it is canceled, and what the
+		// watch still reads would count for the next action.
+		opened.Cancel()
+		for deadline := time.Now().Add(nytetest.Patience); s.Owner().Call("server.memory", nil).Decode[map[string]int]("calls")["turns.watch"] > 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				s.t.Fatal("the server never ended a canceled turns.watch")
+			}
+		}
+	}
 	ends := func() {
 		s.held.Reply("done")
 		s.held.Finish()
@@ -112,11 +129,7 @@ func (s *scene) plays(chat string) []action {
 	s.held.Reply("done")
 	costs("finish", func() { s.held.Finish() })
 	head := s.read(s.chat).Head
-	costs("open", func() {
-		opened := s.Owner().Watch("turns.watch", params{"chat": s.chat})
-		opened.Next()
-		opened.Cancel()
-	})
+	opens("open")
 	costs("list", func() { s.Owner().Call("chats.list", params{}).AssertOK() })
 	costs("fork", func() { s.Owner().Call("chats.fork", params{"chat": s.chat, "id": newID("chat")}).AssertOK() })
 
@@ -128,11 +141,7 @@ func (s *scene) plays(chat string) []action {
 	})
 	s.claims()
 	ends()
-	costs("open edited", func() {
-		opened := s.Owner().Watch("turns.watch", params{"chat": s.chat})
-		opened.Next()
-		opened.Cancel()
-	})
+	opens("open edited")
 	costs("move", func() { s.Owner().Call("chats.move", params{"chat": s.chat, "entry": head}).AssertOK() })
 
 	var side string

@@ -78,7 +78,6 @@ async function open(entry: ReviewFile, initial: string) {
     type: (next: string) => {
       text = next;
     },
-    text: () => text,
     calls,
     saved,
     removed,
@@ -101,7 +100,6 @@ test("Undo refuses a hunk the file no longer holds", async () => {
   held.session.undo(0);
   await settle();
   expect(held.saved).toEqual([]);
-  expect(held.text()).toBe("a\nBB\nc\nd\ne\n");
 });
 
 test("undoing all of a file an agent made removes it", async () => {

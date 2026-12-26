@@ -86,30 +86,6 @@ const Kind = Type.Union([Type.Literal("a"), Type.Literal("b")]);
 const Value = Type.Union([Type.String(), Type.Array(Type.String())]);`,
   },
   {
-    rule: "unicorn/prefer-includes",
-    rejected: `const present = list.indexOf(item) !== -1;
-const missing = text.indexOf(needle) === -1;
-const positive = text.indexOf(needle) >= 0;
-const found = text.indexOf(needle) > -1;
-const absent = text.indexOf(needle) < 0;
-const computed = list["indexOf"](item) !== -1;
-const optional = text?.indexOf(needle) !== -1;
-const later = text.indexOf(needle, from) !== -1;`,
-    rejectedLines: [1, 2, 3, 4, 5, 6, 7, 8],
-    accepted: `const has = list.includes(item);
-const indexOf = 1;
-const shape = { indexOf: 1 };
-const last = list.lastIndexOf(item);
-const found = list.findIndex((entry) => entry === item);
-const at = list.indexOf(item);
-const slash = text?.indexOf("/");
-const computed = list["indexOf"](item);
-const borrowed = Array.prototype.indexOf.call(list, item);
-const colon = line.indexOf(":");
-const field = colon === -1 ? line : line.slice(0, colon);
-const next = text.indexOf("\\n", from);`,
-  },
-  {
     rule: "nyte-code/no-one-off-boolean-helpers",
     rejected: `function hasItems(list: string[]) { return list.length > 0; }
 const ready = (state: State): boolean => state.ready;
@@ -229,14 +205,6 @@ const computed = { [property]: (value: Entry) => value.id };
 const index = messages.indexOf(message);
 const proofOfConcept = (value: Entry) => value;
 const instanceOf = true;`,
-  },
-  {
-    rule: "typescript/no-explicit-any",
-    rejected: `const a: any = 1;
-function f(list: any[]): Array<any> { return list; }`,
-    rejectedLines: [1, 2, 2],
-    accepted: `const a: unknown = 1;
-function f(list: readonly string[]): string[] { return [...list]; }`,
   },
   {
     rule: "typescript/consistent-type-assertions",

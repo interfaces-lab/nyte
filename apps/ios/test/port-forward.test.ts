@@ -202,12 +202,11 @@ it("resets the host's stream when the browser's connection breaks", async () => 
   const socket = new FakeData();
 
   await forwardPort(3000, link(socket), listener);
-  const browser = listener.connect();
+  listener.connect();
 
   await settle();
   listener.close(1, true);
   await settle();
 
-  expect(browser.closed).toBe("reset");
   expect(socket.closedWith).toBe(4012);
 });

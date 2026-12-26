@@ -156,7 +156,6 @@ test("added providers, harnesses and ACP agents share one list, problems show as
 
   expect(agents.textContent).not.toContain("Anthropic");
   expect(agents.textContent).toContain("Claude Code");
-  expect(agents.textContent).not.toContain("Installed");
   expect(agents.textContent).toContain("Antigravity");
   expect(buttons(agents)).toEqual([
     "Add Provider…",
@@ -213,7 +212,7 @@ test("Add Provider offers the providers that aren't added, and the picked one si
     (option) => option.textContent,
   );
 
-  expect(offered).toEqual(["AnthropicClaude models from AnthropicAPI key"]);
+  expect(offered).toEqual([expect.stringMatching(/^Anthropic.+API key$/u)]);
 
   await pick("Anthropic");
 

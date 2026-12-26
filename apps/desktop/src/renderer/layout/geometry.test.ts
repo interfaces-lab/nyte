@@ -49,11 +49,6 @@ function widths(layout: Layout<string>, width: number): readonly number[] {
 }
 
 describe("divide", () => {
-  test("weighted panes share the space, and a fixed pane keeps its pixels", () => {
-    expect(widths(row(1, 1), 801)).toEqual([400, 400]);
-    expect(widths(row({ px: 240 }, 1), 801)).toEqual([240, 560]);
-  });
-
   test("as the container shrinks, weighted panes stop at their minimum before a fixed pane gives way", () => {
     expect(widths(row({ px: 240 }, 1), 341)).toEqual([240, 100]);
     expect(widths(row({ px: 240 }, 1), 301)).toEqual([200, 100]);

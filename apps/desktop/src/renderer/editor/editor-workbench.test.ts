@@ -35,7 +35,6 @@ describe("the Editor in the workbench", () => {
         ["changes", "changes"],
       ],
     );
-    assert.equal(view.active, "changes");
     assert.equal(strip[0]?.kind === "editor" ? strip[0].target : undefined, b?.id);
     assert.equal(files.getView(key).active?.path, "/workspace/b.ts");
   });

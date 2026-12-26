@@ -76,8 +76,8 @@ function renderingFixture() {
 describe("viewport rows after repeated escape-heavy output", () => {
   const fixture = renderingFixture();
 
-  test.each([160, 120, 200])("%i columns keep identical text across 30 writes", async (cols) => {
-    const session = await openTerminal({ cols, rows: 39 });
+  test("160 columns keep identical text across 30 writes", async () => {
+    const session = await openTerminal({ cols: 160, rows: 39 });
 
     const screens = Array.from({ length: 30 }, () => {
       session.terminal.write(fixture);

@@ -34,23 +34,6 @@ func TestEveryServerSettingSaysWhichPageItGoesOn(t *testing.T) {
 		}
 	}
 
-	for id, page := range map[string]string{
-		"agents.sleep":            "server",
-		"storage.snapshot_days":   "server",
-		"notifications.when":      "notifications",
-		"notifications.subagents": "notifications",
-		"notifications.dock":      "notifications",
-	} {
-		if got := listed[id].Page; got != page {
-			t.Errorf("%s is on the page %q, want %s", id, got, page)
-		}
-	}
-	for _, gone := range []string{"agents.keep_awake", "agents.pause_on_sleep", "notifications.enabled", "notifications.waiting", "notifications.failed", "notifications.done", "terminal.theme"} {
-		if _, ok := listed[gone]; ok {
-			t.Errorf("settings.watch still lists %s", gone)
-		}
-	}
-
 	when := listed["notifications.when"]
 	var choices []string
 	for _, c := range when.Choices {

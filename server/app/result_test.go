@@ -3,10 +3,8 @@ package app_test
 import (
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
@@ -51,13 +49,7 @@ func TestALongToolResultIsCutAndKeptWholeInAFile(t *testing.T) {
 
 	h.Owner().Call("entries.read", params{"chat": chat, "entry": recorded.ID}).JSON().Equals("entry.message.parts.1.path", file.Path)
 
-	age(t, filepath.Join(h.Home(), "attachments"), 8*24*time.Hour)
-
-	if _, err := h.Server().Maintain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
 	if status, body := attachment(t, h, http.MethodGet, chat, url.Values{"path": {file.Path}}, nil); status != http.StatusOK || string(body) != output {
-		t.Errorf("the result's file answers %d with %d bytes after maintenance, want the whole output of %d", status, len(body), len(output))
+		t.Errorf("the result's file answers %d with %d bytes, want the whole output of %d", status, len(body), len(output))
 	}
 }

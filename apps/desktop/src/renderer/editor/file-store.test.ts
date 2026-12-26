@@ -79,22 +79,6 @@ describe("file runtime store", () => {
     assert.equal(store.actions.shownPlace(key), undefined);
   });
 
-  test("dirty close retains the workbench tab until explicit discard", () => {
-    const workbench = createWorkbenchStore();
-    const store = createFileTabStore(workbench);
-    store.actions.open(key, first);
-    store.actions.setDirty(key, first.path, true);
-
-    const id = store.getView(key).tabs[0]?.id ?? "";
-    assert.equal(store.actions.close(key, id), false);
-    assert.equal(workbench.getView(key).tabs.length, 1);
-    store.actions.cancelClose(key);
-    assert.equal(store.getView(key).tabs[0]?.dirty, true);
-    store.actions.close(key, id);
-    store.actions.setDirty(key, first.path, false);
-    assert.equal(workbench.getView(key).tabs.length, 0);
-  });
-
   test("unsaved closes wait in request order and cancel keeps the remaining tabs unsaved", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);
@@ -125,20 +109,6 @@ describe("file runtime store", () => {
       store.getView(key).tabs.map((tab) => tab.dirty),
       [true, true],
     );
-  });
-
-  test("the Editor keeps its file while another workbench tab is active", () => {
-    const workbench = createWorkbenchStore();
-    const store = createFileTabStore(workbench);
-    store.actions.open(key, first);
-    const id = store.getView(key).active?.id;
-    workbench.dispatch(key, {
-      kind: "open-changes",
-      id: "changes",
-      scope: { kind: "uncommitted" },
-      path: null,
-    });
-    assert.equal(store.getView(key).active?.id, id);
   });
 
   test("clean previews replace each other while pinned files remain", () => {

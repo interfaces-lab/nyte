@@ -35,24 +35,11 @@ test.each<{
     | undefined;
   readonly model: SessionModel;
 }>([
-  { name: "no choice yet", catalog: CATALOG, choice: undefined, model: NONE },
   {
     name: "no catalog yet keeps the thinking level",
     catalog: undefined,
     choice: { model: ref("swift"), thinking: "high" },
     model: { ...NONE, thinking: "high" },
-  },
-  {
-    name: "a listed model",
-    catalog: CATALOG,
-    choice: { model: ref("swift"), thinking: "off" },
-    model: { option: SWIFT, modes: [], thinking: "off" },
-  },
-  {
-    name: "a model's fast variant picks the model in fast mode",
-    catalog: CATALOG,
-    choice: { model: ref("swift-fast"), thinking: undefined },
-    model: { option: SWIFT, modes: ["fast"], thinking: undefined },
   },
   {
     name: "a model the catalog doesn't list",

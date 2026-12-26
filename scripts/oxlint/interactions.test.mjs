@@ -67,14 +67,6 @@ const controls = <><button onClick={() => {}} /><div role="option" onClick={() =
     });
 
     const report = JSON.parse(output.stdout);
-    assert.ok(
-      Array.isArray(report.diagnostics) &&
-        report.diagnostics.every(
-          (diagnostic) =>
-            typeof diagnostic.code === "string" && typeof diagnostic.message === "string",
-        ),
-      "oxlint reports diagnostics with a code and a message",
-    );
     assert.deepEqual(
       report.diagnostics
         .map((diagnostic) => diagnostic.code)

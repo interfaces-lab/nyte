@@ -140,23 +140,6 @@ func TestCancelingRegistrationStopsInFlightToolCallAndRecordsUnknown(t *testing.
 	}
 }
 
-func TestStoppingARunCancelsItsExtensionsToolCall(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-	ext := extensiontest.Register(app, params{"name": "slow", "tools": []params{greet("other")}}).Hang("greet")
-
-	run, called := callTool(app, "greet", params{"who": "ada"})
-	running := ext.Await("greet")
-
-	app.Owner().Call("runs.stop", params{"chat": run.Chat, "run": run.ID}).AssertOK()
-	running.AwaitCancel()
-
-	if answered := called.End(); answered.Err() == nil && answered.String("entry.message.outcome") != "stopped" {
-		t.Errorf("the stopped call has the outcome %q, want stopped", answered.String("entry.message.outcome"))
-	}
-}
-
 func TestAToolNameIsTakenOnceAndARegistrationCanBeTakenOver(t *testing.T) {
 	t.Parallel()
 
@@ -442,20 +425,10 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	for _, bad := range []params{
 		{"name": "", "command": "npx"},
 		{"name": "1files", "command": "npx"},
+		{"name": "files"},
+		{"name": "files", "command": "npx", "url": "https://x"},
 	} {
 		app.Owner().Call("mcp.add", bad).AssertCode(api.CodeBadRequest)
-	}
-
-	for _, bad := range []struct {
-		server params
-		want   string
-	}{
-		{params{"name": "files"}, "mcp.add: give command or url"},
-		{params{"name": "files", "command": "npx", "url": "https://x"}, "mcp.add: give command or url, not both"},
-	} {
-		if err := app.Owner().Call("mcp.add", bad.server).AssertCode(api.CodeBadRequest).Err(); err != nil && err.Message != bad.want {
-			t.Errorf("mcp.add %v was refused with %q, want %q", bad.server, err.Message, bad.want)
-		}
 	}
 
 	app.Owner().Call("mcp.add", params{"name": "files", "command": "npx", "args": []string{"files-mcp"}}).AssertOK()

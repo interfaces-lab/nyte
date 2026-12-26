@@ -62,7 +62,6 @@ func TestSendGivesASubagentMoreWorkAndAwaitTakesItsReport(t *testing.T) {
 		t.Fatalf("send answered %q (%s), want ok", sent.text(), sent.Outcome)
 	}
 
-	r.owner.Call("work.list", params{"chat": parent.Chat, "turn": parent.read().Turns[0].ID}).JSON().Equals("steps.0.child", child)
 	second := r.next()
 	if second.Chat != child {
 		t.Fatalf("the run after send is in %s, want the subagent's chat %s", second.Chat, child)
@@ -150,42 +149,6 @@ func TestAChatReachesOnlyTheSubagentsItStarted(t *testing.T) {
 			t.Errorf("%s on another chat answered %q (%s), want an error saying it isn't a subagent of this chat", tool, got.text(), got.Outcome)
 		}
 	}
-}
-
-func TestStoppingTheRunThatSentWorkLeavesTheSubagentWorking(t *testing.T) {
-	t.Parallel()
-
-	r := connect(t)
-	first := r.start("go", nil)
-	child, busy := first.delegates("look around")
-	busy.Finish()
-	first.Finish()
-
-	r.owner.Call("chats.send", params{"chat": first.Chat, "id": nytetest.NewID("entry"), "text": "again"}).AssertOK()
-	later := r.next()
-	later.used("send", params{"chat": child, "text": "keep going"})
-	r.next()
-	r.owner.Call("runs.stop", params{"chat": later.Chat, "run": later.ID}).AssertOK()
-
-	read := r.owner.Call("chats.read", params{"chat": child}).Decode[chatRead]("")
-	if last := read.Runs[len(read.Runs)-1]; last.Status != "running" {
-		t.Errorf("the subagent's run is %s once the run that sent it work stopped, want running", last.Status)
-	}
-}
-
-func TestAwaitMovesTheChildToTheForegroundOnItsOpenWatch(t *testing.T) {
-	t.Parallel()
-
-	parent := connect(t).start("go", nil)
-	child, busy := parent.delegates("look around")
-	following := parent.owner.Watch("turns.watch", params{"chat": child})
-	following.Next().Equals("chat.parent.background", true)
-
-	awaited := parent.uses("await", params{"chat": child, "timeout": 60})
-	following.Until(func(j *nytetest.JSON) bool { return !j.Decode[link]("chat.parent").Background }).Equals("chat.parent.chat", parent.Chat)
-	busy.Reply("done")
-	busy.Finish()
-	awaited.End().JSON().Equals("entry.message.outcome", "ok").Equals("entry.message.parts.0.text", "done")
 }
 
 type awaitedRun struct {

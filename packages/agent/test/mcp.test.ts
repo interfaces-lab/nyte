@@ -486,7 +486,9 @@ test("stdio MCP server exiting mid-call answers unknown and reaps its child", as
     const { result } = await callTool("mcp__crash_stdio__do_work", {});
 
     expect(result.outcome).toBe("unknown");
-    expect(pidErrorCode(Number(readFileSync(pidFile, "utf8")))).toBe("ESRCH");
+    await expect
+      .poll(() => pidErrorCode(Number(readFileSync(pidFile, "utf8"))), POLL)
+      .toBe("ESRCH");
   } finally {
     await removeMcp("crash_stdio");
     if (existsSync(pidFile)) forceKillPid(Number(readFileSync(pidFile, "utf8")));

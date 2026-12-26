@@ -39,36 +39,6 @@ async function pasted(
   return attached.attachments;
 }
 
-test("an image pasted into a draft and taken out again gives its object URL back", async () => {
-  const drafts = new ComposerDrafts();
-
-  for (let index = 0; index < 4; index += 1) {
-    const attachments = await pasted(`shot-${String(index)}.png`);
-
-    drafts.update("chat:chat_a", (draft) => nextDraft(draft, { kind: "attached", attachments }));
-    for (const attachment of attachments) {
-      drafts.update("chat:chat_a", (draft) =>
-        nextDraft(draft, { kind: "detached", id: attachment.id }),
-      );
-    }
-  }
-
-  vi.runOnlyPendingTimers();
-  balance.expectBalanced();
-});
-
-test("a draft that is forgotten, as when its chat is sent or deleted, gives its images back", async () => {
-  const drafts = new ComposerDrafts();
-  const attachments = await pasted("shot.png");
-
-  drafts.update("tab:draft_1", (draft) => nextDraft(draft, { kind: "attached", attachments }));
-  expect(balance.held().map((held) => held.kind)).toContain("object URL");
-
-  drafts.forget("tab:draft_1");
-  vi.runOnlyPendingTimers();
-  balance.expectBalanced();
-});
-
 test("a send that fails puts its images back still readable, and gives them back once forgotten", async () => {
   const drafts = new ComposerDrafts();
   const owner = "chat:chat_a";

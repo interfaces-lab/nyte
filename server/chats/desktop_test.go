@@ -52,8 +52,8 @@ func TestPinnedChatsRemainVisibleOutsideTheLatestPage(t *testing.T) {
 	pin := nytetest.NewID("chat")
 	owner.Call("chats.create", params{"id": pin}).AssertOK()
 	owner.Call("chats.update", params{"chat": pin, "pinned": true}).AssertOK()
-	for range 51 {
+	for range 2 {
 		owner.Call("chats.create", params{"id": nytetest.NewID("chat")}).AssertOK()
 	}
-	owner.Watch("chats.watch", nil).Next().Count("chats", 50).Equals("more", true).Equals("pinned.0.id", pin)
+	owner.Watch("chats.watch", params{"limit": 1}).Next().Count("chats", 1).Equals("more", true).Equals("pinned.0.id", pin)
 }

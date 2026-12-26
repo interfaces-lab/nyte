@@ -40,10 +40,9 @@ test("a Code window asked for again before its page has shown it stays hidden, a
   expect(window.isVisible()).toBe(false);
 
   window.show();
-  window.minimize();
+  const focused = vi.spyOn(window, "focus");
   windows.open("/work/repo");
-  expect(window.isVisible()).toBe(true);
-  expect(window.isMinimized()).toBe(false);
+  expect(focused).toHaveBeenCalledOnce();
   window.close();
 });
 

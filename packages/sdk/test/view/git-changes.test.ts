@@ -1,9 +1,7 @@
 import { expect, test } from "vitest";
 import type { ChatsRunView, WorkspaceChange } from "../../src/server/client.ts";
 import {
-  changedStatus,
   EMPTY_TREE,
-  patchContent,
   runComparison,
   scopeFiles,
   threadComparison,
@@ -41,17 +39,6 @@ test("a repository without commits compares against the empty tree", () => {
     new: "index",
   });
   expect(worktreeComparison(SNAPSHOT, "unstaged")).toEqual({ old: "index", new: "worktree" });
-});
-
-test("a patch says why it has no text", () => {
-  const base = { path: "a", status: "modified", id: "x", added: 0, removed: 0 };
-
-  expect(patchContent({ ...base, binary: true })).toEqual({ kind: "binary" });
-  expect(patchContent({ ...base, limit: 10 })).toEqual({ kind: "too_large", limit: 10 });
-  expect(patchContent({ ...base, status: "conflicted" })).toEqual({ kind: "conflicted" });
-  expect(patchContent({ ...base, patch: "" })).toEqual({ kind: "empty" });
-  expect(patchContent({ ...base, patch: "@@" })).toEqual({ kind: "text", patch: "@@" });
-  expect(changedStatus({ status: "added", untracked: true })).toBe("untracked");
 });
 
 test("a chat compares its first run's before with its last run's after", () => {

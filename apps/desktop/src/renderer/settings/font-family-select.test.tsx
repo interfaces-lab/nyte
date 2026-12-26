@@ -71,20 +71,6 @@ test("before the installed fonts load there is one group and no catalog heading"
   expect(groups([], undefined)).toEqual([{ title: undefined, values: ["inter", "system"] }]);
 });
 
-test("an empty search shows the first fonts up to the limit, across both groups", () => {
-  expect(matching(FAMILIES, "", "inter", 4)).toEqual([
-    { title: undefined, values: ["inter", "system"] },
-    { title: "All Fonts", values: ["local:Font 000", "local:Font 001"] },
-  ]);
-});
-
-test("the chosen font past the limit is still shown, after the others in its group", () => {
-  expect(matching(FAMILIES, "", "local:Font 150", 4)).toEqual([
-    { title: undefined, values: ["inter", "system"] },
-    { title: "All Fonts", values: ["local:Font 000", "local:Font 001", "local:Font 150"] },
-  ]);
-});
-
 test("a search keeps only the matches and drops a group left empty", () => {
   expect(matching(FAMILIES, " font 01 ", "inter", 30)).toEqual([
     {

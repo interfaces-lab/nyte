@@ -338,14 +338,6 @@ export function fakeClaude(): FakeClaude {
         return;
       }
 
-      if (text.includes("nyte tool")) {
-        result(uses("mcp__nyte__thread_list", {}), "no threads");
-        says("text", "Listed.");
-        ends(answered);
-
-        return;
-      }
-
       if (text.startsWith("/compact")) {
         push({ type: "system", subtype: "status", status: "compacting" });
         push({ type: "system", subtype: "compact_boundary", compact_metadata: {} });

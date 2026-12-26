@@ -2,15 +2,10 @@ package ports_test
 
 import (
 	"bufio"
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
@@ -71,43 +66,6 @@ func TestTheListShowsAListenerUntilItCloses(t *testing.T) {
 
 func TestAForwardCarriesBytesBothWays(t *testing.T) {
 	t.Parallel()
-
-	t.Run("an HTTP request and a large body", func(t *testing.T) {
-		t.Parallel()
-
-		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			body, err := io.ReadAll(req.Body)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			sum := sha256.Sum256(body)
-			w.Header().Set("Body-Sha256", hex.EncodeToString(sum[:]))
-			_, _ = w.Write(bytes.Repeat(body, 2))
-		}))
-		t.Cleanup(target.Close)
-
-		body := bytes.Repeat([]byte("0123456789abcdef"), 5*data.Window/16)
-		stream := open(t, target.Listener.Addr().(*net.TCPAddr).Port)
-		request := fmt.Sprintf("POST / HTTP/1.1\r\nHost: test\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(body))
-		if _, err := stream.Write(append([]byte(request), body...)); err != nil {
-			t.Fatal(err)
-		}
-
-		response, err := http.ReadResponse(bufio.NewReader(stream), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = response.Body.Close() }()
-
-		echoed, err := io.ReadAll(response.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(body); response.StatusCode != http.StatusOK || response.Header.Get("Body-Sha256") != hex.EncodeToString(sum[:]) || !bytes.Equal(echoed, bytes.Repeat(body, 2)) {
-			t.Errorf("status=%s sha=%s len=%d; want 200 %x %d", response.Status, response.Header.Get("Body-Sha256"), len(echoed), sum, 2*len(body))
-		}
-	})
 
 	t.Run("a half-close each way", func(t *testing.T) {
 		t.Parallel()

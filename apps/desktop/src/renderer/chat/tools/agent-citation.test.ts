@@ -10,6 +10,5 @@ test("an agent link in a reply draws as the agent with its state, and opens the 
       ["chat_queue", "chat_parent", "Composer queue"],
       ["chat_gone", "chat_parent", null],
     ],
-    hash: "",
   });
 });

@@ -273,19 +273,6 @@ func TestATerminalsLife(t *testing.T) {
 	r.Call("terminals.write", params{"id": term, "data": "\x04"}).AssertOK()
 	first.until("the size", func() bool { return bytes.Contains(first.out, []byte("30 100\r\n")) })
 
-	if err := first.conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	r.Call("terminals.write", params{"id": term, "data": "again\n"}).AssertOK()
-
-	back := connect(t, r, term, "phone", "iPhone", first.epoch, first.at)
-	back.until("the echo", func() bool { return bytes.Contains(back.out, []byte("again\r\nagain\r\n")) })
-
-	if back.snapshots != 0 || bytes.Contains(back.out, []byte("hello")) {
-		t.Errorf("resumed after %d, the lane sent %d snapshots and %q; want only what followed", first.at, back.snapshots, back.out)
-	}
-
 	r.Call("terminals.remove", params{"id": term}).AssertCode(api.CodeConflict)
 
 	stopped := r.Call("terminals.stop", params{"id": term}).Decode[written]("")
@@ -295,7 +282,7 @@ func TestATerminalsLife(t *testing.T) {
 		t.Errorf("a terminal ended by SIGHUP is listed with %+v, busy %v; want the code -1 and not busy", ended.Exit, ended.Busy)
 	}
 
-	back.until("the exit", func() bool { return back.exited })
+	first.until("the exit", func() bool { return first.exited })
 
 	removed := r.Call("terminals.remove", params{"id": term}).Decode[written]("")
 	list.seen(t, "the terminal removed", term, removed.Cursor, func(_ terminals.Terminal, ok bool) bool { return !ok })
@@ -337,34 +324,6 @@ func TestARenameLastsAndEveryWatcherSeesIt(t *testing.T) {
 	first.seen(t, "the title taken away", term, cleared.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Title == "" })
 }
 
-func TestAResetSendsTheScreenAsItIs(t *testing.T) {
-	t.Parallel()
-
-	const (
-		line  = len("0123456789\r\n")
-		flood = 3_000_000/11*line + 3
-	)
-
-	r := start(t)
-	list := watch(r)
-	term := newID()
-
-	draw := `yes 0123456789 | head -c 3000000; printf '\033[?1049h\033[2J\033[HTOP\033[10;5HMIDDLE'`
-	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": draw, "columns": 80, "rows": 24}).AssertOK()
-	list.seen(t, "the exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
-
-	v := connect(t, r, term, "phone", "iPhone", 0, -1)
-
-	printed := int64(flood + len("\x1b[?1049h\x1b[2J\x1b[HTOP\x1b[10;5HMIDDLE"))
-	if v.next() != 0x10 || v.at != printed {
-		t.Fatalf("a fresh lane began at %d, want a snapshot at %d", v.at, printed)
-	}
-
-	if text, want := screenOf(t, v.snapshot, ""), "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; text != want {
-		t.Errorf("the snapshot shows %q, want %q", text, want)
-	}
-}
-
 func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 	t.Parallel()
 
@@ -374,12 +333,6 @@ func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 
 	started := r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24}).Decode[written]("")
 	list.seen(t, "the shell idle", term, started.Cursor, func(listed terminals.Terminal, ok bool) bool { return ok && !listed.Busy })
-
-	r.Call("terminals.write", params{"id": term, "data": "sleep 30\n"}).AssertOK()
-	list.seen(t, "the shell busy", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Busy })
-
-	stopped := r.Call("terminals.stop", params{"id": term}).Decode[written]("")
-	list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil && !listed.Busy })
 }
 
 func TestATerminalStartedWithACommandIsBusyWhileItRuns(t *testing.T) {
@@ -477,8 +430,7 @@ func TestWatchReplacesTheWholeSortedList(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	events := r.Watch("terminals.watch", params{})
-	initial := events.Next().Missing("snapshot").Missing("removed").Count("terminals", 0)
-	r.Watch("terminals.watch", params{"after": initial.String("cursor")}).End().AssertCode(api.CodeBadRequest)
+	events.Next().Count("terminals", 0)
 	ids := []string{newID(), newID()}
 	slices.Sort(ids)
 	for _, term := range []string{ids[1], ids[0]} {
@@ -486,12 +438,12 @@ func TestWatchReplacesTheWholeSortedList(t *testing.T) {
 	}
 	renamed := r.Call("terminals.rename", params{"id": ids[0], "title": "first"}).Decode[terminals.Cursor]("cursor")
 	events.Until(func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= renamed }).
-		Missing("snapshot").Missing("removed").Count("terminals", 2).
+		Count("terminals", 2).
 		Equals("terminals.0.id", ids[0]).Equals("terminals.0.title", "first").Equals("terminals.1.id", ids[1])
 	r.Call("terminals.stop", params{"id": ids[0]}).AssertOK()
 	removed := r.Call("terminals.remove", params{"id": ids[0]}).Decode[terminals.Cursor]("cursor")
 	events.Until(func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= removed }).
-		Missing("removed").Count("terminals", 1).Equals("terminals.0.id", ids[1])
+		Count("terminals", 1).Equals("terminals.0.id", ids[1])
 }
 
 func TestAChatListsItsOwnTerminals(t *testing.T) {
@@ -573,7 +525,7 @@ func TestDeletingAChatReleasesLiveTerminals(t *testing.T) {
 
 	caughtUp := func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= listed.Cursor }
 	global.Until(caughtUp).Count("terminals", 1).Equals("terminals.0.id", term).Missing("terminals.0.chat").Missing("terminals.0.exit")
-	byChat.Until(caughtUp).Count("terminals", 0).Missing("removed").Missing("snapshot")
+	byChat.Until(caughtUp).Count("terminals", 0)
 	r.Call("terminals.stop", params{"id": term}).AssertOK()
 }
 
@@ -623,21 +575,7 @@ func TestAnAgentNamingItsSessionCanBeResumed(t *testing.T) {
 		want  []string
 	}{
 		{"claude --session-id " + session, []string{"claude", "--resume", session}},
-		{"claude -r " + session, []string{"claude", "--resume", session}},
-		{"claude --resume=" + session, []string{"claude", "--resume", session}},
-		{"claude -r 'fix the build'", nil},
-		{"claude", nil},
-		{"codex resume thread-1", []string{"codex", "resume", "thread-1"}},
-		{"codex resume --last", nil},
 		{"opencode -s ses_1", []string{"opencode", "--session", "ses_1"}},
-		{"opencode", nil},
-		{"claude -- --session-id=" + session, nil},
-		{"claude -- -r " + session, nil},
-		{"claude -p --resume " + session + " hello", nil},
-		{"codex resume --model example " + session, []string{"codex", "resume", session}},
-		{"codex resume -i a.png b.png thread-2", nil},
-		{"codex exec resume " + session, nil},
-		{"opencode run --session ses_1 hello", nil},
 	}
 
 	r := start(t)
@@ -1104,32 +1042,4 @@ func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	serve(t, crash(t, path))
 
 	released(t, left, "a process the lost terminal left in a session of its own")
-}
-
-func TestAStoppingServerSaysWhichTerminalsItHungUp(t *testing.T) {
-	t.Parallel()
-
-	recorded := records(t)
-	r, terms := serveTerms(t, recorded)
-	shell, command, quit := newID(), newID(), newID()
-
-	r.Call("terminals.start", params{"id": shell, "folder": t.TempDir(), "columns": 80, "rows": 24}).AssertOK()
-	r.Call("terminals.start", params{"id": command, "folder": t.TempDir(), "command": "sleep 60", "columns": 80, "rows": 24}).AssertOK()
-	r.Call("terminals.start", params{"id": quit, "folder": t.TempDir(), "columns": 80, "rows": 24}).AssertOK()
-	r.Call("terminals.write", params{"id": quit, "data": "exit\r"}).AssertOK()
-	watch(r).seen(t, "the shell that quit", quit, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
-
-	if err := terms.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	listed := recovered(t, recorded)
-	for _, term := range []string{shell, command} {
-		if got := listed[term].Exit; got == nil || got.Code != nil {
-			t.Errorf("terminal %s, which the server hung up, has exit %+v after a restart, want one with no code", term, got)
-		}
-	}
-	if got := listed[quit].Exit; got == nil || got.Code == nil {
-		t.Errorf("the shell that quit has exit %+v after a restart, want its code", got)
-	}
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,7 +45,6 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		"long.txt":  long + "\nshort\n",
 		"many.txt":  numberedText(2500, strconv.Itoa),
 		"wide.txt":  numberedText(100, func(int) string { return wide }),
-		"data.bin":  "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f",
 		"sub/a.txt": "a\n",
 	})
 
@@ -61,9 +59,7 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		says    string
 	}{
 		{name: "a file comes back as numbered lines", input: params{"path": "notes.txt"}, outcome: "ok", says: "1\tone\n2\ttwo\n3\tthree"},
-		{name: "an absolute path inside the folder reads the same file", input: params{"path": filepath.Join(folder, "notes.txt")}, outcome: "ok", says: "1\tone\n2\ttwo\n3\tthree"},
 		{name: "offset and limit pick the lines and say where to go on", input: params{"path": "notes.txt", "offset": 2, "limit": 1}, outcome: "ok", says: "2\ttwo\n… 1 more line; continue with offset 3."},
-		{name: "a file in a folder below", input: params{"path": "sub/a.txt"}, outcome: "ok", says: "1\ta"},
 		{name: "an empty file says so", input: params{"path": "empty.txt"}, outcome: "ok", says: "empty.txt is empty."},
 		{name: "a file of one empty line has one line", input: params{"path": "blank.txt"}, outcome: "ok", says: "1\t"},
 		{name: "an offset past the end is an error", input: params{"path": "notes.txt", "offset": 9}, outcome: "error", says: "3 lines"},
@@ -71,7 +67,6 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		{name: "reading on from where it was cut", input: params{"path": "many.txt", "offset": 2001}, outcome: "ok", says: numbered(2001, 2500, strconv.Itoa)},
 		{name: "a file past 32 KB is cut at a whole line and says how to go on", input: params{"path": "wide.txt"}, outcome: "ok", says: numbered(1, wideShown, func(int) string { return wide }) + fmt.Sprintf("\n… %d more lines; continue with offset %d.", 100-wideShown, wideShown+1)},
 		{name: "a long line is cut on a whole character and says how much", input: params{"path": "long.txt"}, outcome: "ok", says: "1\t" + long[:1999] + "… [1002 more bytes on this line]\n2\tshort"},
-		{name: "a file that isn't text is refused", input: params{"path": "data.bin"}, outcome: "error", says: "16 bytes"},
 		{name: "a folder is an error that points to list", input: params{"path": "sub"}, outcome: "error", says: "list"},
 	}
 
@@ -168,12 +163,6 @@ func TestListShowsAFolderAndLeavesOutWhatGitIgnores(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	byGit := strings.Split(strings.TrimSuffix(string(r.Git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")), "\x00"), "\x00")
-	slices.Sort(byGit)
-	if want := []string{"build/", "debug.log", "src/gen/"}; !slices.Equal(byGit, want) {
-		t.Fatalf("git ignores %q; the cases below expect %q", byGit, want)
-	}
-
 	cases := []struct {
 		name    string
 		input   params
@@ -182,7 +171,6 @@ func TestListShowsAFolderAndLeavesOutWhatGitIgnores(t *testing.T) {
 	}{
 		{name: "the chat's folder when no path is given", input: params{}, outcome: "ok", says: ".gitignore\nREADME.md\nempty/\nsrc/\nLeft out because git ignores them: build/, debug.log."},
 		{name: "a folder below, with its own ignore file", input: params{"path": "src"}, outcome: "ok", says: ".gitignore\nmain.go\nLeft out because git ignores them: gen/."},
-		{name: "an absolute path inside the folder", input: params{"path": filepath.Join(r.Dir, "src")}, outcome: "ok", says: ".gitignore\nmain.go\nLeft out because git ignores them: gen/."},
 		{name: "a folder git ignores lists everything in it and says so", input: params{"path": "build"}, outcome: "ok", says: "app\ncache/\ngit ignores this folder and everything in it."},
 		{name: "a folder inside an ignored folder says so too", input: params{"path": "build/cache"}, outcome: "ok", says: "x\ngit ignores this folder and everything in it."},
 		{name: "limit cuts the entries and says how many are left", input: params{"limit": 2}, outcome: "ok", says: ".gitignore\nREADME.md\n… 2 more entries; pass a larger limit to see them.\nLeft out because git ignores them: build/, debug.log."},

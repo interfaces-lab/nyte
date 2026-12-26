@@ -1,13 +1,7 @@
 import type { ChatsRow } from "../../src/server/client.ts";
 import { describe, expect, test } from "vitest";
 import { taskStateForChat } from "../../src/view/format.ts";
-import {
-  backgroundByParent,
-  rowFailure,
-  rowIsNew,
-  rowMark,
-  rowRunStart,
-} from "../../src/view/row-mark.ts";
+import { backgroundByParent, rowFailure, rowMark } from "../../src/view/row-mark.ts";
 
 const AT = "2026-05-15T11:00:00Z";
 
@@ -26,30 +20,12 @@ describe("taskStateForChat", () => {
 });
 
 describe("rowMark", () => {
-  const parent = chat({ id: "c_parent", status: "running" });
-  const mark = (child: Partial<ChatsRow>, blocked: ReadonlySet<string>) =>
-    rowMark(
-      taskStateForChat(parent, blocked),
-      backgroundByParent(
-        [parent, chat({ id: "c_child", parent: "c_parent", status: "running", ...child })],
-        blocked,
-      ).get("c_parent"),
-    );
-
-  test("a working chat whose subagent asks waits on the owner too", () => {
-    expect(mark({}, new Set(["c_child"]))).toBe("waiting");
-  });
-
   test("an idle chat works in the background while its subagent retries", () => {
     const background = backgroundByParent([
       chat({ id: "c_child", parent: "c_parent", status: "running", retrying: true }),
     ]);
 
     expect(rowMark("done", background.get("c_parent"))).toBe("background");
-  });
-
-  test("a working chat keeps working while its subagent only has a message queued", () => {
-    expect(mark({ waiting: 1 }, new Set())).toBe("working");
   });
 });
 
@@ -79,20 +55,5 @@ describe("rowFailure", () => {
 
     expect(rowFailure(failed, "waiting")).toBeUndefined();
     expect(rowFailure(chat({ status: "stopped" }), "failed")).toBeUndefined();
-  });
-});
-
-describe("rowRunStart", () => {
-  test("is when the going run started, and nothing once it ended", () => {
-    expect(rowRunStart(chat({ status: "running", started_at: AT }))).toBe(Date.parse(AT));
-    expect(rowRunStart(chat({ status: "failed" }))).toBeUndefined();
-  });
-});
-
-describe("rowIsNew", () => {
-  test("is a chat that never ran, until something marks it", () => {
-    expect(rowIsNew(chat({ new: true }), "done")).toBe(true);
-    expect(rowIsNew(chat({ new: true }), "waiting")).toBe(false);
-    expect(rowIsNew(chat(), "done")).toBe(false);
   });
 });

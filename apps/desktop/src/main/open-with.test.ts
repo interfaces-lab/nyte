@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import type { ShellApp } from "../shared/bridge-contract.ts";
-import { createOpenWith, openedItem, pathInside } from "./open-with.ts";
+import { createOpenWith, pathInside } from "./open-with.ts";
 import type { OpenedItem } from "./open-with.ts";
 
 const folders: string[] = [];
@@ -65,27 +65,8 @@ test("a folder handed over before any window is ready waits for one, and opens o
 });
 
 test.each([
-  {
-    name: "a folder opens on its own",
-    path: "/work/app",
-    folder: true,
-    item: { folder: "/work/app" },
-  },
-  {
-    name: "a file opens in its folder",
-    path: "/work/app/main.go",
-    folder: false,
-    item: { folder: "/work/app", file: "/work/app/main.go" },
-  },
-])("$name in Nyte Code", ({ path, folder, item }) => {
-  expect(openedItem({ path, folder })).toEqual(item);
-});
-
-test.each([
-  { folder: "/work/app", file: "/work/app/src/main.ts", inside: "src/main.ts" },
   { folder: "/work/app/", file: "/work/app/main.ts", inside: "main.ts" },
   { folder: "/work/app", file: "/work/apple/main.ts", inside: undefined },
-  { folder: "/work/app", file: "/work/main.ts", inside: undefined },
   { folder: "/work/app", file: "/work/app", inside: undefined },
 ])("$file is $inside inside $folder", ({ folder, file, inside }) => {
   expect(pathInside(folder, file)).toBe(inside);

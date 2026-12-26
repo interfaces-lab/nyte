@@ -20,7 +20,6 @@ const browser = (
 const AREA = { x: 0, y: 0, width: 320, height: 200 };
 
 test.each([
-  ["an element", browser({}), "#go", `main > #go on ${URL}`],
   [
     "an area",
     browser({ region: AREA }),

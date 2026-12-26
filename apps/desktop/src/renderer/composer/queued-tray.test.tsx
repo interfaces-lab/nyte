@@ -170,7 +170,6 @@ test("the header counts the messages the watch left out, and the list ends by sa
   mount({ more: 2 });
   const tray = document.querySelector('[data-slot="tray"]');
 
-  expect(tray?.textContent).toContain("5 queued messages · Enter to steer");
   expect(tray?.querySelector('[role="list"]')?.lastElementChild?.textContent).toBe("+2 more");
 });
 

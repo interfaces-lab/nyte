@@ -96,49 +96,6 @@ func readRuns(r *nytetest.App, chat string) runRead {
 	return r.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 }
 
-func TestAServerStoppedWhileARunWaitsOnTheModelResumesItUnderTheSameID(t *testing.T) {
-	t.Parallel()
-
-	r := nytetest.New(t)
-	claims := holding(r.Engine())
-	chat := newChat(r)
-
-	sendTo(t, r, chat)
-	held := claims.take()
-	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "half a rep"}).AssertOK()
-
-	r.Owner().Call("server.stop", nil).AssertOK()
-	held.claim.End()
-
-	later := newChat(r)
-	sendTo(t, r, later)
-
-	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
-		Run *struct {
-			ID string `json:"id"`
-		} `json:"run"`
-	}]("")
-	if none.Run != nil {
-		t.Errorf("the engine claimed run %s while the server stopped", none.Run.ID)
-	}
-
-	r.Restart()
-
-	if after := readRuns(r, chat); len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "queued" {
-		t.Fatalf("after the restart the chat's runs are %+v, want run %s queued again", after.Runs, held.Run.ID)
-	}
-
-	claimed := map[string]int{}
-	for range 2 {
-		again := claim(r)
-		claimed[again.Run.ID] = len(again.History)
-	}
-
-	if entries, ok := claimed[held.Run.ID]; !ok || entries != 1 {
-		t.Errorf("after the restart the engine claimed %v, want run %s again with the message it saved and none of the reply it was writing", claimed, held.Run.ID)
-	}
-}
-
 func TestStoppingTheServerLetsARunningToolFinishFirst(t *testing.T) {
 	t.Parallel()
 

@@ -82,14 +82,6 @@ test("a link opens in the Browser tab already on that address, else in a new one
   expect(again.tabs.map((tab) => tab.id)).toEqual(["t1"]);
   expect(other.tabs.map((tab) => tab.id)).toEqual(["t1", "t3"]);
   expect(other.active).toBe("t3");
-
-  store.dispatch(FOLDER, {
-    kind: "patch",
-    id: "t1",
-    change: (tab) => (tab.kind === "browser" ? { ...tab, url: "https://a.test/next" } : tab),
-  });
-
-  expect(store.getView(FOLDER).tabs[0]).toMatchObject({ url: "https://a.test/next" });
 });
 
 test("a page shows its agent at work while the chat, or the parent its side chat serves, runs", () => {

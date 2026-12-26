@@ -42,15 +42,10 @@ const draft = (text: string) => ({ text, attachments: [], files: [] });
 test("an edit opens on the message's text with the caret at its end, its files kept and the branch's model", () => {
   expect(opened).toMatchObject({
     document: { text: "Fix the build.", selectionStart: 14, selectionEnd: 14 },
-    kept: [file],
-    model: branch.model,
-    thinkingLevel: "off",
-    saving: false,
   });
 });
 
 test.each<[string, readonly UserEditEvent[], boolean]>([
-  ["an untouched edit closes on a click outside", [], true],
   [
     "a changed text keeps it open",
     [{ kind: "document", document: { text: "Fix it.", selectionStart: 0, selectionEnd: 0 } }],

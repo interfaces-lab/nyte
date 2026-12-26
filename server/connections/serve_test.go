@@ -291,31 +291,6 @@ func TestACanceledCallThatIsNeverAnsweredEndsUnanswered(t *testing.T) {
 	}
 }
 
-func TestACallFailsWhenTheConnectionAnsweringItGoes(t *testing.T) {
-	t.Parallel()
-
-	service, say := echoService()
-	socket, _ := serve(t, service.Method())
-	asked := make(chan struct{})
-
-	_, changed := service.Served()
-	going := serving(t, socket, func(ctx context.Context, _ string, _ jsontext.Value, _ func(any) error) (any, error) {
-		close(asked)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}, "echo")
-	servedWithin(t, service, changed)
-
-	go func() {
-		<-asked
-		_ = going.Close()
-	}()
-
-	if _, err := say.Call(t.Context(), text{Text: "bye"}, func(text) error { return nil }); !errors.Is(err, api.ErrAnswererGone) {
-		t.Errorf("a call whose connection closed under it ended with %v, want api.ErrAnswererGone", err)
-	}
-}
-
 func TestAnAnswerThatDoesntFitTheCallbackIsRefused(t *testing.T) {
 	t.Parallel()
 

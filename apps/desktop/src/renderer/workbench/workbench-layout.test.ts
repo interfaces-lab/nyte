@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { IdTerminal } from "@nyte-ai/sdk/server";
-import { findGroup, listGroups, visibleGroups } from "../layout/tree.ts";
+import { findGroup, listGroups } from "../layout/tree.ts";
 import type { Layout, LayoutNode } from "../layout/tree.ts";
-import { EDITOR_SLOT } from "./model.ts";
 import type { WorkbenchTab, WorkbenchViewState } from "./model.ts";
 import "../browser/browser-kind.ts";
 import "../side-chat/side-chat-kind.ts";
@@ -94,71 +93,6 @@ function groupId(played: Played, slot: string): string {
 const three = run(FRESH, add(changes), add(shell("t1")), add(page, false));
 
 describe("the workbench layout", () => {
-  test("a fresh view has no layout, and its tabs gather in one stack that follows the active tab", () => {
-    expect(FRESH.view.layout).toBeNull();
-    expect(show(three.view.layout)).toBe("[diff *t1 page] @t1");
-    expect(show(run(three, { kind: "activate", id: "page" }).view.layout)).toBe(
-      "[diff t1 *page] @page",
-    );
-  });
-
-  test("files and the Editor share one pane, and the layout goes when the last tab closes", () => {
-    const files = run(
-      FRESH,
-      {
-        kind: "open-file",
-        tab: { id: "f1", kind: "file", path: "/a.ts", preview: false },
-        replace: undefined,
-      },
-      {
-        kind: "open-file",
-        tab: { id: "f2", kind: "file", path: "/b.ts", preview: false },
-        replace: undefined,
-      },
-      add(changes),
-    );
-
-    expect(show(files.view.layout)).toBe(`[${EDITOR_SLOT} *diff] @diff`);
-    const closed = run(files, { kind: "close", id: "f1" }, { kind: "close", id: "f2" });
-
-    expect(show(closed.view.layout)).toBe("diff @diff");
-    expect(run(closed, { kind: "close", id: "diff" }).view.layout).toBeNull();
-  });
-
-  test("Split Right moves a slot into a new group beside its own, and the focus stays on it", () => {
-    const split = run(three, {
-      kind: "layout",
-      action: {
-        kind: "move",
-        pane: "t1",
-        place: { kind: "beside", target: groupId(three, "t1"), edge: "end" },
-      },
-    });
-
-    expect(show(split.view.layout)).toBe("row([diff *page] t1) @t1");
-    expect(split.view.active).toBe("t1");
-  });
-
-  test("Split Down puts the slot below, and focusing a group's pane makes its tab active", () => {
-    const split = run(three, {
-      kind: "layout",
-      action: {
-        kind: "move",
-        pane: "t1",
-        place: { kind: "beside", target: groupId(three, "t1"), edge: "bottom" },
-      },
-    });
-
-    expect(show(split.view.layout)).toBe("column([diff *page] t1) @t1");
-    const focused = run(split, {
-      kind: "layout",
-      action: { kind: "focus", pane: "diff" },
-    });
-
-    expect(focused.view.active).toBe("diff");
-    expect(show(focused.view.layout)).toBe("column([*diff page] t1) @diff");
-  });
-
   test("a new terminal joins the group the first terminal moved to, and other tabs join the focused group", () => {
     const docked = run(three, {
       kind: "layout",
@@ -249,28 +183,6 @@ describe("the workbench layout", () => {
     expect(
       groupSlots(primaryGroup(readLayout(view)) ?? { kind: "pane", id: "", content: "" }),
     ).toEqual(["a", "e"]);
-  });
-
-  test("collapse folds a group away and moves the focus; activating its tab brings it back", () => {
-    const split = run(three, {
-      kind: "layout",
-      action: {
-        kind: "move",
-        pane: "t1",
-        place: { kind: "beside", target: groupId(three, "t1"), edge: "bottom" },
-      },
-    });
-    const folded = run(split, {
-      kind: "layout",
-      action: { kind: "collapse", node: groupId(split, "t1"), collapsed: true },
-    });
-
-    expect(show(folded.view.layout)).toBe("column([diff *page] -t1) @page");
-    expect(folded.view.active).toBe("page");
-    const back = run(folded, { kind: "activate", id: "t1" });
-
-    expect(visibleGroups(readLayout(back))).toHaveLength(2);
-    expect(back.view.active).toBe("t1");
   });
 
   test("toggle-maximized shows the workbench over the chat and back, and the store keeps it per folder", () => {

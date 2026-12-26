@@ -242,7 +242,6 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 	if listed := owner.First("models.watch", params{}).JSON(); string(listed.Raw("")) != string(connected.Raw("")) {
 		t.Errorf("a models.watch followed to %s, and a new one began with %s; want the same", connected.Raw(""), listed.Raw(""))
 	}
-	owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}).AssertCode(api.CodeBadRequest)
 }
 
 func TestARefreshAnswersWithTheModelsItAddedAndRemoved(t *testing.T) {

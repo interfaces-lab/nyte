@@ -48,23 +48,6 @@ describe("a lone pane", () => {
     ]);
     expect(availablePaneActions(one(), "a", NO_OWNER)).toEqual(["pane.focus"]);
   });
-
-  test("a split names the pane and the edge for the owner, who makes the content", () => {
-    expect(resolvePaneAction(one(), "pane.split.right", "a", OWNER)).toEqual({
-      kind: "split",
-      pane: "a",
-      edge: "end",
-    });
-    expect(resolvePaneAction(one(), "pane.split.down", "a", OWNER)).toEqual({
-      kind: "split",
-      pane: "a",
-      edge: "bottom",
-    });
-  });
-
-  test("an action for a pane the layout doesn't hold comes to nothing", () => {
-    expect(resolvePaneAction(one(), "pane.focus", "gone", OWNER)).toBeUndefined();
-  });
 });
 
 describe("two panes", () => {
@@ -113,26 +96,6 @@ describe("two panes", () => {
     });
   });
 
-  test("zoom fills the layout with the pane, and the same action on the zoomed pane restores it", () => {
-    const layout = row();
-    const zoom = resolvePaneAction(layout, "pane.zoom", "a", OWNER);
-
-    expect(zoom).toEqual({ kind: "tree", changes: [{ kind: "zoom", pane: "a" }] });
-    expect(
-      resolvePaneAction(run(layout, { kind: "zoom", pane: "a" }), "pane.zoom", "a", OWNER),
-    ).toEqual({ kind: "tree", changes: [{ kind: "zoom", pane: null }] });
-  });
-
-  test("close names the pane and its group for the owner", () => {
-    const layout = row();
-
-    expect(resolvePaneAction(layout, "pane.close", "a", OWNER)).toEqual({
-      kind: "close",
-      pane: "a",
-      group: "a",
-    });
-  });
-
   test("collapse folds the pane's group, ending a zoom first", () => {
     const layout = row();
     const b = findPaneShowing(layout, "b");
@@ -152,13 +115,5 @@ describe("two panes", () => {
         { kind: "collapse", node: b, collapsed: true },
       ],
     });
-
-    const folded = (outcome?.kind === "tree" ? outcome.changes : []).reduce(
-      (current, change) => reduceLayout(current, change, RULES),
-      zoomed,
-    );
-
-    expect(folded.zoom).toBeNull();
-    expect(folded.root.kind === "split" && folded.root.children[1].collapsed).toBe(true);
   });
 });

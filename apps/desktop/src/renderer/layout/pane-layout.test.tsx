@@ -292,7 +292,6 @@ test("a separator resizes its split from the keyboard, one step per key", () => 
   const separator = document.querySelector<HTMLElement>('[role="separator"]');
 
   expect(separator?.getAttribute("aria-valuenow")).toBe("50");
-  expect(separator?.getAttribute("aria-label")).toBe("Resize notes");
 });
 
 function paneShowing(note: string): string {

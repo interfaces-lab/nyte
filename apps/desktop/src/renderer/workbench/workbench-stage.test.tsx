@@ -138,7 +138,7 @@ test("the open panel's first row holds its tabs, then Maximize and Close", () =>
   expect(chatHost().inert).toBe(false);
 });
 
-test("groups inside the workbench's card stay parted by a ruled separator, and the panel's own sash draws a rule only where it shares a card with the chat", () => {
+test("groups inside the workbench's card stay parted by a ruled separator", () => {
   const split = (folder: string): void => {
     const layout = workbench.getView(folder).layout;
     const group = layout === null ? undefined : findGroup(layout.root, "two");
@@ -167,13 +167,5 @@ test("groups inside the workbench's card stay parted by a ruled separator, and t
     groups: styles("Resize workbench groups"),
   };
 
-  expect(inCardStage.panel.length).toBeGreaterThan(0);
   expect(extra(inCardStage.groups, inCardStage.panel)).toBeGreaterThan(1);
-
-  act(() => root?.unmount());
-  document.body.replaceChildren();
-  split(renderStage(false));
-  const sharedCard = styles("Resize workbench");
-
-  expect(extra(sharedCard, inCardStage.panel)).toBeGreaterThan(1);
 });

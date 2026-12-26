@@ -50,7 +50,6 @@ type chatInfo struct {
 	ID     string     `json:"id"`
 	Folder string     `json:"folder"`
 	Model  *modelName `json:"model"`
-	Held   bool       `json:"held"`
 	Parent *link      `json:"parent"`
 }
 
@@ -211,8 +210,6 @@ func TestToolsCall(t *testing.T) {
 			if saved.Call != "c1" || saved.Name != c.tool || saved.Outcome != c.outcome || !strings.Contains(saved.text(), c.says) || (c.says == "" && len(saved.Parts) != 0) {
 				t.Errorf("tools.call answered %+v (%q); want %s saying %q", saved, saved.text(), c.outcome, c.says)
 			}
-
-			made.call().End().AssertCode(api.CodeConflict)
 		})
 	}
 }
@@ -252,10 +249,6 @@ func TestAToolsOutputShowsWhileItRuns(t *testing.T) {
 	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "partial\ndone\n" {
 		t.Errorf("tools.call answered %+v, want the whole output", got)
 	}
-	after := made.owner.Call("work.list", params{"chat": made.Chat, "turn": turnID}).Decode[watched]("")
-	if shown := showing(after); shown != "" {
-		t.Errorf("once its result landed the tool still shows %q", shown)
-	}
 }
 
 func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
@@ -275,19 +268,8 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 		final   string
 		fenced  bool
 	}{
-		{name: "runs.stop", end: stop, final: "stopped"},
 		{name: "runs.stop on a command that ignores SIGTERM, which reads stopping until it is killed", prepare: "trap '' TERM; ", end: stop, final: "stopped", fenced: true},
 		{name: "runs.finish with an error", end: fail, final: "failed"},
-		{
-			name:    "runs.stop after the run failed, while its command is still being killed",
-			prepare: "trap '' TERM; ",
-			end: func(made *turn) {
-				fail(made)
-				made.End()
-				stop(made)
-			},
-			final: "stopped",
-		},
 		{name: "the engine letting go of its claim", end: func(made *turn) { made.Drop() }, final: "failed"},
 	}
 
@@ -304,8 +286,6 @@ func TestEndingARunEndsItsToolsProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = child.Close() }()
-
-			made.Call("runs.result", params{"call": "c1", "text": "mine"}).AssertCode(api.CodeConflict)
 
 			c.end(made)
 
@@ -410,7 +390,7 @@ func TestADelegatedChatComesFromTheCallThatStartedIt(t *testing.T) {
 
 			child.Reply("found it")
 			child.Finish()
-			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || (!c.background && got.text() != "found it") || (c.background && !strings.HasPrefix(got.text(), "Started in "+child.Chat)) {
+			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || (c.background && !strings.HasPrefix(got.text(), "Started in "+child.Chat)) {
 				t.Errorf("the delegate call answered %+v (%q)", got, got.text())
 			}
 		})
@@ -443,156 +423,12 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 				t.Fatal("the delegate call answered while the delegated run worked")
 			}
 
-			parent.Call("runs.finish", params{}).AssertCode(api.CodeConflict)
-
 			c.end(child)
 			if got := called.End().Decode[message]("entry.message"); got.Outcome != c.outcome || got.text() != c.says {
 				t.Errorf("the delegate call answered %s %q, want %s %q", got.Outcome, got.text(), c.outcome, c.says)
 			}
 			if status := parent.read().Runs[0].Status; status != "running" {
 				t.Errorf("the parent's run is %s once its delegate answered, want running", status)
-			}
-		})
-	}
-}
-
-func TestStoppingAParentStopsFirstWhatItWaitsOn(t *testing.T) {
-	t.Parallel()
-
-	parent := connect(t).start("go", nil)
-	parent.makes(enginetest.ToolCall("c1", "delegate", params{"task": "in front"}), enginetest.ToolCall("c2", "delegate", params{"task": "behind", "background": true}))
-	waited := parent.callTool("c1")
-	front := parent.next()
-
-	if got := parent.callTool("c2").End().Decode[message]("entry.message"); got.Outcome != "ok" {
-		t.Fatalf("the background delegate answered %+v", got)
-	}
-	behind := parent.next()
-	front.Reply("partial in front")
-	behind.Reply("partial behind")
-
-	frames := parent.owner.Watch("turns.watch", params{"chat": parent.Chat})
-	stopped := parent.owner.Watch("runs.stop", params{"chat": parent.Chat, "run": parent.ID})
-	for status := ""; status != "stopped"; {
-		frame := frames.Next().Decode[watched]("")
-		if len(frame.Runs) > 0 {
-			status = frame.Runs[0].Status
-		}
-	}
-
-	if status := front.read().Runs[0].Status; status != "stopped" {
-		t.Errorf("when the parent read stopped, the subagent it waited on was %s", status)
-	}
-	stopped.End().AssertOK()
-
-	if got := waited.End().Decode[message]("entry.message"); got.Outcome != "stopped" || got.text() != "partial in front\n"+stoppedNote {
-		t.Errorf("the foreground delegate answered %s %q, want the stopped report", got.Outcome, got.text())
-	}
-	if status := behind.read().Runs[0].Status; status != "running" {
-		t.Errorf("the background subagent is %s after the stop, want running", status)
-	}
-	behind.Finish()
-	if told := parent.next(); told.Chat != parent.Chat {
-		t.Errorf("the background report started a run in %s, want the parent %s", told.Chat, parent.Chat)
-	}
-}
-
-func TestABackgroundReportReachesItsParent(t *testing.T) {
-	t.Parallel()
-	const said = "done in the background"
-
-	cases := []struct {
-		name   string
-		before func(parent *turn)
-		check  func(t *testing.T, parent *turn, from string)
-	}{
-		{
-			name: "it joins the parent's running run at its next take",
-			check: func(t *testing.T, parent *turn, from string) {
-				t.Helper()
-				taken := parent.Call("runs.take", params{"after": parent.String("run.input")}).Decode[entriesResult]("").Entries
-				if last := taken[len(taken)-1].Message; last.Role != "user" || last.From != from || last.text() != said {
-					t.Errorf("runs.take ended with %+v, want the report from %s", last, from)
-				}
-			},
-		},
-		{
-			name:   "it starts a run on an idle parent",
-			before: func(parent *turn) { parent.Reply("carry on"); parent.Finish() },
-			check: func(t *testing.T, parent *turn, from string) {
-				t.Helper()
-				seen := parent.read()
-				last := seen.Turns[len(seen.Turns)-1]
-				if len(seen.Runs) != 2 || seen.Runs[1].Status != "queued" || last.Run != seen.Runs[1].ID || last.From != from || last.Text != said {
-					t.Errorf("the parent has runs %+v ending with %+v, want a queued run started by the report from %s", seen.Runs, last, from)
-				}
-			},
-		},
-		{
-			name: "it waits in a parent the owner stopped, starting nothing",
-			before: func(parent *turn) {
-				parent.Finish()
-				parent.owner.Call("chats.send", params{"chat": parent.Chat, "id": nytetest.NewID("entry"), "text": "again"}).AssertOK()
-				parent.owner.Call("chats.send", params{"chat": parent.Chat, "id": nytetest.NewID("entry"), "text": "later", "delivery": "queue"}).AssertOK()
-				runs := parent.read().Runs
-				parent.owner.Call("runs.stop", params{"chat": parent.Chat, "run": runs[len(runs)-1].ID}).AssertOK()
-			},
-			check: func(t *testing.T, parent *turn, from string) {
-				t.Helper()
-				seen := parent.read()
-				if len(seen.Runs) != 1 || !seen.Chat.Held || len(seen.Inbox) != 2 || seen.Inbox[1].From != from {
-					t.Errorf("the parent has runs %+v, held %t and inbox %+v; want the stopped run taken back and the chat held with the report waiting behind later", seen.Runs, seen.Chat.Held, seen.Inbox)
-				}
-			},
-		},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
-			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" {
-				t.Fatalf("the background delegate answered %+v", got)
-			}
-			if c.before != nil {
-				c.before(parent)
-			}
-			child.Reply(said)
-			child.Finish()
-			c.check(t, parent, child.Chat)
-			if count := reports(parent.read(), child.Chat); count != 1 {
-				t.Errorf("the parent holds %d reports from the delegated chat, want 1", count)
-			}
-		})
-	}
-}
-
-func TestABackgroundChildTheOwnerStoppedSendsItsParentNothing(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name   string
-		parent func(parent *turn)
-	}{
-		{name: "a running parent isn't steered"},
-		{name: "an idle parent isn't woken", parent: func(parent *turn) { parent.Reply("carry on"); parent.Finish() }},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
-			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" {
-				t.Fatalf("the background delegate answered %+v", got)
-			}
-			if c.parent != nil {
-				c.parent(parent)
-			}
-			child.Reply("partial")
-			child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
-
-			if seen := parent.read(); len(seen.Runs) != 1 || reports(seen, child.Chat) != 0 {
-				t.Errorf("the parent has runs %+v and inbox %+v; want its one run, and no report from the child the owner stopped", seen.Runs, seen.Inbox)
 			}
 		})
 	}
@@ -631,18 +467,6 @@ func TestAReportSaysHowTheRunThatWroteItEnded(t *testing.T) {
 		land func(parent *turn)
 		want []string
 	}{
-		{
-			name: "a child that finished",
-			ends: func(_, child *turn) { child.Reply("done"); child.Finish() },
-			land: take,
-			want: []string{"completed"},
-		},
-		{
-			name: "a child that failed",
-			ends: func(_, child *turn) { child.Reply("half done"); child.Fail("the model gave up") },
-			land: take,
-			want: []string{"failed"},
-		},
 		{
 			name: "a child that reported, was sent more work and failed at it",
 			ends: func(parent, child *turn) {

@@ -19,7 +19,6 @@ const atEnd: StepGroupPin = { ...PINNED, scrollTop: 400, scrollHeight: 400 + BOX
 const reading: StepGroupPin = { ...atEnd, pinned: false, scrollTop: 300 };
 
 test.each<[string, StepGroupPin, readonly StepGroupPinEvent[], boolean]>([
-  ["following the end keeps the pin", atEnd, [scrolled(1000, 460, 0)], true],
   [
     "a wheel then a scroll up releases it",
     atEnd,

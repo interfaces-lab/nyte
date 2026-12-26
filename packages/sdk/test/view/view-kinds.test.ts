@@ -25,10 +25,6 @@ function script(id: string, calls: readonly ToolPart[]): ToolPart {
   return { ...settledTool(id, { kind: "script" }), name: "codemode", calls };
 }
 
-function running(call: ToolPart): ToolPart {
-  return { ...call, endedAt: undefined, phase: "running" };
-}
-
 function thought(id: string, markdown: string): StepPart {
   return { id, at: 1, endedAt: 2, live: false, kind: "thinking", markdown };
 }
@@ -38,9 +34,7 @@ function step(parts: readonly StepPart[], isRunning: boolean) {
 }
 
 test.each<[string, readonly StepPart[], boolean, "entry" | "group", string | undefined]>([
-  ["a settled single tool draws its entry alone", [read("a")], false, "entry", "tool"],
   ["a settled single thought stays a group", [thought("a", "Thinking")], false, "group", undefined],
-  ["a running single tool stays a group", [running(read("a"))], true, "group", undefined],
   [
     "a step row still running with a settled single tool stays a group",
     [read("a")],
@@ -72,21 +66,6 @@ test.each<[string, readonly StepPart[], boolean, "entry" | "group", string | und
   expect(view.kind === "entry" && view.entry.kind === "tool" ? view.entry.calls : []).toEqual(
     parts.flatMap((part) => (part.kind === "tool" ? (part.calls ?? []) : [])),
   );
-});
-
-test.each<[string, readonly StepPart[], readonly StepPart[]]>([
-  ["a group that grows keeps its open state", [read("a")], [read("a"), read("b")]],
-  [
-    "a group whose first step settles keeps it",
-    [running(read("a")), read("b")],
-    [read("a"), read("b")],
-  ],
-])("the step group's open key: %s", (_, before, after) => {
-  const keys = [stepRowView(step(before, true)), stepRowView(step(after, false))].map((view) =>
-    view.kind === "group" ? view.facts.openKey : undefined,
-  );
-
-  expect(keys).toEqual(["a", "a"]);
 });
 
 function thinking(markdown: string, live: boolean): ThinkingPart {

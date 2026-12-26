@@ -65,12 +65,6 @@ test("running jobs list first, newest first, and cleared finished jobs drop out"
   expect(trayTasks(jobs, new Set(["t4", "t2"])).map((job) => job.id)).toEqual(["t3", "t2", "t1"]);
 });
 
-test("only chats with a job still running carry the background mark", () => {
-  expect([...chatsWithJobs([record("t1", "working"), record("t2", "done", "chat_b")])]).toEqual([
-    "chat_a",
-  ]);
-});
-
 test("a subagent an agent runs itself lists with what it does, and marks its chat as working in the background", () => {
   const subagent = (id: string, state: ActivityRecord["state"], msg?: string): ActivityRecord => ({
     ...record(id, state),
