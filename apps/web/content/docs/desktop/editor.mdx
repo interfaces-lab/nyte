@@ -9,15 +9,16 @@ The Editor tab provides a file tree, split editor groups, and inline git change 
 
 Single-clicking a file in the tree opens a preview tab (italicized) that is replaced by the next single-click. Double-click the file or tab, or edit the buffer, to pin it open.
 
-| Shortcut    | Action                                   |
-| ----------- | ---------------------------------------- |
-| `⌘P`        | Quick Open by filename                   |
-| `⌃G`        | Go to line (`:12` or `:12:4` for column) |
-| `⇧⌘O`       | Go to symbol in current file             |
-| `⌘[` / `⌘]` | Navigate location history back / forward |
-| `⌘S`        | Save file                                |
-| `⌘W`        | Close active tab                         |
-| `⌘F`        | Search workspace                         |
+| Shortcut    | Action                                            |
+| ----------- | ------------------------------------------------- |
+| `⌘P`        | Quick Open by filename                            |
+| `⌃G`        | Go to line (`:12` or `:12:4` for column)          |
+| `⇧⌘O`       | Go to symbol in current file                      |
+| `⌘[` / `⌘]` | Navigate location history back / forward          |
+| `⌃⇧M`       | Switch Tab between indenting and moving the focus |
+| `⌘S`        | Save file                                         |
+| `⌘W`        | Close active tab                                  |
+| `⌘F`        | Search workspace                                  |
 
 `⌘P`, `⌃G`, and `⇧⌘O` share the same picker: prefix with `:` for line navigation or `@` for symbols. Clicking **Ln, Col** in the status bar also opens line navigation.
 
@@ -44,6 +45,16 @@ Context menu actions (desktop app; web supports rename via `F2`):
 | Reveal in Finder     | Show in Finder                           |
 
 Renames and moves refuse to overwrite existing destinations. Directory renames execute atomically, preserving gitignored files (such as `.env`), symlinks, empty subdirectories, and file permissions while updating open tabs and unsaved buffers to the new paths.
+
+## Unsaved text [#unsaved]
+
+Quitting Nyte keeps unsaved text without asking, also of files whose tab or window is closed. The next start restores it as unsaved text. If the file changed on disk meanwhile, the editor shows the conflict and overwrites nothing. A restart into an update, and **Restart** and **Stop** in **Settings › Nyte Server**, keep the text the same way. Nyte asks only when a text can't be kept, such as on a full disk, and names the files.
+
+Changes you discard, and unsaved text of a file you delete, don't come back. `nyte server stop` and `restart` [keep unsaved text too](/docs/cli).
+
+If the folder of a file is gone, or the file is no longer text, Nyte puts the unsaved text in a file of its own, says where that is, and lets you keep or discard it.
+
+A server that crashes, or that you end with `kill -9` or `restart --force`, goes back to the unsaved text of its last stop. What was typed since is lost, unless a window has it.
 
 ## Split editors [#split]
 

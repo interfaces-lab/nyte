@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { releasesUrl } from "~/lib/releases";
 import { NyteMark } from "~/components/brand/mark";
 import { useMacRelease } from "~/lib/site-data";
-import { CopyCommand } from "./copy-command";
+import { CliInstall } from "./cli-install";
 
 export function InstallCard() {
   const release = useMacRelease();
@@ -38,11 +38,8 @@ export function InstallCard() {
         </a>
         <p className="mt-3 text-fine/5 text-muted-foreground">Apple Silicon.</p>
 
-        <p className="mt-12 text-fine/5 text-muted-foreground">
-          Or install the CLI on macOS or Linux
-        </p>
-        <div className="mt-2 max-w-full">
-          <CopyCommand command="curl -fsSL https://nyte.sh/install | sh" />
+        <div className="mt-12">
+          <CliInstall />
         </div>
         <p className="mt-4 text-fine/5 text-muted-foreground">
           Building your own?{" "}

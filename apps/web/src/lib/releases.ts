@@ -1,24 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
+import { releaseCache } from "./mac-release";
+import type { CachedRelease } from "./mac-release";
 import { gitConfig, githubUrl } from "./shared";
 
 export const releasesUrl = `${githubUrl}/releases`;
 
-interface MacRelease {
-  version: string;
-  notesUrl: string;
-  downloadUrl: string;
-}
-
 const hour = 60 * 60 * 1000;
-const devTtl = 24 * hour;
 
-interface CachedRelease {
-  at: number;
-  release: MacRelease | null;
-}
-
-let cached: CachedRelease | undefined;
-let refreshing: Promise<void> | undefined;
+const releases = releaseCache(
+  `https://api.github.com/repos/${gitConfig.user}/${gitConfig.repo}/releases/latest`,
+  import.meta.env.DEV ? 24 * hour : hour,
+  import.meta.env.DEV ? 3000 : 4000,
+);
 
 function parseCachedRelease(value: unknown): CachedRelease | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -74,55 +67,11 @@ async function writeDevCache(entry: CachedRelease): Promise<void> {
 
 export const latestMacRelease = createServerFn().handler(async () => {
   if (import.meta.env.DEV) {
-    cached ??= await readDevCache();
-    if (cached && Date.now() - cached.at < devTtl) return cached.release;
-
-    if (!refreshing) {
-      refreshing = fetchMacRelease(3000)
-        .then(async (release) => {
-          cached = { at: Date.now(), release };
-          await writeDevCache(cached);
-        })
-        .finally(() => {
-          refreshing = undefined;
-        });
-    }
-
-    return cached?.release ?? null;
+    releases.seed(await readDevCache());
+    void releases.refresh().then((entry) => entry && writeDevCache(entry));
+  } else {
+    await releases.refresh();
   }
 
-  if (cached && Date.now() - cached.at < hour) return cached.release;
-  const release = await fetchMacRelease(4000);
-  cached = { at: Date.now(), release };
-  return release;
+  return releases.known();
 });
-
-async function fetchMacRelease(timeoutMs: number): Promise<MacRelease | null> {
-  const response = await fetch(
-    `https://api.github.com/repos/${gitConfig.user}/${gitConfig.repo}/releases/latest`,
-    { signal: AbortSignal.timeout(timeoutMs) },
-  ).catch(() => null);
-  if (!response?.ok) return null;
-
-  const release: unknown = await response.json();
-  if (typeof release !== "object" || release === null) return null;
-  if (!("tag_name" in release) || typeof release.tag_name !== "string") return null;
-  if (!("html_url" in release) || typeof release.html_url !== "string") return null;
-  if (!("assets" in release) || !Array.isArray(release.assets)) return null;
-
-  const assets: unknown[] = release.assets;
-  for (const asset of assets) {
-    if (typeof asset !== "object" || asset === null) continue;
-    if (!("name" in asset) || typeof asset.name !== "string") continue;
-    if (!asset.name.endsWith("-mac-arm64.dmg")) continue;
-    if (!("browser_download_url" in asset) || typeof asset.browser_download_url !== "string") {
-      continue;
-    }
-    return {
-      version: release.tag_name,
-      notesUrl: release.html_url,
-      downloadUrl: asset.browser_download_url,
-    };
-  }
-  return null;
-}

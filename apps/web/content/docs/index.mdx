@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Install Nyte on macOS or Linux and connect clients to the local server.
+description: Install Nyte on macOS, build it from source on Linux, and connect clients to the local server.
 ---
 
 Nyte is an agent multiplexer and coding harness. Both the desktop app and the terminal client connect to the local Nyte server, which stores all chats in a local SQLite database.
@@ -16,25 +16,36 @@ Nyte is an agent multiplexer and coding harness. Both the desktop app and the te
 
 ## <PlatformIcon name="console" /> Terminal [#terminal]
 
-Supported on macOS (Apple silicon) and Linux (arm64, x64). The installer places `nyte` in `~/.local/bin` and updates your shell `PATH`.
+The Mac app includes the `nyte` command. Choose **Nyte › Install Command-Line Tool** in the menu bar to link it at `~/.nyte/bin/nyte` and add that folder to your shell `PATH`. The app starts the server when it opens, so with Nyte open, run:
 
 ```sh
-curl -fsSL https://nyte.sh/install | sh
+nyte
 ```
 
-<small>
-  Pass `-s -- --version 0.2.0` after `sh` to pin a release, or `-s -- --no-modify-path` to leave
-  shell config files untouched.
-</small>
+Press Ctrl+K and choose **Sign in to a provider** to authenticate. The desktop app and `nyte` connect to the same socket (`~/.nyte/server/nyte.sock`), so chats are shared between both clients.
 
-Start the server and open a chat:
+### Linux [#linux]
+
+There are no prebuilt Linux binaries. Build the server and the terminal client from source on arm64 or x64, with `git` and [mise](https://mise.jdx.dev) installed and [activated in your shell](https://mise.jdx.dev/getting-started.html):
+
+```sh
+git clone https://github.com/interfaces-lab/nyte.git
+cd nyte
+mise install
+pnpm install
+pnpm build:server
+pnpm build:tui
+export PATH="$PWD/server:$PWD/apps/tui/dist:$PATH"
+```
+
+Keep the checkout: the server runs its agent engine from it, with the Node.js on your `PATH`. Then start the server and open a chat:
 
 ```sh
 nyte server start
 nyte
 ```
 
-The server remains running after you exit the client. Press Ctrl+K and choose **Sign in to a provider** to authenticate. The desktop app and `nyte` connect to the same socket (`~/.nyte/server/nyte.sock`), so chats are shared between both clients.
+The server remains running after you exit the client. Stop it with `nyte server stop`.
 
 See [Terminal client](/docs/cli) for subcommands, options, keybindings, and print mode.
 

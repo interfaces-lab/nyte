@@ -1,3 +1,5 @@
+import { gitConfig, githubUrl } from "./shared";
+
 export interface Product {
   title: string;
   description: string;
@@ -8,8 +10,8 @@ export interface Product {
 export const products: readonly [Product, ...Product[]] = [
   {
     title: "Core",
-    description: "Sessions in SQLite or PostgreSQL.",
-    href: "https://github.com/interfaces-lab/nyte/tree/main/packages/core",
+    description: "Sessions in SQLite.",
+    href: `${githubUrl}/tree/${gitConfig.branch}/server`,
   },
   {
     title: "Terminal",

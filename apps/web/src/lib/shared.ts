@@ -17,5 +17,5 @@ export const siteUrl = "https://nyte.sh";
 export const designUrl = "https://design.nyte.sh";
 export const siteTitle = "Nyte: the agent core";
 export const siteDescription =
-  "An open source agent core. Sessions live in SQLite on your machine or PostgreSQL on a server.";
+  "An open source agent core. Sessions live in SQLite on your machine.";
 export const githubUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;

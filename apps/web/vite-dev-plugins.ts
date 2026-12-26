@@ -519,7 +519,10 @@ interface MdxCachedEntry {
 const MDX_EPOCH_FILES = [
   SOURCE_CONFIG_FILE,
   join(WEB_DIR, "src/lib/shared.ts"),
-  join(WEB_DIR, "src/lib/docs.ts"),
+  join(WEB_DIR, "src/lib/content.ts"),
+  join(REPO_DIR, "packages/ui/src/code-themes.ts"),
+  join(WEB_DIR, "node_modules/fumadocs-core/package.json"),
+  join(WEB_DIR, "node_modules/fumadocs-mdx/package.json"),
 ];
 
 function computeMdxEpoch(): string {

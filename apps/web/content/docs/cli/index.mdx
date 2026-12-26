@@ -99,7 +99,9 @@ When stdin and stderr are both TTYs and `--json` is not set, agent questions pro
 | `nyte server status`  | Report server status and paths (`--json` for JSON)           |
 | `nyte server schema`  | Print this build's API JSON Schema without a running server  |
 
-`stop` and `restart` wait up to 10 seconds for tool calls to finish, and chats go on where they left off when the server starts again. A tool call still running after that is cut off, as are Claude Code, Codex and ACP chats, and the agent is told so. Terminal commands end. Quitting the Nyte app stops its server the same way. With `restart --if-safe`, a server that would cut off a run, end a terminal command or lose unsaved text keeps running, and the command exits with code `3`.
+`stop` and `restart` wait up to 10 seconds for tool calls to finish, and chats go on where they left off when the server starts again. A tool call still running after that is cut off, as are Claude Code, Codex and ACP chats, and the agent is told so. Terminal commands and programs under the debugger end. Unsaved text in open documents is kept, and [the next start restores it](/docs/desktop/editor#unsaved). When some of it can't be kept, `stop` and `restart` still do what they say, name the files, and exit with code `4`. `restart --force`, which kills a server that doesn't answer or hangs as it stops, may lose it. Quitting the Nyte app stops its server the same way as `stop`.
+
+Three options leave the server running and exit with code `3`: `--if-kept` when some unsaved text can't be kept, such as on a full disk, `stop --if-saved` when there is any unsaved text, and `restart --if-safe` when there is any, or when the restart would cut off a run or end a terminal command or a program under the debugger.
 
 `run`, `start`, and `restart` launch the agent engine alongside the server; pass `--engine=false` to manage the engine separately.
 

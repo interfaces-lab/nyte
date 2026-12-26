@@ -35,7 +35,23 @@ The file is read from the folder a call names: the `--folder` of a command, else
 
 Nothing the file declares is started until you [trust the directory](/docs/configure/context-files#trust). The file cannot trust its own folder: there is no field for it, and the decision is kept by the server, not in the repository.
 
-In a folder that is not trusted, built-in rows work as before and each answer says what it left out:
+In a folder that is not trusted, no language server of the folder is started, and none that is started runs or loads code from it. Servers are looked for on the `PATH` alone, outside of the folder:
+
+| Server            | In a folder that is not trusted                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `gopls`, `clangd` | Runs, with your own Go                                                                                           |
+| `typescript`      | Runs with a TypeScript installed outside of the folder, and is off without one. `tsgo` and `tsc` bring their own |
+| `pyright`         | Runs with a Python installed outside of the folder, and not with the folder's `.venv`                            |
+| `rust-analyzer`   | Off. It runs build scripts and macros, and the programs that `rust-toolchain.toml` and `.cargo/config.toml` name |
+| `sourcekit-lsp`   | Off. It runs `Package.swift`, and the program that `buildServer.json` names                                      |
+
+A trusted folder can hold one you denied. Every language server for the project around it is then started as in the table, whichever file it is for, and denying a folder ends the ones that run. Checkers are given the other files one by one, and a checker that takes no single file is not run.
+
+A trusted folder can also lie in one that is not trusted. A server then uses nothing from the folder around it, such as a TypeScript in its `node_modules`, and `rust-analyzer` is off when that folder has a `rust-toolchain.toml`, a `.cargo`, or a `Cargo.toml`.
+
+What you ask to have run is run in every folder: tests with `nyte test`, a program with `nyte debug`, a terminal, and an agent's own commands.
+
+Each answer says what it left out:
 
 ```sh
 $ nyte code check

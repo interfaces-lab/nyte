@@ -6,6 +6,7 @@ import { docMarkdown } from "@nyte-ai/ui/doc";
 import type { ComponentDoc } from "@nyte-ai/ui/doc";
 import { designContent, docsContent, legalContent } from "./content";
 import type { Site } from "./content";
+import { plainText } from "./plain-text";
 import { designRoute, docsRoute } from "./shared";
 
 const sources = {
@@ -213,6 +214,16 @@ export async function pageText(page: DocPage): Promise<string> {
   ].join("\n\n");
 }
 
+async function searchedText(page: DocPage) {
+  const { headings, contents } = await sourcePage(page).data.structuredData();
+  const plain = <Part extends { content: string }>(part: Part) => ({
+    ...part,
+    content: plainText(part.content),
+  });
+
+  return { headings: headings.map(plain), contents: contents.map(plain) };
+}
+
 let searchApi: Promise<SearchAPI> | undefined;
 
 function loadSearch(): Promise<SearchAPI> {
@@ -226,7 +237,7 @@ function loadSearch(): Promise<SearchAPI> {
             title: page.title,
             description: page.description,
             tag: page.site,
-            structuredData: await sourcePage(page).data.structuredData(),
+            structuredData: await searchedText(page),
           })),
         ),
     }),

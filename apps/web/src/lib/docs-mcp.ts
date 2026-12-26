@@ -6,7 +6,7 @@ import { allDocs, docsNav, findPage, pageText, search } from "~/lib/docs";
 import { mainOrigin } from "~/lib/hosts";
 
 const INSTRUCTIONS =
-  "Nyte's documentation: the desktop app, the `nyte` terminal client, configuration, the SDK, plugins and hosts. Search with search_docs, then read the pages it finds with read_doc; list_docs shows every page.";
+  "Nyte's documentation: the desktop app, the `nyte` terminal client, remote access, context files, skills and code checks. Search with search_docs, then read the pages it finds with read_doc; list_docs shows every page.";
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
@@ -43,7 +43,10 @@ function docsServer(origin: string): McpServer {
       description:
         "Search Nyte's docs. Answers the best-matching pages, each with the sections that matched and their links.",
       inputSchema: z.object({
-        query: z.string().min(1).describe("Words to find, such as `part views` or `sdk.connect`."),
+        query: z
+          .string()
+          .min(1)
+          .describe("Words to find, such as `print mode` or `remote access`."),
         limit: z.number().int().min(1).max(20).optional().describe("Pages to answer. Default 5."),
       }),
       annotations: READ_ONLY,
@@ -116,7 +119,7 @@ async function searchDocs(query: string, origin: string, limit: number): Promise
   for (const hit of hits) {
     const url = hit.url.split("#")[0] ?? hit.url;
     const lines = pages.get(url) ?? [];
-    const text = plain(hit.content);
+    const text = hit.content;
 
     if (hit.type !== "page" && lines.length < 4 && text !== findPage(url)?.description) {
       lines.push(
@@ -156,11 +159,4 @@ function findDoc(path: string): DocPage | undefined {
 
 function formatDocPath(url: string): string {
   return url.replace(/^\/docs\/?/u, "") || "/docs";
-}
-
-function plain(text: string): string {
-  return text
-    .replaceAll(/<[^>]+>/gu, "")
-    .replaceAll(/\s+/gu, " ")
-    .trim();
 }

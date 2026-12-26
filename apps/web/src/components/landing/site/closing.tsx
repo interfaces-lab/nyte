@@ -2,7 +2,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { HrefLink } from "~/components/site/href-link";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
-import { CopyCommand } from "../plate/copy-command";
+import { CliInstall } from "../plate/cli-install";
 import { Card } from "../home/card";
 import { pillClass } from "./pill";
 
@@ -44,11 +44,8 @@ export function Closing() {
           </HrefLink>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 split:col-start-2 split:col-end-4">
-          <p className="text-fine/5 text-muted-foreground">Or install the terminal client</p>
-          <div className="flex max-w-full">
-            <CopyCommand command="curl -fsSL https://nyte.sh/install | sh" />
-          </div>
+        <div className="split:col-start-2 split:col-end-4">
+          <CliInstall />
         </div>
       </div>
     </Card>

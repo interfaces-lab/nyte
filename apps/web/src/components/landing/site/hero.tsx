@@ -3,7 +3,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { HrefLink } from "~/components/site/href-link";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
-import { CopyCommand } from "../plate/copy-command";
+import { CliInstall } from "../plate/cli-install";
 import { Twin } from "../twin";
 import { Card } from "../home/card";
 import { pillClass } from "./pill";
@@ -63,8 +63,8 @@ function Pitch() {
           </HrefLink>
         </div>
 
-        <div className={`mt-6 flex max-w-full ${rise} animation-delay-240`}>
-          <CopyCommand command="curl -fsSL https://nyte.sh/install | sh" />
+        <div className={`mt-6 ${rise} animation-delay-240`}>
+          <CliInstall />
         </div>
 
         <ul

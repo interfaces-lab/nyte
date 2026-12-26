@@ -1,4 +1,3 @@
-import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { useNav } from "~/lib/pages";
 import { DesignMark } from "./mark";
 import { DesignMain } from "./shell";
@@ -29,9 +28,6 @@ export function DesignLanding({ title }: { title: string }) {
           </li>
         ))}
       </ul>
-      <ToastProvider>
-        <ToastStack />
-      </ToastProvider>
     </DesignMain>
   );
 }

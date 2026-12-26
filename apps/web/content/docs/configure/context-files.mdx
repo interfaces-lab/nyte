@@ -46,10 +46,14 @@ Two optional files modify the base system prompt. Nyte checks `~/.nyte` and `<ch
 
 ## Directory trust [#trust]
 
-Context files of the directory and its ancestors, workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. So does what a directory's [`.nyte/code.json`](/docs/configure/code) declares: its checkers, its test runners, and how language servers are started there are used only once the directory is trusted. Directories are untrusted by default. Trust does not restrict agent tool execution.
+Context files of the directory and its ancestors, workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. So does what a directory's [`.nyte/code.json`](/docs/configure/code) declares: its checkers, its test runners, and how language servers are started there are used only once the directory is trusted. The same goes for [language servers](/docs/configure/code#trust) in the directory, and for what a language server would run there. Directories are untrusted by default. Trust does not restrict agent tool execution.
 
 ```sh
 nyte api call workspace.trust '{"folder":"/Users/you/code/app","trusted":true}'
 ```
+
+Codex keeps a trust of its own, in `~/.codex/config.toml`. In a trusted directory Nyte lets Codex mark the repository as trusted there, and Codex loads the project's `.codex/config.toml` with the MCP servers in it. In a directory that is not trusted, or in a repository that is not trusted as a whole, Codex marks nothing and leaves the project's config out, unless it trusts the directory already. In a directory you denied with `"trusted":false`, Codex chats in Nyte leave the project's config, MCP servers and hooks out even when Codex trusts it. Nyte never edits that file, so Codex started outside Nyte still goes by its own. Codex and Claude Code read `AGENTS.md` or `CLAUDE.md` in every directory, trusted or not.
+
+A Codex chat that began before you trusted the directory gets the project's config only after a new Codex chat has started there.
 
 Trust inherits down to subdirectories without an explicit setting of their own. Your home directory cannot be marked trusted directly. Changes apply to subsequent runs and to the next `nyte code` or `nyte test` call.

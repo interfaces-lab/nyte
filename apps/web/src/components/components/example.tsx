@@ -22,7 +22,16 @@ const sources = import.meta.glob<ExampleSource>("./examples/*/*.tsx", {
 
 const loadedDemos = new Map<string, Promise<ComponentType>>();
 
+const failedDemos = new Set<string>();
+
+/** Tries again a demo that failed to load. */
 export function loadDemo(name: string): Promise<ComponentType> {
+  if (failedDemos.delete(name)) loadedDemos.delete(name);
+
+  return startDemo(name);
+}
+
+function startDemo(name: string): Promise<ComponentType> {
   let demo = loadedDemos.get(name);
 
   if (!demo) {
@@ -31,7 +40,10 @@ export function loadDemo(name: string): Promise<ComponentType> {
     if (!load) throw new Error(`No example at examples/${name}.tsx`);
 
     const loading = load();
-    void loading.then((value) => Object.assign(loading, { status: "fulfilled", value }));
+    void loading.then(
+      (value) => Object.assign(loading, { status: "fulfilled", value }),
+      () => failedDemos.add(name),
+    );
     loadedDemos.set(name, loading);
     demo = loading;
   }
@@ -48,7 +60,8 @@ function loadSource(name: string): Promise<ExampleSource> {
 }
 
 function Demo({ name }: { name: string }) {
-  return createElement(use(loadDemo(name)));
+  // WARNING: loadDemo would load a failed demo again on every render, without end while the network is down.
+  return createElement(use(startDemo(name)));
 }
 
 export function Example({

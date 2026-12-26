@@ -1,5 +1,6 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Kbd } from "@nyte-ai/ui/kbd";
+import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -60,6 +61,9 @@ export function DesignShell({ children }: { children: ReactNode }) {
         sections={useNav().design}
         site="design"
       />
+      <ToastProvider>
+        <ToastStack />
+      </ToastProvider>
     </div>
   );
 }

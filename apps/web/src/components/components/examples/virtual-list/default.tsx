@@ -1,4 +1,4 @@
-import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
+import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Row } from "@nyte-ai/ui/row";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -17,6 +17,7 @@ const FILES = Array.from(
 export function Component() {
   return (
     <div {...props(hairline.ring, styles.frame)}>
+      <FileTypeIconSprite />
       <VirtualList
         aria-label="Files"
         items={FILES}

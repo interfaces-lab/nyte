@@ -63,6 +63,7 @@ export function ProductMenu({ triggerClass }: { triggerClass: string }) {
       <Popover.Trigger
         openOnHover
         delay={80}
+        closeDelay={300}
         className={`${triggerClass} cursor-pointer data-popup-open:bg-current/10`}
       >
         Product

@@ -1,3 +1,4 @@
+import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Markdown } from "@nyte-ai/ui/markdown";
 import type { MarkdownFile } from "@nyte-ai/ui/markdown";
 import { create, props } from "@stylexjs/stylex";
@@ -13,6 +14,7 @@ function citeFile(target: string): MarkdownFile | undefined {
 export function Component() {
   return (
     <div {...props(styles.root)}>
+      <FileTypeIconSprite />
       <Markdown citeFile={citeFile} onOpenFile={() => {}}>
         {REPLY}
       </Markdown>

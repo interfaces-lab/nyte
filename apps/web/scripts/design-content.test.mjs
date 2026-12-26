@@ -178,3 +178,46 @@ await test("design pages use only registered or imported MDX components", () => 
 
   deepEqual(problems, []);
 });
+
+const pageExamples = (page) => {
+  const folder = join(examples, page);
+
+  return existsSync(folder)
+    ? readdirSync(folder).map((name) => ({ name, text: readText(join(folder, name)) }))
+    : [];
+};
+
+await test("a component page that draws file type icons holds one sprite for them", () => {
+  const problems = [];
+
+  for (const page of mdxPages("components")) {
+    const drawn = pageExamples(page);
+
+    if (!drawn.some(({ text }) => /<FileTypeIcon |citeFile=/.test(text))) continue;
+
+    const sprites = drawn.flatMap(({ text }) => text.match(/<FileTypeIconSprite /g) ?? []).length;
+
+    if (sprites !== 1) {
+      problems.push(
+        `examples/${page} renders ${sprites} <FileTypeIconSprite />. Render it in one example; the icons are blank without it.`,
+      );
+    }
+  }
+
+  deepEqual(problems, []);
+});
+
+await test("examples show toasts through the design layout's one provider", () => {
+  deepEqual(
+    mdxPages("components").flatMap((page) =>
+      pageExamples(page).flatMap(({ name, text }) =>
+        /<Toast(?:Provider|Stack)\b/.test(text)
+          ? [
+              `examples/${page}/${name} mounts its own toasts. Drop them: a toast dismissed in one provider stays open in the others.`,
+            ]
+          : [],
+      ),
+    ),
+    [],
+  );
+});
