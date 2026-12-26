@@ -152,21 +152,37 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, apiErr(api.CodeBadRequest, "chats.send: the message is empty; give text, files or both")
 	}
+	var paths []string
+	var files []store.File
+	var unread error
+	if len(p.Files) > 0 {
+		var again bool
+		if err := c.store.Read(ctx, func(from *store.Snapshot) error {
+			chat, err := requireChat(ctx, from, p.Chat)
+			if err != nil {
+				return err
+			}
+			if paths, err = resolvePaths(chat.Folder, p.Files); err != nil {
+				return err
+			}
+			again, err = resent(ctx, from, p.Chat, p.ID, p.Text, paths)
+			return err
+		}); err != nil || again {
+			return api.None{}, err
+		}
+		files, unread = describeFiles(paths)
+	}
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
-		if err != nil {
-			return err
-		}
-		paths, err := resolvePaths(chat.Folder, p.Files)
 		if err != nil {
 			return err
 		}
 		if dup, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); err != nil || dup {
 			return err
 		}
-		files, err := describeFiles(paths)
-		if err != nil {
-			return err
+		// Its files don't matter if another send of it landed since the read.
+		if unread != nil {
+			return unread
 		}
 		if chat.Title == "" {
 			title := p.Text
@@ -210,7 +226,8 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	}); err != nil || again {
 		return api.None{}, err
 	}
-	if _, err := describeFiles(paths); err != nil {
+	files, err := describeFiles(paths)
+	if err != nil {
 		return api.None{}, err
 	}
 	if running {
@@ -228,10 +245,6 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 			return err
 		}
 		if err := requireIdle(ctx, tx, p.Chat, "edit a message"); err != nil {
-			return err
-		}
-		files, err := describeFiles(paths)
-		if err != nil {
 			return err
 		}
 		if err := setModel(ctx, tx, p.Chat, p.Model, p.Thinking); err != nil {

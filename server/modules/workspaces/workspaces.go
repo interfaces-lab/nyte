@@ -306,6 +306,8 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 		return workspaceResult{}, err
 	}
 
+	info, missing := os.Stat(path)
+
 	err = w.write(ctx, func(tx *store.Tx) error {
 		records, err := store.Setting[[]workspaceRecord](ctx, tx, workspacesSetting)
 		if err != nil {
@@ -328,7 +330,7 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("there are %d workspaces already, the most the server keeps; remove one first", len(records))}
 		}
 
-		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		if missing != nil || !info.IsDir() {
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: %s is no folder", path)}
 		}
 

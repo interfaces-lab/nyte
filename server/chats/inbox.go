@@ -152,22 +152,33 @@ func (c *Chats) editWaiting(ctx context.Context, _ api.Owner, p editWaitingParam
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, apiErr(api.CodeBadRequest, "inbox.edit: the message would be empty; give text, files or both")
 	}
-	return c.write(ctx, func(tx *store.Tx) error {
-		chat, err := requireChat(ctx, tx, p.Chat)
-		if err != nil {
+	var files []store.File
+	var unread error
+	if len(p.Files) > 0 {
+		var paths []string
+		if err := c.store.Read(ctx, func(from *store.Snapshot) error {
+			chat, err := requireChat(ctx, from, p.Chat)
+			if err != nil {
+				return err
+			}
+			paths, err = resolvePaths(chat.Folder, p.Files)
 			return err
+		}); err != nil {
+			return api.None{}, err
 		}
-		paths, err := resolvePaths(chat.Folder, p.Files)
-		if err != nil {
+		files, unread = describeFiles(paths)
+	}
+	return c.write(ctx, func(tx *store.Tx) error {
+		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
 		}
 		waiting, err := requireWaiting(ctx, tx, p.Chat, p.Item)
 		if err != nil {
 			return err
 		}
-		files, err := describeFiles(paths)
-		if err != nil {
-			return err
+		// Its files don't matter if the message has left the inbox.
+		if unread != nil {
+			return unread
 		}
 		return store.EditWaiting(ctx, tx, p.Chat, store.Item{ID: p.Item, Delivery: cmp.Or(p.Delivery, waiting.Delivery), Text: p.Text, Files: files})
 	})

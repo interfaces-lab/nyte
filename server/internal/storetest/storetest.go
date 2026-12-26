@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -57,4 +59,49 @@ func Database(tb testing.TB) string {
 		tb.Fatal(err)
 	}
 	return path
+}
+
+// Open opens a new, empty database until the test ends.
+func Open(tb testing.TB) *store.Store {
+	tb.Helper()
+
+	s, err := store.Open(context.Background(), Database(tb))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			tb.Error(err)
+		}
+	})
+	return s
+}
+
+// Overtake holds the writer until the write call asks for is in line behind
+// it, runs first in the write it holds, and returns what call then answers.
+// A call that answers without a write runs without first.
+func Overtake(tb testing.TB, s *store.Store, call func() error, first func(*store.Tx) error) error {
+	tb.Helper()
+
+	answered := make(chan error, 1)
+	if err := s.Write(tb.Context(), func(tx *store.Tx) error {
+		started := make(chan string)
+		go func() {
+			header := make([]byte, 64)
+			name, _, _ := strings.Cut(string(header[:runtime.Stack(header, false)]), " [")
+			started <- name + " [chan receive"
+			answered <- call()
+		}()
+		for caller, stacks := <-started, make([]byte, 8<<20); len(answered) == 0; runtime.Gosched() {
+			_, stack, _ := strings.Cut(string(stacks[:runtime.Stack(stacks, true)]), caller)
+			stack, _, _ = strings.Cut(stack, "\n\n")
+			if strings.Contains(stack, "store.(*Store).submit(") {
+				return first(tx)
+			}
+		}
+		return nil
+	}); err != nil {
+		tb.Fatal(err)
+	}
+	return <-answered
 }
