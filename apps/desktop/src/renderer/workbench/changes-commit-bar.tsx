@@ -1,5 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceGitHub } from "@nyte-ai/sdk/server";
@@ -385,6 +385,8 @@ interface ChangesCommitBarProps {
   readonly onOpenLink?: (url: string) => void;
 }
 
+const NO_SUBSCRIBE = (): (() => void) => () => undefined;
+
 export function ChangesCommitBar({
   scope,
   branch,
@@ -405,7 +407,10 @@ export function ChangesCommitBar({
     remote,
   );
 
-  const commitsWithStage = connection === undefined || connection.supports("git.commit", "stage");
+  const commitsWithStage = useSyncExternalStore(
+    connection === undefined ? NO_SUBSCRIBE : connection.state.subscribe,
+    () => connection === undefined || connection.supports("git.commit", "stage"),
+  );
   const actions = commitActions(github.data !== undefined);
   const { message, running: runningAction, result, trustAndRun } = useGitWork(folder);
   const [chosenAction, setAction] = useState<CommitAction>(storedCommitAction.get);
@@ -498,7 +503,9 @@ export function ChangesCommitBar({
 
   const blocked = commitActionPlan(action).pullRequest
     ? (pullRequestBlocker(github.data) ?? pushBlocker)
-    : undefined;
+    : commitActionPlan(action).commit && state.stagesFirst
+      ? commitActionDisabledReason(action, state)
+      : undefined;
 
   const showResult = gitResultShows(result);
   const mac = getShellBridge().platform === "darwin";

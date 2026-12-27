@@ -744,6 +744,7 @@ export function App({
                   folder={folder}
                   active={currentTab}
                   onOpenDiff={(path, options) => openDiff(path, options)}
+                  onOpenFile={(path, options) => openFile(path, options)}
                 />
               )}
             </div>
@@ -968,7 +969,6 @@ const styles = create({
     flex: 1,
     minHeight: 0,
   },
-
   main: {
     display: "flex",
     flexDirection: "column",

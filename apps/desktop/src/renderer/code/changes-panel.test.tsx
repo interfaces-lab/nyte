@@ -8,6 +8,7 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { settle } from "../../../test/settle.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { setCommitMessage, showGitResult } from "../shared/git-actions.ts";
 import { ChangesPanel, commitPlan } from "./changes-panel.tsx";
 import { DiffDocumentView } from "./diff-document.tsx";
@@ -54,13 +55,27 @@ const file = (path: string, changes: Partial<WorkspaceFile> = {}): WorkspaceFile
 
 type Answer = (params: Record<string, unknown>) => unknown;
 
-function gitServer(answers: Record<string, Answer> = {}) {
+function gitServer(
+  answers: Record<string, Answer> = {},
+  options: { readonly supportsStage?: boolean } = {},
+) {
   const calls: { readonly method: string; readonly params: Record<string, unknown> }[] = [];
   const watches: { send(change: Partial<WorkspaceChange>): void; fail(cause: Error): void }[] = [];
+  const stateListeners = new Set<() => void>();
+  let supportsStage = options.supportsStage ?? true;
+  let state: { readonly kind: "open" } = { kind: "open" };
 
   const connection = {
-    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
-    supports: () => true,
+    state: {
+      get: () => state,
+      subscribe: (listener: () => void) => {
+        stateListeners.add(listener);
+
+        return () => stateListeners.delete(listener);
+      },
+    },
+    supports: (method: string, param?: string) =>
+      method === "git.commit" && param === "stage" ? supportsStage : true,
     call: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
 
@@ -88,6 +103,11 @@ function gitServer(answers: Record<string, Answer> = {}) {
   return {
     calls,
     watches,
+    setSupportsStage(next: boolean) {
+      supportsStage = next;
+      state = { kind: "open" };
+      for (const listener of stateListeners) listener();
+    },
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the git calls the Changes view makes.
     connection: connection as unknown as Connection,
   };
@@ -325,7 +345,7 @@ test("a partly staged file is under Staged and under Changes, and each row opens
   });
   const rows = [...document.querySelectorAll('[role="listitem"]')].map((row) => row.textContent);
 
-  expect(rows).toEqual(["Staged1", "a.tsM", "Changes2", "a.tsM", "b.tsM"]);
+  expect(rows).toEqual(["Staged1Unstage All", "a.tsM", "Changes2Stage All", "a.tsM", "b.tsM"]);
   expect(button("Commit 1 Staged")).toBeDefined();
 
   const box = (name: string) => document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
@@ -511,4 +531,151 @@ test("a push that fails after its popover closed is told in a toast", async () =
     description: "fetch first",
   });
   told.mockRestore();
+});
+
+test("Cmd+A in the list selects all file rows and batches staging, while Cmd+A in the message field stays native", async () => {
+  vi.stubGlobal("nyteShell", { ...getShellBridge(), platform: "darwin" });
+  const server = gitServer();
+  await openChanges(server, {
+    files: [file("a.ts", { index: "modified", worktree: "modified" }), file("b.ts"), file("c.ts")],
+  });
+
+  const message = field();
+  act(() => {
+    message.focus();
+  });
+  const inField = new KeyboardEvent("keydown", {
+    key: "a",
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    message.dispatchEvent(inField);
+  });
+  expect(inField.defaultPrevented).toBe(false);
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(0);
+
+  const rowButton = button("Open unstaged diff for b.ts");
+  act(() => {
+    rowButton.focus();
+  });
+  const inList = new KeyboardEvent("keydown", {
+    key: "a",
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    rowButton.dispatchEvent(inList);
+  });
+  expect(inList.defaultPrevented).toBe(true);
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(4);
+
+  const stageB = document.querySelector<HTMLElement>('[aria-label="Stage b.ts"]');
+  await act(async () => stageB?.click());
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.stage",
+    params: { folder: "/repo", paths: ["a.ts", "b.ts", "c.ts"] },
+  });
+
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  act(() => {
+    rowButton.dispatchEvent(escape);
+  });
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(0);
+});
+
+test("Cmd+Click and Shift+Click multi-select rows without opening diffs and batch discard", async () => {
+  vi.stubGlobal("nyteShell", { ...getShellBridge(), platform: "darwin" });
+  const server = gitServer();
+  const { opened } = await openChanges(server, {
+    files: [file("a.ts"), file("b.ts"), file("c.ts")],
+  });
+
+  await act(async () => button("Open unstaged diff for a.ts").click());
+  expect(opened).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    button("Open unstaged diff for c.ts").dispatchEvent(
+      new MouseEvent("click", { shiftKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(3);
+
+  await act(async () => {
+    button("Open unstaged diff for b.ts").dispatchEvent(
+      new MouseEvent("click", { metaKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(2);
+
+  await act(async () => button("Discard changes in a.ts").click());
+  await act(async () => button("Revert 2 Files").click());
+  await settle();
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.discard",
+    params: { folder: "/repo", paths: ["a.ts", "c.ts"] },
+  });
+});
+
+test("ArrowDown and Shift+ArrowDown step and extend row selection", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [file("a.ts"), file("b.ts"), file("c.ts")],
+  });
+
+  const first = button("Open unstaged diff for a.ts");
+  await act(async () => first.click());
+  act(() => {
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(document.activeElement).toBe(button("Open unstaged diff for b.ts"));
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(1);
+
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }),
+    );
+  });
+  expect(document.activeElement).toBe(button("Open unstaged diff for c.ts"));
+  expect(document.querySelectorAll("[data-change-key][data-selected]")).toHaveLength(2);
+});
+
+test("Stage All and Unstage All on section headers act on the folder pathspec", async () => {
+  const server = gitServer();
+  await openChanges(server, {
+    files: [file("a.ts", { index: "modified", worktree: "modified" }), file("b.ts")],
+  });
+
+  await act(async () => button("Stage All").click());
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.stage",
+    params: { folder: "/repo", paths: ["."] },
+  });
+
+  await act(async () => button("Unstage All").click());
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.unstage",
+    params: { folder: "/repo", paths: ["."] },
+  });
+});
+
+test("an older server shows a visible notice for Commit and enables once the server updates", async () => {
+  const server = gitServer({}, { supportsStage: false });
+  await openChanges(server, { files: [file("a.ts")] });
+  act(() => setCommitMessage("/repo", "progress"));
+
+  expect(button("Commit 1 File").getAttribute("aria-disabled")).toBe("true");
+  expect(document.body.textContent).toContain(
+    "Committing everything needs a newer Nyte server. Stage the files to commit them.",
+  );
+
+  act(() => server.setSupportsStage(true));
+  expect(button("Commit 1 File").getAttribute("aria-disabled")).toBeNull();
+  expect(document.body.textContent).not.toContain(
+    "Committing everything needs a newer Nyte server. Stage the files to commit them.",
+  );
 });
