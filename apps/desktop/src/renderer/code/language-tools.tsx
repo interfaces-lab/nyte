@@ -46,11 +46,15 @@ export function LanguageTools({
     const controller = new AbortController();
     let timer: number | undefined;
     let polling: StatusPolling = { polls: 0, quiet: 0 };
+    let latest = 0;
 
     const query = (): void => {
+      latest += 1;
+      const turn = latest;
+
       void connection.call("language.status", { folder, path }, { signal: controller.signal }).then(
         (answer) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || turn !== latest) return;
           setServers(answer.servers);
           const next = nextStatusPoll(answer.servers, polling);
 
@@ -60,7 +64,9 @@ export function LanguageTools({
           }
         },
         () => {
-          if (!controller.signal.aborted) timer = window.setTimeout(query, FAILED_MS);
+          if (!controller.signal.aborted && turn === latest) {
+            timer = window.setTimeout(query, FAILED_MS);
+          }
         },
       );
     };
@@ -75,6 +81,7 @@ export function LanguageTools({
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      asked.current = () => undefined;
     };
   });
 
@@ -125,7 +132,7 @@ export function LanguageTools({
           ) : off !== undefined ? (
             <Button size="xs" variant="ghost" tone="warning" title="Language Tools">
               <bdi {...props(styles.notice, truncate)}>
-                {off.name} {off.state === "missing" ? "missing" : "off"}
+                {off.name} {LANGUAGE_STATE_LABELS[off.state].toLowerCase()}
               </bdi>
             </Button>
           ) : (
@@ -222,8 +229,10 @@ function Tool({ server }: { readonly server: LanguageStatus }): ReactElement {
         : server.kind === undefined
           ? undefined
           : KIND_LABELS[server.kind];
-  const reasons = [troubled ? server.message : undefined, server.declared].filter(
-    (reason) => reason !== undefined && reason !== "",
+  const reasons = new Set(
+    [troubled ? server.message : undefined, server.declared].filter(
+      (reason) => reason !== undefined && reason !== "",
+    ),
   );
 
   return (
@@ -247,7 +256,7 @@ function Tool({ server }: { readonly server: LanguageStatus }): ReactElement {
           )}
         </Row.Label>
       </Row>
-      {reasons.map((reason) => (
+      {[...reasons].map((reason) => (
         <Row key={reason} xstyle={styles.reason}>
           <Row.Leading />
           <p {...props(styles.message)}>{reason}</p>

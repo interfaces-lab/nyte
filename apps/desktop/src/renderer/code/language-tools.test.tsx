@@ -4,7 +4,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { LanguageStatus } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { settle } from "../../../test/settle.ts";
 import { LanguageTools } from "./language-tools.tsx";
 
@@ -20,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unmount();
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -139,4 +140,68 @@ test("offers no restart against a server that has none, and draws nothing for a 
 
   await mount([]);
   expect(document.querySelector("button")).toBeNull();
+});
+
+test("the item says of a tool what its row says", async () => {
+  await mount([{ name: "oxlint", kind: "linter", root: "/repo", state: "missing" }]);
+  expect(document.querySelector("button")?.textContent).toBe("oxlint not installed");
+  await press("oxlint not installed");
+  expect(rows()).toEqual(["oxlintNot installed"]);
+});
+
+test("an action while an answer is awaited leaves one question in turn, and none after the file is closed", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const awaited: (() => void)[] = [];
+  let asked = 0;
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls the language tools make
+  const connection = {
+    call: (method: string) => {
+      if (method !== "language.status") return Promise.resolve({});
+      asked += 1;
+
+      return new Promise((resolve) => {
+        awaited.push(() => resolve({ servers: [{ ...TYPESCRIPT, state: "failed" }] }));
+      });
+    },
+    supports: () => true,
+  } as unknown as Connection;
+  const answer = async (): Promise<void> => {
+    for (const resolve of awaited.splice(0)) resolve();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  };
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  unmount = () => act(() => root.unmount());
+  act(() =>
+    root.render(
+      <LanguageTools
+        connection={connection}
+        folder="/repo"
+        path="src/a.ts"
+        onOpenFile={() => undefined}
+      />,
+    ),
+  );
+  await answer();
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  act(() => document.querySelector("button")?.click());
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  act(() =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent.includes("Restart"))
+      ?.click(),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await answer();
+  const before = asked;
+
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(asked - before).toBe(1);
+  await answer();
+  unmount();
+  unmount = () => undefined;
+  const closed = asked;
+
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(asked).toBe(closed);
 });
