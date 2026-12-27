@@ -271,3 +271,16 @@ func TestAFileWhoseServerFailedIsFollowedOnceOneIsReady(t *testing.T) {
 	w.owner.Call("language.request", params{"folder": w.folder, "path": "a.ts", "method": "textDocument/references", "params": params{"textDocument": params{"uri": "file://" + filepath.Join(w.folder, "a.ts")}, "position": params{"line": 0, "character": 5}, "context": params{"includeDeclaration": true}}})
 	w.until(following, "a.ts: undefined: missing")
 }
+
+func TestAFileIsFollowedAsTheLanguageAssignedToIt(t *testing.T) {
+	t.Parallel()
+	w := in(t, map[string]string{".gitignore": "node_modules\n", "package.json": "{}\n", "notes.txt": "use missing\n"})
+	lsptest.Install(t, w.folder, "typescript-language-server")
+	w.open("notes.txt")
+	following := w.owner.Watch("problems.watch", params{"folder": w.folder})
+	w.until(following)
+	w.owner.Call("language.assign", params{"folder": w.folder, "path": "notes.txt", "language": "typescript"}).AssertOK()
+	w.until(following, "notes.txt: undefined: missing")
+	w.owner.Call("language.assign", params{"folder": w.folder, "path": "notes.txt", "language": "plaintext"}).AssertOK()
+	w.until(following)
+}

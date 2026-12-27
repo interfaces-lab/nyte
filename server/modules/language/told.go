@@ -23,7 +23,7 @@ func (s *Server) Checks() bool {
 // registered the request, or its row says it answers for the file's language
 // without saying so.
 func (s *Server) Pulls(file string) bool {
-	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || slices.Contains(s.in.server.diagnoses, s.in.server.language(file))
+	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || slices.Contains(s.in.server.diagnoses, s.l.language(s.in.server, file))
 }
 
 // Uncoded is what the server writes as the code of a finding it has no code

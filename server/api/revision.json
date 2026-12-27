@@ -1,5 +1,5 @@
 {
-  "revision": 31,
+  "revision": 32,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -140,6 +140,7 @@
     "language.Status.declared": 18,
     "language.Status.kind": 31,
     "language.Status.untrusted": 27,
+    "language.assign": 32,
     "language.diagnostics.events.off": 27,
     "language.restart": 30,
     "language.uses": 16,

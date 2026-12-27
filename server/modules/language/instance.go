@@ -104,6 +104,8 @@ var capabilities = jsontext.Value(`{
 }`)
 
 type instance struct {
+	// l is what started it, which says what language a file is assigned.
+	l      *Language
 	server *server
 	key    key
 	// served is the folders of the files it was started for or asked about, whose
@@ -252,8 +254,9 @@ type (
 	}
 )
 
-func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger, line *lineage) *instance {
+func launch(ctx context.Context, l *Language, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger, line *lineage) *instance {
 	in := &instance{
+		l:          l,
 		server:     s,
 		root:       root,
 		folder:     folder,
@@ -778,7 +781,7 @@ func (in *instance) syncAlone(t target) (<-chan struct{}, error) {
 // they share them, and closes the rest as tidy does.
 func (in *instance) follow() error {
 	for _, path := range in.files.Open(in.root) {
-		if in.server.language(path) == "" {
+		if in.l.language(in.server, filepath.Join(in.root, path)) == "" {
 			continue
 		}
 		if _, err := in.show(path); err != nil && !errors.Is(err, errSpared) {
@@ -789,13 +792,13 @@ func (in *instance) follow() error {
 }
 
 // tidy closes, in the server, the files it was shown that nothing holds any
-// more and no editor has open.
+// more and no editor has open, or that it no longer serves.
 func (in *instance) tidy() error {
 	open := in.files.Open(in.root)
 	in.mu.Lock()
 	var closing []string
 	for path := range in.shown {
-		if in.holds[path] == 0 && !slices.Contains(open, path) {
+		if in.holds[path] == 0 && (!slices.Contains(open, path) || in.l.language(in.server, filepath.Join(in.root, path)) == "") {
 			closing = append(closing, path)
 		}
 	}
@@ -862,7 +865,7 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 		in.opened++
 		err = in.notify("textDocument/didOpen", struct {
 			TextDocument doc `json:"textDocument"`
-		}{TextDocument: doc{URI: uri, LanguageID: in.server.language(path), Version: now.number, Text: shared.Text}})
+		}{TextDocument: doc{URI: uri, LanguageID: in.l.language(in.server, filepath.Join(in.root, path)), Version: now.number, Text: shared.Text}})
 	default:
 		type doc struct {
 			URI     string `json:"uri"`
@@ -1000,7 +1003,7 @@ func (in *instance) attend() {
 		in.syncing.Lock()
 		err := in.tidy()
 		for _, path := range in.files.Open(in.root) {
-			if err != nil || in.server.language(path) == "" {
+			if err != nil || in.l.language(in.server, filepath.Join(in.root, path)) == "" {
 				continue
 			}
 			var changed <-chan struct{}

@@ -154,7 +154,7 @@ func (q *query) done() {
 }
 
 func (q *query) providerKey(file string) (language.ProviderKey, error) {
-	dr := dirRow{filepath.Dir(file), language.Named(file)}
+	dr := dirRow{filepath.Dir(file), q.code.language.Named(file)}
 	if key, ok := q.dirKeys[dr]; ok {
 		return key, nil
 	}
@@ -713,7 +713,7 @@ func (q *query) mentionedFiles(looked []workspace.Mention) ([]string, error) {
 	}
 	files = append(files, q.code.files.Open(q.folder)...)
 	slices.Sort(files)
-	return slices.DeleteFunc(slices.Compact(files), func(file string) bool { return language.Named(file) == "" }), nil
+	return slices.DeleteFunc(slices.Compact(files), func(file string) bool { return q.code.language.Named(filepath.Join(q.folder, file)) == "" }), nil
 }
 
 func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanned, error) {

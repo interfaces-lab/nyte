@@ -310,9 +310,10 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	// code.check as a client calls it, and kept with the run for the owner.
 	checks := a.code.Methods()
 	a.observer = observe.New(observe.Options{
-		Store:   st,
-		Folders: a.files,
-		Check:   checks[slices.IndexFunc(checks, func(m api.Method) bool { return m.Name() == "code.check" })],
+		Store:    st,
+		Folders:  a.files,
+		Check:    checks[slices.IndexFunc(checks, func(m api.Method) bool { return m.Name() == "code.check" })],
+		Language: a.language,
 		Enabled: func(ctx context.Context) bool {
 			values, _, err := a.settings.Values(ctx, settings.Server)
 			return err == nil && string(values[observe.Setting]) == "true"

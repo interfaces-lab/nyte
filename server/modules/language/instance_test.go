@@ -68,7 +68,9 @@ func TestNullIDNotificationGetsNoReply(t *testing.T) {
 func pipeServer(srv *server, dir string, handle func(m message, send func(outMessage))) (*Server, func()) {
 	stdoutR, stdoutW := io.Pipe()
 	stdinR, stdinW := io.Pipe()
+	l := &Language{}
 	in := &instance{
+		l:          l,
 		server:     srv,
 		root:       dir,
 		folder:     dir,
@@ -119,7 +121,7 @@ func pipeServer(srv *server, dir string, handle func(m message, send func(outMes
 			}
 		}
 	}()
-	return &Server{l: &Language{}, in: in, folder: dir, release: func() {}}, func() {
+	return &Server{l: l, in: in, folder: dir, release: func() {}}, func() {
 		_ = stdoutW.Close()
 		_ = stdinW.Close()
 		_ = stdinR.Close()
@@ -412,7 +414,7 @@ func TestAServerWhoseLaunchCouldNotBeRecordedIsShutDownAsOneThatFailed(t *testin
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
-	in := launch(t.Context(), &servers[0], []string{"true"}, t.TempDir(), t.TempDir(), nil, trees, newLineage(&texts{of: map[int]text{}}))
+	in := launch(t.Context(), nil, &servers[0], []string{"true"}, t.TempDir(), t.TempDir(), nil, trees, newLineage(&texts{of: map[int]text{}}))
 	if state, message := in.status(); state != StateFailed || message == "" {
 		t.Errorf("the server is %s, %q, want it failed with why", state, message)
 	}

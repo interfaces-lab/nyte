@@ -96,7 +96,7 @@ func (l *Language) Ready(folder, path string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, in := range l.running {
-		if _, ok := in.within(file); !ok || in.server.language(path) == "" || in.server.starts.diagnoser {
+		if _, ok := in.within(file); !ok || l.language(in.server, file) == "" || in.server.starts.diagnoser {
 			continue
 		}
 		if state, _ := in.status(); state == StateReady {
@@ -180,9 +180,10 @@ func (s *Server) Without() string { return s.in.server.without }
 // Root is the folder the server runs for.
 func (s *Server) Root() string { return s.in.root }
 
-// Language is the language the server takes a file to be in, by its name.
-// It is empty for a file the server doesn't serve.
-func (s *Server) Language(file string) string { return s.in.server.language(file) }
+// Language is the language the server takes a file to be in: the one assigned
+// to it, or else the one of its name. It is empty for a file the server doesn't
+// serve.
+func (s *Server) Language(file string) string { return s.l.language(s.in.server, file) }
 
 // Within says whether a file is under the server's root, where it can be
 // shown to it.
@@ -340,8 +341,8 @@ func Path(uri string) (string, bool) { return uriPath(uri) }
 // the nearest folder holding one of that server's marker files, from the
 // file's up to folder, or folder when none does. It is empty when no server
 // serves the file. The file need not be there.
-func Marked(folder, file string) string {
-	at := slices.IndexFunc(servers, func(s server) bool { return s.language(file) != "" })
+func (l *Language) Marked(folder, file string) string {
+	at := slices.IndexFunc(servers, func(s server) bool { return l.language(&s, file) != "" })
 	if at < 0 {
 		return ""
 	}
@@ -355,21 +356,23 @@ func Marked(folder, file string) string {
 
 // ManifestOf is the name of the file that says what the project a file is in
 // depends on, as the row of the server Named names has it. It is empty when
-// the row has none, and when no server serves the file.
-func ManifestOf(file string) string {
+// the row has none, and when no server serves the file. file is an absolute
+// path.
+func (l *Language) ManifestOf(file string) string {
 	for i := range servers {
-		if servers[i].language(file) != "" {
+		if l.language(&servers[i], file) != "" {
 			return servers[i].manifest
 		}
 	}
 	return ""
 }
 
-// Named is the name of the first server in the table that serves a file, by
-// its name. It is empty when none does.
-func Named(file string) string {
+// Named is the name of the first server in the table that serves a file, as
+// the language assigned to it or its name says. It is empty when none does.
+// file is an absolute path.
+func (l *Language) Named(file string) string {
 	for i := range servers {
-		if servers[i].language(file) != "" {
+		if l.language(&servers[i], file) != "" {
 			return servers[i].name
 		}
 	}

@@ -483,3 +483,15 @@ func TestProviderFailureInOnePackageDoesNotSkipSiblingPackage(t *testing.T) {
 		t.Fatalf("checking nested py packages answered %+v, want py/sub/b.py checked with error and py/a.py unchecked", py)
 	}
 }
+
+func TestACheckReadsAFileAsTheLanguageAssignedToIt(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"package.json": "{}\n", "notes.txt": "use missing\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+	owner := nytetest.Trusting(t)
+	owner.Call("language.assign", params{"folder": dir, "path": "notes.txt", "language": "typescript"}).AssertOK()
+	found := owner.Call("code.check", params{"folder": dir, "paths": []string{"notes.txt"}}).Decode[checked]("").found()
+	if want := []string{"notes.txt:1:5 error fake undefined: undefined: missing | use missing"}; !slices.Equal(found, want) {
+		t.Errorf("a check of notes.txt found %q, want what TypeScript finds in it", found)
+	}
+}

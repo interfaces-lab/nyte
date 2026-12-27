@@ -189,9 +189,13 @@ func (q *query) manifest(path, operation string) (string, *language.Server, erro
 		if err != nil {
 			return "", nil, err
 		}
-		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.ManifestOf(entry.Name()) != "" })
+		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool {
+			return !entry.IsDir() && q.code.language.ManifestOf(filepath.Join(from, entry.Name())) != ""
+		})
 		if at < 0 {
-			at = slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
+			at = slices.IndexFunc(entries, func(entry os.DirEntry) bool {
+				return !entry.IsDir() && q.code.language.Named(filepath.Join(from, entry.Name())) != ""
+			})
 		}
 		if at < 0 {
 			return none(q.unavailable("", "no language server serves a file in "+q.rel(from)))
@@ -231,7 +235,7 @@ func (q *query) manifests(under string) (string, error) {
 	}
 	var found []string
 	for _, rel := range listed {
-		if name := filepath.Base(rel); name == language.ManifestOf(name) {
+		if name := filepath.Base(rel); name == q.code.language.ManifestOf(filepath.Join(under, rel)) {
 			found = append(found, q.rel(filepath.Join(under, rel)))
 		}
 	}

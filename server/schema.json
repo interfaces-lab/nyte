@@ -4690,6 +4690,29 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "language.assign": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "language": {
+              "type": "string",
+              "description": "the LSP language ID to serve the file as, such as typescript, typescriptreact, javascript, go or python, or one no server has, such as json or plaintext; absent to serve it by its name again"
+            }
+          },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Serve a file as the language a client assigns it, as an editor's language mode does, in place of the language its name says. language is an LSP language ID, such as typescript, typescriptreact, javascript, go or python: the file is then served by the servers of that language, helpers among them, which every other language method goes by, and opened in them with that ID. One that no server has, such as json or plaintext, has no server serve the file: language.status lists none, and language.request is not_found. Absent, the file is served by its name again. Servers that have the file open close it, and those of its language open it again as that language. A language.diagnostics call that follows the file goes with it: it sends what the servers of the new language find, or an empty list while none serves it. The assignment is kept in the server's memory only, by the file, and is gone after the server restarts: a client sends it again when it opens the file. folder is an absolute path and path is relative to it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "language.diagnostics": {
       "type": "object",
       "properties": {
@@ -12517,6 +12540,7 @@
     "inbox.release",
     "inbox.remove",
     "language.apply",
+    "language.assign",
     "language.diagnostics",
     "language.move",
     "language.request",
@@ -12703,7 +12727,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "fe1af3e7fd53",
+  "hash": "7952d2f310cb",
   "services": {
     "type": "object",
     "properties": {

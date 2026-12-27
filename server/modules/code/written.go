@@ -255,10 +255,11 @@ func (q *query) targetBySearch(name string, want []string) (*target, unresolved,
 		rows       = map[string]bool{}
 	)
 	for _, rel := range files {
-		if rows[language.Named(rel)] {
+		row := q.code.language.Named(filepath.Join(q.folder, rel))
+		if rows[row] {
 			continue
 		}
-		rows[language.Named(rel)] = true
+		rows[row] = true
 		server, err := reader(filepath.Join(q.folder, rel))
 		if err != nil {
 			return nil, unresolved{}, err
@@ -333,7 +334,7 @@ func (q *query) mentioning(text string) ([]string, error) {
 	slices.Sort(files)
 	files = slices.DeleteFunc(slices.Compact(files), func(rel string) bool {
 		info, err := os.Stat(filepath.Join(q.folder, rel))
-		return language.Named(rel) == "" || err == nil && info.Size() > sizeLimit
+		return q.code.language.Named(filepath.Join(q.folder, rel)) == "" || err == nil && info.Size() > sizeLimit
 	})
 	return files, nil
 }

@@ -167,7 +167,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 	}
 	var toRoute, unservedFiles []string
 	for _, file := range files {
-		if language.Named(file) == "" {
+		if q.code.language.Named(file) == "" {
 			if given[file] {
 				unservedFiles = append(unservedFiles, file)
 			}

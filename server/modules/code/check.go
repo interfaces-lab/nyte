@@ -108,7 +108,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 		case err == nil && info.IsDir():
 			served := false
 			for _, rel := range listed {
-				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && (language.Named(rel) != "" || q.own.covers(filepath.Join(q.folder, rel))) {
+				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && (q.code.language.Named(filepath.Join(q.folder, rel)) != "" || q.own.covers(filepath.Join(q.folder, rel))) {
 					files, served = append(files, filepath.Join(q.folder, rel)), true
 				}
 			}
@@ -221,7 +221,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		unservedFiles = []string{}
 	)
 	for _, file := range files {
-		if language.Named(file) == "" {
+		if q.code.language.Named(file) == "" {
 			if !q.own.covers(file) {
 				unservedFiles = append(unservedFiles, file)
 			}

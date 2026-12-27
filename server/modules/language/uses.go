@@ -132,7 +132,7 @@ func (l *Language) place(ctx context.Context, p placeParams) (s *Server, c Check
 	for _, path := range files[:min(len(files), usesLimit)] {
 		file := filepath.Join(s.Root(), path)
 		c.Others = append(c.Others, s.rel(file))
-		if !s.LoadsRoot() && s.Language(path) != "" {
+		if !s.LoadsRoot() && s.Language(file) != "" {
 			show = append(show, file)
 		}
 	}
@@ -325,10 +325,11 @@ func (l *Language) uses(ctx context.Context, _ api.Owner, p placeParams) (used, 
 				c.State, c.Why = Partial, strings.TrimPrefix(fmt.Sprintf("%s; %d of the files that have %s, another name of it", c.Why, over, other), "; ")
 			}
 			for _, path := range paths {
-				if s.Language(path) == "" {
+				file := filepath.Join(s.Root(), path)
+				if s.Language(file) == "" {
 					continue
 				}
-				if err := s.Show(filepath.Join(s.Root(), path)); err != nil && !errors.Is(err, errSpared) {
+				if err := s.Show(file); err != nil && !errors.Is(err, errSpared) {
 					return used{}, err
 				}
 				more = true

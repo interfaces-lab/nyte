@@ -57,8 +57,10 @@ type Options struct {
 	Store   *store.Store
 	Folders Folders
 	Check   api.Method
-	Enabled func(ctx context.Context) bool
-	Save    func(ctx context.Context, run id.Run, observed chats.Observation) error
+	// Language says which server serves a changed file, and the package it is in.
+	Language *language.Language
+	Enabled  func(ctx context.Context) bool
+	Save     func(ctx context.Context, run id.Run, observed chats.Observation) error
 	// After supplies the check timeout; time.After is used when nil.
 	After func(time.Duration) <-chan time.Time
 	Log   *slog.Logger
@@ -481,7 +483,7 @@ func (o *Observer) observe(work *job) error {
 	if len(changed) == 0 {
 		return nil
 	}
-	scopes, more := scopesOf(folder, listed, changed)
+	scopes, more := o.scopesOf(folder, listed, changed)
 	if len(scopes) == 0 {
 		return nil
 	}
@@ -639,7 +641,7 @@ func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended
 	// A deleted file is absent from listed, so a remaining served file in the
 	// same directory stands in for it.
 	for _, rel := range listed {
-		if slices.Contains(folders, path.Dir(rel)) && !strings.HasSuffix(rel, "/") && language.Named(rel) != "" {
+		if slices.Contains(folders, path.Dir(rel)) && !strings.HasSuffix(rel, "/") && o.opts.Language.Named(filepath.Join(ended.Folder, filepath.FromSlash(rel))) != "" {
 			changed = append(changed, rel)
 			folders = slices.DeleteFunc(folders, func(folder string) bool { return folder == path.Dir(rel) })
 		}
@@ -653,7 +655,7 @@ func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended
 // too much after every run: the file's folder is checked instead, then the
 // file. A scope inside another is checked with it. more counts the scopes
 // past scopesChecked, which are left out.
-func scopesOf(folder string, listed, changed []string) (scopes []string, more int) {
+func (o *Observer) scopesOf(folder string, listed, changed []string) (scopes []string, more int) {
 	tooBig := map[string]bool{}
 	overLimit := func(scope string) bool {
 		if big, ok := tooBig[scope]; ok {
@@ -661,7 +663,7 @@ func scopesOf(folder string, listed, changed []string) (scopes []string, more in
 		}
 		n := 0
 		for _, rel := range listed {
-			if !strings.HasSuffix(rel, "/") && inScope(scope, rel) && language.Named(rel) != "" {
+			if !strings.HasSuffix(rel, "/") && inScope(scope, rel) && o.opts.Language.Named(filepath.Join(folder, filepath.FromSlash(rel))) != "" {
 				if n++; n > scopeFiles {
 					tooBig[scope] = true
 					return true
@@ -673,7 +675,7 @@ func scopesOf(folder string, listed, changed []string) (scopes []string, more in
 	}
 	for _, rel := range changed {
 		file := filepath.Join(folder, filepath.FromSlash(rel))
-		marked := language.Marked(folder, file)
+		marked := o.opts.Language.Marked(folder, file)
 		if marked == "" {
 			continue
 		}

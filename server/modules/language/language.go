@@ -456,13 +456,17 @@ type Language struct {
 	closed  bool
 	running map[key]*instance
 	texts   *texts
-	// decided counts the owner's decisions about folders, and moved is closed
-	// at each.
+	// decided counts the owner's decisions about folders, restarts and the
+	// languages assigned to files, and moved is closed at each.
 	decided uint64
 	moved   chan struct{}
 
 	asking sync.Mutex
 	asked  map[string]said
+
+	// assigned is the language a client assigned each file, by its absolute path.
+	assigning sync.Mutex
+	assigned  map[string]string
 }
 
 type (
@@ -577,7 +581,7 @@ const (
 // servers, as its owner lets it, and trusts with whether they trust a folder.
 func New(files *workspace.Workspace, trees *tree.Ledger, declares func(ctx context.Context, folder string) (Declared, error), trusts Trusts) *Language {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Language{files: files, trees: trees, declares: declares, trusts: trusts, ctx: ctx, stop: stop, running: map[key]*instance{}, moved: make(chan struct{}), asked: map[string]said{}, texts: &texts{of: map[int]text{}}}
+	return &Language{files: files, trees: trees, declares: declares, trusts: trusts, ctx: ctx, stop: stop, running: map[key]*instance{}, moved: make(chan struct{}), asked: map[string]said{}, assigned: map[string]string{}, texts: &texts{of: map[int]text{}}}
 }
 
 func (l *Language) Close() error {
@@ -611,6 +615,7 @@ func (l *Language) Methods() []api.Method {
 		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. The diagnostics of the helpers that run beside the server, as language.request says, follow the server's, once the server has sent its first. A helper that fails leaves out only its own. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
 		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. A helper is listed when it serves the file and may be started there."+within, l.status, api.Repeatable),
+		api.Define("language.assign", "Serve a file as the language a client assigns it, as an editor's language mode does, in place of the language its name says. language is an LSP language ID, such as typescript, typescriptreact, javascript, go or python: the file is then served by the servers of that language, helpers among them, which every other language method goes by, and opened in them with that ID. One that no server has, such as json or plaintext, has no server serve the file: language.status lists none, and language.request is not_found. Absent, the file is served by its name again. Servers that have the file open close it, and those of its language open it again as that language. A language.diagnostics call that follows the file goes with it: it sends what the servers of the new language find, or an empty list while none serves it. The assignment is kept in the server's memory only, by the file, and is gone after the server restarts: a client sends it again when it opens the file. folder is an absolute path and path is relative to it.", l.assign),
 		api.Define("language.restart", "End the servers that serve a file, its helpers among them, so that the next call for it starts them again: after a config file changed, or when one is stuck. A failed one is started again at once.", l.restart),
 		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, Again(l.uses), api.Repeatable),
 		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
@@ -676,7 +681,7 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 			return main()
 		}
 		delete(action, "nyteServer")
-		for s := range t.servers() {
+		for s := range l.servers(t) {
 			if s.helper && s.name == name {
 				answer, err := l.helped(ctx, t, s, folder, method, action)
 				return tagged(answer, name, err)
@@ -694,7 +699,7 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 		}
 	case "textDocument/codeAction":
 		var helpers []*server
-		for s := range t.servers() {
+		for s := range l.servers(t) {
 			if s.helper {
 				helpers = append(helpers, s)
 			}
@@ -716,7 +721,7 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 		}
 		return joined(append([]jsontext.Value{answer}, answers...))
 	default:
-		for s := range t.servers() {
+		for s := range l.servers(t) {
 			if s.helper && s.formats {
 				if answer, err := l.helped(ctx, t, s, folder, method, params); !errors.Is(err, errNotOffered) {
 					return answer, err
@@ -831,7 +836,7 @@ func (l *Language) Format(ctx context.Context, folder, path string) {
 // formats it, or its server where the server formats on save. A server that
 // doesn't is not started for it.
 func (l *Language) formatter(ctx context.Context, t target) (*instance, func()) {
-	for s := range t.servers() {
+	for s := range l.servers(t) {
 		if !s.helper || !s.formats {
 			continue
 		}
@@ -1093,7 +1098,8 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 // Diagnostics is language.diagnostics for the server's own callers. checked is
 // false while a server that publishes what it finds has said nothing of the
 // file yet, so that it has no diagnostics says nothing of the file either. It
-// is false too while no server is started for want of trust. It ends with a
+// is false too while no server is started for want of trust, and while none
+// serves the file since the language assigned to it changed. It ends with a
 // DiedError when the file's text is what its server dies of.
 func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool) error) error {
 	return l.follow(ctx, folder, path, func(found []api.JSONObject, checked bool, _ Off) error { return emit(found, checked) })
@@ -1142,8 +1148,8 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 		}
 		started := map[string]bool{}
 		for {
-			moved := l.decisions()
-			for s := range t.servers() {
+			moved := l.Decisions()
+			for s := range l.servers(t) {
 				if !s.helper || started[s.name] {
 					continue
 				}
@@ -1163,6 +1169,7 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 					// One that dies of the text is followed again once the text
 					// changes, and one that fails then too, or a while later.
 					for {
+						moved := l.Decisions()
 						shared, err := l.files.Text(t.folder, t.path, "")
 						if err != nil {
 							return
@@ -1181,6 +1188,7 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 						}
 						select {
 						case <-shared.Changed:
+						case <-moved:
 						case <-time.After(retryHelperAfter):
 						case <-ctx.Done():
 							return
@@ -1207,7 +1215,9 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 	})
 }
 
-// followOne follows what one server finds in a file, which serve starts.
+// followOne follows what one server finds in a file, which serve starts. It
+// says nothing is found while none may be started, or while none serves the file
+// that one served before, and asks again at the next decision.
 func (l *Language) followOne(ctx context.Context, t target, serve func(context.Context) (*instance, func(), error), emit func(found []api.JSONObject, checked bool, off Off) error) error {
 	var (
 		f    = follower{l: l, t: t, serve: serve, release: func() {}}
@@ -1223,9 +1233,9 @@ func (l *Language) followOne(ctx context.Context, t target, serve func(context.C
 	}()
 
 	for first := true; ; first = false {
-		began, moved := time.Now(), l.decisions()
+		began, moved := time.Now(), l.Decisions()
 		found, err := f.ask(ctx)
-		if unserved, ok := errors.AsType[*UnservedError](err); ok && unserved.State == StateUntrusted {
+		if unserved, ok := errors.AsType[*UnservedError](err); ok && (unserved.State == StateUntrusted || !first && unserved.Server == "") {
 			if err := emit(nil, false, Off{Why: unserved.Why, Folder: unserved.Distrusted}); err != nil {
 				return err
 			}
@@ -1453,7 +1463,7 @@ func (l *Language) hold(c choice, t target, policy launchPolicy) (in *instance, 
 			line = was.line
 			line.died()
 		}
-		in = launch(l.ctx, s, slices.Concat(s.starts.wrap, argv), root, t.folder, l.files, l.trees, line)
+		in = launch(l.ctx, l, s, slices.Concat(s.starts.wrap, argv), root, t.folder, l.files, l.trees, line)
 		if was == nil {
 			close(in.calm)
 		}
@@ -1515,7 +1525,7 @@ func (l *Language) status(ctx context.Context, _ api.Owner, p fileParams) (statu
 		return statuses{}, err
 	}
 	var answer statuses
-	for s := range t.servers() {
+	for s := range l.servers(t) {
 		for {
 			said, err := l.statusOf(ctx, t, s)
 			if errors.Is(err, errDecided) {
@@ -1556,7 +1566,7 @@ func (l *Language) statusOf(ctx context.Context, t target, s *server) (Status, e
 // first that serves it, with every command that was looked for. It has no
 // server when none serves the file.
 func (l *Language) resolve(ctx context.Context, t target) (c choice, wanted []string, err error) {
-	for each := range t.servers() {
+	for each := range l.servers(t) {
 		if each.helper {
 			continue
 		}
@@ -1617,8 +1627,12 @@ func (l *Language) start(ctx context.Context, c choice, t target) (in *instance,
 }
 
 // helping is a helper for a file, started once it is ready. It is an
-// UnservedError where the project doesn't install it, or it may not start.
+// UnservedError where it doesn't serve the file, the project doesn't install
+// it, or it may not start.
 func (l *Language) helping(ctx context.Context, t target, s *server) (*instance, func(), error) {
+	if l.language(s, t.file()) == "" {
+		return nil, nil, &UnservedError{Server: s.name, State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: s.name + " doesn't serve " + t.path}}
+	}
 	for {
 		c, err := l.choose(ctx, t, s)
 		if err != nil {
@@ -1670,10 +1684,13 @@ func (t target) config(s *server, root string) string {
 	return ""
 }
 
-func (t target) servers() iter.Seq[*server] {
+// servers is the rows that serve a file, as the language assigned to it or its
+// name says, in the table's order.
+func (l *Language) servers(t target) iter.Seq[*server] {
+	file := t.file()
 	return func(yield func(*server) bool) {
 		for i := range servers {
-			if servers[i].language(t.path) != "" && !yield(&servers[i]) {
+			if l.language(&servers[i], file) != "" && !yield(&servers[i]) {
 				return
 			}
 		}
@@ -1759,7 +1776,7 @@ func (l *Language) restart(ctx context.Context, _ api.Owner, p fileParams) (api.
 	}
 	l.mu.Lock()
 	var ending []*instance
-	for s := range t.servers() {
+	for s := range l.servers(t) {
 		for k, in := range l.running {
 			if k.server == s.name && in.root == t.root(s) {
 				delete(l.running, k)
@@ -1767,9 +1784,7 @@ func (l *Language) restart(ctx context.Context, _ api.Owner, p fileParams) (api.
 			}
 		}
 	}
-	l.decided++
-	close(l.moved)
-	l.moved = make(chan struct{})
+	l.decide()
 	l.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, stopWithin)
 	defer cancel()

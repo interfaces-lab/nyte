@@ -23,7 +23,7 @@ func TestAFilesPackageIsFoundWithoutAServer(t *testing.T) {
 		"pkg/a/main.go":  ".",
 		"docs/readme.md": "",
 	} {
-		got := language.Marked(dir, filepath.Join(dir, filepath.FromSlash(file)))
+		got := language.New(nil, nil, nil, nil).Marked(dir, filepath.Join(dir, filepath.FromSlash(file)))
 		if want != "" {
 			want = filepath.Join(dir, filepath.FromSlash(want))
 		}

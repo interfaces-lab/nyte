@@ -379,7 +379,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	var result statusResult
 	if info, err := os.Stat(asked); p.Path != "" && (err != nil || !info.IsDir()) {
 		result.Checkers = own.covering([]string{asked})
-		if language.Named(asked) == "" {
+		if c.language.Named(asked) == "" {
 			result.Answer = q.answer("", "")
 			return result, nil
 		}
@@ -403,7 +403,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		all    []string
 	)
 	for _, rel := range listed {
-		name := language.Named(rel)
+		name := c.language.Named(filepath.Join(asked, rel))
 		if strings.HasSuffix(rel, "/") {
 			continue
 		}

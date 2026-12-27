@@ -151,7 +151,8 @@ func (p *Problems) follow(path string) (*folder, func(), error) {
 }
 
 // run follows the files that are open and those written while a run goes, and
-// lets go of the others.
+// lets go of the others. It looks again whenever the servers of a file may
+// have changed, as when it is assigned a language.
 func (f *folder) run(ctx context.Context) {
 	var since time.Time
 	for {
@@ -166,6 +167,7 @@ func (f *folder) run(ctx context.Context) {
 			since = time.Time{}
 		}
 		open, opened := f.Problems.files.Documents(f.path)
+		decided := f.language.Decisions()
 
 		f.mu.Lock()
 		if len(going) == 0 {
@@ -195,6 +197,7 @@ func (f *folder) run(ctx context.Context) {
 
 		select {
 		case <-moved:
+		case <-decided:
 		case <-opened:
 		case <-changed:
 		case <-ctx.Done():
@@ -218,7 +221,7 @@ func within(folder, path string) bool {
 // start follows a file its language server isn't asked about yet. The caller
 // holds mu.
 func (f *folder) start(ctx context.Context, path string) {
-	if f.files[path] != nil || language.Named(path) == "" {
+	if f.files[path] != nil || f.language.Named(filepath.Join(f.path, path)) == "" {
 		return
 	}
 	following, stop := context.WithCancel(ctx)
@@ -347,7 +350,7 @@ func (f *folder) onDisk(events []workspace.DiskEvent) {
 			f.writtenSince(context.Background(), going[0].Began)
 			return
 		}
-		if err != nil || language.Named(rel) == "" {
+		if err != nil || f.language.Named(filepath.Join(f.path, rel)) == "" {
 			continue
 		}
 		if !typed[rel].IsZero() {
@@ -370,7 +373,7 @@ func (f *folder) writtenSince(ctx context.Context, since time.Time) {
 	}
 	at := map[string]time.Time{}
 	for _, path := range listed {
-		if language.Named(path) == "" {
+		if f.language.Named(filepath.Join(f.path, path)) == "" {
 			continue
 		}
 		if info, err := os.Lstat(filepath.Join(f.path, path)); err == nil && !info.ModTime().Before(since) {

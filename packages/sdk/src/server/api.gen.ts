@@ -3522,6 +3522,14 @@ export interface Methods {
     };
     result: {};
   };
+  "language.assign": {
+    params: {
+      folder: AbsPath;
+      path: string;
+      language?: string;
+    };
+    result: {};
+  };
   "language.diagnostics": {
     params: {
       folder: AbsPath;
@@ -5325,6 +5333,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "language.apply": {},
+  "language.assign": {
+    "since": 32
+  },
   "language.diagnostics": {
     "repeatable": true,
     "stream": true
@@ -5626,4 +5637,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":31,"oldestServer":0} as const;
+export const api = {"revision":32,"oldestServer":0} as const;

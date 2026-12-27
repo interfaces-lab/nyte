@@ -248,7 +248,7 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 		in.shown[rel] = now
 		err := in.notify("textDocument/didOpen", struct {
 			TextDocument opening `json:"textDocument"`
-		}{TextDocument: opening{document: document{URI: fileURI(file), LanguageID: in.server.language(rel), Version: now.number}, Text: texts[file]}})
+		}{TextDocument: opening{document: document{URI: fileURI(file), LanguageID: in.l.language(in.server, file), Version: now.number}, Text: texts[file]}})
 		if err != nil {
 			return err
 		}

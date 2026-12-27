@@ -592,9 +592,7 @@ func (in *instance) forbidden(method string, params any) error {
 // and has every call that follows a file choose its server again.
 func (l *Language) Recheck() {
 	l.mu.Lock()
-	l.decided++
-	close(l.moved)
-	l.moved = make(chan struct{})
+	l.decide()
 	running := maps.Clone(l.running)
 	l.mu.Unlock()
 
@@ -649,7 +647,18 @@ func (l *Language) holds(ctx context.Context, in *instance) bool {
 	return true
 }
 
-func (l *Language) decisions() <-chan struct{} {
+// decide has every call that follows a file choose its servers again, and
+// makes a choice made before it stale. The caller holds mu.
+func (l *Language) decide() {
+	l.decided++
+	close(l.moved)
+	l.moved = make(chan struct{})
+}
+
+// Decisions is closed once the servers that serve a file may have changed: the
+// owner decided on a folder, servers were restarted, or a file was assigned a
+// language.
+func (l *Language) Decisions() <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.moved

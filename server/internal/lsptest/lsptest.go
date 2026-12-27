@@ -61,21 +61,23 @@
 // request NYTE_TEST_HANGS names is never answered, while the file
 // NYTE_TEST_WHILE names is there when it names one, and the server makes the
 // file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
-// and the file the request is about, to the file NYTE_TEST_ASKED names. It
-// exits when it gets the request NYTE_TEST_DIES names, about a file whose path
-// ends in what follows it there after a colon, or, where NYTE_TEST_ONCE names a file, when that
-// is there, which it removes.
+// the file the request is about, and the language a file is opened as, to the
+// file NYTE_TEST_ASKED names. It exits when it gets the request NYTE_TEST_DIES
+// names, about a file whose path ends in what follows it there after a colon,
+// or, where NYTE_TEST_ONCE names a file, when that is there, which it removes.
 //
 // With NYTE_TEST_CONFIGURES it is like oxlint --lsp: it finds nothing until
 // it has asked for its configuration and been answered, and then asks to be
 // asked again. It appends a line to the file NYTE_TEST_STARTED names when it
 // is initialized: the name NYTE_TEST_NAME gives it, the variables WRAPPED and
-// FLAG as it has them, and the options it was started with.
+// FLAG as it has them, and the options it was started with. That name is the
+// source of what it finds, which is fake without one.
 package lsptest
 
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -221,9 +223,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			Params struct {
 				InitializationOptions jsontext.Value `json:"initializationOptions"`
 				TextDocument          struct {
-					URI     string `json:"uri"`
-					Text    string `json:"text"`
-					Version int    `json:"version"`
+					URI        string `json:"uri"`
+					LanguageID string `json:"languageId"`
+					Text       string `json:"text"`
+					Version    int    `json:"version"`
 				} `json:"textDocument"`
 				Command   string `json:"command"`
 				Arguments []struct {
@@ -250,7 +253,11 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		}
 		if log := os.Getenv("NYTE_TEST_ASKED"); log != "" && m.Method != "" {
 			asked, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-			_, _ = fmt.Fprintln(asked, m.Method, file)
+			line := m.Method + " " + file
+			if id := m.Params.TextDocument.LanguageID; id != "" {
+				line += " " + id
+			}
+			_, _ = fmt.Fprintln(asked, line)
 			_ = asked.Close()
 		}
 		if m.Method == "" {
@@ -467,7 +474,7 @@ func (f *fake) diagnose(file string) []any {
 		return found
 	}
 	finding := func(line, from, to, severity int, code, message string) {
-		found = append(found, map[string]any{"range": span{Start: point{line, from}, End: point{line, to}}, "severity": severity, "code": code, "source": "fake", "message": message})
+		found = append(found, map[string]any{"range": span{Start: point{line, from}, End: point{line, to}}, "severity": severity, "code": code, "source": cmp.Or(os.Getenv("NYTE_TEST_NAME"), "fake"), "message": message})
 	}
 	if !f.placed(file) {
 		finding(0, 0, 1, 1, "alone", "an error the file has only when it is loaded alone")
