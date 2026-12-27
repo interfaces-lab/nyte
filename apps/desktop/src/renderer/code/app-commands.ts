@@ -170,6 +170,7 @@ export function shortcutCommand(
   if (event.code === "KeyS" && event.altKey && !event.shiftKey) return "save-all";
   if (event.code === "KeyT" && event.altKey) return event.shiftKey ? "run-file-tests" : "run-test";
   if (event.code === "KeyR" && event.altKey && !event.shiftKey) return "run-last-tests";
+  if (event.code === "KeyL" && event.altKey && !event.shiftKey) return "change-language-mode";
   if (event.code === "Period" && event.altKey && !event.shiftKey) return "stop-tests";
   if (event.code === "KeyY" && !event.altKey && !event.shiftKey) return "review-keep";
   if (event.code === "KeyN" && event.altKey && !event.shiftKey) return "review-undo";
@@ -283,6 +284,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["go-to-symbol", "Go to Symbol…", "Navigation", "list", ["⇧", "⌘", "O"]],
       ["go-to-line", "Go to Line…", "Navigation", "chevron-right", ["⌃", "G"]],
       ["format-document", "Format Document", "Editor", "sparkle", ["⇧", "⌥", "F"]],
+      ["change-language-mode", "Change Language Mode", "Editor", "code-brackets", ["⌥", "⌘", "L"]],
       ["rename-symbol", "Rename Symbol", "Editor", "pencil", ["F2"]],
       ["trigger-completion", "Trigger Suggestions", "Editor", "list", ["⌥", "Esc"]],
       ["parameter-hints", "Trigger Parameter Hints", "Editor", "brackets", ["⇧", "⌘", "Space"]],

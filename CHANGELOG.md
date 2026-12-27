@@ -13,6 +13,7 @@
 - Code is coloured by the same grammars as in VS Code. Changing the code theme no longer reloads the window, and one long comment line in a Go file no longer freezes it.
 - Suggestions appear after `:` in TypeScript.
 - `⌘[` and `⌘]` go back and forward while the cursor is in the code.
+- **Change Language Mode**, in the command menu and the Edit menu or with `⌥⌘L`, opens **Select Language Mode** for the file in front. The main window's Editor tab colours a file as the language chosen for it too, and a chosen language follows a file that is renamed or moved.
 
 ### Desktop
 

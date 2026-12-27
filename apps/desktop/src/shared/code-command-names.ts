@@ -11,6 +11,7 @@ export const CODE_COMMAND_NAMES = {
   find: "Find…",
   "find-replace": "Find and Replace…",
   "format-document": "Format Document",
+  "change-language-mode": "Change Language Mode",
   "command-menu": "Command Menu…",
   "toggle-sidebar": "Show Sidebar",
   "view-files": "Show Files",

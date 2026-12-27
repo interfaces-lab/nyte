@@ -1,9 +1,11 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
+import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { settle } from "../../../test/settle.ts";
+import { chooseFileLanguage } from "../editing/file-languages.ts";
 import { LanguageMode } from "./language-mode.tsx";
 
 declare global {
@@ -18,12 +20,23 @@ beforeEach(() => {
 
 afterEach(() => {
   unmount();
+  chooseFileLanguage("/repo/server.conf", undefined);
   document.body.innerHTML = "";
 });
 
-async function choose(option: string): Promise<void> {
-  act(() => document.querySelector<HTMLElement>('button[title="Select Language Mode"]')?.click());
-  await settle();
+function Picker({
+  path,
+  returnFocus = () => true,
+}: {
+  readonly path: string;
+  readonly returnFocus?: () => HTMLElement | boolean;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+
+  return <LanguageMode path={path} open={open} onOpenChange={setOpen} returnFocus={returnFocus} />;
+}
+
+async function pick(option: string): Promise<void> {
   const target = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
     each.textContent.startsWith(option),
   );
@@ -33,13 +46,19 @@ async function choose(option: string): Promise<void> {
   await settle();
 }
 
+async function choose(option: string): Promise<void> {
+  act(() => document.querySelector<HTMLElement>('button[title="Select Language Mode"]')?.click());
+  await settle();
+  await pick(option);
+}
+
 test("a file is shown as the language its name says, until another is chosen for it", async () => {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const shown = (): string | undefined =>
     document.querySelector('button[title="Select Language Mode"]')?.textContent;
 
   unmount = () => act(() => root.unmount());
-  act(() => root.render(<LanguageMode path="/repo/server.conf" />));
+  act(() => root.render(<Picker path="/repo/server.conf" />));
   expect(shown()).toBe("Nginx");
 
   await choose("JSON with Comments");
@@ -60,7 +79,7 @@ test("a language whose name begins with what is typed comes before one that only
   const root = createRoot(document.body.appendChild(document.createElement("div")));
 
   unmount = () => act(() => root.unmount());
-  act(() => root.render(<LanguageMode path="/repo/server.conf" />));
+  act(() => root.render(<Picker path="/repo/server.conf" />));
   act(() => document.querySelector<HTMLElement>('button[title="Select Language Mode"]')?.click());
   await settle();
   const input = document.querySelector<HTMLInputElement>('[role="combobox"]');
@@ -81,4 +100,60 @@ test("a language whose name begins with what is typed comes before one that only
     "Jsonnetjsonnet",
     "Hjsonhjson",
   ]);
+});
+
+test("the window opens the picker the language name opens, and hears when it closes", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const asked: boolean[] = [];
+  const show = (open: boolean): void =>
+    act(() =>
+      root.render(
+        <LanguageMode
+          path="/repo/server.conf"
+          open={open}
+          onOpenChange={(next) => asked.push(next)}
+          returnFocus={() => true}
+        />,
+      ),
+    );
+
+  unmount = () => act(() => root.unmount());
+  show(false);
+  act(() => document.querySelector<HTMLElement>('button[title="Select Language Mode"]')?.click());
+  await settle();
+  expect(asked).toEqual([true]);
+  expect(document.querySelector('[role="combobox"]')).toBeNull();
+
+  show(true);
+  await settle();
+  await pick("JSON with Comments");
+  expect(asked).toEqual([true, false]);
+  expect(document.querySelector('button[title="Select Language Mode"]')?.textContent).toBe(
+    "JSON with Comments",
+  );
+});
+
+test("the picker gives the focus back where the window says, after a pick and after Escape", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const before = document.body.appendChild(document.createElement("button"));
+  const open = async (): Promise<void> => {
+    act(() => document.querySelector<HTMLElement>('button[title="Select Language Mode"]')?.click());
+    await settle();
+  };
+
+  unmount = () => act(() => root.unmount());
+  act(() => root.render(<Picker path="/repo/server.conf" returnFocus={() => before} />));
+  await choose("YAML");
+  expect(document.activeElement).toBe(before);
+
+  await open();
+  expect(document.activeElement).not.toBe(before);
+  act(() => {
+    document
+      .querySelector('[role="combobox"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settle();
+  expect(document.querySelector('[role="combobox"]')).toBeNull();
+  expect(document.activeElement).toBe(before);
 });

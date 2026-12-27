@@ -30,3 +30,8 @@ export const CODE_LANGUAGES: readonly CodeLanguage[] = [
 export function codeLanguage(id: string): CodeLanguage | undefined {
   return CODE_LANGUAGES.find((language) => language.id === id || language.aliases.includes(id));
 }
+
+/** The ID a language server knows a language by, which is the highlighter's but for TSX and JSX. */
+export function lspLanguageId(id: SupportedLanguages): string {
+  return id === "tsx" ? "typescriptreact" : id === "jsx" ? "javascriptreact" : id;
+}

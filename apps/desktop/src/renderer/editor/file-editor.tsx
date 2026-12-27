@@ -72,6 +72,7 @@ import { opensUnwrapped } from "./long-line.ts";
 import { workbenchReferenceOpener } from "./reference-opener.ts";
 import type { FileTab } from "./file-store.ts";
 import { useEditorSession } from "./use-editor-session.ts";
+import { useFileLanguage } from "../editing/file-languages.ts";
 import { formatBytes } from "../lib/format-bytes.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
@@ -336,6 +337,7 @@ function TextFileEditor({
   useImperativeHandle(ref, () => ({ save, discard }));
 
   const documentView = opensAsMarkdown(file.path) && !file.showSource;
+  const chosen = useFileLanguage(file.path)?.id;
 
   const address = fileAddress(file.path, viewKey);
   const { problems, markers } = useProblems({
@@ -475,6 +477,7 @@ function TextFileEditor({
           onViewer={setViewer}
           path={file.path}
           name={file.displayPath}
+          lang={chosen}
           editKey={editKey}
           text={document.text}
           className={props(diffStyles.patch, styles.code).className}

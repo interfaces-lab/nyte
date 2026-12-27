@@ -111,6 +111,9 @@ async function shown(first: Partial<DebugSession>) {
             repository={null}
             activePath={null}
             filePath={null}
+            languageOpen={false}
+            onLanguageOpenChange={none}
+            languageReturnFocus={() => true}
             problems={{ errors: 0, warnings: 0, during: 0 }}
             onToggleDebug={none}
             onToggleProblems={none}

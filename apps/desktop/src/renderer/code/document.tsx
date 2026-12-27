@@ -78,7 +78,7 @@ import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { takePrimed } from "./document-prime.ts";
 import { baseName } from "./format.ts";
-import { useFileLanguage } from "./file-languages.ts";
+import { useFileLanguage } from "../editing/file-languages.ts";
 import { fileSymbols } from "./file-symbols.ts";
 import { movedFiles } from "./moved-files.ts";
 import { NO_OUTLINE, outlineUnavailable } from "./outline-unavailable.ts";

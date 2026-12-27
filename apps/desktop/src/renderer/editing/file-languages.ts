@@ -24,3 +24,16 @@ export function useFileLanguage(path: string): CodeLanguage | undefined {
 
   return id === undefined ? undefined : codeLanguage(id);
 }
+
+/** Carries the languages chosen for a file, or for the files in a folder, to where it moved. */
+export function moveFileLanguages(from: string, to: string): void {
+  const entries = Object.entries(chosen.get());
+  const moves = (path: string): boolean => path === from || path.startsWith(`${from}/`);
+
+  if (!entries.some(([path]) => moves(path))) return;
+  chosen.set(
+    Object.fromEntries(
+      entries.map(([path, id]) => [moves(path) ? `${to}${path.slice(from.length)}` : path, id]),
+    ),
+  );
+}

@@ -17,7 +17,7 @@ import { focusedElement } from "../lib/focus-owner.ts";
 import { useMenuState } from "../lib/menu-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
-import { workspaceFile } from "../workbench/paths.ts";
+import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { cardSurface } from "../chrome/pane-chrome.tsx";
 import { WindowHead } from "../chrome/titlebar.tsx";
@@ -42,9 +42,11 @@ import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { primeDocument, takePrimed } from "./document-prime.ts";
 import { createEditor } from "../editing/pierre-editor.ts";
+import { moveFileLanguages } from "../editing/file-languages.ts";
 import { Explorer } from "./explorer.tsx";
 import type { ExplorerCreateSignal } from "./explorer.tsx";
 import { FolderRow } from "./folder-row.tsx";
+import { useLanguagePicker } from "./language-picker.ts";
 import { baseName } from "./format.ts";
 import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { useOutlineUnavailable } from "./outline-unavailable.ts";
@@ -257,9 +259,7 @@ export function App({
     changePalette(typeof next === "function" ? next(paletteQuery) : next);
   };
 
-  const focusAfterPalette = (): HTMLElement | boolean => {
-    const held = paletteReturn.current;
-
+  const focusBack = (held: Element | null): HTMLElement | boolean => {
     if (held instanceof HTMLElement && held.isConnected && held !== document.body) return held;
     const front = activeDocument();
 
@@ -267,6 +267,8 @@ export function App({
 
     return front === undefined;
   };
+
+  const language = useLanguagePicker(activeFilePath, focusBack);
 
   const togglePalette = (prefix: string): void => {
     openPalette((current) =>
@@ -367,6 +369,8 @@ export function App({
     "go-to-symbol": () => togglePalette("@"),
     "go-to-line": () => togglePalette(":"),
     "go-to-workspace-symbol": () => togglePalette("#"),
+    "change-language-mode": () =>
+      language.show(paletteQuery === undefined ? focusedElement() : paletteReturn.current),
     find: () => openFind(false),
     "find-replace": () => openFind(true),
     "view-diff": () => {
@@ -560,6 +564,7 @@ export function App({
   const followMove = (from: string, to: string): void => {
     runs.provided.debug.breakpoints.renamed(from, to);
     places.moved(from, to);
+    moveFileLanguages(absolutePath(from, folder), absolutePath(to, folder));
     setLayout((current) => updateRenamedTabs(current, from, to));
   };
   const handleMoved = useEffectEvent(followMove);
@@ -875,6 +880,7 @@ export function App({
           repository={workspace.repository}
           activePath={activeFrom ?? activeFilePath}
           filePath={activeFilePath}
+          {...language.props}
           cursorSlot={activeSlot}
           problems={problems}
           problemsOpen={docked === "problems"}
@@ -912,7 +918,7 @@ export function App({
             setPaletteLineCount(undefined);
             changePalette(undefined);
           }}
-          returnFocus={focusAfterPalette}
+          returnFocus={() => focusBack(paletteReturn.current)}
           onOpenFile={(path, inSplit) => openFile(path, { inSplit })}
           onGoToLine={goToLine}
           onOpenSymbol={(symbol, inSplit) => openFile(symbol.path, { ...symbol, inSplit })}

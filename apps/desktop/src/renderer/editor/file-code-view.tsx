@@ -1,4 +1,5 @@
-import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
+import type { PostRenderPhase, SupportedLanguages } from "@nyte-ai/ui/diffs";
+import { EditStateManager } from "@nyte-ai/ui/diffs/edit";
 import type {
   Editor,
   EditorChange,
@@ -35,6 +36,8 @@ export function FileCodeView(input: {
   readonly onViewer: (viewer: CodeViewHandle<undefined, undefined> | null) => void;
   readonly path: string;
   readonly name: string;
+  /** The language chosen for the file, or undefined to go by its name. */
+  readonly lang: SupportedLanguages | undefined;
   readonly editKey: string;
   readonly text: () => string;
   readonly className: string | undefined;
@@ -47,18 +50,25 @@ export function FileCodeView(input: {
   readonly onScroll: (top: number) => void;
 }): ReactElement {
   const [mount] = useState(() => crypto.randomUUID());
-  const [initialItems] = useState<readonly CodeViewItem<undefined>[]>(() => [
-    {
-      id: input.path,
-      type: "file",
-      edit: true,
-      file: {
-        name: input.name,
-        contents: input.text(),
-        cacheKey: mount,
-      },
+  const cached = input.lang === undefined ? mount : `${mount}#${input.lang}`;
+  const item = (): CodeViewItem<undefined> => ({
+    id: input.path,
+    type: "file",
+    edit: true,
+    file: {
+      name: input.name,
+      contents: input.text(),
+      cacheKey: cached,
+      ...(input.lang !== undefined && { lang: input.lang }),
     },
-  ]);
+  });
+  const [initialItems] = useState(() => {
+    if (EditStateManager.get("file", input.editKey)?.fileInfo?.lang !== input.lang) {
+      EditStateManager.clear("file", input.editKey);
+    }
+
+    return [item()];
+  });
 
   const [editorOptions] = useState(input.createOptions);
   const [editStateKey] = useState(() => () => input.editKey);
@@ -66,6 +76,16 @@ export function FileCodeView(input: {
   const publish = input.onViewer;
 
   const unmounting = useEffectEvent(input.onUnmount);
+  const showLanguage = useEffectEvent(() => {
+    const shown = viewer.current?.getItem(input.path);
+
+    if (shown?.type === "file" && shown.file.lang !== input.lang) {
+      viewer.current?.updateItem({ ...item(), version: (shown.version ?? 0) + 1 });
+    }
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- Pierre starts a fresh document, with fresh undo history, for a file whose language changed; a new view would take back the kept one in the old language
+  useLayoutEffect(() => showLanguage(), [input.lang]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- a layout cleanup runs before CodeView's, while its editor still holds the text
   useLayoutEffect(() => () => unmounting(), []);
@@ -90,7 +110,7 @@ export function FileCodeView(input: {
         onItemEditComplete={(event, item, next) => {
           if (!("file" in event)) return "reject";
           input.onEnded(event.editor);
-          event.file.cacheKey = `${mount}.${String(next.version)}`;
+          event.file.cacheKey = `${cached}.${String(next.version)}`;
 
           return "accept";
         }}

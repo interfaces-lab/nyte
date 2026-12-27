@@ -35,6 +35,10 @@ interface StatusBarProps {
   readonly activePath: string | null;
   /** The open file, whose language is shown and chosen. */
   readonly filePath: string | null;
+  readonly languageOpen: boolean;
+  readonly onLanguageOpenChange: (open: boolean) => void;
+  /** What takes the keyboard focus when the language picker closes, as `finalFocus`. */
+  readonly languageReturnFocus: () => HTMLElement | boolean;
   readonly cursorSlot?: string | undefined;
   readonly problems: ProblemCounts;
   readonly problemsOpen?: boolean;
@@ -159,6 +163,9 @@ export function StatusBar({
   repository,
   activePath,
   filePath,
+  languageOpen,
+  onLanguageOpenChange,
+  languageReturnFocus,
   cursorSlot,
   problems: { errors, warnings, during },
   problemsOpen = false,
@@ -260,7 +267,15 @@ export function StatusBar({
             onOpenFile={onOpenFile}
           />
         )}
-        {filePath !== null && <LanguageMode path={absolutePath(filePath, folder)} />}
+        {filePath !== null && (
+          <LanguageMode
+            key={filePath}
+            path={absolutePath(filePath, folder)}
+            open={languageOpen}
+            onOpenChange={onLanguageOpenChange}
+            returnFocus={languageReturnFocus}
+          />
+        )}
       </div>
     </footer>
   );
