@@ -45,6 +45,7 @@
 - A steer waiting for the agent's next step can no longer be edited or removed: it is part of the chat once sent.
 - Stop sends the steers the run had not taken once it has stopped. They stay in the chat meanwhile, instead of moving to the queued tray and back.
 - The workbench's header has the same background as the terminal, file or diff under it. The window's tint showed through the header only.
+- Extensions load from `~/.nyte/agent/extensions`: each `.ts` file, or a folder's `index.ts`, whose default export is an extension adds its tools, commands, settings, prompts and skills. One the server refuses, or that fails to load, is left out and named in the server log; the others still load.
 
 ### iPhone
 

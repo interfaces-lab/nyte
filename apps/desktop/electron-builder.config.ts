@@ -16,7 +16,7 @@ const version = process.env["NYTE_RELEASE_VERSION"] ?? packageMetadata.version;
 
 const nightly = version.includes("-nightly.");
 
-const ENGINE = ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"];
+const ENGINE = ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm", "extensions"];
 
 const BUILT_CLI = [
   { from: "../../server/nyte", to: "nyte" },

@@ -1,6 +1,6 @@
 import { randomUUIDv7 } from "node:crypto";
 import type { Extension } from "@nyte-ai/sdk/server";
-import { toolInput } from "../read.ts";
+import type { XStatic } from "typebox/schema";
 
 const SECRET_INPUT = {
   type: "object",
@@ -18,7 +18,7 @@ const SECRET_INPUT = {
   },
 } as const;
 
-export const secretsExtension = (): Extension => ({
+export default {
   manifest: {
     name: "secrets",
     title: "Secrets",
@@ -37,7 +37,8 @@ export const secretsExtension = (): Extension => ({
     ],
   },
   async tool({ chat, run, input }, { server, signal }) {
-    const { name, label, reason, url } = toolInput(input, SECRET_INPUT);
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The server validated it.
+    const { name, label, reason, url } = input as XStatic<typeof SECRET_INPUT>;
     const err = (output: string) => ({ output, outcome: "error" as const });
     for await (const act of server.watch(
       "activity.notify",
@@ -69,4 +70,4 @@ export const secretsExtension = (): Extension => ({
     if (signal.aborted) return { output: "Stopped before the owner answered.", outcome: "stopped" };
     return err("The request was withdrawn before the owner answered.");
   },
-});
+} satisfies Extension;

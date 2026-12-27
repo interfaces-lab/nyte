@@ -49,6 +49,7 @@ async function fakeApp(root: string, program = RUNS): Promise<string> {
   ]) {
     await writeFile(join(contents, "Resources", name), name);
   }
+  await mkdir(join(contents, "Resources", "extensions"));
   await mkdir(join(contents, "Resources", "ui"));
   await writeFile(join(contents, "Resources", "ui", "index.html"), "");
 
@@ -78,7 +79,15 @@ async function entries(folder: string): Promise<string[]> {
   return (await readdir(folder)).toSorted();
 }
 
-const STAGE = ["codemode-worker.cjs", "nyte", "nyte-agent.cjs", "nyte-tui", "quickjs.wasm", "ui"];
+const STAGE = [
+  "codemode-worker.cjs",
+  "extensions",
+  "nyte",
+  "nyte-agent.cjs",
+  "nyte-tui",
+  "quickjs.wasm",
+  "ui",
+];
 
 describe.runIf(process.platform === "darwin")("in a packaged macOS app", () => {
   test("a stage that has no runtime gains one with the parts Electron needs, links intact", async () => {

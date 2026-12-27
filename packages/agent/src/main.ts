@@ -1,19 +1,18 @@
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { extensionHost } from "@nyte-ai/sdk/server";
 import { ACP_AGENTS } from "./acp/agents.ts";
 import { acpHarness } from "./acp/harness.ts";
 import { apiEngine } from "./api/engine.ts";
 import { agentUpdatesExtension } from "./extensions/agent-updates.ts";
-import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
 import { codeExtension } from "./extensions/code.ts";
 import { codemodeExtension } from "./extensions/codemode.ts";
 import type { Namespaces } from "./extensions/codemode.ts";
+import { loadExtensions } from "./extensions/load.ts";
 import { followMcp, mcpControl } from "./extensions/mcp.ts";
-import { questionExtension } from "./extensions/question.ts";
-import { secretsExtension } from "./extensions/secrets.ts";
 import { webExtension } from "./extensions/web/index.ts";
 import { harnessEngine } from "./harness/engine.ts";
 import { importsService } from "./harness/imports.ts";
@@ -24,6 +23,11 @@ import { createProviders } from "./providers/registry.ts";
 import { errorMessage } from "./read.ts";
 import { SCRIPTED_PROVIDER, scriptedEngine } from "./scripted.ts";
 import { VERSION } from "./version.ts";
+
+declare const NYTE_EXTENSIONS_BESIDE: boolean | undefined;
+
+const EXTENSIONS_FOLDER =
+  typeof NYTE_EXTENSIONS_BESIDE === "boolean" ? "./extensions/" : "../extensions/";
 
 async function main(): Promise<void> {
   // WARNING: children that inherit ELECTRON_RUN_AS_NODE start any Electron app as Node.
@@ -72,17 +76,32 @@ async function main(): Promise<void> {
 
   const namespaces: Namespaces = new Map();
   const mcp = mcpControl();
-  const extensions = extensionHost([
+  const bundled = [
     codemodeExtension(namespaces),
-    browserExtension(),
     canvasExtension(path.join(nyteHomeDir, "agent", "skills", "canvas")),
     codeExtension(path.join(nyteHomeDir, "agent", "skills", "nyte-code")),
-    secretsExtension(),
-    questionExtension(),
     webExtension(),
     ...(harnesses === undefined
       ? []
       : [agentUpdatesExtension((on) => harnesses.updateAutomatically(on))]),
+  ];
+  const loaded = await loadExtensions(
+    [
+      fileURLToPath(new URL(EXTENSIONS_FOLDER, import.meta.url)),
+      path.join(nyteHomeDir, "agent", "extensions"),
+    ],
+    new Set(bundled.map((extension) => extension.manifest.name)),
+  );
+
+  for (const result of loaded) {
+    if (result.kind === "failed") {
+      console.error(`the extension at ${result.path} couldn't load: ${result.reason}`);
+    }
+  }
+
+  const extensions = extensionHost([
+    ...bundled,
+    ...loaded.flatMap((result) => (result.kind === "loaded" ? [result.extension] : [])),
   ]);
 
   try {

@@ -24,6 +24,7 @@ const STAGED = [
   "nyte-agent.cjs",
   "codemode-worker.cjs",
   "quickjs.wasm",
+  "extensions",
   "ui",
   "nyte",
 ] as const;

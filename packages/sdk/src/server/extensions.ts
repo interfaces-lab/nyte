@@ -86,16 +86,16 @@ export function extensionHost(initial: readonly Extension[] = []): ExtensionHost
           }
         })().catch((error: unknown) => {
           if (own.signal.aborted || stopped) return;
-          if (
-            error instanceof Error &&
-            error.name === "ServerError" &&
-            "code" in error &&
-            error.code === "unavailable"
-          ) {
+          if (!(error instanceof Error && error.name === "ServerError" && "code" in error)) {
+            failed.reject(error);
+          } else if (error.code === "unavailable") {
             stop();
-            return;
+          } else if (error.code === "bad_request" || error.code === "conflict") {
+            held.delete(name);
+            console.error(`The server refused the extension ${name}: ${error.message}`);
+          } else {
+            failed.reject(error);
           }
-          failed.reject(error);
         });
         held.set(name, own);
         holding.add(task);

@@ -20,11 +20,11 @@ import type {
 import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
-import { browserExtension } from "../src/extensions/browser.ts";
+import browser from "../extensions/browser.ts";
 import { canvasExtension } from "../src/extensions/canvas.ts";
 import { followMcp } from "../src/extensions/mcp.ts";
-import { questionExtension } from "../src/extensions/question.ts";
-import { secretsExtension } from "../src/extensions/secrets.ts";
+import { questionExtension } from "../extensions/question.ts";
+import secrets from "../extensions/secrets.ts";
 import { webExtension } from "../src/extensions/web/index.ts";
 
 interface Harness {
@@ -129,9 +129,9 @@ beforeAll(async () => {
 
   const { site, closeSite } = await startSite();
   const host = extensionHost([
-    browserExtension(),
+    browser,
     canvasExtension(join(mkdtempSync(join(tmpdir(), "nyte-canvas-")), "canvas")),
-    secretsExtension(),
+    secrets,
     questionExtension(questionTiming),
     observedWeb(),
   ]);

@@ -1,5 +1,5 @@
 import type { CapabilitiesAction, Extension } from "@nyte-ai/sdk/server";
-import { toolInput } from "../read.ts";
+import type { XStatic } from "typebox/schema";
 
 const ACTIONS: readonly CapabilitiesAction[] = [
   "open",
@@ -61,7 +61,7 @@ const INPUT = {
   },
 } as const;
 
-export const browserExtension = (): Extension => ({
+export default {
   manifest: {
     name: "browser",
     title: "Browser",
@@ -84,11 +84,12 @@ export const browserExtension = (): Extension => ({
     ],
   },
   async tool({ chat, run, input }, { server, signal }) {
-    const { action, ...args } = toolInput(input, INPUT);
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The server validated it.
+    const { action, ...args } = input as XStatic<typeof INPUT>;
     const acted = await server.call("browser.act", { chat, run, action, args }, { signal });
     const lines = [acted.text];
     if (acted.page !== undefined) lines.push(`(page ${acted.page})`);
     if (acted.image !== undefined) lines.push(`Saved to ${acted.image}.`);
     return { output: lines.join("\n") };
   },
-});
+} satisfies Extension;

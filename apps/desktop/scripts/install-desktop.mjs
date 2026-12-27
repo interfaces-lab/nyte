@@ -1,7 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -51,6 +50,7 @@ const CLI = [
   "nyte-agent.cjs",
   "codemode-worker.cjs",
   "quickjs.wasm",
+  "extensions",
 ];
 
 const SEEDED = [
@@ -93,7 +93,9 @@ try {
   if (plan.keep) {
     kept = mkdtempSync(join(tmpdir(), "nyte-cli-"));
 
-    for (const name of CLI) copyFileSync(join(baseline.resources, name), join(kept, name));
+    for (const name of CLI) {
+      cpSync(join(baseline.resources, name), join(kept, name), { recursive: true });
+    }
   }
 
   const env = {

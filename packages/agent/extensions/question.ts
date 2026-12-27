@@ -2,7 +2,6 @@ import { randomUUIDv7 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ActivityAct, ActivityQuestion, Extension } from "@nyte-ai/sdk/server";
 import type { XStatic } from "typebox/schema";
-import { toolInput } from "../read.ts";
 
 const QUESTION_TOOL = "question";
 
@@ -53,7 +52,9 @@ const questionParameters = {
   },
 } as const;
 
-type QuestionInfo = XStatic<typeof questionParameters>["questions"][number];
+type QuestionInput = XStatic<typeof questionParameters>;
+
+type QuestionInfo = QuestionInput["questions"][number];
 
 function normalizeAnswers(
   items: readonly QuestionInfo[],
@@ -111,7 +112,8 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
     ],
   },
   async tool({ chat, run, input }, { server, signal }) {
-    const items = toolInput(input, questionParameters).questions;
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The server validated it.
+    const items = (input as QuestionInput).questions;
 
     if (
       items.some(
@@ -187,3 +189,5 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
     };
   },
 });
+
+export default questionExtension();

@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { getEventListeners } from "node:events";
-import { afterAll, beforeAll, expect, test } from "vitest";
-import { connect, extensionHost, first, ServerError } from "../src/server/client.ts";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { connect, extensionHost, first } from "../src/server/client.ts";
 import type { Extension, ServiceHandlers } from "../src/server/client.ts";
 import { dial, localSocket } from "../src/server/node.ts";
 import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
@@ -12,6 +12,10 @@ let rig: TestServer;
 beforeAll(async () => {
   rig = await startServer();
 }, SERVER_START_MS);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 afterAll(async () => {
   await rig?.stop();
@@ -106,12 +110,19 @@ test("extensionHost.register ends promptly on connection close with 0 or more ex
   abortWorker.close();
   expect(getEventListeners(abortCtrl.signal, "abort")).toHaveLength(0);
 
-  const badHost = extensionHost([makeExtension("INVALID NAME")]);
-  const badWorker = dial(rig.engineSocket, { extension: badHost.service });
-  await expect(badHost.register(badWorker, stopping.signal)).rejects.toSatisfy(
-    (error) => error instanceof ServerError && error.code === "bad_request",
-  );
-  badWorker.close();
+  const refused = Promise.withResolvers<unknown>();
+  vi.spyOn(console, "error").mockImplementation((message: unknown) => refused.resolve(message));
+  const goodReady = Promise.withResolvers<void>();
+  const mixedHost = extensionHost([
+    makeExtension("INVALID NAME"),
+    makeExtension("good_test", () => goodReady.resolve()),
+  ]);
+  const mixedWorker = dial(rig.engineSocket, { extension: mixedHost.service });
+  const mixedRun = mixedHost.register(mixedWorker, stopping.signal);
+  await goodReady.promise;
+  expect(await refused.promise).toMatch(/^The server refused the extension INVALID NAME: /u);
+  mixedWorker.close();
+  await mixedRun;
   expect(getEventListeners(stopping.signal, "abort")).toHaveLength(0);
 
   const alreadyAborted = new AbortController();

@@ -134,13 +134,14 @@ const missing = [
         "nyte-agent.cjs",
         "codemode-worker.cjs",
         "quickjs.wasm",
+        "extensions",
       ].map((name) => [join(cliFrom, name), `copy it into ${cliFrom}`])
     : []),
   ...(bundlesCli && cliFrom === undefined
     ? [
         [join(desktopRoot, "..", "tui", "dist", "nyte-tui"), "pnpm build:tui"],
         [join(serverRoot, "nyte"), "pnpm build:server"],
-        ...["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"].map((name) => [
+        ...["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm", "extensions"].map((name) => [
           join(agentDist, name),
           "pnpm --dir packages/agent build",
         ]),

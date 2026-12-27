@@ -1,4 +1,4 @@
-import { copyFile } from "node:fs/promises";
+import { copyFile, cp, rm } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -19,6 +19,7 @@ await build({
   define: {
     NYTE_BUILT_VERSION: JSON.stringify(process.env["NYTE_RELEASE_VERSION"] ?? "dev"),
     NYTE_CODEMODE_BESIDE: "true",
+    NYTE_EXTENSIONS_BESIDE: "true",
     "import.meta.url": "__nyteImportMetaUrl",
   },
   logOverride: { "empty-import-meta": "silent" },
@@ -41,3 +42,6 @@ await copyFile(
   fileURLToPath(import.meta.resolve("quickjs-wasi/quickjs.wasm")),
   "dist/quickjs.wasm",
 );
+
+await rm("dist/extensions", { recursive: true, force: true });
+await cp("extensions", "dist/extensions", { recursive: true });

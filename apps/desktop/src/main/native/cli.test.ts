@@ -18,6 +18,8 @@ async function bundle(root: string, version: string): Promise<string> {
     await writeFile(join(resources, name), name);
   }
 
+  await mkdir(join(resources, "extensions"));
+  await writeFile(join(resources, "extensions", "question.ts"), "");
   await mkdir(join(resources, "ui", "assets"), { recursive: true });
   await writeFile(join(resources, "ui", "index.html"), `ui of ${version}`);
   await writeFile(join(resources, "ui", "assets", "app.js"), "");

@@ -259,6 +259,7 @@ export default defineConfig({
         "packages/canvas/test/probes/**",
         "apps/ios/src/app/**",
         "packages/ai/worker/index.ts",
+        "packages/agent/extensions/**",
       ],
       rules: { "import/no-default-export": "off" },
     },
