@@ -6,28 +6,31 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { create } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { CODE_LANGUAGES } from "./code-languages.ts";
+import { CODE_LANGUAGES, codeLanguage } from "./code-languages.ts";
 import type { CodeLanguage } from "./code-languages.ts";
 import { chooseFileLanguage, useFileLanguage } from "./file-languages.ts";
-import { baseName } from "./format.ts";
 
 /** The language a file is shown as, in the status bar. Clicking it picks another, which colours the file as that language; its language tools still go by its name. */
 export function LanguageMode({ path }: { readonly path: string }): ReactElement {
   const [query, setQuery] = useState<string>();
   const chosen = useFileLanguage(path);
-  const named = getFiletypeFromFileName(path);
+  const named = codeLanguage(getFiletypeFromFileName(path));
+  const shown = chosen ?? named;
   const needle = (query ?? "").trim().toLowerCase();
   const auto = "auto detect".includes(needle);
   const begins = (language: CodeLanguage): boolean =>
     language.name.toLowerCase().startsWith(needle) || language.id.startsWith(needle);
   const languages = CODE_LANGUAGES.filter(
-    (language) => language.name.toLowerCase().includes(needle) || language.id.includes(needle),
+    (language) =>
+      language.name.toLowerCase().includes(needle) ||
+      language.id.includes(needle) ||
+      language.aliases.some((alias) => alias.includes(needle)),
   ).toSorted((left, right) => Number(begins(right)) - Number(begins(left)));
 
   return (
     <>
       <Button size="xs" variant="ghost" title="Select Language Mode" onClick={() => setQuery("")}>
-        <bdi>{chosen?.name ?? languageLabelForPath(path)}</bdi>
+        <bdi>{shown?.name ?? "Plain Text"}</bdi>
       </Button>
       <Command.Root
         open={query !== undefined}
@@ -53,7 +56,7 @@ export function LanguageMode({ path }: { readonly path: string }): ReactElement 
                 <Command.Item
                   value="auto"
                   leading={<Icon name="sparkle" size="md" />}
-                  meta={languageLabelForPath(path)}
+                  meta={named?.name}
                   onClick={() => {
                     setQuery(undefined);
                     chooseFileLanguage(path, undefined);
@@ -70,14 +73,10 @@ export function LanguageMode({ path }: { readonly path: string }): ReactElement 
                     key={language.id}
                     value={language.id}
                     leading={<FileTypeIcon path={language.file} />}
-                    meta={
-                      language.id === (chosen?.id ?? named)
-                        ? `${language.id}, current`
-                        : language.id
-                    }
+                    meta={language === shown ? `${language.id}, current` : language.id}
                     onClick={() => {
                       setQuery(undefined);
-                      chooseFileLanguage(path, language.id === named ? undefined : language);
+                      chooseFileLanguage(path, language === named ? undefined : language);
                     }}
                   >
                     {language.name}
@@ -90,78 +89,6 @@ export function LanguageMode({ path }: { readonly path: string }): ReactElement 
       </Command.Root>
     </>
   );
-}
-
-const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  ts: "TypeScript",
-  mts: "TypeScript",
-  cts: "TypeScript",
-  tsx: "TypeScript React",
-  js: "JavaScript",
-  mjs: "JavaScript",
-  cjs: "JavaScript",
-  jsx: "JavaScript React",
-  go: "Go",
-  rs: "Rust",
-  py: "Python",
-  json: "JSON",
-  jsonc: "JSON with Comments",
-  md: "Markdown",
-  mdx: "MDX",
-  html: "HTML",
-  htm: "HTML",
-  css: "CSS",
-  scss: "SCSS",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  sh: "Shell",
-  bash: "Shell",
-  zsh: "Shell",
-  sql: "SQL",
-  graphql: "GraphQL",
-  gql: "GraphQL",
-  c: "C",
-  h: "C",
-  cc: "C++",
-  cpp: "C++",
-  cxx: "C++",
-  hpp: "C++",
-  java: "Java",
-  kt: "Kotlin",
-  kts: "Kotlin",
-  swift: "Swift",
-  rb: "Ruby",
-  php: "PHP",
-  xml: "XML",
-  svg: "SVG",
-  zig: "Zig",
-  lua: "Lua",
-  proto: "Protocol Buffers",
-  mod: "Go Module",
-  sum: "Go Sum",
-};
-
-const LANGUAGE_BY_BASENAME: Readonly<Record<string, string>> = {
-  dockerfile: "Dockerfile",
-  makefile: "Makefile",
-  gnumakefile: "Makefile",
-  "cmakelists.txt": "CMake",
-  "go.mod": "Go Module",
-  "go.work": "Go Workspace",
-};
-
-function languageLabelForPath(path: string): string {
-  const base = baseName(path).toLowerCase();
-  const named = LANGUAGE_BY_BASENAME[base];
-
-  if (named !== undefined) return named;
-
-  const dot = base.lastIndexOf(".");
-
-  if (dot <= 0 || dot === base.length - 1) return "Plain Text";
-
-  return LANGUAGE_BY_EXTENSION[base.slice(dot + 1)] ?? "Plain Text";
 }
 
 const styles = create({

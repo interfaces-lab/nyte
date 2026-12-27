@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { persisted, usePersisted } from "../lib/persisted.ts";
-import { CODE_LANGUAGES } from "./code-languages.ts";
+import { codeLanguage } from "./code-languages.ts";
 import type { CodeLanguage } from "./code-languages.ts";
 
 const NONE: Readonly<Record<string, string>> = {};
@@ -22,5 +22,5 @@ export function chooseFileLanguage(path: string, language: CodeLanguage | undefi
 export function useFileLanguage(path: string): CodeLanguage | undefined {
   const id = usePersisted(chosen)[path];
 
-  return id === undefined ? undefined : CODE_LANGUAGES.find((language) => language.id === id);
+  return id === undefined ? undefined : codeLanguage(id);
 }

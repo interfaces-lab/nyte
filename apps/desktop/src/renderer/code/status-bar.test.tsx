@@ -77,5 +77,5 @@ test("the status bar shows a server's work while it loads the project, and nothi
   expect(work()?.textContent).toBe("Loading…");
   await act(() => vi.advanceTimersByTimeAsync(400));
   expect(work()).toBeUndefined();
-  expect(host.textContent).toContain("TypeScript React");
+  expect(host.textContent).toContain("TSX");
 });

@@ -40,7 +40,7 @@ test("a file is shown as the language its name says, until another is chosen for
 
   unmount = () => act(() => root.unmount());
   act(() => root.render(<LanguageMode path="/repo/server.conf" />));
-  expect(shown()).toBe("Plain Text");
+  expect(shown()).toBe("Nginx");
 
   await choose("JSON with Comments");
   expect(shown()).toBe("JSON with Comments");
@@ -53,7 +53,7 @@ test("a file is shown as the language its name says, until another is chosen for
   ).toEqual(["JSON with Commentsjsonc, current"]);
 
   await choose("Auto Detect");
-  expect(shown()).toBe("Plain Text");
+  expect(shown()).toBe("Nginx");
 });
 
 test("a language whose name begins with what is typed comes before one that only has it", async () => {
