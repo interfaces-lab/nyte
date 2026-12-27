@@ -91,7 +91,9 @@ Panes are not kept: a window that opens again has one pane.
 
 In Nyte Code, **View Diff for** and the file's name, in the toolbar of a changed file, opens its diff against `HEAD` in a tab, **Unified** or **Split**. **Open Editable File** goes back to the file.
 
-**Show Changes** lists the changed files. Check a file to stage it, or uncheck it to unstage it. Clicking a file opens its diff, and the eraser discards its changes. The commit button commits what is staged, or every change when nothing is, and its label says which, such as **Commit 2 Staged** or **Commit 3 Files**. `⌘↵` in the message commits too. **Push** appears while the branch has commits to push or isn't published.
+**Show Changes** lists the changed files under **Staged** and **Changes**, and a file staged in part is under both. Check a file under Changes to stage it, or uncheck it under Staged to unstage it. Clicking a file opens its staged diff (`HEAD` against the index) or its unstaged diff (the index against the work tree), and the eraser discards its changes. The commit button commits what is staged, or every change when nothing is, and its label says which, such as **Commit 2 Staged** or **Commit 3 Files**. `⌘↵` in the message commits too. **Push** appears while the branch has commits to push or isn't published.
+
+In a staged or unstaged diff, each hunk has a header with its lines, a checkbox and, in the unstaged diff, an eraser. Check a hunk to stage it, or uncheck it to unstage it. Select line numbers, with a click and a shift-click, to stage, unstage or discard only those lines. Discarding asks first and can't be undone; discarding some lines of an untracked file deletes them for good, while discarding all of it moves the file to the Trash. When the file changed after its diff was shown, nothing changes, a warning says so, and the diff is read again.
 
 The branch in the status bar opens **Branches**: click one to switch to it, or type a name in **New branch…** to make one.
 

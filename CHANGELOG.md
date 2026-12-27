@@ -23,6 +23,7 @@
 - **Auto save** in Settings › Editor, off at first, saves a file 1, 2 or 5 seconds after you stop typing. It formats when Format on save is on, and never saves over a file that changed on disk.
 - After a save that formats, or Format Document, the cursor stays on its line; it could jump to the end of what the formatter changed.
 - **Search in Folder** replaces. The chevron beside the search field opens a Replace field, each result shows its old text struck through and the new text beside it, and **Replace All** asks first. A match or a file can be replaced or dismissed on its own, and files that changed since the search are left as they were and named. Search finds every match on a line, not only the first.
+- The Changes panel lists **Staged** and **Changes** apart, and each opens its own diff. In that diff a checkbox on each hunk stages or unstages it, and selected line numbers stage, unstage or discard only those lines.
 
 ### Desktop
 

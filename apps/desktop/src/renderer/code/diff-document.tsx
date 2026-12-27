@@ -22,6 +22,7 @@ import type { ReactElement, Ref } from "react";
 import { DIFF_SEPARATOR_CSS, applyDiffScopes, diffMetrics } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
 import { fileDiff, patchDiffs } from "./git-pierre.ts";
+import { HunkDiff } from "./hunk-diff.tsx";
 import { useDisplayMode } from "./appearance.ts";
 import { useRead } from "../workbench/git.ts";
 import { toRepoPath } from "./git.ts";
@@ -42,7 +43,13 @@ ${DIFF_SEPARATOR_CSS}
 type DiffLoad =
   | { readonly kind: "unchanged" }
   | { readonly kind: "notice"; readonly text: string }
-  | { readonly kind: "ready"; readonly id: string; readonly diffs: readonly FileDiffMetadata[] };
+  | {
+      readonly kind: "ready";
+      readonly id: string;
+      readonly diffs: readonly FileDiffMetadata[];
+      /** git's patch, when the diffs were read from it. */
+      readonly patch?: string;
+    };
 
 function tooLarge(limit: number): DiffLoad {
   return {
@@ -91,7 +98,7 @@ export async function readDiff(
       const diffs = patchDiffs(change, input.new);
 
       return diffs.some((diff) => diff.hunks.length > 0)
-        ? { kind: "ready", id: change.id, diffs }
+        ? { kind: "ready", id: change.id, diffs, patch: content.patch }
         : { kind: "notice", text: noticeWithoutLines(change) };
     }
     case "conflicted": {
@@ -245,36 +252,60 @@ export function DiffDocumentView({
     );
   }
 
+  const className = props(diffStyles.patch, styles.scroller).className;
+  const containerRef = (node: HTMLDivElement | null): void => {
+    container.current = node;
+    if (node !== null) node.tabIndex = -1;
+  };
+  const options = {
+    ...highlighter,
+    themeType: mode,
+    diffStyle,
+    diffIndicators: "bars",
+    lineDiffType: "word",
+    disableFileHeader: true,
+    disableLineNumbers: !lineNumbers,
+    overflow: wordWrap ? "wrap" : "scroll",
+    tokenizeMaxLength: PLAIN_TEXT_OVER_LINES,
+    itemMetrics: diffMetrics(codeFontSize, NO_HEADER),
+    layout: LAYOUT,
+    unsafeCSS: SHADOW_CSS,
+  } as const;
+
   return (
     <div ref={root} {...props(styles.root)}>
-      <CodeView
-        disableWorkerPool
-        items={load.diffs.map((diff, index) => ({
-          id: `${String(index)}:${diff.name}`,
-          type: "diff",
-          fileDiff: diff,
-          version: versionFor(load.diffs),
-        }))}
-        className={props(diffStyles.patch, styles.scroller).className}
-        containerRef={(node: HTMLDivElement | null) => {
-          container.current = node;
-          if (node !== null) node.tabIndex = -1;
-        }}
-        options={{
-          ...highlighter,
-          themeType: mode,
-          diffStyle,
-          diffIndicators: "bars",
-          lineDiffType: "word",
-          disableFileHeader: true,
-          disableLineNumbers: !lineNumbers,
-          overflow: wordWrap ? "wrap" : "scroll",
-          tokenizeMaxLength: PLAIN_TEXT_OVER_LINES,
-          itemMetrics: diffMetrics(codeFontSize, NO_HEADER),
-          layout: LAYOUT,
-          unsafeCSS: SHADOW_CSS,
-        }}
-      />
+      {scope !== undefined &&
+      load.patch !== undefined &&
+      connection.supports("git.stage", "hunk") ? (
+        <HunkDiff
+          connection={connection}
+          folder={folder}
+          path={path}
+          repoPath={toRepoPath(path, folder, repository)}
+          scope={scope}
+          id={load.id}
+          patch={load.patch}
+          file={changed}
+          codeFontSize={codeFontSize}
+          options={options}
+          className={className}
+          containerRef={containerRef}
+          onConflict={() => setAttempt((count) => count + 1)}
+        />
+      ) : (
+        <CodeView
+          disableWorkerPool
+          items={load.diffs.map((diff, index) => ({
+            id: `${String(index)}:${diff.name}`,
+            type: "diff",
+            fileDiff: diff,
+            version: versionFor(load.diffs),
+          }))}
+          className={className}
+          containerRef={containerRef}
+          options={options}
+        />
+      )}
     </div>
   );
 }
