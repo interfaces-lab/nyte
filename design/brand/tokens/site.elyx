@@ -1,0 +1,70 @@
+// The website's tokens from apps/web/src/styles/global.css, resolved at a 1440 px
+// viewport. The site's other colours are NDS roles: foreground is content-primary,
+// muted-foreground content-secondary, muted bg-muted-translucent. Change the CSS
+// first, then these.
+export ink = tokens {
+  card-ink: #08080a,
+  hero-blue: #2222dd,
+  desk-top: #5656f4,
+  desk-low: #14147a,
+  desk-glow: #ffffff2e,
+  dock: #ffffff3d,
+  dock-ring: #ffffff4d
+}
+
+// Text on an ink card. These are NDS role-dark values: a layer inside a light
+// page can't take the dark context, so they are written out.
+export on-ink = tokens {
+  primary: #f0efed,
+  secondary: #bcbab6,
+  tertiary: #a19e99
+}
+
+export family = tokens {
+  display: "Geist",
+  pixel: "Geist Pixel",
+  sans: "Inter"
+}
+
+// text-pitch, text-section, text-card, text-statement, text-intro, text-body, text-fine.
+export font-size = tokens {
+  pitch: 56,
+  section: 44,
+  card: 24,
+  statement: 21,
+  intro: 17,
+  body: 15,
+  fine: 13
+}
+
+export leading = tokens {
+  pitch: 1.04,
+  section: 1.05,
+  card: 1.15,
+  statement: 1.3,
+  intro: 1.5,
+  body: 1.6,
+  fine: 1.54
+}
+
+// card-gap and plate-inset, card-inset, panel-y, section, section-lg, site-nav-top.
+export space = tokens {
+  card-gap: 12,
+  card-inset: 64,
+  panel-y: 64,
+  section: 112,
+  section-lg: 128,
+  nav-top: 20
+}
+
+export size = tokens {
+  site-inner: 1312,
+  nav-height: 40,
+  pill-height: 40,
+  hero-row: 820,
+  card-screen: 876
+}
+
+export radius = tokens {
+  card: 28
+}

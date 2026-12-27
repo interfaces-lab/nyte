@@ -1,5 +1,6 @@
 {
   "files": { "include": ["."] },
+  "fonts": { "include": ["fonts"] },
   "code": { "include": ["components"] },
   "dependencies": { "nds": "../nds" }
 }

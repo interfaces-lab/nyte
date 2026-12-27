@@ -586,6 +586,18 @@ License: SIL Open Font License, Version 1.1. Copyright 2016 The Inter Project
 Authors; Copyright 2020 The JetBrains Mono Project Authors. The full license
 text ships alongside each package as `LICENSE`.
 
+## Geist and Geist Pixel (`vercel/geist-font`)
+
+- Repository: https://github.com/vercel/geist-font
+- What: the website loads Geist and Geist Mono through `@fontsource-variable/geist`
+  and `@fontsource-variable/geist-mono`, and ships Geist Pixel Square in
+  `apps/web/src/fonts`. The Elyx brand project copies Geist Regular, Medium and
+  SemiBold and Geist Pixel Square into `design/brand/fonts`; the Pixel file is
+  converted from WOFF2 to TTF, with its outlines unchanged.
+
+License: SIL Open Font License, Version 1.1. Copyright 2024 The Geist Project
+Authors.
+
 ## Fumadocs (`fuma-nama/fumadocs`)
 
 - Repository: https://github.com/fuma-nama/fumadocs
@@ -658,7 +670,7 @@ SOFTWARE.
 - Repository: https://github.com/ghostty-org/ghostty
 - What: `apps/desktop/src/renderer/terminal/vt/ghostty-vt.wasm` is the signed libghostty-vt
   WebAssembly build from Ghostty's `tip` release at the commit recorded in
-  `ghostty-vt.json`, shipped unmodified. The `nyte server` binary statically
+  `server/scripts/ghostty-vt.json`, shipped unmodified. The `nyte server` binary statically
   links libghostty-vt built from that commit's signed source tarball.
 
 License: MIT, with the following notice:
@@ -1086,5 +1098,5 @@ The full list of Go modules and versions is `apps/ios/modules/nyte-tailscale/go/
 
 | Component | License | Use |
 | --- | --- | --- |
-| [libghostty-vt](https://github.com/ghostty-org/ghostty) vt-1.0.2, the pin in `ghostty-vt.json` | MIT | `apps/ios/modules/nyte-terminal/ios/Vendor/GhosttyVt.xcframework` contains the iPhone and Simulator libraries and headers from [Ghostty's release](https://release.files.ghostty.org/libghostty-vt/1.0.2/ghostty-vt-1.0.2.xcframework.zip). The app links them statically. |
+| [libghostty-vt](https://github.com/ghostty-org/ghostty) vt-1.0.2, the pin in `server/scripts/ghostty-vt.json` | MIT | `apps/ios/modules/nyte-terminal/ios/Vendor/GhosttyVt.xcframework` contains the iPhone and Simulator libraries and headers from [Ghostty's release](https://release.files.ghostty.org/libghostty-vt/1.0.2/ghostty-vt-1.0.2.xcframework.zip). The app links them statically. |
 | [T3 Code](https://github.com/pingdotgg/t3code) `apps/mobile/modules/t3-terminal` | MIT, Copyright (c) 2026 T3 Tools Inc. | Reference for the CoreText render-state walk in `TerminalCanvas.swift`, the wheel routing in `TerminalView.swift`, the text sheet in `TerminalCopySheet.swift` and the [iOS vendoring approach](https://github.com/pingdotgg/t3code/blob/e033d6dc89ba7cff4b1628640286291bde26b7fd/apps/mobile/modules/t3-terminal/scripts/vendor-libghostty-vt-ios.sh) in `scripts/vendor-vt.sh`. Its sizing, where the smallest client wins, is not used. |

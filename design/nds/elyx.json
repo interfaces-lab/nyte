@@ -1,8 +1,8 @@
 {
-  "code": { "include": ["components", "examples"] },
+  "code": { "include": ["components"] },
   "files": {
-    "include": [".", "boards", "examples", "foundations", "guidelines", "kit/out"],
-    "exclude": ["kit/node_modules", "kit/gen"]
+    "include": [".", "foundations", "kit/out"],
+    "exclude": ["kit/node_modules"]
   },
   "exports": { "./tokens/*": "./tokens/*", "./components/*": "./components/*" },
   "canvasColor": { "file": "tokens/color.elyx", "token": "role.bg-chrome" }

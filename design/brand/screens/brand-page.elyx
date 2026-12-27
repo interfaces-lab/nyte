@@ -1,0 +1,1023 @@
+use "fonts/GeistPixel-Square.ttf"
+use "fonts/Geist-Medium.otf"
+
+import "@nds/tokens/color.elyx" as color
+import "tokens/site.elyx" as web
+import "components/site.elyx" as site
+import "components/signs.tsx" as signs
+
+export brandPage = frame {
+  doc: "nyte.sh/brand, drawn with the home page’s parts: its nav, cards, type and footer. The Design column of the footer gains a Brand link. No archive exists yet for Download assets.",
+  left: 0px,
+  top: 0px,
+  width: 1440px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.bg-base,
+  children: [nav, cards, footer],
+
+  nav = frame : site.siteNav {
+    width: 100%
+  }
+
+  cards = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: web.space.card-gap
+      }
+    },
+    padding: web.space.card-gap,
+    children: [
+      heroRow,
+      introCard,
+      markHeader,
+      inks,
+      forms,
+      opening,
+      moonHeader,
+      phases,
+      states,
+      choosing,
+      assetsHeader,
+      assets,
+      closing
+    ],
+
+    heroRow = frame {
+      width: 100%,
+      height: web.size.hero-row,
+      layout: {
+        grid: {columns: [5fr, 7fr], rows: 1fr, column-gap: web.space.card-gap}
+      },
+      children: [pitchCard, deskCard],
+
+      pitchCard = frame : site.card {
+        width: 100%,
+        height: 100%,
+        layout.stack.align-items: .start,
+        layout.stack.direction: .column,
+        layout.stack.justify-content: .center,
+        overrides: [insert(pitch, after = .nil)],
+
+        pitch = frame {
+          width: 100%,
+          layout: {stack: {direction: .column, item-gap: 32px}},
+          padding: [web.space.panel-y, web.space.card-inset],
+          children: [appIcon, headline, actions, note],
+
+          appIcon = frame : signs.AppIcon {
+            props: {look: "night"},
+            width: 80px,
+            height: 80px
+          }
+
+          headline = text : site.pitch {
+            contents: "Nyte brand. The mark, the moon, and when to draw each.",
+            subrange[0].fill[0].color: color.role.content-secondary,
+            subrange[0].range: [11, 54]
+          }
+
+          actions = frame {
+            layout: {stack: {item-gap: 8px}},
+            children: [download, fieldTrip],
+
+            download = frame : site.pillStrong {
+              words {
+                contents: "Download assets"
+              }
+            }
+
+            fieldTrip = frame : site.pill {
+              words {
+                contents: "Logo field trip"
+              }
+            }
+          }
+
+          note = text : site.fine {
+            width: 520px,
+            contents: "Every sign on this page is drawn by the code the apps ship, in packages/ui."
+          }
+        }
+      }
+
+      deskCard = frame : site.cardDesk {
+        width: 100%,
+        height: 100%,
+        layout.stack.align-items: .center,
+        layout.stack.direction: .column,
+        layout.stack.justify-content: .center,
+        overrides: [
+          insert(bigIcon, after = .nil),
+          insert(dock, after = bigIcon)
+        ],
+
+        bigIcon = frame {
+          width: 320px,
+          height: 320px,
+          layout: {stack: {}},
+          fill: #0c1020,
+          shadow: {
+            drop-shadow: {
+              color: #00002873,
+              offset: point(0px, 40px),
+              blur-radius: 80px
+            }
+          },
+          corner-radius: 72px,
+          children: tile,
+
+          tile = frame : signs.AppIcon {
+            props: {look: "night"},
+            width: 320px,
+            height: 320px
+          }
+        }
+
+        dock = frame {
+          left: 0px,
+          right: 0px,
+          bottom: 16px,
+          ignore-stack: .true,
+          layout: {stack: {justify-content: .center}},
+          children: glass,
+
+          glass = frame {
+            layout: {stack: {align-items: .end, item-gap: 6px}},
+            fill: web.ink.dock,
+            border: web.ink.dock-ring,
+            corner-radius: 16px,
+            padding: 8px,
+            children: [night, day],
+
+            night = frame : signs.AppIcon {
+              props: {look: "night"},
+              width: 44px,
+              height: 44px
+            }
+
+            day = frame : signs.AppIcon {
+              props: {look: "day"},
+              width: 44px,
+              height: 44px
+            }
+          }
+        }
+      }
+    }
+
+    introCard = frame : site.cardInk {
+      width: 100%,
+      height: web.size.card-screen,
+      overrides: [insert(words, after = .nil), insert(stage, after = words)],
+
+      words = frame {
+        width: 100%,
+        layout: {stack: {direction: .column}},
+        padding: [40px, web.space.card-inset, web.space.panel-y],
+        children: statement,
+
+        statement = text : site.statement {
+          contents: "Nyte draws four signs, and each has one meaning. The mark names the app. The working moon is an agent’s turn while it runs or retries. The ring is every other wait. The moon icon chooses dark appearance.\n\nNone stands in for another. Where none applies, draw no moon and no mark.",
+          subrange[0].fill[0].color: web.on-ink.primary,
+          subrange[0].range: [0, 48]
+        }
+      }
+
+      stage = frame {
+        width: 100%,
+        height: 560px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        children: mark,
+
+        mark = frame : signs.Mark {
+          props: {ink: "white"},
+          width: 280px,
+          height: 280px
+        }
+      }
+    }
+
+    markHeader = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      padding: [web.space.section, web.space.card-inset, 32px],
+      children: heading,
+
+      heading = text : site.sectionTitle {
+        width: 680px,
+        contents: "The mark. Four crescents in one ink, one shape in every form.",
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [9, 61]
+      }
+    }
+
+    inks = frame {
+      width: 100%,
+      height: 560px,
+      layout: {
+        grid: {columns: [7fr, 5fr], rows: 1fr, column-gap: web.space.card-gap}
+      },
+      children: [onDark, onLight],
+
+      onDark = frame : site.plateInk {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(mark, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 8],
+            subrange[0].fill[0].color: web.on-ink.primary,
+            subrange[0].font-style: "Medium",
+            contents: "On dark. One ink. No gradient outside the app icon."
+          }
+        }
+
+        mark = frame : signs.Mark {
+          props: {ink: "white"},
+          width: 200px,
+          height: 200px
+        }
+      }
+
+      onLight = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(mark, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 9],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "On light. The colour of the text around it."
+          }
+        }
+
+        mark = frame : signs.Mark {
+          width: 200px,
+          height: 200px
+        }
+      }
+    }
+
+    forms = frame {
+      width: 100%,
+      height: 440px,
+      layout: {
+        grid: {
+          columns: [1fr, 1fr, 1fr],
+          rows: 1fr,
+          column-gap: web.space.card-gap
+        }
+      },
+      children: [night, day, sizes],
+
+      night = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(tile, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 16],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "App icon, night. Every static icon: Finder, Windows, iOS, the website."
+          }
+        }
+
+        tile = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 168px,
+          height: 168px
+        }
+      }
+
+      day = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(tile, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 14],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "App icon, day. Settings and the menu bar’s menu follow the appearance."
+          }
+        }
+
+        tile = frame : signs.AppIcon {
+          props: {look: "day"},
+          width: 168px,
+          height: 168px
+        }
+      }
+
+      sizes = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(scale, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 14],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "From 16 px up. Smaller, and the cuts close."
+          }
+        }
+
+        scale = frame {
+          layout: {stack: {align-items: .end, item-gap: 28px}},
+          children: [at16, at24, at32, at48, at64],
+
+          at16 = frame : signs.Mark {
+            width: 16px,
+            height: 16px
+          }
+
+          at24 = frame : signs.Mark {
+            width: 24px,
+            height: 24px
+          }
+
+          at32 = frame : signs.Mark {
+            width: 32px,
+            height: 32px
+          }
+
+          at48 = frame : signs.Mark {
+            width: 48px,
+            height: 48px
+          }
+
+          at64 = frame : signs.Mark {
+            width: 64px,
+            height: 64px
+          }
+        }
+      }
+    }
+
+    opening = frame : site.plateInk {
+      width: 100%,
+      height: 560px,
+
+      art {
+        overrides: [
+          insert(step1, after = .nil),
+          insert(step2, after = step1),
+          insert(step3, after = step2),
+          insert(step4, after = step3)
+        ],
+        layout.stack.item-gap: 96px
+      }
+
+      foot {
+        words {
+          subrange[0].range: [0, 8],
+          subrange[0].fill[0].color: web.on-ink.primary,
+          subrange[0].font-style: "Medium",
+          contents: "Opening. The moons light in turn, clockwise from the upper left, 1.6 s a round, and only while Nyte opens."
+        }
+      }
+
+      step1 = frame {
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 20px}
+        },
+        children: [mark, time],
+
+        mark = frame : signs.Mark {
+          props: {ink: "white", leading: 1},
+          width: 120px,
+          height: 120px
+        }
+
+        time = text : site.fine {
+          contents: "0 ms",
+          fill[0].color: web.on-ink.tertiary
+        }
+      }
+
+      step2 = frame {
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 20px}
+        },
+        children: [mark, time],
+
+        mark = frame : signs.Mark {
+          props: {ink: "white", leading: 2},
+          width: 120px,
+          height: 120px
+        }
+
+        time = text : site.fine {
+          contents: "400 ms",
+          fill[0].color: web.on-ink.tertiary
+        }
+      }
+
+      step3 = frame {
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 20px}
+        },
+        children: [mark, time],
+
+        mark = frame : signs.Mark {
+          props: {ink: "white", leading: 3},
+          width: 120px,
+          height: 120px
+        }
+
+        time = text : site.fine {
+          contents: "800 ms",
+          fill[0].color: web.on-ink.tertiary
+        }
+      }
+
+      step4 = frame {
+        layout: {
+          stack: {direction: .column, align-items: .center, item-gap: 20px}
+        },
+        children: [mark, time],
+
+        mark = frame : signs.Mark {
+          props: {ink: "white", leading: 4},
+          width: 120px,
+          height: 120px
+        }
+
+        time = text : site.fine {
+          contents: "1,200 ms, then again",
+          fill[0].color: web.on-ink.tertiary
+        }
+      }
+    }
+
+    moonHeader = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      padding: [web.space.section, web.space.card-inset, 32px],
+      children: heading,
+
+      heading = text : site.sectionTitle {
+        width: 680px,
+        contents: "The working moon. A 5 by 5 dithered disc that says an agent is working.",
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [17, 71]
+      }
+    }
+
+    phases = frame : site.plateInk {
+      width: 100%,
+      height: 440px,
+
+      art {
+        overrides: [
+          insert(phase0, after = .nil),
+          insert(phase1, after = phase0),
+          insert(phase2, after = phase1),
+          insert(phase3, after = phase2),
+          insert(phase4, after = phase3),
+          insert(phase5, after = phase4),
+          insert(phase6, after = phase5),
+          insert(phase7, after = phase6),
+          insert(phase8, after = phase7),
+          insert(phase9, after = phase8),
+          insert(phase10, after = phase9),
+          insert(phase11, after = phase10),
+          insert(phase12, after = phase11),
+          insert(phase13, after = phase12),
+          insert(phase14, after = phase13),
+          insert(phase15, after = phase14)
+        ]
+      }
+
+      foot {
+        words {
+          subrange[0].range: [0, 19],
+          subrange[0].fill[0].color: web.on-ink.primary,
+          subrange[0].font-style: "Medium",
+          contents: "16 phases in 1.6 s. Stepped and never eased. Every moon on screen is in the same phase."
+        }
+      }
+
+      phase0 = frame : signs.PixelMoon {
+        props: {frame: 0, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase1 = frame : signs.PixelMoon {
+        props: {frame: 1, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase2 = frame : signs.PixelMoon {
+        props: {frame: 2, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase3 = frame : signs.PixelMoon {
+        props: {frame: 3, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase4 = frame : signs.PixelMoon {
+        props: {frame: 4, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase5 = frame : signs.PixelMoon {
+        props: {frame: 5, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase6 = frame : signs.PixelMoon {
+        props: {frame: 6, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase7 = frame : signs.PixelMoon {
+        props: {frame: 7, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase8 = frame : signs.PixelMoon {
+        props: {frame: 8, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase9 = frame : signs.PixelMoon {
+        props: {frame: 9, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase10 = frame : signs.PixelMoon {
+        props: {frame: 10, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase11 = frame : signs.PixelMoon {
+        props: {frame: 11, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase12 = frame : signs.PixelMoon {
+        props: {frame: 12, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase13 = frame : signs.PixelMoon {
+        props: {frame: 13, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase14 = frame : signs.PixelMoon {
+        props: {frame: 14, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+
+      phase15 = frame : signs.PixelMoon {
+        props: {frame: 15, ink: "white"},
+        width: 48px,
+        height: 48px
+      }
+    }
+
+    states = frame {
+      width: 100%,
+      height: 400px,
+      layout: {
+        grid: {
+          columns: [1fr, 1fr, 1fr],
+          rows: 1fr,
+          column-gap: web.space.card-gap
+        }
+      },
+      children: [working, retrying, live],
+
+      working = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(moon, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 8],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "Working. The secondary text colour."
+          }
+        }
+
+        moon = frame : signs.PixelMoon {
+          width: 80px,
+          height: 80px
+        }
+      }
+
+      retrying = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(moon, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 9],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "Retrying. The warning colour."
+          }
+        }
+
+        moon = frame : signs.PixelMoon {
+          props: {ink: "warning"},
+          width: 80px,
+          height: 80px
+        }
+      }
+
+      live = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(moon, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 14],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "Live Activity. Blue, and it stands still."
+          }
+        }
+
+        moon = frame : signs.PixelMoon {
+          props: {ink: "activity"},
+          width: 80px,
+          height: 80px
+        }
+      }
+    }
+
+    choosing = frame {
+      width: 100%,
+      layout: {grid: {columns: [1fr, 2fr], column-gap: 64px}},
+      padding: [web.space.section-lg, 64px, web.space.section],
+      children: [heading, list],
+
+      heading = text : site.sectionTitle {
+        width: 100%,
+        contents: "Which one to draw. Take the first question that is true.",
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [18, 56]
+      }
+
+      list = frame {
+        width: 100%,
+        layout: {stack: {direction: .column, align-items: .stretch}},
+        border: {color: color.role.stroke-quaternary, sides: .top},
+        children: [nyte, working, waiting, loading, dark, none],
+
+        nyte = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "Does it name Nyte, open it, or show it opening?"
+            }
+
+            answer {
+              contents: "The mark. The app icon where there is room for a tile."
+            }
+          }
+
+          end {
+            overrides: [insert(mark, after = .nil)]
+          }
+
+          mark = frame : signs.Mark {
+            width: 22px,
+            height: 22px
+          }
+        }
+
+        working = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "Is an agent’s turn running or retrying?"
+            }
+
+            answer {
+              contents: "The working moon."
+            }
+          }
+
+          end {
+            overrides: [insert(moon, after = .nil)]
+          }
+
+          moon = frame : signs.PixelMoon {
+            width: 20px,
+            height: 20px
+          }
+        }
+
+        waiting = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "Is an agent waiting for its owner?"
+            }
+
+            answer {
+              contents: "The question bubble. An agent that waits isn’t working."
+            }
+          }
+
+          end {
+            overrides: [insert(bubble, after = .nil)]
+          }
+
+          bubble = frame : signs.Glyph {
+            props: {ink: "warning", name: "bubble-question", size: "lg"}
+          }
+        }
+
+        loading = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "Is anything else loading or running?"
+            }
+
+            answer {
+              contents: "The ring."
+            }
+          }
+
+          end {
+            overrides: [insert(ring, after = .nil)]
+          }
+
+          ring = frame : signs.Ring {
+            width: 20px,
+            height: 20px
+          }
+        }
+
+        dark = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "Does it choose dark appearance?"
+            }
+
+            answer {
+              contents: "The moon icon."
+            }
+          }
+
+          end {
+            overrides: [insert(moon, after = .nil)]
+          }
+
+          moon = frame : signs.Glyph {
+            props: {ink: "primary", name: "moon", size: "lg"}
+          }
+        }
+
+        none = frame : site.faqRow {
+          width: 100%,
+
+          words {
+            question {
+              contents: "None of these?"
+            }
+
+            answer {
+              contents: "No moon and no mark. Night is the name, not a decoration."
+            }
+          }
+        }
+      }
+    }
+
+    assetsHeader = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      padding: [web.space.section, web.space.card-inset, 32px],
+      children: heading,
+
+      heading = text : site.sectionTitle {
+        width: 680px,
+        contents: "Assets. The mark and the icons as files, cut from the same source as the apps.",
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [7, 78]
+      }
+    }
+
+    assets = frame {
+      width: 100%,
+      height: 360px,
+      layout: {
+        grid: {
+          columns: [1fr, 1fr, 1fr],
+          rows: 1fr,
+          column-gap: web.space.card-gap
+        }
+      },
+      children: [markFile, iconFile, moonFile],
+
+      markFile = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(mark, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 9],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "The mark. SVG and PNG, in dark and light ink."
+          }
+        }
+
+        mark = frame : signs.Mark {
+          width: 72px,
+          height: 72px
+        }
+      }
+
+      iconFile = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(night, after = .nil), insert(day, after = night)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 13],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "The app icon. PNG at 1024 px, night and day."
+          }
+        }
+
+        night = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 104px,
+          height: 104px
+        }
+
+        day = frame : signs.AppIcon {
+          props: {look: "day"},
+          width: 104px,
+          height: 104px
+        }
+      }
+
+      moonFile = frame : site.plate {
+        width: 100%,
+        height: 100%,
+
+        art {
+          overrides: [insert(moon, after = .nil)]
+        }
+
+        foot {
+          words {
+            subrange[0].range: [0, 17],
+            subrange[0].fill[0].color: color.role.content-primary,
+            subrange[0].font-style: "Medium",
+            contents: "The working moon. An SVG strip of its 16 phases."
+          }
+        }
+
+        moon = frame : signs.PixelMoon {
+          width: 72px,
+          height: 72px
+        }
+      }
+    }
+
+    closing = frame : site.card {
+      width: 100%,
+      height: .auto,
+      overrides: [insert(body, after = .nil)],
+
+      body = frame {
+        width: 100%,
+        layout: {
+          grid: {
+            columns: [.auto, 1fr, .auto],
+            column-gap: 32px,
+            align-items: .center
+          }
+        },
+        padding: [web.space.section, web.space.card-inset],
+        children: [appIcon, heading, actions],
+
+        appIcon = frame : signs.AppIcon {
+          props: {look: "night"},
+          width: 80px,
+          height: 80px
+        }
+
+        heading = text : site.sectionTitle {
+          width: 100%,
+          contents: "Use the files. Don’t redraw the signs.",
+          subrange[0].fill[0].color: color.role.content-secondary,
+          subrange[0].range: [14, 38]
+        }
+
+        actions = frame {
+          layout: {stack: {item-gap: 8px}},
+          children: [download, fieldTrip],
+
+          download = frame : site.pillStrong {
+            words {
+              contents: "Download assets"
+            }
+          }
+
+          fieldTrip = frame : site.pill {
+            words {
+              contents: "Logo field trip"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  footer = frame : site.siteFooter {
+    width: 100%,
+
+    panel {
+      inner {
+        sitemap {
+          design {
+            links {
+              contents: "Nyte Design\nFoundations\nTypography\nComponents\nField trips\nBrand"
+            }
+          }
+        }
+      }
+    }
+  }
+}

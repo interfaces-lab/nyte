@@ -618,85 +618,100 @@ States: open ("Ask to Merge?", "The agent on {host} squashes these changes and m
 ## Terminals
 
 Source: `apps/ios/src/terminal/terminals-screen.tsx#TerminalsScreen`
-Opens from: Terminals in [Chat options menu]; Show Terminals in [Background terminals menu]; [Folder terminals row]. Titled "Terminals" or "{project} Terminals"
-States: loading (spinner, "Loading terminals"), failed ("Couldn’t load terminals"), empty ("No terminals", "Start a shell on {host} here."), list (running first, newest first), cannot-start (folder unknown or missing, New Terminal disabled), starting (New Terminal disabled)
-
-Row states: "Running", "Idle", "Exited with code {n}", "Exited when it was stopped", "Ended when the server stopped". Agent jobs add "Agent job"; other folders add their name.
+Opens from: Terminals in [Chat options menu]; Show Terminals in [Background terminals menu]; [Folder terminals row]. Titled with the folder's name
+States: loading (spinner, "Loading terminals"), failed ("Couldn’t load terminals"), empty ("No terminals", "Start a shell on {host} here."), closed ("Terminal closed", "This terminal is no longer on the server."). With terminals it is [Terminal], on the one last looked at in that chat or folder
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| terminals.new | New Terminal | icon-button | plus | click | Starts a shell and opens [Terminal] ready to type | apps/ios/src/terminal/terminals-screen.tsx:117 |
-| terminals.new-empty | New Terminal | button | apple.terminal on the empty state | click | Same as terminals.new | apps/ios/src/terminal/terminals-screen.tsx:88 |
-| terminals.row | {command or Shell}, {status}, {detail}, {age} | row | status glyph | click | Opens [Terminal] | apps/ios/src/terminal/terminals-screen.tsx:181 |
-| terminals.row-hold | Terminal row | gesture | none | long press | Opens [Terminal row menu] | apps/ios/src/terminal/terminals-screen.tsx:182 |
-| terminals.swipe-stop | Stop | gesture | stop.fill | swipe left; full swipe runs it | Stops a running terminal | apps/ios/src/terminal/terminals-screen.tsx:208 |
-| terminals.swipe-close | Close | gesture | xmark | swipe left; full swipe runs it | Removes an exited shell; agent jobs have no swipe | apps/ios/src/terminal/terminals-screen.tsx:219 |
+| terminals.new-empty | New Terminal | button | apple.terminal on the empty state | click | Starts a shell and opens [Terminal] ready to type | apps/ios/src/terminal/terminals-screen.tsx:487 |
 
-## Terminal row menu
+## Terminal grid
 
-Source: `apps/ios/src/terminal/terminals-screen.tsx#terminalMenu`
-Opens from: long press on a row in [Terminals]
-States: running-shell (Stop, Close Terminal), exited-shell (Rerun, Close Terminal), running-job (Stop), exited-job (no items)
+Source: `apps/ios/src/terminal/terminal-grid.tsx#TerminalGrid`
+Opens from: All Terminals in [Terminal]. Titled with the folder's name
+States: a live picture per terminal in the order they started, ring on the one last shown, dot on the tile while it runs or after it fails, cannot-start (New Terminal disabled)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| terminal-row-menu.stop | Stop | context-item | stop.circle | click | Stops it; row shows its exit | apps/ios/src/terminal/terminals-screen.tsx:235 |
-| terminal-row-menu.rerun | Rerun | context-item | arrow.clockwise | click | Runs the shell again | apps/ios/src/terminal/terminals-screen.tsx:240 |
-| terminal-row-menu.close | Close Terminal | context-item | xmark.circle | click | Stops and removes it; no confirmation | apps/ios/src/terminal/terminals-screen.tsx:245 |
+| terminal-grid.new | New Terminal | icon-button | plus | click | Starts a shell and opens [Terminal] ready to type | apps/ios/src/terminal/terminals-screen.tsx:204 |
+| terminal-grid.show | {title}, {status} | card | program tile | click | Opens [Terminal] on it | apps/ios/src/terminal/terminal-grid.tsx:103 |
+| terminal-grid.hold | {title}, {status} | gesture | none | long press | Opens [Terminal card sheet]; nothing for an exited agent job | apps/ios/src/terminal/terminal-grid.tsx:107 |
+
+## Terminal card sheet
+
+Source: `apps/ios/src/terminal/terminal-grid.tsx#showOptions`
+Opens from: long press on a card in [Terminal grid]
+States: running-shell (Rename…, Stop, Close Terminal), exited-shell (Rename…, Rerun, Close Terminal), running-job (Stop)
+
+| ID | Control | Kind | Icon | Trigger | Result | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| terminal-card.rename | Rename… | button | none | click | Asks for a name; empty takes it away | apps/ios/src/terminal/terminal-grid.tsx:156 |
+| terminal-card.stop | Stop | button | none | click | Stops it; the card shows its exit | apps/ios/src/terminal/terminal-grid.tsx:157 |
+| terminal-card.rerun | Rerun | button | none | click | Runs the shell again | apps/ios/src/terminal/terminal-grid.tsx:161 |
+| terminal-card.close | Close Terminal | button | none | click | Stops and removes it; no confirmation | apps/ios/src/terminal/terminal-grid.tsx:163 |
 
 ## Terminal
 
-Source: `apps/ios/src/terminal/terminal-screen.tsx#TerminalScreen`
-Opens from: a row or New Terminal in [Terminals]; a job report in [Transcript]. Titled {command}, "Shell" or "Terminal"
-States: connecting ("Connecting…"), reconnecting ("Connecting to the terminal.", "The connection to the terminal closed." or the error), sized-elsewhere ("Sized for {device} · {columns} × {rows}"), typing (sized for this phone, keyboard and [Terminal key bar]), agent-job-running ("Running · Sized for …", read-only), exited ("Exited with code {n} · {age}" or "Exited"), sending-output (button spins), closed ("Terminal closed", "This terminal is no longer on the server.")
+Source: `apps/ios/src/terminal/terminals-screen.tsx#Pager`
+Opens from: [Terminals]; a card in [Terminal grid]; a job report in [Transcript]. Titled with the owner's name for it, its command, its program's title, "Claude Code", "Codex" or "Shell"
+States, under the title: connecting ("Connecting…"), reconnecting ("Reconnecting…", the last output stays), sized-elsewhere ("Sized for {device} · {columns} × {rows}"), typing ("Idle" or "Running"), agent-job ("Agent job · Running", read-only), exited ("Exited with code {n} · {age}")
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| terminal.options | Terminal options | icon-button | ellipsis | click | Opens [Terminal options menu]; hidden for exited agent jobs | apps/ios/src/terminal/terminal-screen.tsx:116 |
-| terminal.take | Type on this phone | button | keyboard | click | Resizes to this device and shows the keyboard | apps/ios/src/terminal/terminal-screen.tsx:246 |
-| terminal.give-back | Sized for this phone · Give back | button | none | click | Returns the size to the other device; keyboard hides | apps/ios/src/terminal/terminal-screen.tsx:233 |
-| terminal.stop-job | Stop | button | stop.fill | click | Stops the agent's job | apps/ios/src/terminal/terminal-screen.tsx:223 |
-| terminal.rerun | Rerun | button | arrow.clockwise | click | Runs the shell again; a failure shows nothing | apps/ios/src/terminal/terminal-screen.tsx:189 |
-| terminal.send-output | Send output to chat | button | text.bubble | click | Spins while the last 200 lines are sent; stays here, no result shown | apps/ios/src/terminal/terminal-screen.tsx:199 |
-| terminal.focus | Terminal canvas | gesture | none | click | Shows the keyboard while typing is on | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:69 |
-| terminal.copy-text | Terminal canvas | gesture | none | long press | Opens [Terminal text sheet] | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:70 |
-| terminal.scrollback | Drag the canvas while typing | gesture | none | swipe | Scrolls history, or sends wheel input to full-screen programs | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:72 |
-| terminal.zoom | Pinch the canvas while not typing | gesture | none | pinch | Zooms up to 3x; drag pans | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:48 |
+| terminal.options | Terminal options | icon-button | ellipsis | click | Opens [Terminal options menu] | apps/ios/src/terminal/terminal-header.tsx:90 |
+| terminal.all | All Terminals | icon-button | square.grid.2x2 | click | Opens [Terminal grid] | apps/ios/src/terminal/terminal-dock.tsx:53 |
+| terminal.show | {title}, {status} | tab | program tile | click | Turns to that terminal | apps/ios/src/terminal/terminal-dock.tsx:150 |
+| terminal.turn | Swipe across the canvas | gesture | none | swipe | Turns to the next or previous terminal; right from the first goes back | apps/ios/src/terminal/terminals-screen.tsx:357 |
+| terminal.new | New Terminal | icon-button | plus | click | Starts a shell and turns to it, ready to type | apps/ios/src/terminal/terminal-dock.tsx:62 |
+| terminal.type | Show Keyboard | icon-button | keyboard | click | Shows the keyboard and [Terminal key bar]; disabled while connecting | apps/ios/src/terminal/terminal-dock.tsx:98 |
+| terminal.take | Type Here | button | keyboard | click | Resizes to this device and shows the keyboard | apps/ios/src/terminal/terminal-dock.tsx:88 |
+| terminal.stop-job | Stop | button | stop.fill | click | Stops the agent's job | apps/ios/src/terminal/terminal-dock.tsx:80 |
+| terminal.rerun | Rerun | button | arrow.clockwise | click | Runs the shell again | apps/ios/src/terminal/terminal-dock.tsx:72 |
+| terminal.focus | Terminal canvas | gesture | none | click | Shows the keyboard when this phone has the size | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:110 |
+| terminal.copy-text | Terminal canvas | gesture | none | long press | Opens [Terminal text sheet] | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:111 |
+| terminal.scrollback | Drag the canvas | gesture | none | swipe | Scrolls history, or sends wheel input to full-screen programs | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:301 |
+| terminal.zoom | Pinch the canvas while another device has the size | gesture | none | pinch | Zooms up to 3x; drag pans | apps/ios/modules/nyte-terminal/ios/TerminalView.swift:279 |
 | terminal.hardware-keys | Hardware keyboard | shortcut | none | arrows, Escape, Tab, Return, Delete, Home, End, Page Up, Page Down, F1 to F12, Ctrl or Option with a letter | Sent to the terminal | apps/ios/modules/nyte-terminal/ios/UIKey+TerminalInput.swift:4 |
 
 ## Terminal options menu
 
-Source: `apps/ios/src/terminal/terminal-screen.tsx#TerminalMenu`
+Source: `apps/ios/src/terminal/terminal-header.tsx#TerminalMenu`
 Opens from: Terminal options in [Terminal]
-States: running-shell (both items), exited-shell (Close Terminal), running-job (Stop)
+States: running-shell (every item), exited-shell (no Stop or size), agent-job (Select Text…, Send Output to Chat, Text Size)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| terminal-menu.stop | Stop | menu-item | stop.circle | click | Header changes to the exited state | apps/ios/src/terminal/terminal-screen.tsx:118 |
-| terminal-menu.close | Close Terminal | menu-item | xmark.circle | click | Stops and removes it, then goes back; no confirmation | apps/ios/src/terminal/terminal-screen.tsx:123 |
+| terminal-menu.rename | Rename… | menu-item | pencil | click | Asks for a name; empty takes it away | apps/ios/src/terminal/terminal-header.tsx:93 |
+| terminal-menu.select-text | Select Text… | menu-item | text.cursor | click | Opens [Terminal text sheet] | apps/ios/src/terminal/terminal-header.tsx:97 |
+| terminal-menu.send-output | Send Output to Chat | menu-item | text.bubble | click | Sends the last 200 lines; only in a chat's terminal | apps/ios/src/terminal/terminal-header.tsx:101 |
+| terminal-menu.larger | Text Size › Larger | menu-item | textformat.size.larger | click | One point larger, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:109 |
+| terminal-menu.smaller | Text Size › Smaller | menu-item | textformat.size.smaller | click | One point smaller, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:116 |
+| terminal-menu.default-size | Text Size › Default Size | menu-item | arrow.counterclockwise | click | Back to 11.5 points | apps/ios/src/terminal/terminal-header.tsx:123 |
+| terminal-menu.give-back | Use {host}’s Size | menu-item | macbook | click | Returns the size to the other device; keyboard hides | apps/ios/src/terminal/terminal-header.tsx:132 |
+| terminal-menu.stop | Stop | menu-item | stop.circle | click | The note under the title shows the exit | apps/ios/src/terminal/terminal-header.tsx:144 |
+| terminal-menu.close | Close Terminal | menu-item | xmark.circle | click | Stops and removes it, then turns to the next; no confirmation | apps/ios/src/terminal/terminal-header.tsx:150 |
 
 ## Terminal key bar
 
 Source: `apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift#TerminalKeyBar`
 Opens from: above the keyboard in [Terminal] while typing
-States: default, control-latched (ctrl filled, value "On")
+States: default, latched (ctrl or alt filled, value "On")
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| terminal-keys.escape | esc, label "Escape" | button | none | click | Sends Escape | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:16 |
-| terminal-keys.tab | tab, label "Tab" | button | none | click | Sends Tab | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:17 |
-| terminal-keys.control | ctrl, label "Control" | toggle | none | click | Latches Control for the next key | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:18 |
-| terminal-keys.left | Left | icon-button | arrow.left | click | Sends Left | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:19 |
-| terminal-keys.up | Up | icon-button | arrow.up | click | Sends Up | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:20 |
-| terminal-keys.down | Down | icon-button | arrow.down | click | Sends Down | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:21 |
-| terminal-keys.right | Right | icon-button | arrow.right | click | Sends Right | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:22 |
-| terminal-keys.paste | Paste | button | none | click | Types the clipboard text; empty does nothing | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:23 |
-| terminal-keys.hide | Hide keyboard | icon-button | keyboard.chevron.compact.down | click | Hides the keyboard; tap the canvas to show it | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:24 |
+| terminal-keys.escape | esc, label "Escape" | button | none | click | Sends Escape | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:23 |
+| terminal-keys.tab | tab, label "Tab" | button | none | click | Sends Tab | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:24 |
+| terminal-keys.control | ctrl, label "Control" | toggle | none | click | Latches Control for the next key | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:25 |
+| terminal-keys.option | alt, label "Option" | toggle | none | click | Latches Option for the next key | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:26 |
+| terminal-keys.arrows | Arrow keys | gesture | chevrons and a knob | drag; tap an end for Left or Right | Sends an arrow, repeats while held, faster further out | apps/ios/modules/nyte-terminal/ios/TerminalStick.swift:76 |
+| terminal-keys.interrupt | ^C, label "Control C" | button | none | click | Sends Control C | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:27 |
+| terminal-keys.paste | Paste | icon-button | document.on.clipboard | click | Types the clipboard text; empty does nothing | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:28 |
+| terminal-keys.hide | Hide keyboard | icon-button | keyboard.chevron.compact.down | click | Hides the keyboard; tap the canvas to show it | apps/ios/modules/nyte-terminal/ios/TerminalKeyBar.swift:29 |
 
 ## Terminal text sheet
 
 Source: `apps/ios/modules/nyte-terminal/ios/TerminalCopySheet.swift#TerminalCopySheet`
-Opens from: long press on the canvas in [Terminal]. Titled "Terminal Text", half or full height
+Opens from: long press on the canvas in [Terminal]; Select Text… in [Terminal options menu]. Titled "Terminal Text", half or full height
 States: default (scrolled to the end, text selectable)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |

@@ -56,18 +56,13 @@ __pycache__/
 
 # A symlink, which node_modules/ above does not match
 /design/*/kit/node_modules
-/design/*/kit/gen/
-/design/shipped/*/kit/node_modules
-/design/shipped/*/kit/app/
+/design/prototypes/*/kit/node_modules
+/design/prototypes/capture/node_modules
+/design/prototypes/capture/app/
 
 # Boards the kits write
-/design/nds/boards/
-/design/nds/examples/
 /design/nds/foundations/
-/design/nds/guidelines/
-/design/shipped/*/components/
-/design/shipped/*/screens/
-/design/onboarding/components/app/
+/design/prototypes/onboarding/components/app/
 
 .zig-cache/
 

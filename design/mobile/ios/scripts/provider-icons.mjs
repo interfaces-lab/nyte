@@ -1,6 +1,6 @@
 // Writes the provider marks the boards use to icons/central/*.svg.
 // They are Central Icons, licensed and kept out of git, so this reads them
-// from packages/ui, which installs them. Run from design/mobile/ios:
+// as packages/ui resolves them. Run from design/mobile/ios:
 //   node scripts/provider-icons.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,7 +21,7 @@ function central(component) {
     return require(`central-icons/${component}`)[component];
   } catch {
     throw new Error(
-      "Central Icons aren't installed in packages/ui. Set CENTRAL_LICENSE_KEY and run pnpm install.",
+      "Central Icons aren't installed. Set CENTRAL_LICENSE_KEY and run pnpm install.",
     );
   }
 }

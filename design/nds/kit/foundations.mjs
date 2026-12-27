@@ -1,4 +1,4 @@
-// Writes the foundation boards from the token files, and the guideline boards from the NDS and app design skills.
+// Writes the foundation boards from the token files.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -70,10 +70,8 @@ const swatch = (key, fill) => ({
   }`,
 });
 
-for (const folder of ["foundations", "guidelines"]) {
-  await rm(resolve(here, "..", folder), { recursive: true, force: true });
-  await mkdir(resolve(here, "..", folder), { recursive: true });
-}
+await rm(resolve(here, "../foundations"), { recursive: true, force: true });
+await mkdir(resolve(here, "../foundations"), { recursive: true });
 
 const color = await tokens("color.elyx");
 const colorDark = await tokens("color-dark.elyx");
@@ -206,49 +204,4 @@ await board("foundations", "icons", {
   })),
 });
 
-/** Splits a skill into its sections, each a heading with lines to read. */
-function sectionsOf(markdown) {
-  return [...markdown.replace(/^---[\s\S]*?\n---\n/u, "").matchAll(/^## (.+)\n([\s\S]*?)(?=^## |(?![\s\S]))/gmu)].map(([, heading, body]) => ({
-    heading,
-    lines: body
-      .split("\n")
-      .filter((one) => one.trim() !== "" && !/^\|[\s|:-]+\|$/u.test(one) && !one.startsWith("```"))
-      .map((one) =>
-        one.startsWith("|")
-          ? `•  ${one.split("|").slice(1, -1).map((cell) => cell.trim()).filter(Boolean).join("  ·  ")}`
-          : one.replace(/^\s*- /u, "•  "),
-      ),
-  }));
-}
-
-const nds = "packages/ui/skills/nds/SKILL.md";
-const app = ".agents/skills/nyte-design/SKILL.md";
-const guides = [
-  ["layout", "Layout and hierarchy", "What leads a view, and how little it takes to show it.", nds, ["Priority order", "Layout decisions", "Visual hierarchy", "Spacing"]],
-  ["surfaces", "Surfaces, colour and data", "One continuous canvas. Fills, borders and colour only where they mean something.", nds, ["Surfaces, color, and icons", "Data and charts"]],
-  ["copy-and-motion", "Copy and motion", "Say what the control does. Move only to show a change.", nds, ["Copy", "Motion"]],
-  ["review", "Review", "What to remove, and what to check before handing a screen over.", nds, ["Anti-patterns", "Pre-handoff checklist"]],
-  ["app-surfaces", "Nyte's surfaces", "One visual language. Surfaces differ in density and chrome, not vocabulary.", app, ["Surface taxonomy", "Rhythm and typography", "Settings and usage components", "Copy conventions", "Review checklist"]],
-];
-
-for (const [file, title, summary, source, wanted] of guides) {
-  const all = sectionsOf(await read(source));
-  await board("guidelines", file, {
-    title,
-    summary,
-    code: source,
-    sections: wanted.map((heading) => {
-      const found = all.find((one) => one.heading === heading);
-      if (found === undefined) throw new Error(`${source} has no "${heading}" section.`);
-      const name = `${camel(heading)}Rules`;
-      return {
-        name,
-        text: `${name} = frame : sheet.boardRules {
-          heading {contents: ${quote(heading)}}
-          lines {contents: ${quote(found.lines.join("\n"))}}
-        }`,
-      };
-    }),
-  });
-}
-console.log("foundations and guidelines written");
+console.log("foundations written");

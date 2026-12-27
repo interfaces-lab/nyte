@@ -1,16 +1,5 @@
 /* Loaded only inside Elyx, from root.tsx. These rules draw what its renderer leaves out. None is a design change. */
 
-[data-kit-example="row"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-[data-kit-example="column"] {
-  width: 480px;
-}
-
 /* The selected tab's and toggle's pill is placed by measuring the button under it. */
 [data-slot="tabs-indicator"] {
   display: none !important;

@@ -41,8 +41,7 @@ export function results() {
 
 function* boards(folder) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    // Folders called shipped hold generated boards. Their scenes make the claims.
-    if (entry.isSymbolicLink() || entry.name === "out" || entry.name === "shipped") continue;
+    if (entry.isSymbolicLink() || entry.name === "out") continue;
     const path = join(folder, entry.name);
     if (entry.isDirectory()) yield* boards(path);
     else if (entry.name.endsWith(".elyx")) yield path;
@@ -61,7 +60,7 @@ export async function claims() {
     for (const { surface = own, actions } of metas)
       if (surface !== undefined) found.push({ path: relative(design, path), surface, actions });
   }
-  const scenes = join(design, "shipped/desktop/kit/scenes");
+  const scenes = join(design, "prototypes/capture/scenes");
   for (const file of readdirSync(scenes))
     for (const { name, surface, actions = {} } of (await import(join(scenes, file))).default)
       if (surface !== undefined) found.push({ path: `${file}, ${name}`, surface, actions: Object.keys(actions) });

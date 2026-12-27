@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "packages": {},
+  "projects": {
+    "mobile/ios": {},
+    "nds": {},
+    "prototypes/desktop": {},
+    "prototypes/onboarding": {},
+    "usage": {}
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "prototype-desktop",
+  "files": {
+    "include": [".", "kit/out"],
+    "exclude": ["kit/node_modules", "kit/out/app", "kit/out/shipped"]
+  },
+  "code": { "include": ["components"] }
+}

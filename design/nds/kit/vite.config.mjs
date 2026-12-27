@@ -1,17 +1,9 @@
-import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { stylex } from "../../../packages/ui/stylex.mjs";
 import { defaultClientConditions, defineConfig, esmExternalRequirePlugin } from "vite";
 
 const here = import.meta.dirname;
-
-// One small module per component: Elyx stops a module that takes long to load.
-const entry = Object.fromEntries(
-  readdirSync(resolve(here, "gen"))
-    .filter((file) => file.endsWith(".ts"))
-    .map((file) => [basename(file, ".ts"), resolve(here, "gen", file)]),
-);
 
 // Elyx draws no SVG masks. Central Icons can draw their shapes directly instead.
 const rawIcons = {
@@ -55,33 +47,6 @@ const noTypeExport = {
       : null,
 };
 
-// A responsive chart measures its box, and Elyx has no size to give it.
-const sizedCharts = {
-  name: "sized-charts",
-  enforce: "pre",
-  transform: {
-    filter: { id: /packages\/ui\/src\/chart\.tsx$/u },
-    handler: (code) => {
-      if (!/^\s+responsive$/mu.test(code)) throw new Error("chart.tsx no longer sets responsive; update sizedCharts.");
-      return { code: code.replace(/^\s+responsive$/mu, "width={480}\nheight={height + AXIS_HEIGHT}"), map: null };
-    },
-  },
-};
-
-// A toast stack waits to hear that it is the page's first, which takes an event Elyx never sends.
-const eagerToasts = {
-  name: "eager-toasts",
-  enforce: "pre",
-  transform: {
-    filter: { id: /packages\/ui\/src\/toast\.tsx$/u },
-    handler: (code) => {
-      const wait = "if (owner !== id) return null;";
-      if (!code.includes(wait)) throw new Error("toast.tsx no longer waits for its owner; update eagerToasts.");
-      return { code: code.replace(wait, "void owner;"), map: null };
-    },
-  },
-};
-
 export default defineConfig({
   root: here,
   cacheDir: resolve(tmpdir(), "nyte-nds-design-vite"),
@@ -89,8 +54,6 @@ export default defineConfig({
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
     inlineFileIcons,
-    sizedCharts,
-    eagerToasts,
     rawIcons,
     noTypeExport,
     stylex.vite({ useCSSLayers: true, lightningcssOptions: { targets: { chrome: 123 << 16 } } }),
@@ -111,7 +74,7 @@ export default defineConfig({
     cssCodeSplit: false,
     assetsInlineLimit: 0,
     lib: {
-      entry: { ...entry, primitives: resolve(here, "primitives.tsx"), "surface-theme": resolve(here, "surface-theme.ts") },
+      entry: { primitives: resolve(here, "primitives.tsx"), "surface-theme": resolve(here, "surface-theme.ts") },
       formats: ["es"],
       fileName: (_, name) => `${name}.js`,
       cssFileName: "nds",
