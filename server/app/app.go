@@ -282,7 +282,7 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	}
 	a.settings = settings.New(st, builtIn, builtInSections)
 	a.extensions = extensions.New(st, a.settings, a.chats)
-	a.imports = imports.New(imports.Options{Store: st, Chats: a.chats, Models: a.models, Workspaces: a.workspaces, Home: opts.Home, Getenv: os.Getenv})
+	a.imports = imports.New(imports.Options{Store: st, Chats: a.chats, Models: a.models, Workspaces: a.workspaces, Attachments: opts.Attachments, Home: opts.Home, Getenv: os.Getenv})
 	a.moves = moves.New(moves.Options{Dir: opts.Moves, Attachments: opts.Attachments, Store: st, Files: a.files, Chats: a.chats, Models: a.models, Workspaces: a.workspaces})
 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -403,6 +403,13 @@ func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 	}
 
 	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.moves.Expire(ctx, now.Add(-packagesKeptFor)), a.secrets.Expire(), a.store.Checkpoint(ctx))
+}
+
+// Port brings the chats of Nyte 0.3 and before over from path, its database.
+func (a *App) Port(ctx context.Context, path string, log *slog.Logger) {
+	if err := a.imports.Port(ctx, path, log); err != nil && ctx.Err() == nil {
+		log.Error("couldn't bring over the chats of the old Nyte; the server tries again when it starts next", "error", err)
+	}
 }
 
 func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
@@ -615,18 +622,19 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 }
 
 var builtIn = []settings.Declaration{
-	{ID: "chats.settle_after", Title: "Settle stopped chats after", Description: "Failed chats and chats you stopped move to Settled once nothing new happens in them for this long.", Page: settings.PageGeneral, Section: "Chats", Type: settings.TypeChoice, Default: []byte(`"7"`), Choices: []settings.Choice{{Value: "1", Title: "1 day"}, {Value: "3", Title: "3 days"}, {Value: "7", Title: "7 days"}, {Value: "14", Title: "14 days"}, {Value: "never", Title: "Never"}}},
-	{ID: "agents.sleep", Title: "Keep the Mac awake", Description: "When the Nyte server keeps the Mac from going to sleep on its own, whatever app is open. While agents work, it does so while a run is working or a paired device is connected, and for 10 minutes after. Always on power adapter, it also does so whenever the Mac is plugged in. Never lets the Mac sleep, which pauses the agents. The display can turn off in every case. Closing the lid or choosing Sleep sleeps it either way: the runs working then pause, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "While agents work"}, {Value: "power_adapter", Title: "Always on power adapter"}, {Value: "pause", Title: "Never"}}},
-	{ID: inlineUISetting, Title: "Inline UI in replies", Description: "Agents may write small interactive views, such as a few numbers side by side, a short table or a control, straight into a reply as a ui code block, which the reply draws in place. Clients that can't draw one show its source.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("false")},
-	{ID: observe.Setting, Title: "Check code after runs", Description: "When a run that changed files ends, the server checks the folders it changed, with their language servers and with the checkers a trusted folder declares, and shows you the errors that are new under the turn. The agent is told nothing.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
-	{ID: "notifications.when", Title: "Notify me when a chat", Description: "Clients notify the owner when a chat needs them, when its run fails, or when it finishes, as chosen here. Choosing none turns notifications off.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
-	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
-	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Description: "The Nyte app's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
+	{ID: inlineUISetting, Title: "Custom blocks in chat", Description: "Let agents render interactive tables, controls, and cards inside chat replies.", Page: settings.PageChats, Section: "Chats", Type: settings.TypeSwitch, Default: []byte("false")},
+	{ID: observe.Setting, Title: "Check code after runs", Description: "Show new type and lint errors after an agent edits files.", Page: settings.PageChats, Section: "Chats", Type: settings.TypeSwitch, Default: []byte("true")},
+	{ID: "chats.settle_after", Title: "Settle stopped chats after", Description: "Applies to stopped and failed chats.", Page: settings.PageChats, Section: "Chats", Type: settings.TypeChoice, Default: []byte(`"7"`), Choices: []settings.Choice{{Value: "1", Title: "1 day"}, {Value: "3", Title: "3 days"}, {Value: "7", Title: "7 days"}, {Value: "14", Title: "14 days"}, {Value: "never", Title: "Never"}}},
+	{ID: "agents.sleep", Title: "Keep Mac awake", Description: "Agents pause when your Mac sleeps. The display can still turn off.", Page: settings.PageServer, Section: "Server", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "While agents work"}, {Value: "power_adapter", Title: "Always on power adapter"}, {Value: "pause", Title: "Never"}}},
+	{ID: "storage.snapshot_days", Title: "Keep run snapshots", Description: "Days to keep file diffs from past runs.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
+	{ID: "notifications.when", Title: "Notify me when a chat", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
+	{ID: "notifications.subagents", Title: "Include subagent chats", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
+	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 }
 
 var builtInSections = []settings.Section{
 	{Title: "Chats", Icon: "bubble"},
+	{Title: "Server", Icon: "server"},
 	{Title: "Notifications", Icon: "bell"},
 	{Title: "Storage", Icon: "archive"},
 }

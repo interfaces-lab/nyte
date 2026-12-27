@@ -193,7 +193,7 @@ func TestListShowsAFolderAndLeavesOutWhatGitIgnores(t *testing.T) {
 	}
 }
 
-func TestEditFillsAnEmptyFileAndTakesTheLinesReadShows(t *testing.T) {
+func TestEditReplacesAFileWithoutOldAndTakesTheLinesReadShows(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -201,10 +201,13 @@ func TestEditFillsAnEmptyFileAndTakesTheLinesReadShows(t *testing.T) {
 		has   string
 		input params
 		left  string
+		says  string
 	}{
-		{name: "an empty file takes the whole text", input: params{"new": "one\n"}, left: "one\n"},
-		{name: "lines of a CRLF file are found as read shows them, and keep its line ends", has: "one\r\ntwo\r\nthree\r\n", input: params{"old": "one\ntwo", "new": "1\n2"}, left: "1\r\n2\r\nthree\r\n"},
-		{name: "a file with text still needs old", has: "one\n", input: params{"new": "two\n"}, left: "one\n"},
+		{name: "an empty file takes the whole text", input: params{"new": "one\n"}, left: "one\n", says: "Replaced all of "},
+		{name: "lines of a CRLF file are found as read shows them, and keep its line ends", has: "one\r\ntwo\r\nthree\r\n", input: params{"old": "one\ntwo", "new": "1\n2"}, left: "1\r\n2\r\nthree\r\n", says: "Edited "},
+		{name: "without old the whole file is replaced", has: "one\ntwo\n", input: params{"new": "three\n"}, left: "three\n", says: "Replaced all of "},
+		{name: "a CRLF file replaced whole keeps its line ends", has: "one\r\ntwo\r\n", input: params{"new": "1\n2\n"}, left: "1\r\n2\r\n", says: "Replaced all of "},
+		{name: "a file that isn't text is not replaced", has: "a\xffb", input: params{"new": "two\n"}, left: "a\xffb", says: "Couldn't edit "},
 	}
 
 	for _, c := range cases {
@@ -216,9 +219,24 @@ func TestEditFillsAnEmptyFileAndTakesTheLinesReadShows(t *testing.T) {
 			c.input["path"] = "notes.txt"
 			saved := calling(t, folder, "edit", c.input).call().End().Decode[message]("entry.message")
 			left, err := os.ReadFile(filepath.Join(folder, "notes.txt"))
-			if err != nil || string(left) != c.left {
-				t.Errorf("edit answered %q (%s) and left %q, %v; want %q", saved.text(), saved.Outcome, left, err, c.left)
+			if err != nil || string(left) != c.left || !strings.HasPrefix(saved.text(), c.says) {
+				t.Errorf("edit answered %q (%s) and left %q, %v; want %q and %q", saved.text(), saved.Outcome, left, err, c.says, c.left)
 			}
 		})
+	}
+}
+
+func TestReplacingAWholeFileRecordsItsChange(t *testing.T) {
+	t.Parallel()
+
+	folder := realTempDir(t)
+	write(t, folder, map[string]string{"notes.txt": "one\ntwo\n"})
+	edits := calling(t, folder, "edit", params{"path": "notes.txt", "new": "one\nthree\nfour\n"}).call().End().Decode[[]struct {
+		Status  string `json:"status"`
+		Added   int    `json:"added"`
+		Removed int    `json:"removed"`
+	}]("entry.message.edits")
+	if len(edits) != 1 || edits[0].Status != "modified" || edits[0].Added != 2 || edits[0].Removed != 1 {
+		t.Errorf("replacing a file recorded %+v, want it modified with 2 lines added and 1 removed", edits)
 	}
 }

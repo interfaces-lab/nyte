@@ -540,9 +540,13 @@ func (v *view) overlay(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// A stop that comes late is no longer the owner's, and leaves them held.
+		c.mu.Lock()
+		steersFree := v.going.Status == store.RunStopping && work != nil && work.byOwner && !work.heldBefore
+		c.mu.Unlock()
 		at := v.goingAt()
-		if run := v.change.Runs[at]; !reflect.DeepEqual(run.Waiting, waiting) || !reflect.DeepEqual(run.Retry, retry) {
-			run.Waiting, run.Retry = waiting, retry
+		if run := v.change.Runs[at]; !reflect.DeepEqual(run.Waiting, waiting) || !reflect.DeepEqual(run.Retry, retry) || run.SteersFree != steersFree {
+			run.Waiting, run.Retry, run.SteersFree = waiting, retry, steersFree
 			v.change.Runs = slices.Clone(v.change.Runs)
 			v.change.Runs[at] = run
 		}

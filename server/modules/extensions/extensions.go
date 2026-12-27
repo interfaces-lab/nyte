@@ -29,15 +29,16 @@ var (
 )
 
 type Tool struct {
-	Name         string         `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 64 bytes, unique among the server's tools and every extension's"`
-	Title        string         `json:"title,omitzero" jsonschema:"what a client calls the tool, such as Read or Open page"`
-	Description  string         `json:"description" jsonschema:"what the model is told the tool does"`
-	Input        api.JSONObject `json:"input" jsonschema:"the JSON Schema of the tool's input, an object"`
-	Kind         chats.ToolKind `json:"kind,omitzero" jsonschema:"what the tool does, for a client to choose how to show it; other when left out"`
-	Subject      string         `json:"subject,omitzero" jsonschema:"the input property that names what a call acts on, such as path, command or url; a client shows its value beside the title"`
-	Extension    string         `json:"extension,omitzero" jsonschema:"the extension that runs it; absent for the server's own tools"`
-	Exposure     Exposure       `json:"exposure,omitzero" jsonschema:"who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"`
-	StreamsInput bool           `json:"streams_input,omitzero" jsonschema:"show each call's input as the live item tool_input while the model writes it, so a client can draw from it before the call runs"`
+	Name          string         `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 64 bytes, unique among the server's tools and every extension's"`
+	Title         string         `json:"title,omitzero" jsonschema:"what a client calls the tool, such as Read or Open page"`
+	Description   string         `json:"description" jsonschema:"what the model is told the tool does"`
+	Input         api.JSONObject `json:"input" jsonschema:"the JSON Schema of the tool's input, an object"`
+	Kind          chats.ToolKind `json:"kind,omitzero" jsonschema:"what the tool does, for a client to choose how to show it; other when left out"`
+	Subject       string         `json:"subject,omitzero" jsonschema:"the input property that names what a call acts on, such as path, command or url; a client shows its value beside the title"`
+	Extension     string         `json:"extension,omitzero" jsonschema:"the extension that runs it; absent for the server's own tools"`
+	Exposure      Exposure       `json:"exposure,omitzero" jsonschema:"who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"`
+	ExecutionMode ExecutionMode  `json:"execution_mode,omitzero" jsonschema:"whether a call may run at once with the others of its message: parallel, or sequential for a tool that changes something or waits for the owner, which has every call of a message that calls it run one by one, in order; parallel when left out"`
+	StreamsInput  bool           `json:"streams_input,omitzero" jsonschema:"show each call's input as the live item tool_input while the model writes it, so a client can draw from it before the call runs"`
 }
 
 type Exposure string
@@ -49,6 +50,17 @@ const (
 
 func (Exposure) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ExposureModel, ExposureCode}}
+}
+
+type ExecutionMode string
+
+const (
+	ExecutionParallel   ExecutionMode = "parallel"
+	ExecutionSequential ExecutionMode = "sequential"
+)
+
+func (ExecutionMode) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{ExecutionParallel, ExecutionSequential}}
 }
 
 type Command struct {

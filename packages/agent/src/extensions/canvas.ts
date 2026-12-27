@@ -71,6 +71,7 @@ export const canvasExtension = (skillDir: string): Extension => {
           name: "canvas_render",
           title: "Canvas",
           kind: "render",
+          execution_mode: "sequential",
           subject: "title",
           streams_input: true,
           description: `Show the user a chart, table, dashboard or diagram inline in the chat. Read the canvas skill (${skill}) before your first one.`,

@@ -79,7 +79,7 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 
 	node := Node[T]{ID: entry, Chat: chat, Number: int(number), Parent: parent, Run: run, At: time.Now().UTC(), Sequence: Sequence(sequence), Body: body}
 	tx.outlines.from.wrote(chat, node.Number)
-	err = tx.write.InsertEntry(ctx, db.InsertEntryParams{
+	err = tx.insertEntry(ctx, db.InsertEntryParams{
 		ID:       node.ID,
 		Chat:     chat,
 		Parent:   parent,
@@ -94,6 +94,14 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 		return Node[T]{}, fmt.Errorf("append entry %s: %w", entry, ErrEntryExists)
 	}
 	return node, err
+}
+
+// insertEntry writes an entry, and keeps in entry_files that it may carry a file.
+func (tx *Tx) insertEntry(ctx context.Context, entry db.InsertEntryParams) error {
+	if err := tx.write.InsertEntry(ctx, entry); err != nil || !strings.Contains(entry.Body, `"type":"file"`) {
+		return err
+	}
+	return tx.write.InsertEntryFiles(ctx, entry.ID)
 }
 
 func Lookup[T any](ctx context.Context, from Reader, entry id.Entry) (Node[T], bool, error) {

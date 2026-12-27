@@ -212,6 +212,7 @@ export function codemodeExtension(namespaces: Namespaces): Extension {
           name: TOOL,
           title: "Script",
           kind: "script",
+          execution_mode: "sequential",
           description: DESCRIPTION,
           input: {
             type: "object",

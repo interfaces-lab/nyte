@@ -265,6 +265,19 @@ test("the browser tool runs its action in the browser of the owner's client", as
   }
 });
 
+test("tools that change something or wait for the owner run in order, and reading the web doesn't", async () => {
+  await expect.poll(toolNames).toContain("web_fetch");
+  const { tools } = await active().engine.call("tools.list", {});
+  const inOrder = tools.flatMap((tool) =>
+    tool.extension !== undefined && tool.execution_mode === "sequential" ? [tool.name] : [],
+  );
+  expect(inOrder).toEqual(
+    expect.arrayContaining(["browser", "canvas_render", "question", "request_secret"]),
+  );
+  expect(inOrder).not.toContain("web_search");
+  expect(inOrder).not.toContain("web_fetch");
+});
+
 test("canvas_render rejects a non-integer height and draws with an integer height", async () => {
   await expect.poll(toolNames).toContain("canvas_render");
 

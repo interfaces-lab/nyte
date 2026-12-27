@@ -12,8 +12,7 @@ export function agentUpdatesExtension(onAutomatic: (on: boolean) => void): Exten
         {
           id: AUTOMATIC,
           title: "Update agents automatically",
-          description:
-            "Installs a release of Claude Code or Codex once it has been out for a day, while no chat uses an agent.",
+          description: "Updates Claude Code and Codex when idle.",
           page: "models",
           section: "Agent Updates",
           type: "switch",

@@ -1,5 +1,5 @@
 {
-  "revision": 34,
+  "revision": 36,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -18,6 +18,7 @@
     "chats.Row.project": 1,
     "chats.Row.settled": 1,
     "chats.RunView.observation": 11,
+    "chats.RunView.steers_free": 35,
     "chats.Turn.job": 9,
     "chats.Turn.sent_by": 17,
     "chats.UsageChat.project": 1,
@@ -124,6 +125,7 @@
     "documents.save.params.id": 27,
     "documents.states": 20,
     "extensions.MCPView.signed_in": 18,
+    "extensions.Tool.execution_mode": 36,
     "files.list": 7,
     "files.replace": 33,
     "git.check_commit": 27,
@@ -158,6 +160,8 @@
     "moves.open": 26,
     "moves.pack": 26,
     "moves.remote": 26,
+    "ports.check": 31,
+    "ports.forwards": 31,
     "problems.watch": 25,
     "profile.capture": 11,
     "profile.lines": 11,

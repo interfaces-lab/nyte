@@ -28,6 +28,7 @@ export const secretsExtension = (): Extension => ({
         name: "request_secret",
         title: "Ask for a secret",
         kind: "ask",
+        execution_mode: "sequential",
         subject: "label",
         description:
           "Ask the owner for an API key, token or password. Answers with the path of a private file that holds it. Read the file only in the command that needs it, and never print it.",

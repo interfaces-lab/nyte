@@ -184,8 +184,11 @@ UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 -- name: NextNumber :one
 SELECT CAST(coalesce(max(number), 0) + 1 AS INTEGER) FROM entries INDEXED BY entries_chat_outline WHERE chat = sqlc.arg(chat);
 
+-- name: InsertEntryFiles :exec
+INSERT INTO entry_files (entry) VALUES (sqlc.arg(entry));
+
 -- name: InsertEntry :exec
--- RETURNING would make SQLite keep a copy of every page the insert changes.
+-- RETURNING or a trigger would make SQLite keep a copy of every page the insert changes.
 INSERT INTO entries (id, chat, parent, at, body, number, sequence, run)
 VALUES (
 	sqlc.arg(id),

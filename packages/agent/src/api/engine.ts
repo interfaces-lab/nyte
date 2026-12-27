@@ -757,6 +757,9 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       const streaming = new Set(
         offered.filter((tool) => tool.streams_input === true).map((tool) => tool.name),
       );
+      const sequentialTools = new Set(
+        offered.filter((tool) => tool.execution_mode === "sequential").map((tool) => tool.name),
+      );
       const expiresSoon = model.api === "anthropic-messages";
       const transcript = await buildTranscript(
         turn.history,
@@ -849,6 +852,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       try {
         await runLoop(transcript, host, signal, {
           contextWindow: model.contextWindow,
+          sequentialTools,
           clock: options.clock,
         });
       } finally {

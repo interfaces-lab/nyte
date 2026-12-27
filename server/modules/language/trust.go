@@ -126,7 +126,11 @@ func (l *Language) choose(ctx context.Context, t target, s *server) (choice, err
 			return guarded(where)
 		}
 	}
-	row := *declared.started(s, t.folder)
+	row := *s
+	if s.trusted != nil {
+		s.trusted(argv[0], &row)
+	}
+	row = *declared.started(&row, t.folder)
 	if row.starts.id != "" {
 		needs = append(needs, t.folder)
 	}
@@ -484,7 +488,7 @@ const told = 3
 // guardTypeScript names the owner's TypeScript to typescript-language-server,
 // which otherwise loads the folder's. Neither it nor tsserver loads the plugins
 // that a tsconfig.json names. tsc and tsgo have TypeScript in them, and run a
-// project's content mappers only with --runExternalCode.
+// project's content mappers only when trustedTypeScript tells them to.
 func guardTypeScript(g *guard, program string, row *server) (why string) {
 	if filepath.Base(program) != "typescript-language-server" {
 		return ""
@@ -542,6 +546,15 @@ func (g *guard) typescript(program string) string {
 		}
 	}
 	return ""
+}
+
+// trustedTypeScript has tsc and tsgo run the content mappers a tsconfig.json
+// names: programs of the project's that make TypeScript of its other files.
+// typescript-language-server has a TypeScript without them.
+func trustedTypeScript(program string, row *server) {
+	if filepath.Base(program) != "typescript-language-server" {
+		row.options = merged(row.options, api.JSONObject(`{"runExternalCode": true}`))
+	}
 }
 
 // guardPython names the owner's Python to pyright, which otherwise asks the one

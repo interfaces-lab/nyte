@@ -1,9 +1,12 @@
 package fsevents_test
 
 import (
+	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +85,64 @@ func write(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAKilledProcessLeavesNoFolderToTheNext(t *testing.T) {
+	t.Parallel()
+	const watched = "NYTE_TEST_WATCHED"
+	if dir := os.Getenv(watched); dir != "" {
+		watch(t, fsevents.Options{Paths: []string{dir}}, func([]fsevents.Event) {})
+		fmt.Println("watching")
+		select {}
+	}
+
+	dir, temporary := t.TempDir(), t.TempDir()
+	start := func() *exec.Cmd {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+		child.Env = append(os.Environ(), watched+"="+dir, "TMPDIR="+temporary)
+		out, err := child.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = child.Process.Kill(), child.Wait() })
+		if line, err := bufio.NewReader(out).ReadString('\n'); line != "watching\n" {
+			t.Fatalf("the child said %q: %v", line, err)
+		}
+		return child
+	}
+	folders := func() []string {
+		found, err := filepath.Glob(filepath.Join(temporary, "nyte-fsevents-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+
+	living := start()
+	killed := start()
+	if err := killed.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = killed.Wait()
+	if found := folders(); len(found) != 2 {
+		t.Fatalf("before the next process, the folders are %v, want 2", found)
+	}
+
+	next := start()
+	found := folders()
+	if len(found) != 2 {
+		t.Fatalf("the folders are %v, want those of the 2 living processes", found)
+	}
+	for _, child := range []*exec.Cmd{living, next} {
+		if !slices.ContainsFunc(found, func(path string) bool {
+			return strings.HasPrefix(filepath.Base(path), fmt.Sprintf("nyte-fsevents-%d-", child.Process.Pid))
+		}) {
+			t.Fatalf("the folders are %v, want one of process %d", found, child.Process.Pid)
+		}
 	}
 }
 

@@ -71,6 +71,7 @@ export const browserExtension = (): Extension => ({
         name: "browser",
         title: "Browser",
         kind: "browse",
+        execution_mode: "sequential",
         subject: "action",
         description: `Operate pages in the owner's browser: try the site you are building, click through a flow, use the owner's sign-in or take a screenshot. To read a link use web_fetch, and open it here only when that fails.
 - open and navigate answer with a snapshot: the page as text, with the refs click, type, press, scroll and evaluate act on. Those answer with what changed, so take a new snapshot only to read the whole page.

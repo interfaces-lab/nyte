@@ -52,7 +52,7 @@ func CopyPath(ctx context.Context, tx *Tx, original Original, to id.Chat) error 
 			runs[row.Run] = run
 		}
 
-		if err := tx.write.InsertEntry(ctx, db.InsertEntryParams{ID: copied, Chat: to, Number: int64(i) + 1, Parent: parent, At: row.At, Body: row.Body, Sequence: sequence, Run: run}); err != nil {
+		if err := tx.insertEntry(ctx, db.InsertEntryParams{ID: copied, Chat: to, Number: int64(i) + 1, Parent: parent, At: row.At, Body: row.Body, Sequence: sequence, Run: run}); err != nil {
 			return err
 		}
 		parent = &copied

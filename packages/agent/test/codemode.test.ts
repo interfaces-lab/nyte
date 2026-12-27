@@ -156,6 +156,7 @@ test("a codemode MCP server's tools are for scripts only, which find them by its
   const { tools } = await active().engine.call("tools.list", {});
 
   expect(tools.find((tool) => tool.name === "mcp__fake__echo_back")?.exposure).toBe("code");
+  expect(tools.find((tool) => tool.name === "codemode")?.execution_mode).toBe("sequential");
 
   const { result, prompt } = await script(`
     let refused = "";

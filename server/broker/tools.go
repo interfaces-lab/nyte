@@ -50,7 +50,7 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 
 type editInput struct {
 	Path string `json:"path" jsonschema:"absolute, relative to the chat's folder, or under ~"`
-	Old  string `json:"old,omitzero" jsonschema:"the exact text to replace, found once unless all is set; leave it out to make a file or fill an empty one"`
+	Old  string `json:"old,omitzero" jsonschema:"the exact text to replace, found once unless all is set; leave it out to make a file or replace all of it"`
 	New  string `json:"new" jsonschema:"the new text, or a new file's whole text"`
 	All  bool   `json:"all,omitzero"`
 }
@@ -64,14 +64,14 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 	replaced := 0
 	before, after, err := b.files.Edit(path, func(data []byte) ([]byte, error) {
 		switch {
-		case input.Old == "" && len(data) > 0:
-			return nil, errors.New("it is already there; give old to change it")
+		case !utf8.Valid(data):
+			return nil, errors.New("it is not text")
+		case input.Old == "" && bytes.Contains(data, []byte("\r\n")):
+			return withCRLF([]byte(input.New)), nil
 		case input.Old == "":
 			return []byte(input.New), nil
 		case data == nil:
 			return nil, errors.New("it is not there; leave old out to make it")
-		case !utf8.Valid(data):
-			return nil, errors.New("it is not text")
 		}
 
 		old, text := []byte(input.Old), []byte(input.New)
@@ -99,10 +99,12 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 	}
 	call.Wrote(wrote)
 
-	if before == nil {
+	switch {
+	case before == nil:
 		return "Made " + path + ".", chats.OutcomeOK
-	}
-	if replaced == 1 {
+	case input.Old == "":
+		return "Replaced all of " + path + ".", chats.OutcomeOK
+	case replaced == 1:
 		return "Edited " + path + ".", chats.OutcomeOK
 	}
 	return fmt.Sprintf("Edited %s in %d places.", path, replaced), chats.OutcomeOK
@@ -176,18 +178,33 @@ func (b *Broker) send(ctx context.Context, call *chats.ToolCall, input sendInput
 	return fmt.Sprintf("Sent to %s. Its report will arrive as a message, or take it with await.", input.Chat), chats.OutcomeOK
 }
 
+// awaitedID is a chat's ID to the model, and is parsed in await so that a job's
+// ID, which models give too, gets an answer of its own.
+type awaitedID string
+
 type awaitInput struct {
-	Chat    id.Chat `json:"chat" jsonschema:"the subagent's chat ID"`
-	Timeout int     `json:"timeout,omitzero" jsonschema:"seconds to wait; until it is done when left out"`
+	Chat    awaitedID `json:"chat" jsonschema:"the subagent's chat ID"`
+	Timeout int       `json:"timeout,omitzero" jsonschema:"seconds to wait; until it is done when left out"`
 }
 
 func (b *Broker) await(ctx context.Context, call *chats.ToolCall, input awaitInput) (string, chats.Outcome) {
-	awaited, err := b.chats.AwaitSubagent(ctx, call, input.Chat, time.Duration(input.Timeout)*time.Second)
+	var (
+		job  id.Terminal
+		chat id.Chat
+	)
+	if job.UnmarshalText([]byte(input.Chat)) == nil {
+		return fmt.Sprintf("%s is a background job, not a subagent. Read or stop it with job, or end your turn: its result arrives as a message once it ends.", job), chats.OutcomeError
+	}
+	if err := chat.UnmarshalText([]byte(input.Chat)); err != nil {
+		return "The input doesn't fit await: " + err.Error(), chats.OutcomeError
+	}
+
+	awaited, err := b.chats.AwaitSubagent(ctx, call, chat, time.Duration(input.Timeout)*time.Second)
 	if err != nil {
 		return "Couldn't wait for it: " + err.Error(), chats.OutcomeError
 	}
 	if awaited.Working {
-		return fmt.Sprintf("%s is still working. Its report will arrive as a message.", input.Chat), chats.OutcomeOK
+		return fmt.Sprintf("%s is still working. Its report will arrive as a message.", chat), chats.OutcomeOK
 	}
 	return awaited.Report, awaited.Outcome
 }

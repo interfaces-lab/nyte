@@ -471,6 +471,7 @@ export interface ChatsRunView {
   partial?: boolean;
   waiting?: ChatsWaiting;
   retry?: ChatsRetry;
+  steers_free?: boolean;
   observation?: ChatsObservation;
 }
 export interface ChatsSpan {
@@ -972,6 +973,7 @@ export interface ExtensionsCommandOption {
   label: string;
   description?: string;
 }
+export type ExtensionsExecutionMode = "parallel" | "sequential";
 export type ExtensionsExposure = "model" | "code";
 export interface ExtensionsImage {
   data: string;
@@ -1045,6 +1047,7 @@ export interface ExtensionsTool {
   subject?: string;
   extension?: string;
   exposure?: ExtensionsExposure;
+  execution_mode?: ExtensionsExecutionMode;
   streams_input?: boolean;
 }
 export interface FrameCancel {
@@ -1233,9 +1236,21 @@ export interface ModelsWindow {
   window_minutes?: number;
 }
 export type ModelsWire = "openai-completions" | "openai-responses" | "anthropic-messages";
+export interface PortsChecked {
+  open: boolean;
+}
 export interface PortsForward {
   ticket: string;
   expires: string;
+}
+export interface PortsForwarded {
+  port: number;
+  host: string;
+  device?: string;
+  connections: number;
+}
+export interface PortsForwards {
+  forwards: PortsForwarded[];
 }
 export interface PortsListening {
   ports: PortsPort[];
@@ -1330,7 +1345,7 @@ export interface SettingsDeclaration {
   max?: number;
 }
 export type SettingsIcon = "agent" | "apps" | "archive" | "at" | "atom" | "bell" | "bolt" | "book" | "box-3d" | "brackets" | "browser" | "bubble" | "bug" | "camera" | "canvas-grid" | "chart" | "circles" | "clock" | "cloud" | "code-brackets" | "command" | "computer" | "console" | "cube" | "cursor-click" | "devices" | "diff" | "eye" | "file" | "filters" | "folder" | "git" | "git-branch" | "globe" | "hourglass" | "imac" | "key" | "keyboard" | "laptop" | "layers" | "lightbulb" | "list" | "lock" | "mcp" | "moon" | "paperclip" | "pencil" | "phone" | "plan" | "ruler" | "script" | "search" | "server" | "settings" | "shield" | "skills" | "sparkle" | "square-checklist" | "star" | "test-tube" | "trending" | "user" | "user-key" | "website" | "window-app" | "writing";
-export type SettingsPage = "general" | "appearance" | "models" | "notifications" | "server";
+export type SettingsPage = "general" | "appearance" | "chats" | "models" | "notifications" | "server";
 export interface SettingsSection {
   title: string;
   icon: SettingsIcon;
@@ -3818,12 +3833,24 @@ export interface Methods {
       remote?: string;
     };
   };
+  "ports.check": {
+    params: {
+      port: number;
+      host?: string;
+    };
+    result: PortsChecked;
+  };
   "ports.forward": {
     params: {
       port: number;
       host?: string;
     };
     result: PortsForward;
+  };
+  "ports.forwards": {
+    params: {};
+    events: PortsForwards;
+    result: {};
   };
   "ports.watch": {
     params: {};
@@ -5447,7 +5474,18 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 26,
     "repeatable": true
   },
-  "ports.forward": {},
+  "ports.check": {
+    "since": 31,
+    "repeatable": true
+  },
+  "ports.forward": {
+    "repeatable": true
+  },
+  "ports.forwards": {
+    "since": 31,
+    "repeatable": true,
+    "stream": true
+  },
   "ports.watch": {
     "repeatable": true,
     "stream": true
@@ -5676,4 +5714,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":34,"oldestServer":0} as const;
+export const api = {"revision":36,"oldestServer":0} as const;

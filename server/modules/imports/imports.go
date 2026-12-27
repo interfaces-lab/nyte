@@ -36,6 +36,8 @@ type Options struct {
 	Chats      *chats.Chats
 	Models     *models.Models
 	Workspaces *workspaces.Workspaces
+	// Attachments is the folder the files of the chats' messages are kept in.
+	Attachments string
 	// Home is the owner's home folder, where ~/.claude and ~/.codex are.
 	Home   string
 	Getenv func(string) string

@@ -34,7 +34,7 @@ export const searchSettings: SettingsDeclaration[] = [
   {
     id: SEARCH_PROVIDER_SETTING,
     title: "Web search provider",
-    description: "Where web_search sends queries. Each works without a key, rate limited.",
+    description: "Search provider for agents. Rate limited without an API key.",
     page: "models",
     section: SECTION,
     type: "choice",
@@ -44,7 +44,6 @@ export const searchSettings: SettingsDeclaration[] = [
   ...PROVIDERS.map((known): SettingsDeclaration => ({
     id: searchKeySetting(known.id),
     title: `${known.name} API key`,
-    description: `Used while ${known.name} is the web search provider.`,
     page: "models",
     section: SECTION,
     type: "secret",

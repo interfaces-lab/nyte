@@ -1421,7 +1421,7 @@ type InsertEntryParams struct {
 	Run      id.Run
 }
 
-// RETURNING would make SQLite keep a copy of every page the insert changes.
+// RETURNING or a trigger would make SQLite keep a copy of every page the insert changes.
 func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error {
 	_, err := q.db.ExecContext(ctx, insertEntry,
 		arg.ID,
@@ -1433,6 +1433,15 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 		arg.Sequence,
 		arg.Run,
 	)
+	return err
+}
+
+const insertEntryFiles = `-- name: InsertEntryFiles :exec
+INSERT INTO entry_files (entry) VALUES (?1)
+`
+
+func (q *Queries) InsertEntryFiles(ctx context.Context, entry id.Entry) error {
+	_, err := q.db.ExecContext(ctx, insertEntryFiles, entry)
 	return err
 }
 

@@ -33,6 +33,16 @@ const calls = (...ids: string[]): AssistantMessage =>
     })),
   });
 
+const callsTools = (...names: string[]): AssistantMessage =>
+  says("", {
+    content: names.map((name, index): ToolCallPart => ({
+      type: "tool_call",
+      id: String(index),
+      name,
+      input: {},
+    })),
+  });
+
 const fails = (failure: Failure): AssistantMessage => says("", { failure });
 const user = (text: string): UserMessage => ({ role: "user", content: [{ type: "text", text }] });
 const result = (call: ToolCallPart, text: string, failed = false): ToolResultMessage => ({
@@ -115,6 +125,41 @@ test("a response's calls are started together", async () => {
   });
   await runLoop([user("go")], model, going);
   expect(started).toEqual(["a", "b"]);
+});
+
+test("a response that calls a sequential tool has all its calls run one by one, in order", async () => {
+  const log: string[] = [];
+  const model = host([callsTools("read", "edit", "read"), says("done")], {
+    async callTool(call) {
+      log.push(`start ${call.id}`);
+      await new Promise(setImmediate);
+      log.push(`end ${call.id}`);
+      return result(call, "ran");
+    },
+  });
+  const added = await runLoop([user("go")], model, going, { sequentialTools: new Set(["edit"]) });
+  expect(log).toEqual(["start 0", "end 0", "start 1", "end 1", "start 2", "end 2"]);
+  expect(added.flatMap((message) => (message.role === "tool" ? [message.call] : []))).toEqual([
+    "0",
+    "1",
+    "2",
+  ]);
+});
+
+test("a run stopped during a sequential call starts none of the calls after it", async () => {
+  const stopping = new AbortController();
+  const started: string[] = [];
+  const model = host([callsTools("edit", "edit")], {
+    async callTool(call) {
+      started.push(call.id);
+      stopping.abort(new Error("stopped"));
+      return result(call, "ran");
+    },
+  });
+  await expect(
+    runLoop([user("go")], model, stopping.signal, { sequentialTools: new Set(["edit"]) }),
+  ).rejects.toThrow("stopped");
+  expect(started).toEqual(["0"]);
 });
 
 test("a message steered in after the last response is answered too", async () => {

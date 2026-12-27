@@ -531,3 +531,21 @@ func TestTheOwnerCanSteerADelegatedChat(t *testing.T) {
 		t.Errorf("the delegate call answered %+v", got)
 	}
 }
+
+func TestToolsThatOnlyReadOrWaitRunAtOnce(t *testing.T) {
+	t.Parallel()
+
+	var atOnce []string
+	for _, listed := range connect(t).owner.Call("tools.list", params{}).Decode[[]struct {
+		Name          string `json:"name"`
+		ExecutionMode string `json:"execution_mode"`
+	}]("tools") {
+		if listed.ExecutionMode != "sequential" {
+			atOnce = append(atOnce, listed.Name)
+		}
+	}
+	slices.Sort(atOnce)
+	if want := []string{"await", "list", "read", "read_agent", "thread_list"}; !slices.Equal(atOnce, want) {
+		t.Errorf("the tools that run at once are %q, want %q", atOnce, want)
+	}
+}

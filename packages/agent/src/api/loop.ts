@@ -26,6 +26,7 @@ export interface Clock {
 
 export interface LoopOptions {
   readonly contextWindow?: number;
+  readonly sequentialTools?: ReadonlySet<string>;
   readonly clock?: Clock;
 }
 
@@ -141,17 +142,31 @@ export async function runLoop(
       options.contextWindow !== undefined &&
       totalTokens > options.contextWindow * COMPACT_THRESHOLD_RATIO;
     const toolCalls = message.content.filter((part) => part.type === "tool_call");
-    const results = await Promise.all(
-      toolCalls.map((call) => {
-        if (message.stop === "length") return host.refuseTool(call, CUT_OFF_TOOL_CALL_REASON);
-        if (call.inputError !== undefined) return host.refuseTool(call, call.inputError);
-        return host.callTool(call, signal);
-      }),
-    );
+    const runCall = (call: ToolCallPart): Promise<ToolResultMessage> => {
+      if (message.stop === "length") return host.refuseTool(call, CUT_OFF_TOOL_CALL_REASON);
+      if (call.inputError !== undefined) return host.refuseTool(call, call.inputError);
+      return host.callTool(call, signal);
+    };
+    const results = toolCalls.some((call) => options.sequentialTools?.has(call.name))
+      ? await runInOrder(toolCalls, runCall, signal)
+      : await Promise.all(toolCalls.map(runCall));
     const steered = await host.takeSteered();
     const step = [message, ...results, ...steered];
     transcript.push(...step);
     added.push(...step);
     if (results.length === 0 && steered.length === 0) return added;
   }
+}
+
+async function runInOrder(
+  calls: readonly ToolCallPart[],
+  runCall: (call: ToolCallPart) => Promise<ToolResultMessage>,
+  signal: AbortSignal,
+): Promise<ToolResultMessage[]> {
+  const results: ToolResultMessage[] = [];
+  for (const call of calls) {
+    signal.throwIfAborted();
+    results.push(await runCall(call));
+  }
+  return results;
 }

@@ -188,6 +188,35 @@ func TestStoppingARunTriedAgainLeavesTheQueueItsFailureHeld(t *testing.T) {
 	})
 }
 
+func TestARunTheOwnerStopsSaysWhetherTheSteersWaitingAreHeld(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		before func(*scene)
+		free   bool
+	}{
+		"a steer sent the run is free while it stops":                       {func(*scene) {}, true},
+		"a steer a failure held stays held while the run tried again stops": {func(s *scene) { s.failsFor("quota"); s.retry(); s.claims() }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("first", "steer")
+			s.claims()
+			s.say("also", "steer")
+			test.before(s)
+			tool, stopped := s.stopsWhileRunning("c1")
+
+			seen := s.read(s.chat)
+			if last := seen.Runs[len(seen.Runs)-1]; last.Status != "stopping" || !seen.Chat.Held || last.SteersFree != test.free {
+				t.Errorf("the run is %s with held %v and steers_free %v, want it stopping and held with steers_free %v", last.Status, seen.Chat.Held, last.SteersFree, test.free)
+			}
+			s.ends(tool, stopped)
+		})
+	}
+}
+
 func TestStoppingACompactionLeavesAHeldQueue(t *testing.T) {
 	t.Parallel()
 

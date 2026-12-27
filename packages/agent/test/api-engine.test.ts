@@ -36,6 +36,19 @@ function answer(asked: Asked): Reply {
       ],
     };
   }
+  if (asked.said.startsWith("build then read ")) {
+    const path = asked.said.slice("build then read ".length);
+    return {
+      calls: [
+        {
+          id: "call_build",
+          name: "shell",
+          input: { command: `sleep 0.3; echo built > '${path}'` },
+        },
+        { id: "call_read", name: "read", input: { path } },
+      ],
+    };
+  }
   if (asked.said === "overloaded twice" && overloads-- > 0) {
     return { status: 529, error: "Overloaded" };
   }
@@ -357,6 +370,15 @@ test("the model's tool call runs on the server, and a later run replays the chat
   expect(second.run).toMatchObject({ status: "completed" });
   expect(replayed).toContain("run echo from-the-server");
   expect(replayed).toContain("The tool said: from-the-server");
+});
+
+test("a read in the same message as a command sees what the command wrote", async () => {
+  const { chat, events } = await chatOn("acme-messages", "m-1");
+  const { landed } = await rig.ask(chat, events, `build then read ${join(home, "built.txt")}`);
+  expect(landed.filter((line) => line.startsWith("tool"))).toEqual([
+    "tool ok: ",
+    "tool ok: 1\tbuilt",
+  ]);
 });
 
 test("a call shows as its tool while the model still writes its input", async () => {

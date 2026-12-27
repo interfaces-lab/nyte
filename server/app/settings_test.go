@@ -15,7 +15,9 @@ func TestEveryServerSettingSaysWhichPageItGoesOn(t *testing.T) {
 
 	type setting struct {
 		ID      string         `json:"id"`
+		Title   string         `json:"title"`
 		Page    string         `json:"page"`
+		Section string         `json:"section"`
 		Type    string         `json:"type"`
 		Source  string         `json:"source"`
 		Default jsontext.Value `json:"default"`
@@ -29,9 +31,21 @@ func TestEveryServerSettingSaysWhichPageItGoesOn(t *testing.T) {
 			continue
 		}
 		listed[s.ID] = s
-		if !slices.Contains([]string{"general", "appearance", "models", "notifications", "server"}, s.Page) {
+		if !slices.Contains([]string{"general", "appearance", "chats", "models", "notifications", "server"}, s.Page) {
 			t.Errorf("the server's setting %s is on the page %q, want one of the pages clients have", s.ID, s.Page)
 		}
+	}
+
+	for _, id := range []string{"agents.inline_ui", "agents.observe", "chats.settle_after"} {
+		if got := listed[id]; got.Page != "chats" || got.Section != "Chats" {
+			t.Errorf("%s is on page %q section %q, want chats / Chats", id, got.Page, got.Section)
+		}
+	}
+	if got := listed["agents.inline_ui"].Title; got != "Custom blocks in chat" {
+		t.Errorf("agents.inline_ui title is %q, want Custom blocks in chat", got)
+	}
+	if got := listed["agents.sleep"]; got.Page != "server" || got.Section != "Server" {
+		t.Errorf("agents.sleep is on page %q section %q, want server / Server", got.Page, got.Section)
 	}
 
 	when := listed["notifications.when"]

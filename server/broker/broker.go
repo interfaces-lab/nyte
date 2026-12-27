@@ -125,17 +125,17 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 	}
 
 	for _, t := range []tool{
-		bind(extensions.Tool{Name: "delegate", Kind: chats.ToolDelegate, Title: "Delegate", Subject: "task", Description: "Start a subagent on a task, in a chat of its own with the same folder, and wait for its report. If timeout passes or the owner sends a message first, the report arrives later as a message. Give agents that run at once their own files, or a worktree each. Link one in a reply as [short title](agent:<chat ID>)."}, b.delegate),
-		bind(extensions.Tool{Name: "send", Kind: chats.ToolDelegate, Title: "Send", Subject: "chat", Description: "Send a message to a subagent, joining its run or starting one. Its report arrives as a message."}, b.send),
-		bind(extensions.Tool{Name: "await", Kind: chats.ToolDelegate, Title: "Await", Subject: "chat", Description: "Wait for a subagent's report. If timeout passes or the owner sends a message first, it arrives later as a message."}, b.await),
+		bind(extensions.Tool{Name: "delegate", Kind: chats.ToolDelegate, Title: "Delegate", Subject: "task", ExecutionMode: extensions.ExecutionSequential, Description: "Start a subagent on a task, in a chat of its own with the same folder, and wait for its report. If timeout passes or the owner sends a message first, the report arrives later as a message. Give agents that run at once their own files, or a worktree each. The task is all it knows: pass on the owner's words, links and limits as they gave them. Link one in a reply as [short title](agent:<chat ID>)."}, b.delegate),
+		bind(extensions.Tool{Name: "send", Kind: chats.ToolDelegate, Title: "Send", Subject: "chat", ExecutionMode: extensions.ExecutionSequential, Description: "Send a message to a subagent, joining its run or starting one. Its report arrives as a message."}, b.send),
+		bind(extensions.Tool{Name: "await", Kind: chats.ToolDelegate, Title: "Await", Subject: "chat", Description: "Wait for a subagent's report. Takes a chat ID from delegate, not a shell job's ID: read a job with job. If timeout passes or the owner sends a message first, it arrives later as a message."}, b.await),
 		bind(extensions.Tool{Name: "read_agent", Kind: chats.ToolDelegate, Title: "Read agent", Subject: "chat", Description: "Read a subagent's transcript, shortened to its start and latest steps."}, b.readAgent),
-		bind(extensions.Tool{Name: "stop", Kind: chats.ToolDelegate, Title: "Stop agent", Subject: "chat", Description: "Stop a subagent. send gives it work again."}, b.stop),
+		bind(extensions.Tool{Name: "stop", Kind: chats.ToolDelegate, Title: "Stop agent", Subject: "chat", ExecutionMode: extensions.ExecutionSequential, Description: "Stop a subagent. send gives it work again."}, b.stop),
 		bind(extensions.Tool{Name: "read", Kind: chats.ToolRead, Title: "Read", Subject: "path", Description: "Read a text file or an image. Each line comes back as its number, a tab and its text; leave out the number and tab when copying text for edit. Stops at 2000 lines or 32 KB; continue with offset."}, b.readFile),
 		bind(extensions.Tool{Name: "list", Kind: chats.ToolList, Title: "List", Subject: "path", Description: "List a folder. Entries git ignores are left out."}, b.listFolder),
-		bind(extensions.Tool{Name: "edit", Kind: chats.ToolEdit, Title: "Edit", Subject: "path", Description: "Replace old with new in a file, or make a file. Use it instead of shell to change files, so the owner sees what changed."}, b.edit),
-		bind(extensions.Tool{Name: "shell", Kind: chats.ToolShell, Title: "Shell", Subject: "command", Description: "Run a command with /bin/sh. Returns stdout and stderr, cut to the first 8 KB and last 24 KB. Processes left running end when it returns; a command still running after 10 minutes is ended with them, unless timeout gives it longer. Set background to keep a command going as a job, whose result arrives as a message once it ends."}, b.shell),
-		bind(extensions.Tool{Name: "job", Kind: chats.ToolShell, Title: "Job", Subject: "id", Description: "Read a background job's state and output, or stop it."}, b.job),
-		bind(extensions.Tool{Name: "thread_start", Kind: chats.ToolOther, Title: "Start chat", Subject: "title", Description: "Start a separate top-level chat, which doesn't report back. `prompt` is all it knows. Models are named as in `delegate`."}, b.threadStart),
+		bind(extensions.Tool{Name: "edit", Kind: chats.ToolEdit, Title: "Edit", Subject: "path", ExecutionMode: extensions.ExecutionSequential, Description: "Replace old with new in a file, make a file, or with old left out replace a whole file. Use it for every change to a file, also renames across files, instead of sed, scripts or heredocs in shell, so the owner sees what changed."}, b.edit),
+		bind(extensions.Tool{Name: "shell", Kind: chats.ToolShell, Title: "Shell", Subject: "command", ExecutionMode: extensions.ExecutionSequential, Description: "Run a command with /bin/sh. Returns stdout and stderr, cut to the first 8 KB and last 24 KB. Processes left running end when it returns; a command still running after 10 minutes is ended with them, unless timeout gives it longer. Set background to keep a command going as a job, whose result arrives as a message once it ends: end your turn then, rather than sleep or poll."}, b.shell),
+		bind(extensions.Tool{Name: "job", Kind: chats.ToolShell, Title: "Job", Subject: "id", ExecutionMode: extensions.ExecutionSequential, Description: "Read a background job's state and output, or stop it."}, b.job),
+		bind(extensions.Tool{Name: "thread_start", Kind: chats.ToolOther, Title: "Start chat", Subject: "title", ExecutionMode: extensions.ExecutionSequential, Description: "Start a separate top-level chat, which doesn't report back. `prompt` is all it knows. Models are named as in `delegate`."}, b.threadStart),
 		bind(extensions.Tool{Name: "thread_list", Kind: chats.ToolOther, Title: "List chats", Subject: "query", Description: "List other top-level chats, newest first, in this folder unless `everywhere`."}, b.threadList),
 	} {
 		b.tools[t.meta.Name] = t
@@ -275,6 +275,7 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall, I) (string, chats.Outcome)) tool {
 	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[id.Chat]():     id.Chat{}.JSONSchema(),
+		reflect.TypeFor[awaitedID]():   id.Chat{}.JSONSchema(),
 		reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema(),
 		reflect.TypeFor[lineNumber]():  {Type: "integer", Minimum: new(1.0)},
 		reflect.TypeFor[count]():       {Type: "integer", Minimum: new(0.0)},

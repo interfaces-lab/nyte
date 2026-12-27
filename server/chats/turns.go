@@ -103,20 +103,21 @@ type Reply struct {
 }
 
 type RunView struct {
-	ID        id.Run          `json:"id"`
-	Status    store.RunStatus `json:"status,omitzero"`
-	Error     string          `json:"error,omitzero"`
-	Failure   store.Failure   `json:"failure,omitzero"`
-	CreatedAt time.Time       `json:"created_at"`
-	EndedAt   *time.Time      `json:"ended_at,omitzero"`
-	Before    string          `json:"before,omitzero"`
-	After     string          `json:"after,omitzero"`
-	Changes   *Card           `json:"changes,omitzero"`
-	Usage     *Usage          `json:"usage,omitzero"`
-	ResetsAt  *time.Time      `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets"`
-	Partial   bool            `json:"partial,omitzero"`
-	Waiting   *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
-	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
+	ID         id.Run          `json:"id"`
+	Status     store.RunStatus `json:"status,omitzero"`
+	Error      string          `json:"error,omitzero"`
+	Failure    store.Failure   `json:"failure,omitzero"`
+	CreatedAt  time.Time       `json:"created_at"`
+	EndedAt    *time.Time      `json:"ended_at,omitzero"`
+	Before     string          `json:"before,omitzero"`
+	After      string          `json:"after,omitzero"`
+	Changes    *Card           `json:"changes,omitzero"`
+	Usage      *Usage          `json:"usage,omitzero"`
+	ResetsAt   *time.Time      `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets"`
+	Partial    bool            `json:"partial,omitzero"`
+	Waiting    *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
+	Retry      *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
+	SteersFree bool            `json:"steers_free,omitzero" jsonschema:"while the owner's stop of the run is going and is what holds the queue: the steers the owner sent the run are not held. They start the next run once it has stopped, or come back with its message when it had answered nothing"`
 	// Observation is for the owner. No entry holds it, so no engine is sent it.
 	Observation *Observation `json:"observation,omitzero" jsonschema:"what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off"`
 }

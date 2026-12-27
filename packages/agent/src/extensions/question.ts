@@ -103,6 +103,7 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
         name: QUESTION_TOOL,
         title: "Ask",
         kind: "ask",
+        execution_mode: "sequential",
         description:
           "Ask the user when a decision is theirs. Waits two minutes; then keep working, and the answer arrives as a message. If they dismiss it or leave a question unanswered, use your best judgment.",
         input: questionParameters,

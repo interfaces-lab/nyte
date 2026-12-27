@@ -49,7 +49,7 @@ func InsertTranscript[T any](ctx context.Context, tx *Tx, chat id.Chat, model Mo
 			}
 			written := id.NewEntry()
 			number++
-			if err := tx.write.InsertEntry(ctx, db.InsertEntryParams{ID: written, Chat: chat, Number: number, Parent: parent, At: timestamp(entry.At), Body: string(encoded), Sequence: sequence, Run: run}); err != nil {
+			if err := tx.insertEntry(ctx, db.InsertEntryParams{ID: written, Chat: chat, Number: number, Parent: parent, At: timestamp(entry.At), Body: string(encoded), Sequence: sequence, Run: run}); err != nil {
 				return id.Entry{}, err
 			}
 			if i == 0 {

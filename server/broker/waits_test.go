@@ -143,3 +143,19 @@ func TestAwaitLeavesAnEarlierReportToArrive(t *testing.T) {
 		t.Errorf("the parent's inbox holds the reports %q, want the first run's: await answered with another", got)
 	}
 }
+
+func TestAwaitOfABackgroundJobPointsToTheJobTool(t *testing.T) {
+	t.Parallel()
+
+	parent := connect(t).start("go", nil)
+	job := parent.backgrounds("sleep 600")
+	got := parent.used("await", params{"chat": job})
+	want := job + " is a background job, not a subagent. Read or stop it with job, or end your turn: its result arrives as a message once it ends."
+	if got.Outcome != "error" || got.text() != want {
+		t.Errorf("await of a job answered %q (%s), want the error %q", got.text(), got.Outcome, want)
+	}
+
+	if got := parent.used("await", params{"chat": "soon"}); got.Outcome != "error" || !strings.Contains(got.text(), "isn't a chat ID") {
+		t.Errorf("await of no ID answered %q (%s), want an error saying it isn't a chat ID", got.text(), got.Outcome)
+	}
+}

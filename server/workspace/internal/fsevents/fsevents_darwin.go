@@ -31,6 +31,7 @@ const (
 	utf8Encoding         = 0x08000100
 	maxQueued            = 1 << 16
 	latency              = 0.002
+	cookiesPrefix        = "nyte-fsevents-"
 )
 
 var (
@@ -74,8 +75,21 @@ var load = sync.OnceValue(func() error {
 	purego.RegisterLibFunc(&dispatchSyncF, purego.RTLD_DEFAULT, "dispatch_sync_f")
 	purego.RegisterLibFunc(&dispatchRelease, purego.RTLD_DEFAULT, "dispatch_release")
 	callback = purego.NewCallback(receive)
+	sweep()
 	return nil
 })
+
+// sweep removes the cookie folders of processes that were killed before they
+// closed their streams.
+func sweep() {
+	left, _ := filepath.Glob(filepath.Join(os.TempDir(), cookiesPrefix+"*-*"))
+	for _, dir := range left {
+		owner, _, _ := strings.Cut(strings.TrimPrefix(filepath.Base(dir), cookiesPrefix), "-")
+		if pid, err := strconv.Atoi(owner); err == nil && pid > 0 && errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
 
 type streamContext struct {
 	_    int
@@ -126,7 +140,7 @@ func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 		watched = append(watched, resolved)
 	}
 
-	cookies, err := os.MkdirTemp("", "nyte-fsevents-")
+	cookies, err := os.MkdirTemp("", fmt.Sprintf("%s%d-", cookiesPrefix, os.Getpid()))
 	if err != nil {
 		return nil, err
 	}

@@ -47,13 +47,14 @@ type Page string
 const (
 	PageGeneral       Page = "general"
 	PageAppearance    Page = "appearance"
+	PageChats         Page = "chats"
 	PageModels        Page = "models"
 	PageNotifications Page = "notifications"
 	PageServer        Page = "server"
 )
 
 func (Page) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{PageGeneral, PageAppearance, PageModels, PageNotifications, PageServer}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{PageGeneral, PageAppearance, PageChats, PageModels, PageNotifications, PageServer}}
 }
 
 type Choice struct {

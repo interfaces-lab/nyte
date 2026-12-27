@@ -54,6 +54,17 @@ export function heldSince({
   }
 }
 
+/** Whether the steers the owner sent wait held. Their own stop of a run sends on the steers it had, so those aren't held while it stops. */
+export function holdsSteers({
+  chat,
+  runs,
+}: {
+  readonly chat: { readonly held: boolean };
+  readonly runs: readonly Pick<ChatsRunView, "steers_free">[];
+}): boolean {
+  return chat.held && !runs.some((run) => run.steers_free === true);
+}
+
 export function runSpan(run: Pick<ChatsRunView, "created_at" | "ended_at">): {
   readonly startedAt: number;
   readonly endedAt: number | undefined;

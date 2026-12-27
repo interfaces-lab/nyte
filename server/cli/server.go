@@ -313,6 +313,7 @@ func (e *env) run(opts *runOptions) error {
 	}
 	upkeep.Go(func() { server.Warm(ctx) })
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
+	upkeep.Go(func() { server.Port(ctx, filepath.Join(p.home, "nyte.db"), log) })
 	upkeep.Go(func() { server.KeepAwake(ctx, log) })
 	upkeep.Go(func() { server.WatchMemory(ctx, log) })
 	upkeep.Go(func() { serveProfiles(ctx, log, filepath.Join(p.server, "debug.sock")) })

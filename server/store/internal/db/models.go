@@ -107,7 +107,7 @@ type Entry struct {
 }
 
 type EntryFile struct {
-	Entry string
+	Entry id.Entry
 }
 
 type EntryOutline struct {

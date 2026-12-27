@@ -64,6 +64,8 @@ sql:
               type: Chat
               pointer: true
             nullable: true
+          - column: entry_files.entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: entries.id
             go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: entries.chat

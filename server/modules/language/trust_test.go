@@ -195,6 +195,55 @@ func TestAServerFromThePathRunsInAFolderThatIsNotTrustedWithoutWhatIsTheFolders(
 	}
 }
 
+// A content mapper is a program a tsconfig.json names, which tsc and tsgo run
+// only when they are started with runExternalCode.
+func TestOnlyATrustedFolderHasItsContentMappersRun(t *testing.T) {
+	const mappers = `"runExternalCode"`
+	tests := map[string]struct {
+		files   map[string]string
+		brings  string
+		trusted bool
+		// want is what the server is started with of it, or empty for nothing.
+		want string
+	}{
+		"a trusted folder": {trusted: true, want: mappers + ":true"},
+		"a trusted folder that turns them off": {
+			files:   map[string]string{".nyte/code.json": `{"version": 1, "providers": {"typescript": {"options": {"runExternalCode": false}}}}`},
+			trusted: true, want: mappers + ":false",
+		},
+		"a trusted folder whose server has no mappers": {brings: "typescript-language-server", trusted: true},
+		"a folder nobody trusted":                      {},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			bin, log := t.TempDir(), filepath.Join(t.TempDir(), "started")
+			lsptest.InstallAt(t, filepath.Join(bin, "tsc"), "NYTE_TEST_STARTED='"+log+"'")
+			t.Setenv("PATH", bin+":/usr/bin:/bin")
+			dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": ""})
+			for path, text := range tc.files {
+				writeFile(t, dir, path, text)
+			}
+			if tc.brings != "" {
+				lsptest.Install(t, dir, tc.brings, "NYTE_TEST_STARTED='"+log+"'")
+			}
+			owner := nytetest.New(t).Owner()
+			if tc.trusted {
+				decide(owner, dir, true)
+			}
+
+			owner.Call("language.tokens", params{"folder": dir, "path": "a.ts"}).AssertOK()
+			started, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, options, _ := strings.Cut(string(started), " options=")
+			if tc.want == "" && strings.Contains(options, mappers) || !strings.Contains(options, tc.want) {
+				t.Errorf("the server was started with %s, want %q of %s in it", options, tc.want, mappers)
+			}
+		})
+	}
+}
+
 func TestPyrightIsToldOfThePythonOutsideOfAFolderThatIsNotTrusted(t *testing.T) {
 	bin := t.TempDir()
 	lsptest.InstallAt(t, filepath.Join(bin, "basedpyright-langserver"), "NYTE_TEST_LANGUAGE_SERVER=scripted", "NYTE_TEST_SECTIONS=python", "NYTE_TEST_WILL_RENAME=''")
