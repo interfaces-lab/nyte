@@ -612,7 +612,7 @@ func (l *Language) Methods() []api.Method {
 	return []api.Method{
 		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not. Helpers run beside the server for a file where the project installs them in its own node_modules/.bin and the folder is trusted: oxlint and oxfmt for TypeScript and JavaScript. One that formats answers textDocument/formatting and textDocument/rangeFormatting in place of the server. textDocument/codeAction lists the helpers' actions after the server's, each with nyteServer naming the helper, and waits at most 300 ms for them. codeAction/resolve goes to the helper an action names, and workspace/executeCommand to the helper whose commands include the command."+within, l.request),
 		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now."+within, l.edit),
-		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. The diagnostics of the helpers that run beside the server, as language.request says, follow the server's, once the server has sent its first. A helper that fails leaves out only its own. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
+		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. The diagnostics of the helpers that run beside the server, as language.request says, follow the server's, once the server has sent its first. A helper that fails leaves out only its own. Where the server isn't installed and a helper can run, the helpers' diagnostics come alone in place of not_found, and the server is looked for again at the next language.restart, workspace.trust or language.assign. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
 		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. A helper is listed when it serves the file and may be started there."+within, l.status, api.Repeatable),
 		api.Define("language.assign", "Serve a file as the language a client assigns it, as an editor's language mode does, in place of the language its name says. language is an LSP language ID, such as typescript, typescriptreact, javascript, go or python: the file is then served by the servers of that language, helpers among them, which every other language method goes by, and opened in them with that ID. One that no server has, such as json or plaintext, has no server serve the file: language.status lists none, and language.request is not_found. Absent, the file is served by its name again. Servers that have the file open close it, and those of its language open it again as that language. A language.diagnostics call that follows the file goes with it: it sends what the servers of the new language find, or an empty list while none serves it. The assignment is kept in the server's memory only, by the file, and is gone after the server restarts: a client sends it again when it opens the file. folder is an absolute path and path is relative to it.", l.assign),
@@ -1099,7 +1099,9 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 // false while a server that publishes what it finds has said nothing of the
 // file yet, so that it has no diagnostics says nothing of the file either. It
 // is false too while no server is started for want of trust, and while none
-// serves the file since the language assigned to it changed. It ends with a
+// serves the file since the language assigned to it changed. While the server
+// is missing and helpers follow the file alone, it is true once one of them
+// has said what it finds. It ends with a
 // DiedError when the file's text is what its server dies of.
 func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool) error) error {
 	return l.follow(ctx, folder, path, func(found []api.JSONObject, checked bool, _ Off) error { return emit(found, checked) })
@@ -1109,7 +1111,8 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 // helpers does, added after. Nothing is said until the server has said
 // something, and the helpers start once it has said what it finds, or a while
 // after, so that they never delay it. One that fails or dies only leaves its own
-// findings out until the text changes.
+// findings out until the text changes. While the server is missing, the
+// helpers that can start follow the file alone.
 func (l *Language) follow(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool, off Off) error) error {
 	t, err := locate(folder, path)
 	if err != nil {
@@ -1128,6 +1131,9 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 		helped  = map[string][]api.JSONObject{}
 		spoke   = make(chan struct{})
 		heard   bool
+		// alone says the server is missing, and the helpers follow the file
+		// without it.
+		alone bool
 	)
 	tell := func() error {
 		if !said {
@@ -1158,12 +1164,13 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 				}
 				started[s.name] = true
 				helping.Go(func() {
-					set := func(found []api.JSONObject) error {
+					set := func(found []api.JSONObject, spoken bool) error {
 						mu.Lock()
 						defer mu.Unlock()
 						if helped[s.name] = found; found == nil {
 							delete(helped, s.name)
 						}
+						checked = checked || alone && spoken
 						return tell()
 					}
 					// One that dies of the text is followed again once the text
@@ -1174,10 +1181,10 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 						if err != nil {
 							return
 						}
-						err = l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.helping(ctx, t, s) }, func(found []api.JSONObject, _ bool, _ Off) error {
-							return set(found)
+						err = l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.helping(ctx, t, s) }, func(found []api.JSONObject, spoken bool, _ Off) error {
+							return set(found, spoken)
 						})
-						if ctx.Err() != nil || set(nil) != nil {
+						if ctx.Err() != nil || set(nil, false) != nil {
 							return
 						}
 						if _, died := errors.AsType[*DiedError](err); died {
@@ -1203,16 +1210,51 @@ func (l *Language) follow(ctx context.Context, folder, path string, emit func(fo
 			}
 		}
 	})
-	return l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.serving(ctx, t) }, func(found []api.JSONObject, spoken bool, now Off) error {
+	for {
+		moved := l.Decisions()
+		err := l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.serving(ctx, t) }, func(found []api.JSONObject, spoken bool, now Off) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if spoken && !heard {
+				heard = true
+				close(spoke)
+			}
+			alone, said, own, checked, off = false, true, found, spoken, now
+			return tell()
+		})
+		// With the server missing, the helpers that can start follow the file
+		// alone until the next decision, when the server is looked for again.
+		helps := false
+		if unserved, ok := errors.AsType[*UnservedError](err); ok && unserved.State == StateMissing && unserved.Server != "" {
+			for s := range l.servers(t) {
+				if !s.helper {
+					continue
+				}
+				if c, err := l.choose(ctx, t, s); err == nil && c.state == "" {
+					helps = true
+				}
+			}
+		}
+		if !helps {
+			return err
+		}
 		mu.Lock()
-		defer mu.Unlock()
-		if spoken && !heard {
+		if !heard {
 			heard = true
 			close(spoke)
 		}
-		said, own, checked, off = true, found, spoken, now
-		return tell()
-	})
+		alone, said, own, checked, off = true, true, nil, alone && checked, Off{}
+		err = tell()
+		mu.Unlock()
+		if err != nil {
+			return err
+		}
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // followOne follows what one server finds in a file, which serve starts. It

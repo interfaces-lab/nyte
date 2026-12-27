@@ -48,6 +48,24 @@ func TestAHelperOnlyOnThePathIsNotStarted(t *testing.T) { //nolint:paralleltest 
 	owner.Call("language.status", at).JSON().Count("servers", 1)
 }
 
+func TestHelpersFollowAFileAloneWhileItsServerIsMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()+":/usr/bin:/bin")
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.js": "use missing\n"})
+	lsptest.Install(t, dir, "oxlint", "NYTE_TEST_NAME=oxlint", "NYTE_TEST_CONFIGURES=1")
+	owner, at := nytetest.Trusting(t), params{"folder": dir, "path": "a.js"}
+
+	found := owner.Watch("language.diagnostics", at)
+	found.Until(func(found *nytetest.JSON) bool {
+		return len(found.Decode[[]any]("diagnostics")) == 1
+	}).Equals("diagnostics.0.source", "oxlint")
+
+	lsptest.Install(t, dir, "typescript-language-server")
+	owner.Call("language.restart", at).AssertOK()
+	found.Until(func(found *nytetest.JSON) bool {
+		return len(found.Decode[[]any]("diagnostics")) == 2
+	}).Equals("diagnostics.0.source", "fake").Equals("diagnostics.1.source", "oxlint")
+}
+
 func TestRestartEndsTheServersOfAFileAndSaysItsConfig(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", ".oxlintrc.json": "{}\n", "a.ts": "use missing\n"})

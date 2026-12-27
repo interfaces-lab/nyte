@@ -17,6 +17,7 @@
 - In Nyte Code, the language chosen for a file also decides which language tools get it. Plain Text, or any language without a tool, turns them off for the file. TypeScript, Oxlint and gopls still read a file by its extension.
 - A Go rename no longer breaks the build in two more cases: a package that imports the name with a dot already has the new name, or the renamed field is in a struct without a name that is written out again elsewhere. Nothing is changed, and the file is listed.
 - **Organize Imports**, in the command menu and the Edit menu or with `⇧⌥O`, removes a file's unused imports and sorts the rest, as its language server does. For Go it also adds the imports that are missing.
+- Oxlint's problems appear in a JavaScript or TypeScript file of a project that installs Oxlint but no TypeScript server.
 
 ### Desktop
 
