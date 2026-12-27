@@ -9,7 +9,10 @@ const wasm = await readFile(new URL("../ghostty-vt.wasm", import.meta.url));
 const minisig = await readFile(new URL("../ghostty-vt.wasm.minisig", import.meta.url), "utf8");
 
 const pin: unknown = JSON.parse(
-  await readFile(new URL("../../../../../../../ghostty-vt.json", import.meta.url), "utf8"),
+  await readFile(
+    new URL("../../../../../../../server/scripts/ghostty-vt.json", import.meta.url),
+    "utf8",
+  ),
 );
 
 const signedName = `ghostty-vt-${readTag(pin).replace(/^vt-/u, "")}.wasm`;

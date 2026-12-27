@@ -3,7 +3,7 @@
 // Command run plays an agent's run against a bench/mobile server, as the worker
 // plays one, and prints what each part of it cost the server.
 //
-//	sh scripts/vt.sh go build -tags ts_omit_peerapiserver -o /tmp/server ./bench/mobile
+//	sh scripts/vt.sh go build -o /tmp/server ./bench/mobile
 //	go run ./bench/run -server /tmp/server
 package main
 

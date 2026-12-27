@@ -24,8 +24,8 @@ const CENTRAL_BASE_RE =
 const CENTRAL_ICON_RE =
   /^import (\w+) from"react";import \w+ from"react";.*?;(\w+)\.displayName="CentralIconBase";.*?;(var (\w+)=\1\.memo\()/su;
 const CENTRAL_EXPORT_TAIL_RE = /;export\{[^}]+\};(?:\s*\/\/#[^\n]*)?\s*$/u;
-const CENTRAL_BARREL_IMPORT_RE =
-  /import\s*\{([^}]+)\}\s*from\s*["'](central-icons(?:-filled|-site)?)["'];?/gu;
+const CENTRAL_ICON_IMPORT_RE =
+  /import\s*\{\s*(\w+)(\s+as\s+\w+)?\s*,?\s*\}\s*from\s*["'](central-icons(?:-filled)?)\/\w+["'];?/gu;
 
 interface IconExport {
   readonly subpath: string;
@@ -126,15 +126,57 @@ function buildCentralVirtualModule(
   return `${lines.join("\n")}\n`;
 }
 
-export function bundleUsedCentralIcons(packages: Readonly<Record<string, string>>): Plugin {
-  const tables = new Map<string, ReadonlyMap<string, IconExport>>();
+interface CentralImports {
+  readonly code: string;
+  readonly modules: ReadonlyMap<string, string>;
+}
 
-  for (const [name, dir] of Object.entries(packages)) {
-    tables.set(name, parseCentralBarrel(dir));
+/**
+ * Points each import of one Central icon at a module that holds only the icons the file names from
+ * that package, and returns that text with the modules' ids and code. Null when it names none.
+ */
+export function bundleCentralImports(
+  code: string,
+  packages: Readonly<Record<string, string>>,
+): CentralImports | null {
+  const named = new Map<string, Set<string>>();
+
+  for (const [, imported, , pkg] of code.matchAll(CENTRAL_ICON_IMPORT_RE)) {
+    if (imported === undefined || pkg === undefined) continue;
+    named.set(pkg, (named.get(pkg) ?? new Set()).add(imported));
   }
 
-  const bundles = new Map<string, { readonly pkg: string; readonly names: readonly string[] }>();
-  const generated = new Map<string, string>();
+  const ids = new Map<string, string>();
+  const modules = new Map<string, string>();
+
+  for (const [pkg, dir] of Object.entries(packages)) {
+    const names = [...(named.get(pkg) ?? [])].sort();
+
+    if (names.length === 0) continue;
+    const hash = sha256(`${pkg}\0${dir}\0${names.join(",")}`).slice(0, 12);
+    const id = `${CENTRAL_VIRTUAL_PREFIX}${pkg}/${hash}.mjs`;
+
+    ids.set(pkg, id);
+    modules.set(id, buildCentralVirtualModule(dir, parseCentralBarrel(dir), names));
+  }
+
+  if (modules.size === 0) return null;
+
+  const rewritten = code.replaceAll(
+    CENTRAL_ICON_IMPORT_RE,
+    (full, imported: string, alias: string | undefined, pkg: string) => {
+      const id = ids.get(pkg);
+
+      return id === undefined ? full : `import { ${imported}${alias ?? ""} } from "${id}";`;
+    },
+  );
+
+  return { code: rewritten, modules };
+}
+
+/** Serves the Central icons `packages/ui` imports as one module per package, not a request each. */
+export function bundleUsedCentralIcons(packages: Readonly<Record<string, string>>): Plugin {
+  const modules = new Map<string, string>();
 
   return {
     name: "nyte:central-icons-virtual",
@@ -144,75 +186,24 @@ export function bundleUsedCentralIcons(packages: Readonly<Record<string, string>
         id: /\/packages\/ui\/src\/glyphs\/central\.tsx(?:\?|$)/u,
       },
       handler(code) {
-        let changed = false;
+        const bundled = bundleCentralImports(code, packages);
 
-        const next = code.replaceAll(
-          CENTRAL_BARREL_IMPORT_RE,
-          (full, specifiers: string, pkg: string) => {
-            const table = tables.get(pkg);
-            const dir = packages[pkg];
+        if (bundled === null) return null;
+        for (const [id, source] of bundled.modules) modules.set(id, source);
 
-            if (table === undefined || dir === undefined || table.size === 0) return full;
-
-            const names: string[] = [];
-
-            for (const part of specifiers.split(",")) {
-              const trimmed = part.trim();
-
-              if (trimmed === "") continue;
-              const [rawImported] = trimmed.split(/\s+as\s+/u);
-
-              if (rawImported === undefined) continue;
-              const imported = rawImported.trim();
-
-              if (imported !== "CentralIconBase" && !table.has(imported)) return full;
-              names.push(imported);
-            }
-
-            if (names.length === 0) return full;
-
-            const sorted = [...new Set(names)].sort();
-            const hash = sha256(`${pkg}\0${dir}\0${sorted.join(",")}`).slice(0, 12);
-            const virtualId = `${CENTRAL_VIRTUAL_PREFIX}${pkg}/${hash}.mjs`;
-
-            bundles.set(virtualId, { pkg, names: sorted });
-            changed = true;
-
-            return `import {${specifiers}} from ${JSON.stringify(virtualId)};`;
-          },
-        );
-
-        return changed ? { code: next, map: null } : null;
+        return { code: bundled.code, map: null };
       },
     },
     resolveId: {
       filter: { id: /^virtual:nyte-central-icons\//u },
       handler(id) {
-        if (bundles.has(id)) return `\0${id}`;
-        return null;
+        return modules.has(id) ? `\0${id}` : null;
       },
     },
     load: {
       filter: { id: /^\0virtual:nyte-central-icons\//u },
       handler(id) {
-        const key = id.slice(1);
-        const cached = generated.get(key);
-
-        if (cached !== undefined) return cached;
-
-        const spec = bundles.get(key);
-
-        if (spec === undefined) return null;
-
-        const dir = packages[spec.pkg];
-        const table = tables.get(spec.pkg);
-
-        if (dir === undefined || table === undefined) return null;
-
-        const code = buildCentralVirtualModule(dir, table, spec.names);
-
-        generated.set(key, code);
-        return code;
+        return modules.get(id.slice(1)) ?? null;
       },
     },
   };

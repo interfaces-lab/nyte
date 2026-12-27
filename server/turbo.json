@@ -10,17 +10,7 @@
       "outputs": ["nyte"]
     },
     "test": {
-      "command": [
-        "sh",
-        "scripts/vt.sh",
-        "go",
-        "test",
-        "-race",
-        "-short",
-        "-tags",
-        "ts_omit_peerapiserver",
-        "./..."
-      ],
+      "command": ["sh", "scripts/vt.sh", "go", "test", "-race", "-short", "./..."],
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!nyte"]
     },

@@ -240,7 +240,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/nyte/libghostty-vt
-          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/scripts/ghostty-vt.json', 'server/scripts/vt.sh') }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}
@@ -321,7 +321,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/nyte/libghostty-vt
-          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+          key: libghostty-vt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/scripts/ghostty-vt.json', 'server/scripts/vt.sh') }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ needs.version.outputs.bun }}

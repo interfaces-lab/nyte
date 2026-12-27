@@ -50,6 +50,11 @@ const runtimeLoadImports = ["node:module", "module"].map((name) => ({
   message: runtimeLoadMessage,
 }));
 
+const centralIndexImports = ["central-icons", "central-icons-filled"].map((name) => ({
+  name,
+  message: `Import each icon from its own path, ${name}/IconName. The package's index loads all 4,565 icons, 0.8 s in every Node process that imports it.`,
+}));
+
 const labShellImports = [
   {
     name: "dialkit",
@@ -84,7 +89,7 @@ const restrictedImports = (
 ): Rule => [
   "error",
   {
-    paths: [...runtimeLoadImports, ...(extra.paths ?? [])],
+    paths: [...runtimeLoadImports, ...centralIndexImports, ...(extra.paths ?? [])],
     patterns: [...uiLibraryImports, ...(extra.patterns ?? [])],
   },
 ];
@@ -531,7 +536,12 @@ export default defineConfig({
     },
     {
       files: ["packages/ui/src/**"],
-      rules: { "eslint/no-restricted-imports": ["error", { paths: runtimeLoadImports }] },
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          { paths: [...runtimeLoadImports, ...centralIndexImports] },
+        ],
+      },
     },
     {
       files: ["packages/ui/src/**/*.doc.ts"],
@@ -656,11 +666,18 @@ export default defineConfig({
     {
       files: ["apps/desktop/src/main/**", "apps/desktop/src/renderer/**"],
       rules: {
-        "eslint/no-restricted-properties": restrictedProperties({
-          property: "sendInputEvent",
-          message:
-            "Send agent input through CDP (cdpClick, cdpKey in main/browser/browser-runtime.ts) inside keepingKeyboard, so the page gets trusted events and keyboard focus comes back.",
-        }),
+        "eslint/no-restricted-properties": restrictedProperties(
+          {
+            property: "sendInputEvent",
+            message:
+              "Send agent input through CDP (cdpClick, cdpKey in main/browser/browser-runtime.ts) inside keepingKeyboard, so the page gets trusted events and keyboard focus comes back.",
+          },
+          {
+            property: "setMarkers",
+            message:
+              "Pierre's setMarkers throws while the editor has no text document. Call showMarkers from editing/pierre-editor.ts, and apply markers again when the editor attaches.",
+          },
+        ),
       },
     },
     {

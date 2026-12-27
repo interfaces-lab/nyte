@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import pin from "../ghostty-vt.json" with { type: "json" };
+import pin from "../server/scripts/ghostty-vt.json" with { type: "json" };
 
 const script = fileURLToPath(new URL("../server/scripts/vt.sh", import.meta.url));
 

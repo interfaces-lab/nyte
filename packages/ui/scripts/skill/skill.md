@@ -1,11 +1,9 @@
 ---
 name: nds
 description: >
-  Design like Nyte with NDS, Nyte's design system (`@nyte-ai/ui`): React components on Base UI and
-  StyleX, tokens for color, spacing, typography, radius, and motion, and the judgment for using
-  them. Use when building, styling, or reviewing UI that imports `@nyte-ai/ui`, choosing components
-  or tokens, authoring NDS screens in React Native, or making any interface that should look and
-  behave like Nyte.
+  Design like Nyte with NDS (`@nyte-ai/ui`). Use when building, styling, or reviewing UI that
+  should look and behave like Nyte: laying out a screen, choosing components and tokens, or
+  writing NDS screens in React Native.
 ---
 
 # Design like Nyte
@@ -17,8 +15,6 @@ This file is enough to build one. It holds the judgment, the foundation values, 
 ## Nyte context
 
 Everything made with this file reads as Nyte. Make the interface calm, dense, direct, technically literate, and restrained. Build confidence through clarity, real data, and command of the task. Never manufacture confidence through decoration, novelty, motion, or marketing copy.
-
-Start with the person's job, not the component category. Identify who uses this and where, what they need to find, decide, or do, the one thing that should lead, and the state that could change it: empty, loading, failed, or over a limit.
 
 Nyte interfaces share one visual language across very different surfaces: Inter at a 13px base, a warm neutral palette, a 4px spacing unit, hairlines in place of borders, translucent materials for what floats, real data in place of placeholders, and restraint. What changes between a sidebar, a transcript, a settings page, and a data view is density and chrome, never the language. None of them should resemble a marketing page, a generic SaaS dashboard, or a feed of cards.
 
@@ -108,7 +104,7 @@ Inspect all available material before designing: the data's shape, its states, a
 - Does the default pattern fit the data? Equal metric cards work only when the metrics are genuinely equal peers.
 - What empty, loading, failed, or over-limit state changes the view?
 
-Normalize values, units, periods, and statuses. Never invent data, state, urgency, or certainty to complete a layout.
+Normalize values, units, periods, and statuses.
 
 Order by the person's need, not source order. A data view supports two reading speeds:
 
@@ -143,7 +139,7 @@ Create presence through commitment, not additional effects. When a view feels to
 
 ### The Nyte visual system
 
-Treat this section as the design authority for these interfaces. Use the components and tokens for exact values, states, and controls. Use these instructions for composition, hierarchy, and when those components are appropriate. Do not introduce a parallel visual system.
+Use the components and tokens for exact values, states, and controls. Use these instructions for composition, hierarchy, and when those components are appropriate. Do not introduce a parallel visual system.
 
 #### Layout and alignment
 
@@ -194,21 +190,18 @@ Test it by listing the vertical distances from top to bottom. If you cannot name
 
 #### Color, surfaces, and boundaries
 
-Design in neutrals. Use color only when it carries meaning: `contentAccent` and `strokeAccent` for active and primary states, `intent.*` for semantic status, and `surfaceTheme` hues for data series and category identity. Always pair a status color with text or an icon. Do not turn a number green merely because it is favorable or large.
+Design in neutrals. Use color only when it carries meaning: `contentAccent` and `strokeAccent` for active and primary states, `intent.*` for semantic status, and `surfaceTheme` hues for data series and category identity. Always pair a status color with text or an icon.
 
 The window is one continuous canvas. Earn a surface or boundary only when it communicates selection, interaction, warning, or a real grouping that spacing cannot express. Prefer spacing, alignment, and typography before borders or boxes.
 
 - Use `Card` only for a discrete unit acted on or read as a whole. Never nest cards; separate internal groups with space or `Divider`.
-- Do not add a border to patch weak layout hierarchy.
 - Use `<Table variant="plain">` when a table is the primary body of a section or sits inside a card, so frames do not double up.
 
 Translucency is a material, not an effect. It comes only from the material roles, which turn opaque when `--nyte-reduce-transparency` is `1`. Pair `popupMaterial` with `appearance.popupMaterialFilter`, or use `floatingSurfaceStyles`. Never hand-write a blur or a translucent fill to make a surface look like glass.
 
 Diagnose quantity separately from intensity. If the view feels busy, remove, combine, or reorder content. If it feels loud, reduce competing color, weight, borders, and fills. Preserve one deliberate anchor; restraint must not flatten the view into neutral sameness.
 
-Use `Icon` tinted with its label's content step where recognition helps: toolbars, rows, file types. Do not use icons as heading decoration, place them in tinted tiles, or mix icon sets.
-
-Restrict gradients to fade masks. Hard reject decorative washes, glows, gradient text, and background textures.
+Use `Icon` tinted with its label's content step where recognition helps: toolbars, rows, file types. Never mix icon sets. Restrict gradients to fade masks.
 
 #### Data and evidence
 
@@ -263,9 +256,7 @@ Render the actual result when tooling exists, at the size it ships at, in light 
 4. **Typography.** Do peers match exactly? Are numbers tabular, with their units beside them? Is prose within measure?
 5. **Data.** Do peer bars share one scale? Is each metric shown once? Are the empty, loading, and error states real?
 6. **Restraint.** Can any fill, border, pill, icon, color, caption, or section be removed without losing meaning? If yes, remove it.
-7. **Appearance modes.** Do light and dark, reduced transparency, increased contrast, and forced colors preserve the hierarchy?
-8. **Reflow.** On a narrow viewport, does content reflow before it shrinks, do tables and code scroll inside their own box, and is nothing clipped?
-9. **Accessibility.** Does the tab sequence follow reading order, is every focus ring visible, does every control have an accessible name, and does every status have a cue other than color?
+7. **Modes, reflow, and accessibility.** Does it meet the last section of this file in every appearance mode, on a narrow viewport, and by keyboard?
 
 Fix the highest-impact systemic defect, render again, and repeat until no known material visual or usability issue remains. Keep this work internal. Deliver the requested implementation, not a score, comparison log, or self-critique, and say plainly what you could not render or check.
 
@@ -303,7 +294,6 @@ Use these values when NDS cannot load. They are the same system the tokens imple
 
 Compose the components listed below and read every visual value from tokens. Treat only the entries, components, and tokens named here, in `components/`, and in `foundations/` as the public API. Never guess a token or prop name, or extrapolate one from another component.
 
-- Read every visual value from tokens; avoid literal colors, sizes, or weights.
 - Later arguments override earlier ones: pass `text.*` before local overrides (`props(text.sm, styles.label)`) and pass `hairline.*` alongside local styles (`props(styles.bar, hairline.blockEnd)`).
 - Customize component layout via `xstyle` within its `Restyle` contract (margins, widths). Never target internal parts with CSS selectors.
 - Use `hairline.*` for zero-layout dividers with built-in forced-colors edges. Use `*After` variants (`hairline.ringAfter`) on positioned containers when children paint over the border.
@@ -318,7 +308,7 @@ Compose the components listed below and read every visual value from tokens. Tre
 
 ## Accessibility and responsive behavior
 
-Use landmarks, ordered headings, native controls, semantic tables, accessible names, visible focus, and text alternatives. Never rely on color alone. Treat source order as reading order. NDS components bring focus management, keyboard navigation, and ARIA from Base UI; do not rebuild or override them.
+Use landmarks, ordered headings, native controls, semantic tables, accessible names, visible focus, and text alternatives. Never rely on color alone. Treat source order as reading order, and keep the tab sequence in it. NDS components bring focus management, keyboard navigation, and ARIA from Base UI; do not rebuild or override them.
 
 Do not conceal overflow. Give grid and flex children `min-width: 0`; reflow before shrinking. Preserve readable type and control sizes. A table or code block scrolls inside its own container with its content intact; the page or a parent never clips it. The interface must hold in light and dark, with reduced transparency, increased contrast, and forced colors.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import pin from "../ghostty-vt.json" with { type: "json" };
+import pin from "../server/scripts/ghostty-vt.json" with { type: "json" };
 
 const framework = new URL(
   "../apps/ios/modules/nyte-terminal/ios/Vendor/GhosttyVt.xcframework/",

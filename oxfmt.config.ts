@@ -9,5 +9,6 @@ export default defineConfig({
     "**/.local/**",
     "apps/web/public/**",
     "design/**",
+    "**/testdata/**",
   ],
 });

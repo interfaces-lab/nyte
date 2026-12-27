@@ -1,11 +1,9 @@
 ---
 name: nds
 description: >
-  Design like Nyte with NDS, Nyte's design system (`@nyte-ai/ui`): React components on Base UI and
-  StyleX, tokens for color, spacing, typography, radius, and motion, and the judgment for using
-  them. Use when building, styling, or reviewing UI that imports `@nyte-ai/ui`, choosing components
-  or tokens, authoring NDS screens in React Native, or making any interface that should look and
-  behave like Nyte.
+  Design like Nyte with NDS (`@nyte-ai/ui`). Use when building, styling, or reviewing UI that
+  should look and behave like Nyte: laying out a screen, choosing components and tokens, or
+  writing NDS screens in React Native.
 ---
 
 # Design like Nyte
@@ -17,8 +15,6 @@ This file is enough to build one. It holds the judgment, the foundation values, 
 ## Nyte context
 
 Everything made with this file reads as Nyte. Make the interface calm, dense, direct, technically literate, and restrained. Build confidence through clarity, real data, and command of the task. Never manufacture confidence through decoration, novelty, motion, or marketing copy.
-
-Start with the person's job, not the component category. Identify who uses this and where, what they need to find, decide, or do, the one thing that should lead, and the state that could change it: empty, loading, failed, or over a limit.
 
 Nyte interfaces share one visual language across very different surfaces: Inter at a 13px base, a warm neutral palette, a 4px spacing unit, hairlines in place of borders, translucent materials for what floats, real data in place of placeholders, and restraint. What changes between a sidebar, a transcript, a settings page, and a data view is density and chrome, never the language. None of them should resemble a marketing page, a generic SaaS dashboard, or a feed of cards.
 
@@ -108,7 +104,7 @@ Inspect all available material before designing: the data's shape, its states, a
 - Does the default pattern fit the data? Equal metric cards work only when the metrics are genuinely equal peers.
 - What empty, loading, failed, or over-limit state changes the view?
 
-Normalize values, units, periods, and statuses. Never invent data, state, urgency, or certainty to complete a layout.
+Normalize values, units, periods, and statuses.
 
 Order by the person's need, not source order. A data view supports two reading speeds:
 
@@ -143,7 +139,7 @@ Create presence through commitment, not additional effects. When a view feels to
 
 ### The Nyte visual system
 
-Treat this section as the design authority for these interfaces. Use the components and tokens for exact values, states, and controls. Use these instructions for composition, hierarchy, and when those components are appropriate. Do not introduce a parallel visual system.
+Use the components and tokens for exact values, states, and controls. Use these instructions for composition, hierarchy, and when those components are appropriate. Do not introduce a parallel visual system.
 
 #### Layout and alignment
 
@@ -194,21 +190,18 @@ Test it by listing the vertical distances from top to bottom. If you cannot name
 
 #### Color, surfaces, and boundaries
 
-Design in neutrals. Use color only when it carries meaning: `contentAccent` and `strokeAccent` for active and primary states, `intent.*` for semantic status, and `surfaceTheme` hues for data series and category identity. Always pair a status color with text or an icon. Do not turn a number green merely because it is favorable or large.
+Design in neutrals. Use color only when it carries meaning: `contentAccent` and `strokeAccent` for active and primary states, `intent.*` for semantic status, and `surfaceTheme` hues for data series and category identity. Always pair a status color with text or an icon.
 
 The window is one continuous canvas. Earn a surface or boundary only when it communicates selection, interaction, warning, or a real grouping that spacing cannot express. Prefer spacing, alignment, and typography before borders or boxes.
 
 - Use `Card` only for a discrete unit acted on or read as a whole. Never nest cards; separate internal groups with space or `Divider`.
-- Do not add a border to patch weak layout hierarchy.
 - Use `<Table variant="plain">` when a table is the primary body of a section or sits inside a card, so frames do not double up.
 
 Translucency is a material, not an effect. It comes only from the material roles, which turn opaque when `--nyte-reduce-transparency` is `1`. Pair `popupMaterial` with `appearance.popupMaterialFilter`, or use `floatingSurfaceStyles`. Never hand-write a blur or a translucent fill to make a surface look like glass.
 
 Diagnose quantity separately from intensity. If the view feels busy, remove, combine, or reorder content. If it feels loud, reduce competing color, weight, borders, and fills. Preserve one deliberate anchor; restraint must not flatten the view into neutral sameness.
 
-Use `Icon` tinted with its label's content step where recognition helps: toolbars, rows, file types. Do not use icons as heading decoration, place them in tinted tiles, or mix icon sets.
-
-Restrict gradients to fade masks. Hard reject decorative washes, glows, gradient text, and background textures.
+Use `Icon` tinted with its label's content step where recognition helps: toolbars, rows, file types. Never mix icon sets. Restrict gradients to fade masks.
 
 #### Data and evidence
 
@@ -263,9 +256,7 @@ Render the actual result when tooling exists, at the size it ships at, in light 
 4. **Typography.** Do peers match exactly? Are numbers tabular, with their units beside them? Is prose within measure?
 5. **Data.** Do peer bars share one scale? Is each metric shown once? Are the empty, loading, and error states real?
 6. **Restraint.** Can any fill, border, pill, icon, color, caption, or section be removed without losing meaning? If yes, remove it.
-7. **Appearance modes.** Do light and dark, reduced transparency, increased contrast, and forced colors preserve the hierarchy?
-8. **Reflow.** On a narrow viewport, does content reflow before it shrinks, do tables and code scroll inside their own box, and is nothing clipped?
-9. **Accessibility.** Does the tab sequence follow reading order, is every focus ring visible, does every control have an accessible name, and does every status have a cue other than color?
+7. **Modes, reflow, and accessibility.** Does it meet the last section of this file in every appearance mode, on a narrow viewport, and by keyboard?
 
 Fix the highest-impact systemic defect, render again, and repeat until no known material visual or usability issue remains. Keep this work internal. Deliver the requested implementation, not a score, comparison log, or self-critique, and say plainly what you could not render or check.
 
@@ -310,7 +301,6 @@ Use these values when NDS cannot load. They are the same system the tokens imple
 
 Compose the components listed below and read every visual value from tokens. Treat only the entries, components, and tokens named here, in `components/`, and in `foundations/` as the public API. Never guess a token or prop name, or extrapolate one from another component.
 
-- Read every visual value from tokens; avoid literal colors, sizes, or weights.
 - Later arguments override earlier ones: pass `text.*` before local overrides (`props(text.sm, styles.label)`) and pass `hairline.*` alongside local styles (`props(styles.bar, hairline.blockEnd)`).
 - Customize component layout via `xstyle` within its `Restyle` contract (margins, widths). Never target internal parts with CSS selectors.
 - Use `hairline.*` for zero-layout dividers with built-in forced-colors edges. Use `*After` variants (`hairline.ringAfter`) on positioned containers when children paint over the border.
@@ -331,59 +321,61 @@ Compose the components listed below and read every visual value from tokens. Tre
 
 ## Components
 
-- [Alert dialog](components/alert-dialog.md), `@nyte-ai/ui/alert-dialog`: `ConfirmDialog` asks the user to confirm a destructive action before it runs.
-- [Autocomplete](components/autocomplete.md), `@nyte-ai/ui/autocomplete`: Picks one value from a long list by typing to narrow it down.
-- [Avatar](components/avatar.md), `@nyte-ai/ui/avatar`: Shows a person or account as a photo, with initials in its place until the photo loads or if it fails. React Native too.
-- [Badge](components/badge.md), `@nyte-ai/ui/badge`: A small label for a status or a count, such as "Passing", "Draft" or "3 new". React Native too.
-- [Banner](components/banner.md), `@nyte-ai/ui/banner`: A message across the top of a pane or view about the whole of it, such as a terminal whose shell exited or a page that failed to load.
-- [Breadcrumbs](components/breadcrumbs.md), `@nyte-ai/ui/breadcrumbs`: A row of crumbs that shows where something sits, such as the folders above an open file, with a chevron between each pair.
-- [Button](components/button.md), `@nyte-ai/ui/button`: Starts an action when pressed.
-- [Card](components/card.md), `@nyte-ai/ui/card`: A framed box for one group of content that people read or act on as a whole, such as a chart with its figures or a request waiting for an answer. React Native too.
-- [Chart](components/chart.md), `@nyte-ai/ui/chart`: Small charts that sit beside the figures they explain.
-- [Checkbox](components/checkbox.md), `@nyte-ai/ui/checkbox`: Marks an item as chosen or done, or shows that only some of a set are.
-- [Collapsible](components/collapsible.md), `@nyte-ai/ui/collapsible`: A section that opens and closes from a trigger.
-- [Command](components/command.md), `@nyte-ai/ui/command`: A search palette that opens over the app behind a dimmed backdrop.
-- [Context menu](components/context-menu.md), `@nyte-ai/ui/context-menu`: A menu of actions for the thing under the pointer, opened by right click or a long press.
-- [Dialog](components/dialog.md), `@nyte-ai/ui/dialog`: A modal panel in the middle of the window, over a dimmed backdrop.
-- [Divider](components/divider.md), `@nyte-ai/ui/divider`: A horizontal line that separates groups of content, such as the sections of a panel or a summary and the details under it. React Native too.
-- [Empty state](components/empty-state.md), `@nyte-ai/ui/empty-state`: What a pane shows when nothing is open in it, such as an editor with no file.
-- [File type icon](components/file-type-icon.md), `@nyte-ai/ui/file-type-icon`: The icon for a file's language or format, picked from its path and tinted to match, such as a blue icon for TypeScript.
-- [Grid](components/grid.md), `@nyte-ai/ui/grid`: Lays out its children in equal columns, such as a set of figures or cards.
-- [Icon](components/icon.md), `@nyte-ai/ui/icon`: Draws a named glyph from Nyte's icon set, outlined or filled, in the colour of the text around it.
-- [Input](components/input.md), `@nyte-ai/ui/input`: Text fields.
-- [Kbd](components/kbd.md), `@nyte-ai/ui/kbd`: Shows a keyboard shortcut as its keys. React Native too.
-- [Link](components/link.md), `@nyte-ai/ui/link`: A link inside a sentence, such as a page to visit in a sign-in step or the docs from an error page.
-- [Listbox](components/listbox.md), `@nyte-ai/ui/listbox`: A list of options that stays on screen, where people choose one item or several, such as the files to include or a member to assign.
-- [Loader](components/loader.md), `@nyte-ai/ui/loader`: A turning ring for waiting on the app or the network, such as opening a file, running a shell job or reconnecting.
-- [Markdown](components/markdown.md), `@nyte-ai/ui/markdown`: Draws Markdown as a message, such as an assistant's reply, and the blocks it's made of: highlighted code with a copy button, tables with resizable columns and Mermaid diagrams.
-- [Menu](components/menu.md), `@nyte-ai/ui/menu`: A list of actions that opens from a button.
-- [Meter](components/meter.md), `@nyte-ai/ui/meter`: Shows how much of a known range is used, such as a context window or a usage limit.
-- [Morph](components/morph.md), `@nyte-ai/ui/morph`: A modal dialog that grows out of its trigger and shrinks back into it when it closes.
-- [Number field](components/number-field.md), `@nyte-ai/ui/number-field`: Edits a number with minus and plus buttons on either side of the value.
-- [Password field](components/password-field.md), `@nyte-ai/ui/password-field`: A field for a password, API key or other secret, masked until people press the eye button at its end.
-- [Popover](components/popover.md), `@nyte-ai/ui/popover`: A small floating panel that opens from a trigger and stays next to it.
-- [Preview card](components/preview-card.md), `@nyte-ai/ui/preview-card`: A small card that shows more about a link or chip while the pointer rests on it or it has keyboard focus.
-- [Resizable](components/resizable.md), `@nyte-ai/ui/resizable`: A handle between two panes, such as a sidebar and the content beside it, that people drag or move with the arrow keys to resize them.
-- [Row](components/row.md), `@nyte-ai/ui/row`: One line of a list, such as a chat in the sidebar or a model in settings.
-- [Scroll area](components/scroll-area.md), `@nyte-ai/ui/scroll-area`: A box that scrolls its content when it doesn't fit, such as a sidebar's list or a document pane.
-- [Select](components/select.md), `@nyte-ai/ui/select`: Picks one value from a list.
-- [Slider](components/slider.md), `@nyte-ai/ui/slider`: Picks a value from a range by dragging a thumb along a track.
-- [Spinner](components/spinner.md), `@nyte-ai/ui/spinner`: A small moon that cycles through its phases while an AI agent works. React Native too.
-- [Stack](components/stack.md), `@nyte-ai/ui/stack`: Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. React Native too.
-- [Switch](components/switch.md), `@nyte-ai/ui/switch`: Turns a setting on or off, and the change applies at once.
-- [Table](components/table.md), `@nyte-ai/ui/table`: Shows rows of data in columns.
-- [Tabs](components/tabs.md), `@nyte-ai/ui/tabs`: Switches between views that share one place on screen.
-- [Text](components/text.md), `@nyte-ai/ui/text`: Text in one of the type scale's sizes and a tone, such as a caption under a title, a timestamp or a status line. React Native too.
-- [Toast](components/toast.md), `@nyte-ai/ui/toast`: A short notice that appears in a stack.
-- [Toggle](components/toggle.md), `@nyte-ai/ui/toggle`: A button that stays pressed until it's pressed again.
-- [Toggle group](components/toggle-group.md), `@nyte-ai/ui/toggle-group`: Joins a few toggles in one frame.
-- [Toolbar](components/toolbar.md), `@nyte-ai/ui/toolbar`: A row of buttons and toggles that takes one tab stop, with arrow keys to move between them.
-- [Tooltip](components/tooltip.md), `@nyte-ai/ui/tooltip`: A short label that appears beside a control on hover or keyboard focus.
-- [Virtual list](components/virtual-list.md), `@nyte-ai/ui/virtual-list`: A scrolling list that draws only the rows in view, for lists that can run to thousands of rows, such as the changed files in a repository.
+Import each from the entry named like its page: `components/alert-dialog.md` documents `@nyte-ai/ui/alert-dialog`.
+
+- [Alert dialog](components/alert-dialog.md): `ConfirmDialog` asks the user to confirm a destructive action before it runs.
+- [Autocomplete](components/autocomplete.md): Picks one value from a long list by typing to narrow it down.
+- [Avatar](components/avatar.md): Shows a person or account as a photo, with initials in its place until the photo loads or if it fails. React Native too.
+- [Badge](components/badge.md): A small label for a status or a count, such as "Passing", "Draft" or "3 new". React Native too.
+- [Banner](components/banner.md): A message across the top of a pane or view about the whole of it, such as a terminal whose shell exited or a page that failed to load.
+- [Breadcrumbs](components/breadcrumbs.md): A row of crumbs that shows where something sits, such as the folders above an open file, with a chevron between each pair.
+- [Button](components/button.md): Starts an action when pressed.
+- [Card](components/card.md): A framed box for one group of content that people read or act on as a whole, such as a chart with its figures or a request waiting for an answer. React Native too.
+- [Chart](components/chart.md): Small charts that sit beside the figures they explain.
+- [Checkbox](components/checkbox.md): Marks an item as chosen or done, or shows that only some of a set are.
+- [Collapsible](components/collapsible.md): A section that opens and closes from a trigger.
+- [Command](components/command.md): A search palette that opens over the app behind a dimmed backdrop.
+- [Context menu](components/context-menu.md): A menu of actions for the thing under the pointer, opened by right click or a long press.
+- [Dialog](components/dialog.md): A modal panel in the middle of the window, over a dimmed backdrop.
+- [Divider](components/divider.md): A horizontal line that separates groups of content, such as the sections of a panel or a summary and the details under it. React Native too.
+- [Empty state](components/empty-state.md): What a pane shows when nothing is open in it, such as an editor with no file.
+- [File type icon](components/file-type-icon.md): The icon for a file's language or format, picked from its path and tinted to match, such as a blue icon for TypeScript.
+- [Grid](components/grid.md): Lays out its children in equal columns, such as a set of figures or cards.
+- [Icon](components/icon.md): Draws a named glyph from Nyte's icon set, outlined or filled, in the colour of the text around it.
+- [Input](components/input.md): Text fields.
+- [Kbd](components/kbd.md): Shows a keyboard shortcut as its keys. React Native too.
+- [Link](components/link.md): A link inside a sentence, such as a page to visit in a sign-in step or the docs from an error page.
+- [Listbox](components/listbox.md): A list of options that stays on screen, where people choose one item or several, such as the files to include or a member to assign.
+- [Loader](components/loader.md): A turning ring for waiting on the app or the network, such as opening a file, running a shell job or reconnecting.
+- [Markdown](components/markdown.md): Draws Markdown as a message, such as an assistant's reply, and the blocks it's made of: highlighted code with a copy button, tables with resizable columns and Mermaid diagrams.
+- [Menu](components/menu.md): A list of actions that opens from a button.
+- [Meter](components/meter.md): Shows how much of a known range is used, such as a context window or a usage limit.
+- [Morph](components/morph.md): A modal dialog that grows out of its trigger and shrinks back into it when it closes.
+- [Number field](components/number-field.md): Edits a number with minus and plus buttons on either side of the value.
+- [Password field](components/password-field.md): A field for a password, API key or other secret, masked until people press the eye button at its end.
+- [Popover](components/popover.md): A small floating panel that opens from a trigger and stays next to it.
+- [Preview card](components/preview-card.md): A small card that shows more about a link or chip while the pointer rests on it or it has keyboard focus.
+- [Resizable](components/resizable.md): A handle between two panes, such as a sidebar and the content beside it, that people drag or move with the arrow keys to resize them.
+- [Row](components/row.md): One line of a list, such as a chat in the sidebar or a model in settings.
+- [Scroll area](components/scroll-area.md): A box that scrolls its content when it doesn't fit, such as a sidebar's list or a document pane.
+- [Select](components/select.md): Picks one value from a list.
+- [Slider](components/slider.md): Picks a value from a range by dragging a thumb along a track.
+- [Spinner](components/spinner.md): A small moon that cycles through its phases while an AI agent works. React Native too.
+- [Stack](components/stack.md): Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. React Native too.
+- [Switch](components/switch.md): Turns a setting on or off, and the change applies at once.
+- [Table](components/table.md): Shows rows of data in columns.
+- [Tabs](components/tabs.md): Switches between views that share one place on screen.
+- [Text](components/text.md): Text in one of the type scale's sizes and a tone, such as a caption under a title, a timestamp or a status line. React Native too.
+- [Toast](components/toast.md): A short notice that appears in a stack.
+- [Toggle](components/toggle.md): A button that stays pressed until it's pressed again.
+- [Toggle group](components/toggle-group.md): Joins a few toggles in one frame.
+- [Toolbar](components/toolbar.md): A row of buttons and toggles that takes one tab stop, with arrow keys to move between them.
+- [Tooltip](components/tooltip.md): A short label that appears beside a control on hover or keyboard focus.
+- [Virtual list](components/virtual-list.md): A scrolling list that draws only the rows in view, for lists that can run to thousands of rows, such as the changed files in a repository.
 
 ## Accessibility and responsive behavior
 
-Use landmarks, ordered headings, native controls, semantic tables, accessible names, visible focus, and text alternatives. Never rely on color alone. Treat source order as reading order. NDS components bring focus management, keyboard navigation, and ARIA from Base UI; do not rebuild or override them.
+Use landmarks, ordered headings, native controls, semantic tables, accessible names, visible focus, and text alternatives. Never rely on color alone. Treat source order as reading order, and keep the tab sequence in it. NDS components bring focus management, keyboard navigation, and ARIA from Base UI; do not rebuild or override them.
 
 Do not conceal overflow. Give grid and flex children `min-width: 0`; reflow before shrinking. Preserve readable type and control sizes. A table or code block scrolls inside its own container with its content intact; the page or a parent never clips it. The interface must hold in light and dark, with reduced transparency, increased contrast, and forced colors.
 

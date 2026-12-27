@@ -519,9 +519,5 @@
     "react-strict-dom": {
       "optional": true
     }
-  },
-  "optionalDependencies": {
-    "central-icons": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",
-    "central-icons-filled": "npm:@central-icons-react/round-filled-radius-2-stroke-1.5@^1.2.88"
   }
 }

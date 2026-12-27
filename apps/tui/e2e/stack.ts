@@ -77,20 +77,10 @@ export async function startStack(): Promise<Stack> {
 
   try {
     if (process.env["NYTE_BIN"] === undefined) {
-      execFileSync(
-        "sh",
-        [
-          "scripts/vt.sh",
-          "go",
-          "build",
-          "-tags",
-          "ts_omit_peerapiserver",
-          "-o",
-          nyte,
-          "./cmd/nyte",
-        ],
-        { cwd: join(ROOT, "server"), stdio: ["ignore", "ignore", "inherit"] },
-      );
+      execFileSync("sh", ["scripts/vt.sh", "go", "build", "-o", nyte, "./cmd/nyte"], {
+        cwd: join(ROOT, "server"),
+        stdio: ["ignore", "ignore", "inherit"],
+      });
     }
 
     output = openSync(log, "a");

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import process from "node:process";
 
@@ -32,9 +33,17 @@ export const ICON_CONSUMERS = [
 ];
 
 function centralInstalled(consumer) {
-  return consumer.central.every((alias) =>
-    existsSync(join(root, consumer.package, "node_modules", alias, "package.json")),
-  );
+  const require = createRequire(join(root, consumer.package, "package.json"));
+
+  return consumer.central.every((alias) => {
+    try {
+      require.resolve(alias);
+
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -51,7 +60,7 @@ export function iconSet(name, env = process.env) {
   if (requested === "central") {
     if (centralInstalled(consumer)) return "central";
     throw new Error(
-      `NYTE_ICONS=central, but Central Icons aren't installed in ${consumer.package}. ` +
+      `NYTE_ICONS=central, but ${consumer.package} can't resolve Central Icons. ` +
         "Set CENTRAL_LICENSE_KEY and run pnpm install, or unset NYTE_ICONS.",
     );
   }

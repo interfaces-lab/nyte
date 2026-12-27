@@ -152,7 +152,7 @@ needs_zig_cc() {
 
 main() {
   script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-  PIN_FILE="${script_dir}/../../ghostty-vt.json"
+  PIN_FILE="${script_dir}/ghostty-vt.json"
   readonly PIN_FILE
 
   tag=$(read_pin_field tag)
@@ -207,6 +207,11 @@ main() {
     CXX="${ZIG_BIN} c++ -target ${TRIPLE}"
     export CC CXX
   fi
+
+  # Every build leaves out Tailscale's peer API server, as a release does. A build with other tags
+  # compiles Tailscale a second time. A -tags in the command, or in the caller's GOFLAGS, wins.
+  GOFLAGS="-tags=ts_omit_peerapiserver${GOFLAGS:+ ${GOFLAGS}}"
+  export GOFLAGS
 
   case " $* " in
     *' -race '*)

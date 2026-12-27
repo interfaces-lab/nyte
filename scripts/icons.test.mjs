@@ -46,6 +46,36 @@ void describe(`every icon name has a Lucide glyph (${names.length} names)`, () =
 });
 
 void describe("icon switch", () => {
+  void test("a consumer uses Central exactly when its package resolves every Central set", () => {
+    for (const consumer of ICON_CONSUMERS) {
+      const require = createRequire(
+        new URL(`../${consumer.package}/package.json`, import.meta.url),
+      );
+
+      const resolves = consumer.central.every((alias) => {
+        try {
+          require.resolve(alias);
+
+          return true;
+        } catch {
+          return false;
+        }
+      });
+
+      assert.equal(iconSet(consumer.name, {}), resolves ? "central" : "lucide", consumer.name);
+    }
+  });
+
+  void test("@nyte-ai/ui declares no Central set, so the published package asks for none", () => {
+    const manifest = createRequire(import.meta.url)("../packages/ui/package.json");
+
+    for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+      for (const spec of Object.values(manifest[field] ?? {})) {
+        assert.doesNotMatch(spec, /central-icons/u, `${field} names ${spec}`);
+      }
+    }
+  });
+
   void test("NYTE_ICONS=lucide wins even when Central is installed", () => {
     for (const { name } of ICON_CONSUMERS) {
       assert.equal(iconSet(name, { NYTE_ICONS: "lucide" }), "lucide");

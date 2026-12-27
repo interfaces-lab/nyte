@@ -29,11 +29,10 @@ export interface BenchServer {
 export async function startServer(dir: string): Promise<BenchServer> {
   const bin = join(dir, "mobile-bench");
   const home = join(dir, "home");
-  execFileSync(
-    "sh",
-    ["scripts/vt.sh", "go", "build", "-tags=ts_omit_peerapiserver", `-o=${bin}`, "./bench/mobile"],
-    { cwd: join(import.meta.dirname, "../../server"), stdio: "inherit" },
-  );
+  execFileSync("sh", ["scripts/vt.sh", "go", "build", `-o=${bin}`, "./bench/mobile"], {
+    cwd: join(import.meta.dirname, "../../server"),
+    stdio: "inherit",
+  });
 
   const child = spawn(bin, ["--home", home], { stdio: ["ignore", "pipe", "inherit"] });
   const exited = once(child, "exit");

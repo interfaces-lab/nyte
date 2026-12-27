@@ -23,11 +23,11 @@ export interface TestRepo {
   write(path: string, content: string | Uint8Array): void;
 }
 
-const home = mkdtempSync(join(tmpdir(), "nyte-test-home-"));
+const NO_HOME = "/nyte-test-no-home";
 const GIT_ENV = {
   ...process.env,
-  HOME: home,
-  XDG_CONFIG_HOME: join(home, ".config"),
+  HOME: NO_HOME,
+  XDG_CONFIG_HOME: join(NO_HOME, ".config"),
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_AUTHOR_NAME: "Ada",
@@ -49,7 +49,7 @@ export async function startServer(): Promise<TestServer> {
         `${BUILT}.lock`,
         "sh",
         "-c",
-        'sh scripts/vt.sh go build -ldflags=-w -tags=ts_omit_peerapiserver -o="$0" ./cmd/nyte && ln "$0" "$1"',
+        'sh scripts/vt.sh go build -ldflags=-w -o="$0" ./cmd/nyte && ln "$0" "$1"',
         BUILT,
         binary,
       ],
@@ -57,7 +57,14 @@ export async function startServer(): Promise<TestServer> {
     );
   }
 
-  const env = { ...GIT_ENV, NYTE_HOME: join(dir, "home") };
+  const user = join(dir, "user");
+  mkdirSync(user);
+  const env = {
+    ...GIT_ENV,
+    HOME: user,
+    XDG_CONFIG_HOME: join(user, ".config"),
+    NYTE_HOME: join(dir, "home"),
+  };
   const socket = join(dir, "home", "server", "nyte.sock");
 
   const run = async () => {

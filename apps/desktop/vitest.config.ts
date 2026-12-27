@@ -24,6 +24,7 @@ export default defineConfig({
   test: {
     execArgv: ["--expose-gc"],
     globalSetup: ["../../scripts/test-deadline.mjs"],
+    silent: "passed-only",
     projects: [
       {
         extends: true,

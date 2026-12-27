@@ -274,7 +274,7 @@ for (const { entry, doc } of docs) {
     [title, "", `Import from \`@nyte-ai/ui/${entry}\`.`, ...rest].join("\n"),
   );
   componentLines.push(
-    `- [${doc.title}](components/${entry}.md), \`@nyte-ai/ui/${entry}\`: ${sentence(doc.summary)}${native(entry) ? " React Native too." : ""}`,
+    `- [${doc.title}](components/${entry}.md): ${sentence(doc.summary)}${native(entry) ? " React Native too." : ""}`,
   );
 }
 
@@ -321,7 +321,10 @@ files.set(
   (await readFile(join(sources, "skill.md"), "utf8"))
     .replace("<!-- values -->", foundationValues)
     .replace("<!-- foundations -->", `## Foundations\n\n${foundationLines.join("\n")}`)
-    .replace("<!-- components -->", `## Components\n\n${componentLines.join("\n")}`)
+    .replace(
+      "<!-- components -->",
+      `## Components\n\nImport each from the entry named like its page: \`components/alert-dialog.md\` documents \`@nyte-ai/ui/alert-dialog\`.\n\n${componentLines.join("\n")}`,
+    )
     .trim(),
 );
 

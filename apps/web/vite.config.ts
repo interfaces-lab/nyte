@@ -25,7 +25,7 @@ const centralPackages: Record<string, string> = {};
 
 if (uiCentral) {
   for (const name of ["central-icons", "central-icons-filled"]) {
-    const dir = fileURLToPath(new URL(`../../packages/ui/node_modules/${name}`, import.meta.url));
+    const dir = fileURLToPath(new URL(`../../node_modules/${name}`, import.meta.url));
 
     if (existsSync(dir)) centralPackages[name] = realpathSync(dir);
   }

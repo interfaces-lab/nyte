@@ -49,7 +49,9 @@ Pushes and pull requests run the checks and the build in CI, not the tests: thos
 
 - Every behaviour change comes with a test that fails without it. For a bug, write the failing test first, and see it fail for the reason you expect.
 - If you create or modify a test file, run it and iterate on test or implementation until it passes.
-- Run the test files your change covers. Run a whole package at most once, before finishing. The root `pnpm test` refuses to run.
+- Run the test files your change covers, with the command in the table below.
+- Run a whole package at most once, before finishing: `pnpm test --filter=./apps/desktop`, or `--filter=server`. Turbo replays the last pass instead of running when nothing the package reads has changed, so no Electron or server starts.
+- `pnpm test` at the root does that for every package, one at a time, Go and TypeScript. Run it only when asked: with a cold cache it is every suite.
 - Test through the real thing where the repo offers it: the server over its socket, `git` on a real repository, a component in Electron. Fake only what is outside the repo: model providers, language servers, Trash, Electron's main-process API.
 - No real provider APIs, keys, or paid tokens.
 - Wait on an event or a state, or move a fake clock. Never wait a fixed time.
@@ -59,7 +61,7 @@ Pushes and pull requests run the checks and the build in CI, not the tests: thos
 
 | Change in | Run | What the repo gives you |
 | --- | --- | --- |
-| `server` | `sh scripts/vt.sh go test -tags ts_omit_peerapiserver ./<package>/ -run '<Test>'` from `server/` | `nytetest`, `storetest`, `gittest`, `lsptest` and more: [server/AGENTS.md](server/AGENTS.md) |
+| `server` | `sh scripts/vt.sh go test ./<package>/ -run '<Test>'` from `server/` | `nytetest`, `storetest`, `gittest`, `lsptest` and more: [server/AGENTS.md](server/AGENTS.md) |
 | `apps/desktop` | `pnpm --dir apps/desktop test <files>` | Component fixtures in a real Electron, a fake Electron for the main process: [apps/desktop/AGENTS.md](apps/desktop/AGENTS.md) |
 | `apps/tui` | `bun test ./test/<file>` or `bun test ./e2e` from `apps/tui/` | A scripted engine behind a real server, `pnpm fake`: [apps/tui/AGENTS.md](apps/tui/AGENTS.md) |
 | `apps/ios` | `pnpm --dir apps/ios test <files>` | Logic tests in Node, a simulator build: [apps/ios/AGENTS.md](apps/ios/AGENTS.md) |

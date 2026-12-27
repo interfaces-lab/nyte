@@ -46,10 +46,10 @@ The Go server and the `nyte` CLI. The root [AGENTS.md](../AGENTS.md) applies in 
 
 ## Commands
 
-Run these from `server/`. Go commands go through `scripts/vt.sh`, which builds and links libghostty-vt.
+Run these from `server/`. Go commands go through `scripts/vt.sh`, which builds and links libghostty-vt and sets the build tag every build shares. A `go` run without it compiles Tailscale a second time.
 
-- One test: `sh scripts/vt.sh go test -tags ts_omit_peerapiserver ./chats/ -run TestForking`
-- One package: `sh scripts/vt.sh go test -tags ts_omit_peerapiserver ./chats/`
+- One test: `sh scripts/vt.sh go test ./chats/ -run TestForking`
+- One package: `sh scripts/vt.sh go test ./chats/`
 - Before finishing, once, on the packages you changed: the same with `-race`. It costs 2 to 10 times the CPU.
 - Lint: `sh scripts/vt.sh golangci-lint run ./chats/...`. Format: `golangci-lint fmt`.
 - Queries: edit `store/queries.sql` or add a migration in `store/migrations`, then `sqlc generate`. `sqlc diff` fails when the generated code is behind.

@@ -1,10 +1,9 @@
 ---
 name: nyte-styles
 description: >
-  StyleX conventions for Nyte's codebase: lint rules, `@nyte-ai/ui` custom properties, materials,
-  theming, and verified StyleX compiler capabilities. Pair with `packages/ui/skills/nds/SKILL.md`
-  before writing StyleX `create()`, tokens, themes, or `base.css` in `packages/` or `apps/`. Not
-  for marketing site styling.
+  StyleX authoring in Nyte's codebase: `@nyte-ai/ui` custom properties, materials, tokens and
+  themes, and what the StyleX compiler supports. Use before writing `create()`, tokens, themes or
+  `base.css` in `packages/` or `apps/`.
 paths:
   - "packages/*/src/**/*.{ts,tsx}"
   - "apps/*/src/**/*.{ts,tsx}"
@@ -13,9 +12,9 @@ contains: "@stylexjs/stylex"
 
 # Nyte styles
 
-Source all visual values from tokens; introduce a new token only for a reusable design decision. Lint (`nyte-design/*`) blocks literal colors, off-scale spacing/sizes, raw font weights, `light-dark()` outside token files, opacity-faded ink, `contentDisabled` on enabled controls, `!important`, hand-written backdrop blurs, and non-token imports (`defineVars`, `defineConsts`, `defineMarker`) from `.stylex` modules. Read line heights from `text` presets or `type.leading*`.
+The `nds` skill (`packages/ui/skills/nds/SKILL.md`) holds the general StyleX rules (argument order, `xstyle`, hairlines, elevation), and its `foundations/` the token tables. This file adds how to author StyleX in this repository.
 
-See `packages/ui/skills/nds/SKILL.md` for general NDS rules (style ordering, `xstyle`, hairlines, elevation) and `packages/ui/skills/nds/foundations/` for token tables. This file covers repo-internal StyleX authoring and verified compiler support.
+Take every visual value from a token, and line heights from `text` presets or `type.leading*`. Add a token only for a design decision that is reused. Lint (`nyte-design/*`) enforces this and its messages state the fix; it also blocks `light-dark()` outside token files, `!important`, and non-token imports (`defineVars`, `defineConsts`, `defineMarker`) from `.stylex` modules.
 
 ## Authoring `@nyte-ai/ui`
 
@@ -26,13 +25,12 @@ See `packages/ui/skills/nds/SKILL.md` for general NDS rules (style ordering, `xs
 
 ## Materials
 
-**Glass and Classic are a single toggle, not separate themes.** Glass reads `windowWash`, `sidebarMaterial`, `surfaceMaterial`, `surfaceRecessedMaterial` (unfocused panes), and `popupMaterial`. Setting `--nyte-reduce-transparency: 1` (via `preferences.reduceTransparency`, Reduce Transparency, or Increase Contrast) switches all materials to opaque roles (`bgChrome`, `bgBase`, `bgElevated`). Do not introduce a parallel surface color set.
+Glass and Classic are one toggle, not two themes. `--nyte-reduce-transparency: 1` (set by `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast) turns every material role opaque. `surfaceRecessedMaterial` is for unfocused panes. Never add a second set of surface colors.
 
 ## Tokens and themes
 
 - Place new tokens in the matching `defineVars` group with a handle in `vars` or `schema`, then run `pnpm --dir packages/ui sync:tokens` and `pnpm --dir packages/ui sync:skill`.
 - `createTheme` redeclares every variable in its group and shadows ancestor overrides. Group only variables that themes actually override (`roles` is the intentional exception). Keep runtime variables written to `<html>` (such as chat width) out of themed groups.
-- Verify visual changes in both light and dark modes.
 
 ## What StyleX supports
 

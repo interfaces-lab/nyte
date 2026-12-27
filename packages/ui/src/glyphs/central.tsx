@@ -1,181 +1,177 @@
-import {
-  CentralIconBase,
-  Icon3dBoxTop,
-  IconAgents,
-  IconAmp,
-  IconAnalytics,
-  IconAntigravity,
-  IconApps,
-  IconArCube3,
-  IconArchive1,
-  IconArrowCornerDownLeft,
-  IconArrowCornerRightDown,
-  IconArrowDown,
-  IconArrowLeft,
-  IconArrowRight,
-  IconArrowRotateClockwise,
-  IconArrowUp,
-  IconArrowUpWall,
-  IconArrowWallDown,
-  IconArrowWallLeft,
-  IconAt,
-  IconAtom,
-  IconBarsTwo,
-  IconBell,
-  IconBell2Active,
-  IconBezierPointer,
-  IconBlocks,
-  IconBook,
-  IconBottombarHiddenBottomWide,
-  IconBrackets2,
-  IconBranch,
-  IconBrowserTabs,
-  IconBubble2,
-  IconBubbleHeart,
-  IconBubbleQuestion,
-  IconBug,
-  IconBuildingBlocks,
-  IconCamera1,
-  IconCanvasGrid,
-  IconChanges,
-  IconCheckmark1Medium,
-  IconChevronDownMedium,
-  IconChevronGrabberVertical,
-  IconChevronGrabberVerticalToward,
-  IconChevronLeftMedium,
-  IconChevronRightMedium,
-  IconCircleBanSign,
-  IconCircleCheck,
-  IconCircleInfo,
-  IconCircleX,
-  IconCirclesThree,
-  IconClaudeai,
-  IconClawd,
-  IconClipboard,
-  IconCloudApi,
-  IconCloudSimple,
-  IconCmd,
-  IconCodeBrackets,
-  IconCollaborationPointerRight,
-  IconComputerUse,
-  IconConsole,
-  IconCopilot,
-  IconCrossLarge,
-  IconCrossSmall,
-  IconCursor,
-  IconCursorAi,
-  IconCursorClick,
-  IconDeepseek,
-  IconDevices,
-  IconDevin,
-  IconDifferenceModified,
-  IconDotGrid1x3HorizontalTight,
-  IconDotGrid1x3VerticalTight,
-  IconDotGrid2x3,
-  IconDraft,
-  IconEraserSimple,
-  IconExpand45,
-  IconExclamationTriangle,
-  IconEyeOpen,
-  IconEyeSlash,
-  IconEyedropper,
-  IconFactory,
-  IconFileText,
-  IconFolder1,
-  IconFolderAddRight,
-  IconFolderOpen,
-  IconForkSimple,
-  IconGemini,
-  IconGit,
-  IconGithub,
-  IconGlobe,
-  IconGoose,
-  IconGrok,
-  IconHourglass,
-  IconImac,
-  IconInboxChecked,
-  IconInboxEmpty,
-  IconJavascript,
-  IconKey1,
-  IconKeyboard,
-  IconKimi,
-  IconLayersTwo,
-  IconLightBulb,
-  IconLayoutColumn,
-  IconLayoutHalfFull,
-  IconLightningBolt,
-  IconLinear,
-  IconListBullets,
-  IconLiveActivity,
-  IconLoader,
-  IconLock,
-  IconMacbook,
-  IconMagnifyingGlass,
-  IconMerged,
-  IconMinimax,
-  IconMinimize45,
-  IconMistral,
-  IconModelcontextprotocol,
-  IconMoon,
-  IconMouseScrollDown,
-  IconMouseScrollUp,
-  IconOngoing,
-  IconOpenai,
-  IconOpenaiCodex,
-  IconOpencode,
-  IconPageAdd,
-  IconPaperclip1,
-  IconPause,
-  IconPencilLine,
-  IconPhone,
-  IconPin,
-  IconPlan,
-  IconPlay,
-  IconPlusMedium,
-  IconPlusSmall,
-  IconPullRequest,
-  IconPullRequestClosedSimple,
-  IconQwen,
-  IconReact,
-  IconRuler,
-  IconScript,
-  IconServer,
-  IconSettingsGear2,
-  IconSettingsSliderHor,
-  IconShield,
-  IconSidebarHiddenLeftWide,
-  IconSidebarHiddenRightWide,
-  IconSlack,
-  IconSparklesSoft,
-  IconSpeedLow,
-  IconSquareBehindSquare1,
-  IconSquareChecklist,
-  IconStar,
-  IconStop,
-  IconSun,
-  IconTestTube,
-  IconTrashCan,
-  IconTrending4,
-  IconTypescript,
-  IconUnarchive,
-  IconUnpin,
-  IconUser,
-  IconUserKey,
-  IconVercel,
-  IconWebsite,
-  IconWindowApp,
-  IconWriting,
-  IconZai,
-} from "central-icons";
-import {
-  IconBell2ActiveDefault,
-  IconBubbleQuestionDefault,
-  IconCircleInfo as IconCircleInfoFilled,
-  IconCircleX as IconCircleXFilled,
-  IconExclamationTriangle as IconExclamationTriangleFilled,
-  IconLightBulb as IconLightBulbFilled,
-  IconStarDefault,
-} from "central-icons-filled";
+import { CentralIconBase } from "central-icons/CentralIconBase";
+import { Icon3dBoxTop } from "central-icons/Icon3dBoxTop";
+import { IconAgents } from "central-icons/IconAgents";
+import { IconAmp } from "central-icons/IconAmp";
+import { IconAnalytics } from "central-icons/IconAnalytics";
+import { IconAntigravity } from "central-icons/IconAntigravity";
+import { IconApps } from "central-icons/IconApps";
+import { IconArCube3 } from "central-icons/IconArCube3";
+import { IconArchive1 } from "central-icons/IconArchive1";
+import { IconArrowCornerDownLeft } from "central-icons/IconArrowCornerDownLeft";
+import { IconArrowCornerRightDown } from "central-icons/IconArrowCornerRightDown";
+import { IconArrowDown } from "central-icons/IconArrowDown";
+import { IconArrowLeft } from "central-icons/IconArrowLeft";
+import { IconArrowRight } from "central-icons/IconArrowRight";
+import { IconArrowRotateClockwise } from "central-icons/IconArrowRotateClockwise";
+import { IconArrowUp } from "central-icons/IconArrowUp";
+import { IconArrowUpWall } from "central-icons/IconArrowUpWall";
+import { IconArrowWallDown } from "central-icons/IconArrowWallDown";
+import { IconArrowWallLeft } from "central-icons/IconArrowWallLeft";
+import { IconAt } from "central-icons/IconAt";
+import { IconAtom } from "central-icons/IconAtom";
+import { IconBarsTwo } from "central-icons/IconBarsTwo";
+import { IconBell } from "central-icons/IconBell";
+import { IconBell2Active } from "central-icons/IconBell2Active";
+import { IconBezierPointer } from "central-icons/IconBezierPointer";
+import { IconBlocks } from "central-icons/IconBlocks";
+import { IconBook } from "central-icons/IconBook";
+import { IconBottombarHiddenBottomWide } from "central-icons/IconBottombarHiddenBottomWide";
+import { IconBrackets2 } from "central-icons/IconBrackets2";
+import { IconBranch } from "central-icons/IconBranch";
+import { IconBrowserTabs } from "central-icons/IconBrowserTabs";
+import { IconBubble2 } from "central-icons/IconBubble2";
+import { IconBubbleHeart } from "central-icons/IconBubbleHeart";
+import { IconBubbleQuestion } from "central-icons/IconBubbleQuestion";
+import { IconBug } from "central-icons/IconBug";
+import { IconBuildingBlocks } from "central-icons/IconBuildingBlocks";
+import { IconCamera1 } from "central-icons/IconCamera1";
+import { IconCanvasGrid } from "central-icons/IconCanvasGrid";
+import { IconChanges } from "central-icons/IconChanges";
+import { IconCheckmark1Medium } from "central-icons/IconCheckmark1Medium";
+import { IconChevronDownMedium } from "central-icons/IconChevronDownMedium";
+import { IconChevronGrabberVertical } from "central-icons/IconChevronGrabberVertical";
+import { IconChevronGrabberVerticalToward } from "central-icons/IconChevronGrabberVerticalToward";
+import { IconChevronLeftMedium } from "central-icons/IconChevronLeftMedium";
+import { IconChevronRightMedium } from "central-icons/IconChevronRightMedium";
+import { IconCircleBanSign } from "central-icons/IconCircleBanSign";
+import { IconCircleCheck } from "central-icons/IconCircleCheck";
+import { IconCircleInfo } from "central-icons/IconCircleInfo";
+import { IconCircleX } from "central-icons/IconCircleX";
+import { IconCirclesThree } from "central-icons/IconCirclesThree";
+import { IconClaudeai } from "central-icons/IconClaudeai";
+import { IconClawd } from "central-icons/IconClawd";
+import { IconClipboard } from "central-icons/IconClipboard";
+import { IconCloudApi } from "central-icons/IconCloudApi";
+import { IconCloudSimple } from "central-icons/IconCloudSimple";
+import { IconCmd } from "central-icons/IconCmd";
+import { IconCodeBrackets } from "central-icons/IconCodeBrackets";
+import { IconCollaborationPointerRight } from "central-icons/IconCollaborationPointerRight";
+import { IconComputerUse } from "central-icons/IconComputerUse";
+import { IconConsole } from "central-icons/IconConsole";
+import { IconCopilot } from "central-icons/IconCopilot";
+import { IconCrossLarge } from "central-icons/IconCrossLarge";
+import { IconCrossSmall } from "central-icons/IconCrossSmall";
+import { IconCursor } from "central-icons/IconCursor";
+import { IconCursorAi } from "central-icons/IconCursorAi";
+import { IconCursorClick } from "central-icons/IconCursorClick";
+import { IconDeepseek } from "central-icons/IconDeepseek";
+import { IconDevices } from "central-icons/IconDevices";
+import { IconDevin } from "central-icons/IconDevin";
+import { IconDifferenceModified } from "central-icons/IconDifferenceModified";
+import { IconDotGrid1x3HorizontalTight } from "central-icons/IconDotGrid1x3HorizontalTight";
+import { IconDotGrid1x3VerticalTight } from "central-icons/IconDotGrid1x3VerticalTight";
+import { IconDotGrid2x3 } from "central-icons/IconDotGrid2x3";
+import { IconDraft } from "central-icons/IconDraft";
+import { IconEraserSimple } from "central-icons/IconEraserSimple";
+import { IconExpand45 } from "central-icons/IconExpand45";
+import { IconExclamationTriangle } from "central-icons/IconExclamationTriangle";
+import { IconEyeOpen } from "central-icons/IconEyeOpen";
+import { IconEyeSlash } from "central-icons/IconEyeSlash";
+import { IconEyedropper } from "central-icons/IconEyedropper";
+import { IconFactory } from "central-icons/IconFactory";
+import { IconFileText } from "central-icons/IconFileText";
+import { IconFolder1 } from "central-icons/IconFolder1";
+import { IconFolderAddRight } from "central-icons/IconFolderAddRight";
+import { IconFolderOpen } from "central-icons/IconFolderOpen";
+import { IconForkSimple } from "central-icons/IconForkSimple";
+import { IconGemini } from "central-icons/IconGemini";
+import { IconGit } from "central-icons/IconGit";
+import { IconGithub } from "central-icons/IconGithub";
+import { IconGlobe } from "central-icons/IconGlobe";
+import { IconGoose } from "central-icons/IconGoose";
+import { IconGrok } from "central-icons/IconGrok";
+import { IconHourglass } from "central-icons/IconHourglass";
+import { IconImac } from "central-icons/IconImac";
+import { IconInboxChecked } from "central-icons/IconInboxChecked";
+import { IconInboxEmpty } from "central-icons/IconInboxEmpty";
+import { IconJavascript } from "central-icons/IconJavascript";
+import { IconKey1 } from "central-icons/IconKey1";
+import { IconKeyboard } from "central-icons/IconKeyboard";
+import { IconKimi } from "central-icons/IconKimi";
+import { IconLayersTwo } from "central-icons/IconLayersTwo";
+import { IconLightBulb } from "central-icons/IconLightBulb";
+import { IconLayoutColumn } from "central-icons/IconLayoutColumn";
+import { IconLayoutHalfFull } from "central-icons/IconLayoutHalfFull";
+import { IconLightningBolt } from "central-icons/IconLightningBolt";
+import { IconLinear } from "central-icons/IconLinear";
+import { IconListBullets } from "central-icons/IconListBullets";
+import { IconLiveActivity } from "central-icons/IconLiveActivity";
+import { IconLoader } from "central-icons/IconLoader";
+import { IconLock } from "central-icons/IconLock";
+import { IconMacbook } from "central-icons/IconMacbook";
+import { IconMagnifyingGlass } from "central-icons/IconMagnifyingGlass";
+import { IconMerged } from "central-icons/IconMerged";
+import { IconMinimax } from "central-icons/IconMinimax";
+import { IconMinimize45 } from "central-icons/IconMinimize45";
+import { IconMistral } from "central-icons/IconMistral";
+import { IconModelcontextprotocol } from "central-icons/IconModelcontextprotocol";
+import { IconMoon } from "central-icons/IconMoon";
+import { IconMouseScrollDown } from "central-icons/IconMouseScrollDown";
+import { IconMouseScrollUp } from "central-icons/IconMouseScrollUp";
+import { IconOngoing } from "central-icons/IconOngoing";
+import { IconOpenai } from "central-icons/IconOpenai";
+import { IconOpenaiCodex } from "central-icons/IconOpenaiCodex";
+import { IconOpencode } from "central-icons/IconOpencode";
+import { IconPageAdd } from "central-icons/IconPageAdd";
+import { IconPaperclip1 } from "central-icons/IconPaperclip1";
+import { IconPause } from "central-icons/IconPause";
+import { IconPencilLine } from "central-icons/IconPencilLine";
+import { IconPhone } from "central-icons/IconPhone";
+import { IconPin } from "central-icons/IconPin";
+import { IconPlan } from "central-icons/IconPlan";
+import { IconPlay } from "central-icons/IconPlay";
+import { IconPlusMedium } from "central-icons/IconPlusMedium";
+import { IconPlusSmall } from "central-icons/IconPlusSmall";
+import { IconPullRequest } from "central-icons/IconPullRequest";
+import { IconPullRequestClosedSimple } from "central-icons/IconPullRequestClosedSimple";
+import { IconQwen } from "central-icons/IconQwen";
+import { IconReact } from "central-icons/IconReact";
+import { IconRuler } from "central-icons/IconRuler";
+import { IconScript } from "central-icons/IconScript";
+import { IconServer } from "central-icons/IconServer";
+import { IconSettingsGear2 } from "central-icons/IconSettingsGear2";
+import { IconSettingsSliderHor } from "central-icons/IconSettingsSliderHor";
+import { IconShield } from "central-icons/IconShield";
+import { IconSidebarHiddenLeftWide } from "central-icons/IconSidebarHiddenLeftWide";
+import { IconSidebarHiddenRightWide } from "central-icons/IconSidebarHiddenRightWide";
+import { IconSlack } from "central-icons/IconSlack";
+import { IconSparklesSoft } from "central-icons/IconSparklesSoft";
+import { IconSpeedLow } from "central-icons/IconSpeedLow";
+import { IconSquareBehindSquare1 } from "central-icons/IconSquareBehindSquare1";
+import { IconSquareChecklist } from "central-icons/IconSquareChecklist";
+import { IconStar } from "central-icons/IconStar";
+import { IconStop } from "central-icons/IconStop";
+import { IconSun } from "central-icons/IconSun";
+import { IconTestTube } from "central-icons/IconTestTube";
+import { IconTrashCan } from "central-icons/IconTrashCan";
+import { IconTrending4 } from "central-icons/IconTrending4";
+import { IconTypescript } from "central-icons/IconTypescript";
+import { IconUnarchive } from "central-icons/IconUnarchive";
+import { IconUnpin } from "central-icons/IconUnpin";
+import { IconUser } from "central-icons/IconUser";
+import { IconUserKey } from "central-icons/IconUserKey";
+import { IconVercel } from "central-icons/IconVercel";
+import { IconWebsite } from "central-icons/IconWebsite";
+import { IconWindowApp } from "central-icons/IconWindowApp";
+import { IconWriting } from "central-icons/IconWriting";
+import { IconZai } from "central-icons/IconZai";
+import { IconBell2Active as IconBell2ActiveFilled } from "central-icons-filled/IconBell2Active";
+import { IconBubbleQuestion as IconBubbleQuestionFilled } from "central-icons-filled/IconBubbleQuestion";
+import { IconCircleInfo as IconCircleInfoFilled } from "central-icons-filled/IconCircleInfo";
+import { IconCircleX as IconCircleXFilled } from "central-icons-filled/IconCircleX";
+import { IconExclamationTriangle as IconExclamationTriangleFilled } from "central-icons-filled/IconExclamationTriangle";
+import { IconLightBulb as IconLightBulbFilled } from "central-icons-filled/IconLightBulb";
+import { IconStar as IconStarFilled } from "central-icons-filled/IconStar";
 
 import type { FilledIconName, Glyph, IconName } from "../icon-names.ts";
 import { NyteGlyph } from "./nyte.ts";
@@ -421,11 +417,11 @@ export const GLYPHS = {
 } satisfies Readonly<Record<IconName, Glyph>>;
 
 export const FILLED_GLYPHS = {
-  "bubble-question": IconBubbleQuestionDefault,
+  "bubble-question": IconBubbleQuestionFilled,
   "circle-info": IconCircleInfoFilled,
   "circle-x": IconCircleXFilled,
   lightbulb: IconLightBulbFilled,
-  star: IconStarDefault,
+  star: IconStarFilled,
   "triangle-alert": IconExclamationTriangleFilled,
-  warning: IconBell2ActiveDefault,
+  warning: IconBell2ActiveFilled,
 } satisfies Readonly<Record<FilledIconName, Glyph>>;

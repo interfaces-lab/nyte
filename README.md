@@ -126,7 +126,7 @@ pnpm dev:desktop
 | `apps/ios` | iOS companion app |
 | `apps/web` | Documentation (`nyte.sh`) and design system site (`design.nyte.sh`) |
 
-Run `pnpm check` for formatting, linting, and typechecking. Test the files a change covers with `pnpm --dir <package> test <files>`, and the Go server with `pnpm test:server`. Coding agents should read [AGENTS.md](AGENTS.md).
+Run `pnpm check` for formatting, linting, and typechecking. `pnpm test` runs every package's tests, Go and TypeScript, and skips a package whose inputs have not changed since it last passed. `pnpm test --filter=./apps/desktop` runs one package, and `pnpm --dir <package> test <files>` runs single files. Coding agents should read [AGENTS.md](AGENTS.md).
 
 ## License
 

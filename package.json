@@ -26,7 +26,7 @@
     "lint": "turbo run //#lint:ts lint",
     "lint:ts": "oxlint --type-check . && node scripts/check-cycles.mjs && node --test 'scripts/oxlint/**/*.test.mjs'",
     "lint:fix": "oxlint --type-check --fix .",
-    "knip": "pnpm dlx knip@6.41.0",
+    "knip": "pnpm dlx knip@6.41.0 --config scripts/knip.jsonc",
     "cycles": "node scripts/check-cycles.mjs",
     "trace": "node scripts/trace.mjs",
     "guidance": "node scripts/guidance.mjs",
@@ -34,7 +34,7 @@
     "profile:test": "node scripts/profile-test.mjs",
     "typecheck": "turbo typecheck",
     "check": "pnpm format && pnpm lint && pnpm typecheck",
-    "test": "echo 'Run tests from a package: pnpm --dir packages/<name> test' >&2 && exit 1",
+    "test": "turbo run test --filter=!go-workspace --concurrency=1 --continue",
     "test:server": "turbo test --filter=server"
   },
   "devDependencies": {
@@ -46,6 +46,10 @@
     "tsrs": "catalog:",
     "turbo": "^2.11.14",
     "typescript": "catalog:"
+  },
+  "optionalDependencies": {
+    "central-icons": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",
+    "central-icons-filled": "npm:@central-icons-react/round-filled-radius-2-stroke-1.5@^1.2.88"
   },
   "release": {
     "packages": [

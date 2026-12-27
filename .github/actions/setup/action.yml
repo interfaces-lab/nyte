@@ -47,7 +47,7 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ~/.cache/nyte/libghostty-vt
-        key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('server/scripts/ghostty-vt.json', 'server/scripts/vt.sh') }}
     - id: zig
       if: inputs.go == 'true' && steps.vt-cache.outputs.cache-hit != 'true'
       shell: bash

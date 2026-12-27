@@ -3,7 +3,6 @@
 !/package.json
 !/pnpm-lock.yaml
 !/pnpm-workspace.yaml
-!/.pnpmfile.mjs
 !/turbo.json
 !/tsconfig.base.json
 !/patches
