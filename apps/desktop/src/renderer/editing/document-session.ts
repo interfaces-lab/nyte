@@ -150,6 +150,7 @@ export function createDocumentSession(input: {
   let applying = false;
   let first = true;
   let saves = 0;
+  let typedSinceSave = false;
   let autoSaver: (() => Promise<unknown>) | undefined;
   let autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
   let state: DocumentState = { dirty: false, deleted: false, conflict: false, disk: "" };
@@ -194,8 +195,12 @@ export function createDocumentSession(input: {
     ) {
       return;
     }
+    const freed = (state.conflict && !next.conflict) || (state.deleted && !next.deleted);
+
     state = next;
+    if (!state.dirty && !unsent) typedSinceSave = false;
     input.onState(state);
+    if (freed && typedSinceSave) restartAutoSave();
   };
 
   const held = (): string =>
@@ -340,7 +345,10 @@ export function createDocumentSession(input: {
   const queue = (changes: readonly DocumentEdit[]): void => {
     pending.push(...changes);
     unsent ||= changes.length > 0;
-    if (changes.length > 0) restartAutoSave();
+    if (changes.length > 0) {
+      typedSinceSave = true;
+      restartAutoSave();
+    }
     if (sending === undefined && (pending.length > 0 || stale)) sending = send();
   };
 
@@ -431,6 +439,7 @@ export function createDocumentSession(input: {
       stale = false;
       merge(event);
       queue([]);
+      if (typedSinceSave) restartAutoSave();
 
       return;
     }

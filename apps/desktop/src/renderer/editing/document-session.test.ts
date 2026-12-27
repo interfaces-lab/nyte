@@ -429,6 +429,23 @@ describe("auto save", () => {
     };
   }
 
+  test("text held back by a conflict is saved once the conflict is settled, with no new edit", async () => {
+    editorSettings.autoSave.set(true);
+    const { type, push, saves, states } = await typed({
+      read: () => ({ version: 3, text: "# Notes\n\nMine\n", dirty: true, disk: "e" }),
+    });
+
+    await type("# Notes\n\nMine\n", { disk: "e", conflict: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(saves).toEqual([]);
+
+    push({ version: 3, from: 2, disk: "e", dirty: true, edits: [] });
+    await expect.poll(() => states.at(-1)?.conflict).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(saves).toHaveLength(1);
+  });
+
   test("saves once the text went unedited for the delay, and each edit starts the delay again", async () => {
     editorSettings.autoSave.set(true);
     editorSettings.autoSaveDelay.set(5000);

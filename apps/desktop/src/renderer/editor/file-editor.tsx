@@ -3,7 +3,14 @@ import type { EditorSelection, Marker } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactElement, Ref, RefObject } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
@@ -73,6 +80,7 @@ import { workbenchReferenceOpener } from "./reference-opener.ts";
 import type { FileTab } from "./file-store.ts";
 import { useEditorSession } from "./use-editor-session.ts";
 import { useFileLanguage } from "../editing/file-languages.ts";
+import { lspLanguageId } from "../editing/code-languages.ts";
 import { formatBytes } from "../lib/format-bytes.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
@@ -342,6 +350,23 @@ function TextFileEditor({
   const chosen = useFileLanguage(file.path)?.id;
 
   const address = fileAddress(file.path, viewKey);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the server serves the file as the language chosen for it, as Nyte Code tells it
+  useEffect(() => {
+    if (file.external || !connection.supports("language.assign")) return undefined;
+    const stop = new AbortController();
+    const { folder, path } = fileAddress(file.path, viewKey);
+
+    void connection
+      .call(
+        "language.assign",
+        { folder, path, ...(chosen !== undefined && { language: lspLanguageId(chosen) }) },
+        { signal: stop.signal },
+      )
+      .catch(() => undefined);
+
+    return () => stop.abort();
+  }, [connection, viewKey, file.path, file.external, chosen]);
   const { problems, markers } = useProblems({
     connection,
     address,

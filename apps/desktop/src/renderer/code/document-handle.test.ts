@@ -77,3 +77,21 @@ test("a save refused for a conflict is left to the conflict's own banner", async
 
   expect(add).not.toHaveBeenCalled();
 });
+
+test("an auto save that fails after a merge closed the first failure says so again", async () => {
+  const add = vi.spyOn(toast, "add").mockReturnValue("");
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- only the kind of the state is read
+  const state = { kind: "open" } as ConnectionState;
+  const asked = documentRequests({
+    connection: { state: { get: () => state, subscribe: () => () => undefined } },
+    path: "src/a.ts",
+    session: { discard: () => Promise.resolve(), mergeFile: () => Promise.resolve() },
+    save: () => Promise.reject(new ServerError("bad_request", "src/a.ts: permission denied")),
+  });
+
+  await asked.autoSave();
+  await asked.merge();
+  await asked.autoSave();
+
+  expect(add).toHaveBeenCalledTimes(2);
+});

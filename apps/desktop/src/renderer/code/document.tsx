@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { useConnectionState } from "@nyte-ai/sdk/react";
 import type { LanguageOff } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase, SupportedLanguages } from "@nyte-ai/ui/diffs";
@@ -204,6 +205,7 @@ function DocumentSession(
   });
 
   const flushed = useRef<() => Promise<void>>(() => Promise.resolve());
+  const assigned = useRef<Promise<unknown>>(Promise.resolve());
 
   const intellisense = useIntellisense({
     connection,
@@ -385,7 +387,7 @@ function DocumentSession(
       review.opened(seed);
       debug?.ready(seed);
     }
-    flushed.current = opened.flush;
+    flushed.current = () => Promise.all([opened.flush(), assigned.current]).then(() => undefined);
     announced.current = announce;
     if (seed !== undefined) announce();
     const stopUnsaved = unsavedText.follow(session);
@@ -409,6 +411,10 @@ function DocumentSession(
   });
 
   const followed = useRef(false);
+  const started = useConnectionState(connection, (state) =>
+    state.kind === "open" ? state.server.started_at : undefined,
+  );
+  const reloadSymbols = useEffectEvent(() => loadSymbolsNow());
   const showProblems = useEffectEvent((found: DocumentDiagnostics, wasOff: boolean): void => {
     setReported(found.items);
     setOff(found.off);
@@ -418,13 +424,15 @@ function DocumentSession(
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the server serves the file as the language chosen for it, and its problems are followed again as that language
   useEffect(() => {
-    if (outside) return undefined;
+    if (outside || started === undefined) return undefined;
     const stop = new AbortController();
     let wasOff = false;
 
-    if (followed.current) showProblems({ errors: 0, warnings: 0, items: [] }, false);
+    const again = followed.current;
+
+    if (again) showProblems({ errors: 0, warnings: 0, items: [] }, false);
     followed.current = true;
-    const assigned = connection.supports("language.assign")
+    const serving = connection.supports("language.assign")
       ? connection
           .call(
             "language.assign",
@@ -434,15 +442,17 @@ function DocumentSession(
           .catch(() => undefined)
       : Promise.resolve();
 
-    void assigned.then(() =>
-      keepDiagnostics(connection, { folder, path }, stop.signal, (found) => {
+    assigned.current = serving;
+    void serving.then(() => {
+      if (again && !stop.signal.aborted) reloadSymbols();
+      return keepDiagnostics(connection, { folder, path }, stop.signal, (found) => {
         showProblems(found, wasOff);
         wasOff = found.off !== undefined;
-      }),
-    );
+      });
+    });
 
     return () => stop.abort();
-  }, [connection, folder, path, outside, language]);
+  }, [connection, folder, path, outside, language, started]);
 
   if (load.kind === "loading") {
     return <div {...props(styles.loading)}>Loading…</div>;
@@ -512,7 +522,9 @@ function DocumentSession(
         semanticTokens={(signal) =>
           outside
             ? Promise.resolve({ types: [], modifiers: [], data: [] })
-            : connection.call("language.tokens", { folder, path }, { signal })
+            : assigned.current.then(() =>
+                connection.call("language.tokens", { folder, path }, { signal }),
+              )
         }
         readOnly={outside}
         review={review}

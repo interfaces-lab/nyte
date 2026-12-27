@@ -33,6 +33,7 @@ export function documentRequests(input: {
   let failing = false;
 
   const attempt = async (title: string, work: () => Promise<void>): Promise<void> => {
+    failing = false;
     if (input.connection.state.get().kind === "open") toast.close(id);
     else {
       toast.add({ id, type: "loading", title: "Waiting for the Nyte server", timeout: 0 });

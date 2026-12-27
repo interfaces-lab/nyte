@@ -23,7 +23,10 @@ test("a file whose folder isn't trusted says why it has no language features, an
   let send: (event: Events<"language.diagnostics">) => void = () => undefined;
   const document_ = { version: 1, text: "hello", disk: "d" };
   const stub = {
-    state: { get: () => ({ kind: "open", server: {} }), subscribe: () => () => undefined },
+    state: {
+      get: () => ({ kind: "open", server: { started_at: "monday" } }),
+      subscribe: () => () => undefined,
+    },
     supports: () => true,
     async *watch(method: string, _params: unknown, call?: { readonly signal?: AbortSignal }) {
       if (method === "documents.open") yield document_;
