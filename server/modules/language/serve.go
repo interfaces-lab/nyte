@@ -52,7 +52,10 @@ type UnservedError struct {
 	Why string
 	// Distrusted is the folder to trust for one that isn't started for that.
 	Distrusted string
-	err        error
+	// reported says one that failed reported an error itself, as a helper
+	// does of a config it can't read.
+	reported bool
+	err      error
 }
 
 func (u *UnservedError) Error() string { return u.err.Error() }

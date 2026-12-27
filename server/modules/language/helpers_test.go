@@ -66,6 +66,29 @@ func TestHelpersFollowAFileAloneWhileItsServerIsMissing(t *testing.T) {
 	}).Equals("diagnostics.0.source", "fake").Equals("diagnostics.1.source", "oxlint")
 }
 
+func TestAHelperThatReportsAnErrorWithItsConfigWarnsInTheFile(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "src/.oxlintrc.json": "broken\n", "src/a.ts": "use missing\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "oxlint", "NYTE_TEST_NAME=oxlint", "NYTE_TEST_CONFIGURES=1", "NYTE_TEST_COMPLAINS=src/.oxlintrc.json")
+	owner, at := nytetest.Trusting(t), params{"folder": dir, "path": "src/a.ts"}
+
+	found := owner.Watch("language.diagnostics", at)
+	found.Until(func(found *nytetest.JSON) bool {
+		return len(found.Decode[[]any]("diagnostics")) == 2
+	}).Equals("diagnostics.1", map[string]any{
+		"range": span(0, 0, 0, 0), "severity": 2, "source": "oxlint",
+		"message": "oxlint is not running, for an error with its config src/.oxlintrc.json: Failed to parse config src/.oxlintrc.json",
+	})
+
+	writeFile(t, dir, "src/.oxlintrc.json", "{}\n")
+	owner.Call("language.restart", at).AssertOK()
+	found.Until(func(found *nytetest.JSON) bool {
+		diagnostics := found.Decode[[]map[string]any]("diagnostics")
+		return len(diagnostics) == 2 && diagnostics[1]["code"] == "undefined"
+	})
+}
+
 func TestRestartEndsTheServersOfAFileAndSaysItsConfig(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", ".oxlintrc.json": "{}\n", "a.ts": "use missing\n"})

@@ -71,7 +71,10 @@
 // asked again. It appends a line to the file NYTE_TEST_STARTED names when it
 // is initialized: the name NYTE_TEST_NAME gives it, the variables WRAPPED and
 // FLAG as it has them, and the options it was started with. That name is the
-// source of what it finds, which is fake without one.
+// source of what it finds, which is fake without one. Once configured, it
+// reports an error with window/showMessage, as oxlint does of a config it
+// can't read, where the file NYTE_TEST_COMPLAINS names in the folder it runs
+// in says broken, and goes on.
 package lsptest
 
 import (
@@ -264,6 +267,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			// The client answered what the server asked.
 			if string(m.ID) == `"configuration"` {
 				f.unconfigured = false
+				if config, _ := os.ReadFile(cmp.Or(os.Getenv("NYTE_TEST_COMPLAINS"), os.DevNull)); strings.Contains(string(config), "broken") {
+					write(map[string]any{"method": "window/showMessage", "params": map[string]any{"type": 1, "message": "Failed to parse config " + os.Getenv("NYTE_TEST_COMPLAINS")}})
+				}
 				write(map[string]any{"id": "refresh", "method": "workspace/diagnostic/refresh"})
 			}
 			continue
