@@ -31,6 +31,10 @@
 - Unsaved text of a file you delete, or of a new file you discard in Changes, is dropped with it.
 - Unsaved text whose folder is gone goes to a file of its own. Nyte says where it is, and you keep or discard it.
 
+### Server
+
+- `git.stage`, `git.unstage` and `git.discard` take `hunk`, to stage, unstage or throw away one hunk of a file's changes, or some of its lines. A file that changed since its patch was read is a conflict that changes nothing.
+
 ## v0.4.4 — 2026-12-23
 
 Nyte 0.4.4 fixes background commands that lost the end of their output.

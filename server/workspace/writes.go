@@ -22,11 +22,18 @@ type (
 		Folder abs.Path `json:"folder"`
 		Paths  []string `json:"paths"`
 	}
+	stageParams struct {
+		api.Object
+		Folder abs.Path `json:"folder"`
+		Paths  []string `json:"paths"`
+		Hunk   *Hunk    `json:"hunk,omitzero"`
+	}
 	discardParams struct {
 		api.Object
 		Folder abs.Path `json:"folder"`
 		Paths  []string `json:"paths"`
 		Staged bool     `json:"staged,omitzero"`
+		Hunk   *Hunk    `json:"hunk,omitzero"`
 	}
 	commitParams struct {
 		api.Object
@@ -49,7 +56,10 @@ type (
 
 var gitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_EDITOR=true", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C"}
 
-func (w *Workspace) stage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
+func (w *Workspace) stage(ctx context.Context, _ api.Owner, p stageParams) (written, error) {
+	if p.Hunk != nil {
+		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, stageHunk)
+	}
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
 		// git add refuses a path that is in neither the index nor the folder,
 		// as a staged deletion and the old name of a staged rename are.
@@ -236,12 +246,21 @@ func (w *Workspace) checkout(ctx context.Context, _ api.Owner, p checkoutParams)
 	return w.change(ctx, string(p.Folder), "switch", "-q", "--", p.Branch)
 }
 
-func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
+func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p stageParams) (written, error) {
+	if p.Hunk != nil {
+		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, unstageHunk)
+	}
 	// git restore --staged refuses a conflicted file that HEAD doesn't have.
 	return w.change(ctx, string(p.Folder), append([]string{"reset", "-q", "--"}, p.Paths...)...)
 }
 
 func (w *Workspace) discard(ctx context.Context, _ api.Owner, p discardParams) (written, error) {
+	switch {
+	case p.Hunk != nil && p.Staged:
+		return written{}, &api.Error{Code: api.CodeBadRequest, Message: "a hunk is discarded from the unstaged changes; send staged or hunk, not both"}
+	case p.Hunk != nil:
+		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, discardHunk)
+	}
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
 		back, err := r.goingBack(ctx, st, p)
 		if err != nil {

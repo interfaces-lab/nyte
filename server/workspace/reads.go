@@ -167,105 +167,111 @@ func (w *Workspace) changes(ctx context.Context, _ api.Owner, p compareParams) (
 
 func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (patchesResult, error) {
 	return withCompared(ctx, w, compareParams{Folder: p.Folder, Old: p.Old, New: p.New, IgnoreWhitespace: p.IgnoreWhitespace}, func(r *repository, c comparison) (patchesResult, error) {
-		listed, err := r.changes(ctx, c)
-		if err != nil {
-			return patchesResult{}, err
-		}
-		st := &status{}
-		if c.new == "worktree" {
-			if st, _, err = r.current(ctx); err != nil {
-				return patchesResult{}, err
-			}
-		}
-		var wanted []Changed
-		var kept []string
-		// The paths asked for can be few enough for git to pair files that the
-		// whole listing left apart, so only the renames it listed are paired.
-		var renamed, unpaired diffed
-		for _, file := range listed {
-			if !slices.Contains(p.Paths, file.Path) && (file.From == "" || !slices.Contains(p.Paths, file.From)) {
-				continue
-			}
-			i := len(wanted)
-			wanted = append(wanted, file)
-			if file.Untracked || file.Status == "conflicted" {
-				continue
-			}
-			if known, _ := st.file(file.Path); known.Worktree == "untracked" {
-				kept = append(kept, file.Path)
-			}
-			if file.From != "" {
-				renamed.paths, renamed.at = append(renamed.paths, file.Path, file.From), append(renamed.at, i)
-			} else {
-				unpaired.paths, unpaired.at = append(unpaired.paths, file.Path), append(unpaired.at, i)
-			}
-		}
-		env, args := r.fetching(c), []string(nil)
-		if len(renamed.at)+len(unpaired.at) > 0 {
-			if args, err = r.diffArgs(ctx, c); err != nil {
-				return patchesResult{}, err
-			}
-		}
-		if len(kept) > 0 {
-			indexed, done, err := r.indexing(ctx, c, kept)
-			if err != nil {
-				return patchesResult{}, err
-			}
-			defer done()
-			env = indexed
-		}
-		for _, group := range []diffed{renamed, {unpaired.paths, unpaired.at, []string{"--no-renames"}}} {
-			if len(group.at) == 0 {
-				continue
-			}
-			out, diffErr := r.ask(ctx, env, nil, slices.Concat(patchFlags, group.flags, args, group.paths)...)
-			if diffErr != nil {
-				return patchesResult{}, unresolved(diffErr)
-			}
-			var texts []string
-			for rest := string(out); rest != ""; {
-				end := len(rest)
-				if at := strings.Index(rest, "\ndiff "); at >= 0 {
-					end = at + 1
-				}
-				header, _, _ := strings.Cut(rest, "\n")
-				if last := len(texts) - 1; last >= 0 && strings.HasPrefix(texts[last], header+"\n") {
-					texts[last] += rest[:end]
-				} else {
-					texts = append(texts, rest[:end])
-				}
-				rest = rest[end:]
-			}
-			if len(texts) != len(group.at) {
-				return patchesResult{}, fmt.Errorf("git diff printed %d patches for %d files", len(texts), len(group.at))
-			}
-			for n, i := range group.at {
-				wanted[i].setPatch(texts[n])
-			}
-		}
-		var group sync.WaitGroup
-		failed, slots, flags := make([]error, len(wanted)), make(chan struct{}, untrackedPatches), slices.Clone(patchFlags)
-		if c.ignoreWhitespace {
-			flags = append(flags, "-w")
-		}
-		for i, file := range wanted {
-			if !file.Untracked || file.Limit > 0 {
-				continue
-			}
-			slots <- struct{}{}
-			group.Go(func() {
-				defer func() { <-slots }()
-				out, err := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
-				if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
-					err = nil
-				}
-				wanted[i].setPatch(string(out))
-				failed[i] = err
-			})
-		}
-		group.Wait()
-		return patchesResult{Patches: wanted}, errors.Join(failed...)
+		patches, err := r.patches(ctx, c, p.Paths)
+		return patchesResult{Patches: patches}, err
 	})
+}
+
+// patches are the files of paths that differ in c, each with its patch.
+func (r *repository) patches(ctx context.Context, c comparison, paths []string) ([]Changed, error) {
+	listed, err := r.changes(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	st := &status{}
+	if c.new == "worktree" {
+		if st, _, err = r.current(ctx); err != nil {
+			return nil, err
+		}
+	}
+	var wanted []Changed
+	var kept []string
+	// The paths asked for can be few enough for git to pair files that the
+	// whole listing left apart, so only the renames it listed are paired.
+	var renamed, unpaired diffed
+	for _, file := range listed {
+		if !slices.Contains(paths, file.Path) && (file.From == "" || !slices.Contains(paths, file.From)) {
+			continue
+		}
+		i := len(wanted)
+		wanted = append(wanted, file)
+		if file.Untracked || file.Status == "conflicted" {
+			continue
+		}
+		if known, _ := st.file(file.Path); known.Worktree == "untracked" {
+			kept = append(kept, file.Path)
+		}
+		if file.From != "" {
+			renamed.paths, renamed.at = append(renamed.paths, file.Path, file.From), append(renamed.at, i)
+		} else {
+			unpaired.paths, unpaired.at = append(unpaired.paths, file.Path), append(unpaired.at, i)
+		}
+	}
+	env, args := r.fetching(c), []string(nil)
+	if len(renamed.at)+len(unpaired.at) > 0 {
+		if args, err = r.diffArgs(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+	if len(kept) > 0 {
+		indexed, done, err := r.indexing(ctx, c, kept)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		env = indexed
+	}
+	for _, group := range []diffed{renamed, {unpaired.paths, unpaired.at, []string{"--no-renames"}}} {
+		if len(group.at) == 0 {
+			continue
+		}
+		out, diffErr := r.ask(ctx, env, nil, slices.Concat(patchFlags, group.flags, args, group.paths)...)
+		if diffErr != nil {
+			return nil, unresolved(diffErr)
+		}
+		var texts []string
+		for rest := string(out); rest != ""; {
+			end := len(rest)
+			if at := strings.Index(rest, "\ndiff "); at >= 0 {
+				end = at + 1
+			}
+			header, _, _ := strings.Cut(rest, "\n")
+			if last := len(texts) - 1; last >= 0 && strings.HasPrefix(texts[last], header+"\n") {
+				texts[last] += rest[:end]
+			} else {
+				texts = append(texts, rest[:end])
+			}
+			rest = rest[end:]
+		}
+		if len(texts) != len(group.at) {
+			return nil, fmt.Errorf("git diff printed %d patches for %d files", len(texts), len(group.at))
+		}
+		for n, i := range group.at {
+			wanted[i].setPatch(texts[n])
+		}
+	}
+	var group sync.WaitGroup
+	failed, slots, flags := make([]error, len(wanted)), make(chan struct{}, untrackedPatches), slices.Clone(patchFlags)
+	if c.ignoreWhitespace {
+		flags = append(flags, "-w")
+	}
+	for i, file := range wanted {
+		if !file.Untracked || file.Limit > 0 {
+			continue
+		}
+		slots <- struct{}{}
+		group.Go(func() {
+			defer func() { <-slots }()
+			out, err := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
+			if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
+				err = nil
+			}
+			wanted[i].setPatch(string(out))
+			failed[i] = err
+		})
+	}
+	group.Wait()
+	return wanted, errors.Join(failed...)
 }
 
 type diffed struct {

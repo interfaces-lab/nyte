@@ -1791,6 +1791,11 @@ export interface WorkspaceGitHubRepository {
   remote: string;
   url: string;
 }
+export interface WorkspaceHunk {
+  id: string;
+  text: string;
+  lines?: number[];
+}
 export interface WorkspaceLeft {
   path: string;
   reason: string;
@@ -3370,6 +3375,7 @@ export interface Methods {
       folder: AbsPath;
       paths: string[];
       staged?: boolean;
+      hunk?: WorkspaceHunk;
     };
     result: {
       cursor: ApiCursor;
@@ -3435,6 +3441,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       paths: string[];
+      hunk?: WorkspaceHunk;
     };
     result: {
       cursor: ApiCursor;
@@ -3450,6 +3457,7 @@ export interface Methods {
     params: {
       folder: AbsPath;
       paths: string[];
+      hunk?: WorkspaceHunk;
     };
     result: {
       cursor: ApiCursor;
@@ -5289,7 +5297,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "git.discard": {
     "params": {
-      "staged": 27
+      "staged": 27,
+      "hunk": 34
     }
   },
   "git.file": {
@@ -5310,11 +5319,19 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.refs": {
     "repeatable": true
   },
-  "git.stage": {},
+  "git.stage": {
+    "params": {
+      "hunk": 34
+    }
+  },
   "git.status": {
     "repeatable": true
   },
-  "git.unstage": {},
+  "git.unstage": {
+    "params": {
+      "hunk": 34
+    }
+  },
   "git.watch": {
     "repeatable": true,
     "stream": true
@@ -5659,4 +5676,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":33,"oldestServer":0} as const;
+export const api = {"revision":34,"oldestServer":0} as const;

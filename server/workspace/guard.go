@@ -59,6 +59,7 @@ var (
 	// hooked are the hooks of each command an owner's call runs.
 	hooked = map[string][]string{
 		"add":      {"post-index-change"},
+		"apply":    {"post-index-change"},
 		"reset":    {"post-index-change"},
 		"restore":  {"post-index-change"},
 		"branch":   {"reference-transaction"},

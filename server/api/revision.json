@@ -1,5 +1,5 @@
 {
-  "revision": 33,
+  "revision": 34,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -130,9 +130,12 @@
     "git.check_push": 27,
     "git.commit.params.expect": 27,
     "git.commit.params.stage": 18,
+    "git.discard.params.hunk": 34,
     "git.discard.params.staged": 27,
     "git.push.params.pull_request": 27,
     "git.refs.result.default": 6,
+    "git.stage.params.hunk": 34,
+    "git.unstage.params.hunk": 34,
     "github.create_pull_request.params.branch": 27,
     "imports.run": 17,
     "imports.scan": 17,
