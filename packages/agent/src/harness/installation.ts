@@ -92,7 +92,6 @@ async function fetchLatest(url: string, signal: AbortSignal): Promise<string | u
  * Finds what updates the agent at `launcher`: its installer is told from the path, because running
  * another one would leave a second copy and the old one in use. Answers with nothing for a copy to
  * leave alone, such as a version the owner pinned in mise or one from an installer Nyte doesn't know.
- * Adapted from T3 Code; see `THIRD-PARTY-NOTICES.md`.
  */
 export async function findInstallation(
   cli: AgentCli,

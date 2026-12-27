@@ -49,8 +49,8 @@ SOFTWARE.
 
 - Repository: https://github.com/earendil-works/pi
 - What: the agent loop, provider adapters, auth and OAuth flows, schema types,
-  and assorted runtime utilities across `packages/ai`, `packages/core`,
-  `packages/schema`, `packages/tui`, and `packages/plugin` are ported from pi.
+  and assorted runtime utilities across `packages/ai`, `packages/agent/src/api/`,
+  and `apps/tui` are ported from pi.
 - Packages: `@earendil-works/pi-mcp` 1.0.0 and
   `@earendil-works/pi-codemode` 1.0.0 supply the MCP client and QuickJS
   executor. Tool discovery and code-mode integration are adapted from commit
@@ -62,17 +62,13 @@ SOFTWARE.
 - `packages/agent` depends on `@earendil-works/pi-mcp` 1.10.0 for its MCP
   client: the stdio and Streamable HTTP transports, and OAuth sign-in and
   token refresh (`packages/agent/src/extensions/mcp.ts` and `mcp-oauth.ts`).
-- BM25 tool search (`tool_search`, `searchTools()`), tool namespaces with
-  `describeNamespace()`, the budgeted codemode listing and the one-line MCP
-  server summary (`packages/plugin/src/tool-search.ts`,
-  `packages/plugin/src/codemode.ts`, `packages/core/src/builtins/mcp.ts`) are
+- The one-line MCP server summary (`packages/agent/src/extensions/mcp.ts`) is
   ported from commit `d5b3de22d0e24a3e9c38a9410d3329b099717283`.
 - Transcript reconciliation, checkpoint instruction snapshots, provider system
   updates, and cache warming are ported from the 1.0.0 release commit
   `a13d35a742c6ef8462812a28fbe1d8c8b7431c32`.
-- Fitting images to model limits (`packages/core/src/agent/images.ts` and
-  `packages/host/src/images`) is ported from `@earendil-works/pi-durable`'s
-  images at commit `73f8de80bc87021375f8b525292ac07492253002`.
+- Fitting images to model limits (`server/chats/images.go`) is ported from
+  `@earendil-works/pi-durable`'s images at commit `73f8de80bc87021375f8b525292ac07492253002`.
 
 License: MIT, with the following notice:
 
@@ -131,16 +127,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## Photon (`silvia-odwyer/photon`)
-
-- Repository: https://github.com/silvia-odwyer/photon
-- Package: `@silvia-odwyer/photon` 0.3.3
-- What: the host decodes, orients, scales and re-encodes images for the model
-  with Photon's WebAssembly build.
-
-License: Apache License 2.0, reproduced in the appendix below. Copyright 2023
-Silvia O'Dwyer.
-
 ## Pierre
 
 - Repository: https://github.com/pierrecomputer/pierre
@@ -149,14 +135,15 @@ Silvia O'Dwyer.
   `@pierre/theming` 1.0.2 pulled transitively by the diff renderer.
 - What: the desktop app uses `@pierre/diffs` as a lazy leaf renderer for
   unified patches and uses `@pierre/trees` only for its complete file-icon
-  resolver and sprite. The TUI's palettes (`packages/tui/src/lib/theme.ts`) take
+  resolver and sprite. The TUI's palettes (`apps/tui/src/lib/theme.ts`) take
   their colors from `@pierre/theme`'s roles and their diff row fills from
   `@pierre/diffs`' stylesheet. Nyte core remains the source of change, VCS,
   file, and session identity; Pierre does not own application state or the
   workbench composition.
-- Ported: the chat panes' size rules (`packages/app/src/panes/piecewise.ts`,
-  `packages/app/src/panes/divide.ts`) and their separator drag, which pushes
-  past a pane at its minimum size, are adapted from the unreleased
+- Ported: the chat panes' size rules
+  (`apps/desktop/src/renderer/layout/piecewise.ts`,
+  `apps/desktop/src/renderer/layout/divide.ts`) and their separator drag,
+  which pushes past a pane at its minimum size, are adapted from the unreleased
   `@pierre/layouts` on the `necolas/layout` branch at commit
   `a745a6171d256822f895a06d5a3f0fdafda77d58`.
 
@@ -283,71 +270,40 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Agent Client Protocol (`agentclientprotocol/typescript-sdk`, `agentclientprotocol/registry`)
+## Agent Client Protocol registry (`agentclientprotocol/registry`)
 
-- Repositories: https://github.com/agentclientprotocol/typescript-sdk and
-  https://github.com/agentclientprotocol/registry
-- Package: `@agentclientprotocol/sdk` 1.9.0
-- What: the ACP model API in `packages/plugin/src/acp/` talks to agents through
-  the SDK's client connection and schema types, and the host's built-in ACP
-  agents launch with the commands from the registry's entries.
+- Repository: https://github.com/agentclientprotocol/registry
+- What: the built-in OpenCode ACP agent in `packages/agent/src/acp/agents.ts`
+  launches with the command from the registry's entry.
 
 License: Apache License 2.0, reproduced in the appendix below. Copyright 2025
-Zed Industries, Inc. and contributors. Neither project ships a `NOTICE` file, so
+Zed Industries, Inc. and contributors. The project ships no `NOTICE` file, so
 no additional attribution text is carried.
-
-## OpenAI Codex (`openai/codex`)
-
-- Repository: https://github.com/openai/codex
-- What: the Codex compaction request handling in
-  `packages/ai/src/api/openai-codex-responses.ts` is ported from the
-  `codex-rs` compaction endpoint.
-
-License: Apache License 2.0, reproduced in the appendix below. The applicable
-attribution from upstream's `NOTICE` at revision
-`121f91fd5d9dc66017866ce9bdc49f1e182721df` is preserved here:
-
-```text
-OpenAI Codex
-Copyright 2025 OpenAI
-```
 
 ## OpenCode (`anomalyco/opencode`)
 
 - Repository: https://github.com/anomalyco/opencode
-- What: the TUI slash-command autocomplete (`packages/tui/src/lib/slash.ts`,
-  `packages/tui/src/model/completion.ts`), the keymap wiring
-  (`packages/tui/src/app/keymap.ts`), the queued-prompt rows
-  (`packages/tui/src/ui/composer/queue.tsx`), Up/Down over a wrapped draft
-  (`packages/tui/src/model/history.ts`), and patch-hunk splitting in
-  `packages/tui/src/lib/output-diff.ts` are ported from OpenCode. The SDK admission
+- What: the TUI keymap wiring (`apps/tui/src/app/keys.ts`), the queued-prompt
+  rows (`apps/tui/src/ui/composer/queue.tsx`), and patch-hunk splitting in
+  `apps/tui/src/lib/output-diff.ts` are ported from OpenCode. The SDK admission
   vocabulary (`steer`/`queue`, `wait`, opaque cursors) follows OpenCode's v2
-  design, as does re-delivery: `messages.redeliver`
-  (`packages/core/src/kernel/queue.ts`) follows OpenCode v2's inbox
-  `steer`/`queue`/`cancel` trio, and enter on an empty composer sending the
-  front of the queue (`packages/tui/src/model/interactions.ts`) is its
-  `onEmptySubmit`. The rename
-  plugin's context construction, prompt, model fallback, and output cleanup
-  (`packages/plugin/src/rename.ts`) port OpenCode v2. The web extension
+  design. Chat titling's context construction, prompt, model fallback, and
+  output cleanup (`packages/agent/src/api/transcript.ts`) port OpenCode v2.
+  The web extension
   (`packages/agent/src/extensions/web/`) ports OpenCode v2's web search and
   fetch tools: its Exa, Firecrawl, Parallel, and Tavily adapters, their
   stateless MCP `tools/call` transport and response bounds, the result and
   error vocabulary, `web_fetch`'s Accept headers, Cloudflare-challenge retry
   and size limits, and the streaming HTML-to-Markdown and HTML-to-text
   converters (`packages/agent/src/extensions/web/html-markdown.ts`).
-- The TUI selection handlers, clipboard adapter, pasted-text expansion, Mermaid
-  renderer integration, queued-message editing, and local plugin reloads also
-  adapt merged V2 PRs #45758, #41603, #39920, #41113, #44683, #39776, and #47388.
-  Source functions retain upstream names; the source comments pin the merge commits.
+- The TUI selection handlers, clipboard adapter, pasted-text expansion, and
+  queued-message editing also adapt merged V2 PRs #45758, #41603, #39920, and
+  #44683. Source functions retain upstream
+  names.
 - The TUI composer's collapsed pastes (`apps/tui/src/model/pastes.ts`) adapt
   OpenCode's prompt paste rule (`packages/cli-rs/crates/tui/src/prompt/paste.rs`):
   a long paste becomes a label, and pasting the same text again right after its
   label puts the text in its place.
-- The 10 desktop scenarios in `packages/desktop/benchmark/` port OpenCode v2's
-  startup, navigation, streaming, retained-memory, terminal, workspace-cycle,
-  transport-reconnect, and Markdown-lifetime tests. Nyte runs them against the
-  real Electron process tree and adds CPU, idle-wakeup, RSS, process-count, and
-  macOS POWER measurements.
 
 License: MIT, with the following notice:
 
@@ -379,8 +335,8 @@ SOFTWARE.
 
 - Repository: https://github.com/lukilabs/beautiful-mermaid
 - Package: `beautiful-mermaid` 1.1.3
-- What: terminal Mermaid diagrams use its Unicode renderer. The docs also use
-  its SVG renderer.
+- What: Markdown in the apps draws Mermaid diagrams with its SVG renderer
+  (`packages/ui/src/markdown/mermaid-render.ts`).
 
 License: MIT, with the following notice:
 
@@ -411,9 +367,6 @@ SOFTWARE.
 ## T3 Code (`pingdotgg/t3code`)
 
 - Repository: https://github.com/pingdotgg/t3code
-- The SQLite reader and checkpoint workers, large-parameter statement cache
-  bypass, and connection tuning in `packages/host/src/store/sqlite*.ts` are adapted
-  from `bf8ffe81a63c82d3de5fbaa9991fd5f30034a452`.
 - The ACP v1/v2 handshake negotiation, generation detection, method/schema
   translation, async prompt completion, and `subagent_update`/`session_message`
   handling in `packages/agent/src/acp/` are adapted from
@@ -469,14 +422,12 @@ SOFTWARE.
 ## Grok Build (`xai-org/grok-build`)
 
 - Repository: https://github.com/xai-org/grok-build
-- What: the TUI's startup appearance detection (`packages/tui/src/lib/theme.ts`)
+- What: the TUI's startup appearance detection (`apps/tui/src/lib/theme.ts`)
   ports the `env_appearance` module of `xai-grok-pager-render`; the spinner and
-  status glyphs (`packages/tui/src/lib/constants.ts`) port its `glyphs`. The slash
+  status glyphs (`apps/tui/src/lib/constants.ts`) port its `glyphs`. The slash
   dropdown's layout and selection behavior
-  (`packages/tui/src/ui/composer/completion.tsx`,
-  `packages/tui/src/model/dialogs/list.ts`, `packages/tui/src/ui/dialogs/list.tsx`)
-  and the slash command model (`packages/tui/src/lib/slash.ts`) port
-  `xai-grok-pager`.
+  (`apps/tui/src/ui/composer/completion.tsx`, `apps/tui/src/ui/dialogs/panel.tsx`)
+  port `xai-grok-pager`.
 - All of the above are adaptations rather than copies: they are rewritten in
   TypeScript against OpenTUI, and the semantic roles, detection order, and
   fallbacks differ from upstream where Nyte's structure differs.
@@ -523,10 +474,7 @@ SOFTWARE.
 ## Visual Studio Code (`microsoft/vscode`)
 
 - Repository: https://github.com/microsoft/vscode
-- What: the zsh and bash startup scripts in `packages/host/src/local/process/shell-integration`
-  adapt portions of VS Code's shell integration scripts at tag `1.105.1`; the
-  folder's `UPSTREAM.md` lists them. Cases of
-  `TestAThreadThatGoesOnUnaskedOrIsGoneIsNoLongerAtAStop` in
+- What: cases of `TestAThreadThatGoesOnUnaskedOrIsGoneIsNoLongerAtAStop` in
   `server/modules/debug/parts_test.go` are adapted from `debugSession.test.ts`,
   and cases of `apps/desktop/src/renderer/language/snippet.test.ts` from
   `snippetParser.test.ts`, at commit `318fc67206`.
@@ -560,10 +508,10 @@ SOFTWARE.
 ## EasyList and EasyPrivacy
 
 - Homepage: https://easylist.to
-- What: `packages/desktop/scripts/build-adblock.mjs` fetches both lists at build
-  time and serializes them into `resources/adblock.bin`, which the desktop app
-  bundles as an extra resource for the browser panel. No list text is copied
-  into Nyte source files. The engine that reads them is `@ghostery/adblocker`
+- What: `apps/desktop/scripts/build-adblock.mjs` fetches both lists at build
+  time and serializes them into `resources/adblock.generated.bin`, which the
+  desktop app bundles as an extra resource for the browser panel. No list text
+  is copied into Nyte source files. The engine that reads them is `@ghostery/adblocker`
   (MPL-2.0), used as an ordinary dependency.
 
 License: dual-licensed under the GNU General Public License version 3 and the
@@ -574,9 +522,10 @@ choice. Nyte redistributes the lists under CC BY-SA 3.0.
 
 - Repositories: https://github.com/rsms/inter,
   https://github.com/JetBrains/JetBrainsMono
-- What: the desktop app bundles both as variable WOFF2 files through
-  `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono`,
-  loaded from `packages/desktop/src/renderer/src/main.tsx`. Inter is the
+- What: the desktop app bundles both as variable WOFF2 files, Inter from
+  `packages/ui/fonts` and JetBrains Mono through
+  `@fontsource-variable/jetbrains-mono`, loaded from
+  `apps/desktop/src/renderer/theme/faces.ts`. Inter is the
   default interface face; JetBrains Mono is a selectable code face. The
   published `@nyte-ai/ui` package also ships Inter's variable files in
   `packages/ui/fonts`, beside its license. The font files are redistributed
@@ -598,46 +547,11 @@ text ships alongside each package as `LICENSE`.
 License: SIL Open Font License, Version 1.1. Copyright 2024 The Geist Project
 Authors.
 
-## Fumadocs (`fuma-nama/fumadocs`)
-
-- Repository: https://github.com/fuma-nama/fumadocs
-- What: the docs site's Mermaid MDX component
-  (`apps/web/src/components/mdx/mermaid.tsx`) is ported from the Fumadocs
-  docs app, adapted to render through `beautiful-mermaid` and to follow the
-  active light or dark theme without a client-side re-render.
-
-License: MIT, with the following notice:
-
-```text
-MIT License
-
-Copyright (c) 2023 Fuma
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ## snapcn (`snapcndev/snapcn`)
 
 - Repository: https://github.com/snapcndev/snapcn
-- What: the launch film's Logo Flicker and Check Cycle scenes
-  (`packages/lab/video/src/snap-cn/`) are adapted from snapcn's registry
-  components at commit `47ee435f17d85f74abf48b095b40d64fc9616fb0`.
+- What: the launch film's Logo Flicker and Check Cycle scenes are adapted from
+  snapcn's registry components at commit `47ee435f17d85f74abf48b095b40d64fc9616fb0`.
 
 License: MIT, with the following notice:
 
@@ -702,9 +616,8 @@ SOFTWARE.
 ## Naybr, "Copyright Free Gameplay (No Commentary) - Minecraft Survival"
 
 - Source: https://www.youtube.com/watch?v=GPsGyv5zTlM, by Naybr (youtube.com/@Naybr)
-- What: the launch film opens on four shots from 0:30 to 2:30 of this video
-  (`clip` in `packages/lab/video/src/film/media.ts`). The footage is not in
-  the repository; `packages/lab/video/README.md` says how to fetch it.
+- What: the launch film opens on four shots from 0:30 to 2:30 of this video.
+  The footage is not in the repository.
 
 License: Creative Commons Attribution, as published on YouTube. The author
 allows use, modification, redistribution and monetisation, with this credit
@@ -712,8 +625,7 @@ wherever the gameplay is used: "Gameplay – youtube.com/@Naybr".
 
 ## Photographs in the launch film
 
-- Source: Wikimedia Commons; each file's author and source page are listed in
-  `photos` in `packages/lab/video/src/film/media.ts`.
+- Source: Wikimedia Commons.
 - What: eleven photographs the launch film cuts between. They are not in the
   repository.
 
@@ -797,11 +709,11 @@ offered under MIT where public domain isn't recognised).
 
 ## Appendix: Apache License 2.0
 
-This is the license for Pierre, Grok Build, and OpenAI Codex above. Section 4
-governs redistribution: it requires that recipients receive this license text,
-that modified files say they were changed, and that copyright and attribution
-notices are retained. The `Based on <link>` headers on each ported file carry
-the change notice, and the copyright holders are named in their entries above.
+This is the license for Pierre, the Agent Client Protocol registry, and Grok
+Build above. Section 4 governs redistribution: it requires that
+recipients receive this license text, that modified files say they were changed,
+and that copyright and attribution notices are retained. Each entry above names
+the files that adapt it, and its copyright holders.
 None of these upstreams ships a `NOTICE` file, so section 4(d) adds nothing
 here.
 

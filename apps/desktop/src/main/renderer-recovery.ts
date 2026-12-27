@@ -25,7 +25,7 @@ export interface RendererRecovery {
   readonly reload: () => void;
 }
 
-/** Adapted from T3 Code's `DesktopWindow.ts`. */
+/** Reloads a window whose renderer crashed after half a second, at most three times a minute, until the returned function stops it. */
 export function recoverRenderer(window: RecoverableWindow, recovery: RendererRecovery): () => void {
   let reloads: number[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
