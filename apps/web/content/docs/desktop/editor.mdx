@@ -64,6 +64,8 @@ Renames and moves refuse to overwrite existing destinations. Directory renames e
 
 `⇧⌘F` opens search: beside the file tree in the Editor tab, and **Search in Folder** in Nyte Code. It searches the text of every file git doesn't ignore, hidden files included. The toggles match case, match whole words, or read the query as a regular expression. **Files to include** and **Files to exclude** take folders or glob patterns separated by commas. A search stops at 2,000 matches in the Editor tab and 400 in Nyte Code, and says so.
 
+In Nyte Code, the chevron to the left of the search field opens **Replace**. Each result shows the text it would become. For a regular expression, `$1` or `${1}` in the replacement stands for a group, `$name` or `${name}` for a named one, `$0` for the whole match, and `$$` for a dollar sign. **Replace All**, or `⌘Return` in the field, asks first and replaces every result shown. Hover or focus a result or a file to replace it alone, or to dismiss it so that it is left out. A file open in a tab is changed there and left unsaved; any other file is saved. A file whose line changed since the search is left as it was, and the panel names it.
+
 ## Unsaved text [#unsaved]
 
 Quitting Nyte keeps unsaved text without asking, also of files whose tab or window is closed. The next start restores it as unsaved text. If the file changed on disk meanwhile, the editor shows the conflict and overwrites nothing. A restart into an update, and **Restart…** and **Stop…** in **Settings › Nyte Server**, keep the text the same way. Nyte asks only when a text can't be kept, such as on a full disk, and names the files.

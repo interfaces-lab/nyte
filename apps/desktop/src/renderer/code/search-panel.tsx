@@ -1,5 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { WorkspaceFound, WorkspaceMatch } from "@nyte-ai/sdk/server";
+import type { Result, WorkspaceFound, WorkspaceMatch } from "@nyte-ai/sdk/server";
+import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -19,6 +20,7 @@ import { documentSaves } from "./document-saves.ts";
 import { SEARCH_OPTIONS } from "./find-bar.tsx";
 import type { MatchOptions } from "./find-bar.tsx";
 import { baseName, plural } from "./format.ts";
+import { replacementFor, replacePattern } from "./replace-preview.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
@@ -39,6 +41,19 @@ interface SearchState {
   readonly truncated: boolean;
   readonly error: string | null;
 }
+
+type Ask = "none" | "confirm" | "pending";
+
+type Answer =
+  | { readonly kind: "replaced"; readonly result: Result<"files.replace"> }
+  | { readonly kind: "refused"; readonly message: string };
+
+interface Dismissed {
+  readonly files: ReadonlySet<string>;
+  readonly matches: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const NOTHING_DISMISSED: Dismissed = { files: new Set(), matches: new Map() };
 
 const IDLE: SearchState = { running: false, results: [], truncated: false, error: null };
 
@@ -123,15 +138,88 @@ async function streamSearch(input: {
   }
 }
 
-function summary(state: SearchState): string | undefined {
+function summary(state: SearchState, results: readonly WorkspaceFound[]): string | undefined {
   if (state.running) return "Searching…";
-  if (state.results.length === 0) return undefined;
-  const matches = state.results.reduce((sum, file) => sum + file.matches.length, 0);
-  const counted = `${plural(matches, "result")} in ${plural(state.results.length, "file")}`;
+  if (results.length === 0) return undefined;
+  const counted = `${plural(countMatches(results), "result")} in ${plural(results.length, "file")}`;
 
   return state.truncated
     ? `${counted}. Search limit reached. Narrow your query or filters.`
     : counted;
+}
+
+function countMatches(results: readonly WorkspaceFound[]): number {
+  return results.reduce((sum, file) => sum + file.matches.length, 0);
+}
+
+function spot(match: WorkspaceMatch): string {
+  return `${String(match.line)}:${String(match.column)}`;
+}
+
+function withoutDismissed(
+  results: readonly WorkspaceFound[],
+  dismissed: Dismissed,
+): readonly WorkspaceFound[] {
+  return results.flatMap((file) => {
+    const left = dismissed.matches.get(file.path);
+
+    if (dismissed.files.has(file.path)) return [];
+    if (left === undefined) return [file];
+    const matches = file.matches.filter((match) => !left.has(spot(match)));
+
+    return matches.length === 0 ? [] : [{ path: file.path, matches }];
+  });
+}
+
+function onNewLine(
+  match: WorkspaceMatch,
+  gone: readonly WorkspaceMatch[],
+  written: (match: WorkspaceMatch) => string | undefined,
+): WorkspaceMatch {
+  let { text, column } = match;
+
+  for (const other of gone.toReversed()) {
+    const now = written(other);
+
+    if (now === undefined) return match;
+    text = text.slice(0, other.column - 1) + now + text.slice(other.column - 1 + other.length);
+    if (other.column < match.column) column += now.length - other.length;
+  }
+
+  return { ...match, text, column };
+}
+
+function withoutReplaced(
+  results: readonly WorkspaceFound[],
+  replaced: ReadonlySet<WorkspaceMatch>,
+  written: (match: WorkspaceMatch) => string | undefined,
+): readonly WorkspaceFound[] {
+  return results.flatMap((file) => {
+    const gone = file.matches.filter((match) => replaced.has(match));
+    const matches = file.matches
+      .filter((match) => !replaced.has(match))
+      .map((match) =>
+        onNewLine(
+          match,
+          gone.filter((other) => other.line === match.line),
+          written,
+        ),
+      );
+
+    return matches.length === 0 ? [] : [{ path: file.path, matches }];
+  });
+}
+
+function confirmText(query: SearchQuery, replacement: string, truncated: boolean): string {
+  const what =
+    replacement === ""
+      ? "Each match is deleted."
+      : query.regex
+        ? `Each match becomes “${replacement}”, with its groups filled in.`
+        : `“${query.text}” becomes “${replacement}”.`;
+  const limit = truncated ? " Only the results shown are replaced." : "";
+
+  return `${what}${limit} Files that aren't open are saved, which can't be undone. Open files keep the change unsaved.`;
 }
 
 function filterText(query: SearchQuery): string | undefined {
@@ -200,6 +288,12 @@ export function SearchPanel({
   const [state, setState] = useState<SearchState>(IDLE);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [current, setCurrent] = useState<string>();
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [dismissed, setDismissed] = useState(NOTHING_DISMISSED);
+  const [ask, setAsk] = useState<Ask>("none");
+  const [answer, setAnswer] = useState<Answer>();
+  const queryNow = useRef(query);
   const activeRun = useRef<AbortController | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const stale = useRef(false);
@@ -248,11 +342,64 @@ export function SearchPanel({
   };
 
   const change = (next: SearchQuery): void => {
+    queryNow.current = next;
     setQuery(next);
     setFolded(new Set());
     setCurrent(undefined);
+    setDismissed(NOTHING_DISMISSED);
+    setAnswer(undefined);
     search(next, TYPING_MS, false);
   };
+
+  const replace = (files: readonly WorkspaceFound[]): void => {
+    const asked = query;
+    const written = replacement;
+
+    void connection
+      .call("files.replace", {
+        folder,
+        query: asked.text,
+        regex: asked.regex,
+        case_sensitive: asked.caseSensitive,
+        replacement: written,
+        files: [...files],
+      })
+      .then(
+        (result): Answer => ({ kind: "replaced", result }),
+        (cause: unknown): Answer => ({ kind: "refused", message: errorMessage(cause) }),
+      )
+      .then((next) => {
+        setAsk("none");
+        if (asked !== queryNow.current) return;
+        setAnswer(next);
+        if (next.kind === "refused") return;
+        const skipped = new Set(next.result.skipped?.map((skip) => skip.path));
+        const replaced = new Set(
+          files.filter((file) => !skipped.has(file.path)).flatMap((file) => file.matches),
+        );
+
+        const pattern = replacePattern(asked);
+
+        setState((before) => ({
+          ...before,
+          results: withoutReplaced(before.results, replaced, (match) =>
+            pattern === undefined ? undefined : replacementFor(match, pattern, asked, written),
+          ),
+        }));
+      });
+  };
+
+  const dismissFile = (path: string): void =>
+    setDismissed((before) => ({ ...before, files: new Set(before.files).add(path) }));
+
+  const dismissMatch = (path: string, match: WorkspaceMatch): void =>
+    setDismissed((before) => ({
+      ...before,
+      matches: new Map(before.matches).set(
+        path,
+        new Set(before.matches.get(path)).add(spot(match)),
+      ),
+    }));
 
   useImperativeHandle(ref, () => ({
     find: (text) => {
@@ -293,10 +440,15 @@ export function SearchPanel({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- brings results that went stale behind another view up to date as the panel shows
   useEffect(() => showAgain(), [shown]);
 
+  const replaces = connection.supports("files.replace");
+  const pattern = replaces && replaceOpen ? replacePattern(query) : undefined;
+  const results = replaces ? withoutDismissed(state.results, dismissed) : state.results;
+  const count = countMatches(results);
+  const canReplaceAll = count > 0 && !state.running;
   const searched = query.text.trim() !== "";
-  const counted = searched && state.error === null ? summary(state) : undefined;
+  const counted = searched && state.error === null ? summary(state, results) : undefined;
   const filter = filterText(query);
-  const rowKeys = state.results.flatMap((file) => [
+  const rowKeys = results.flatMap((file) => [
     fileKey(file.path),
     ...(folded.has(file.path)
       ? []
@@ -349,95 +501,144 @@ export function SearchPanel({
 
   return (
     <div {...props(styles.root)}>
-      <div {...props(styles.controls)}>
-        <InputGroup size="sm">
-          <Input
-            ref={field}
-            type="search"
-            aria-label="Search files"
-            placeholder="Search"
-            autoComplete="off"
-            spellCheck={false}
-            value={query.text}
-            onValueChange={(value) => change({ ...query, text: value })}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") {
-                event.preventDefault();
-                search(query, 0, false);
-              } else if (event.key === "ArrowDown") {
-                event.preventDefault();
-                list.current
-                  ?.querySelector<HTMLElement>('[data-search-row][tabindex="0"]')
-                  ?.focus();
-              }
-            }}
-          />
-          <div role="group" aria-label="Search options" {...props(styles.options)}>
-            {SEARCH_OPTIONS.map(([option, label, glyph]) => (
-              <Toggle
-                key={option}
-                iconOnly
-                size="xs"
-                aria-label={label}
-                title={label}
-                pressed={query[option]}
-                onPressedChange={(pressed) => change({ ...query, [option]: pressed })}
-              >
-                {glyph}
-              </Toggle>
-            ))}
-          </div>
-        </InputGroup>
-        <div {...props(styles.detailsToggle)}>
-          {!detailsOpen && filter !== undefined && (
-            <span title={filter} {...props(styles.summary, styles.filter, truncate)}>
-              {filter}
-            </span>
-          )}
+      <div {...props(styles.controls, replaces && styles.controlsWithReplace)}>
+        {replaces && (
           <Button
-            size="2xs"
+            size="sm"
             variant="ghost"
             iconOnly
-            icon="more-horizontal"
-            aria-label="Search Details"
-            aria-expanded={detailsOpen}
-            onClick={() => setDetailsOpen((open) => !open)}
+            icon={replaceOpen ? "chevron-down" : "chevron-right"}
+            aria-label="Toggle Replace"
+            aria-expanded={replaceOpen}
+            onClick={() => setReplaceOpen((open) => !open)}
           />
-        </div>
-        {detailsOpen && (
-          <>
-            <Input
-              size="sm"
-              aria-label="Files to include"
-              placeholder="Files to include"
-              title="Folders or glob patterns separated by commas, for example src, *.ts"
-              autoComplete="off"
-              spellCheck={false}
-              value={query.include}
-              onValueChange={(value) => change({ ...query, include: value })}
-            />
-            <Input
-              size="sm"
-              aria-label="Files to exclude"
-              placeholder="Files to exclude"
-              title="Folders or glob patterns separated by commas, for example dist, *.test.*"
-              autoComplete="off"
-              spellCheck={false}
-              value={query.exclude}
-              onValueChange={(value) => change({ ...query, exclude: value })}
-            />
-          </>
         )}
-        <span aria-live="polite" {...props(styles.summary)}>
-          {counted}
-        </span>
+        <div {...props(styles.fields)}>
+          <InputGroup size="sm">
+            <Input
+              ref={field}
+              type="search"
+              aria-label="Search files"
+              placeholder="Search"
+              autoComplete="off"
+              spellCheck={false}
+              value={query.text}
+              onValueChange={(value) => change({ ...query, text: value })}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  search(query, 0, false);
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  list.current
+                    ?.querySelector<HTMLElement>('[data-search-row][tabindex="0"]')
+                    ?.focus();
+                }
+              }}
+            />
+            <div role="group" aria-label="Search options" {...props(styles.options)}>
+              {SEARCH_OPTIONS.map(([option, label, glyph]) => (
+                <Toggle
+                  key={option}
+                  iconOnly
+                  size="xs"
+                  aria-label={label}
+                  title={label}
+                  pressed={query[option]}
+                  onPressedChange={(pressed) => change({ ...query, [option]: pressed })}
+                >
+                  {glyph}
+                </Toggle>
+              ))}
+            </div>
+          </InputGroup>
+          {replaces && replaceOpen && (
+            <InputGroup size="sm">
+              <Input
+                aria-label="Replace"
+                placeholder="Replace"
+                autoComplete="off"
+                spellCheck={false}
+                value={replacement}
+                onValueChange={(value) => {
+                  setReplacement(value);
+                  setAnswer(undefined);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.metaKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (canReplaceAll) setAsk("confirm");
+                  }
+                }}
+              />
+              <Button
+                size="2xs"
+                variant="ghost"
+                aria-keyshortcuts="Meta+Enter"
+                disabled={!canReplaceAll}
+                onClick={() => setAsk("confirm")}
+              >
+                Replace All
+              </Button>
+            </InputGroup>
+          )}
+          <div {...props(styles.detailsToggle)}>
+            {!detailsOpen && filter !== undefined && (
+              <span title={filter} {...props(styles.summary, styles.filter, truncate)}>
+                {filter}
+              </span>
+            )}
+            <Button
+              size="2xs"
+              variant="ghost"
+              iconOnly
+              icon="more-horizontal"
+              aria-label="Search Details"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            />
+          </div>
+          {detailsOpen && (
+            <>
+              <Input
+                size="sm"
+                aria-label="Files to include"
+                placeholder="Files to include"
+                title="Folders or glob patterns separated by commas, for example src, *.ts"
+                autoComplete="off"
+                spellCheck={false}
+                value={query.include}
+                onValueChange={(value) => change({ ...query, include: value })}
+              />
+              <Input
+                size="sm"
+                aria-label="Files to exclude"
+                placeholder="Files to exclude"
+                title="Folders or glob patterns separated by commas, for example dist, *.test.*"
+                autoComplete="off"
+                spellCheck={false}
+                value={query.exclude}
+                onValueChange={(value) => change({ ...query, exclude: value })}
+              />
+            </>
+          )}
+          <span aria-live="polite" {...props(styles.summary)}>
+            {counted}
+          </span>
+        </div>
       </div>
       {state.error !== null && (
         <div role="alert" {...props(text.sm, intent.danger, styles.message, styles.error)}>
           {state.error}
         </div>
       )}
+      {answer?.kind === "refused" && (
+        <div role="alert" {...props(text.sm, intent.danger, styles.message, styles.error)}>
+          {answer.message}
+        </div>
+      )}
+      {answer?.kind === "replaced" && <ReplaceOutcome result={answer.result} />}
       <div
         ref={list}
         role="group"
@@ -451,14 +652,18 @@ export function SearchPanel({
             No results for “{query.text}”.
           </p>
         )}
-        {state.results.map((file) => {
+        {results.map((file) => {
           const open = !folded.has(file.path);
           const headingKey = fileKey(file.path);
+          const name = baseName(file.path);
           const directory = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
+          const newTexts = file.matches.map((match) =>
+            pattern === undefined ? undefined : replacementFor(match, pattern, query, replacement),
+          );
 
           return (
             <section key={file.path} {...props(styles.group)}>
-              <Row interactive xstyle={styles.fileRow}>
+              <Row interactive revealActions={replaces} xstyle={styles.fileRow}>
                 <Row.Primary
                   data-search-row="file"
                   data-search-file={file.path}
@@ -472,24 +677,43 @@ export function SearchPanel({
                 >
                   <Icon name={open ? "chevron-down" : "chevron-right"} size="2xs" />
                   <FileTypeIcon path={file.path} />
-                  <span {...props(styles.fileName, truncate)}>{baseName(file.path)}</span>
+                  <span {...props(styles.fileName, truncate)}>{name}</span>
                   <span {...props(styles.fileDir, truncate)}>{directory}</span>
                   <span {...props(styles.count)}>{file.matches.length}</span>
                 </Row.Primary>
+                {replaces && (
+                  <ReplaceActions
+                    replaceLabel={
+                      newTexts.some((newText) => newText !== undefined)
+                        ? `Replace in ${name}`
+                        : undefined
+                    }
+                    dismissLabel={`Dismiss ${name}`}
+                    onReplace={() => replace([file])}
+                    onDismiss={() => dismissFile(file.path)}
+                  />
+                )}
               </Row>
               {open &&
                 file.matches.map((match, index) => {
-                  const preview = previewMatch(match);
                   const key = matchKey(file.path, match, index);
+                  const lineText = `line ${String(match.line)}`;
+                  const at = `${lineText}, column ${String(match.column)}`;
+                  const preview = previewMatch(match);
+                  const newText = newTexts[index];
 
                   return (
-                    <Row key={key} interactive xstyle={styles.matchRow}>
+                    <Row key={key} interactive revealActions={replaces} xstyle={styles.matchRow}>
                       <Row.Primary
                         data-search-row="match"
                         data-search-file={file.path}
                         data-search-key={key}
                         tabIndex={tabStop === key ? 0 : -1}
-                        aria-label={`${file.path}, line ${String(match.line)}: ${match.text.trim()}`}
+                        aria-label={
+                          newText === undefined
+                            ? `${file.path}, ${lineText}: ${match.text.trim()}`
+                            : `${file.path}, ${lineText}: ${preview.match} becomes ${newText === "" ? "nothing" : newText}`
+                        }
                         title={`Line ${String(match.line)}`}
                         onClick={(event) => {
                           if (event.altKey && event.detail > 1) return;
@@ -503,14 +727,16 @@ export function SearchPanel({
                           onOpen(file.path, match, { inSplit: false, preview: false });
                         }}
                       >
-                        <span {...props(styles.matchText)}>
-                          <span {...props(styles.before)}>
-                            <span>{preview.before}</span>
-                          </span>
-                          <mark {...props(surfaceTheme.yellow, styles.mark)}>{preview.match}</mark>
-                          <span {...props(styles.after)}>{preview.after}</span>
-                        </span>
+                        <MatchText preview={preview} becomes={newText} />
                       </Row.Primary>
+                      {replaces && (
+                        <ReplaceActions
+                          replaceLabel={newText === undefined ? undefined : `Replace ${at}`}
+                          dismissLabel={`Dismiss ${at}`}
+                          onReplace={() => replace([{ path: file.path, matches: [match] }])}
+                          onDismiss={() => dismissMatch(file.path, match)}
+                        />
+                      )}
                     </Row>
                   );
                 })}
@@ -518,6 +744,104 @@ export function SearchPanel({
           );
         })}
       </div>
+      {replaces && (
+        <ConfirmDialog
+          open={ask !== "none"}
+          pending={ask === "pending"}
+          onClose={() => setAsk("none")}
+          title={`Replace ${plural(count, "result")} in ${plural(results.length, "file")}?`}
+          description={confirmText(query, replacement, state.truncated)}
+          confirmLabel="Replace All"
+          onConfirm={() => {
+            setAsk("pending");
+            replace(results);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function MatchText({
+  preview,
+  becomes,
+}: {
+  readonly preview: MatchPreview;
+  readonly becomes: string | undefined;
+}): ReactElement {
+  return (
+    <span {...props(styles.matchText)}>
+      <span {...props(styles.before, becomes !== undefined && styles.beforeReplaced)}>
+        <span>{preview.before}</span>
+      </span>
+      {becomes === undefined ? (
+        <mark {...props(surfaceTheme.yellow, styles.mark)}>{preview.match}</mark>
+      ) : (
+        <>
+          <del {...props(surfaceTheme.red, styles.mark, styles.removed)}>{preview.match}</del>
+          {becomes !== "" && (
+            <ins {...props(surfaceTheme.green, styles.mark, styles.added)}>{becomes}</ins>
+          )}
+        </>
+      )}
+      <span {...props(styles.after)}>{preview.after}</span>
+    </span>
+  );
+}
+
+function ReplaceActions({
+  replaceLabel,
+  dismissLabel,
+  onReplace,
+  onDismiss,
+}: {
+  readonly replaceLabel: string | undefined;
+  readonly dismissLabel: string;
+  readonly onReplace: () => void;
+  readonly onDismiss: () => void;
+}): ReactElement {
+  return (
+    <Row.Actions>
+      {replaceLabel !== undefined && (
+        <Button
+          size="2xs"
+          variant="ghost"
+          iconOnly
+          icon="checkmark"
+          aria-label={replaceLabel}
+          title={replaceLabel}
+          onClick={onReplace}
+        />
+      )}
+      <Button
+        size="2xs"
+        variant="ghost"
+        iconOnly
+        icon="x"
+        aria-label={dismissLabel}
+        title={dismissLabel}
+        onClick={onDismiss}
+      />
+    </Row.Actions>
+  );
+}
+
+function ReplaceOutcome({ result }: { readonly result: Result<"files.replace"> }): ReactElement {
+  return (
+    <div role="status" {...props(text.sm, styles.message, styles.outcome)}>
+      <p {...props(styles.paragraph)}>
+        {result.replaced === 0
+          ? "Nothing was replaced."
+          : `Replaced ${plural(result.replaced, "result")} in ${plural(result.files, "file")}.`}
+      </p>
+      {result.skipped?.map((skip) => (
+        <p key={skip.path} {...props(styles.paragraph, styles.skipped)}>
+          <span {...props(intent.warning, styles.skippedIcon)}>
+            <Icon name="triangle-alert" size="xs" />
+          </span>
+          <span>{`${baseName(skip.path)} was left as it was: ${skip.message}.`}</span>
+        </p>
+      ))}
     </div>
   );
 }
@@ -533,10 +857,18 @@ const styles = create({
   },
   controls: {
     display: "flex",
-    flexDirection: "column",
-    gap: space.s1,
+    alignItems: "flex-start",
+    gap: space.s0_5,
     paddingInline: space.s2,
     flexShrink: 0,
+  },
+  controlsWithReplace: { paddingInlineStart: space.s1 },
+  fields: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    gap: space.s1,
   },
   options: {
     display: "flex",
@@ -613,6 +945,7 @@ const styles = create({
     maxWidth: "50%",
     overflow: "hidden",
   },
+  beforeReplaced: { maxWidth: "40%" },
   after: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   mark: {
     flexShrink: 0,
@@ -623,6 +956,8 @@ const styles = create({
     backgroundColor: role.fillPrimary,
     color: role.contentPrimary,
   },
+  removed: { flexShrink: 1, maxWidth: "35%", textDecorationLine: "line-through" },
+  added: { flexShrink: 1, maxWidth: "50%", textDecorationLine: "none" },
   message: {
     margin: 0,
     paddingBlock: space.s2,
@@ -631,4 +966,22 @@ const styles = create({
     textWrap: "pretty",
   },
   error: { color: role.contentSecondary },
+  outcome: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.s1,
+    marginInline: space.s2,
+    paddingInline: space.s2,
+    borderRadius: radius.control,
+    backgroundColor: role.fillTertiary,
+    color: role.contentSecondary,
+  },
+  paragraph: { margin: 0 },
+  skipped: { display: "flex", gap: space.s1_5 },
+  skippedIcon: {
+    display: "flex",
+    flexShrink: 0,
+    paddingBlockStart: space.px,
+    color: role.contentAccent,
+  },
 });

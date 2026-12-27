@@ -15,6 +15,12 @@ declare global {
 
 type PanelProps = ComponentProps<typeof SearchPanel>;
 
+interface Replace {
+  readonly params: Record<string, unknown>;
+  readonly answer: (result: unknown) => Promise<void>;
+  readonly refuse: (message: string) => Promise<void>;
+}
+
 interface Search {
   readonly params: Record<string, unknown>;
   readonly found: (path: string, ...matches: readonly WorkspaceMatch[]) => Promise<void>;
@@ -41,8 +47,9 @@ function match(line: number, text: string, word = "greet"): WorkspaceMatch {
   return { line, column: text.indexOf(word) + 1, length: word.length, text };
 }
 
-function mount(props: Partial<PanelProps> = {}) {
+function mount(props: Partial<PanelProps> = {}, replaces = true) {
   const searches: Search[] = [];
+  const replacing: Replace[] = [];
   const onOpen = vi.fn<PanelProps["onOpen"]>();
 
   async function* watch(
@@ -84,8 +91,27 @@ function mount(props: Partial<PanelProps> = {}) {
     }
   }
 
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one stream the panel opens
-  const connection = { watch } as unknown as Connection;
+  const call = (_method: string, params: Record<string, unknown>): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      replacing.push({
+        params,
+        answer: async (result) => {
+          resolve(result);
+          await wait(0);
+        },
+        refuse: async (message) => {
+          reject(new Error(message));
+          await wait(0);
+        },
+      });
+    });
+
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the stream and the call the panel makes
+  const connection = {
+    watch,
+    call,
+    supports: (method: string) => replaces || method !== "files.replace",
+  } as unknown as Connection;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   let current = props;
@@ -101,7 +127,7 @@ function mount(props: Partial<PanelProps> = {}) {
   render({});
   unmounts.push(() => act(() => root.unmount()));
 
-  return { host, searches, onOpen, render };
+  return { host, searches, replacing, onOpen, render };
 }
 
 async function wait(ms: number): Promise<void> {
@@ -140,6 +166,10 @@ function button(label: string): HTMLButtonElement {
   if (found === null) throw new Error(`No button ${label}`);
 
   return found;
+}
+
+function labelled(text: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll("button")].find((found) => found.textContent === text);
 }
 
 function results(): (string | null)[] {
@@ -280,6 +310,148 @@ describe("the search panel", () => {
     click("click", 2);
     click("dblclick", 2);
     expect(onOpen.mock.calls).toEqual([["a.ts", first, { inSplit: true, preview: false }]]);
+  });
+});
+
+describe("replacing in the search panel", () => {
+  const first = match(1, "greet(greet)");
+  const second: WorkspaceMatch = { ...first, column: 7 };
+  const fourth = match(4, "const greet = 1");
+  const other = match(2, "greet");
+
+  async function found(replaces = true) {
+    const panel = mount({}, replaces);
+
+    type("Search files", "greet");
+    await wait(200);
+    await panel.searches[0]?.found("a.ts", first, second, fourth);
+    await panel.searches[0]?.found("b.ts", other);
+    await panel.searches[0]?.end();
+
+    return panel;
+  }
+
+  function openReplace(replacement: string): void {
+    act(() => button("Toggle Replace").click());
+    type("Replace", replacement);
+  }
+
+  test("shows nothing of replace when the server can't replace", async () => {
+    await found(false);
+
+    expect(document.querySelector('[aria-label="Toggle Replace"]')).toBeNull();
+    expect(document.querySelector('[aria-label^="Dismiss"]')).toBeNull();
+    expect(results()).toContain("a.ts, line 1: greet(greet)");
+  });
+
+  test("shows each match on a line with the text it becomes, plain or with a regex's group", async () => {
+    const { searches } = await found();
+
+    openReplace("");
+    expect(results()).toContain("a.ts, line 4: greet becomes nothing");
+    type("Replace", "hi");
+    expect(results()).toEqual([
+      "a.ts, 3 results",
+      "a.ts, line 1: greet becomes hi",
+      "a.ts, line 1: greet becomes hi",
+      "a.ts, line 4: greet becomes hi",
+      "b.ts, 1 result",
+      "b.ts, line 2: greet becomes hi",
+    ]);
+
+    act(() => button("Use regular expression").click());
+    type("Search files", String.raw`gr(e+)t`);
+    type("Replace", "[$1]");
+    await wait(200);
+    await searches.at(-1)?.found("a.ts", fourth);
+    await searches.at(-1)?.end();
+    expect(results()).toEqual(["a.ts, 1 result", "a.ts, line 4: greet becomes [ee]"]);
+  });
+
+  test("asks before Replace All, and leaves out what was dismissed", async () => {
+    const { host, replacing } = await found();
+
+    openReplace("hi");
+    act(() => button("Dismiss line 1, column 7").click());
+    act(() => button("Dismiss b.ts").click());
+    expect(host.textContent).toContain("2 results in 1 file");
+
+    act(() => labelled("Replace All")?.click());
+    const dialog = document.querySelector('[role="alertdialog"]');
+
+    expect(dialog?.textContent).toContain("Replace 2 results in 1 file?");
+    expect(replacing).toHaveLength(0);
+    act(() =>
+      [...(dialog?.querySelectorAll("button") ?? [])]
+        .find((found) => found.textContent === "Replace All")
+        ?.click(),
+    );
+    expect(replacing.map((replace) => replace.params)).toEqual([
+      {
+        folder: "/repo",
+        query: "greet",
+        regex: false,
+        case_sensitive: false,
+        replacement: "hi",
+        files: [{ path: "a.ts", matches: [first, fourth] }],
+      },
+    ]);
+  });
+
+  test("replaces a match or a file without asking, drops what it replaced, and says what was skipped", async () => {
+    const { host, searches, replacing } = await found();
+
+    openReplace("hi");
+    act(() => button("Dismiss b.ts").click());
+    act(() => button("Replace line 4, column 7").click());
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(replacing[0]?.params["files"]).toEqual([{ path: "a.ts", matches: [fourth] }]);
+    await replacing[0]?.answer({ replaced: 1, files: 1 });
+    expect(host.textContent).toContain("Replaced 1 result in 1 file.");
+    expect(searches).toHaveLength(1);
+    expect(results()).toEqual([
+      "a.ts, 2 results",
+      "a.ts, line 1: greet becomes hi",
+      "a.ts, line 1: greet becomes hi",
+    ]);
+
+    act(() => button("Replace in a.ts").click());
+    expect(replacing[1]?.params["files"]).toEqual([{ path: "a.ts", matches: [first, second] }]);
+    await replacing[1]?.answer({
+      replaced: 0,
+      files: 0,
+      skipped: [
+        { path: "a.ts", reason: "changed", message: "line 1 of a.ts changed since the search" },
+      ],
+    });
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "Nothing was replaced.a.ts was left as it was: line 1 of a.ts changed since the search.",
+    );
+    expect(results()).toHaveLength(3);
+  });
+
+  test("keeps the other match of a line replaceable, on the line as it is after the replace", async () => {
+    const { replacing } = await found();
+
+    openReplace("hi");
+    act(() => button("Replace line 1, column 1").click());
+    await replacing[0]?.answer({ replaced: 1, files: 1 });
+    act(() => button("Replace line 1, column 4").click());
+
+    expect(replacing[1]?.params["files"]).toEqual([
+      { path: "a.ts", matches: [{ line: 1, column: 4, length: 5, text: "hi(greet)" }] },
+    ]);
+  });
+
+  test("says why the server refused the pattern", async () => {
+    const { replacing } = await found();
+
+    openReplace("hi");
+    act(() => button("Replace in b.ts").click());
+    await replacing[0]?.refuse("Invalid pattern for replacing: missing closing )");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Invalid pattern for replacing: missing closing )",
+    );
   });
 });
 
