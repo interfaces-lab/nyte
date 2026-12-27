@@ -453,7 +453,7 @@ States: ready
 
 ## Extensions settings page
 
-Source: `apps/desktop/src/renderer/settings/server-settings.tsx#PluginGroups`
+Source: `apps/desktop/src/renderer/settings/server-settings.tsx#ServerSettingGroups`
 Opens from: Extensions in [Settings window], shown only when a setting has no other page
 States: groups (one titled section per extension or section name), hidden (no such settings)
 
@@ -463,7 +463,7 @@ States: groups (one titled section per extension or section name), hidden (no su
 
 ## Declared setting rows
 
-Source: `apps/desktop/src/renderer/settings/server-settings.tsx#PluginSetting`
+Source: `apps/desktop/src/renderer/settings/server-settings.tsx#ServerSetting`
 Opens from: the end of the General, Appearance, Models, Notifications and Nyte Server pages, and all of [Extensions settings page]. Title and description come from the server or extension
 States: ready, unchanged (Save disabled), invalid-number (Save disabled), secret-saved (placeholder "Saved", Remove shown), pending (every field in the page's declared groups disabled), no-choices (select disabled)
 

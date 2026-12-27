@@ -149,7 +149,7 @@ function SuggestionPreview({
     );
   }
   const skill = suggestion.kind === "skill" ? suggestion.skill : undefined;
-  const owner = suggestion.kind === "plugin-command" ? suggestion.command.source : "";
+  const owner = suggestion.kind === "command" ? suggestion.command.source : "";
 
   return (
     <>
@@ -309,7 +309,7 @@ export function useComposerSuggestions({
 
   const typedInFull = listed.some(
     (suggestion) =>
-      suggestion.kind === "plugin-command" &&
+      suggestion.kind === "command" &&
       suggestion.command.takes_text !== true &&
       suggestion.label.toLocaleLowerCase() === deferredQuery.trim().toLocaleLowerCase(),
   );
@@ -384,7 +384,7 @@ export function useComposerSuggestions({
 
     if (suggestion.kind === "argument") {
       editor?.replaceText(token.start, token.end, suggestion.value);
-    } else if (suggestion.kind === "plugin-command") {
+    } else if (suggestion.kind === "command") {
       const runs =
         suggestion.command.takes_text !== true &&
         onCommand !== undefined &&

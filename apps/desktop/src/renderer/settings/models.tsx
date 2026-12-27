@@ -14,7 +14,7 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { ProvidersSettings } from "./providers.tsx";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 import { SavedSecretsSection } from "./secrets.tsx";
-import { PluginSetting, useSettingChanges } from "./server-settings.tsx";
+import { ServerSetting, useSettingChanges } from "./server-settings.tsx";
 import { Notice } from "./usage-parts.tsx";
 
 const SEARCH_PROVIDER = "web.search.provider";
@@ -114,7 +114,7 @@ function WebSearchRow({
               )}
             </Dialog.Header>
             <div {...props(styles.key)}>
-              <PluginSetting
+              <ServerSetting
                 setting={key}
                 onApply={async (value) => {
                   setRefused(undefined);

@@ -28,7 +28,7 @@ import type { PageContext, SettingsPageInfo } from "./pages.tsx";
 import { placeSettings } from "./placement.ts";
 import type { SettingsGroup } from "./placement.ts";
 import { NO_HISTORY, step, visit } from "./page-history.ts";
-import { PluginGroups } from "./server-settings.tsx";
+import { ServerSettingGroups } from "./server-settings.tsx";
 import { serverThere, useServerState } from "./server-state.ts";
 import { ServerWait } from "./server-wait.tsx";
 import { settingsStyles as page } from "./settings.stylex.ts";
@@ -166,7 +166,7 @@ function SettingsPage({
         {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
         {blank ? context.wait : app.View(context)}
         {!blank && (
-          <PluginGroups
+          <ServerSettingGroups
             connection={context.connection}
             groups={groups}
             titled={entry.to === "extensions"}

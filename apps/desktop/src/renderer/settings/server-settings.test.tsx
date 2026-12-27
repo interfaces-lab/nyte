@@ -1,11 +1,11 @@
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { PluginSetting } from "./server-settings.tsx";
+import { ServerSetting } from "./server-settings.tsx";
 
 function render(setting: SettingsSetting): string {
   return renderToStaticMarkup(
-    <PluginSetting setting={setting} onApply={() => Promise.resolve(true)} />,
+    <ServerSetting setting={setting} onApply={() => Promise.resolve(true)} />,
   );
 }
 

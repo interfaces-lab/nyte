@@ -28,7 +28,7 @@ body:
         - iOS app
         - Remote access (Tailscale)
         - Models and providers
-        - Plugins
+        - Extensions
         - SDK or self-hosted server
         - Docs or website
         - Not sure

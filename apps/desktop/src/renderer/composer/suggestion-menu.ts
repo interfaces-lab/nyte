@@ -20,8 +20,8 @@ interface SkillSuggestion {
   readonly recent?: true;
 }
 
-interface PluginCommandSuggestion {
-  readonly kind: "plugin-command";
+interface CommandSuggestion {
+  readonly kind: "command";
   readonly id: string;
   readonly label: string;
   readonly description: string;
@@ -41,12 +41,12 @@ export interface ArgumentSuggestion {
 
 export type ComposerSuggestion =
   | ArgumentSuggestion
-  | PluginCommandSuggestion
+  | CommandSuggestion
   | SkillSuggestion
   | MentionSuggestion
   | FileSuggestion;
 
-type SlashSuggestion = PluginCommandSuggestion | SkillSuggestion;
+type SlashSuggestion = CommandSuggestion | SkillSuggestion;
 
 export type SuggestionToken =
   | {
@@ -130,8 +130,8 @@ export function suggestionsFor(
   }
   const listed: readonly SlashSuggestion[] = [
     ...sources.commands.map((command): SlashSuggestion => ({
-      kind: "plugin-command",
-      id: `plugin-command:${command.name}`,
+      kind: "command",
+      id: `command:${command.name}`,
       label: command.name,
       description: command.description,
       icon: "command",

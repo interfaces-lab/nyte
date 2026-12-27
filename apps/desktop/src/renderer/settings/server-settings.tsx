@@ -13,7 +13,7 @@ import type { ApiJSON as Json, SettingsSetting as SettingInfo } from "@nyte-ai/s
 import { parseSettingNumber, settingValue } from "@nyte-ai/sdk/view";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
-import type { SettingsGroup as PluginGroup } from "./placement.ts";
+import type { SettingsGroup } from "./placement.ts";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
 export interface SettingChange {
@@ -93,19 +93,19 @@ export function useSettingChanges(
   };
 }
 
-export function PluginGroups({
+export function ServerSettingGroups({
   connection,
   groups,
   titled,
 }: {
   readonly connection: Connection;
-  readonly groups: readonly PluginGroup[];
+  readonly groups: readonly SettingsGroup[];
   readonly titled: boolean;
 }): ReactElement {
   return (
     <>
       {groups.map((group) => (
-        <PluginGroupSection
+        <ServerSettingGroupSection
           key={group.key}
           connection={connection}
           title={titled ? group.title : undefined}
@@ -116,14 +116,14 @@ export function PluginGroups({
   );
 }
 
-function PluginGroupSection({
+function ServerSettingGroupSection({
   connection,
   title,
   group,
 }: {
   readonly connection: Connection;
   readonly title: string | undefined;
-  readonly group: PluginGroup;
+  readonly group: SettingsGroup;
 }): ReactElement {
   const { settings, change } = useSettingChanges(connection, group.settings);
 
@@ -136,7 +136,7 @@ function PluginGroupSection({
           description={setting.description}
           controlWidth="wide"
         >
-          <PluginSetting
+          <ServerSetting
             setting={setting}
             onApply={(value) => change([{ id: setting.id, value }])}
           />
@@ -146,7 +146,7 @@ function PluginGroupSection({
   );
 }
 
-export function PluginSetting({ setting, onApply }: FieldProps): ReactElement {
+export function ServerSetting({ setting, onApply }: FieldProps): ReactElement {
   const choices = setting.choices ?? [];
   const kind: string = setting.type;
 
