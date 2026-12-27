@@ -41,10 +41,7 @@ func (l *Language) assign(_ context.Context, _ api.Owner, p assignParams) (api.N
 	l.decide()
 	l.mu.Unlock()
 	for _, in := range running {
-		rel, ok := in.within(file)
-		if !ok {
-			continue
-		}
+		rel, _ := in.within(file)
 		in.syncing.Lock()
 		if _, shown := in.shown[rel]; shown {
 			_ = in.hide(rel)

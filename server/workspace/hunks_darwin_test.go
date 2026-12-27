@@ -232,26 +232,21 @@ func TestDiscardingAHunkKeepsTheRestAndTrashesANewFile(t *testing.T) {
 	r.Write(loose, "loose\n")
 
 	server := nytetest.New(t).Owner()
-	discard := func(path string, hunk int, lines []int) {
+	discard := func(path string, lines ...int) {
 		id, hunks := patchOf(t, server, r.Dir, "index", "worktree", path)
-		in := params{"id": id, "text": hunks[hunk]}
-
-		if lines != nil {
-			in["lines"] = lines
-		}
-
+		in := workspace.Hunk{ID: id, Text: hunks[0], Lines: lines}
 		server.Call("git.discard", params{"folder": r.Dir, "paths": []string{path}, "hunk": in}).AssertOK()
 	}
 
-	discard("a.txt", 0, nil)
+	discard("a.txt")
 	// The second hunk is -15 -16 +fifteen +sixteen between three lines on each side.
-	discard("a.txt", 0, []int{4, 6})
+	discard("a.txt", 4, 6)
 
 	if text, err := os.ReadFile(filepath.Join(r.Dir, "a.txt")); err != nil || string(text) != numbered(20, "\n", map[int]string{16: "sixteen"}) {
 		t.Errorf("after discarding a hunk and a line the file holds\n%s", text)
 	}
 
-	discard(loose, 0, nil)
+	discard(loose)
 
 	if kept, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "trash", loose)); err != nil || string(kept) != "loose\n" || porcelain(r) != " M a.txt\n" {
 		t.Errorf("the discarded new file in the Trash holds %q (%v), and git says\n%s", kept, err, porcelain(r))

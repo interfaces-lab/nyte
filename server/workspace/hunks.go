@@ -59,18 +59,15 @@ func (w *Workspace) applyHunk(ctx context.Context, folder string, paths []string
 		case discardHunk:
 			args = []string{"apply", "--whitespace=nowarn", "--reverse"}
 		}
-		listed, err := r.changes(ctx, c)
-		if err != nil {
-			return written{}, err
-		}
-		if !slices.ContainsFunc(listed, func(f Changed) bool { return f.Path == path && f.ID == h.ID }) {
-			return written{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since its patch was read, so nothing was changed. Read its patch again."}
-		}
 		patched, err := r.patches(ctx, c, paths)
 		if err != nil {
 			return written{}, err
 		}
-		patch, removes, err := cut(patched[slices.IndexFunc(patched, func(f Changed) bool { return f.Path == path })].Patch, h, to != stageHunk)
+		at := slices.IndexFunc(patched, func(f Changed) bool { return f.Path == path && f.ID == h.ID })
+		if at < 0 {
+			return written{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since its patch was read, so nothing was changed. Read its patch again."}
+		}
+		patch, removes, err := cut(patched[at].Patch, h, to != stageHunk)
 		if err != nil {
 			return written{}, err
 		}

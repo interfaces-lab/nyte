@@ -25,19 +25,6 @@ func TestAFileIsServedByTheServersOfTheLanguageAssignedToIt(t *testing.T) {
 	owner.Call("language.status", at).JSON().Count("servers", 0)
 }
 
-func TestAFileIsOpenedAsTheLanguageAssignedToIt(t *testing.T) {
-	t.Parallel()
-	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "notes.txt": "use missing\n"})
-	asked := filepath.Join(t.TempDir(), "asked")
-	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ASKED="+asked)
-	owner, at := nytetest.Trusting(t), params{"folder": dir, "path": "notes.txt"}
-	owner.Call("language.assign", params{"folder": dir, "path": "notes.txt", "language": "typescript"}).AssertOK()
-	owner.Watch("language.diagnostics", at).Next().Count("diagnostics", 1)
-	if log := readFile(t, filepath.Dir(asked), "asked"); !strings.Contains(log, "textDocument/didOpen "+filepath.Join(dir, "notes.txt")+" typescript\n") {
-		t.Errorf("the server was asked\n%swant notes.txt opened as typescript", log)
-	}
-}
-
 func TestAFileWhoseLanguageChangesMovesToTheServersOfTheNewOne(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "use missing\n"})

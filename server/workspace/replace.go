@@ -56,9 +56,6 @@ func (skipReason) JSONSchema() *jsonschema.Schema {
 // replaceFound replaces the matches a search found, file by file. A file whose
 // matches can't all be replaced is left as it was, and the others go on.
 func (w *Workspace) replaceFound(ctx context.Context, _ api.Owner, p replaceParams) (replaced, error) {
-	if p.Query == "" {
-		return replaced{}, &api.Error{Code: api.CodeBadRequest, Message: "query is empty"}
-	}
 	expr := p.Query
 	if !p.Regex {
 		expr = regexp.QuoteMeta(expr)
@@ -105,7 +102,6 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 	}
 	lines := strings.SplitAfter(shared.Text, "\n")
 	edits := make([]Edit, 0, len(found.Matches))
-	var on lineMatches
 	for _, m := range found.Matches {
 		if m.Line < 1 || m.Line > len(lines) || shown(lines[m.Line-1]) != m.Text {
 			return 0, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("line %d of %s changed since the search", m.Line, found.Path)}
@@ -114,11 +110,7 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 		if len(line) > lineLimit {
 			return 0, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("line %d of %s is longer than the search shows, so whether it changed since can't be told", m.Line, found.Path)}
 		}
-		if on.number != m.Line {
-			on = matchesIn(re, m.Line, line)
-			on.crlf = strings.HasSuffix(lines[m.Line-1], "\r\n")
-		}
-		edit, ok := on.edit(p, re, m)
+		edit, ok := matchEdit(p, re, m, line, strings.HasSuffix(lines[m.Line-1], "\r\n"))
 		if !ok {
 			return 0, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the query doesn't match at line %d, column %d of %s as the search found", m.Line, m.Column, found.Path)}
 		}
@@ -133,47 +125,26 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 	return len(edits), err
 }
 
-// lineMatches has the matches of a query in one line, with the column each
-// begins at, counted from 1 in UTF-16 units as files.search counts them.
-type lineMatches struct {
-	number  int
-	text    string
-	at      [][]int
-	columns []int
-	// crlf says the line ends in \r\n, which a line break replacing a match writes too.
-	crlf bool
-}
-
-func matchesIn(re *regexp.Regexp, number int, text string) lineMatches {
-	l := lineMatches{number: number, text: text, at: re.FindAllStringSubmatchIndex(text, -1)}
+// matchEdit is the edit that replaces the match that begins at m's column in a
+// line: false when none does, or when it is of another length than the search
+// found. In a line that ends in \r\n, a line break it writes is one too.
+func matchEdit(p replaceParams, re *regexp.Regexp, m Match, line string, crlf bool) (Edit, bool) {
 	column, from := 1, 0
-	for _, at := range l.at {
-		column += units(text[from:at[0]])
+	for _, at := range re.FindAllStringSubmatchIndex(line, -1) {
+		column += units(line[from:at[0]])
 		from = at[0]
-		l.columns = append(l.columns, column)
+		if column != m.Column || units(line[at[0]:at[1]]) != m.Length {
+			continue
+		}
+		text := p.Replacement
+		if p.Regex {
+			text = string(re.ExpandString(nil, p.Replacement, line, at))
+		}
+		if crlf {
+			text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+		}
+		start := Position{Line: m.Line - 1, Character: m.Column - 1}
+		return Edit{Range: &Span{Start: start, End: Position{Line: start.Line, Character: start.Character + m.Length}}, Text: text}, true
 	}
-	return l
-}
-
-// edit replaces the match that begins at m's column: false when none does, or
-// when it is of another length than the search found.
-func (l lineMatches) edit(p replaceParams, re *regexp.Regexp, m Match) (Edit, bool) {
-	i, ok := slices.BinarySearch(l.columns, m.Column)
-	if !ok {
-		return Edit{}, false
-	}
-	at := l.at[i]
-	length := units(l.text[at[0]:at[1]])
-	if length != m.Length {
-		return Edit{}, false
-	}
-	text := p.Replacement
-	if p.Regex {
-		text = string(re.ExpandString(nil, p.Replacement, l.text, at))
-	}
-	if l.crlf {
-		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
-	}
-	from := Position{Line: m.Line - 1, Character: m.Column - 1}
-	return Edit{Range: &Span{Start: from, End: Position{Line: from.Line, Character: from.Character + length}}, Text: text}, true
+	return Edit{}, false
 }

@@ -2,7 +2,6 @@ package workspace_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,7 +43,7 @@ func TestReplacingChangesTheMatchesASearchFound(t *testing.T) {
 	t.Parallel()
 
 	r := gittest.New(t)
-	r.Write("a.txt", "Hello world\n😀 say hello\n")
+	r.Write("a.txt", "Hello world\n😀 say hello, hello\n")
 	r.Write("b.txt", "nothing\nhello\n")
 	r.Write("c.go", "v := getName(user)\nw := getAge(user)\n")
 	server := nytetest.New(t).Owner()
@@ -52,8 +51,8 @@ func TestReplacingChangesTheMatchesASearchFound(t *testing.T) {
 	plain := params{"folder": r.Dir, "query": "hello"}
 	found := searchFor(server, plain, 2)
 	server.Call("files.replace", params{"folder": r.Dir, "query": "hello", "replacement": "bye $1", "files": found}).AssertOK().JSON().
-		Equals("replaced", 3).Equals("files", 2).Missing("skipped")
-	assertText(t, r.Dir, "a.txt", "bye $1 world\n😀 say bye $1\n")
+		Equals("replaced", 4).Equals("files", 2).Missing("skipped")
+	assertText(t, r.Dir, "a.txt", "bye $1 world\n😀 say bye $1, bye $1\n")
 	assertText(t, r.Dir, "b.txt", "nothing\nbye $1\n")
 
 	pattern := params{"folder": r.Dir, "query": `get(?P<field>\w+)\((\w+)\)`, "regex": true, "case_sensitive": true}
@@ -61,22 +60,6 @@ func TestReplacingChangesTheMatchesASearchFound(t *testing.T) {
 	server.Call("files.replace", params{"folder": r.Dir, "query": pattern["query"], "regex": true, "case_sensitive": true, "replacement": "$2.${field}$$", "files": found}).AssertOK().JSON().
 		Equals("replaced", 2).Equals("files", 1)
 	assertText(t, r.Dir, "c.go", "v := user.Name$\nw := user.Age$\n")
-}
-
-func TestReplacingChangesEveryMatchOfALine(t *testing.T) {
-	t.Parallel()
-	if _, err := exec.LookPath("rg"); err != nil {
-		t.Skip("this machine has no ripgrep")
-	}
-
-	r := gittest.New(t)
-	r.Write("a.txt", "foo = foo + 1\n")
-	server := nytetest.New(t).Owner()
-
-	found := searchFor(server, params{"folder": r.Dir, "query": "foo"}, 1)
-	server.Call("files.replace", params{"folder": r.Dir, "query": "foo", "replacement": "bar", "files": found}).AssertOK().JSON().
-		Equals("replaced", 2).Equals("files", 1)
-	assertText(t, r.Dir, "a.txt", "bar = bar + 1\n")
 }
 
 func TestReplacingChangesUnsavedTextWhereItIs(t *testing.T) {
