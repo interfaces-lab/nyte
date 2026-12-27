@@ -474,11 +474,9 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
           dispatch({
             kind: "search-matches",
             query,
-            matches: hit.matches.map((match) => ({
-              path: hit.path,
-              line: match.line,
-              text: match.text,
-            })),
+            matches: hit.matches
+              .filter((match, at) => match.line !== hit.matches[at - 1]?.line)
+              .map((match) => ({ path: hit.path, line: match.line, text: match.text })),
           });
         }
       } finally {
