@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,7 +56,7 @@ type searched struct {
 	Truncated bool `json:"truncated,omitzero"`
 }
 
-type searchLineParser func(line string) (path string, match Match, ok bool)
+type searchLineParser func(line string) (path string, matches []Match)
 
 func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emit func(Found) error) (searched, error) {
 	root, err := rooted(string(p.Folder))
@@ -74,20 +75,7 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	}
 	parse := parseRG
 	if !ripgrep {
-		queryLen := 0
-		if !p.Regex {
-			queryLen = units(p.Query)
-		}
-		parse = func(line string) (string, Match, bool) {
-			fields := strings.SplitN(line, "\x00", 4)
-			if len(fields) != 4 || !utf8.ValidString(fields[3]) {
-				return "", Match{}, false
-			}
-			n, _ := strconv.Atoi(fields[1])
-			col, _ := strconv.Atoi(fields[2])
-			text := fields[3]
-			return fields[0], Match{Line: n, Column: 1 + units(text[:min(max(col-1, 0), len(text))]), Length: queryLen, Text: shown(text)}, true
-		}
+		parse = p.parseGitGrep()
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -235,10 +223,12 @@ func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Fou
 		count  uint
 	)
 	lines := bufio.NewReader(out)
+scan:
 	for {
 		line, err := lines.ReadString('\n')
-		if path, match, ok := parse(line); ok {
-			path = strings.TrimPrefix(path, "./")
+		path, matches := parse(line)
+		path = strings.TrimPrefix(path, "./")
+		for _, match := range matches {
 			if path != found.Path && len(found.Matches) > 0 {
 				if err := emit(found); err != nil {
 					return searched{}, err
@@ -248,7 +238,7 @@ func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Fou
 			found.Path = path
 			if count++; count > limit {
 				result.Truncated = true
-				break
+				break scan
 			}
 			found.Matches = append(found.Matches, match)
 		}
@@ -265,7 +255,8 @@ func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Fou
 	return result, nil
 }
 
-func parseRG(line string) (string, Match, bool) {
+// parseRG reads a line of rg --json: every match ripgrep found in a line.
+func parseRG(line string) (string, []Match) {
 	var m struct {
 		Type string
 		Data struct {
@@ -274,14 +265,65 @@ func parseRG(line string) (string, Match, bool) {
 			Submatches  []struct{ Start, End int }
 		}
 	}
-	if json.Unmarshal([]byte(line), &m, json.MatchCaseInsensitiveNames(true)) != nil || m.Type != "match" || len(m.Data.Submatches) == 0 || m.Data.Lines.Text == "" {
-		return "", Match{}, false
+	if json.Unmarshal([]byte(line), &m, json.MatchCaseInsensitiveNames(true)) != nil || m.Type != "match" || m.Data.Lines.Text == "" {
+		return "", nil
 	}
-	text, first := m.Data.Lines.Text, m.Data.Submatches[0]
-	if first.Start < 0 || first.Start > first.End || first.End > len(text) {
-		return "", Match{}, false
+	text, cut := m.Data.Lines.Text, shown(m.Data.Lines.Text)
+	matches := make([]Match, 0, len(m.Data.Submatches))
+	for _, sub := range m.Data.Submatches {
+		if sub.Start < 0 || sub.Start > sub.End || sub.End > len(text) {
+			return "", nil
+		}
+		matches = append(matches, Match{Line: m.Data.LineNumber, Column: 1 + units(text[:sub.Start]), Length: units(text[sub.Start:sub.End]), Text: cut})
 	}
-	return m.Data.Path.Text, Match{Line: m.Data.LineNumber, Column: 1 + units(text[:first.Start]), Length: units(text[first.Start:first.End]), Text: shown(text)}, true
+	return m.Data.Path.Text, matches
+}
+
+// parseGitGrep reads a line of git grep -z --line-number --column, which
+// gives the column of a line's first match and not its length. For a query
+// taken as written, the length is the query's, and the line's other matches
+// are found here, with --word-regexp's rule that a word is ASCII letters,
+// digits and underscores. A regex is left at its first match, with no length.
+func (p searchParams) parseGitGrep() searchLineParser {
+	queryLen := 0
+	var others *regexp.Regexp
+	if !p.Regex {
+		queryLen = units(p.Query)
+		expr := regexp.QuoteMeta(p.Query)
+		if !p.CaseSensitive {
+			expr = "(?i)" + expr
+		}
+		others = regexp.MustCompile(expr)
+	}
+	return func(line string) (string, []Match) {
+		fields := strings.SplitN(line, "\x00", 4)
+		if len(fields) != 4 || !utf8.ValidString(fields[3]) {
+			return "", nil
+		}
+		n, _ := strconv.Atoi(fields[1])
+		col, _ := strconv.Atoi(fields[2])
+		text := strings.TrimRight(fields[3], "\r\n")
+		start := min(max(col-1, 0), len(text))
+		matches := []Match{{Line: n, Column: 1 + units(text[:start]), Length: queryLen, Text: shown(text)}}
+		if others == nil {
+			return fields[0], matches
+		}
+		from := min(start+len(p.Query), len(text))
+		for _, at := range others.FindAllStringIndex(text[from:], -1) {
+			begin, end := from+at[0], from+at[1]
+			if p.WholeWord && (begin > 0 && wordByte(text[begin-1]) || end < len(text) && wordByte(text[end])) {
+				continue
+			}
+			matches = append(matches, Match{Line: n, Column: 1 + units(text[:begin]), Length: units(text[begin:end]), Text: matches[0].Text})
+		}
+		return fields[0], matches
+	}
+}
+
+// wordByte says b is a letter, digit or underscore in ASCII, as git grep
+// --word-regexp reads a word.
+func wordByte(b byte) bool {
+	return b == '_' || '0' <= b && b <= '9' || 'a' <= b|0x20 && b|0x20 <= 'z'
 }
 
 func units(text string) int {

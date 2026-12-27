@@ -4012,7 +4012,7 @@
         "events": { "$ref": "#/$defs/workspace.Found" },
         "result": { "type": "object", "properties": { "truncated": { "type": "boolean" } } }
       },
-      "description": "Search the text of a folder's files, in everything git doesn't ignore, hidden files included. query is taken as written unless regex says it is a pattern; case is ignored unless case_sensitive. include and exclude are globs, and one without a slash matches a name in any folder. Each event is one file with its matches: line and column count from 1, column and length are in UTF-16 units, and text is the line, cut when very long. The search stops at limit matches, 2000 unless given, and the result says truncated. It is run by ripgrep when the machine has it and by git grep when not; git grep reads extended regular expressions and gives a length only for a query taken as written. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Search the text of a folder's files, in everything git doesn't ignore, hidden files included. query is taken as written unless regex says it is a pattern; case is ignored unless case_sensitive. include and exclude are globs, and one without a slash matches a name in any folder. Each event is one file with its matches, every match on a line as one: line and column count from 1, column and length are in UTF-16 units, and text is the line, cut when very long. The search stops at limit matches, 2000 unless given, and the result says truncated. It is run by ripgrep when the machine has it and by git grep when not. git grep reads a regex as Perl does and gives only its first match on a line, with no length; for a query taken as written, every match is found, and whole_word counts only ASCII letters, digits and underscores as a word's. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -12797,7 +12797,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "870ef09bddaf",
+  "hash": "6af317f664b4",
   "services": {
     "type": "object",
     "properties": {

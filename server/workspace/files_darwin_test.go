@@ -622,11 +622,17 @@ func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 		"text, whatever its case": {params{"query": "needle", "exclude": []string{"long.txt"}}, []workspace.Found{
 			{Path: ".hidden/c.txt", Matches: []workspace.Match{match(1, 1, "needle in a hidden folder")}},
 			{Path: "a.txt", Matches: []workspace.Match{match(2, 5, "the Needle is here")}},
-			{Path: "dir/b.md", Matches: []workspace.Match{match(1, 6, "😀 a needle after two units, and a needle again")}},
+			{Path: "dir/b.md", Matches: []workspace.Match{match(1, 6, "😀 a needle after two units, and a needle again"), match(1, 36, "😀 a needle after two units, and a needle again")}},
 			{Path: "untracked.txt", Matches: []workspace.Match{match(1, 1, "needle")}},
 		}},
 		"text in its own case, in some files": {params{"query": "Needle", "case_sensitive": true, "include": []string{"*.txt"}}, []workspace.Found{
 			{Path: "a.txt", Matches: []workspace.Match{match(2, 5, "the Needle is here")}},
+		}},
+		"whole words": {params{"query": "a", "whole_word": true, "include": []string{"*.md"}}, []workspace.Found{
+			{Path: "dir/b.md", Matches: []workspace.Match{
+				{Line: 1, Column: 4, Length: 1, Text: "😀 a needle after two units, and a needle again"},
+				{Line: 1, Column: 34, Length: 1, Text: "😀 a needle after two units, and a needle again"},
+			}},
 		}},
 		"a line too long to show": {params{"query": "needle", "include": []string{"long.txt"}}, []workspace.Found{
 			{Path: "long.txt", Matches: []workspace.Match{match(1, 3002, strings.Repeat("x", 1000))}},

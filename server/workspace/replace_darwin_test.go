@@ -2,6 +2,7 @@ package workspace_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,6 +61,22 @@ func TestReplacingChangesTheMatchesASearchFound(t *testing.T) {
 	server.Call("files.replace", params{"folder": r.Dir, "query": pattern["query"], "regex": true, "case_sensitive": true, "replacement": "$2.${field}$$", "files": found}).AssertOK().JSON().
 		Equals("replaced", 2).Equals("files", 1)
 	assertText(t, r.Dir, "c.go", "v := user.Name$\nw := user.Age$\n")
+}
+
+func TestReplacingChangesEveryMatchOfALine(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("this machine has no ripgrep")
+	}
+
+	r := gittest.New(t)
+	r.Write("a.txt", "foo = foo + 1\n")
+	server := nytetest.New(t).Owner()
+
+	found := searchFor(server, params{"folder": r.Dir, "query": "foo"}, 1)
+	server.Call("files.replace", params{"folder": r.Dir, "query": "foo", "replacement": "bar", "files": found}).AssertOK().JSON().
+		Equals("replaced", 2).Equals("files", 1)
+	assertText(t, r.Dir, "a.txt", "bar = bar + 1\n")
 }
 
 func TestReplacingChangesUnsavedTextWhereItIs(t *testing.T) {
