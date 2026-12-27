@@ -102,7 +102,15 @@ async function openDiff(
     ),
   );
   unmounts.push(() => act(() => root.unmount()));
-  await settle();
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(
+        document.querySelector(supportsHunks ? "[aria-checked]" : "diffs-container"),
+      ).not.toBeNull();
+    },
+    { timeout: 4000 },
+  );
 
   const sent = (method: string) => calls.filter((call) => call.method === method);
 

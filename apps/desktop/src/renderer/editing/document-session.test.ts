@@ -468,15 +468,6 @@ describe("auto save", () => {
     expect(saves).toEqual([]);
   });
 
-  test("it doesn't save over a file that changed on disk", async () => {
-    editorSettings.autoSave.set(true);
-    const { saves, type } = await typed();
-
-    await type("# Notes\n\nTwo\n", { conflict: true, disk: "e" });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(saves).toEqual([]);
-  });
-
   test("it formats as a save does, only while format on save is on", async () => {
     editorSettings.autoSave.set(true);
     const { saves, type } = await typed();

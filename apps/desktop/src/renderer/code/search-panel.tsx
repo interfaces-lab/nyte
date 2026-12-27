@@ -138,18 +138,14 @@ async function streamSearch(input: {
   }
 }
 
-function summary(state: SearchState, results: readonly WorkspaceFound[]): string | undefined {
+function summary(state: SearchState, files: number, count: number): string | undefined {
   if (state.running) return "Searching…";
-  if (results.length === 0) return undefined;
-  const counted = `${plural(countMatches(results), "result")} in ${plural(results.length, "file")}`;
+  if (files === 0) return undefined;
+  const counted = `${plural(count, "result")} in ${plural(files, "file")}`;
 
   return state.truncated
     ? `${counted}. Search limit reached. Narrow your query or filters.`
     : counted;
-}
-
-function countMatches(results: readonly WorkspaceFound[]): number {
-  return results.reduce((sum, file) => sum + file.matches.length, 0);
 }
 
 function spot(match: WorkspaceMatch): string {
@@ -171,40 +167,31 @@ function withoutDismissed(
   });
 }
 
-function onNewLine(
-  match: WorkspaceMatch,
-  gone: readonly WorkspaceMatch[],
-  written: (match: WorkspaceMatch) => string | undefined,
-): WorkspaceMatch {
-  let { text, column } = match;
-
-  for (const other of gone.toReversed()) {
-    const now = written(other);
-
-    if (now === undefined) return match;
-    text = text.slice(0, other.column - 1) + now + text.slice(other.column - 1 + other.length);
-    if (other.column < match.column) column += now.length - other.length;
-  }
-
-  return { ...match, text, column };
-}
-
 function withoutReplaced(
   results: readonly WorkspaceFound[],
   replaced: ReadonlySet<WorkspaceMatch>,
   written: (match: WorkspaceMatch) => string | undefined,
 ): readonly WorkspaceFound[] {
   return results.flatMap((file) => {
-    const gone = file.matches.filter((match) => replaced.has(match));
+    const gone = file.matches.filter((match) => replaced.has(match)).reverse();
     const matches = file.matches
       .filter((match) => !replaced.has(match))
-      .map((match) =>
-        onNewLine(
-          match,
-          gone.filter((other) => other.line === match.line),
-          written,
-        ),
-      );
+      .map((match) => {
+        let { text, column } = match;
+
+        for (const other of gone) {
+          if (other.line !== match.line) continue;
+          const now = written(other);
+
+          if (now === undefined) return match;
+          const start = other.column - 1;
+
+          text = text.slice(0, start) + now + text.slice(start + other.length);
+          if (other.column < match.column) column += now.length - other.length;
+        }
+
+        return { ...match, text, column };
+      });
 
     return matches.length === 0 ? [] : [{ path: file.path, matches }];
   });
@@ -352,16 +339,13 @@ export function SearchPanel({
   };
 
   const replace = (files: readonly WorkspaceFound[]): void => {
-    const asked = query;
-    const written = replacement;
-
     void connection
       .call("files.replace", {
         folder,
-        query: asked.text,
-        regex: asked.regex,
-        case_sensitive: asked.caseSensitive,
-        replacement: written,
+        query: query.text,
+        regex: query.regex,
+        case_sensitive: query.caseSensitive,
+        replacement,
         files: [...files],
       })
       .then(
@@ -370,7 +354,7 @@ export function SearchPanel({
       )
       .then((next) => {
         setAsk("none");
-        if (asked !== queryNow.current) return;
+        if (query !== queryNow.current) return;
         setAnswer(next);
         if (next.kind === "refused") return;
         const skipped = new Set(next.result.skipped?.map((skip) => skip.path));
@@ -378,13 +362,9 @@ export function SearchPanel({
           files.filter((file) => !skipped.has(file.path)).flatMap((file) => file.matches),
         );
 
-        const pattern = replacePattern(asked);
-
         setState((before) => ({
           ...before,
-          results: withoutReplaced(before.results, replaced, (match) =>
-            pattern === undefined ? undefined : replacementFor(match, pattern, asked, written),
-          ),
+          results: withoutReplaced(before.results, replaced, becomes),
         }));
       });
   };
@@ -442,11 +422,14 @@ export function SearchPanel({
 
   const replaces = connection.supports("files.replace");
   const pattern = replaces && replaceOpen ? replacePattern(query) : undefined;
+  const becomes = (match: WorkspaceMatch): string | undefined =>
+    pattern === undefined ? undefined : replacementFor(match, pattern, query, replacement);
   const results = replaces ? withoutDismissed(state.results, dismissed) : state.results;
-  const count = countMatches(results);
+  const count = results.reduce((sum, file) => sum + file.matches.length, 0);
   const canReplaceAll = count > 0 && !state.running;
   const searched = query.text.trim() !== "";
-  const counted = searched && state.error === null ? summary(state, results) : undefined;
+  const counted =
+    searched && state.error === null ? summary(state, results.length, count) : undefined;
   const filter = filterText(query);
   const rowKeys = results.flatMap((file) => [
     fileKey(file.path),
@@ -657,9 +640,7 @@ export function SearchPanel({
           const headingKey = fileKey(file.path);
           const name = baseName(file.path);
           const directory = file.path.slice(0, Math.max(0, file.path.lastIndexOf("/")));
-          const newTexts = file.matches.map((match) =>
-            pattern === undefined ? undefined : replacementFor(match, pattern, query, replacement),
-          );
+          const newTexts = file.matches.map((match) => becomes(match));
 
           return (
             <section key={file.path} {...props(styles.group)}>

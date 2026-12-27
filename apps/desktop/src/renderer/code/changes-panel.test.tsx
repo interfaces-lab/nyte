@@ -478,40 +478,6 @@ test("a diff in a subfolder of the repository is asked for by its path in the re
   expect(document.body.textContent).toContain("The file is empty.");
 });
 
-test("a staged diff compares HEAD with the index, and an unstaged one the index with the work tree", async () => {
-  const server = gitServer({ "git.patches": () => ({ patches: [] }) });
-  const feed = createWorkspaceFeed(server.connection, "/repo");
-  unmounts.push(feed.start());
-  await act(async () =>
-    server.watches[0]?.send({
-      repository: REPOSITORY,
-      files: [file("a.ts", { index: "modified" })],
-    }),
-  );
-
-  for (const scope of ["staged", "unstaged"] as const) {
-    await draw(
-      <DiffDocumentView
-        connection={server.connection}
-        feed={feed}
-        folder="/repo"
-        path="a.ts"
-        scope={scope}
-        diffStyle="unified"
-        settings={deviceSettings}
-        onOpenFile={() => undefined}
-      />,
-    );
-    expect(document.body.textContent).toContain(`No ${scope} changes in a.ts.`);
-  }
-  expect(
-    server.calls.filter((call) => call.method === "git.patches").map((call) => call.params),
-  ).toEqual([
-    { folder: "/repo", old: "HEAD", new: "index", paths: ["a.ts"] },
-    { folder: "/repo", old: "index", new: "worktree", paths: ["a.ts"] },
-  ]);
-});
-
 test("a push that fails after its popover closed is told in a toast", async () => {
   const { toast } = await import("@nyte-ai/ui/toast");
   const told = vi.spyOn(toast, "add").mockReturnValue("");

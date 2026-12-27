@@ -61,21 +61,17 @@ export function documentRequests(input: {
     });
   };
 
-  const save = async (overwrite: boolean): Promise<void> => {
-    await input.save(overwrite);
-    failing = false;
-  };
-
   return {
-    save: (overwrite = false) => attempt(saveTitle, () => save(overwrite)),
+    save: (overwrite = false) => attempt(saveTitle, () => input.save(overwrite)),
     autoSave: async (): Promise<void> => {
       try {
-        await save(false);
+        await input.save(false);
+        failing = false;
         toast.close(id);
       } catch (cause: unknown) {
         if (failing || (cause instanceof ServerError && cause.code === "conflict")) return;
         failing = true;
-        tell(saveTitle, () => save(false), cause);
+        tell(saveTitle, () => input.save(false), cause);
       }
     },
     merge: () => attempt(`Couldn’t merge ${name}`, input.session.mergeFile),

@@ -1,5 +1,5 @@
 import type { WorkspaceMatch } from "@nyte-ai/sdk/server";
-import { describe, expect, test } from "vitest";
+import { assert, describe, expect, test } from "vitest";
 import { replacementFor, replacePattern } from "./replace-preview.ts";
 
 function at(text: string, found: string): WorkspaceMatch {
@@ -11,8 +11,7 @@ describe("replacementFor", () => {
     const query = { text: "hello", regex: false, caseSensitive: false };
     const pattern = replacePattern(query);
 
-    expect(pattern).toBeDefined();
-    if (pattern === undefined) return;
+    assert.isDefined(pattern);
     expect(replacementFor(at("😀 say Hello", "Hello"), pattern, query, "bye $1")).toBe("bye $1");
   });
 
@@ -68,8 +67,7 @@ describe("replacementFor", () => {
     const query = { text: "a+", regex: true, caseSensitive: true };
     const pattern = replacePattern(query);
 
-    expect(pattern).toBeDefined();
-    if (pattern === undefined) return;
+    assert.isDefined(pattern);
     expect(replacementFor({ line: 1, column: 2, length: 1, text: "aa" }, pattern, query, "b")).toBe(
       undefined,
     );
