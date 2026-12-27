@@ -475,15 +475,15 @@ const KEPT_BY_THE_PLACE: Readonly<
     "linux document": ["Mod+B"],
   },
   code: {
-    "mac editor": ["Alt+Shift+F", "F12", "Mod+F12", "Shift+F12"],
+    "mac editor": ["Alt+Shift+F", "Alt+Shift+O", "F12", "Mod+F12", "Shift+F12"],
     "mac document": ["Mod+B"],
-    "linux editor": ["Alt+Shift+F", "F12", "Mod+F12", "Shift+F12"],
+    "linux editor": ["Alt+Shift+F", "Alt+Shift+O", "F12", "Mod+F12", "Shift+F12"],
     "linux document": ["Mod+B"],
   },
 };
 
 function shellKeeps(chord: string, system: System): boolean {
-  if (/^(?:Shift\+)?F\d+$|^Ctrl\+G$|^Alt\+Shift\+F$/u.test(chord)) return true;
+  if (/^(?:Shift\+)?F\d+$|^Ctrl\+G$|^Alt\+Shift\+[FO]$/u.test(chord)) return true;
 
   return system === "linux" && (/^Mod\+[^+]+$/u.test(chord) || chord in REVIEW_KEYS);
 }

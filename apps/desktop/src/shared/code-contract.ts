@@ -39,6 +39,7 @@ export type CodeMenuCommand =
   | "find-references"
   | "call-hierarchy"
   | "format-document"
+  | "organize-imports"
   | "change-language-mode"
   | "toggle-sidebar"
   | "view-files"

@@ -3,13 +3,20 @@ import { indentUnit, TAB_COLUMNS } from "../editing/indentation.ts";
 import { applyEditorEdits, requestFormat } from "./lsp.ts";
 import type { LspFileRequest } from "./lsp.ts";
 
-export async function formatEditor(input: {
-  readonly editor: () => Editor<"file"> | undefined;
+/** What a command that edits the whole file, as formatting does, is given while its popup waits for the server. */
+export interface PopupEdit {
   readonly request: LspFileRequest;
+  /** False once another popup has taken over. */
   readonly current: () => boolean;
-  readonly apply: (edit: () => void) => void;
   readonly say: (message: string, detail?: string) => void;
-}): Promise<void> {
+}
+
+export async function formatEditor(
+  input: PopupEdit & {
+    readonly editor: () => Editor<"file"> | undefined;
+    readonly apply: (edit: () => void) => void;
+  },
+): Promise<void> {
   const editor = input.editor();
 
   if (editor === undefined) return;

@@ -24,6 +24,8 @@ import {
 import { editorKeyCommand, readsOnly } from "./intellisense-keys.ts";
 import type { EditorKeyCommand, KeyChord } from "./intellisense-keys.ts";
 import { formatEditor } from "./intellisense-format.ts";
+import type { PopupEdit } from "./intellisense-format.ts";
+import { organizeEditorImports } from "./intellisense-organize.ts";
 import { createNavigation } from "./intellisense-navigation.ts";
 import { createRename, NOTHING_TO_CHANGE } from "./intellisense-rename.ts";
 import type { LookupMode } from "./intellisense-navigation.ts";
@@ -95,6 +97,7 @@ export interface IntellisenseController {
     readonly startRename: () => void;
     readonly openCodeActions: () => void;
     readonly formatDocument: () => void;
+    readonly organizeImports: () => void;
     readonly loadSymbols: () => Promise<readonly DocumentSymbol[]>;
   };
 }
@@ -318,6 +321,15 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       .catch((cause: unknown) => {
         if (refs.current.popupTicket === mine) showMessage(anchor, errorTitle, errorMessage(cause));
       });
+  };
+  const applyCodeAction = (anchor: DOMRect, action: CodeActionItem): void => {
+    runEditAction(anchor, `Cannot apply ${action.title}`, async () => {
+      const resolved =
+        action.edit !== null || typeof action.raw["command"] === "string"
+          ? action
+          : ((await resolveCodeAction({ ...fileReq(), action }).catch(() => undefined)) ?? action);
+      return { edit: resolved.edit, command: resolved.command };
+    });
   };
   const resolveSelected = (candidate: CompletionCandidate | undefined): void => {
     if (candidate === undefined) return;
@@ -588,28 +600,42 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       },
     );
   };
-  const formatDocument = (): void => {
+  const editInPopup = (
+    busyLabel: string,
+    errorLabel: string,
+    task: (popup: PopupEdit) => Promise<void>,
+  ): void => {
     const taken = takePopup();
     closeCompletion();
     signatureHelp.close();
     waitInPopup(
       taken,
       caretRect(),
-      "Formatting…",
-      "Cannot format",
-      formatEditor({
-        editor: options.editor,
+      busyLabel,
+      errorLabel,
+      task({
         request: fileReq(taken.signal),
         current: () => refs.current.popupTicket === taken.mine,
+        say: (message, detail) => showMessage(caretRect(), message, detail),
+      }),
+    );
+  };
+  const formatDocument = (): void =>
+    editInPopup("Formatting…", "Cannot format", (popup) =>
+      formatEditor({
+        ...popup,
+        editor: options.editor,
         apply: (edit) => {
           refs.current.applyingEdit = true;
           edit();
           refs.current.applyingEdit = false;
         },
-        say: (message, detail) => showMessage(caretRect(), message, detail),
       }),
     );
-  };
+  const organizeImports = (): void =>
+    editInPopup("Organizing imports…", "Cannot organize imports", (popup) =>
+      organizeEditorImports({ ...popup, apply: (action) => applyCodeAction(caretRect(), action) }),
+    );
   const showHoverAtCaret = (): void => {
     const caret = currentCaret();
     if (caret === undefined) return;
@@ -701,6 +727,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     startRename: () => renaming().startAt(),
     openCodeActions: () => openCodeActionsAt(),
     formatDocument,
+    organizeImports,
     loadSymbols: async () => {
       try {
         const symbols = await requestDocumentSymbols(fileReq());
@@ -812,16 +839,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       refs.current.compTimer = undefined;
       void beginCompletion(1, false);
     }, 80);
-  };
-
-  const applyCodeAction = (anchor: DOMRect, action: CodeActionItem): void => {
-    runEditAction(anchor, `Cannot apply ${action.title}`, async () => {
-      const resolved =
-        action.edit !== null || typeof action.raw["command"] === "string"
-          ? action
-          : ((await resolveCodeAction({ ...fileReq(), action }).catch(() => undefined)) ?? action);
-      return { edit: resolved.edit, command: resolved.command };
-    });
   };
 
   return {

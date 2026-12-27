@@ -292,6 +292,41 @@ test("formatting says that it waits, that nothing changed, and that typing dropp
   expect(view.says()).toBeUndefined();
 });
 
+test("organizing imports applies the server's action as a quick fix is applied, and says when there is none", async () => {
+  const view = editing();
+  const edit = {
+    documentChanges: [
+      {
+        textDocument: { uri: "file:///repo/src/greet.ts", version: 4 },
+        edits: [{ range: NAME, newText: "hello" }],
+      },
+    ],
+  };
+
+  await view.run("organizeImports", 400);
+  expect(view.says()).toEqual(["Organizing imports…", undefined]);
+  expect(view.asked.at(-1)).toMatchObject({
+    method: "textDocument/codeAction",
+    params: { params: { context: { only: ["source.organizeImports"] } } },
+  });
+  await view.answer([]);
+  expect(view.says()).toEqual([
+    "Nothing to organize",
+    "The language server offers no change to the imports.",
+  ]);
+
+  await view.run("organizeImports");
+  await view.answer([{ title: "Organize Imports", kind: "source.organizeImports.ts", data: 1 }]);
+  expect(view.asked.at(-1)).toMatchObject({
+    method: "codeAction/resolve",
+    params: { params: { data: 1 } },
+  });
+  await view.answer({ title: "Organize Imports", kind: "source.organizeImports.ts", edit });
+  expect(view.asked.at(-1)).toMatchObject({ method: "language.apply", params: { edit } });
+  await view.answer(null);
+  expect(view.says()).toBeUndefined();
+});
+
 test("a file that goes behind another closes its popup and stops what it looks up", async () => {
   const view = editing();
 

@@ -59,6 +59,7 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
         item("find", "CommandOrControl+F"),
         item("find-replace", "CommandOrControl+Alt+F"),
         item("format-document", "Shift+Alt+F"),
+        item("organize-imports", "Shift+Alt+O"),
         item("change-language-mode", "CommandOrControl+Alt+L"),
       ],
     },

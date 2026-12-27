@@ -9,6 +9,7 @@ export type EditorKeyCommand =
   | "startRename"
   | "openCodeActions"
   | "formatDocument"
+  | "organizeImports"
   | "showHover"
   | "showCallHierarchy";
 
@@ -17,6 +18,7 @@ const CHANGES: ReadonlySet<EditorKeyCommand> = new Set([
   "startRename",
   "openCodeActions",
   "formatDocument",
+  "organizeImports",
 ]);
 
 /** Whether a command changes no text, so that it is there for a file that is only read. */
@@ -59,6 +61,7 @@ export function editorKeyCommand(event: KeyChord, mac: boolean): EditorKeyComman
     return "openCodeActions";
   }
   if (shift && alt && !ctrl && !meta && event.code === "KeyF") return "formatDocument";
+  if (shift && alt && !ctrl && !meta && event.code === "KeyO") return "organizeImports";
   if (shift && alt && !ctrl && !meta && event.code === "KeyH") return "showCallHierarchy";
   if (event.key === "F1" && !alt && !ctrl && !meta && !shift) return "showHover";
 
