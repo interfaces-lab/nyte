@@ -42,6 +42,7 @@ test("the status bar shows a server's work while it loads the project, and nothi
       method === "language.status"
         ? Promise.resolve({ servers: answers.shift() ?? [tsc({ ...loading, done: true })] })
         : new Promise(() => undefined),
+    supports: () => true,
   } as unknown as Connection;
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -55,23 +56,23 @@ test("the status bar shows a server's work while it loads the project, and nothi
         folder="/repo"
         repository={null}
         activePath="src/a.tsx"
+        filePath="src/a.tsx"
         problems={{ errors: 0, warnings: 0, during: 0 }}
         onToggleProblems={() => undefined}
         onToggleTerminal={() => undefined}
         onGoToLine={() => undefined}
-        onOpenLanguageSettings={() => undefined}
+        onOpenFile={() => undefined}
       />,
     );
   });
   const work = (): Element | undefined =>
-    [...host.querySelectorAll("span[title]")].find((span) => span.textContent.includes("Loading"));
+    [...host.querySelectorAll('button[title="Language Tools"]')].find((button) =>
+      button.textContent.includes("Loading"),
+    );
 
   expect(work()).toBeUndefined();
   await act(() => vi.advanceTimersByTimeAsync(300));
   expect(work()?.textContent).toBe("Loading…");
-  expect(work()?.getAttribute("title")).toContain(
-    "typescript: Ready, Loading: Project 'tsconfig.json'",
-  );
   await act(() => vi.advanceTimersByTimeAsync(400));
   expect(work()?.textContent).toBe("Loading…");
   await act(() => vi.advanceTimersByTimeAsync(400));

@@ -13,6 +13,11 @@ export function EditorSettings(): ReactElement {
         description="In the editor and in code blocks in chat"
       />
       <SwitchRow
+        setting={editorSettings.formatOnSave}
+        title="Format on save"
+        description="With the project's own formatter, or gofmt for Go"
+      />
+      <SwitchRow
         setting={editorSettings.outline}
         title="Outline"
         description="Symbols beside the editor"

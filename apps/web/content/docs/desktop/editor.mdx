@@ -127,14 +127,26 @@ The panel says how a program ended, and that nothing stopped it when nothing did
 
 Select lines and click **Add to Chat** in the selection popover (or press `⇧⌘L`) to insert a line-range reference (such as `date.ts:12-18`) into the composer. Right-click the editor or a tab for **Add File to Chat**.
 
+## Language tools [#language-tools]
+
+In Nyte Code, the status bar has an item for the tools that serve the open file: its language server, and a linter and a formatter where the project installs them. It is an icon while they run, and says when one is starting, has failed, isn't installed, or is off because the folder isn't trusted.
+
+Click it for the list, with why a tool isn't running. **Trust Folder** trusts the folder, **Open** opens the config file a failed tool couldn't read, and **Restart All** starts the tools again.
+
+Oxlint and Oxfmt run for TypeScript and JavaScript when they are in the project's `node_modules/.bin` and the folder is trusted. Oxlint's problems appear with TypeScript's, and its fixes with the quick fixes.
+
+Saving formats the file with the project's own formatter, or with gofmt for Go. Turn it off with **Format on save** in **Settings › Editor**.
+
+The language name beside the item opens **Select Language Mode**. Choosing a language colours the file as that language, on this Mac. **Auto Detect** goes by the file's name again. The file's language tools still go by its name.
+
 ## Editor options [#options]
 
 Open **File options** (`…`) in the toolbar to configure:
 
-- **Line Numbers**, **Word Wrap**, **Git Blame**, **Auto Save**, and **Format on Save**
+- **Line Numbers**, **Word Wrap**, and **Git Blame**
 - **Move Side Panel Left** or **Right** (relocates file tree and search)
 - **Discard Changes** (reloads buffer from disk)
 
 Markdown files open as a document. Turn on **Show Source** in **File options**, or press `⇧⌘V`, to edit the source.
 
-Code folding and manual indentation/language overrides are not yet implemented.
+Code folding, auto save and manual indentation overrides are not yet implemented.

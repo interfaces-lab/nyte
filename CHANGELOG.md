@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Nyte Code
+
+- The status bar has an item for the open file's language tools: its language server, and a linter and a formatter where the project installs them. It says when one is starting, has failed, isn't installed, or is off, and opens a list that says why, with **Trust Folder**, a way to the config file a failed tool couldn't read, and **Restart All**.
+- The language name in the status bar opens **Select Language Mode**, which colours a file as another language than its name says. It opened Editor Settings before.
+- Oxlint and Oxfmt run beside TypeScript where a project installs them and its folder is trusted. Oxlint's problems and fixes appear with TypeScript's, and **Format Document** uses Oxfmt.
+- Saving formats a file with the project's own formatter, or with gofmt for Go. **Format on save** in Settings › Editor turns it off.
+- A rename is tried before it is applied. Where it would leave an error, or the new name is already something else's, nothing is changed and the files to check are listed. It follows TypeScript's import and export aliases, never changes installed packages, and for Go looks in the files of other builds.
+- An unsaved change in one file updates the errors in the other open files. A language server that stops is started again, and a file it stops on is left alone until its text changes.
+- Code is coloured by the same grammars as in VS Code. Changing the code theme no longer reloads the window, and one long comment line in a Go file no longer freezes it.
+- Suggestions appear after `:` in TypeScript.
+- `⌘[` and `⌘]` go back and forward while the cursor is in the code.
+
 ### Desktop
 
 - Onboarding's providers page lists a few providers to connect, and links to install Claude Code and Codex when they aren't on the Mac. It waits for the list, and is left out when none can be loaded.

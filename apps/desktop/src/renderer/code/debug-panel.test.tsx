@@ -110,12 +110,13 @@ async function shown(first: Partial<DebugSession>) {
             folder="/repo"
             repository={null}
             activePath={null}
+            filePath={null}
             problems={{ errors: 0, warnings: 0, during: 0 }}
             onToggleDebug={none}
             onToggleProblems={none}
             onToggleTerminal={none}
             onGoToLine={none}
-            onOpenLanguageSettings={none}
+            onOpenFile={none}
           />
         </DebuggerContext>
       </TooltipProvider>,

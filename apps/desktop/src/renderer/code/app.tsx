@@ -17,6 +17,7 @@ import { focusedElement } from "../lib/focus-owner.ts";
 import { useMenuState } from "../lib/menu-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
+import { workspaceFile } from "../workbench/paths.ts";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { cardSurface } from "../chrome/pane-chrome.tsx";
 import { WindowHead } from "../chrome/titlebar.tsx";
@@ -873,6 +874,7 @@ export function App({
           folder={folder}
           repository={workspace.repository}
           activePath={activeFrom ?? activeFilePath}
+          filePath={activeFilePath}
           cursorSlot={activeSlot}
           problems={problems}
           problemsOpen={docked === "problems"}
@@ -886,7 +888,7 @@ export function App({
           onToggleProblems={() => runMenuCommand("toggle-problems")}
           onToggleTerminal={() => runMenuCommand("toggle-terminal")}
           onGoToLine={() => openPalette(":")}
-          onOpenLanguageSettings={() => openSettings("editor")}
+          onOpenFile={(path) => openFile(workspaceFile(path, [folder])?.relative ?? path)}
         />
 
         <CommandMenu

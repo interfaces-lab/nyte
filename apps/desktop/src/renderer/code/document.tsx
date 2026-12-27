@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { LanguageOff } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
-import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
+import type { PostRenderPhase, SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { Editor, EditorOptions, EditorType, Marker } from "@nyte-ai/ui/diffs/edit";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type {
@@ -78,6 +78,7 @@ import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { takePrimed } from "./document-prime.ts";
 import { baseName } from "./format.ts";
+import { useFileLanguage } from "./file-languages.ts";
 import { fileSymbols } from "./file-symbols.ts";
 import { movedFiles } from "./moved-files.ts";
 import { NO_OUTLINE, outlineUnavailable } from "./outline-unavailable.ts";
@@ -164,6 +165,7 @@ function DocumentSession(
     return runs === undefined ? item : { ...item, during: runs };
   });
   const mode = useDisplayMode(settings);
+  const language = useFileLanguage(absolutePath(path, folder))?.id;
   const codeFontSize = useDeviceSetting(settings.codeFontSize);
   const lineNumbers = useDeviceSetting(settings.fileLineNumbers);
   const wordWrap = useDeviceSetting(settings.fileWordWrap);
@@ -464,7 +466,9 @@ function DocumentSession(
     <div {...props(styles.document)}>
       {off !== undefined && <LanguageOffBar connection={connection} off={off} />}
       <DocumentCodeView
+        key={language}
         path={path}
+        language={language}
         languageOff={off !== undefined}
         line={jump ?? line}
         place={primed?.place}
@@ -501,6 +505,7 @@ function DocumentSession(
 
 function DocumentCodeView({
   path,
+  language,
   line,
   place,
   active,
@@ -525,6 +530,7 @@ function DocumentCodeView({
   onUnmount,
 }: {
   readonly path: string;
+  readonly language: SupportedLanguages | undefined;
   readonly line: number | undefined;
   readonly place: TextPlace | undefined;
   readonly active: boolean;
@@ -550,6 +556,7 @@ function DocumentCodeView({
 }): ReactElement {
   const { tests, debug } = marks;
   const [initialText] = useState(readText);
+  const cached = language === undefined ? path : `${path}#${language}`;
   const pendingLine = useRef<number | undefined>(line);
   const unmounted = useEffectEvent(onUnmount);
 
@@ -620,7 +627,12 @@ function DocumentCodeView({
       id: path,
       type: "file",
       edit: true,
-      file: { name: path, contents: initialText, cacheKey: `${path}@0` },
+      file: {
+        name: path,
+        contents: initialText,
+        cacheKey: `${cached}@0`,
+        ...(language !== undefined && { lang: language }),
+      },
     },
   ]);
 
@@ -766,7 +778,7 @@ function DocumentCodeView({
         }}
         onItemEditComplete={(event, _item, next) => {
           if (!("file" in event)) return "reject";
-          event.file.cacheKey = `${path}@${String(next.version)}`;
+          event.file.cacheKey = `${cached}@${String(next.version)}`;
 
           return "accept";
         }}

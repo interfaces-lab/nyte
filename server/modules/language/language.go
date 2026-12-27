@@ -524,8 +524,32 @@ func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing, StateUntrusted}}
 }
 
+// Kind is what a server is for a file.
+type Kind string
+
+const (
+	KindServer    Kind = "server"
+	KindLinter    Kind = "linter"
+	KindFormatter Kind = "formatter"
+)
+
+func (Kind) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{KindServer, KindLinter, KindFormatter}}
+}
+
+func (s *server) kind() Kind {
+	switch {
+	case s.helper && s.formats:
+		return KindFormatter
+	case s.helper:
+		return KindLinter
+	}
+	return KindServer
+}
+
 type Status struct {
 	Name      string    `json:"name"`
+	Kind      Kind      `json:"kind" jsonschema:"what the server is for the file: its language server, or a helper beside it that lints or formats"`
 	Root      string    `json:"root"`
 	State     State     `json:"state"`
 	Message   string    `json:"message,omitzero"`
@@ -1514,7 +1538,7 @@ func (l *Language) statusOf(ctx context.Context, t target, s *server) (Status, e
 	if err != nil {
 		return Status{}, err
 	}
-	said := Status{Name: s.name, Root: c.root, State: c.state, Message: c.why, Untrusted: c.distrusted, Declared: c.unused, Config: t.config(s, c.root)}
+	said := Status{Name: s.name, Kind: s.kind(), Root: c.root, State: c.state, Message: c.why, Untrusted: c.distrusted, Declared: c.unused, Config: t.config(s, c.root)}
 	if c.state != "" {
 		return said, nil
 	}

@@ -58,7 +58,10 @@ func TestRestartEndsTheServersOfAFileAndSaysItsConfig(t *testing.T) {
 	owner.Watch("language.diagnostics", at).Until(func(found *nytetest.JSON) bool {
 		return len(found.Decode[[]any]("diagnostics")) == 2
 	})
-	owner.Call("language.status", at).JSON().Equals("servers.1.config", filepath.Join(dir, ".oxlintrc.json"))
+	owner.Call("language.status", at).JSON().
+		Equals("servers.0.kind", "server").
+		Equals("servers.1.kind", "linter").
+		Equals("servers.1.config", filepath.Join(dir, ".oxlintrc.json"))
 	owner.Call("language.restart", at).AssertOK()
 	owner.Watch("language.diagnostics", at).Until(func(found *nytetest.JSON) bool {
 		return len(found.Decode[[]any]("diagnostics")) == 2

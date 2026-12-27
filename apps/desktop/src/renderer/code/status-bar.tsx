@@ -1,23 +1,21 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { LanguageStatus, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import type { WorkspaceRepository } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
 import type { ReactElement } from "react";
 import { useCursor } from "./cursors.ts";
-import { baseName, LANGUAGE_STATE_LABELS, plural } from "./format.ts";
+import { absolutePath } from "../workbench/paths.ts";
+import { plural } from "./format.ts";
 import { GitBranchMenu } from "./git-branch-menu.tsx";
-import { activeWork, nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
-import type { StatusPolling } from "./language-status.ts";
+import { LanguageMode } from "./language-mode.tsx";
+import { LanguageTools } from "./language-tools.tsx";
 import { takesQuestions, underDebugger } from "./debug-program.ts";
 import { placeLabel, programLabel, programLabelNow, sessionLabel } from "./debug-text.ts";
 import { useDebugger } from "./debugger.ts";
@@ -33,7 +31,10 @@ interface StatusBarProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly repository: WorkspaceRepository | null;
+  /** The file whose language tools are shown: the open one, or for one outside the folder the file that led there. */
   readonly activePath: string | null;
+  /** The open file, whose language is shown and chosen. */
+  readonly filePath: string | null;
   readonly cursorSlot?: string | undefined;
   readonly problems: ProblemCounts;
   readonly problemsOpen?: boolean;
@@ -49,192 +50,8 @@ interface StatusBarProps {
   readonly onToggleProblems: () => void;
   readonly onToggleTerminal: () => void;
   readonly onGoToLine: () => void;
-  readonly onOpenLanguageSettings: () => void;
+  readonly onOpenFile: (path: string) => void;
   readonly onBranchChanged?: () => void;
-}
-
-const FAILED_MS = 5000;
-
-const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  ts: "TypeScript",
-  mts: "TypeScript",
-  cts: "TypeScript",
-  tsx: "TypeScript React",
-  js: "JavaScript",
-  mjs: "JavaScript",
-  cjs: "JavaScript",
-  jsx: "JavaScript React",
-  go: "Go",
-  rs: "Rust",
-  py: "Python",
-  json: "JSON",
-  jsonc: "JSON with Comments",
-  md: "Markdown",
-  mdx: "MDX",
-  html: "HTML",
-  htm: "HTML",
-  css: "CSS",
-  scss: "SCSS",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  sh: "Shell",
-  bash: "Shell",
-  zsh: "Shell",
-  sql: "SQL",
-  graphql: "GraphQL",
-  gql: "GraphQL",
-  c: "C",
-  h: "C",
-  cc: "C++",
-  cpp: "C++",
-  cxx: "C++",
-  hpp: "C++",
-  java: "Java",
-  kt: "Kotlin",
-  kts: "Kotlin",
-  swift: "Swift",
-  rb: "Ruby",
-  php: "PHP",
-  xml: "XML",
-  svg: "SVG",
-  zig: "Zig",
-  lua: "Lua",
-  proto: "Protocol Buffers",
-  mod: "Go Module",
-  sum: "Go Sum",
-};
-
-const LANGUAGE_BY_BASENAME: Readonly<Record<string, string>> = {
-  dockerfile: "Dockerfile",
-  makefile: "Makefile",
-  gnumakefile: "Makefile",
-  "cmakelists.txt": "CMake",
-  "go.mod": "Go Module",
-  "go.work": "Go Workspace",
-};
-
-function languageLabelForPath(path: string): string {
-  const base = baseName(path).toLowerCase();
-  const named = LANGUAGE_BY_BASENAME[base];
-
-  if (named !== undefined) return named;
-
-  const dot = base.lastIndexOf(".");
-
-  if (dot <= 0 || dot === base.length - 1) return "Plain Text";
-
-  return LANGUAGE_BY_EXTENSION[base.slice(dot + 1)] ?? "Plain Text";
-}
-
-function LanguageIndicator({
-  connection,
-  folder,
-  path,
-  onClick,
-}: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly path: string;
-  readonly onClick: () => void;
-}): ReactElement {
-  const [servers, setServers] = useState<readonly LanguageStatus[]>([]);
-
-  useMountEffect(() => {
-    const controller = new AbortController();
-    let timer: number | undefined;
-    let polling: StatusPolling = { polls: 0, quiet: 0 };
-
-    const query = (): void => {
-      void connection.call("language.status", { folder, path }, { signal: controller.signal }).then(
-        (answer) => {
-          if (controller.signal.aborted) return;
-          setServers(answer.servers);
-          const next = nextStatusPoll(answer.servers, polling);
-
-          if (next !== undefined) {
-            polling = next.polling;
-            timer = window.setTimeout(query, next.delay);
-          }
-        },
-        () => {
-          if (!controller.signal.aborted) timer = window.setTimeout(query, FAILED_MS);
-        },
-      );
-    };
-
-    query();
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  });
-
-  const language = languageLabelForPath(path);
-  const failed = servers.find((server) => server.state === "failed");
-  const starting = servers.find((server) => server.state === "starting");
-  const missing = servers.find(
-    (server) => server.state === "missing" || server.state === "untrusted",
-  );
-  const work = activeWork(servers);
-
-  const tooltip =
-    servers.length === 0
-      ? `${language}\nOpen Editor Settings`
-      : `${servers
-          .map((server) => {
-            const base = `${server.name}: ${LANGUAGE_STATE_LABELS[server.state]}`;
-            const said = [base, server.message, server.declared]
-              .filter((part) => part !== undefined && part !== "")
-              .join(". ");
-
-            return server.progress === undefined || server.progress.done === true
-              ? said
-              : `${said}, ${workDetail(server.progress)}`;
-          })
-          .join("\n")}\nOpen Editor Settings`;
-
-  return (
-    <div {...props(styles.languageGroup)}>
-      {failed !== undefined && (
-        <Button
-          size="xs"
-          variant="ghost"
-          tone="danger"
-          icon="triangle-alert"
-          title={tooltip}
-          onClick={onClick}
-        >
-          <bdi {...props(styles.serverText, truncate)}>{failed.name} failed</bdi>
-        </Button>
-      )}
-      {failed === undefined && starting !== undefined && (
-        <span title={tooltip} {...props(styles.starting)}>
-          <bdi {...props(styles.serverText, truncate)}>Starting {starting.name}…</bdi>
-        </span>
-      )}
-      {failed === undefined && starting === undefined && work !== undefined && (
-        <span title={tooltip} {...props(styles.starting, styles.working)}>
-          <Loader />
-          <bdi {...props(styles.serverText, truncate)}>{workLabel(work.progress)}</bdi>
-        </span>
-      )}
-      {failed === undefined &&
-        starting === undefined &&
-        work === undefined &&
-        missing !== undefined && (
-          <Button size="xs" variant="ghost" tone="warning" title={tooltip} onClick={onClick}>
-            <bdi {...props(styles.serverText, truncate)}>
-              {missing.name} {missing.state === "missing" ? "missing" : "off"}
-            </bdi>
-          </Button>
-        )}
-      <Button size="xs" variant="ghost" title={tooltip} onClick={onClick}>
-        <span>{language}</span>
-      </Button>
-    </div>
-  );
 }
 
 function TestsToggle({
@@ -341,6 +158,7 @@ export function StatusBar({
   folder,
   repository,
   activePath,
+  filePath,
   cursorSlot,
   problems: { errors, warnings, during },
   problemsOpen = false,
@@ -354,7 +172,7 @@ export function StatusBar({
   onToggleProblems,
   onToggleTerminal,
   onGoToLine,
-  onOpenLanguageSettings,
+  onOpenFile,
   onBranchChanged,
 }: StatusBarProps): ReactElement {
   const cursor = useCursor(cursorSlot);
@@ -434,14 +252,15 @@ export function StatusBar({
           </Button>
         )}
         {activePath !== null && (
-          <LanguageIndicator
+          <LanguageTools
             key={`${folder}\0${activePath}`}
             connection={connection}
             folder={folder}
             path={activePath}
-            onClick={onOpenLanguageSettings}
+            onOpenFile={onOpenFile}
           />
         )}
+        {filePath !== null && <LanguageMode path={absolutePath(filePath, folder)} />}
       </div>
     </footer>
   );
@@ -468,20 +287,6 @@ const styles = create({
   trailing: {
     flexShrink: 0,
   },
-  languageGroup: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s0_5,
-  },
-  starting: {
-    display: "inline-flex",
-    alignItems: "center",
-    paddingInline: space.s1_5,
-    color: role.contentTertiary,
-  },
-  working: {
-    gap: space.s1,
-  },
   problems: {
     display: "inline-flex",
     alignItems: "center",
@@ -500,9 +305,6 @@ const styles = create({
   testsTinted: { color: role.contentAccent },
   problemAccent: {
     color: role.strokeAccent,
-  },
-  serverText: {
-    maxWidth: 160,
   },
   tabular: {
     fontVariantNumeric: "tabular-nums",

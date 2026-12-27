@@ -10516,6 +10516,7 @@
       "required": ["provider", "id", "folder", "title", "updated_at", "continuable"]
     },
     "language.Coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
+    "language.Kind": { "type": "string", "enum": ["server", "linter", "formatter"] },
     "language.Off": {
       "type": "object",
       "properties": {
@@ -10551,6 +10552,10 @@
       "type": "object",
       "properties": {
         "name": { "type": "string" },
+        "kind": {
+          "$ref": "#/$defs/language.Kind",
+          "description": "what the server is for the file: its language server, or a helper beside it that lints or formats"
+        },
         "root": { "type": "string" },
         "state": { "$ref": "#/$defs/language.State" },
         "message": { "type": "string" },
@@ -10568,7 +10573,7 @@
           "description": "the config file the server reads for the file: the nearest of its names in the file's folder or one above it, up to the root, as an absolute path; absent when there is none"
         }
       },
-      "required": ["name", "root", "state"]
+      "required": ["name", "kind", "root", "state"]
     },
     "language.Use": {
       "type": "object",
@@ -12698,7 +12703,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "a1350cce44aa",
+  "hash": "fe1af3e7fd53",
   "services": {
     "type": "object",
     "properties": {

@@ -1104,6 +1104,7 @@ export interface ImportsSession {
   continuable: boolean;
 }
 export type LanguageCoverage = "complete" | "partial" | "unavailable";
+export type LanguageKind = "server" | "linter" | "formatter";
 export interface LanguageOff {
   why: string;
   folder?: string;
@@ -1117,6 +1118,7 @@ export interface LanguageProgress {
 export type LanguageState = "starting" | "ready" | "failed" | "missing" | "untrusted";
 export interface LanguageStatus {
   name: string;
+  kind?: LanguageKind;
   root: string;
   state: LanguageState;
   message?: string;
@@ -5624,4 +5626,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":30,"oldestServer":0} as const;
+export const api = {"revision":31,"oldestServer":0} as const;

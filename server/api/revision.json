@@ -1,5 +1,5 @@
 {
-  "revision": 30,
+  "revision": 31,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -138,6 +138,7 @@
     "inbox.release": 27,
     "language.Status.config": 30,
     "language.Status.declared": 18,
+    "language.Status.kind": 31,
     "language.Status.untrusted": 27,
     "language.diagnostics.events.off": 27,
     "language.restart": 30,
