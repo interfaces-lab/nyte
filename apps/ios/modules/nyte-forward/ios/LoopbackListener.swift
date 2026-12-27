@@ -5,6 +5,10 @@ import Network
 /// 127.0.0.1 only: Network.framework won't share a port between 127.0.0.1 and ::1 without address
 /// reuse, which would also let it bind over another app's port. A browser that tries ::1 for
 /// `localhost` falls back to it.
+///
+/// iOS may close the listening socket while the app is suspended. The listener then resets the
+/// connections it had accepted, says `stopped`, and accepts nothing until `listen` is called again.
+/// `stop` ends a listener that is still starting too, and fails its `listen`.
 final class LoopbackListener: SharedObject {
   private final class Link {
     let connection: NWConnection
@@ -17,6 +21,7 @@ final class LoopbackListener: SharedObject {
 
   private let queue = DispatchQueue(label: "dev.nyte.forward.listener")
   private var listener: NWListener?
+  private var starting: Promise?
   private var links: [Int: Link] = [:]
   private var nextID = 1
 
@@ -36,19 +41,30 @@ final class LoopbackListener: SharedObject {
         return
       }
 
+      self.listener = listener
+      self.starting = promise
       listener.stateUpdateHandler = { [weak self, weak listener] state in
-        guard let self, let listener else {
+        guard let self, let listener, self.listener === listener else {
           return
         }
         switch state {
         case .ready:
-          listener.stateUpdateHandler = nil
-          self.listener = listener
-          promise.resolve(Int(listener.port?.rawValue ?? 0))
+          self.starting?.resolve(Int(listener.port?.rawValue ?? 0))
+          self.starting = nil
         case .waiting(let error), .failed(let error):
           listener.stateUpdateHandler = nil
           listener.cancel()
-          promise.reject("ERR_FORWARD_LISTEN", error.localizedDescription)
+          self.listener = nil
+          if let starting = self.starting {
+            self.starting = nil
+            starting.reject("ERR_FORWARD_LISTEN", error.localizedDescription)
+            return
+          }
+          for link in self.links.values {
+            link.connection.forceCancel()
+          }
+          self.links.removeAll()
+          self.emit(event: "stopped")
         default:
           break
         }
@@ -123,8 +139,11 @@ final class LoopbackListener: SharedObject {
 
   func stop() {
     queue.async {
+      self.listener?.stateUpdateHandler = nil
       self.listener?.cancel()
       self.listener = nil
+      self.starting?.reject("ERR_FORWARD_LISTEN", "The listener stopped.")
+      self.starting = nil
       for link in self.links.values {
         link.connection.cancel()
       }

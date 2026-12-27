@@ -19,6 +19,7 @@ import {
   failureLine,
   failureNotice,
   heldSince,
+  holdsSteers,
   jobLine,
   mayHoldIslands,
   parseTimestampMs,
@@ -482,6 +483,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   const since = heldSince({ chat: source, runs: source.runs });
   const held: UserDelivery = since === undefined ? HELD_DELIVERY : { kind: "held", since };
   const note = source.held ? "Held until your next message" : "Lands at the next response";
+  const steersHeld = holdsSteers({ chat: source, runs: source.runs });
 
   for (let i = 0; i < inbox.length; i += 1) {
     const item = inbox[i];
@@ -492,7 +494,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
       continue;
     }
     const before = earlierQueued(inbox, item.id);
-    const delivery: UserDelivery = source.held
+    const delivery: UserDelivery = (item.delivery === "queue" ? source.held : steersHeld)
       ? held
       : item.delivery === "queue"
         ? QUEUED_DELIVERY

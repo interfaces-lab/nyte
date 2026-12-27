@@ -2,10 +2,11 @@ import Foundation
 import GhosttyVt
 
 final class TerminalScreen {
-  private(set) var terminal: GhosttyTerminal?
+  private var terminal: GhosttyTerminal?
   private var state: GhosttyRenderState?
   private var rowIterator: GhosttyRenderStateRowIterator?
   private var rowCells: GhosttyRenderStateRowCells?
+  private var overscan: UInt16 = 0
 
   init?() {
     guard ghostty_render_state_new(nil, &state) == GHOSTTY_SUCCESS,
@@ -70,17 +71,44 @@ final class TerminalScreen {
       UInt32((cell.width * scale).rounded()), UInt32((cell.height * scale).rounded()))
   }
 
-  func scroll(rows: Int) {
-    var scroll = GhosttyTerminalScrollViewport()
-    scroll.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA
-    scroll.value.delta = rows
-    ghostty_terminal_scroll_viewport(terminal, scroll)
+  var totalRows: Int {
+    max(rows, Int(read(GHOSTTY_TERMINAL_DATA_SCROLLBAR, as: GhosttyTerminalScrollbar.self)?.total ?? 0))
   }
 
-  func scrollToBottom() {
-    var scroll = GhosttyTerminalScrollViewport()
-    scroll.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM
-    ghostty_terminal_scroll_viewport(terminal, scroll)
+  var title: String {
+    guard let title = read(GHOSTTY_TERMINAL_DATA_TITLE, as: GhosttyString.self), let bytes = title.ptr else { return "" }
+    return String(decoding: UnsafeBufferPointer(start: bytes, count: title.len), as: UTF8.self)
+  }
+
+  func apply(_ palette: TerminalColors) {
+    var foreground = palette.foreground
+    var background = palette.background
+    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground)
+    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background)
+    var colors = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
+    ghostty_color_palette_default(&colors)
+    colors.replaceSubrange(0..<palette.ansi.count, with: palette.ansi)
+    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, &colors)
+  }
+
+  func usedRows() -> Int {
+    let first = totalRows - rows
+    var used = first
+    visitRows(
+      in: first..<totalRows,
+      prepare: { _, cursor in used = max(used, (cursor?.row ?? first - 1) + 1) },
+      visit: { row, cells in
+        guard row >= used else { return }
+        while ghostty_render_state_row_cells_next(cells) {
+          var length: UInt32 = 0
+          ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &length)
+          if length > 0 {
+            used = row + 1
+            return
+          }
+        }
+      })
+    return used
   }
 
   func text() -> String {
@@ -100,16 +128,27 @@ final class TerminalScreen {
     return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
   }
 
-  @discardableResult
   func visitRows(
-    prepare: (GhosttyRenderStateColors, GhosttyRenderStateCursor) -> Void,
+    in range: Range<Int>,
+    prepare: (GhosttyRenderStateColors, TerminalCursor?) -> Void,
     visit: (Int, GhosttyRenderStateRowCells) -> Void
-  ) -> Bool {
-    guard let terminal, let state, var rowIterator, var rowCells,
-      ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS,
+  ) {
+    guard let terminal, let state, var rowIterator, var rowCells else { return }
+    let top = max(0, min(range.upperBound, totalRows) - rows)
+    let above = UInt16(clamping: max(0, top - range.lowerBound))
+    if above != overscan {
+      overscan = above
+      var request = GhosttyRenderStateOverscan(above: above, below: 0)
+      ghostty_render_state_set(state, GHOSTTY_RENDER_STATE_OPT_OVERSCAN, &request)
+    }
+    var scroll = GhosttyTerminalScrollViewport()
+    scroll.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW
+    scroll.value.row = top
+    ghostty_terminal_scroll_viewport(terminal, scroll)
+    guard ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS,
       ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rowIterator) == GHOSTTY_SUCCESS
     else {
-      return false
+      return
     }
 
     var colors = GhosttyRenderStateColors()
@@ -118,18 +157,19 @@ final class TerminalScreen {
     cursor.size = MemoryLayout<GhosttyRenderStateCursor>.size
     ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors)
     ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor)
-    prepare(colors, cursor)
+    prepare(colors, TerminalCursor(cursor, viewportTop: top))
 
-    var row = 0
     while ghostty_render_state_row_iterator_next(rowIterator) {
+      var y: Int32 = 0
+      ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y, &y)
+      let row = top + Int(y)
+      guard range.contains(row) else { continue }
       guard ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &rowCells) == GHOSTTY_SUCCESS
       else {
-        return false
+        return
       }
       visit(row, rowCells)
-      row += 1
     }
-    return true
   }
 
   private func read<Value>(_ data: GhosttyTerminalData, as _: Value.Type) -> Value? {
@@ -137,5 +177,18 @@ final class TerminalScreen {
     defer { value.deallocate() }
     guard ghostty_terminal_get(terminal, data, value) == GHOSTTY_SUCCESS else { return nil }
     return value.pointee
+  }
+}
+
+struct TerminalCursor {
+  let row: Int
+  let column: Int
+  let style: GhosttyCursorStyle
+
+  init?(_ cursor: GhosttyRenderStateCursor, viewportTop: Int) {
+    guard cursor.visible, cursor.viewport_has_value else { return nil }
+    row = viewportTop + Int(cursor.viewport_y)
+    column = Int(cursor.viewport_x)
+    style = cursor.visual_style
   }
 }

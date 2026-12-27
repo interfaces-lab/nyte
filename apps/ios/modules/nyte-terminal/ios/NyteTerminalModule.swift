@@ -5,7 +5,7 @@ public final class NyteTerminalModule: Module {
     Name("NyteTerminal")
 
     View(TerminalView.self) {
-      Events("onInput", "onFit")
+      Events("onInput", "onFit", "onTitle")
 
       Prop("typing") { (view: TerminalView, typing: Bool) in
         view.typing = typing
@@ -17,6 +17,22 @@ public final class NyteTerminalModule: Module {
 
       Prop("fontSize") { (view: TerminalView, size: Double) in
         view.fontSize = CGFloat(size)
+      }
+
+      Prop("preview") { (view: TerminalView, preview: Bool) in
+        view.preview = preview
+      }
+
+      Prop("topInset") { (view: TerminalView, inset: Double) in
+        view.topInset = CGFloat(inset)
+      }
+
+      Prop("bottomInset") { (view: TerminalView, inset: Double) in
+        view.bottomInset = CGFloat(inset)
+      }
+
+      Prop("colors") { (view: TerminalView, colors: [String]) in
+        view.colors = TerminalColors(colors)
       }
 
       AsyncFunction("restore") { (view: TerminalView, snapshot: Data) in
@@ -33,6 +49,10 @@ public final class NyteTerminalModule: Module {
 
       AsyncFunction("text") { (view: TerminalView) -> String in
         view.text()
+      }.runOnQueue(.main)
+
+      AsyncFunction("showText") { (view: TerminalView) in
+        view.showText()
       }.runOnQueue(.main)
 
       AsyncFunction("focus") { (view: TerminalView) in

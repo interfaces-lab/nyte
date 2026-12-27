@@ -10,13 +10,14 @@ The iPhone companion: Expo, React Strict DOM and native modules. The root [AGENT
 
 - Runtime and provider logic stays on the server. The app reaches it through `@nyte-ai/sdk`, renders its state, and never derives its decisions again.
 - A paired Mac knows the phone by its Tailscale keys. They stay in the Keychain (`TailnetIdentity`), never in the app's files: iOS deletes those with the app, and pairing again takes someone at the Mac.
+- iOS 26 is the minimum (`deploymentTarget` in `app.json`), and the app looks and behaves the same on iOS 26 and iOS 27. Write no check or fallback for an older iOS, and use what only iOS 27 has only with an iOS 26 path that looks the same.
 - Never bundle a provider key or copy unlicensed demo source.
-- Load the `ios-ui` skill (`.agents/skills/ios-ui/SKILL.md`) before changing a screen, a control or a sheet.
+- The UI follows Apple's Human Interface Guidelines. Load the `ios-ui` skill (`.agents/skills/ios-ui/SKILL.md`) before changing a screen, a control or a sheet.
 
 ## Tests
 
 - `test/` holds the logic tests, one file per concept. They run in Node with stubs for React Native, so keep the logic in modules a test can import without a view.
-- Nothing automated draws a screen. Check a UI change in the simulator, in light and in dark, and say that you did or didn't.
+- Nothing automated draws a screen. Check a UI change in an iOS 26 and an iOS 27 simulator, in light and in dark, and say which of them you did not check. `xcrun simctl list runtimes` shows the ones installed.
 - After changing a floating control, run `check:controls` with it on screen. It reads the rendered pixels: glyph size and centring, contrast, and whether the accent is drawn.
 
 ## Commands

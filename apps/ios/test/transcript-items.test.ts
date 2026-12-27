@@ -491,6 +491,20 @@ describe("what waits, and what an agent says by itself", () => {
     });
   });
 
+  it("keeps a steer joining while the stop that sends it on goes, and holds what was queued", () => {
+    const inbox: StoreItem[] = [
+      { id: "entry_s", delivery: "steer", text: "Also the tests" },
+      { id: "entry_q", delivery: "queue", text: "Then lint" },
+    ];
+    const deliveries = (extra: Partial<ChatsRunView>) =>
+      rows({ inbox, runs: [makeRun(0, "stopping", extra)], held: true })
+        .slice(-2)
+        .map((row) => (row.kind === "user" ? row.delivery.kind : row.kind));
+
+    expect(deliveries({ steers_free: true })).toEqual(["joining", "held"]);
+    expect(deliveries({})).toEqual(["held", "held"]);
+  });
+
   it("holds a queued message in a held chat", () => {
     const inbox: StoreItem[] = [{ id: "entry_q", delivery: "queue", text: "Then", clipped: 9000 }];
 

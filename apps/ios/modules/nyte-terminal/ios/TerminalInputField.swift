@@ -1,16 +1,24 @@
 import UIKit
 
-final class TerminalInputField: UITextField, UITextFieldDelegate {
+final class TerminalInputField: UITextField {
   var onInput: (TerminalInput) -> Void = { _ in }
-  var onLatch: (Bool) -> Void = { _ in }
+  var onLatch: (Set<TerminalModifier>) -> Void = { _ in }
+  var onFocus: (Bool) -> Void = { _ in }
 
-  var controlLatched = false {
-    didSet { onLatch(controlLatched) }
+  private let returns = TerminalReturnDelegate()
+
+  private var latched: Set<TerminalModifier> = [] {
+    didSet { if latched != oldValue { onLatch(latched) } }
+  }
+
+  func toggle(_ modifier: TerminalModifier) {
+    latched.formSymmetricDifference([modifier])
   }
 
   init() {
     super.init(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-    delegate = self
+    delegate = returns
+    returns.onReturn = { [weak self] in self?.pressReturn() }
     autocorrectionType = .no
     autocapitalizationType = .none
     spellCheckingType = .no
@@ -32,19 +40,36 @@ final class TerminalInputField: UITextField, UITextFieldDelegate {
   }
 
   func send(_ input: TerminalInput) {
-    if controlLatched, case .text(let text) = input, let first = text.first {
-      controlLatched = false
-      onInput(TerminalInput.control(first) ?? .text(String(first)))
+    let mods = latched
+    latched = []
+    switch input {
+    case .text(let text) where !mods.isEmpty:
+      guard let first = text.first else { return }
+      onInput(TerminalInput.pressed(first, with: mods))
       let rest = String(text.dropFirst())
       if !rest.isEmpty { onInput(.text(rest)) }
-      return
+    case .key(let name, let held) where !mods.isEmpty:
+      onInput(.key(name: name, mods: held + mods.map(\.rawValue)))
+    default:
+      onInput(input)
     }
-    if controlLatched, case .key(let name, let mods, let text) = input {
-      controlLatched = false
-      onInput(.key(name: name, mods: mods.contains("ctrl") ? mods : mods + ["ctrl"], text: text))
-      return
+  }
+
+  @discardableResult
+  override func becomeFirstResponder() -> Bool {
+    let focused = super.becomeFirstResponder()
+    if focused { onFocus(true) }
+    return focused
+  }
+
+  @discardableResult
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned {
+      latched = []
+      onFocus(false)
     }
-    onInput(input)
+    return resigned
   }
 
   @objc private func committed() {
@@ -53,9 +78,8 @@ final class TerminalInputField: UITextField, UITextFieldDelegate {
     send(.text(typed))
   }
 
-  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+  private func pressReturn() {
     if markedTextRange == nil { send(.key(name: "enter")) }
-    return false
   }
 
   override func deleteBackward() {
@@ -92,5 +116,15 @@ final class TerminalInputField: UITextField, UITextFieldDelegate {
 
   override func caretRect(for position: UITextPosition) -> CGRect {
     .zero
+  }
+}
+
+// WARNING: keep this apart from the field. react-native-keyboard-controller stands in for the delegate of the focused field, and forwards nothing to a field that is its own.
+private final class TerminalReturnDelegate: NSObject, UITextFieldDelegate {
+  var onReturn: () -> Void = {}
+
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    onReturn()
+    return false
   }
 }

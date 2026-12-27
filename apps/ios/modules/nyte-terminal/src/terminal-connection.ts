@@ -14,23 +14,15 @@ export interface TerminalSize {
 export type TerminalStatus =
   | { readonly phase: "connecting" }
   | { readonly phase: "live"; readonly size: TerminalSize }
-  | {
-      readonly phase: "reconnecting";
-      readonly size: TerminalSize | undefined;
-      readonly reason: string;
-    }
-  | {
-      readonly phase: "exited";
-      readonly size: TerminalSize | undefined;
-      readonly code: number | null;
-      readonly exitedAt: number | null;
-    };
+  | { readonly phase: "reconnecting" }
+  | { readonly phase: "exited"; readonly exitedAt: number | null };
 
 export interface TerminalSurface {
   restore(snapshot: Uint8Array): Promise<void>;
   write(bytes: Uint8Array): Promise<void>;
   resize(columns: number, rows: number): Promise<void>;
   text(): Promise<string>;
+  showText(): Promise<void>;
   focus(): Promise<void>;
   blur(): Promise<void>;
 }
@@ -41,7 +33,6 @@ export interface ConnectionOptions {
   readonly open: (path: string, protocol: string) => LaneSocket;
   readonly client: string;
   readonly name: string;
-  readonly claim?: boolean;
 }
 
 const RETRY_FIRST_MS = 250;
@@ -51,15 +42,16 @@ export class TerminalConnection {
   private readonly options: ConnectionOptions;
   private readonly listeners = new Set<() => void>();
   private status: TerminalStatus = { phase: "connecting" };
+  private programTitle = "";
   private surface: TerminalSurface | undefined;
   private lane: TerminalLane | undefined;
   private position: LanePosition | undefined;
   private size: TerminalSize | undefined;
   private fit: { readonly columns: number; readonly rows: number } | undefined;
   private claimed = false;
+  private opening = false;
   private live = false;
   private exited = false;
-  private stopped = false;
   private wait = RETRY_FIRST_MS;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private typing: InputParts = [];
@@ -67,7 +59,6 @@ export class TerminalConnection {
 
   constructor(options: ConnectionOptions) {
     this.options = options;
-    this.claimed = options.claim === true;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -78,17 +69,17 @@ export class TerminalConnection {
 
   readonly snapshot = (): TerminalStatus => this.status;
 
+  readonly title = (): string => this.programTitle;
+
   readonly mount = (surface: TerminalSurface | null): (() => void) | undefined =>
     surface === null ? undefined : this.attach(surface);
 
   private attach(surface: TerminalSurface): () => void {
     this.surface = surface;
     this.position = undefined;
-    this.stopped = false;
     void this.connect();
 
     return () => {
-      this.stopped = true;
       this.surface = undefined;
       clearTimeout(this.retry);
       this.lane?.close();
@@ -100,12 +91,21 @@ export class TerminalConnection {
     return (await this.surface?.text()) ?? "";
   }
 
+  showText(): void {
+    void this.surface?.showText();
+  }
+
   focus(): void {
     void this.surface?.focus();
   }
 
   blur(): void {
     void this.surface?.blur();
+  }
+
+  titled(title: string): void {
+    this.programTitle = title;
+    for (const listener of this.listeners) listener();
   }
 
   fitted(columns: number, rows: number): void {
@@ -119,17 +119,20 @@ export class TerminalConnection {
     if (this.live) this.lane?.want(this.fit.columns, this.fit.rows, "take");
   }
 
+  open(): void {
+    this.claimed = true;
+    if (this.live) {
+      this.take();
+      this.focus();
+    } else {
+      this.opening = true;
+    }
+  }
+
   giveBack(): void {
     this.claimed = false;
     const size = this.fit ?? this.size;
     if (size !== undefined && this.live) this.lane?.want(size.columns, size.rows, "give");
-  }
-
-  async rerun(): Promise<void> {
-    await this.options.server.call("terminals.rerun", { id: this.options.terminal });
-    this.exited = false;
-    this.wait = RETRY_FIRST_MS;
-    await this.connect();
   }
 
   type(parts: InputParts): void {
@@ -139,7 +142,7 @@ export class TerminalConnection {
 
   private async flush(): Promise<void> {
     this.sending = true;
-    while (this.typing.length > 0 && !this.stopped) {
+    while (this.typing.length > 0 && this.surface !== undefined) {
       const parts = this.typing;
       this.typing = [];
       await this.options.server
@@ -149,26 +152,21 @@ export class TerminalConnection {
     this.sending = false;
   }
 
-  private async connect(): Promise<void> {
-    if (this.stopped) return;
+  async connect(): Promise<void> {
+    if (this.surface === undefined) return;
+    this.exited = false;
     this.lane?.close();
     this.lane = undefined;
     this.live = false;
-    this.publish(
-      this.size === undefined
-        ? { phase: "connecting" }
-        : { phase: "reconnecting", size: this.size, reason: "Connecting to the terminal." },
-    );
+    this.publish({ phase: this.size === undefined ? "connecting" : "reconnecting" });
 
     let ticket: string;
     try {
       ticket = (await this.options.server.call("terminals.connect", {})).ticket;
-    } catch (error) {
-      this.again(error instanceof Error ? error.message : String(error));
-
-      return;
+    } catch {
+      return this.again();
     }
-    if (this.stopped) return;
+    if (this.surface === undefined) return;
 
     const lane: TerminalLane = new TerminalLane(
       this.options.open(DATA_PATH, TERMINAL_SUBPROTOCOL),
@@ -184,8 +182,7 @@ export class TerminalConnection {
         if (this.lane !== lane) return;
         this.position = lane.position;
         this.lane = undefined;
-        if (end === "exited" || this.exited || this.stopped) return;
-        this.again(end === "closed" ? "The connection to the terminal closed." : end.message);
+        if (end !== "exited") this.again();
       },
     );
     this.lane = lane;
@@ -211,6 +208,9 @@ export class TerminalConnection {
           yours: frame.yours,
           owner: frame.name,
         };
+        if (!this.live && frame.yours) this.claimed = true;
+        if (this.opening) this.focus();
+        this.opening = false;
         if (!this.live && this.claimed && this.fit !== undefined) {
           lane.want(this.fit.columns, this.fit.rows, "request");
         }
@@ -219,12 +219,7 @@ export class TerminalConnection {
         break;
       case "exit":
         this.exited = true;
-        this.publish({
-          phase: "exited",
-          size: this.size,
-          code: frame.code,
-          exitedAt: frame.exitedAt,
-        });
+        this.publish({ phase: "exited", exitedAt: frame.exitedAt });
         break;
       default:
         break;
@@ -236,10 +231,10 @@ export class TerminalConnection {
     for (const listener of this.listeners) listener();
   }
 
-  private again(reason: string): void {
-    if (this.stopped || this.exited) return;
+  private again(): void {
+    if (this.surface === undefined || this.exited) return;
     this.live = false;
-    this.publish({ phase: "reconnecting", size: this.size, reason });
+    this.publish({ phase: "reconnecting" });
     clearTimeout(this.retry);
     this.retry = setTimeout(() => void this.connect(), this.wait);
     this.wait = Math.min(this.wait * 2, RETRY_MOST_MS);

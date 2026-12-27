@@ -11,6 +11,8 @@ import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";
 import { controlUrl } from "./connection.ts";
 import { createSavedHostStore } from "./connection-store.ts";
+import { hostForwards } from "./forwarded-page.ts";
+import type { Forwards } from "./forwards.ts";
 import { hostUpload, serverUrl } from "./host-http.ts";
 import { presentHost, selectLive } from "./host-presentation.ts";
 import type { HostPresentation, HostPresentationStore } from "./host-presentation.ts";
@@ -26,6 +28,7 @@ export interface HostRuntime {
   readonly connection: Connection;
   readonly store: HostStore;
   readonly presentation: HostPresentationStore;
+  readonly forwards: Forwards;
   readonly epoch: number;
 }
 
@@ -184,7 +187,18 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
   void followSavedHost(connection, host.id, following.signal).catch(() => undefined);
 
   opened += 1;
-  running = { runtime: { host, connection, store, presentation, epoch: opened }, route, following };
+  running = {
+    runtime: {
+      host,
+      connection,
+      store,
+      presentation,
+      forwards: hostForwards(host.address, connection),
+      epoch: opened,
+    },
+    route,
+    following,
+  };
   return running.runtime;
 }
 
@@ -202,6 +216,7 @@ async function followSavedHost(
 function stopRunning(): void {
   running?.following.abort();
   running?.runtime.presentation.close();
+  running?.runtime.forwards.close();
   running?.runtime.connection.close();
   running = undefined;
 }

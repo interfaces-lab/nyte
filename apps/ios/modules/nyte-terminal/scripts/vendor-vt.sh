@@ -2,7 +2,7 @@
 set -eu
 
 module=$(cd "$(dirname "$0")/.." && pwd)
-pin="$module/../../../../ghostty-vt.json"
+pin="$module/../../../../server/scripts/ghostty-vt.json"
 tag=$(plutil -extract tag raw "$pin")
 version=${tag#vt-}
 sha=$(plutil -extract xcframeworkSha256 raw "$pin")

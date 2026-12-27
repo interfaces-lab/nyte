@@ -1,112 +1,132 @@
 import UIKit
 
-final class TerminalKeyBar: UIInputView {
+final class TerminalKeyBar: UIView {
   var onInput: (TerminalInput) -> Void = { _ in }
-  var onControl: () -> Void = {}
+  var onModifier: (TerminalModifier) -> Void = { _ in }
   var onPaste: () -> Void = {}
   var onHide: () -> Void = {}
 
-  private let control = UIButton(configuration: .gray())
+  private static let height: CGFloat = 48
+  private static let gap: CGFloat = 8
+  private static let widest: CGFloat = 480
+
+  private let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+  private var modifiers: [TerminalModifier: UIButton] = [:]
 
   init() {
-    super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 52), inputViewStyle: .keyboard)
-    allowsSelfSizing = true
+    super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height + Self.gap))
+    autoresizingMask = .flexibleHeight
 
-    let keys = UIStackView(arrangedSubviews: [
+    let stick = TerminalStick()
+    stick.onArrow = { [weak self] arrow in self?.onInput(.key(name: arrow.key)) }
+    let keys = [
       key("esc", label: "Escape") { [weak self] in self?.onInput(.key(name: "escape")) },
       key("tab", label: "Tab") { [weak self] in self?.onInput(.key(name: "tab")) },
-      controlKey(),
-      key(symbol: "arrow.left", label: "Left") { [weak self] in self?.onInput(.key(name: "arrow_left")) },
-      key(symbol: "arrow.up", label: "Up") { [weak self] in self?.onInput(.key(name: "arrow_up")) },
-      key(symbol: "arrow.down", label: "Down") { [weak self] in self?.onInput(.key(name: "arrow_down")) },
-      key(symbol: "arrow.right", label: "Right") { [weak self] in self?.onInput(.key(name: "arrow_right")) },
-      key("Paste", label: "Paste") { [weak self] in self?.onPaste() },
+      modifierKey(.control),
+      modifierKey(.option),
+      key("^C", label: "Control C") { [weak self] in self?.onInput(.key(name: "key_c", mods: ["ctrl"])) },
+      key(symbol: "document.on.clipboard", label: "Paste") { [weak self] in self?.onPaste() },
       key(symbol: "keyboard.chevron.compact.down", label: "Hide keyboard") { [weak self] in self?.onHide() },
-    ])
-    keys.axis = .horizontal
-    keys.spacing = 6
-    keys.distribution = .fillProportionally
+    ]
+    var arranged: [UIView] = keys
+    arranged.insert(stick, at: 4)
+    let row = UIStackView(arrangedSubviews: arranged)
+    row.alignment = .center
+    row.translatesAutoresizingMaskIntoConstraints = false
 
-    let scroller = UIScrollView()
-    scroller.showsHorizontalScrollIndicator = false
-    scroller.translatesAutoresizingMaskIntoConstraints = false
-    keys.translatesAutoresizingMaskIntoConstraints = false
-    scroller.addSubview(keys)
-    addSubview(scroller)
+    glass.translatesAutoresizingMaskIntoConstraints = false
+    glass.cornerConfiguration = .capsule()
+    glass.contentView.addSubview(row)
+    addSubview(glass)
 
-    NSLayoutConstraint.activate([
-      scroller.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 8),
-      scroller.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -8),
-      scroller.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-      scroller.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-      keys.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
-      keys.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
-      keys.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
-      keys.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
-      keys.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
-      keys.widthAnchor.constraint(greaterThanOrEqualTo: scroller.frameLayoutGuide.widthAnchor),
-    ])
+    let wide = glass.widthAnchor.constraint(equalTo: safeAreaLayoutGuide.widthAnchor, constant: -2 * Self.gap)
+    wide.priority = .defaultHigh
+    NSLayoutConstraint.activate(
+      [
+        glass.topAnchor.constraint(equalTo: topAnchor),
+        glass.heightAnchor.constraint(equalToConstant: Self.height),
+        glass.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
+        glass.widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest),
+        wide,
+        row.leadingAnchor.constraint(equalTo: glass.contentView.leadingAnchor, constant: 4),
+        row.trailingAnchor.constraint(equalTo: glass.contentView.trailingAnchor, constant: -4),
+        row.topAnchor.constraint(equalTo: glass.contentView.topAnchor),
+        row.bottomAnchor.constraint(equalTo: glass.contentView.bottomAnchor),
+        stick.widthAnchor.constraint(equalToConstant: 60),
+        stick.heightAnchor.constraint(equalToConstant: 40),
+      ] + keys.map { $0.heightAnchor.constraint(equalToConstant: 44) }
+        + keys.dropFirst().map { $0.widthAnchor.constraint(equalTo: keys[0].widthAnchor) })
   }
 
   required init?(coder: NSCoder) {
     nil
   }
 
-  func showControl(latched: Bool) {
-    control.configuration = cap(latched: latched)
-    control.configuration?.title = "ctrl"
-    control.accessibilityValue = latched ? "On" : "Off"
+  override var intrinsicContentSize: CGSize {
+    CGSize(width: UIView.noIntrinsicMetric, height: Self.height + max(Self.gap, safeAreaInsets.bottom))
   }
 
-  private func controlKey() -> UIButton {
-    showControl(latched: false)
-    control.accessibilityLabel = "Control"
-    control.addAction(UIAction { [weak self] _ in self?.onControl() }, for: .primaryActionTriggered)
-    return sized(control)
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    invalidateIntrinsicContentSize()
   }
 
-  private func key(_ title: String, label: String, action: @escaping () -> Void) -> UIButton {
-    var configuration = cap(latched: false)
-    configuration.title = title
-    let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in action() })
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    glass.frame.contains(point)
+  }
+
+  func show(latched: Set<TerminalModifier>) {
+    for (modifier, button) in modifiers {
+      button.isSelected = latched.contains(modifier)
+      button.accessibilityValue = button.isSelected ? "On" : "Off"
+    }
+  }
+
+  private func modifierKey(_ modifier: TerminalModifier) -> UIButton {
+    let button = key(modifier.rawValue, label: modifier.label) { [weak self] in self?.onModifier(modifier) }
+    button.accessibilityValue = "Off"
+    modifiers[modifier] = button
+    return button
+  }
+
+  private func key(
+    _ title: String? = nil, symbol: String? = nil, label: String, action: @escaping () -> Void
+  ) -> UIButton {
+    var configuration = UIButton.Configuration.plain()
+    configuration.contentInsets = .zero
+    configuration.background.cornerRadius = 20
+    configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: 2, leading: 1, bottom: 2, trailing: 1)
+    if let title {
+      configuration.attributedTitle = AttributedString(
+        title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .medium)]))
+    }
+    if let symbol {
+      configuration.image = UIImage(
+        systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium))
+    }
+    let button = UIButton(
+      configuration: configuration,
+      primaryAction: UIAction { _ in action() })
+    button.configurationUpdateHandler = { button in
+      let on = button.isSelected
+      button.configuration?.baseForegroundColor = on ? .white : .label
+      button.configuration?.background.backgroundColor =
+        on ? TerminalPalette.accent : button.isHighlighted ? .tertiarySystemFill : .clear
+    }
     button.accessibilityLabel = label
-    return sized(button)
-  }
-
-  private func key(symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
-    var configuration = cap(latched: false)
-    configuration.image = UIImage(systemName: symbol)
-    let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in action() })
-    button.accessibilityLabel = label
-    return sized(button)
-  }
-
-  private func cap(latched: Bool) -> UIButton.Configuration {
-    var configuration = UIButton.Configuration.filled()
-    configuration.baseBackgroundColor = latched ? TerminalPalette.accent : TerminalPalette.keyCap
-    configuration.baseForegroundColor = latched ? .white : .label
-    configuration.cornerStyle = .fixed
-    configuration.background.cornerRadius = 8
-    configuration.buttonSize = .medium
-    return configuration
-  }
-
-  private func sized(_ button: UIButton) -> UIButton {
-    button.layer.shadowColor = UIColor.black.cgColor
-    button.layer.shadowOpacity = 0.3
-    button.layer.shadowOffset = CGSize(width: 0, height: 1)
-    button.layer.shadowRadius = 0
-    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     return button
   }
 }
 
+enum TerminalModifier: String {
+  case control = "ctrl"
+  case option = "alt"
+
+  var label: String { self == .control ? "Control" : "Option" }
+}
+
 enum TerminalPalette {
   static let accent = UIColor(red: 56 / 255, green: 132 / 255, blue: 210 / 255, alpha: 1)
-  static let keyCap = UIColor { traits in
-    traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.3) : .white
-  }
   static let page = UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor(red: 20 / 255, green: 20 / 255, blue: 20 / 255, alpha: 1)

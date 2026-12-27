@@ -34,7 +34,7 @@ export interface ReplyLinks {
 const CHAT_ID = /^[\w-]+$/u;
 
 export function useOpenWebLink(): (url: string) => Promise<boolean> {
-  const { host, connection } = useHost();
+  const { host, forwards } = useHost();
 
   return (url) => {
     const target = linkTarget(url);
@@ -42,7 +42,7 @@ export function useOpenWebLink(): (url: string) => Promise<boolean> {
     if (target.kind === "loopback") {
       return onLoopback(host.address)
         ? openInBrowser(url)
-        : openForwardedPage(url, host.address, connection);
+        : openForwardedPage(url, host.name, forwards);
     }
 
     return target.kind === "web" ? openInBrowser(url) : Promise.resolve(false);

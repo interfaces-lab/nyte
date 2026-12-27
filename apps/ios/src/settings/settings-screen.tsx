@@ -208,6 +208,7 @@ interface PageLook {
 const PAGE_LOOKS: ReadonlyMap<string, PageLook> = new Map([
   [NOTIFICATIONS_PAGE, { symbol: "bell.badge.fill", tile: "red" }],
   ["Chats", { symbol: "bubble.left.fill", tile: "gray" }],
+  ["Server", { symbol: "server.rack", tile: "gray" }],
   ["Agents", { symbol: "cpu", tile: "indigo" }],
   ["Storage", { symbol: "internaldrive.fill", tile: "gray" }],
   ["General", { symbol: "gearshape.fill", tile: "gray" }],
