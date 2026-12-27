@@ -402,7 +402,7 @@ func ordered(text string, edits []TextEdit) []workspace.Edit {
 		written := edit.NewText
 		if len(crlf) > 0 && strings.Contains(written, "\n") {
 			written = strings.ReplaceAll(written, "\r\n", "\n")
-			if crlf[min(edit.Range.Start.Line, len(crlf)-1)] {
+			if line := edit.Range.Start.Line; line >= 0 && crlf[min(line, len(crlf)-1)] {
 				written = strings.ReplaceAll(written, "\n", "\r\n")
 			}
 		}

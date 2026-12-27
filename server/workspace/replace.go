@@ -110,8 +110,13 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 		if m.Line < 1 || m.Line > len(lines) || shown(lines[m.Line-1]) != m.Text {
 			return 0, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("line %d of %s changed since the search", m.Line, found.Path)}
 		}
+		line := strings.TrimRight(lines[m.Line-1], "\r\n")
+		if len(line) > lineLimit {
+			return 0, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("line %d of %s is longer than the search shows, so whether it changed since can't be told", m.Line, found.Path)}
+		}
 		if on.number != m.Line {
-			on = matchesIn(re, m.Line, strings.TrimRight(lines[m.Line-1], "\r\n"))
+			on = matchesIn(re, m.Line, line)
+			on.crlf = strings.HasSuffix(lines[m.Line-1], "\r\n")
 		}
 		edit, ok := on.edit(p, re, m)
 		if !ok {
@@ -135,6 +140,8 @@ type lineMatches struct {
 	text    string
 	at      [][]int
 	columns []int
+	// crlf says the line ends in \r\n, which a line break replacing a match writes too.
+	crlf bool
 }
 
 func matchesIn(re *regexp.Regexp, number int, text string) lineMatches {
@@ -157,12 +164,15 @@ func (l lineMatches) edit(p replaceParams, re *regexp.Regexp, m Match) (Edit, bo
 	}
 	at := l.at[i]
 	length := units(l.text[at[0]:at[1]])
-	if m.Length > 0 && length != m.Length {
+	if length != m.Length {
 		return Edit{}, false
 	}
 	text := p.Replacement
 	if p.Regex {
 		text = string(re.ExpandString(nil, p.Replacement, l.text, at))
+	}
+	if l.crlf {
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
 	}
 	from := Position{Line: m.Line - 1, Character: m.Column - 1}
 	return Edit{Range: &Span{Start: from, End: Position{Line: from.Line, Character: from.Character + length}}, Text: text}, true

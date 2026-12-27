@@ -120,3 +120,30 @@ func TestReplacingLeavesTheMatchesLeftOut(t *testing.T) {
 	assertText(t, r.Dir, "a.txt", "hello\nbye\n")
 	assertText(t, r.Dir, "b.txt", "hello\n")
 }
+
+func TestReplacingLeavesWhatTheSearchDidNotShow(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	long := strings.Repeat("a", 1200)
+	r.Write("empty.txt", "\u00a0x\n")
+	r.Write("long.txt", long+" two // foo\n")
+	r.Write("crlf.txt", "one;two\r\nthree\r\n")
+	server := nytetest.New(t).Owner()
+
+	// ripgrep finds an empty match before the no-break space, where Go's \S matches it.
+	empty := params{"folder": r.Dir, "query": `\S*`, "regex": true, "include": []string{"empty.txt"}}
+	server.Call("files.replace", params{"folder": r.Dir, "query": `\S*`, "regex": true, "replacement": "> ", "files": searchFor(server, empty, 1)}).AssertOK()
+	if got, _ := os.ReadFile(filepath.Join(r.Dir, "empty.txt")); !strings.HasSuffix(string(got), "\u00a0x\n") {
+		t.Errorf("empty.txt holds %q, which lost text the search matched none of", got)
+	}
+
+	// A line is shown cut, so a change past the cut can't be seen.
+	found := searchFor(server, params{"folder": r.Dir, "query": "foo"}, 1)
+	r.Write("long.txt", long+" six // foo\n")
+	server.Call("files.replace", params{"folder": r.Dir, "query": "foo", "replacement": "bar", "files": found}).AssertOK().JSON().Equals("replaced", 0)
+	assertText(t, r.Dir, "long.txt", long+" six // foo\n")
+
+	server.Call("files.replace", params{"folder": r.Dir, "query": ";", "replacement": "\n", "files": searchFor(server, params{"folder": r.Dir, "query": ";"}, 1)}).AssertOK()
+	assertText(t, r.Dir, "crlf.txt", "one\r\ntwo\r\nthree\r\n")
+}

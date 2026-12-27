@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
@@ -103,6 +104,9 @@ func (w *Workspace) applyHunk(ctx context.Context, folder string, paths []string
 // the other side go right after the last line taken of a run of changes, so
 // that taking one of two changed lines puts it in its place.
 func cut(patch string, h Hunk, reverse bool) (string, bool, error) {
+	if strings.ContainsRune(h.Text, utf8.RuneError) {
+		return "", false, &api.Error{Code: api.CodeBadRequest, Message: "the hunk has text that isn't UTF-8, which its patch can't carry; stage, unstage or discard the whole file"}
+	}
 	at := strings.Index(patch, "\n"+h.Text) + 1
 	end := at + len(h.Text)
 	if at == 0 || !strings.HasPrefix(h.Text, "@@ ") || !strings.HasSuffix(h.Text, "\n") || end < len(patch) && !strings.HasPrefix(patch[end:], "@@ ") && !strings.HasPrefix(patch[end:], "diff ") {
@@ -170,6 +174,12 @@ func cut(patch string, h Hunk, reverse bool) (string, bool, error) {
 		}
 	}
 	flush()
+	// A line that ends without a line break must stay the last of its side.
+	for i, line := range body {
+		if strings.Contains(line, "\n\\") && slices.ContainsFunc(body[i+1:], func(next string) bool { return line[0] == ' ' || next[0] == ' ' || next[0] == line[0] }) {
+			return "", false, &api.Error{Code: api.CodeBadRequest, Message: "hunk.lines would put a line after the last line of the file, which has no line break; take the change to the last line too"}
+		}
+	}
 
 	ranges, heading, _ := strings.Cut(lines[0][3:], " @@")
 	from, to, _ := strings.Cut(ranges, " ")

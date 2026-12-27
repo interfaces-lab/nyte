@@ -257,3 +257,37 @@ func TestDiscardingAHunkKeepsTheRestAndTrashesANewFile(t *testing.T) {
 		t.Errorf("the discarded new file in the Trash holds %q (%v), and git says\n%s", kept, err, porcelain(r))
 	}
 }
+
+func TestTakingALineBesideALastLineWithoutALineBreakIsRefused(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("f.txt", "a\nb\nc\n")
+	r.Commit("first")
+	r.Write("f.txt", "a\nb")
+	server := nytetest.New(t).Owner()
+
+	// The hunk is @@, " a", "-b", "-c", "+b" and the marker: discarding only
+	// the removal of c would write "bc".
+	id, hunks := patchOf(t, server, r.Dir, "index", "worktree", "f.txt")
+	server.Call("git.discard", params{"folder": r.Dir, "paths": []string{"f.txt"}, "hunk": params{"id": id, "text": hunks[0], "lines": []int{3}}}).AssertCode(api.CodeBadRequest)
+	if got, _ := os.ReadFile(filepath.Join(r.Dir, "f.txt")); string(got) != "a\nb" {
+		t.Errorf("f.txt holds %q, want it as it was", got)
+	}
+}
+
+func TestAHunkOfAFileThatIsNotUTF8IsRefused(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("f.txt", "a\ncaf\xe9\nc\n")
+	r.Commit("first")
+	r.Write("f.txt", "a\nc\n")
+	server := nytetest.New(t).Owner()
+
+	id, hunks := patchOf(t, server, r.Dir, "index", "worktree", "f.txt")
+	server.Call("git.discard", params{"folder": r.Dir, "paths": []string{"f.txt"}, "hunk": params{"id": id, "text": hunks[0]}}).AssertCode(api.CodeBadRequest)
+	if got, _ := os.ReadFile(filepath.Join(r.Dir, "f.txt")); string(got) != "a\nc\n" {
+		t.Errorf("f.txt holds %q, want it as it was", got)
+	}
+}
