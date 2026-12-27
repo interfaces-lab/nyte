@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Editor, Marker, MarkerSeverity } from "@nyte-ai/ui/diffs/edit";
 import type { DiagnosticSeverity } from "@nyte-ai/ui/editor/diagnostic";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
+import { applyRemoteEdits } from "../editing/remote-edits.ts";
 import { parseSnippet, SnippetSession } from "./snippet.ts";
 import type { SnippetStop } from "./snippet.ts";
 
@@ -791,14 +792,17 @@ export async function requestFormat(
   );
 }
 
+/** Applies a server's edits to the editor's text, as the lines they change. */
 export function applyEditorEdits(editor: Editor<"file">, edits: readonly LspTextEdit[]): void {
-  const document = editor.getEditState()?.document;
-  if (edits.length === 0) return;
-  editor.applyEdits(
-    edits.map((edit) => ({
-      range: edit.range,
-      newText: document === undefined ? edit.newText : document.normalizeEol(edit.newText),
-    })),
+  applyRemoteEdits(
+    editor,
+    edits
+      .toSorted(
+        (a, b) =>
+          b.range.start.line - a.range.start.line ||
+          b.range.start.character - a.range.start.character,
+      )
+      .map((edit) => ({ range: edit.range, text: edit.newText })),
   );
 }
 

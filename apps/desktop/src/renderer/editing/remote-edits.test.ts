@@ -72,4 +72,21 @@ describe("applyRemoteEdits", () => {
     expect(unordered.document.getText()).toBe("xayb\n");
     expect(unordered.changes).toHaveLength(2);
   });
+
+  test("applies an edit that spans lines as the lines it changes, so a caret between them stays", () => {
+    const fake = fakeEditor("const a = 1\nconst b = 2;\nconst c = 3\n");
+
+    applyRemoteEdits(fake.editor, [
+      {
+        range: { start: { line: 0, character: 11 }, end: { line: 2, character: 11 } },
+        text: ";\nconst b = 2;\nconst c = 3;",
+      },
+    ]);
+
+    expect(fake.editor.getText()).toBe("const a = 1;\nconst b = 2;\nconst c = 3;\n");
+    expect(fake.changes.flat().map(({ range }) => [range.start.line, range.end.line])).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+  });
 });

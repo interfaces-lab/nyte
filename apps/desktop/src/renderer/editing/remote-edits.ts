@@ -25,10 +25,18 @@ export function simultaneousEdits(edits: readonly DocumentEdit[]): readonly Text
   return batch;
 }
 
+/**
+ * Applies edits made elsewhere. One that spans lines, as a formatter's does, is applied as the lines it
+ * changes, so that a caret on a line it leaves as it was stays there.
+ */
 export function applyRemoteEdits(
   editor: Pick<Editor, "getFile" | "getText" | "applyEdits">,
   edits: readonly DocumentEdit[],
 ): void {
+  if (edits.some(({ range }) => range !== undefined && range.start.line !== range.end.line)) {
+    replaceContents(editor, editedText(editor.getText(), edits));
+    return;
+  }
   const batch = simultaneousEdits(edits);
 
   if (batch !== undefined) {
