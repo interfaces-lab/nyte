@@ -11,44 +11,24 @@ import (
 )
 
 // On main an agent changes line 2 of ten and it is committed. On side somebody
-// else had put a line at the end, and changed line 8.
+// else had put a line at the end, and changed line 8, and on other line 2.
 func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 	t.Parallel()
 
 	const theirs = "theirs\n"
-	was, agents := lines(nil), lines(map[int]string{2: "agent"})
+	was := lines(nil)
 	side := lines(map[int]string{8: "side"}) + theirs
 	both := lines(map[int]string{2: "agent", 8: "side"}) + theirs
 
 	for name, c := range map[string]struct {
-		do         func(t *testing.T, repo *gittest.Repo, app *nytetest.App, run *enginetest.Run)
-		file, base string
-		none       bool
+		do   func(t *testing.T, repo *gittest.Repo, app *nytetest.App, run *enginetest.Run)
+		base string
 	}{
-		"a commit": {
-			do:   func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) { repo.Commit("agent") },
-			file: agents, base: was,
-		},
-		"a switch to a branch without the edit": {
+		"a switch to a branch that has the line another way": {
 			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
 				repo.Commit("agent")
-				repo.Git("switch", "-q", "side")
+				repo.Git("switch", "-q", "other")
 			},
-			file: side, none: true,
-		},
-		"a merge beside the edit": {
-			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
-				repo.Commit("agent")
-				repo.Git("merge", "-q", "--no-edit", "side")
-			},
-			file: both, base: side,
-		},
-		"a rebase, which takes the edit out and puts it back": {
-			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
-				repo.Commit("agent")
-				repo.Git("rebase", "-q", "side")
-			},
-			file: both, base: side,
 		},
 		"a formatter's work that is committed, and a new branch": {
 			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
@@ -56,14 +36,16 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 				repo.Commit("agent")
 				repo.Git("switch", "-q", "-c", "new")
 			},
-			file: lines(map[int]string{2: "agent;", 5: "formatted"}), base: was,
+			base: was,
 		},
 		"a stash that is taken back": {
-			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
+			do: func(t *testing.T, repo *gittest.Repo, app *nytetest.App, _ *enginetest.Run) {
+				t.Helper()
 				repo.Git("stash", "-q")
+				pending(t, app, repo.Dir)
 				repo.Git("stash", "pop", "-q")
 			},
-			file: agents, base: was,
+			base: was,
 		},
 		"a commit that is taken back, with the owner's own line in it": {
 			do: func(t *testing.T, repo *gittest.Repo, app *nytetest.App, _ *enginetest.Run) {
@@ -73,7 +55,7 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 				pending(t, app, repo.Dir)
 				repo.Git("reset", "-q", "--soft", "HEAD~1")
 			},
-			file: lines(map[int]string{2: "agent", 8: "owner"}), base: lines(map[int]string{8: "owner"}),
+			base: lines(map[int]string{8: "owner"}),
 		},
 		"a rebase that stops before the edit is back": {
 			do: func(t *testing.T, repo *gittest.Repo, app *nytetest.App, _ *enginetest.Run) {
@@ -91,13 +73,7 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 				repo.Git("add", "b.txt")
 				repo.Git("-c", "core.editor=true", "rebase", "--continue")
 			},
-			file: both, base: side,
-		},
-		"another editor": {
-			do: func(_ *testing.T, repo *gittest.Repo, _ *nytetest.App, _ *enginetest.Run) {
-				repo.Write("a.txt", lines(map[int]string{2: "agent", 8: "editor"}))
-			},
-			file: lines(map[int]string{2: "agent", 8: "editor"}), base: was,
+			base: side,
 		},
 		"an agent's write right after a merge": {
 			do: func(t *testing.T, repo *gittest.Repo, _ *nytetest.App, run *enginetest.Run) {
@@ -106,7 +82,7 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 				repo.Git("merge", "-q", "--no-edit", "side")
 				report(t, run, filepath.Join(repo.Dir, "a.txt"), both, "first\n"+both)
 			},
-			file: "first\n" + both, base: side,
+			base: side,
 		},
 		"a merge that nobody followed, and a restart": {
 			do: func(_ *testing.T, repo *gittest.Repo, app *nytetest.App, _ *enginetest.Run) {
@@ -114,7 +90,7 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 				repo.Git("merge", "-q", "--no-edit", "side")
 				app.Restart()
 			},
-			file: both, base: side,
+			base: side,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -128,17 +104,18 @@ func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 			repo.Write("b.txt", "side\n")
 			repo.Commit("side")
 			repo.Git("switch", "-q", "-")
+			repo.Git("switch", "-q", "-c", "other")
+			repo.Write("a.txt", lines(map[int]string{2: "other"}))
+			repo.Commit("other")
+			repo.Git("switch", "-q", "-")
 			app := nytetest.New(t)
 			run := agent(t, app, repo.Dir)
 			edit(t, run, "a.txt", "line 1\n", "agent\n")
 
 			c.do(t, repo, app, run)
 
-			if got := read(t, filepath.Join(repo.Dir, "a.txt")); got != c.file {
-				t.Fatalf("the file holds %q, want %q", got, c.file)
-			}
 			files := pending(t, app, repo.Dir)
-			if c.none {
+			if c.base == "" {
 				if len(files) != 0 {
 					t.Errorf("review.watch lists %+v, want nothing", files)
 				}

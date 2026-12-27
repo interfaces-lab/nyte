@@ -47,8 +47,8 @@ const beforeKept = 16
 type Files interface {
 	Exclusive(write func())
 	Rewrite(ctx context.Context, folder, path, id string, version int, change func(text, file string) (newText, newFile *string, err error)) error
-	HeadMoves(ctx context.Context, path, since string, holds func() string) (head string, moves [][2]string)
-	GitWakes(ctx context.Context, folder string) (wait func() <-chan struct{}, release func())
+	HeadMoves(ctx context.Context, path, since, text string) (head string, moves [][2]string)
+	GitWoken(ctx context.Context, folder string) <-chan struct{}
 }
 
 func New(s *store.Store, files func() Files) *Review {
@@ -151,16 +151,14 @@ func (r *Review) Methods() []api.Method {
 
 func (r *Review) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(View) error) (api.None, error) {
 	folder := canonical(string(p.Folder))
-	wait, release := r.files().GitWakes(ctx, folder)
-	defer release()
 	var sent []int64
 	for {
-		moved := wait()
+		moved := r.files().GitWoken(ctx, folder)
 		r.mu.Lock()
 		waiting := r.under(folder)
 		r.mu.Unlock()
 		for _, path := range waiting {
-			r.catchUp(ctx, path, onDisk(path))
+			r.catchUp(ctx, path, nil)
 		}
 		r.mu.Lock()
 		changed := r.changed
@@ -238,7 +236,7 @@ func (r *Review) keep(ctx context.Context, _ api.Owner, p keepParams) (keptFile,
 func (r *Review) undo(ctx context.Context, _ api.Owner, p undoParams) (undoneFile, error) {
 	var undone undoneFile
 	path := canonical(filepath.Join(string(p.Folder), p.Path))
-	r.catchUp(ctx, path, onDisk(path))
+	r.catchUp(ctx, path, nil)
 	err := r.files().Rewrite(context.WithValue(ctx, undoing{}, true), string(p.Folder), p.Path, p.ID, p.Document, func(text, file string) (newText, newFile *string, err error) {
 		r.mu.Lock()
 		f, err := r.entry(path, p.Path, p.Version)
@@ -281,47 +279,42 @@ type undoing struct{}
 
 // fold takes what the owner changed between prev and next into base, but for
 // changes in the lines of an agent's.
-func fold(base *string, prev, next []byte) string {
-	was := split(string(prev))
-	agents := lines.Edits(was, split(deref(base)))
-	owners := slices.DeleteFunc(lines.Edits(was, split(string(next))), func(edit lines.Edit) bool { return slices.ContainsFunc(agents, edit.Touches) })
-	return lines.Apply(was, slices.Concat(agents, owners))
+func fold(was, wins, other string) string {
+	a := split(was)
+	kept := lines.Edits(a, split(wins))
+	rest := slices.DeleteFunc(lines.Edits(a, split(other)), func(edit lines.Edit) bool { return slices.ContainsFunc(kept, edit.Touches) })
+	return lines.Apply(a, slices.Concat(kept, rest))
 }
 
 // catchUp takes what git itself changed in a file since its base was last worked
 // out into the base, as a switch or a pull does, so that it never shows as an
-// agent's. An agent's edit in lines that git changed too goes with them.
-func (r *Review) catchUp(ctx context.Context, path string, holds func() string) {
+// agent's. An agent's edit in lines that git changed too goes with them. text is
+// what the file held before a write that is under way, or nil for what it holds.
+func (r *Review) catchUp(ctx context.Context, path string, text *string) {
 	r.mu.Lock()
 	was, ok := r.entries[path]
 	r.mu.Unlock()
 	if !ok {
 		return
 	}
+	if text == nil {
+		data, _ := os.ReadFile(path) //nolint:gosec // G304: an agent wrote the file, and its path was checked then.
+		text = new(string(data))
+	}
 	f := was
-	head, moves := r.files().HeadMoves(ctx, path, was.Head, holds)
+	head, moves := r.files().HeadMoves(ctx, path, was.Head, *text)
 	for _, move := range moves {
-		now := split(move[0])
-		git := lines.Edits(now, split(move[1]))
-		agents := slices.DeleteFunc(lines.Edits(now, split(deref(f.Base))), func(edit lines.Edit) bool { return slices.ContainsFunc(git, edit.Touches) })
-		if base := lines.Apply(now, slices.Concat(git, agents)); f.Base != nil || base != "" {
+		if base := fold(move[0], move[1], deref(f.Base)); f.Base != nil || base != "" {
 			f.Base = &base
 		}
 	}
-	if f.Head = head; f.Head == was.Head {
+	if f.Head = head; f.Head == was.Head || ctx.Err() != nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if now := r.entries[path]; now.Version == was.Version && now.Head == was.Head {
+	if now := r.entries[path]; now.Version == was.Version {
 		_ = r.commit(ctx, f)
-	}
-}
-
-func onDisk(path string) func() string {
-	return func() string {
-		text, _ := os.ReadFile(path) //nolint:gosec // G304: an agent wrote the file, and its path was checked then.
-		return string(text)
 	}
 }
 
@@ -354,9 +347,8 @@ func (r *Review) Written(ctx context.Context, chat id.Chat, path string, oldText
 		return
 	}
 	path = canonical(path)
-	was := func() string { return deref(oldText) }
-	r.catchUp(ctx, path, was)
-	head, _ := r.files().HeadMoves(ctx, path, "", was)
+	r.catchUp(ctx, path, oldText)
+	head, _ := r.files().HeadMoves(ctx, path, "", "")
 	r.files().Exclusive(func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -402,7 +394,7 @@ func (r *Review) Saved(ctx context.Context, path string, prev, next []byte) {
 	if kept := r.before[path]; len(kept) > beforeKept {
 		r.before[path] = kept[1:]
 	}
-	if folded := fold(f.Base, prev, next); ctx.Value(undoing{}) == nil && (f.Base != nil || folded != "") {
+	if folded := fold(string(prev), deref(f.Base), string(next)); ctx.Value(undoing{}) == nil && (f.Base != nil || folded != "") {
 		f.Base = &folded
 	}
 	_ = r.commit(ctx, f)
@@ -486,21 +478,18 @@ func (r *Review) commit(ctx context.Context, f store.ReviewFile) error {
 			return r.drop(ctx, f.Path)
 		}
 	}
-	was, ok := r.entries[f.Path]
-	same := ok && slices.Equal(was.Chats, f.Chats) && sameText(was.Base, f.Base)
-	if same && was.Head == f.Head {
+	if was, ok := r.entries[f.Path]; ok && slices.Equal(was.Chats, f.Chats) && sameText(was.Base, f.Base) {
+		// What git did up to here needn't be asked again.
+		was.Head = f.Head
+		r.entries[f.Path] = was
 		return nil
 	}
-	if f.Version = r.version + 1; same {
-		f.Version = was.Version
-	}
+	f.Version = r.version + 1
 	if err := r.store.Write(ctx, func(tx *store.Tx) error { return store.PutReviewFile(ctx, tx, f) }); err != nil {
 		return err
 	}
-	r.version, r.entries[f.Path] = max(r.version, f.Version), f
-	if !same {
-		r.wake()
-	}
+	r.version, r.entries[f.Path] = f.Version, f
+	r.wake()
 	return nil
 }
 
