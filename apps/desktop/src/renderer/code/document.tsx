@@ -15,7 +15,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { use, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
@@ -78,6 +78,7 @@ import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { takePrimed } from "./document-prime.ts";
 import { baseName } from "./format.ts";
+import { lspLanguageId } from "../editing/code-languages.ts";
 import { useFileLanguage } from "../editing/file-languages.ts";
 import { fileSymbols } from "./file-symbols.ts";
 import { movedFiles } from "./moved-files.ts";
@@ -395,19 +396,6 @@ function DocumentSession(
     const closeTests = runs?.opened(path, {
       save: () => (unsaved.current ? opened.save(false) : Promise.resolve()),
     });
-    const stopDiagnostics = new AbortController();
-    let wasOff = false;
-
-    if (!outside) {
-      void keepDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found) => {
-        setReported(found.items);
-        setOff(found.off);
-        if (wasOff && found.off === undefined) loadSymbolsNow();
-        wasOff = found.off !== undefined;
-        latestCallbacks.get().onDiagnostics(found);
-      });
-    }
-
     return () => {
       clearTimeout(symbolTimer.current);
       stopUnsaved();
@@ -417,9 +405,44 @@ function DocumentSession(
       stopDebug?.();
       marks.slots.stop();
       closeTests?.();
-      stopDiagnostics.abort();
     };
   });
+
+  const followed = useRef(false);
+  const showProblems = useEffectEvent((found: DocumentDiagnostics, wasOff: boolean): void => {
+    setReported(found.items);
+    setOff(found.off);
+    if (wasOff && found.off === undefined) loadSymbolsNow();
+    latestCallbacks.get().onDiagnostics(found);
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the server serves the file as the language chosen for it, and its problems are followed again as that language
+  useEffect(() => {
+    if (outside) return undefined;
+    const stop = new AbortController();
+    let wasOff = false;
+
+    if (followed.current) showProblems({ errors: 0, warnings: 0, items: [] }, false);
+    followed.current = true;
+    const assigned = connection.supports("language.assign")
+      ? connection
+          .call(
+            "language.assign",
+            { folder, path, ...(language !== undefined && { language: lspLanguageId(language) }) },
+            { signal: stop.signal },
+          )
+          .catch(() => undefined)
+      : Promise.resolve();
+
+    void assigned.then(() =>
+      keepDiagnostics(connection, { folder, path }, stop.signal, (found) => {
+        showProblems(found, wasOff);
+        wasOff = found.off !== undefined;
+      }),
+    );
+
+    return () => stop.abort();
+  }, [connection, folder, path, outside, language]);
 
   if (load.kind === "loading") {
     return <div {...props(styles.loading)}>Loading…</div>;
