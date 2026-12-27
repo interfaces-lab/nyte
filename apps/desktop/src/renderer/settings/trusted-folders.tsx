@@ -47,7 +47,7 @@ export function TrustedFolders({
   return (
     <SettingsSection
       title="Trusted Folders"
-      description="Agents are given a trusted folder's instructions and skills, and what it declares is started. This covers the folders below it"
+      description="Trusted folders and their subfolders can provide instructions, skills, and tools to agents."
     >
       {folders.length === 0 && <FactRow title="No trusted folders" />}
       {folders.map((folder) => (

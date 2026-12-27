@@ -11,6 +11,7 @@ export interface SettingsGroup {
 const SETTING_PAGES: ReadonlySet<string> = new Set<SettingsSection>([
   "general",
   "appearance",
+  "chats",
   "models",
   "notifications",
   "server",

@@ -14,10 +14,13 @@ const ids = (
 test("a setting goes on the page its `page` names, whatever its section", () => {
   expect(settingPage(setting("a", { page: "models", section: "Storage" }))).toBe("models");
   expect(settingPage(setting("b", { page: "server" }))).toBe("server");
-  expect(settingPage(setting("c", { page: "usage" }))).toBe("extensions");
+  expect(settingPage(setting("c", { page: "chats" }))).toBe("chats");
+  expect(settingPage(setting("d", { page: "usage" }))).toBe("extensions");
 });
 
 test("from a server before pages, today's section titles map to the pages their settings moved to", () => {
+  expect(settingPage(setting("chats.x", { section: "Chats" }))).toBe("chats");
+  expect(settingPage(setting("server.x", { section: "Server" }))).toBe("server");
   expect(settingPage(setting("agents.x", { section: "Agents" }))).toBe("server");
   expect(settingPage(setting("storage.x", { section: "Storage" }))).toBe("server");
   expect(settingPage(setting("notifications.x", { section: "Notifications" }))).toBe(

@@ -28,13 +28,13 @@ function useAgentUpdate(connection: Connection) {
       toast.add({
         type: "success",
         title: `Updated ${agent.name} to ${version}`,
-        description: "Chats use it from their next message.",
+        description: "Applies to new messages.",
       });
     },
     onError: (error: Error, agent) =>
       toast.add({
         type: "error",
-        title: `Couldn't follow the update of ${agent.name}.`,
+        title: `Couldn’t update ${agent.name}.`,
         description: error.message,
       }),
   });

@@ -55,8 +55,8 @@ function account(status: TailscaleStatus): { readonly title: string; readonly de
         title: "Sign in to Tailscale",
         detail:
           status.auth_url === undefined
-            ? "Add this Mac to your tailnet so your other devices can reach it."
-            : "Finish signing in in your browser.",
+            ? "Connect this Mac to your tailnet."
+            : "Complete sign-in in your browser.",
       };
     case "running":
       return { title: "On your tailnet", detail: status.dns_name ?? status.hostname };
@@ -73,10 +73,7 @@ function account(status: TailscaleStatus): { readonly title: string; readonly de
 function addressProgress(status: TailscaleStatus): string {
   if (status.state === "stopped") return status.error ?? "Stopped.";
   if (status.https === "unavailable") {
-    return (
-      status.error ??
-      "Turn on MagicDNS and HTTPS certificates in the Tailscale admin console. Nyte keeps trying."
-    );
+    return status.error ?? "Enable MagicDNS and HTTPS in Tailscale.";
   }
   if (status.state === "needs_login") return "Sign in to Tailscale to get an address.";
   if (status.state === "running") return "Waiting for an HTTPS certificate…";
@@ -117,9 +114,7 @@ function NameRow({
     <SettingsRow
       title="Name"
       description={
-        tooLong
-          ? "This name is too long. Shorten it to save it"
-          : "Paired devices and the menu bar show this name"
+        tooLong ? "Must be 64 bytes or fewer." : "Shown on paired devices and in the menu bar."
       }
     >
       <Input
@@ -221,7 +216,6 @@ function TailscaleSection({
       </FactRow>
       <SettingsSwitchRow
         title="Serve over Tailscale"
-        description="Devices on your tailnet can reach this server"
         checked={status.enabled}
         disabled={pending}
         onCheckedChange={onEnabled}
@@ -232,7 +226,7 @@ function TailscaleSection({
           pending={false}
           error={undefined}
           title="Sign out of Tailscale?"
-          description="This Mac leaves your tailnet and stops serving over Tailscale. Devices connected over Tailscale are disconnected."
+          description="Paired devices will disconnect and lose access to this Mac."
           confirmLabel="Sign Out"
           onClose={() => setConfirmingSignOut(false)}
           onConfirm={() => {
@@ -351,7 +345,7 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
           pending={unpair.isPending}
           error={undefined}
           title={`Unpair ${unpairing.name}?`}
-          description="Its connections end, and it can't reach this Mac until you pair it again."
+          description="Disconnects this device until you pair it again."
           confirmLabel="Unpair"
           onClose={() => setUnpairing(undefined)}
           onConfirm={() => unpair.mutate(unpairing.key)}
@@ -421,9 +415,9 @@ function AgentRows({
   return (
     <SettingsSection>
       {sleep !== undefined && (
-        <SettingsRow title="Keep the Mac awake" description="Agents pause if it sleeps">
+        <SettingsRow title="Keep Mac awake" description="Agents pause when asleep">
           <OptionSelect
-            label="Keep the Mac awake"
+            label="Keep Mac awake"
             options={
               declared === undefined || declared.length === 0
                 ? SLEEP_CHOICES
@@ -435,9 +429,9 @@ function AgentRows({
         </SettingsRow>
       )}
       {snapshots !== undefined && (
-        <SettingsRow title="Keep run snapshots for">
+        <SettingsRow title="Keep run snapshots">
           <OptionSelect
-            label="Keep run snapshots for"
+            label="Keep run snapshots"
             options={[...new Set([...SNAPSHOT_DAYS, ...(kept === undefined ? [] : [kept])])]
               .toSorted((a, b) => a - b)
               .map((count) => ({

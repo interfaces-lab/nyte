@@ -330,7 +330,7 @@ test("an older server keeps running, and the card says a newer one is there to t
   await render(fakeConnection().connection, server);
 
   expect(shown()).toContain("Running for");
-  expect(shown()).toContain("Updating is optional");
+  expect(shown()).toContain("Server update available");
   expect(button("Restart…")).toBeUndefined();
   await press("Update Server…");
   expect(asked).toEqual(["restart"]);
@@ -430,5 +430,5 @@ test("a name over 64 bytes isn't sent, and the row says why", async () => {
   });
 
   expect(fake.renames).toEqual([]);
-  expect(shown()).toContain("This name is too long. Shorten it to save it");
+  expect(shown()).toContain("Must be 64 bytes or fewer.");
 });

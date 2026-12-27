@@ -47,10 +47,10 @@ import { formatTokens, listingParams, modelSummary, runsOwnLoop } from "@nyte-ai
 import { Notice } from "./usage-parts.tsx";
 
 const popularProviders = [
-  { id: "opencode-go", description: "Low-cost subscription for everyday use", recommended: true },
+  { id: "opencode-go", description: "Subscription plan", recommended: true },
   {
     id: "opencode",
-    description: "Curated models including Claude, GPT, Gemini, and more",
+    description: "Claude, GPT, Gemini, and others",
     recommended: true,
   },
   {
@@ -58,9 +58,9 @@ const popularProviders = [
     description: "Coding models through your GitHub Copilot subscription",
     recommended: false,
   },
-  { id: "google", description: "Gemini models from Google", recommended: false },
-  { id: "anthropic", description: "Claude models from Anthropic", recommended: false },
-  { id: "openai", description: "GPT and reasoning models from OpenAI", recommended: false },
+  { id: "google", description: "Gemini models", recommended: false },
+  { id: "anthropic", description: "Claude models", recommended: false },
+  { id: "openai", description: "GPT and reasoning models", recommended: false },
   {
     id: "openai-codex",
     description: "Codex through your ChatGPT subscription",
@@ -117,7 +117,7 @@ function ModelList({
   return (
     <div {...props(styles.modelPanel)}>
       <div {...props(text.sm, styles.modelPanelHeader)}>
-        <span>Pick a model from the composer’s model menu. Starred models show first</span>
+        <span>Starred models appear first</span>
         {listed.length > 1 && (
           <Button
             size="sm"
@@ -315,7 +315,7 @@ export function ProviderRow({
     onError: (error) =>
       toast.add({
         type: "error",
-        title: `Couldn't sign in to ${provider.name}. Try again.`,
+        title: `Couldn’t sign in to ${provider.name}.`,
         description: error.message,
       }),
   });
@@ -325,8 +325,7 @@ export function ProviderRow({
       await connection.call("accounts.remove", { provider: provider.id, account });
     },
     onSuccess: () => toast.add({ type: "success", title: `Signed out of ${provider.name}` }),
-    onError: () =>
-      toast.add({ type: "error", title: `Couldn't sign out of ${provider.name}. Try again.` }),
+    onError: () => toast.add({ type: "error", title: `Couldn’t sign out of ${provider.name}.` }),
   });
 
   const rename = useMutation({
@@ -340,7 +339,7 @@ export function ProviderRow({
     onError: (error) =>
       toast.add({
         type: "error",
-        title: "Couldn't rename the account. Try again.",
+        title: "Couldn’t rename the account.",
         description: error.message,
       }),
   });
@@ -350,7 +349,7 @@ export function ProviderRow({
       await connection.call("accounts.select", { provider: provider.id, account });
     },
     onError: () =>
-      toast.add({ type: "error", title: `Couldn't switch ${provider.name} accounts. Try again.` }),
+      toast.add({ type: "error", title: `Couldn’t switch ${provider.name} accounts.` }),
   });
 
   const signIn = (method: string): void => {
@@ -406,25 +405,25 @@ export function ProviderRow({
   const detail =
     waiting ??
     (unknown
-      ? "Set up in models.json or the environment"
+      ? "Configured via models.json or environment"
       : !disconnected
         ? models.length > 0
           ? `${modelSummary(models)}${provider.version === undefined ? "" : ` \u00B7 Version ${provider.version}`}`
           : harness
-            ? `No models yet. Sign in inside ${provider.name}`
+            ? `Sign in via ${provider.name}`
             : undefined
         : agent || harness
           ? signsInHere
             ? "Sign in to connect"
-            : `Signed out. Sign in from ${provider.name} itself`
+            : `Sign in via ${provider.name}`
           : (popular?.description ??
             (browser !== undefined && apiKey !== undefined
-              ? "Sign in, or add an API key"
+              ? "Sign in or add an API key"
               : apiKey !== undefined
                 ? "Add an API key to connect"
                 : browser !== undefined
                   ? "Sign in to connect"
-                  : "Connects through the environment")));
+                  : "Configured via environment")));
 
   const update = updatable ? provider.update : undefined;
   const connect = agent ? "Sign In" : "Connect Provider";
@@ -710,7 +709,7 @@ export function ProvidersSettings({
 
     return (
       <div role="alert" title={error} {...props(text.sm, intent.danger, styles.alert)}>
-        Couldn&rsquo;t load providers. Try again.
+        Couldn&rsquo;t load providers.
       </div>
     );
   }

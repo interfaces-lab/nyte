@@ -165,11 +165,13 @@ function SettingsPage({
       <div {...props(page.contentInner, styles.inner)}>
         {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
         {blank ? context.wait : app.View(context)}
-        <PluginGroups
-          connection={context.connection}
-          groups={groups}
-          titled={entry.to === "extensions"}
-        />
+        {!blank && (
+          <PluginGroups
+            connection={context.connection}
+            groups={groups}
+            titled={entry.to === "extensions"}
+          />
+        )}
       </div>
     </div>
   );
@@ -248,7 +250,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   });
 
   const needs = [
-    ...(shown === "notifications" || shown === "models" ? [settingsFeed] : []),
+    ...(shown === "chats" || shown === "notifications" || shown === "models" ? [settingsFeed] : []),
     ...(shown === "models" ? [modelsFeed] : []),
   ];
 

@@ -62,6 +62,11 @@ const WITH_PAGES: readonly SettingsSetting[] = [
     ],
     value: ["waiting", "failed"],
   }),
+  declared({
+    id: "agents.inline_ui",
+    title: "Custom blocks in chat",
+    page: "chats",
+  }),
   declared({ id: "server.telemetry", title: "Share crash reports", page: "general" }),
 ];
 
@@ -163,14 +168,14 @@ async function open(host: HTMLElement, title: string): Promise<void> {
   await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 }
 
-test("the sidebar has the Nyte Server entry with its status, then seven pages in three groups and no headings", async () => {
+test("the sidebar has the Nyte Server entry with its status, then pages in three groups and no headings", async () => {
   settingsPage.set("editor");
   const host = await render(fakeConnection(WITH_PAGES).connection);
 
   expect(groups(host)).toEqual([
     ["Nyte ServerRunning"],
     ["General", "Appearance", "Editor"],
-    ["Models", "Notifications"],
+    ["Chats", "Models", "Notifications"],
     ["Usage"],
   ]);
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
@@ -182,7 +187,7 @@ test("a server from before pages places its settings by section, and an unknown 
 
   expect(groups(host).at(-1)).toEqual(["Extensions"]);
   expect(host.querySelector("h1")?.textContent).toBe("Notifications");
-  expect(host.textContent).toContain("Notify Me When a Chat");
+  expect(host.textContent).toContain("Notify When");
   expect(host.textContent).not.toContain("Show notifications");
   expect(host.textContent).toContain("Badge and bounce the Dock icon");
 
@@ -193,7 +198,7 @@ test("a server from before pages places its settings by section, and an unknown 
 
   await open(host, "Nyte Server");
   expect(host.querySelector("h1")?.textContent).toBe("Nyte Server");
-  expect(host.textContent).toContain("Keep run snapshots for");
+  expect(host.textContent).toContain("Keep run snapshots");
   expect(host.textContent).not.toContain("Keep run snapshots for (days)");
 });
 
@@ -216,11 +221,11 @@ test("Notify me when a chat writes the four switches to a server from before not
   const fake = fakeConnection();
   const host = await render(fake.connection);
 
-  expect(checked(host, "Needs you")).toBe("true");
-  expect(checked(host, "Fails")).toBe("false");
-  expect(checked(host, "Finishes")).toBe("true");
+  expect(checked(host, "Chat needs attention")).toBe("true");
+  expect(checked(host, "Chat fails")).toBe("false");
+  expect(checked(host, "Chat finishes")).toBe("true");
 
-  await flip(host, "Fails");
+  await flip(host, "Chat fails");
 
   expect(fake.sets).toEqual([
     { id: "notifications.waiting", value: true },
@@ -235,9 +240,12 @@ test("Notify me when a chat writes notifications.when, and settings with a page 
   const fake = fakeConnection(WITH_PAGES);
   const host = await render(fake.connection);
 
-  expect(checked(host, "Fails")).toBe("true");
-  await flip(host, "Fails");
+  expect(checked(host, "Chat fails")).toBe("true");
+  await flip(host, "Chat fails");
   expect(fake.sets).toEqual([{ id: "notifications.when", value: ["waiting"] }]);
+
+  await open(host, "Chats");
+  expect(host.textContent).toContain("Custom blocks in chat");
 
   await open(host, "General");
   expect(host.textContent).toContain("Share crash reports");
@@ -258,10 +266,10 @@ test("a switch shows what was picked at once, a second one adds to it, and a fai
   const fake = fakeConnection(WITH_PAGES, { set: () => answer.promise });
   const host = await render(fake.connection);
 
-  await flip(host, "Finishes");
-  await flip(host, "Fails");
-  expect(checked(host, "Finishes")).toBe("true");
-  expect(checked(host, "Fails")).toBe("false");
+  await flip(host, "Chat finishes");
+  await flip(host, "Chat fails");
+  expect(checked(host, "Chat finishes")).toBe("true");
+  expect(checked(host, "Chat fails")).toBe("false");
   expect(fake.sets).toEqual([{ id: "notifications.when", value: ["waiting", "failed", "done"] }]);
 
   await act(async () => answer.resolve({}));
@@ -271,9 +279,9 @@ test("a switch shows what was picked at once, a second one adds to it, and a fai
   const refused = fakeConnection(WITH_PAGES, { set: () => Promise.reject(new Error("No.")) });
   const other = await render(refused.connection);
 
-  await flip(other, "Fails");
+  await flip(other, "Chat fails");
   await settle();
-  expect(checked(other, "Fails")).toBe("true");
+  expect(checked(other, "Chat fails")).toBe("true");
 });
 
 const STOPPED = { kind: "away", reason: "", since: 0, unstable: false } as const;
@@ -282,10 +290,10 @@ test("a page the server fills says when the server can't be reached, and leads t
   settingsPage.set("notifications");
   const host = await render(fakeConnection(BEFORE_PAGES, { state: STOPPED }).connection);
 
-  for (const page of ["Notifications", "Models", "Usage"]) {
+  for (const page of ["Chats", "Notifications", "Models", "Usage"]) {
     await open(host, page);
     expect(host.querySelector("h1")?.textContent).toBe(page);
-    expect(host.querySelector("main")?.textContent).toContain("Can't reach the Nyte server");
+    expect(host.querySelector("main")?.textContent).toContain("Can’t reach Nyte Server");
   }
 
   const lead = [...host.querySelectorAll("main button")].find(

@@ -48,7 +48,7 @@ import {
 } from "../theme/fonts.ts";
 import type { CodeFont, UiFont } from "../theme/fonts.ts";
 import { generateTheme, NYTE_INPUTS, themeSwatches, toneBase } from "../theme/generate-theme.ts";
-import type { BaseAdjustment, ThemeMode, ThemeSwatches, Tint } from "../theme/generate-theme.ts";
+import type { ThemeMode, ThemeSwatches, Tint } from "../theme/generate-theme.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ACCENT_COLORS, THEME_PRESETS } from "../theme/theme-presets.ts";
@@ -371,24 +371,17 @@ function HexField({
   );
 }
 
-function baseDescription(mode: ThemeMode, adjusted: readonly BaseAdjustment[]): string {
-  const chroma = adjusted.includes("chroma");
-  const lightness = adjusted.includes("lightness");
-
-  if (chroma && lightness) return `Toned down and kept ${mode} so the window stays glass`;
-  if (chroma) return "Toned down so the window stays glass";
-  if (lightness) return `Kept ${mode} in ${mode} mode so the window stays glass`;
-
-  return "The color behind everything. Kept faint so the window stays glass";
-}
-
 function BaseRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   const { theme, change } = useModeTheme(mode);
   const { adjusted } = toneBase(mode, theme.base);
   const EyeDropper = window.EyeDropper;
 
   return (
-    <SettingsRow title="Base" description={baseDescription(mode, adjusted)} controlWidth="wide">
+    <SettingsRow
+      title="Base"
+      description={adjusted.length > 0 ? "Adjusted for translucency" : undefined}
+      controlWidth="wide"
+    >
       <span {...props(styles.controls)}>
         <ColorWell label="Base color" value={theme.base} onChange={(base) => change({ base })} />
         <HexField label="Base color hex" value={theme.base} onCommit={(base) => change({ base })} />
@@ -458,7 +451,7 @@ function AccentRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   return (
     <SettingsRow
       title="Accent"
-      description={theme.accent === "system" ? "Follows the Mac’s accent color" : undefined}
+      description={theme.accent === "system" ? "Matches macOS" : undefined}
       controlWidth="wide"
     >
       <span role="radiogroup" aria-label="Accent" {...props(styles.dots)}>
@@ -533,7 +526,7 @@ export function ModeRow(): ReactElement {
   const theme = usePersisted(preferences.theme);
 
   return (
-    <SettingsRow title="Mode" description="Follows macOS unless you pick one">
+    <SettingsRow title="Mode">
       <ToggleGroup
         aria-label="Mode"
         value={[theme]}
@@ -621,11 +614,7 @@ function AdvancedTheme(): ReactElement {
             />
           </span>
         </SettingsRow>
-        <SettingsRow
-          title="Tint"
-          description="How far the background moves toward the hue"
-          controlWidth="wide"
-        >
+        <SettingsRow title="Tint" controlWidth="wide">
           <RowSlider
             label="Tint"
             value={tint.strength}
@@ -659,7 +648,7 @@ function ThemeSection(): ReactElement {
   const custom = palette[shown].preset === "custom";
 
   return (
-    <SettingsSection title="Theme" description="Each theme has a light and a dark version">
+    <SettingsSection title="Theme">
       <PresetRow shown={shown} />
       {custom ? (
         <CustomTheme key={shown} shown={shown} />
@@ -757,11 +746,7 @@ function CodeFontRow(): ReactElement {
   );
 
   return (
-    <SettingsRow
-      title="Code font"
-      description="Chat, editor, diffs and the terminal"
-      controlWidth="wide"
-    >
+    <SettingsRow title="Code font" controlWidth="wide">
       <span {...props(styles.controls)}>
         <FontFamilySelect<CodeFont>
           label="Code font"
@@ -800,7 +785,7 @@ function DockIconRow(): ReactElement | null {
   if (bridge.platform !== "darwin" || settings?.dockIcon === undefined) return null;
 
   return (
-    <SettingsRow title="Dock icon" description="System is day in light mode and night in dark mode">
+    <SettingsRow title="Dock icon">
       <OptionSelect
         label="Dock icon"
         options={DOCK_ICONS}

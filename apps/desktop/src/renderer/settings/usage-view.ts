@@ -599,7 +599,7 @@ export function describeEmptyRange(report: UsageSnapshot, window: UsageWindow) {
   if (earliest === undefined) {
     return {
       title: "No usage yet",
-      body: "Start a chat in Nyte and its spend shows up here.",
+      body: "Start a chat to see usage here.",
       offerAllTime: false,
     };
   }

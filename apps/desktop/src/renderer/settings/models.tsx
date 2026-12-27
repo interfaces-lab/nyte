@@ -62,7 +62,7 @@ function WebSearchRow({
   const search = webSearch(settings);
 
   if (search === undefined) return null;
-  const { provider, chosen, name, key } = search;
+  const { provider, chosen, key } = search;
 
   return (
     <SettingsRow
@@ -70,8 +70,10 @@ function WebSearchRow({
       controlWidth="wide"
       description={
         key === undefined
-          ? name
-          : `${name} · ${key.set === true ? "API key saved" : "No API key, rate limited"}`
+          ? undefined
+          : key.set === true
+            ? "API key saved"
+            : "Rate limited without an API key"
       }
     >
       <span {...props(styles.controls)}>
@@ -107,7 +109,9 @@ function WebSearchRow({
           <Dialog.Popup xstyle={styles.dialog}>
             <Dialog.Header>
               <Dialog.Title>{key.title}</Dialog.Title>
-              <Dialog.Description>{key.description}</Dialog.Description>
+              {key.description !== undefined && (
+                <Dialog.Description>{key.description}</Dialog.Description>
+              )}
             </Dialog.Header>
             <div {...props(styles.key)}>
               <PluginSetting
@@ -146,11 +150,7 @@ function SavedSecretsRow({ connection }: { readonly connection: Connection }): R
     <SettingsRow
       title="Saved secrets"
       description={
-        count === undefined
-          ? undefined
-          : count === 0
-            ? "None saved for MCP servers and tools"
-            : `${String(count)} ${count === 1 ? "secret" : "secrets"} for MCP servers and tools`
+        count === undefined ? undefined : count === 0 ? "None saved" : `${String(count)} saved`
       }
     >
       <Button variant="outline" pill onClick={() => setManaging(true)}>

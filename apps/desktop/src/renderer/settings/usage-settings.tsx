@@ -217,7 +217,7 @@ export function UsageSettings({
               </Button>
             }
           >
-            Showing the last good read, from {timeLabel(report.readAt)}. {error.message}
+            Last updated at {timeLabel(report.readAt)}. {error.message}
           </Notice>
         )}
 
@@ -259,8 +259,8 @@ export function UsageSettings({
               </div>
             </section>
 
-            <section aria-label="Where it went" {...props(settingsPatterns.section)}>
-              <SectionHead title="Where it went">
+            <section aria-label="Breakdown" {...props(settingsPatterns.section)}>
+              <SectionHead title="Breakdown">
                 <Segmented label="Split by" value={split} options={SPLITS} onChange={setSplit} />
               </SectionHead>
               <ShareRows

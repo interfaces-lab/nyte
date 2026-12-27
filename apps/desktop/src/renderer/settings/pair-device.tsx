@@ -150,7 +150,7 @@ function PairDevice({
       if (input.pair) onPaired(input.request.name);
     },
     onError: (cause, { request, pair }) =>
-      setFailure(`Couldn't ${pair ? "pair" : "turn away"} ${request.name}: ${errorMessage(cause)}`),
+      setFailure(`Couldn’t ${pair ? "pair" : "decline"} ${request.name}: ${errorMessage(cause)}`),
   });
   const respond = (request: TailscaleRequest, pair: boolean): void => {
     setFailure(undefined);
@@ -202,10 +202,10 @@ function PairDevice({
           {step.kind === "failed"
             ? step.message
             : expired
-              ? "This code no longer works. Show a new one to pair a device."
+              ? "Code expired."
               : requests.length > 0
-                ? "Pair it only if the device shows the same code."
-                : "Open Nyte on a device in your tailnet and tap Scan QR code."}
+                ? "Confirm the code matches on your device."
+                : "Scan with Nyte on a device in your tailnet."}
         </Dialog.Description>
       </Dialog.Header>
       {requests.length === 0 ? (
@@ -232,7 +232,7 @@ function PairDevice({
                   disabled={answer.isPending}
                   onClick={() => respond(request, false)}
                 >
-                  Turn Away
+                  Decline
                 </Button>
                 <Button
                   variant="solid"
@@ -258,7 +258,7 @@ function PairDevice({
           {opened?.name ?? "This Mac"}
         </span>
         <span {...props(text.sm, address === undefined ? styles.pending : styles.address)}>
-          {address === undefined ? "Getting the address…" : new URL(address).host}
+          {address === undefined ? "Loading address…" : new URL(address).host}
         </span>
       </div>
       <Dialog.Footer>

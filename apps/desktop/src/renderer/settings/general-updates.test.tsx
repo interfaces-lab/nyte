@@ -128,12 +128,12 @@ test("General names what opens code files now, and Make Nyte Default goes once N
   const shell = fakeShell({});
   const host = await render(<GeneralSettings />);
 
-  expect(host.textContent).toContain("Visual Studio Code opens them now");
+  expect(host.textContent).toContain("Currently Visual Studio Code");
 
   await click(button(host, "Make Nyte Default"));
 
   expect(shell.calls).toEqual(["make default"]);
-  expect(host.textContent).toContain("Nyte opens them");
+  expect(host.textContent).toContain("Default app for code filesNyte");
   expect(button(host, "Make Nyte Default")).toBeUndefined();
 });
 
@@ -143,7 +143,7 @@ test("General follows a change made in another window", async () => {
   const shown = (): string[] =>
     [
       ...host.querySelectorAll(
-        '[aria-label="Open folders and files in"], [aria-label="Start with"]',
+        '[aria-label="Open folders and files in"], [aria-label="Open at launch"]',
       ),
     ].map((node) => node.textContent);
 
@@ -156,13 +156,13 @@ test("off macOS the Default app row hides, and in a browser only Developer mode 
   fakeShell({ platform: "linux" });
   const linux = await render(<GeneralSettings />);
 
-  expect(linux.textContent).toContain("Start with");
+  expect(linux.textContent).toContain("Open at launch");
   expect(linux.textContent).not.toContain("Default app");
 
   fakeShell({ platform: "web" });
   const web = await render(<GeneralSettings />);
 
-  expect(web.textContent).not.toContain("Start with");
+  expect(web.textContent).not.toContain("Open at launch");
   expect(web.textContent).not.toContain("Check for Updates");
   expect(web.textContent).toContain("Developer mode");
 });

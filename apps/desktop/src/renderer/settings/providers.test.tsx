@@ -327,7 +327,7 @@ test("an agent that is signed out is listed with where to sign in, and looked fo
   });
   const looks = (): number => sent.filter((each) => each.method === "models.refresh").length;
 
-  expect(host.textContent).toContain("Signed out. Sign in from Codex itself");
+  expect(host.textContent).toContain("Sign in via Codex");
   expect(looks()).toBe(1);
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(looks()).toBe(2);

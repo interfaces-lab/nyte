@@ -209,7 +209,7 @@ function TokenRate({ usage }: { readonly usage: UsageDerived }): ReactElement {
     return (
       <Empty
         title="No prices for these models"
-        body="Nyte prices usage from the model catalog. These models don't list a price, so only their tokens count."
+        body="These models have no listed price. Only token counts are shown."
       />
     );
   }
@@ -223,7 +223,7 @@ function TokenRate({ usage }: { readonly usage: UsageDerived }): ReactElement {
 
   return (
     <div role="list" aria-label="Effective price per 1M tokens, by model" {...props(styles.table)}>
-      <Head single labels={["Per 1M tokens, with the list input price marked"]} />
+      <Head single labels={["Per 1M tokens"]} />
       {models.map((model) => (
         <ModelRow
           key={model.key}

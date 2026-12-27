@@ -137,7 +137,7 @@ export function CodeThemeRow(): ReactElement {
   return (
     <SettingsRow
       title="Code theme"
-      description={`Follows the theme unless you pick one, for ${scheme} mode`}
+      description={scheme === "dark" ? "Dark mode" : "Light mode"}
       controlWidth="wide"
     >
       <span {...props(styles.controls)}>

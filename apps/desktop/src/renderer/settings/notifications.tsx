@@ -7,9 +7,9 @@ import { chosenValues, useSettingChanges } from "./server-settings.tsx";
 import type { SettingChange } from "./server-settings.tsx";
 
 const WHEN = [
-  { value: "waiting", label: "Needs you", legacy: "notifications.waiting" },
-  { value: "failed", label: "Fails", legacy: "notifications.failed" },
-  { value: "done", label: "Finishes", legacy: "notifications.done" },
+  { value: "waiting", label: "Chat needs attention", legacy: "notifications.waiting" },
+  { value: "failed", label: "Chat fails", legacy: "notifications.failed" },
+  { value: "done", label: "Chat finishes", legacy: "notifications.done" },
 ] as const;
 
 const ENABLED = "notifications.enabled";
@@ -70,7 +70,7 @@ export function NotificationsSettings({
   return (
     <>
       {when !== undefined && (
-        <SettingsSection title="Notify Me When a Chat">
+        <SettingsSection title="Notify When">
           {WHEN.map((entry) => (
             <SettingsSwitchRow
               key={entry.value}

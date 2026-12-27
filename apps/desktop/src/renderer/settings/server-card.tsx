@@ -243,12 +243,7 @@ export function ServerCard({
           </>
         )}
       </SettingsCardHead>
-      {outdated && (
-        <FactRow
-          title="A newer server comes with this version of Nyte"
-          detail="Updating is optional"
-        />
-      )}
+      {outdated && <FactRow title="Server update available" />}
       {children}
     </SettingsSection>
   );

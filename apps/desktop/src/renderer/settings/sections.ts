@@ -5,14 +5,7 @@ import type { SettingsGroupName, SettingsPageInfo } from "./pages.tsx";
 
 export type SettingsSection = keyof typeof SETTINGS_PAGES;
 
-type RetiredSection =
-  | "themes"
-  | "chats"
-  | "developer"
-  | "agents"
-  | "providers"
-  | "secrets"
-  | "updates";
+type RetiredSection = "themes" | "developer" | "agents" | "providers" | "secrets" | "updates";
 
 export type CustomSection = `page:${string}`;
 
@@ -20,7 +13,6 @@ export type OpenSection = SettingsSection | RetiredSection | CustomSection;
 
 const RETIRED: Readonly<Record<RetiredSection, SettingsSection>> = {
   themes: "appearance",
-  chats: "appearance",
   developer: "general",
   agents: "models",
   providers: "models",
@@ -29,6 +21,8 @@ const RETIRED: Readonly<Record<RetiredSection, SettingsSection>> = {
 };
 
 export const SECTION_PAGES: Readonly<Record<string, SettingsSection>> = {
+  Chats: "chats",
+  Server: "server",
   Agents: "server",
   Storage: "server",
   Notifications: "notifications",

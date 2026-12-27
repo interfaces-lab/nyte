@@ -37,10 +37,10 @@ const APPS: readonly { readonly value: ShellApp; readonly label: string }[] = [
 ];
 
 function defaultAppDescription(found: ShellDefaultApp | undefined): string | undefined {
-  if (found?.kind === "nyte") return "Nyte opens them";
+  if (found?.kind === "nyte") return "Nyte";
 
   return found?.kind === "other" && found.name !== undefined
-    ? `${found.name} opens them now`
+    ? `Currently ${found.name}`
     : undefined;
 }
 
@@ -62,10 +62,7 @@ function DefaultAppRow(): ReactElement | null {
   if (found?.kind === "unavailable") return null;
 
   return (
-    <SettingsRow
-      title="Default app for code and text files"
-      description={defaultAppDescription(found)}
-    >
+    <SettingsRow title="Default app for code files" description={defaultAppDescription(found)}>
       {found?.kind !== "nyte" && (
         <Button
           variant="outline"
@@ -94,10 +91,7 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
 
   return (
     <SettingsSection>
-      <SettingsRow
-        title="Open folders and files in"
-        description="From Finder, the Dock or the open command"
-      >
+      <SettingsRow title="Open folders and files in">
         <OptionSelect
           label="Open folders and files in"
           options={APPS}
@@ -107,12 +101,9 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
           onValueChange={(openIn) => change.mutate({ openIn })}
         />
       </SettingsRow>
-      <SettingsRow
-        title="Start with"
-        description="What Nyte opens when it launches with nothing to open"
-      >
+      <SettingsRow title="Open at launch">
         <OptionSelect
-          label="Start with"
+          label="Open at launch"
           options={APPS}
           value={settings?.startWith ?? null}
           disabled={settings === undefined}
@@ -124,7 +115,6 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
       {platform === "darwin" && settings?.menuBarIcon !== undefined && (
         <SettingsSwitchRow
           title="Show Nyte in the menu bar"
-          description="The server’s status, and the chats that are working or need you"
           checked={settings.menuBarIcon}
           onCheckedChange={(menuBarIcon) => change.mutate({ menuBarIcon })}
         />
@@ -143,13 +133,12 @@ export function GeneralSettings(): ReactElement {
       <SettingsSection>
         <SwitchRow
           setting={confirmations.removeFolder}
-          title="Confirm before removing folders"
-          description="From the sidebar. Files on disk stay"
+          title="Confirm before removing sidebar folders"
         />
         <SwitchRow
           setting={developerMode}
           title="Developer mode"
-          description="Shows the API socket and revision in the server’s details"
+          description="Shows API socket and revision in Server Details"
         />
       </SettingsSection>
     </>

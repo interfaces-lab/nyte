@@ -117,7 +117,7 @@ test("a device asking to pair shows its code, and Pair confirms it by its key", 
   });
   await render(fake.connection);
 
-  expect(document.body.textContent).toContain("Pair it only if the device shows the same code.");
+  expect(document.body.textContent).toContain("Confirm the code matches on your device.");
   expect(document.body.textContent).toContain("123 456");
 
   await act(async () => button("Pair").click());
@@ -130,14 +130,14 @@ test("a device asking to pair shows its code, and Pair confirms it by its key", 
   expect(document.body.textContent).toContain("Paired with this Mac");
 });
 
-test("Turn Away rejects the device and keeps the window open for another", async () => {
+test("Decline rejects the device and keeps the window open for another", async () => {
   const fake = fakeConnection({
     until: UNTIL,
     requests: [{ device: "nodekey:abc", name: "iPad", code: "654321" }],
   });
   await render(fake.connection);
 
-  await act(async () => button("Turn Away").click());
+  await act(async () => button("Decline").click());
   await settle();
 
   expect(fake.calls).toContainEqual({
@@ -156,7 +156,7 @@ test("a code the server no longer has open is taken down", async () => {
   closes.resolve();
   await settle();
   expect(document.querySelector('[aria-label="Pairing QR code"]')).toBeNull();
-  expect(document.body.textContent).toContain("This code no longer works.");
+  expect(document.body.textContent).toContain("Code expired.");
   expect(button("Show New Code")).toBeDefined();
 });
 
@@ -170,6 +170,6 @@ test("a Pair that fails says why in the dialog", async () => {
   await act(async () => button("Pair").click());
   await settle();
   expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Couldn't pair iPhone: No device with that key is waiting to pair.",
+    "Couldn’t pair iPhone: No device with that key is waiting to pair.",
   );
 });

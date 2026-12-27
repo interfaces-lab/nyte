@@ -180,10 +180,7 @@ export function UpdateCard(): ReactElement {
       >
         {updates !== undefined && <UpdateAction updates={updates} />}
       </SettingsCardHead>
-      <SettingsRow
-        title="Channel"
-        description="Nightly gets a build each day, before it reaches Stable"
-      >
+      <SettingsRow title="Channel">
         <OptionSelect
           label="Channel"
           options={CHANNELS}
@@ -196,7 +193,6 @@ export function UpdateCard(): ReactElement {
       {general?.installUpdates !== undefined && (
         <SettingsSwitchRow
           title="Install updates automatically"
-          description="Restarts Nyte once its windows are hidden, minimized or closed"
           checked={install.isPending ? install.variables : general.installUpdates}
           onCheckedChange={(next) => install.mutate(next)}
         />

@@ -156,6 +156,26 @@ export const SETTINGS_PAGES = {
     ],
     View: () => <EditorSettings />,
   },
+  chats: {
+    title: "Chats",
+    icon: "bubble",
+    group: "shared",
+    keywords: [
+      "chat",
+      "chats",
+      "custom blocks",
+      "interactive blocks",
+      "inline ui",
+      "replies",
+      "check code",
+      "lint",
+      "type errors",
+      "settle",
+      "stopped chats",
+      "agents",
+    ],
+    View: () => null,
+  },
   models: {
     title: "Models",
     icon: "box-3d",
@@ -213,7 +233,6 @@ export const SETTINGS_PAGES = {
     title: "Usage",
     icon: "trending",
     group: "data",
-    scope: "Every chat this server ran, from any device.",
     keywords: ["tokens", "cost", "spend", "billing", "cache", "limits", "plan", "quota"],
     View: ({ connection, server, modelsView, workspaces, wait }) => (
       <UsageSettings

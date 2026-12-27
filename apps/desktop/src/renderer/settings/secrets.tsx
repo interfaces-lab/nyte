@@ -49,10 +49,7 @@ export function SavedSecretsSection({
   const entries = (saved ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <SettingsSection
-      title="Saved for agents"
-      description="Keys you pasted when an agent asked. Each is a private file only its commands read"
-    >
+    <SettingsSection>
       {(saved?.length === 0 || (saved === undefined && late)) && (
         <div role="status" {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
           <span {...props(settingsPatterns.rowDescription)}>
@@ -127,14 +124,14 @@ function ListRow({
 }
 
 function describeExpiry(expiresAt: number | null): string {
-  if (expiresAt === null) return "Never deletes";
+  if (expiresAt === null) return "Never expires";
   const hours = Math.floor((expiresAt - Date.now()) / 3_600_000);
 
-  if (hours < 1) return "Deletes within an hour";
+  if (hours < 1) return "Expires in under an hour";
 
-  if (hours < 48) return `Deletes in ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  if (hours < 48) return `Expires in ${hours} ${hours === 1 ? "hour" : "hours"}`;
 
-  return `Deletes in ${Math.floor(hours / 24)} days`;
+  return `Expires in ${Math.floor(hours / 24)} days`;
 }
 
 const styles = create({

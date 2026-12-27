@@ -30,6 +30,9 @@ test("search finds every setting by its old page's name and by the titles the se
   const keywords = (title: string): readonly string[] =>
     entries.find((entry) => entry.title === title)?.keywords ?? [];
 
+  expect(keywords("Chats")).toEqual(
+    expect.arrayContaining(["custom blocks", "inline ui", "settle"]),
+  );
   expect(keywords("Models")).toEqual(
     expect.arrayContaining(["providers", "secrets", "agents", "web search", "web search timeout"]),
   );
@@ -45,9 +48,12 @@ test("a page an earlier Settings had opens the page its settings moved to", () =
   expect(readOpenSection("profile")).toBeUndefined();
   expect(readOpenSection("page:")).toBeUndefined();
   expect(readOpenSection(null)).toBeUndefined();
+  expect(sectionPage("chats")).toBe("chats");
   expect(sectionPage("themes")).toBe("appearance");
   expect(sectionPage("developer")).toBe("general");
   expect(sectionPage("updates")).toBe("general");
+  expect(sectionPage("page:Chats")).toBe("chats");
+  expect(sectionPage("page:Server")).toBe("server");
   expect(sectionPage("page:Deploy")).toBe("extensions");
 });
 

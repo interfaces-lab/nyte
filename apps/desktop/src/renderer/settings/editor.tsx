@@ -21,17 +21,13 @@ export function EditorSettings(): ReactElement {
       <SwitchRow
         setting={editorSettings.wordWrap}
         title="Word wrap"
-        description="In the editor and in code blocks in chat"
+        description="Editor and chat code blocks"
       />
-      <SwitchRow
-        setting={editorSettings.autoSave}
-        title="Auto save"
-        description="Saves a file once you stop typing"
-      />
+      <SwitchRow setting={editorSettings.autoSave} title="Auto save" />
       {autoSave && (
-        <SettingsRow title="Auto save after">
+        <SettingsRow title="Auto save delay">
           <OptionSelect
-            label="Auto save after"
+            label="Auto save delay"
             options={DELAYS}
             value={DELAYS.find((option) => option.value === delay)?.value ?? null}
             xstyle={settingsStyles.valueField}
@@ -39,26 +35,10 @@ export function EditorSettings(): ReactElement {
           />
         </SettingsRow>
       )}
-      <SwitchRow
-        setting={editorSettings.formatOnSave}
-        title="Format on save"
-        description="With the project's own formatter, or gofmt for Go"
-      />
-      <SwitchRow
-        setting={editorSettings.outline}
-        title="Outline"
-        description="Symbols beside the editor"
-      />
-      <SwitchRow
-        setting={editorSettings.gitBlame}
-        title="Git blame"
-        description="Who last changed the line under the cursor"
-      />
-      <SwitchRow
-        setting={confirmations.deleteFile}
-        title="Confirm before deleting files"
-        description="In Nyte Code. Deleted files go to the Trash"
-      />
+      <SwitchRow setting={editorSettings.formatOnSave} title="Format on save" />
+      <SwitchRow setting={editorSettings.outline} title="Symbol outline" />
+      <SwitchRow setting={editorSettings.gitBlame} title="Git blame" />
+      <SwitchRow setting={confirmations.deleteFile} title="Confirm before moving files to Trash" />
     </SettingsSection>
   );
 }

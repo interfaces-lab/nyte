@@ -175,7 +175,7 @@ test("Custom keeps a base for each mode, and says when it was toned down", async
   type(control(host, 'input[aria-label="Base color hex"]'), "F00");
 
   expect(preferences.palette.get().light).toMatchObject({ preset: "custom", base: "#ff0000" });
-  expect(row(host, "Base").textContent).toContain("Toned down");
+  expect(row(host, "Base").textContent).toContain("Adjusted for translucency");
   expect(root.style.getPropertyValue("--nyte-theme-0")).not.toBe("");
 
   type(control(host, 'input[aria-label="Base color hex"]'), "not a colour");

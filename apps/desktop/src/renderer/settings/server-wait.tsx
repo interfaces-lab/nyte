@@ -25,7 +25,7 @@ export function ServerWait({
   if (failure !== undefined) {
     return (
       <div role="alert">
-        <Empty title="Couldn't read this page from the server" body={failure} />
+        <Empty title="Couldn’t load settings" body={failure} />
       </div>
     );
   }
@@ -33,11 +33,11 @@ export function ServerWait({
     return (
       <div role="status">
         <Empty
-          title="Can't reach the Nyte server"
+          title="Can’t reach Nyte Server"
           body={
             server.status === "stopped"
-              ? "It's stopped. Start it to see this page."
-              : "It isn't responding. Restart it to see this page."
+              ? "Start Nyte Server to view these settings."
+              : "Restart Nyte Server to view these settings."
           }
           action={
             <Button variant="outline" onClick={onServer}>
