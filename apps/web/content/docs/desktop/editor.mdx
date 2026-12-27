@@ -1,9 +1,13 @@
 ---
 title: Editor
-description: File tree, split editors, inline git gutter diffs, and chat references in the desktop workbench.
+description: Files, search, git, agents' edits, tests, the debugger, and language tools in the Editor tab and Nyte Code.
 ---
 
-The Editor tab provides a file tree, split editor groups, and inline git change indicators. Open it from the workbench via **New workbench tab › Editor**. Shortcuts below assume macOS; substitute `Ctrl` for `⌘` on Linux.
+The Editor tab has a file tree, file tabs, and search. Open it from the workbench via **New Workbench Tab** (`+`) › **Editor**.
+
+Nyte Code is the editor in a window of its own, with split panes, git, tests, the debugger, terminals, and a docked chat. Open it with **View › Nyte Code** (`⌃⇧2`), or **Open in Nyte Code** in the Editor tab's toolbar. **View › Switch to Nyte** (`⌃⇧1`) goes back. A section that names Nyte Code describes that window only.
+
+Shortcuts below assume macOS; substitute `Ctrl` for `⌘` on Linux, where `⌘[` and `⌘]` have no key.
 
 ## Opening files and navigation [#open]
 
@@ -18,37 +22,51 @@ Single-clicking a file in the tree opens a preview tab (italicized) that is repl
 | `⌃⇧M`       | Switch Tab between indenting and moving the focus |
 | `⌘S`        | Save file                                         |
 | `⌘W`        | Close active tab                                  |
-| `⌘F`        | Search workspace                                  |
+| `⌘F`        | Find in the file                                  |
+| `⇧⌘F`       | Search the folder                                 |
 
 `⌘P`, `⌃G`, and `⇧⌘O` share the same picker: prefix with `:` for line navigation or `@` for symbols. Clicking **Ln, Col** in the status bar also opens line navigation.
 
-Symbols are extracted from top-level declarations (functions, classes, types, variables) and Markdown headings, and appear in the **Outline** panel below the file tree.
+Nyte Code adds `⌘T` for **Go to Symbol in Folder…** (prefix `#`), `⌘K` or `⇧⌘P` for the **Command Menu…** (prefix `>`), `⇧⌘[` and `⇧⌘]` for the previous and next tab, `⌃⇥` for the last used tab, and `⌥⌘S` for **Save All**.
+
+Symbols are extracted from top-level declarations (functions, classes, types, variables) and Markdown headings, and appear in the **Outline** panel below the file tree. In Nyte Code they come from the file's language server where one runs.
 
 In Nyte Code, going to a definition in Go's standard library, a Go module, or an npm package opens the file in a tab marked **Read-Only**. Hover, Go to Definition, Find All References, and find work there. Find All References in such a file lists what the language server has loaded, and says so. The file can't be edited or saved, and its problems are not listed.
 
 ## File tree [#tree]
 
+In the Editor tab:
+
 - **All** lists all workspace files; **Changed** filters to git-modified files with a count badge.
 - **Filter files** filters the tree by path substring.
-- Git status badges: `M` modified, `A` added, `U` untracked, `D` deleted.
+- Git status badges: `M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed.
 
-Context menu actions (desktop app; web supports rename via `F2`):
+Context menu actions in the Editor tab:
 
-| Action               | Behavior                                 |
-| -------------------- | ---------------------------------------- |
-| New File, New Folder | Create entry inside the target directory |
-| Rename (`F2`)        | Rename file or directory in place        |
-| Delete               | Move to system Trash                     |
-| Add File to Chat     | Insert file reference in composer        |
-| Copy Path            | Copy absolute path                       |
-| Copy Relative Path   | Copy workspace-relative path             |
-| Reveal in Finder     | Show in Finder                           |
+| Action                 | Behavior                                 |
+| ---------------------- | ---------------------------------------- |
+| New File…, New Folder… | Create entry inside the target directory |
+| Reveal in Finder       | Show in Finder                           |
+| Search Files           | Open search                              |
+| Copy Path              | Copy absolute path                       |
+| Copy Relative Path     | Copy workspace-relative path             |
+| Rename… (`F2`)         | Rename file or directory in place        |
+| Duplicate              | Copy the entry beside it                 |
+| Move to Trash          | Move to system Trash                     |
+
+Nyte Code's file tree, under **Show Files**, has no **All** and **Changed**. Besides **New File…**, **New Folder…**, **Reveal in Finder**, **Rename…**, and **Duplicate**, its menu has **Open in Split Right**, **Add File to Chat** (**Add Folder to Chat** on a folder), **Copy Relative Path**, **Copy Full Path**, and **Delete** (`⌘⌫`), which moves to the Trash. Copy and delete act on every selected row.
+
+Either tree asks before it moves a file with unsaved text to the Trash, and before every move to the Trash while **Confirm before deleting files** in **Settings › Editor** is on.
 
 Renames and moves refuse to overwrite existing destinations. Directory renames execute atomically, preserving gitignored files (such as `.env`), symlinks, empty subdirectories, and file permissions while updating open tabs and unsaved buffers to the new paths.
 
+## Search [#search]
+
+`⇧⌘F` opens search: beside the file tree in the Editor tab, and **Search in Folder** in Nyte Code. It searches the text of every file git doesn't ignore, hidden files included. The toggles match case, match whole words, or read the query as a regular expression. **Files to include** and **Files to exclude** take folders or glob patterns separated by commas. A search stops at 2,000 matches in the Editor tab and 400 in Nyte Code, and says so.
+
 ## Unsaved text [#unsaved]
 
-Quitting Nyte keeps unsaved text without asking, also of files whose tab or window is closed. The next start restores it as unsaved text. If the file changed on disk meanwhile, the editor shows the conflict and overwrites nothing. A restart into an update, and **Restart** and **Stop** in **Settings › Nyte Server**, keep the text the same way. Nyte asks only when a text can't be kept, such as on a full disk, and names the files.
+Quitting Nyte keeps unsaved text without asking, also of files whose tab or window is closed. The next start restores it as unsaved text. If the file changed on disk meanwhile, the editor shows the conflict and overwrites nothing. A restart into an update, and **Restart…** and **Stop…** in **Settings › Nyte Server**, keep the text the same way. Nyte asks only when a text can't be kept, such as on a full disk, and names the files.
 
 Changes you discard, and unsaved text of a file you delete, don't come back. `nyte server stop` and `restart` [keep unsaved text too](/docs/cli).
 
@@ -56,20 +74,38 @@ If the folder of a file is gone, or the file is no longer text, Nyte puts the un
 
 A server that crashes, or that you end with `kill -9` or `restart --force`, goes back to the unsaved text of its last stop. What was typed since is lost, unless a window has it.
 
-## Split editors [#split]
+## Split panes [#split]
 
-Click **Split Editor Right** or press `⌘\` to open the active file in an adjacent editor group. Right-click a tab for **Split Right** or **Split Left**.
+In Nyte Code, click **Split Right** or press `⌘\`, or click **Split Down**, to open the active file in a new pane beside or below. A window holds up to 6 panes. **Open in Split Right** in the file tree's menu, or `⌥`-click on a file, opens it in a pane beside.
 
-- Each group maintains its own tab strip; the workbench tab bar reflects the most recently focused group.
-- Drag tabs or tree entries onto a group to move them, or onto its left/right edge to create a new split.
-- A file open in multiple groups shares a single buffer, so edits synchronize immediately.
-- **Close Group** closes all tabs in a group; empty groups close automatically.
+- Each pane maintains its own tab strip.
+- Drag a tab onto a pane to move it, or onto a pane's edge to create a new split. A pane whose last tab is dragged away closes.
+- A file open in multiple panes shares a single buffer, so edits synchronize immediately.
+- **Maximize Pane** gives one pane the window, and **Restore Pane** or `Escape` brings the others back. **Close Pane** closes the pane and its tabs.
 
-Split layout resets on app restart, reopening files in a single group.
+Panes are not kept: a window that opens again has one pane.
 
-## Inline git diff gutter [#changes]
+## Git [#changes]
 
-Lines differing from `HEAD` are marked in the gutter: green for added, blue for modified, red for deleted. Click a gutter mark to inspect the previous version and optionally **Revert**. Step between hunks with `⌥F3` and `⇧⌥F3`.
+In Nyte Code, **View Diff for** and the file's name, in the toolbar of a changed file, opens its diff against `HEAD` in a tab, **Unified** or **Split**. **Open Editable File** goes back to the file.
+
+**Show Changes** lists the changed files. Check a file to stage it, or uncheck it to unstage it. Clicking a file opens its diff, and the eraser discards its changes. The commit button commits what is staged, or every change when nothing is, and its label says which, such as **Commit 2 Staged** or **Commit 3 Files**. `⌘↵` in the message commits too. **Push** appears while the branch has commits to push or isn't published.
+
+The branch in the status bar opens **Branches**: click one to switch to it, or type a name in **New branch…** to make one.
+
+## Agents' edits [#review]
+
+In Nyte Code, lines that agents changed in a file are tinted until you keep or undo them. Edits wait across turns and never hold up a run. The status bar counts the files, as in **2 Files to Review**, and clicking it goes to the next edit.
+
+At an edit, **Keep** keeps it, **Undo** takes it out of the file, and the pencil opens a comment. A file's bar has **Keep File** and **Undo File**. Undoing a file an agent created, with nothing else in it, moves it to the Trash.
+
+| Shortcut     | Action                         |
+| ------------ | ------------------------------ |
+| `F7` / `⇧F7` | Next / previous edit to review |
+| `⌘Y`         | Keep the edit at the cursor    |
+| `⌥⌘N`        | Undo the edit at the cursor    |
+
+Your own saves, and what git changes as it switches branches, pulls, or rebases, are not marked as an agent's. Writes of another editor are.
 
 ## Tests [#tests]
 
@@ -115,7 +151,7 @@ macOS shows the desktop on `F11` unless that is turned off in Keyboard settings,
 
 **Starting.** Press `F5`, choose **Debug Test** in the right-click menu of a test's control, or click the bug above the text to debug the file. The file, and every file with a breakpoint in it, is saved first. A missing `js-debug` is offered as a download of 1.3 MB from GitHub. A missing `dlv` shows the command that installs it.
 
-**At a stop.** The line is marked in the editor, and the Debug panel has the call stack with library frames folded, the variables of the chosen frame, watch expressions, the threads or goroutines, and the program's output. The pencil on a variable sets its value. The field under the output evaluates an expression. Watch expressions, evaluated expressions, and new values run code in the program and can change it. Open **Breakpoints** and **Choose Exceptions** to pick the exceptions to stop at.
+**At a stop.** The line is marked in the editor, and the Debug panel has the call stack with library frames folded, the variables of the chosen frame, watch expressions, the threads or goroutines, and the program's output. The pencil on a variable sets its value. The field under the output evaluates an expression. Watch expressions, evaluated expressions, and new values run code in the program and can change it. Open **Breakpoints** and **Choose Exceptions…** to pick the exceptions to stop at.
 
 The panel says how a program ended, and that nothing stopped it when nothing did. When a file has changed since the program started, the panel says so, and a breakpoint set in it waits for **Restart**.
 
@@ -125,13 +161,34 @@ The panel says how a program ended, and that nothing stopped it when nothing did
 
 ## Sending code to chat [#add-to-chat]
 
-Select lines and click **Add to Chat** in the selection popover (or press `⇧⌘L`) to insert a line-range reference (such as `date.ts:12-18`) into the composer. Right-click the editor or a tab for **Add File to Chat**.
+In Nyte Code, select lines and press `⇧⌘L` (**Comment on Selection**) to write a comment under them. **Add to Chat** sends the lines and the comment to the chat. Right-click a tab, or a file in the file tree, for **Add File to Chat**.
+
+In the Editor tab, drag a file from the tree, or its tab, onto the composer to mention it.
+
+## Language features [#language]
+
+Hold `⌘` and click a name to go to its definition. Rest the pointer on a name for its type and documentation.
+
+| Shortcut           | Action                  |
+| ------------------ | ----------------------- |
+| `F12`              | Go to Definition        |
+| `⇧F12`             | Find All References     |
+| `⌘F12`             | Go to Implementations   |
+| `⇧⌥H`              | Show Call Hierarchy     |
+| `F2`               | Rename Symbol           |
+| `⌘.`               | Quick Fix…              |
+| `⇧⌥F`              | Format Document         |
+| `⌃Space` or `⌥Esc` | Trigger Suggestions     |
+| `⇧⌘Space`          | Trigger Parameter Hints |
+| `F1`               | Show the hover          |
+
+The Editor tab also takes JetBrains' keys: `⌘B` goes to the definition, `⇧⌘B` to the type definition, and `⌥Space` shows the definition in place.
 
 ## Language tools [#language-tools]
 
 In Nyte Code, the status bar has an item for the tools that serve the open file: its language server, and a linter and a formatter where the project installs them. It is an icon while they run, and says when one is starting, has failed, isn't installed, or is off because the folder isn't trusted.
 
-Click it for the list, with why a tool isn't running. **Trust Folder** trusts the folder, **Open** opens the config file a failed tool couldn't read, and **Restart All** starts the tools again.
+Click it for the list, with why a tool isn't running. **Trust Folder** trusts the folder, **Open** and the file's name opens the config file a failed tool couldn't read, and **Restart All** (**Restart** and the tool's name, when one runs) starts the tools again.
 
 Oxlint and Oxfmt run for TypeScript and JavaScript when they are in the project's `node_modules/.bin` and the folder is trusted. Oxlint's problems appear with TypeScript's, and its fixes with the quick fixes.
 
@@ -139,13 +196,17 @@ Saving formats the file with the project's own formatter, or with gofmt for Go. 
 
 The language name beside the item opens **Select Language Mode**, as does **Change Language Mode** in the command menu and the Edit menu, or `⌥⌘L`. Choosing a language colours the file as that language, on this Mac, also in the Editor tab of the main window. **Auto Detect** goes by the file's name again. The file's language tools still go by its name.
 
+**Problems** in Nyte Code's status bar, or `⇧⌘M`, lists the errors and warnings of the open files and of the files a chat's run changed. One that appeared during a run that goes on is listed under its chat, and left out of the counts until the run ends.
+
 ## Editor options [#options]
 
-Open **File options** (`…`) in the toolbar to configure:
+In the Editor tab, **File options** (`…`) in the toolbar has:
 
-- **Line Numbers**, **Word Wrap**, and **Git Blame**
-- **Move Side Panel Left** or **Right** (relocates file tree and search)
-- **Discard Changes** (reloads buffer from disk)
+- **Save File**, **Copy Path**, **Copy Relative Path**, and **Reveal in Finder**
+- **Git Blame**, which names who last changed the line under the cursor, below the text
+- **Discard Changes…** (reloads buffer from disk)
+
+**Settings › Editor** has **Line numbers**, **Word wrap**, **Format on save**, **Outline**, **Git blame**, and **Confirm before deleting files**.
 
 Markdown files open as a document. Turn on **Show Source** in **File options**, or press `⇧⌘V`, to edit the source.
 
