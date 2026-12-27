@@ -24,6 +24,7 @@
 - After a save that formats, or Format Document, the cursor stays on its line; it could jump to the end of what the formatter changed.
 - **Search in Folder** replaces. The chevron beside the search field opens a Replace field, each result shows its old text struck through and the new text beside it, and **Replace All** asks first. A match or a file can be replaced or dismissed on its own, and files that changed since the search are left as they were and named. Search finds every match on a line, not only the first.
 - The Changes panel lists **Staged** and **Changes** apart, and each opens its own diff. In that diff a checkbox on each hunk stages or unstages it, and selected line numbers stage, unstage or discard only those lines.
+- TypeScript content mappers run where a project's folder is trusted, so an import of a mapped file, such as `./users.sql`, has its types. Each such import was an error before. `"runExternalCode": false` in the `typescript` provider's `options` in `.nyte/code.json` turns them off.
 
 ### Desktop
 
@@ -38,10 +39,35 @@
 - Lines that a branch switch, a pull or a rebase brings into a file are no longer marked as an agent's edits, and Undo File leaves them.
 - Unsaved text of a file you delete, or of a new file you discard in Changes, is dropped with it.
 - Unsaved text whose folder is gone goes to a file of its own. Nyte says where it is, and you keep or discard it.
+- Chats from Nyte 0.3 come over the first time the server starts, in the background, the last used first. They keep their title, folder, model, files, pin and archive state. Subagents' and side chats stay behind. The old database isn't changed.
+- A chat row in the sidebar offers Pin and Archive on hover whatever its state. Settle takes Pin's place only in the list by status, and stays in the row's menu.
+- An edited message is one message in the chat. The count and arrows that moved between its versions are gone.
+- A steer waiting for the agent's next step can no longer be edited or removed: it is part of the chat once sent.
+- Stop sends the steers the run had not taken once it has stopped. They stay in the chat meanwhile, instead of moving to the queued tray and back.
+- The workbench's header has the same background as the terminal, file or diff under it. The window's tint showed through the header only.
+
+### iPhone
+
+- Terminals fill the screen in the desktop's colors, light and dark, with room for more columns. Output scrolls with momentum under the bars, and box drawing joins up.
+- Swipe between a folder's or a chat's terminals, or pick one in the bar at the bottom. The grid shows them all live; hold one to rename, stop, rerun or close it. Terminals opens the one you last looked at.
+- The bar above the keyboard is glass and has Option, Control C and a stick for the arrow keys: drag it, hold to repeat, and pull further to repeat faster.
+- Terminal options rename a terminal, change the text size, and give the size back to the Mac.
+- Return works in a terminal every time. It could do nothing once the keyboard had been up for a moment.
+- A localhost link keeps the same address on the phone each time it opens, and keeps loading after you leave Nyte and come back. Before, a link opened again could land on another port, and a page could stop loading once the app had been in the background.
+- A localhost link whose port nothing answers on says so, instead of opening Safari's error page. It needs a Mac on this version or later.
+- A localhost page's last bytes always arrive. The connection could close before them, which left some pages cut short or blank.
+- A link to `127.0.0.1` or `[::1]` reaches that address on the Mac. It could reach another program that listens on the same port of the other address.
+- A localhost page that is open when you leave Nyte keeps loading for about half a minute, as long as iOS lets the app run: long enough to switch apps and back, or to open the page in Safari.
+- A steer no longer reads as held while the Stop that sends it on is going.
 
 ### Server
 
+- `ports.forwards` lists the forwards that clients hold to ports through the server: the port and host, the device that asked, and how many connections each carries.
+- `ports.check` says whether the server can connect to a port.
 - `git.stage`, `git.unstage` and `git.discard` take `hunk`, to stage, unstage or throw away one hunk of a file's changes, or some of its lines. A file that changed since its patch was read is a conflict that changes nothing.
+- An agent can replace a whole file with its edit tool, so the change shows in the chat as an edit. It was refused before, and agents wrote the file from a shell command instead.
+- An agent that waits for a background job as if it were a subagent is told to read or stop it as a job, and that its result arrives as a message. The error it got before led agents to sleep in a shell command.
+- On models Nyte calls itself, the tool calls of one message run in order when one of them runs a command, changes something or asks you, so a build sees the edit made just before it. Reads and web searches on their own still run at once. Tools of an extension or an MCP server run at once unless the extension sets `execution_mode` to `sequential`.
 
 ## v0.4.4 — 2026-12-23
 
