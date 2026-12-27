@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { revealSelection, wholeLineSelection } from "./editor-selection.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
-import { latestValue } from "../editing/pierre-editor.ts";
+import { latestValue, showMarkers } from "../editing/pierre-editor.ts";
 import type { ItemEditor, ItemEditorCallbacks } from "./file-code-view.tsx";
 import { fileActions } from "./file-store.ts";
 import type { FileTab, FileTarget } from "./file-store.ts";
@@ -112,7 +112,7 @@ export function useEditorSession(input: {
     if (editor.getFile() === undefined || attached.current === editor) return;
     attached.current = editor;
     document.attached();
-    editor.setMarkers(input.markers());
+    showMarkers(editor, input.markers());
     showCaret(editor.getViewState().selections?.at(-1), navigation.current.revision);
 
     if (!showTarget(editor) && scrollTop.current > 0) {

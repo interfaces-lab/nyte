@@ -1,6 +1,7 @@
 import type { ContextMenuItem } from "@nyte-ai/ui/trees";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
+import { openPreview, opensInBrowser } from "../browser/browser-kind.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
@@ -53,6 +54,12 @@ export function ExplorerRowMenu({
       label: "Open File",
       run: () => fileActions.open(explorer.viewKey, { path }),
     },
+    item.kind === "file" &&
+      opensInBrowser(path) && {
+        kind: "item",
+        label: "Open in Browser",
+        run: () => openPreview(explorer.viewKey, path),
+      },
     { kind: "item", label: "New File\u2026", run: () => startNaming("file", folder) },
     { kind: "item", label: "New Folder\u2026", run: () => startNaming("folder", folder) },
     { kind: "separator", id: "after-new" },

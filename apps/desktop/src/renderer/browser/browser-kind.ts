@@ -1,6 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { previewUrl } from "../../shared/file-preview.ts";
+import { shownHost } from "../lib/hosts-bridge.ts";
 import { defineTabKind } from "../workbench/kinds.ts";
 import type { OfKind } from "../workbench/kinds.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
@@ -44,6 +45,10 @@ export function openUrl(view: WorkbenchViewKey, url: string, activate = true): v
     tab: { id: crypto.randomUUID(), kind: "browser", url, surface: null },
     activate,
   });
+}
+
+export function opensInBrowser(path: string): boolean {
+  return browserBridge() !== undefined && shownHost() === null && /\.html?$/iu.test(path);
 }
 
 export function openPreview(view: WorkbenchViewKey, path: string): void {

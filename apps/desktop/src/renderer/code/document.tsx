@@ -74,6 +74,7 @@ import {
   fileEditor,
   fileEditorOptions,
   latestValue,
+  showMarkers,
 } from "../editing/pierre-editor.ts";
 import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
@@ -246,7 +247,7 @@ function DocumentSession(
     const markers = diagnosticMarkers(diagnosticItems);
 
     markersRef.current = markers;
-    getEditor()?.setMarkers(markers);
+    showMarkers(getEditor(), markers);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- getEditor reads a ref
   }, [diagnosticItems]);
 
@@ -686,7 +687,7 @@ function DocumentCodeView({
       review.caretMoved(selections);
     },
     onAttach: (editor) => {
-      if (markersRef.current.length > 0) editor.setMarkers(markersRef.current);
+      if (markersRef.current.length > 0) showMarkers(editor, markersRef.current);
       if (editor.type === "file") {
         review.attached();
         tests?.attached();

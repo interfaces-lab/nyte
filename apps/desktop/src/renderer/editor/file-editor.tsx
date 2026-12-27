@@ -50,7 +50,7 @@ import { LanguageOffBar } from "../language/language-off.tsx";
 import type { IntellisenseController } from "../language/intellisense.ts";
 import { servedLanguage } from "../language/languages.ts";
 import { IntellisensePopups } from "../language/popups.tsx";
-import { fileEditor, latestValue } from "../editing/pierre-editor.ts";
+import { fileEditor, latestValue, showMarkers } from "../editing/pierre-editor.ts";
 import { workbenchKeyCommand } from "./editor-keys.ts";
 import { LanguageBar } from "./language-bar.tsx";
 import { holdDocument } from "./open-documents.ts";
@@ -371,7 +371,7 @@ function TextFileEditor({
     connection,
     address,
     followed: !file.external && servedLanguage(file.path) !== undefined,
-    show: (found) => session.attached.current?.setMarkers(found),
+    show: (found) => showMarkers(session.attached.current, found),
   });
 
   const goTo = (path: string, line: number, column: number): void =>

@@ -1,6 +1,13 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@nyte-ai/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@nyte-ai/ui/context-menu";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Tabs } from "@nyte-ai/ui/tabs";
@@ -11,6 +18,8 @@ import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import { mentionFileAt } from "../lib/use-folder-files.ts";
+import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { opensInBrowser } from "../browser/browser-kind.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { editorTabStyles as styles } from "../editing/editor-tabs.stylex.ts";
@@ -24,7 +33,10 @@ export function EditorTabs(input: {
   readonly path?: ReactNode;
   readonly view?: ReactNode;
   readonly actions?: ReactNode;
+  readonly onOpenInBrowser: (file: FileTab) => void;
+  readonly onCopyPath: (path: string) => void;
 }): ReactElement {
+  const bridge = getShellBridge();
   const selected = input.active?.id;
   const [room, attachStrip, watchSize] = useTabRoom(measureFiles);
   const inactive = input.tabs.filter((file) => file.id !== selected).map((file) => file.id);
@@ -54,9 +66,8 @@ export function EditorTabs(input: {
 
             if (overflow.has(file.id)) return null;
 
-            return (
+            const item = (
               <span
-                key={file.id}
                 ref={active ? watchSize : undefined}
                 role="presentation"
                 data-editor-file={file.id}
@@ -109,6 +120,37 @@ export function EditorTabs(input: {
                   />
                 </span>
               </span>
+            );
+
+            return (
+              <ContextMenu key={file.id}>
+                <ContextMenuTrigger render={item} />
+                <ContextMenuContent aria-label={`${file.displayPath} actions`}>
+                  {opensInBrowser(file.path) && (
+                    <>
+                      <ContextMenuItem icon="globe" onClick={() => input.onOpenInBrowser(file)}>
+                        Open in Browser
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                    </>
+                  )}
+                  <ContextMenuItem icon="copy" onClick={() => input.onCopyPath(file.path)}>
+                    Copy Path
+                  </ContextMenuItem>
+                  {canReveal() && (
+                    <ContextMenuItem
+                      icon="folder-open"
+                      onClick={() => void bridge.revealInFolder(file.path)}
+                    >
+                      {revealLabel(bridge.platform)}
+                    </ContextMenuItem>
+                  )}
+                  <ContextMenuSeparator />
+                  <ContextMenuItem icon="x" onClick={() => input.onClose(file.id)}>
+                    Close Tab
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             );
           })}
         </Tabs.List>

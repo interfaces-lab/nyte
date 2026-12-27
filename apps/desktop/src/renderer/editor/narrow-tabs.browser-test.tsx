@@ -8,7 +8,16 @@ const VIEW = "/tmp/nyte-narrow-tabs-test";
 function Strip() {
   const { tabs, active } = useFileTabs(VIEW);
 
-  return <EditorTabs viewKey={VIEW} tabs={tabs} active={active} onClose={() => undefined} />;
+  return (
+    <EditorTabs
+      viewKey={VIEW}
+      tabs={tabs}
+      active={active}
+      onClose={() => undefined}
+      onOpenInBrowser={() => undefined}
+      onCopyPath={() => undefined}
+    />
+  );
 }
 
 export async function run(): Promise<string> {
