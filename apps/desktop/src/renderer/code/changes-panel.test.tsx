@@ -31,10 +31,12 @@ const unmounts: (() => void)[] = [];
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("requestIdleCallback", () => 0);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(28);
 });
 
 afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   setCommitMessage("/repo", "");
@@ -104,6 +106,7 @@ async function draw(element: ReactElement): Promise<() => void> {
 
 async function openChanges(server: ReturnType<typeof gitServer>, change: Partial<WorkspaceChange>) {
   const feed = createWorkspaceFeed(server.connection, "/repo");
+  const opened = vi.fn();
   unmounts.push(feed.start());
 
   const panel = (): Promise<() => void> =>
@@ -112,8 +115,8 @@ async function openChanges(server: ReturnType<typeof gitServer>, change: Partial
         connection={server.connection}
         feed={feed}
         folder="/repo"
-        activePath={null}
-        onOpenDiff={() => undefined}
+        active={undefined}
+        onOpenDiff={opened}
       />,
     );
 
@@ -121,7 +124,7 @@ async function openChanges(server: ReturnType<typeof gitServer>, change: Partial
   await act(async () => server.watches[0]?.send({ repository: REPOSITORY, ...change }));
   await settle();
 
-  return { feed, unmount, reopen: panel };
+  return { feed, unmount, reopen: panel, opened };
 }
 
 function button(name: string | RegExp): HTMLButtonElement {
@@ -315,19 +318,36 @@ test("a commit leaves the caret in the message field", async () => {
   expect(document.activeElement).toBe(field());
 });
 
-test("a partly staged file is half ticked, and a click stages the rest", async () => {
+test("a partly staged file is under Staged and under Changes, and each row opens its own diff", async () => {
   const server = gitServer();
-  await openChanges(server, {
-    files: [file("a.ts", { index: "modified", worktree: "modified" })],
+  const { opened } = await openChanges(server, {
+    files: [file("a.ts", { index: "modified", worktree: "modified" }), file("b.ts")],
   });
-  const box = document.querySelector<HTMLElement>('[aria-label="Stage a.ts"]');
+  const rows = [...document.querySelectorAll('[role="listitem"]')].map((row) => row.textContent);
 
-  expect(box?.getAttribute("aria-checked")).toBe("mixed");
-  await act(async () => box?.click());
+  expect(rows).toEqual(["Staged1", "a.tsM", "Changes2", "a.tsM", "b.tsM"]);
+  expect(button("Commit 1 Staged")).toBeDefined();
+
+  const box = (name: string) => document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
+  expect(box("Unstage a.ts")?.getAttribute("aria-checked")).toBe("true");
+  expect(box("Stage a.ts")?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => box("Stage a.ts")?.click());
   expect(server.calls.at(-1)).toEqual({
     method: "git.stage",
     params: { folder: "/repo", paths: ["a.ts"] },
   });
+  await act(async () => box("Unstage a.ts")?.click());
+  expect(server.calls.at(-1)).toEqual({
+    method: "git.unstage",
+    params: { folder: "/repo", paths: ["a.ts"] },
+  });
+
+  await act(async () => button("Open staged diff for a.ts").click());
+  await act(async () => button("Open unstaged diff for a.ts").click());
+  expect(opened.mock.calls).toEqual([
+    ["a.ts", { scope: "staged", inSplit: false, preview: true }],
+    ["a.ts", { scope: "unstaged", inSplit: false, preview: true }],
+  ]);
 });
 
 test("a renamed file is unstaged and discarded under both its names", async () => {
@@ -342,11 +362,11 @@ test("a renamed file is unstaged and discarded under both its names", async () =
       }),
     ],
   });
-  expect(document.querySelector("[data-change-path]")?.textContent).toContain(
+  expect(document.querySelector("[data-change-key]")?.textContent).toContain(
     "new.tslib · was old.ts",
   );
   await act(async () =>
-    document.querySelector<HTMLElement>('[aria-label="Stage lib/new.ts"]')?.click(),
+    document.querySelector<HTMLElement>('[aria-label="Unstage lib/new.ts"]')?.click(),
   );
   const both = { folder: "/repo", paths: ["lib/new.ts", "old.ts"] };
   expect(server.calls.at(-1)).toEqual({ method: "git.unstage", params: both });
@@ -456,6 +476,40 @@ test("a diff in a subfolder of the repository is asked for by its path in the re
     paths: ["src/a.ts"],
   });
   expect(document.body.textContent).toContain("The file is empty.");
+});
+
+test("a staged diff compares HEAD with the index, and an unstaged one the index with the work tree", async () => {
+  const server = gitServer({ "git.patches": () => ({ patches: [] }) });
+  const feed = createWorkspaceFeed(server.connection, "/repo");
+  unmounts.push(feed.start());
+  await act(async () =>
+    server.watches[0]?.send({
+      repository: REPOSITORY,
+      files: [file("a.ts", { index: "modified" })],
+    }),
+  );
+
+  for (const scope of ["staged", "unstaged"] as const) {
+    await draw(
+      <DiffDocumentView
+        connection={server.connection}
+        feed={feed}
+        folder="/repo"
+        path="a.ts"
+        scope={scope}
+        diffStyle="unified"
+        settings={deviceSettings}
+        onOpenFile={() => undefined}
+      />,
+    );
+    expect(document.body.textContent).toContain(`No ${scope} changes in a.ts.`);
+  }
+  expect(
+    server.calls.filter((call) => call.method === "git.patches").map((call) => call.params),
+  ).toEqual([
+    { folder: "/repo", old: "HEAD", new: "index", paths: ["a.ts"] },
+    { folder: "/repo", old: "index", new: "worktree", paths: ["a.ts"] },
+  ]);
 });
 
 test("a push that fails after its popover closed is told in a toast", async () => {

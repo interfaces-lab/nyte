@@ -65,6 +65,7 @@ export type CodeTab =
       readonly kind: "diff";
       readonly path: string;
       readonly style: "unified" | "split";
+      readonly scope?: "staged" | "unstaged";
       readonly preview?: boolean;
     };
 

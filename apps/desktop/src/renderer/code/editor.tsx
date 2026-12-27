@@ -232,7 +232,7 @@ export function EditorPane({
 
   usePaneFocusTarget(() => {
     if (active?.kind === "file") opened.current.get(active.path)?.focus();
-    else if (active?.kind === "diff") diffs.current.get(active.path)?.focus();
+    else if (active?.kind === "diff") diffs.current.get(tabKey(active))?.focus();
     else if (active?.kind === "terminal") {
       terminalHost(active.id).querySelector("textarea")?.focus({ preventScroll: true });
     } else openFileButton.current?.focus();
@@ -354,7 +354,7 @@ export function EditorPane({
                     tab.kind === "terminal"
                       ? `${tab.title}, terminal`
                       : tab.kind === "diff"
-                        ? `${tab.path}, diff`
+                        ? `${tab.path}, ${tab.scope ?? "diff"}`
                         : `${tab.path}${tab.path.startsWith("/") ? ", read-only" : ""}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${found === 0 ? "" : `, ${plural(found, "error")}`}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
 
                   const at = tabs.indexOf(tab);
@@ -432,7 +432,9 @@ export function EditorPane({
                         {inFolder !== undefined && (
                           <span {...props(styles.suffix, styles.folder)}>{inFolder}</span>
                         )}
-                        {tab.kind === "diff" && <span {...props(styles.suffix)}>diff</span>}
+                        {tab.kind === "diff" && (
+                          <span {...props(styles.suffix)}>{tab.scope ?? "diff"}</span>
+                        )}
                         {toReview !== undefined && toReview > 0 && (
                           <span {...props(styles.suffix)}>{toReview} to review</span>
                         )}
@@ -742,15 +744,16 @@ export function EditorPane({
                     <TerminalSlot host={terminalHost(tab.id)} />
                   ) : (
                     <DiffDocumentView
-                      key={tab.path}
+                      key={key}
                       feed={feed}
                       ref={(handle) => {
-                        if (handle === null) diffs.current.delete(tab.path);
-                        else diffs.current.set(tab.path, handle);
+                        if (handle === null) diffs.current.delete(key);
+                        else diffs.current.set(key, handle);
                       }}
                       connection={connection}
                       folder={folder}
                       path={tab.path}
+                      scope={tab.scope}
                       diffStyle={tab.style}
                       active={shownPanel && focused}
                       settings={settings}

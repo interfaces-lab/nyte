@@ -14,6 +14,9 @@ export { findPane, focusedPane, listPanes };
 
 export type DiffStyle = "unified" | "split";
 
+/** What a diff opened from the Changes panel compares: HEAD with the index, or the index with the work tree. */
+export type DiffScope = "staged" | "unstaged";
+
 export type DocumentTab =
   | {
       readonly kind: "file";
@@ -28,6 +31,8 @@ export type DocumentTab =
       readonly kind: "diff";
       readonly path: string;
       readonly style: DiffStyle;
+      /** Left out, the diff is of HEAD with the work tree. */
+      readonly scope?: DiffScope;
       readonly preview?: boolean;
     };
 
@@ -70,9 +75,11 @@ export function applyLayoutAction(
 }
 
 export function tabKey(
-  tab: Pick<DocumentTab, "kind" | "path"> | Pick<TerminalTab, "kind" | "id">,
+  tab:
+    | (Pick<DocumentTab, "kind" | "path"> & { readonly scope?: DiffScope | undefined })
+    | Pick<TerminalTab, "kind" | "id">,
 ): string {
-  return tab.kind === "terminal" ? `terminal:${tab.id}` : `${tab.kind}:${tab.path}`;
+  return tab.kind === "terminal" ? `terminal:${tab.id}` : `${tab.scope ?? tab.kind}:${tab.path}`;
 }
 
 /** A file's tab. The server of a file outside the folder is the one of the file the user came from. */

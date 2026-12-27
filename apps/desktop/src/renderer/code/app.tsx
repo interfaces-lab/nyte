@@ -219,7 +219,7 @@ export function App({
   const shownTabKey =
     shownTab === undefined
       ? ""
-      : `${shownTab.kind === "diff" ? shownTab.style : shownTab.kind}:${shownTab.path}`;
+      : `${shownTab.kind === "diff" ? shownTab.style : ""}:${tabKey(shownTab)}`;
 
   const activeSlot =
     currentTab?.kind === "file" ? documentSlotKey(activePane.id, currentTab.path) : undefined;
@@ -597,6 +597,7 @@ export function App({
   const openDiff = (
     path: string,
     options: {
+      readonly scope?: Extract<Tab, { readonly kind: "diff" }>["scope"];
       readonly inSplit?: boolean;
       readonly paneId?: string;
       readonly preview?: boolean;
@@ -607,6 +608,7 @@ export function App({
         kind: "diff",
         path,
         style: settings.diffStyle.get(),
+        scope: options.scope,
         ...(options.preview === true ? { preview: true } : {}),
       },
       options,
@@ -740,7 +742,7 @@ export function App({
                   connection={connection}
                   feed={feed}
                   folder={folder}
-                  activePath={activePath}
+                  active={currentTab}
                   onOpenDiff={(path, options) => openDiff(path, options)}
                 />
               )}

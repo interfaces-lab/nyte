@@ -17,7 +17,7 @@ export function codeWindowUrl(href: string, place: CodeWindowPlace): string {
     const tab: DocumentTab =
       shown.kind === "file"
         ? { kind: "file", path: shown.path, from: shown.from }
-        : { kind: "diff", path: shown.path, style: shown.style };
+        : { kind: "diff", path: shown.path, style: shown.style, scope: shown.scope };
 
     url.searchParams.set("tab", JSON.stringify(tab));
   }

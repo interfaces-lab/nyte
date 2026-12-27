@@ -53,6 +53,22 @@ function counter(): () => string {
 }
 
 describe("split layout", () => {
+  test("a file's staged and unstaged diffs are tabs of their own", () => {
+    let layout = openTab(createLayout(counter()), {
+      kind: "diff",
+      path: "a.ts",
+      style: "unified",
+      scope: "staged",
+    });
+    layout = openTab(layout, { kind: "diff", path: "a.ts", style: "unified", scope: "unstaged" });
+    layout = openTab(layout, { kind: "diff", path: "a.ts", style: "unified", scope: "staged" });
+
+    expect(focusedPane(layout).content).toMatchObject({
+      tabs: [{ scope: "staged" }, { scope: "unstaged" }],
+      activeKey: "staged:a.ts",
+    });
+  });
+
   test("a file outside the folder keeps the file that led there, through another one outside and when its tab is pinned", () => {
     const library = "/go/src/testing/testing.go";
     const first = fileTab(library, { line: 7, preview: true }, { kind: "file", path: "a_test.go" });

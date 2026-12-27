@@ -33,7 +33,12 @@ function answering(change: WorkspaceChanged | undefined, sides: unknown = {}) {
 }
 
 const read = (change: WorkspaceChanged | undefined, sides?: unknown, path = "a.ts") =>
-  readDiff(answering(change, sides).connection, { folder: "/r", path, old: "HEAD" });
+  readDiff(answering(change, sides).connection, {
+    folder: "/r",
+    path,
+    old: "HEAD",
+    new: "worktree",
+  });
 
 test("a diff without lines says why", async () => {
   expect(await read(undefined)).toEqual({ kind: "unchanged" });

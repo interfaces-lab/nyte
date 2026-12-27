@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceChanged } from "@nyte-ai/sdk/server";
 import { EMPTY_TREE, namesRepository, patchContent } from "@nyte-ai/sdk/view";
+import type { GitComparison } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
@@ -27,7 +28,7 @@ import { toRepoPath } from "./git.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
-import type { DiffStyle } from "./split-layout.ts";
+import type { DiffScope, DiffStyle } from "./split-layout.ts";
 
 const SHADOW_CSS = `
 ${PIERRE_TOKEN_CSS}
@@ -59,7 +60,7 @@ function noticeWithoutLines(change: WorkspaceChanged): string {
 
 export async function readDiff(
   connection: Pick<Connection, "call">,
-  input: { readonly folder: string; readonly path: string; readonly old: string },
+  input: { readonly folder: string; readonly path: string } & GitComparison,
 ): Promise<DiffLoad> {
   const { folder, path, old } = input;
 
@@ -70,7 +71,7 @@ export async function readDiff(
   const { patches } = await connection.call("git.patches", {
     folder,
     old,
-    new: "worktree",
+    new: input.new,
     paths: [path],
   });
 
@@ -87,14 +88,14 @@ export async function readDiff(
     case "empty":
       return { kind: "notice", text: noticeWithoutLines(change) };
     case "text": {
-      const diffs = patchDiffs(change, "worktree");
+      const diffs = patchDiffs(change, input.new);
 
       return diffs.some((diff) => diff.hunks.length > 0)
         ? { kind: "ready", id: change.id, diffs }
         : { kind: "notice", text: noticeWithoutLines(change) };
     }
     case "conflicted": {
-      const sides = await connection.call("git.file", { folder, old, new: "worktree", path });
+      const sides = await connection.call("git.file", { folder, old, new: input.new, path });
 
       if (sides.old?.binary === true || sides.new?.binary === true) {
         return { kind: "notice", text: "This is a binary file, so there are no lines to show." };
@@ -102,7 +103,7 @@ export async function readDiff(
 
       return sides.old?.truncated === true || sides.new?.truncated === true
         ? tooLarge(SIDE_LIMIT)
-        : { kind: "ready", id: change.id, diffs: [fileDiff(change, sides, "worktree")] };
+        : { kind: "ready", id: change.id, diffs: [fileDiff(change, sides, input.new)] };
     }
 
     default: {
@@ -145,6 +146,7 @@ export function DiffDocumentView({
   feed,
   folder,
   path,
+  scope,
   diffStyle,
   settings,
   active = false,
@@ -155,6 +157,7 @@ export function DiffDocumentView({
   readonly feed: Pick<WorkspaceFeed, "subscribe" | "get">;
   readonly folder: string;
   readonly path: string;
+  readonly scope?: DiffScope | undefined;
   readonly diffStyle: DiffStyle;
   readonly settings: DeviceSettings;
   readonly active?: boolean;
@@ -170,15 +173,23 @@ export function DiffDocumentView({
   const wordWrap = useDeviceSetting(settings.fileWordWrap);
   const codeFontSize = useDeviceSetting(settings.codeFontSize);
   const highlighter = useCodeHighlighterOptions();
-  const old = repository?.head === undefined ? EMPTY_TREE : "HEAD";
+  const head = repository?.head === undefined ? EMPTY_TREE : "HEAD";
+  const old = scope === "unstaged" ? "index" : head;
+  const against = scope === "staged" ? "index" : "worktree";
   const changed = changes.find((file) => file.path === path);
 
   const version =
     changed === undefined ? (git.unlisted > 0 ? git.cursor : "unchanged") : changed.id;
 
   const read = useRead(
-    git.read ? [folder, path, old, version, String(attempt)].join("\u0000") : undefined,
-    async () => readDiff(connection, { folder, path: toRepoPath(path, folder, repository), old }),
+    git.read ? [folder, path, old, against, version, String(attempt)].join("\u0000") : undefined,
+    async () =>
+      readDiff(connection, {
+        folder,
+        path: toRepoPath(path, folder, repository),
+        old,
+        new: against,
+      }),
   );
 
   const load = read.data;
@@ -221,7 +232,9 @@ export function DiffDocumentView({
     return (
       <div {...props(styles.state)}>
         <p {...props(styles.message)}>
-          {load.kind === "unchanged" ? `No uncommitted changes in ${path}.` : load.text}
+          {load.kind === "unchanged"
+            ? `No ${scope ?? "uncommitted"} changes in ${path}.`
+            : load.text}
         </p>
         {changed?.status !== "deleted" && !namesRepository(path) && (
           <Button size="sm" variant="outline" onClick={() => onOpenFile(path)}>

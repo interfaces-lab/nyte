@@ -9,7 +9,6 @@ import {
   revertConfirmation,
   revertPaths,
   revertTarget,
-  stagedState,
   trustForCommit,
 } from "@nyte-ai/sdk/view";
 import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
@@ -19,7 +18,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Textarea } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -47,17 +46,27 @@ import {
   toLocalPath,
   toRepoPath,
 } from "./git.ts";
+import type { DiffScope, Tab } from "./split-layout.ts";
 import type { GitReading, WorkspaceFeed } from "./workspace-feed.ts";
 
 export interface ChangesPanelProps {
   readonly connection: Connection;
   readonly feed: WorkspaceFeed;
   readonly folder: string;
-  readonly activePath: string | null;
+  /** The tab in front, whose rows are shown selected. */
+  readonly active: Tab | undefined;
   readonly onOpenDiff: (
     path: string,
-    options: { readonly inSplit: boolean; readonly preview: boolean },
+    options: { readonly scope: DiffScope; readonly inSplit: boolean; readonly preview: boolean },
   ) => void;
+}
+
+type ChangesRow =
+  | { readonly kind: "section"; readonly title: string; readonly count: number }
+  | { readonly kind: "file"; readonly file: WorkspaceFile; readonly scope: DiffScope };
+
+function rowKey(entry: ChangesRow): string {
+  return entry.kind === "section" ? entry.title : `${entry.scope}:${entry.file.path}`;
 }
 
 function statusBadge(file: WorkspaceFile): { readonly letter: string; readonly tint: Tint } {
@@ -144,7 +153,7 @@ export function ChangesPanel({
   connection,
   feed,
   folder,
-  activePath,
+  active,
   onOpenDiff,
 }: ChangesPanelProps): ReactElement {
   const { repository, changes, git } = useSyncExternalStore(feed.subscribe, feed.get);
@@ -162,6 +171,27 @@ export function ChangesPanel({
   const ahead = repository?.upstream?.ahead ?? 0;
   const behind = repository?.upstream?.behind ?? 0;
   const branchName = repository === null ? undefined : branchLabel(repository);
+  const activePath = active?.kind === "terminal" ? undefined : active?.path;
+  const activeScope = active?.kind === "diff" ? active.scope : undefined;
+  const staged = changes.filter((file) => hasStagedChanges(file) && file.conflict === undefined);
+  const stagedCount = staged.length + git.unlistedStaged;
+  const unstaged = changes.filter(
+    (file) => (file.worktree ?? "") !== "" || file.conflict !== undefined,
+  );
+  const rows: readonly ChangesRow[] = [
+    ...(stagedCount === 0
+      ? []
+      : [
+          { kind: "section", title: "Staged", count: stagedCount } satisfies ChangesRow,
+          ...staged.map((file): ChangesRow => ({ kind: "file", file, scope: "staged" })),
+        ]),
+    {
+      kind: "section",
+      title: "Changes",
+      count: unstaged.length + git.unlisted - git.unlistedStaged,
+    },
+    ...unstaged.map((file): ChangesRow => ({ kind: "file", file, scope: "unstaged" })),
+  ];
 
   const canCommit =
     message.trim() !== "" &&
@@ -237,15 +267,25 @@ export function ChangesPanel({
       return;
     }
 
-    const at = changes.findIndex((change) => change.path === file.path);
-    focusAfterDiscard.current = (changes[at + 1] ?? changes[at - 1])?.path;
+    const other = (entry: ChangesRow): boolean =>
+      entry.kind === "file" && entry.file.path !== file.path;
+    const at = rows.findIndex((entry) => rowKey(entry) === focusAfterDiscard.current);
+    const next = rows.slice(at + 1).find(other) ?? rows.slice(0, at).findLast(other);
+    focusAfterDiscard.current = next === undefined ? undefined : rowKey(next);
     discardDialog.close();
   };
 
   const rowToFocus = (): HTMLElement | null =>
-    [...(root.current?.querySelectorAll<HTMLElement>("[data-change-path]") ?? [])]
-      .find((row) => row.dataset.changePath === focusAfterDiscard.current)
+    [...(root.current?.querySelectorAll<HTMLElement>("[data-change-key]") ?? [])]
+      .find((element) => element.dataset.changeKey === focusAfterDiscard.current)
       ?.querySelector<HTMLElement>('[data-slot="row-primary"]') ?? messageField.current;
+
+  const sectionHeader = (title: string, count: number): ReactElement => (
+    <div {...props(styles.sectionHeader)}>
+      <span>{title}</span>
+      <span {...props(styles.count)}>{count}</span>
+    </div>
+  );
 
   if (!git.read && git.failure === null) return <div {...props(styles.root)} />;
 
@@ -342,29 +382,30 @@ export function ChangesPanel({
           />
         )}
       </div>
-      <div {...props(styles.sectionHeader)}>
-        <span>Changes</span>
-        <span {...props(styles.count)}>{changes.length + git.unlisted}</span>
-      </div>
       {changes.length === 0 ? (
-        git.failure === null && (
-          <p {...props(styles.empty)}>
-            {git.outside.length === 0
-              ? "Working tree is clean"
-              : `No changes in ${baseName(folder)}`}
-          </p>
-        )
+        <>
+          <div {...props(styles.headerInset)}>{sectionHeader("Changes", git.unlisted)}</div>
+          {git.failure === null && (
+            <p {...props(styles.empty)}>
+              {git.outside.length === 0
+                ? "Working tree is clean"
+                : `No changes in ${baseName(folder)}`}
+            </p>
+          )}
+        </>
       ) : (
         <VirtualList
           aria-label="Changes"
-          items={changes}
-          getItemKey={(file) => file.path}
+          items={rows}
+          getItemKey={rowKey}
           xstyle={styles.list}
-          renderItem={(file) => {
-            const staged = stagedState(file);
+          renderItem={(entry) => {
+            if (entry.kind === "section") return sectionHeader(entry.title, entry.count);
+            const { file, scope } = entry;
+            const inIndex = scope === "staged";
             const badge = statusBadge(file);
-            const selected = file.path === activePath;
             const nested = namesRepository(file.path);
+            const selected = file.path === activePath && (activeScope ?? scope) === scope;
 
             const place = [
               parentPath(file.path),
@@ -381,24 +422,26 @@ export function ChangesPanel({
                 revealActions
                 selected={selected}
                 title={file.path}
-                data-change-path={file.path}
+                data-change-key={rowKey(entry)}
               >
                 <Row.Leading>
                   <Checkbox
-                    aria-label={`Stage ${file.path}`}
-                    title={staged === "partly" ? "Partly staged. Stage the rest." : undefined}
-                    checked={staged === "staged"}
-                    indeterminate={staged === "partly"}
+                    aria-label={`${inIndex ? "Unstage" : "Stage"} ${file.path}`}
+                    checked={inIndex}
                     onCheckedChange={(checked) => toggleStage(file, checked)}
                   />
                 </Row.Leading>
                 <Row.Primary
-                  aria-label={`Open diff for ${file.path}`}
+                  aria-label={`Open ${inIndex ? "staged" : "unstaged"} diff for ${file.path}`}
                   onClick={(event) =>
-                    onOpenDiff(file.path, { inSplit: event.altKey, preview: !event.altKey })
+                    onOpenDiff(file.path, {
+                      scope,
+                      inSplit: event.altKey,
+                      preview: !event.altKey,
+                    })
                   }
                   onDoubleClick={(event) =>
-                    onOpenDiff(file.path, { inSplit: event.altKey, preview: false })
+                    onOpenDiff(file.path, { scope, inSplit: event.altKey, preview: false })
                   }
                 >
                   <FileTypeIcon path={file.path} />
@@ -420,7 +463,7 @@ export function ChangesPanel({
                     aria-label={`Discard changes in ${file.path}`}
                     onClick={() => {
                       setDiscardError(null);
-                      focusAfterDiscard.current = file.path;
+                      focusAfterDiscard.current = rowKey(entry);
                       discardDialog.openWithPayload(file);
                     }}
                   />
@@ -500,13 +543,14 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     gap: space.s1_5,
-    paddingInline: space.s3,
-    paddingBlockStart: space.s1,
+    height: row.heightMd,
+    paddingInline: space.s1_5,
     color: role.contentTertiary,
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
     fontWeight: type.weightMedium,
   },
+  headerInset: { paddingInline: space.s1_5 },
   count: { fontVariantNumeric: "tabular-nums" },
   list: { flex: 1, paddingInline: space.s1_5, paddingBlockEnd: space.s2 },
   badge: {
