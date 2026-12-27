@@ -62,5 +62,5 @@ Popups use `floatingMotion`. Follow the `animate` skill for custom transitions.
 
 ## Review checklist
 
-- Never start a dev server. Inspect existing running windows read-only or request screenshots from the user.
+- Look at the change in a running window. Use one that is already open, or start one as `apps/desktop/AGENTS.md` says. Never change the user's own window or its chats.
 - Verify Glass and Classic (Reduce Transparency), light and dark modes, Increase Contrast, and forced colors.
