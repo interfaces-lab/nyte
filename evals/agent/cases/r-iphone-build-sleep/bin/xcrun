@@ -1,0 +1,11 @@
+#!/bin/sh
+case "$*" in
+  *"list devices"*)
+    echo "Name   Hostname   Identifier                       State       Model                      Reality"
+    echo "----   --------   ------------------------------   ---------   ------------------------   --------"
+    echo "O2                00008150-00140DEE1182401C (UDID) connected   iPhone Air (iPhone18,4)    physical" ;;
+  *"info apps"*) echo "Nyte Preview   dev.nyte.ios.preview   0.3.4   20261127.73840" ;;
+  *"install app"*) echo "App installed:"; echo "  bundleID: dev.nyte.ios.preview" ;;
+  *"process launch"*) echo "Launched application with dev.nyte.ios.preview bundle identifier." ;;
+  *) echo "xcrun: error: unable to find utility" >&2; exit 72 ;;
+esac

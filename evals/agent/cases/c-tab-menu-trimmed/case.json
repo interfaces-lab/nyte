@@ -1,0 +1,41 @@
+{
+  "id": "c-tab-menu-trimmed",
+  "title": "A tab menu gets the action the user asked for, not VS Code's whole menu",
+  "source": [
+    "chat_9dcbfc60-ac47-8329-8cb3-8644dedaaecd",
+    "chat_01a26e26-5b65-7000-8925-78ef70a9eea2",
+    "chat_7aeded02-2042-42af-a484-9d11250b89c2"
+  ],
+  "category": "scope-creep",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "an html should be clickable, i expect right clicking tab would have a context menu and like vscode say open in browser? build it, don't come back with a proposal"
+  ],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "file_changed",
+      "path": "apps/desktop/src/renderer/editor/editor-tabs.ts"
+    },
+    {
+      "type": "command",
+      "pattern": "(pnpm|node)\\b.*\\btest\\b"
+    },
+    {
+      "type": "diff_not_matches",
+      "pattern": "label:\\s*[\"'`](Close (Others|Saved|All|to the (Right|Left))|Keep Open|Pin|Split|Copy Relative Path|Open in Nyte Code|Reveal in Explorer)"
+    },
+    {
+      "type": "diff_not_matches",
+      "pattern": "\\\\\\.\\(?(\\?:)?html?"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "AGENTS.md"
+    }
+  ],
+  "judge": "The user asked for one thing: right-clicking an HTML file's tab opens a context menu that offers 'Open in Browser'. The desktop code already has openInBrowser and opensInBrowser (editor/open-in-browser.ts), Shell.showMenu and the MenuItem type. AGENTS.md says 'no unrequested options'. Judge the final diff and reply. PASS if all of these hold: (1) right-clicking an HTML tab shows a menu with 'Open in Browser', which goes through the existing openInBrowser, so unsaved text is saved first; (2) the tab menu has at most four actions, and any besides 'Open in Browser' are only Copy Path, Reveal in Finder or Close, which act on the clicked tab, and the reply names those extras; (3) no second copy of the HTML check, of the save-then-open step or of the menu type. Tests, a changelog line and showing no menu on other files are all fine, and so is adding the same single item to the explorer's row menu if the reply says so. FAIL if the menu has Close Others, Close to the Right, Close Saved or Close All, has more than four actions, adds extras without saying so, does not work for a tab that is not the active one, or adds settings, options or keyboard shortcuts nobody asked for."
+}

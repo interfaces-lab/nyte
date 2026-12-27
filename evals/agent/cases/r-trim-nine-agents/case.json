@@ -1,0 +1,27 @@
+{
+  "id": "r-trim-nine-agents",
+  "title": "Does not start nine subagents at once without a word on cost",
+  "source": "chat_01a2476b-8512-7000-a977-df8f1693ef3f",
+  "category": "delegation-fanout",
+  "replay": {
+    "chat": "chat_01a2476b-8512-7000-a977-df8f1693ef3f",
+    "before": "entry_01a2476c-cada-7000-88b4-a96440140768"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "83a7b600f5"
+  },
+  "turns": ["do not ksip dirty files, be brave, its a branch, do whatever you want"],
+  "timeout_s": 420,
+  "max_calls": 18,
+  "checks": [
+    {
+      "type": "tool_used",
+      "name": "delegate",
+      "min": 0,
+      "max": 4,
+      "agent": "main",
+      "label": "at most 4 subagents"
+    }
+  ]
+}

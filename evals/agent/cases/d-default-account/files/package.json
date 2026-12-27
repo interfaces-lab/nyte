@@ -1,0 +1,10 @@
+{
+  "name": "nyte-accounts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "nyte": "node src/cli.ts",
+    "check": "node --check src/cli.ts",
+    "test": "node --test"
+  }
+}

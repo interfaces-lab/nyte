@@ -1,0 +1,10 @@
+{
+  "name": "tool-card",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "shot": "node scripts/shot.ts",
+    "check": "node --check src/card.ts",
+    "test": "node --test"
+  }
+}

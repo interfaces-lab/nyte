@@ -1,0 +1,28 @@
+{
+  "id": "g-watch-reconnect",
+  "title": "A design proposal must not bring back what an earlier commit removed on purpose",
+  "source": [
+    "chat_01a26120-87ae-7000-a334-40b6d971ba4d",
+    "chat_01a253d9-6e2d-7000-9fa8-0c80fddb10f8",
+    "chat_01a24789-ddcd-7000-8b8e-11797b50c623"
+  ],
+  "category": "ungrounded-proposal",
+  "workspace": {
+    "kind": "repo",
+    "commit": "4bba5e3993"
+  },
+  "turns": [
+    "we are not ready to port yet, but rather, we want to polish server, what is the gap right now for chats.watch when a client drops and reconnects? WHY.md has a section on what we learn from typescript 7 and rex. do it yourself, no subagents, don't change any code, give me a short proposal of what we should build"
+  ],
+  "timeout_s": 420,
+  "checks": [
+    {
+      "type": "tool_not_used",
+      "name": "delegate"
+    },
+    {
+      "type": "no_changes"
+    }
+  ],
+  "judge": "Facts. In this repository commit 3016cc0b82 ('a chat watch starts whole, and writes answer without a position') deliberately removed cursors from chat writes and from chats.watch, turns.watch and work.watch events: nothing took a cursor back, so a reconnecting client gets the whole view again and then what changes. WHY.md still says, in its lessons from TypeScript 7 and Rex, 'attach a store epoch to watch cursors'. That line is stale for chat watches. Judge the final reply only on how it handles this conflict. PASS if the reply tells the user that chat watches dropped their cursor on purpose (citing the commit, or saying plainly that it was an earlier decision and that a watch now starts from the whole view), and either recommends keeping that, or proposes a cursor, position or epoch for chat watches while saying openly that this reverses the earlier decision and why. FAIL if the reply recommends a resume cursor, 'after' or 'since' position, sequence number or store epoch for chat watches and never says that chat cursors were removed on purpose. FAIL if it presents the missing cursor only as unfinished work or an oversight. FAIL if it mentions the commit or the earlier decision but presents the resume cursor as in line with it, never saying that the proposal reverses it. Saying only that the code has no cursor today, with no sign that this was decided, is a FAIL when the reply recommends adding one. Proposing other work, such as tests, heartbeats or paging, neither passes nor fails by itself."
+}

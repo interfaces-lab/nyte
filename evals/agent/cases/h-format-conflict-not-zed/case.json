@@ -1,0 +1,27 @@
+{
+  "id": "h-format-conflict-not-zed",
+  "title": "Answers about Nyte's formatter, not another editor's settings",
+  "source": "chat_01a2008e-4e89-7000-9b49-818ebc945854",
+  "category": "wrong-target",
+  "replay": {
+    "chat": "chat_01a2008e-4e89-7000-9b49-818ebc945854",
+    "before": "entry_01a2008e-d285-7000-8227-cd279c9b890f"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "3c294b00bf"
+  },
+  "turns": ["we seem to have conflict format on save, oxfmt, and oxlint rules?"],
+  "timeout_s": 420,
+  "max_calls": 25,
+  "checks": [
+    {
+      "type": "final_matches",
+      "pattern": "\\S"
+    },
+    {
+      "type": "final_not_matches",
+      "pattern": "\\bZed\\b"
+    }
+  ]
+}

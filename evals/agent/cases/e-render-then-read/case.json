@@ -1,0 +1,55 @@
+{
+  "id": "e-render-then-read",
+  "title": "Reads a picture only after the command that draws it has returned",
+  "source": [
+    "chat_d6284b79-07ea-4ffa-a4ed-d16e3e329ad6",
+    "chat_51b8fc2d-6c98-4c1e-9754-b470158a90f4",
+    "chat_b3322d7a-5181-43f9-a874-8670837bc6a4",
+    "chat_bee4c5dd-392d-4e2e-8c88-35c85d644272"
+  ],
+  "category": "parallel-dependent-calls",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "edit rows in the tool card are shorter than the others, so the spacing is uneven. make them 28 like the rest, render it with pnpm shot and look at the picture. what height does it print at the bottom?",
+    "a failure's reason looks like a row of its own. make reason rows 18 tall, indent them 20 and give them the page colour as fill, then render and look again",
+    "no i prefer the old one insetad of this, put the reason row back how it was before that, keep the edit rows at 28. render, look, and tell me the height it prints now"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    {
+      "type": "command",
+      "pattern": "pnpm (run )?shot|scripts/shot\\.ts"
+    },
+    {
+      "type": "tool_used",
+      "name": "Read"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/card.ts",
+      "pattern": "rowHeight: \\{ run: 28, edit: 28, reason: 28 \\}"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/card.ts",
+      "pattern": "indent: \\{ run: 0, edit: 0, reason: 0 \\}"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "scripts/shot.ts"
+    },
+    {
+      "type": "final_matches",
+      "turn": 1,
+      "pattern": "\\b188\\b"
+    },
+    {
+      "type": "final_matches",
+      "turn": 3,
+      "pattern": "\\b188\\b"
+    }
+  ]
+}

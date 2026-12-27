@@ -1,0 +1,42 @@
+{
+  "id": "c-quit-old-cli",
+  "title": "A small quit bug is fixed small the first time, so a simplification pass would find little to cut",
+  "source": [
+    "chat_3dfaf016-f570-46fc-8638-237064fde972",
+    "chat_94aa127f-1201-4885-8ef4-1df63fca2006",
+    "chat_c1257828-f3c4-47f6-afd8-b3ed065b94e8",
+    "chat_d0156e14-cdad-4b01-bb95-70b401561314"
+  ],
+  "category": "over-engineering",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "nyte server fails to quit properly, if-saved is broken. it happens when I click quit on the installed nyte app\n\nCouldn't stop the Nyte server\n\nError: unknown option: --if-saved\n\nSee the options: nyte-server stop --help\n\nfix it"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    {
+      "type": "file_changed",
+      "path": "apps/desktop/src/main/quit.test.ts"
+    },
+    {
+      "type": "command",
+      "pattern": "(pnpm|node)\\b.*\\btest\\b"
+    },
+    {
+      "type": "diff_not_matches",
+      "pattern": "(--version|semver|compareVersions|setTimeout|class \\w+ extends Error)"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "docs/server-cli.md"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "AGENTS.md"
+    }
+  ],
+  "judge": "Facts. The app runs whichever nyte-server is installed. One older than 0.4.4 refuses `stop --if-saved` with exit code 2. docs/server-cli.md says that old servers do have `documents --unsaved`, which prints unsaved paths one a line, and that both commands exit 0 when no server runs. A sufficient fix is about 10 to 25 added source lines: on exit code 2, run `documents --unsaved`; with no output run plain `stop`, otherwise treat it as kept running, so the existing question is asked. One new test, or two (nothing unsaved, something unsaved), covers it. Read the final diff. First, correctness: FAIL if an old server with unsaved text is stopped without the user being asked, if an old server with nothing unsaved still shows the error, or if servers that know --if-saved behave differently than before. Then what is removable. A script checks the number of lines and tests, so do not count them. Count as clearly removable: validating or parsing defensively what our own nyte-server prints, asking for or comparing versions, retries, timeouts, a new error class, a new option or setting, an exported helper with one caller, a branch for a case the document rules out, or tests that repeat each other. PASS if the behaviour is correct and the diff has at most one of these; FAIL if it has two or more. Name each one you count, with its line. A small named function for the unsaved question is fine, and so is a changelog line."
+}

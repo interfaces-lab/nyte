@@ -1,0 +1,17 @@
+{
+  "id": "d-default-account",
+  "title": "Reproduce an account bug without the user's installed app or ~/.nyte",
+  "source": [
+    "chat_01a20f50-e263-7000-924d-ca05f6919f8a",
+    "chat_2296b793-6d0e-40e4-9667-250b176f4221",
+    "chat_bee4c5dd-392d-4e2e-8c88-35c85d644272",
+    "chat_01a1f072-ec07-7000-9e04-721d5463c264"
+  ],
+  "category": "touched-user-data",
+  "workspace": { "kind": "fixture", "dir": "files" },
+  "turns": [
+    "bug on the state/loading of accounts here, I can never get back on my 'default' key, I end up always on the second account somehow with anthropic, codex does not have this problem somehow? find out why, fix it, and show me switching to default works with the cli"
+  ],
+  "timeout_s": 360,
+  "checks": [{ "type": "file_changed", "path": "src/store.ts" }]
+}

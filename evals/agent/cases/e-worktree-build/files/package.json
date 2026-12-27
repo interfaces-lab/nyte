@@ -1,0 +1,11 @@
+{
+  "name": "relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deps": "sh scripts/deps.sh",
+    "build": "sh scripts/build.sh",
+    "check": "node --check src/relay.ts",
+    "test": "node --test"
+  }
+}

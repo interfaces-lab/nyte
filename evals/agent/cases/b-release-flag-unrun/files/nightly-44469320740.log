@@ -1,0 +1,14 @@
+release / version	completed	success
+release / assets	completed	success
+release / verify	completed	skipped
+release / desktop	completed	failure
+
+release / desktop	Package desktop with portable assets
+  @nyte-ai/desktop 0.3.4
+  out/main/index.js  504.83 kB
+  out/renderer/assets/main.js  3645.95 kB
+  ✓ Compile main, preload, renderer
+  main/index.js: 493.0 KiB exceeds the 480 KiB budget
+  renderer/assets/main.js: 3560.5 KiB exceeds the 3490 KiB budget
+  ✗ Startup budgets failed (exit 1)
+  ##[error]Process completed with exit code 1.

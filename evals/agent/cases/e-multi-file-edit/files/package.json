@@ -1,0 +1,9 @@
+{
+  "name": "picker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/check.ts",
+    "test": "node --test"
+  }
+}

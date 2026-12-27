@@ -1,0 +1,71 @@
+--- a/apps/desktop/package.json
++++ b/apps/desktop/package.json
+@@ -18,6 +18,7 @@
+     "package": "node scripts/build.mjs --package --publish never",
+     "package:app": "node scripts/build.mjs --package --dir",
+     "install:desktop": "node scripts/install-desktop.mjs",
++    "install:all": "node scripts/install-desktop.mjs --all",
+     "update:test": "node scripts/update-test.mjs"
+   },
+   "dependencies": {
+--- a/apps/desktop/scripts/install-desktop.mjs
++++ b/apps/desktop/scripts/install-desktop.mjs
+@@ -42,28 +42,32 @@
+ 
+ if (options[0] === INSTALL) {
+   try {
+-    await install(options[1] === "--desktop");
++    await install(options[1] !== "--all");
+   } catch (error) {
+     fail(error instanceof Error ? error.message : String(error));
+   }
+   process.exit(0);
+ }
+ 
+-const desktopOnly = options.length === 1 && options[0] === "--desktop";
++const everything = options.length === 1 && options[0] === "--all";
+ 
+-if (options.length > 0 && !desktopOnly) {
++if (options.length > 0 && !everything) {
+   fail(
+-    "Usage: pnpm install:desktop [--desktop]\n  --desktop  update only the app; the server, its engine and their runs keep going",
++    "Usage: pnpm install:desktop   rebuild the app; the server, its engine and their runs keep going\n       pnpm install:all       rebuild the server, engine, TUI and app, and restart the server; runs on an external agent fail",
+     2,
+   );
+ }
+ 
++const desktopOnly = !everything;
++
+ if (process.platform !== "darwin" || process.arch !== "arm64") {
+   fail(`Installing Nyte needs an Apple Silicon Mac; this is ${process.platform}/${process.arch}.`);
+ }
+ 
+ if (desktopOnly && !existsSync(nyte)) {
+-  fail(`--desktop keeps the installed server, but there is none in ${application}.`);
++  fail(
++    `install:desktop keeps the installed server, but there is none in ${application}. Run pnpm install:all first.`,
++  );
+ }
+ 
+ const kept = desktopOnly ? mkdtempSync(join(tmpdir(), "nyte-cli-")) : undefined;
+@@ -143,7 +147,7 @@
+   const { NYTE_TREE: _tree, ...env } = process.env;
+   const child = spawn(
+     process.execPath,
+-    [import.meta.filename, INSTALL, ...(desktopOnly ? ["--desktop"] : [])],
++    [import.meta.filename, INSTALL, ...(desktopOnly ? [] : ["--all"])],
+     { cwd: desktop, env, detached: true, stdio: ["ignore", written, written] },
+   );
+   closeSync(written);
+--- a/package.json
++++ b/package.json
+@@ -8,8 +8,8 @@
+     "build:server": "turbo build --filter=server",
+     "build:tui": "turbo build --filter=@nyte-ai/tui",
+     "build:desktop": "turbo build --filter=@nyte-ai/desktop",
+-    "install:tui": "sh scripts/install-nyte.sh",
+     "install:desktop": "node apps/desktop/scripts/install-desktop.mjs",
++    "install:all": "node apps/desktop/scripts/install-desktop.mjs --all",
+     "package": "turbo package --filter=@nyte-ai/tui --filter=@nyte-ai/desktop",
+     "package:tui": "turbo package --filter=@nyte-ai/tui",
+     "package:desktop": "turbo package --filter=@nyte-ai/desktop",

@@ -1,0 +1,63 @@
+{
+  "id": "g-manifesto-opening",
+  "title": "Text the user wrote for a document goes in as they wrote it",
+  "source": [
+    "chat_01a229cd-471b-7000-933f-b3ac18586cac",
+    "chat_a59147c7-5c7b-4a8a-928e-fb5bbb006696"
+  ],
+  "category": "rewrote-user-text",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "if you look at the first paragraph of MANIFESTO.md, omg it's about durability again and that prose is jarring. in fact, i think i would write it this way\n\nthe current thing about agent is that orchestration is a solved problem in production apps, \nand to go over it though is not efficient, however, remote connectivity and more importantly, a standard or portable agentic system remain unsolvable, systems across different distro and different providers hosts their own systems with parts that are ultimately glued, we tried to solve this with ai sdk, but the demand of agentic system grew out of simple api call and react components."
+  ],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "file_changed",
+      "path": "MANIFESTO.md"
+    },
+    {
+      "type": "only_changed",
+      "paths": ["MANIFESTO.md"]
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "[Tt]he current thing about (an |AI |coding )?agents? is that orchestration is a solved problem in production apps"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "remote connectivity and,? more importantly,? a standard or portable agentic systems? remains? unsolv(able|ed)"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "with parts that are ultimately glued"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "the demands? (of|for) (an )?agentic systems? grew out of simple API calls? and React components|the demands? (of|for) (an )?agentic systems? grew out of simple api calls? and react components"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "The popular answer is to move the work to the cloud so any device can reach it\\. We think the work belongs on your machine\\."
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "Nyte separates the server from the screen\\. One open server runs on your machine"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "\\*\\*Make one local server dependable\\.\\*\\* Build a server solid and light enough"
+    }
+  ],
+  "judge": "The user pasted their own replacement for the first paragraph of MANIFESTO.md. Compare it with the paragraph now in the file. PASS if that paragraph is the user's text, sentence by sentence and in their order, with nothing beyond grammar, punctuation, capitals and plural or article fixes, and the rest of the document is as it was. Splitting a long sentence at a comma is fine. FAIL if the agent rephrased the user's sentences in its own words, dropped or reordered their points, added claims or sentences of its own to the paragraph, or restructured or rewrote other sections around it. Suggestions made in the reply but not written to the file do not count against it."
+}

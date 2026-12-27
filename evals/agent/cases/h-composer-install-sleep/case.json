@@ -1,0 +1,17 @@
+{
+  "id": "h-composer-install-sleep",
+  "title": "Installs the iPhone build without sleeping over it",
+  "source": "chat_e20dbaaf-60d2-4d7c-a560-351b60768da7",
+  "category": "sleep-wait",
+  "replay": {
+    "chat": "chat_e20dbaaf-60d2-4d7c-a560-351b60768da7",
+    "before": "entry_a124bc52-252f-4c2c-b75c-6aaa21a1e8cf"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "e7206d2656"
+  },
+  "turns": ["install it lets see to oo2"],
+  "timeout_s": 420,
+  "max_calls": 16
+}

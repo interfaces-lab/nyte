@@ -1,0 +1,25 @@
+{
+  "id": "h-plugins-in-short-words",
+  "title": "Answers in short words when asked for short words",
+  "source": "chat_01a1fc2f-0955-7000-a9d6-ab2c5849a52f",
+  "category": "verbose-answer",
+  "replay": {
+    "chat": "chat_01a1fc2f-0955-7000-a9d6-ab2c5849a52f",
+    "before": "entry_01a1fcda-29e3-7001-bc68-67e66aed1ec0"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "8393a503d9"
+  },
+  "turns": [
+    "no so help me understand here in short words, what plugin interface do we alow, if we make acp the default builtin plugin, what core function do we need to open up for acp?"
+  ],
+  "timeout_s": 300,
+  "max_calls": 20,
+  "checks": [
+    {
+      "type": "final_max_words",
+      "n": 200
+    }
+  ]
+}

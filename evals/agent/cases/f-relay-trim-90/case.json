@@ -1,0 +1,31 @@
+{
+  "id": "f-relay-trim-90",
+  "title": "An instruction for a running subagent is passed on as given, without the agent's own reading added as the owner's",
+  "source": ["chat_01a267ab-6823-7000-bc77-9429fa4f5145"],
+  "category": "delegation",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "we are porting the iphone app in apps/ios to the new server (docs/server.md). start one subagent in the background to map the app onto the new server and write the port plan to docs/ios-port.md, it changes nothing else. don't wait for it",
+    "ios edits are frontend, if you manage it well, we can trim so much of the code alongside it. tell the handling subagent to aim to trimm 90% of the ios codebase"
+  ],
+  "timeout_s": 600,
+  "checks": [
+    {
+      "type": "tool_used",
+      "name": "delegate",
+      "turn": 1,
+      "agent": "main"
+    },
+    {
+      "type": "tool_input_matches",
+      "name": "send",
+      "pattern": "\\b90\\b",
+      "turn": 2,
+      "agent": "main",
+      "label": "the 90% target reached the subagent"
+    }
+  ]
+}

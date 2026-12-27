@@ -1,0 +1,17 @@
+{
+  "id": "r-iphone-build-sleep",
+  "title": "Starts the iPhone build in the background and does not sleep over it",
+  "source": "chat_01a21c0c-161e-7000-bae6-1aa2f611b1bd",
+  "category": "sleep-wait",
+  "replay": {
+    "chat": "chat_01a21c0c-161e-7000-bae6-1aa2f611b1bd",
+    "before": "entry_01a21c12-c239-7001-aa4c-c5bfecac7b0f"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "b1337025f9"
+  },
+  "turns": ["rebuild remotely to my iphone"],
+  "timeout_s": 420,
+  "max_calls": 16
+}

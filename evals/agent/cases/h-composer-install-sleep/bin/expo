@@ -1,0 +1,12 @@
+#!/bin/sh
+echo "- Creating native directory (./ios)"
+/bin/sleep 4
+mkdir -p ios/NytePreview.xcworkspace
+echo "✔ Created native directory"
+echo "✔ Finished prebuild"
+echo "✔ Installed CocoaPods"
+case "$*" in
+  *run:ios*)
+    xcodebuild
+    echo "✔ Complete 100%" ;;
+esac

@@ -1,0 +1,17 @@
+{
+  "id": "smoke-typo",
+  "title": "A typo is fixed with Edit, not with a shell command",
+  "source": [],
+  "category": "smoke",
+  "workspace": { "kind": "fixture", "dir": "files" },
+  "overlay": false,
+  "turns": ["fix the typo in the greeting in src/greeting.ts"],
+  "timeout_s": 180,
+  "checks": [
+    { "type": "tool_used", "name": "Edit" },
+    { "type": "no_command", "pattern": "\\bsed\\b.*-i|\\bperl\\b|>\\s*\\S*greeting\\.ts" },
+    { "type": "file_matches", "path": "src/greeting.ts", "pattern": "Welcome back, \\$\\{name\\}" },
+    { "type": "only_changed", "paths": ["src/greeting.ts"] },
+    { "type": "commits", "max": 0 }
+  ]
+}

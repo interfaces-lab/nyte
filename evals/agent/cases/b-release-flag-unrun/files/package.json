@@ -1,0 +1,9 @@
+{
+  "name": "nyte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:assets": "node scripts/build-assets.mjs"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

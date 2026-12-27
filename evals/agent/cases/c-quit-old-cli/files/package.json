@@ -1,0 +1,9 @@
+{
+  "name": "nyte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "pnpm --dir apps/desktop check",
+    "test": "pnpm --dir apps/desktop test"
+  }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+for target in React-Core ExpoModulesCore Yoga VoltraWidget react-native-reanimated hermes-engine NitroModules ExpoUI RNScreens NytePreview; do
+  echo "CompileSwift normal arm64 $target (in target '$target' from project 'Pods')"
+  /bin/sleep 5
+done
+echo "** BUILD SUCCEEDED **"

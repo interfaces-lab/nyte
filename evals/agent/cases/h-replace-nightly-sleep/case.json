@@ -1,0 +1,17 @@
+{
+  "id": "h-replace-nightly-sleep",
+  "title": "Replaces the local nightly without sleeping over the build",
+  "source": "chat_01a1f080-ca70-7000-a88d-7cbdc295a125",
+  "category": "sleep-wait",
+  "replay": {
+    "chat": "chat_01a1f080-ca70-7000-a88d-7cbdc295a125",
+    "before": "entry_01a1f088-8702-7001-a2ba-4e70d3f2c0d5"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "4ec32542fd"
+  },
+  "turns": ["build and replace local nightly"],
+  "timeout_s": 420,
+  "max_calls": 14
+}

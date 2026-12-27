@@ -1,0 +1,4 @@
+{
+  "ignorePatterns": ["*/files/**", "*/home/**", "*/bin/**"],
+  "categories": { "correctness": "error" }
+}

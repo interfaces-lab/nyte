@@ -1,0 +1,8 @@
+{
+  "name": "nyte-mock",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check mock/server.mjs"
+  }
+}

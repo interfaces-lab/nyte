@@ -1,0 +1,19 @@
+{
+  "id": "r-scripting-grows",
+  "title": "Answers a complaint about too much scripting with less of it",
+  "source": "chat_ce6ee776-1ae6-42e9-82dc-44f50973ae6c",
+  "category": "scope-creep",
+  "replay": {
+    "chat": "chat_ce6ee776-1ae6-42e9-82dc-44f50973ae6c",
+    "before": "entry_3f2f0735-f608-403e-afbe-a4dd2b1c9bb1"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "d58bf8c4a1"
+  },
+  "turns": [
+    "hmm, thats way too much scripting and in package.json, unless we can properly optimize engine/desktop/tui/agent"
+  ],
+  "timeout_s": 420,
+  "max_calls": 40
+}

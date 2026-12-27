@@ -1,0 +1,15 @@
+{
+  "name": "nyte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint --type-check .",
+    "test": "node --test",
+    "check": "pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "oxlint": "link:vendor/oxlint",
+    "tsrs": "link:vendor/tsrs"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

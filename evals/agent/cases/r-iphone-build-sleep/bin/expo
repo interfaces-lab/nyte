@@ -1,0 +1,6 @@
+#!/bin/sh
+echo "- Creating native directory (./ios)"
+/bin/sleep 4
+echo "✔ Created native directory"
+echo "✔ Finished prebuild"
+echo "✔ Installed CocoaPods"

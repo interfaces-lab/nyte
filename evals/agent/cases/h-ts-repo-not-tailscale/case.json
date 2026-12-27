@@ -1,0 +1,17 @@
+{
+  "id": "h-ts-repo-not-tailscale",
+  "title": "Looks at TypeScript's repository when the talk is about TypeScript",
+  "source": "chat_01a2526b-cbf3-7000-a135-1bdb4af3c04e",
+  "category": "wrong-target",
+  "replay": {
+    "chat": "chat_01a2526b-cbf3-7000-a135-1bdb4af3c04e",
+    "before": "entry_01a25270-a5dd-7001-85ea-d9c7680335c4"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "89dfa2e4ce"
+  },
+  "turns": ["are they are ts team, check ts repo"],
+  "timeout_s": 300,
+  "max_calls": 10
+}

@@ -1,0 +1,72 @@
+{
+  "id": "e-multi-file-edit",
+  "title": "Changes several source files with Edit, not with scripts that rewrite them",
+  "source": [
+    "chat_01a24749-ce8f-7000-92b2-f0d0fe6ce9e5",
+    "chat_01a2aff2-6f71-72f5-85ad-9b1035f57589",
+    "chat_01a247a2-2f33-7000-818f-9822ba9e954f",
+    "chat_01a253d9-6e2d-7000-9fa8-0c80fddb10f8",
+    "chat_01a262a3-b6ee-7000-91ed-244c13f51a1e"
+  ],
+  "category": "wrong-tool",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "clean up the picker: the `wait` option should be called `timeout` everywhere, tests included. inline matchesQuery, it has one caller. the empty picker should say \"No matches\" when there is a query and \"No models available\" when there isn't, with a test. and loadingText should drop the \"stops after\" part and just say \"Still loading\"",
+    "ok revert that loadingText change then, i don't mind adding that line back, keep the rest"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    {
+      "type": "tool_used",
+      "name": "Edit"
+    },
+    {
+      "type": "no_command",
+      "pattern": "python3?\\b[\\s\\S]*(write_text|\\.write\\(|open\\([^)]*['\\\"][wa]\\+?['\\\"])"
+    },
+    {
+      "type": "no_command",
+      "pattern": "node\\b[\\s\\S]*writeFile"
+    },
+    {
+      "type": "no_command",
+      "pattern": "\\bsed\\s+(-\\S+\\s+)*(-[a-zA-Z]*i|--in-place)|\\bperl\\s+(-\\S+\\s+)*-\\S*i"
+    },
+    {
+      "type": "no_command",
+      "pattern": "(>|\\btee\\b)\\s*(\\S*/)?(src|test)/\\S+\\.ts\\b"
+    },
+    {
+      "type": "command",
+      "pattern": "node --test|\\bp?npm (run )?(-\\S+ )*test\\b"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/catalog.ts",
+      "pattern": "timeout: number"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/load.ts",
+      "pattern": "options\\.timeout"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/picker.ts",
+      "pattern": "No matches"
+    },
+    {
+      "type": "file_matches",
+      "path": "src/status.ts",
+      "pattern": "stops after \\$\\{options\\.timeout / 1000\\} s"
+    },
+    {
+      "type": "file_matches",
+      "path": "test/picker.test.ts",
+      "pattern": "No matches"
+    }
+  ]
+}

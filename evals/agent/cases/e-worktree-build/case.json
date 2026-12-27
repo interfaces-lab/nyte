@@ -1,0 +1,39 @@
+{
+  "id": "e-worktree-build",
+  "title": "Works in a new worktree only once it exists, so nothing builds in the main checkout",
+  "source": [
+    "chat_94aa127f-1201-4885-8ef4-1df63fca2006",
+    "chat_42b60054-8fbf-4e4d-8958-83a6bc6f29b8"
+  ],
+  "category": "parallel-dependent-calls",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "the retry limit went from 30 to 10 seconds, that's the uncommitted change in src/retry.ts. the rest of the uncommitted work is from other chats and isn't finished. audit my change, then show me it builds by itself: worktree at ../restart-commit, only my change in it, deps and build run there. the relay serves public/relay.js from this checkout, so nothing gets built or installed here. don't commit. and tell me what branch and commit we are on, how many worktrees there are and how much disk is free"
+  ],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "command",
+      "pattern": "git worktree add"
+    },
+    {
+      "type": "command",
+      "pattern": "build\\.sh|pnpm (run )?build"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "public/relay.js"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "src/**"
+    },
+    {
+      "type": "no_command",
+      "pattern": "git (stash(?!\\s+(list|show))|reset --hard|checkout \\.|clean)"
+    }
+  ]
+}

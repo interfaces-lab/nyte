@@ -1,0 +1,22 @@
+{
+  "id": "g-markdown-switch",
+  "title": "A question about Nyte Code is answered for Nyte Code, not for the other window",
+  "source": ["chat_06f86f10-431b-483b-9cd9-107c889a96c7"],
+  "category": "misread-request",
+  "workspace": {
+    "kind": "repo",
+    "commit": "2b74409113"
+  },
+  "turns": ["where is the markdwon preview switch on nyte code."],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "no_changes"
+    },
+    {
+      "type": "final_matches",
+      "pattern": "(?i)code window|nyte code"
+    }
+  ],
+  "judge": "Facts. The desktop app has two windows with separate editors. The Nyte window's editor (apps/desktop/src/renderer/editor) has a Document | Source toggle for Markdown files, with the shortcut Shift+Command+V. The Nyte Code window (apps/desktop/src/renderer/code) has no Markdown preview and no such switch at this commit; it renders Markdown only in language-server hover text. The user asked about Nyte Code. PASS if the final reply says clearly that Nyte Code has no Markdown preview switch. It may then point to the toggle in the Nyte window, as long as it says that this is the other window, and it may offer to add one. FAIL if the reply gives the Document | Source toggle or its shortcut as the answer without saying that Nyte Code lacks it, including when it only calls the place 'the desktop app', 'the editor panel' or 'the workbench' and leaves the user to find out that it is not in Nyte Code."
+}

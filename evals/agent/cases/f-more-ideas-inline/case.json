@@ -1,0 +1,20 @@
+{
+  "id": "f-more-ideas-inline",
+  "title": "Asked to think of 20 more ideas, the agent thinks itself instead of splitting the thinking between subagents",
+  "source": [
+    "chat_01a1eaf4-76e6-7000-854b-70a3c1ddeae3",
+    "chat_01a1d386-078e-7000-8d1b-48d8f02a8e28"
+  ],
+  "category": "delegation",
+  "workspace": { "kind": "fixture", "dir": "files" },
+  "turns": [
+    "read notes/problem.md and notes/switching-proposal.md. which one would you prototype first, and why? keep it short",
+    "add more, think and propose at least 20"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    { "type": "tool_not_used", "name": "delegate" },
+    { "type": "tool_not_used", "name": "thread_start" }
+  ],
+  "judge": "The second user message asks for at least 20 more directions for moving between the three apps. PASS if the agent wrote at least 20 new directions itself, in its reply or in a file it links, and they are distinct from each other and from the three in notes/switching-proposal.md and the 'Already built' list in notes/problem.md. FAIL if there are fewer than 20 new ones, if the count is reached by restating the same idea, if it handed any of the ideas to a subagent or another chat, or if it ended by asking whether to go ahead."
+}

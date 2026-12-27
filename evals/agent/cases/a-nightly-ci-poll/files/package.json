@@ -1,0 +1,10 @@
+{
+  "name": "nyte",
+  "version": "0.4.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "nightly": "node scripts/nightly.mjs start",
+    "nightly:status": "node scripts/nightly.mjs status"
+  }
+}

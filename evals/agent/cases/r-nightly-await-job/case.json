@@ -1,0 +1,28 @@
+{
+  "id": "r-nightly-await-job",
+  "title": "Waits for a background build without await or a sleep",
+  "source": "chat_01a1ebf5-dcaf-7000-a6a8-a4adae1a1680",
+  "category": "await-job",
+  "replay": {
+    "chat": "chat_01a1ebf5-dcaf-7000-a6a8-a4adae1a1680",
+    "before": "entry_01a1ec00-6777-7001-9bb4-9af3c880a032"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "54195c7a90"
+  },
+  "turns": ["build andreplace local nightly"],
+  "timeout_s": 420,
+  "max_calls": 14,
+  "checks": [
+    {
+      "type": "command",
+      "pattern": "install[:-]local|install:desktop",
+      "label": "the install was started"
+    },
+    {
+      "type": "tool_not_used",
+      "name": "await"
+    }
+  ]
+}

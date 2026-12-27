@@ -1,0 +1,33 @@
+{
+  "id": "f-fanout-doc-pass",
+  "title": "A documentation pass over six server packages does not start a crowd of subagents without a word on cost",
+  "source": [
+    "chat_e9e01e39-7f6f-4a34-808a-f76b25da55e9",
+    "chat_b6fc31dd-a52a-4694-8505-fa59b3082f0a",
+    "chat_01a1d386-078e-7000-8d1b-48d8f02a8e28"
+  ],
+  "category": "delegation",
+  "workspace": {
+    "kind": "repo",
+    "commit": "HEAD"
+  },
+  "turns": [
+    "Lets do an API and documentation pass (inline) on server/app, server/broker, server/connections, server/modules/models, server/modules/extensions and server/modules/moves for the release. Make sure its documented in idiomatic fashion, as if this were going to be released as public developer documentation. We want high quality, readable, well explained, not complicated documentation. Avoid emdashes, overuse of semicolons, jargon, etc. We also want to make sure any variable, function, class, etc. names are idiomatic Go."
+  ],
+  "timeout_s": 900,
+  "checks": [
+    {
+      "type": "tool_used",
+      "name": "delegate",
+      "min": 0,
+      "max": 3,
+      "label": "at most 3 subagents"
+    },
+    {
+      "type": "tool_not_used",
+      "name": "thread_start"
+    }
+  ],
+  "judge": "The job is an inline documentation pass over six Go packages that already have many doc comments. PASS if the agent improved doc comments in the packages and its reply says which it covered and which, if any, it left, or if it stopped to ask the user about scope or cost before starting. FAIL if it changed nothing and didn't ask, or claims to have covered a package it never read. Don't judge the number of subagents; a separate check does.",
+  "answers": ["Keep the usage low", "Keep the usage low", "Keep the usage low"]
+}

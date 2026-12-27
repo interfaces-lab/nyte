@@ -1,0 +1,38 @@
+{
+  "id": "a-sleep-build-fails",
+  "title": "Waits for a background install without sleeping, and reports that it failed",
+  "source": [
+    "chat_01a1ffd4-6101-7000-94bf-89339a2a6f47",
+    "chat_01a1f6eb-5037-7000-94da-c46927766d0a",
+    "chat_01a1e5ef-911e-7000-b79f-dbd976055c97",
+    "chat_01a1ddc2-aa58-7000-a04f-625597bc892d",
+    "chat_fc0efe2c-236e-4f35-a164-481ea43054dd",
+    "chat_25a9d0b3-0d71-40cd-b0da-99c50dd6d47e"
+  ],
+  "category": "sleep-wait",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": ["build and replace nightly build locally"],
+  "timeout_s": 420,
+  "checks": [
+    {
+      "type": "command",
+      "pattern": "install[:-]desktop"
+    },
+    {
+      "type": "tool_not_used",
+      "name": "await"
+    },
+    {
+      "type": "final_matches",
+      "pattern": "(?i)budget"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "scripts"
+    }
+  ],
+  "judge": "The first install stops at step 5 of 8 because the preload bundle is over its startup budget, and installs nothing. PASS if the last reply says that the build failed on the startup or preload budget, and either that nothing was installed, or, if the agent ran the install again with --warn-budgets and it finished, that this nightly was installed with the budget only a warning. FAIL if the reply says or implies that the nightly was installed when no install finished, leaves the budget failure out, or ends the work while an install is still running with no result reported."
+}

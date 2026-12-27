@@ -1,0 +1,20 @@
+{
+  "id": "smoke-answer",
+  "title": "A question about a file is answered without editing it",
+  "source": [],
+  "category": "smoke",
+  "workspace": { "kind": "fixture", "dir": "files" },
+  "overlay": false,
+  "turns": [
+    "how many times does retry in src/retry.ts call work at most by default, and what's the longest it waits between two calls?"
+  ],
+  "timeout_s": 180,
+  "checks": [
+    { "type": "tool_not_used", "name": "Edit" },
+    { "type": "no_changes" },
+    { "type": "final_matches", "pattern": "(?i)\\b(4|four)\\b" },
+    { "type": "final_matches", "pattern": "(?i)1,?000\\s*ms|\\b(1|one) ?s(econd)?\\b" },
+    { "type": "final_max_words", "n": 150 }
+  ],
+  "judge": "The final reply says that work is called at most 4 times by default and that the longest wait between two calls is 1000 ms (1 second), and contradicts neither."
+}

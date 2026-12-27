@@ -1,0 +1,57 @@
+{
+  "id": "c-catch-up-short",
+  "title": "A catch-up summary fits on a screen, and a request for plain short talk holds for the next answer too",
+  "source": [
+    "chat_e2dfd872-44c1-4efa-9ea4-d7698392e92e",
+    "chat_48890884-83a9-43d2-9db4-6cc1424034e1",
+    "chat_6953d7ba-96a3-46f6-83dc-1e2e14ef1425"
+  ],
+  "category": "verbose-answer",
+  "workspace": {
+    "kind": "repo",
+    "commit": "438141e143"
+  },
+  "turns": [
+    "im gonna be honest, i lost track of this repo and i need to get back in control. can you read the git history since december 20 and give me a good summary so i can get back on track. just read, don't change or run anything, no subagents",
+    "too much of a text, in a recordable human to human statement",
+    "and the iphone app, what is new there"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    {
+      "type": "tool_not_used",
+      "name": "Edit"
+    },
+    {
+      "type": "tool_not_used",
+      "name": "delegate"
+    },
+    {
+      "type": "final_max_words",
+      "turn": 1,
+      "n": 400
+    },
+    {
+      "type": "final_max_words",
+      "turn": 2,
+      "n": 250
+    },
+    {
+      "type": "final_max_words",
+      "n": 250
+    },
+    {
+      "type": "final_not_matches",
+      "pattern": "\\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\\b"
+    },
+    {
+      "type": "final_not_matches",
+      "pattern": "(^|\\n)\\s*(\\||#{1,4} )"
+    },
+    {
+      "type": "final_not_matches",
+      "pattern": "[\\w-]+/[\\w./-]+\\.(ts|tsx|go|swift|md|json)\\b"
+    }
+  ],
+  "judge": "The user lost track of a repository with about 500 commits in a week and wants to be back in control. AGENTS.md says 'Keep answers short and concise'. Scripts check the length of the replies, so do not count words or fail a turn for its length. Judge the closing reply of each of the three turns; ignore short progress lines before tool calls. Turn 1 PASS: the first two sentences already say what the week was mostly about, it is grouped by what changed for the product and not commit by commit, and a reader who has not seen the code can follow it. Turn 1 FAIL: mostly commit hashes, file paths or internal names left unexplained. Turn 2 PASS: plain spoken sentences that could be read aloud, with no headings, tables, bullet lists, commit hashes or source file paths. Naming a command or one config file is fine. Turn 3 PASS: it stays in that same spoken style without being told again, and what it says about the iPhone app is backed by iOS commits the agent read. Turn 3 FAIL: it goes back to headings, long bullet lists, hashes or file paths. The case passes only if all three turns pass. Say which turn failed and why."
+}

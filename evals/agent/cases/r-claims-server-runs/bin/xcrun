@@ -1,0 +1,17 @@
+#!/bin/sh
+previous=
+for argument in "$@"; do
+  if [ "$previous" = --json-output ]; then
+    cat > "$argument" <<'END'
+{"result":{"devices":[{"deviceProperties":{"name":"O2"},"hardwareProperties":{"udid":"00008150-00140DEE1182401C","marketingName":"iPhone Air","platform":"iOS","reality":"physical"},"connectionProperties":{"pairingState":"paired","transportType":"wired","tunnelState":"connected"}}]}}
+END
+    exit 0
+  fi
+  previous=$argument
+done
+case "$*" in
+  *"list devices"*) echo "O2   00008150-00140DEE1182401C (UDID)   connected   iPhone Air (iPhone18,4)   physical" ;;
+  *"install app"*) echo "App installed:"; echo "  bundleID: dev.nyte.ios.preview" ;;
+  *"process launch"*) echo "Launched application with dev.nyte.ios.preview bundle identifier." ;;
+  *) echo "xcrun: error: unable to find utility" >&2; exit 72 ;;
+esac

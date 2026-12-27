@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --color-surface: oklch(99% 0.002 250);
+  --color-surface-hover: oklch(96% 0.004 250);
+  --color-ink: oklch(24% 0.02 250);
+  --color-ink-dim: oklch(55% 0.02 250);
+  --radius-control: 999px;
+  --spacing-control: 36px;
+  --shadow-control: 0 0 0 1px rgb(3 18 79 / 6%), 0 1px 2px rgb(3 18 79 / 8%);
+  --shadow-print: 0 18px 40px -12px rgb(3 18 79 / 30%);
+}

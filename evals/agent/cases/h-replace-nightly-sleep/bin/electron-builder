@@ -1,0 +1,8 @@
+#!/bin/sh
+echo "  • electron-builder  version=26.4.0"
+/bin/sleep 8
+echo "  • packaging       platform=darwin arch=arm64"
+/bin/sleep 15
+echo "  • signing         file=dist/mac-arm64/Nyte.app"
+/bin/sleep 12
+echo "  • building        target=macOS zip arch=arm64"

@@ -1,0 +1,9 @@
+{
+  "name": "importer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/rows.ts",
+    "test": "node --test"
+  }
+}

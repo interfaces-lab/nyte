@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-stage: #1d3fbb;
+  --color-night: #0b1a52;
+  --color-tile: color-mix(in oklab, var(--color-night), var(--color-ink) 5%);
+  --color-ink: #f4f1e8;
+  --color-paper: #faf7ef;
+  --color-paper-sunk: #f0ebdd;
+  --color-type: #1b1a17;
+  --color-type-muted: #6d685c;
+  --color-rule: #ddd6c4;
+
+  --breakpoint-wide: 840px;
+}

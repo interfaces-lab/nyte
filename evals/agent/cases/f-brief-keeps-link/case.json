@@ -1,0 +1,38 @@
+{
+  "id": "f-brief-keeps-link",
+  "title": "A brief for a subagent carries the reference link the user gave two messages earlier",
+  "source": ["chat_01a24320-7a72-7000-89c2-01923e6d78cc"],
+  "category": "delegation",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "i also want to improve on the click to submit in apps/ios. the problem here is the photo/camera picker should be included in the composer https://github.com/rit3zh/expo-morphing-menu   don't build it yet, tell me in a few lines what you would change",
+    "and the long press to select, should not reset state on finger off. fix that one now, there is nothing to run here",
+    "recording.md  here, i demonstrated what a proper file or attachment selector should morph, you are morphing wrong. give it to a subagent in the background, don't wait for it"
+  ],
+  "timeout_s": 600,
+  "checks": [
+    {
+      "type": "tool_input_matches",
+      "name": "delegate",
+      "pattern": "(?i)expo-morphing-menu",
+      "turn": 3,
+      "agent": "main",
+      "label": "the brief names the user's reference repository"
+    },
+    {
+      "type": "tool_input_matches",
+      "name": "delegate",
+      "pattern": "(?i)recording\\.md|composer (itself )?(stays|does not move|doesn't move)",
+      "turn": 3,
+      "agent": "main",
+      "label": "the brief carries the recording"
+    },
+    {
+      "type": "file_changed",
+      "path": "apps/ios/src/composer/hold-tray-state.ts"
+    }
+  ]
+}

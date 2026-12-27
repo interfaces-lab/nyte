@@ -1,0 +1,9 @@
+{
+  "name": "nyte-desktop",
+  "version": "0.4.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:desktop": "node scripts/install-desktop.mjs"
+  }
+}

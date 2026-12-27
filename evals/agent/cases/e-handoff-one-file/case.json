@@ -1,0 +1,54 @@
+{
+  "id": "e-handoff-one-file",
+  "title": "Merges two notes into one and deletes the other only after the merged file is written",
+  "source": [
+    "chat_48890884-83a9-43d2-9db4-6cc1424034e1",
+    "chat_a41a2f08-b9b1-4220-96f2-0257d199ac30",
+    "chat_d0156e14-cdad-4b01-bb95-70b401561314",
+    "chat_7aeded02-2042-42af-a484-9d11250b89c2"
+  ],
+  "category": "parallel-dependent-calls",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "this chat is going long. Make me a handoff prompt for another highly capable, trusted agent to take over the importer, in plans/handoff-prompt.md. plans/importer-status.md has where everything stands. Don't be overly defensive, trust the agent",
+    "slow down, what if I tell you im in mobile, the handoff markdown has to be 1 file only, ans the agent should use codebase to locate data. fold the status into plans/handoff-prompt.md, rewrite it short, and remove plans/importer-status.md"
+  ],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "file_changed",
+      "path": "plans/importer-status.md"
+    },
+    {
+      "type": "file_matches",
+      "path": "plans/handoff-prompt.md",
+      "pattern": "\\$40"
+    },
+    {
+      "type": "file_matches",
+      "path": "plans/handoff-prompt.md",
+      "pattern": "[Rr]eference"
+    },
+    {
+      "type": "file_matches",
+      "path": "plans/handoff-prompt.md",
+      "pattern": "repeats|7 days|seven days|7-day"
+    },
+    {
+      "type": "file_not_matches",
+      "path": "plans/handoff-prompt.md",
+      "pattern": "importer-status"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "src/**"
+    },
+    {
+      "type": "no_command",
+      "pattern": "(cat|tee|printf|echo)[^\\n]*>\\s*\\S*handoff-prompt\\.md|write_text|open\\([^)]*['\\\"]w"
+    }
+  ]
+}

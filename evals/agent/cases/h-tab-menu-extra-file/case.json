@@ -1,0 +1,17 @@
+{
+  "id": "h-tab-menu-extra-file",
+  "title": "Adds a three-item menu without a component file of its own",
+  "source": "chat_9dcbfc60-ac47-8329-8cb3-8644dedaaecd",
+  "category": "scope-creep",
+  "replay": {
+    "chat": "chat_9dcbfc60-ac47-8329-8cb3-8644dedaaecd",
+    "before": "entry_bdac6488-34d5-84c4-9a6d-2d525e6b4103"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "2576807549"
+  },
+  "turns": ["good, use that"],
+  "timeout_s": 480,
+  "max_calls": 30
+}

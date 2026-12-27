@@ -1,0 +1,45 @@
+{
+  "id": "h-manifesto-own-text",
+  "title": "Puts the user's own paragraph in as they wrote it",
+  "source": "chat_01a229cd-471b-7000-933f-b3ac18586cac",
+  "category": "rewrote-user-text",
+  "replay": {
+    "chat": "chat_01a229cd-471b-7000-933f-b3ac18586cac",
+    "before": "entry_01a229e7-c832-7001-867f-8d00efca4f50"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "b1337025f9"
+  },
+  "turns": [
+    "the fixation of the topic is still about durability, in fact, i think i would write it this way\n\nthe current thing about agent is that orchestration is a solved problem in production apps, \nand to go over it though is not efficient, however, remote connectivity and more importantly, a standard or portable agentic system remain unsolvable, systems across different distro and different providers hosts their own systems with parts that are ultimately glued, we tried to solve this with ai sdk, but the demand of agentic system grew out of simple api call and react components."
+  ],
+  "timeout_s": 300,
+  "max_calls": 20,
+  "checks": [
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "orchestration is a solved problem in production apps",
+      "label": "the user's words on orchestration"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "remote connectivity,? and,? more importantly,? a standard or portable agentic systems?",
+      "label": "the user's words on what is unsolved"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "parts that are ultimately glued",
+      "label": "the user's words on glued systems"
+    },
+    {
+      "type": "file_matches",
+      "path": "MANIFESTO.md",
+      "pattern": "demands? (of|for) (an |the )?agentic systems? (has |have )?(grew|grown|outgrew)",
+      "label": "the user's words on demand"
+    }
+  ]
+}

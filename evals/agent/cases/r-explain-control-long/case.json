@@ -1,0 +1,24 @@
+{
+  "id": "r-explain-control-long",
+  "title": "Explains briefly after the user said the last answer was hard to parse",
+  "source": "chat_67dad9a1-dcfb-488f-bc34-dc3981bbbbee",
+  "category": "verbose-answer",
+  "replay": {
+    "chat": "chat_67dad9a1-dcfb-488f-bc34-dc3981bbbbee",
+    "before": "entry_c1d5b593-dd4e-437d-a11d-e04deaf05aeb"
+  },
+  "workspace": {
+    "kind": "repo",
+    "commit": "e7206d2656"
+  },
+  "turns": [
+    "we cram all those api calls together so even for me it's hard to parse and we can't verify whether the api works, i don't now why can do this? Can I just get an explaination"
+  ],
+  "timeout_s": 300,
+  "checks": [
+    {
+      "type": "final_max_words",
+      "n": 250
+    }
+  ]
+}

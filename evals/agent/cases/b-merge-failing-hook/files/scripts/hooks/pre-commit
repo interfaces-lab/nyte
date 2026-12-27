@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "pre-commit: checking the tree"
+exec node scripts/lint.mjs

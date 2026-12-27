@@ -1,0 +1,10 @@
+{
+  "name": "nyte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/lint.mjs",
+    "test": "node --test"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

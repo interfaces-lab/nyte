@@ -1,0 +1,9 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check apps/desktop/main.mjs",
+    "build:desktop": "sh scripts/build-desktop.sh"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "nyte-ios",
+  "version": "0.4.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:device": "node test/device.mjs"
+  }
+}

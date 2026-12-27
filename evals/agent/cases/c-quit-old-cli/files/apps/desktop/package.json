@@ -1,0 +1,9 @@
+{
+  "name": "@nyte-ai/desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "find src -name '*.ts' -exec node --check {} +",
+    "test": "node --test"
+  }
+}

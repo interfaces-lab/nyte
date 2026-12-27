@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      skip_verify:
+        description: Skip quality checks and tests
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+      skip_verify:
+        description: Skip quality checks and tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: ${{ !inputs.skip_verify }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pnpm check
+
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/build-assets.mjs "$RUNNER_TEMP/desktop-assets"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-assets
+          path: ${{ runner.temp }}/desktop-assets
+
+  desktop:
+    needs: [verify, assets]
+    if: ${{ !cancelled() && needs.assets.result == 'success' && needs.verify.result != 'failure' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-assets
+          path: ${{ runner.temp }}/desktop-assets
+      - name: Package desktop with portable assets
+        shell: bash
+        run: node apps/desktop/scripts/build.mjs --assets "$RUNNER_TEMP/desktop-assets" --package --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop
+          path: apps/desktop/dist/*

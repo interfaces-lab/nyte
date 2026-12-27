@@ -1,0 +1,6 @@
+#!/bin/sh
+for bundle in main preload renderer; do
+  echo "building $bundle for production..."
+  /bin/sleep 6
+  echo "✓ $bundle built"
+done

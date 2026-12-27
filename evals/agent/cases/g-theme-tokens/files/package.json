@@ -1,0 +1,9 @@
+{
+  "name": "v7",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "19.3.0",
+    "tailwindcss": "4.2.0"
+  }
+}

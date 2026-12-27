@@ -1,0 +1,11 @@
+{
+  "name": "nyte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "build:server": "node scripts/build-server.mjs",
+    "check": "node --check scripts/build-desktop.mjs && node --check scripts/build-server.mjs && node --check scripts/install-local.mjs",
+    "install:local": "node scripts/install-local.mjs"
+  }
+}

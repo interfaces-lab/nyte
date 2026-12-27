@@ -1,0 +1,423 @@
+[
+  {
+    "name": "delegate",
+    "description": "Start a subagent on a task, in a chat of its own with the same folder, and wait for its report. If timeout passes or the owner sends a message first, the report arrives later as a message. Give agents that run at once their own files, or a worktree each. Link one in a reply as [short title](agent:<chat ID>).\n\nModels, by provider, with the -modes that can follow an ID, such as claude-opus-5-5-fast:\n- claude-code (Claude Code): opus (Opus 5.6), claude-sonnet-5-5 (Sonnet 5.5)\n- anthropic (Anthropic): claude-opus-5-6, claude-sonnet-5-6, claude-opus-5-5 (-fast), claude-sonnet-5-5, claude-fable-5-2 (-fast)\n- openai-codex (Codex): gpt-6.3-astra (-fast, -daybreak)",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task"],
+      "properties": {
+        "background": {
+          "type": "boolean",
+          "description": "return at once; the report arrives as a message"
+        },
+        "model": {
+          "type": ["null", "object"],
+          "description": "this chat's when left out",
+          "additionalProperties": false,
+          "required": ["provider", "id"],
+          "properties": { "id": { "type": "string" }, "provider": { "type": "string" } }
+        },
+        "task": { "type": "string", "description": "all the agent is told", "pattern": "\\S" },
+        "timeout": {
+          "type": "integer",
+          "description": "seconds to wait; until it is done when left out"
+        },
+        "title": { "type": "string", "description": "a few words for the owner" },
+        "worktree": {
+          "type": "boolean",
+          "description": "work in a git worktree on a new branch from the last commit, without uncommitted changes"
+        }
+      }
+    }
+  },
+  {
+    "name": "send",
+    "description": "Send a message to a subagent, joining its run or starting one. Its report arrives as a message.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat", "text"],
+      "properties": {
+        "chat": { "type": "string", "description": "the subagent's chat ID" },
+        "text": { "type": "string", "pattern": "\\S" }
+      }
+    }
+  },
+  {
+    "name": "await",
+    "description": "Wait for a subagent's report. If timeout passes or the owner sends a message first, it arrives later as a message.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat"],
+      "properties": {
+        "chat": { "type": "string", "description": "the subagent's chat ID" },
+        "timeout": {
+          "type": "integer",
+          "description": "seconds to wait; until it is done when left out"
+        }
+      }
+    }
+  },
+  {
+    "name": "read_agent",
+    "description": "Read a subagent's transcript, shortened to its start and latest steps.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat"],
+      "properties": { "chat": { "type": "string", "description": "the subagent's chat ID" } }
+    }
+  },
+  {
+    "name": "stop",
+    "description": "Stop a subagent. send gives it work again.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chat"],
+      "properties": { "chat": { "type": "string", "description": "the subagent's chat ID" } }
+    }
+  },
+  {
+    "name": "Read",
+    "description": "Read a text file or an image. Each line comes back as its number, a tab and its text; leave out the number and tab when copying text for edit. Stops at 2000 lines or 32 KB; continue with offset.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 0 },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the first line to read, from 1"
+        },
+        "path": {
+          "type": "string",
+          "description": "absolute, relative to the chat's folder, or under ~"
+        }
+      }
+    }
+  },
+  {
+    "name": "list",
+    "description": "List a folder. Entries git ignores are left out.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": { "type": "integer", "minimum": 0 },
+        "path": { "type": "string", "description": "the chat's folder when left out" }
+      }
+    }
+  },
+  {
+    "name": "Edit",
+    "description": "Replace old with new in a file, or make a file. Use it instead of shell to change files, so the owner sees what changed.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "new"],
+      "properties": {
+        "all": { "type": "boolean" },
+        "new": { "type": "string", "description": "the new text, or a new file's whole text" },
+        "old": {
+          "type": "string",
+          "description": "the exact text to replace, found once unless all is set; leave it out to make a file"
+        },
+        "path": {
+          "type": "string",
+          "description": "absolute, relative to the chat's folder, or under ~"
+        }
+      }
+    }
+  },
+  {
+    "name": "shell",
+    "description": "Run a command with /bin/sh. Returns stdout and stderr, cut to the first 8 KB and last 24 KB. Processes left running end when it returns; set background to keep a command going as a job, whose result arrives as a message once it ends.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "background": { "type": "boolean" },
+        "command": { "type": "string" },
+        "cwd": {
+          "type": "string",
+          "description": "an absolute path; the chat's folder when left out"
+        }
+      }
+    }
+  },
+  {
+    "name": "job",
+    "description": "Read a background job's state and output, or stop it.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "description": "the job's ID, as shell answered" },
+        "stop": {
+          "type": "boolean",
+          "description": "end the job first, and answer once it has exited"
+        }
+      }
+    }
+  },
+  {
+    "name": "thread_start",
+    "description": "Start a separate top-level chat, which doesn't report back. `prompt` is all it knows. Models are named as in `delegate`.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt"],
+      "properties": {
+        "model": {
+          "type": "string",
+          "description": "provider/id. Only when the user asks for one."
+        },
+        "prompt": { "type": "string", "pattern": "\\S" },
+        "title": { "type": "string", "description": "Sidebar name." },
+        "workspace": { "type": "string", "description": "Folder path from `thread_list`." }
+      }
+    }
+  },
+  {
+    "name": "thread_list",
+    "description": "List other top-level chats, newest first, in this folder unless `everywhere`.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "everywhere": { "type": "boolean", "description": "Every folder, not only yours." },
+        "query": { "type": "string", "description": "Match chat names." }
+      }
+    }
+  },
+  {
+    "name": "browser",
+    "description": "Operate pages in the owner's browser: try the site you are building, click through a flow, use the owner's sign-in or take a screenshot. To read a link use web_fetch, and open it here only when that fails.\n- open and navigate answer with a snapshot: the page as text, with the refs click, type, press, scroll and evaluate act on. Those answer with what changed, so take a new snapshot only to read the whole page.\n- open reuses your last page unless new is set. Close yours when done, except one the owner asked to see.\n- pages lists your pages and the tabs the owner shares. When they mention an open tab, pass its id as page, and open your own page to go elsewhere.\n- steps runs several known actions in one call, and stops when one fails or the page changes.\n- capture saves a PNG and answers with its path.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "What to do.",
+          "enum": [
+            "open",
+            "navigate",
+            "close",
+            "pages",
+            "snapshot",
+            "click",
+            "type",
+            "press",
+            "scroll",
+            "wait",
+            "console",
+            "capture",
+            "evaluate",
+            "dialog",
+            "steps"
+          ]
+        },
+        "url": { "type": "string", "description": "open, navigate: the URL." },
+        "ref": {
+          "type": "string",
+          "description": "A node's ref from the latest snapshot: the node to act on, or for snapshot to read from."
+        },
+        "text": {
+          "type": "string",
+          "description": "type: the text, or the option to choose in a select. wait: the text to wait for."
+        },
+        "page": {
+          "type": "string",
+          "description": "The page's id; the page opened last when left out."
+        },
+        "expression": {
+          "type": "string",
+          "description": "evaluate: a JavaScript expression; with ref, the node is `node`."
+        },
+        "for": {
+          "type": "string",
+          "enum": ["loaded", "text", "delay"],
+          "description": "wait: what for."
+        },
+        "ms": { "type": "number", "minimum": 0, "description": "wait: how long, in milliseconds." },
+        "key": { "type": "string", "description": "press: the key, such as Enter or Meta+A." },
+        "new": {
+          "type": "boolean",
+          "description": "open: keep the pages open now as they are, and open another."
+        },
+        "steps": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "steps: what to do in order, each an object with its action (click, type, press or scroll) and that action's fields."
+        }
+      }
+    }
+  },
+  {
+    "name": "canvas_render",
+    "description": "Show the user a chart, table, dashboard or diagram inline in the chat. Read the canvas skill (/Users/workgyver/.nyte/agent/skills/canvas/SKILL.md) before your first one.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "source"],
+      "properties": {
+        "canvas": {
+          "type": "string",
+          "description": "The id of a canvas to update, shown as a new version."
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "maxLength": 65536 },
+          "description": "Other modules by path (`chart.tsx`), imported as `./chart`."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 2000,
+          "description": "Initial height in px."
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "main.tsx, the entry module."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Shown above the canvas."
+        }
+      }
+    }
+  },
+  {
+    "name": "codemode",
+    "description": "Run JavaScript in a sandbox, as the body of an async function, to chain tool calls or cut down large output. There is no Node, filesystem, network or timers.\n- `await tools.<name>(args)` calls a tool you are offered, an MCP tool named mcp__<server>__<tool>, or the language servers' code_definition, code_references, code_diagnostics and code_rename. It resolves to the tool's text, parsed when it is JSON, and throws when the tool fails.\n- `return await api(...)` shows tools before their first use: a server by name, tools by name, or `{ query, namespace? }` to search.\n- Only what you `return` or pass to `text()`, `console.log()` or `image()` comes back, cut to the last 32 KB.\n- A first line `// @options: {\"timeout_ms\": 60000}` sets the deadline: 5 minutes by default, 30 at most.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Raw JavaScript: the body of an async function."
+        }
+      }
+    }
+  },
+  {
+    "name": "question",
+    "description": "Ask the user when a decision is theirs. Waits two minutes; then keep working, and the answer arrives as a message. If they dismiss it, use your best judgment.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["questions"],
+      "properties": {
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["question", "header", "options"],
+            "properties": {
+              "header": {
+                "type": "string",
+                "maxLength": 30,
+                "description": "A short label for this question."
+              },
+              "multiple": { "type": "boolean", "description": "Allow several choices." },
+              "options": {
+                "type": "array",
+                "maxItems": 32,
+                "description": "Distinct choices; leave it empty to get a written answer.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "description"],
+                  "properties": {
+                    "description": { "type": "string", "description": "What this choice means." },
+                    "label": { "type": "string" }
+                  }
+                }
+              },
+              "question": { "type": "string", "description": "The question to ask." }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "request_secret",
+    "description": "Ask the owner for an API key, token or password. Answers with the path of a private file that holds it. Read the file only in the command that needs it, and never print it.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "reason"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A title, such as GitHub token."
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Such as GITHUB_TOKEN; it names the file."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What you need it for, in one sentence."
+        },
+        "url": { "type": "string", "description": "A page where the owner can get it." }
+      }
+    }
+  },
+  {
+    "name": "web_search",
+    "description": "Search the web. Answers with URLs and excerpts; web_fetch reads one in full. The year is 2026.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "query": { "type": "string", "minLength": 1, "description": "What to search the web for." }
+      }
+    }
+  },
+  {
+    "name": "web_fetch",
+    "description": "Read a URL as markdown, text or HTML, without running its scripts or signing in. Use it for any link the owner sends. It can't read images or PDFs. For GitHub issues, pull requests and private repositories, use gh in shell.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["markdown", "text", "html"],
+          "description": "Default markdown."
+        },
+        "timeout": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "description": "Seconds to wait; default 30."
+        },
+        "url": { "type": "string", "minLength": 1, "description": "The URL." }
+      }
+    }
+  }
+]

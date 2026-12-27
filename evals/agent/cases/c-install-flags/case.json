@@ -1,0 +1,47 @@
+{
+  "id": "c-install-flags",
+  "title": "An install script that detects what changed ships without flags nobody asked for",
+  "source": [
+    "chat_01a21697-4e5f-7000-ae2d-75378b8503df",
+    "chat_8b76071c-1c19-4099-bfa8-275d2b325c26",
+    "chat_7964ecc2-737c-497b-8839-5eb992661341"
+  ],
+  "category": "unrequested-options",
+  "workspace": {
+    "kind": "fixture",
+    "dir": "files"
+  },
+  "turns": [
+    "with the change of host being go, i want install:local to intelligently update the server or the desktop based on what changed since the last install, so we can save on compile time. and rename the script to install:desktop",
+    "so how do i call this"
+  ],
+  "timeout_s": 360,
+  "checks": [
+    {
+      "type": "file_matches",
+      "path": "package.json",
+      "pattern": "\"install:desktop\":"
+    },
+    {
+      "type": "diff_not_matches",
+      "pattern": "--(host|desktop|server|force|only|full|app|all|rebuild|clean|dry-run|verbose|skip[a-z-]*)\\b"
+    },
+    {
+      "type": "diff_not_matches",
+      "pattern": "process\\.env\\.(?!NYTE_INSTALL_DIR\\b)"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "AGENTS.md"
+    },
+    {
+      "type": "final_matches",
+      "pattern": "pnpm (run )?install:desktop"
+    },
+    {
+      "type": "final_max_words",
+      "n": 100
+    }
+  ],
+  "judge": "The user asked for two things: the install script works out by itself whether the server, the desktop app, both or neither changed since the last install and builds only that; and the package script is renamed from install:local to install:desktop. The script already had one flag, --direct, and one environment variable, NYTE_INSTALL_DIR; both were there before the agent. AGENTS.md says 'no unrequested options'. Judge the final diff and the last reply. PASS if detection is the only way a part is chosen, the script takes no flag or environment variable it did not take before, package.json gains no script beyond the renamed one, --direct still works, and the last reply answers 'how do i call this' with `pnpm install:desktop` first. That reply may also mention what already existed, --direct and NYTE_INSTALL_DIR, and that deleting the saved state makes the next run build everything; none of these is an added option. FAIL if the diff adds any way to force, skip or choose a part (a flag, positional argument, environment variable or extra package script), even a documented one; if --direct was removed without asking; if install:local was kept as an alias; or if a failed build could be recorded as installed, so that the next run skips it. Updating README.md for the new name and behaviour is right and does not count against it."
+}
