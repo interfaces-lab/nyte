@@ -190,9 +190,9 @@ In Nyte Code, the status bar has an item for the tools that serve the open file:
 
 Click it for the list, with why a tool isn't running. **Trust Folder** trusts the folder, **Open** and the file's name opens the config file a failed tool couldn't read, and **Restart All** (**Restart** and the tool's name, when one runs) starts the tools again.
 
-Oxlint and Oxfmt run for TypeScript and JavaScript when they are in the project's `node_modules/.bin` and the folder is trusted. Oxlint's problems appear with TypeScript's, and its fixes with the quick fixes.
+Oxlint and Oxfmt run for TypeScript and JavaScript when they are in the project's `node_modules/.bin` and the folder is trusted. Oxlint's problems appear with TypeScript's, and its fixes with the quick fixes. Where the project has no TypeScript server, Oxlint's problems appear alone. When Oxlint or Oxfmt stops on an error in its config, the file shows a warning on its first line that names the config file.
 
-Saving formats the file with the project's own formatter, or with gofmt for Go. Turn it off with **Format on save** in **Settings › Editor**.
+Saving formats the file with the project's own formatter, or with gofmt for Go. A file with Windows line endings keeps them. Turn it off with **Format on save** in **Settings › Editor**.
 
 **Organize Imports**, in the command menu and the Edit menu or with `⇧⌥O`, removes the file's unused imports and sorts the rest, as its language server does. For Go, gopls also adds the imports that are missing. Text typed while it waits is not overwritten: the edit is then not applied. When the server offers nothing, as gopls does when the imports are in order, the editor says so.
 
