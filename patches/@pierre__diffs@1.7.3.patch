@@ -86,7 +86,7 @@ index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b
    focus(options?: EditorFocusOptions): void;
    blur(): void;
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda04927eeb4dc 100644
+index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b6b386864 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -1,6 +1,6 @@
@@ -341,7 +341,15 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  				this.#replaceSelectEventListeners(selectEventDisposes);
  				if (e.shiftKey) {
  					const primarySelection = this.#selections?.at(-1);
-@@ -1250,8 +1378,42 @@ var Editor = class {
+@@ -1230,6 +1358,7 @@ var Editor = class {
+ 					return;
+ 				}
+ 				const command = resolveEditorCommandFromKeyboardEvent(e, this.#options.keymap);
++				if (command === "none") return;
+ 				const hostOwnsSearch = this.#options.searchPanel === "host" && (command === "openSearchPanel" || command === "openSearchReplacePanel");
+ 				if (command != null && !hostOwnsSearch) {
+ 					e.preventDefault();
+@@ -1250,8 +1379,42 @@ var Editor = class {
  						getSoftLineOffsets: this.#isWrap ? (line) => this.#wrapLineTextOrWholeLine(line) : void 0,
  						resolveRenderableLine: this.#resolveRenderableLine
  					};
@@ -386,7 +394,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  					this.#scrollToPrimaryCaret();
  					e.preventDefault();
  					return;
-@@ -1281,20 +1443,23 @@ var Editor = class {
+@@ -1281,20 +1444,23 @@ var Editor = class {
  				if (!targetIsContentElement(e)) return;
  				e.preventDefault();
  				if (this.#isDeletedTextSelectionActive()) e.clipboardData?.setData("text", this.#deletedTextForClipboard());
@@ -412,7 +420,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  				const clipboardData = e.clipboardData;
  				const textDocument = this.#editSession?.document;
  				if (clipboardData === null || textDocument === void 0) return;
-@@ -1307,6 +1472,10 @@ var Editor = class {
+@@ -1307,6 +1473,10 @@ var Editor = class {
  						if (Array.isArray(selectionTexts) && selectionTexts.length === selectionCount) text = selectionTexts;
  					} catch {}
  				}
@@ -423,7 +431,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  				this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  			}),
  			addEventListener(contentEl, "beforeinput", (e) => {
-@@ -1438,6 +1607,13 @@ var Editor = class {
+@@ -1438,6 +1608,13 @@ var Editor = class {
  				} catch {}
  			}
  			const textDocument = this.#editSession?.document;
@@ -437,7 +445,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  			if (textDocument != null) this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  		}
  	};
-@@ -1453,9 +1629,20 @@ var Editor = class {
+@@ -1453,9 +1630,20 @@ var Editor = class {
  	get #activeContentOffset() {
  		if (this.#isDiff && this.#diffSyle === "split" && this.#isWrap) return this.#contentOffset;
  	}
@@ -458,7 +466,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  		switch (command) {
  			case "openSearchPanel":
  				this.#openSearchPanel("find");
-@@ -1549,7 +1736,7 @@ var Editor = class {
+@@ -1549,7 +1737,7 @@ var Editor = class {
  						const outdent = command === "outdent" || command === "indentLess";
  						const lineBased = command === "indentLess" || command === "indentMore";
  						if (startLine !== selection.end.line || outdent || lineBased) {
@@ -467,7 +475,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  							for (const edit of ret[0]) {
  								const line = edit.range.start.line;
  								if (!editedLines.has(line)) {
-@@ -1562,7 +1749,7 @@ var Editor = class {
+@@ -1562,7 +1750,7 @@ var Editor = class {
  							const text = textDocument.charAt({
  								line: startLine,
  								character: 0
@@ -476,7 +484,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  							edits.push({
  								range: selection,
  								newText: text
-@@ -1636,6 +1823,14 @@ var Editor = class {
+@@ -1636,6 +1824,14 @@ var Editor = class {
  			case "redo": this.#applyHistoryChange(command);
  		}
  	}
@@ -491,7 +499,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  	#applyHistoryChange(command) {
  		const textDocument = this.#editSession?.document;
  		if (textDocument == null) return;
-@@ -1921,23 +2116,78 @@ var Editor = class {
+@@ -1921,23 +2117,78 @@ var Editor = class {
  		if (typeof process !== "undefined" && process.env.NODE_ENV === "development" && this.#options.__debug === true) console.log(`[diffs/editor] re-render in: ${round(performance.now() - t2)}ms,`, `tokenize in: ${round(t2 - t)}ms (${dirtyLines?.size ?? 0} dirty lines)`);
  	}
  	#handleInput(inputType, data) {
@@ -572,7 +580,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  			case "deleteContentForward":
  				this.#deleteSelectionText(true);
  				break;
-@@ -1972,7 +2222,8 @@ var Editor = class {
+@@ -1972,7 +2223,8 @@ var Editor = class {
  				}
  				request.restore = void 0;
  				this.#contentElement?.focus({ preventScroll });
@@ -582,7 +590,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  			};
  			const request = {
  				frame,
-@@ -2067,6 +2318,12 @@ var Editor = class {
+@@ -2067,6 +2319,12 @@ var Editor = class {
  		if (preventScroll) this.#focus(selection, true);
  		else this.#scrollToPrimaryCaret();
  	}
@@ -595,7 +603,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  	#syncNativeSelection(selection) {
  		const exact = this.#setWindowSelection(selection);
  		this.#suppressNativeSelectionSync = !exact;
-@@ -2352,6 +2609,41 @@ var Editor = class {
+@@ -2352,6 +2610,41 @@ var Editor = class {
  			if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) this.#updateSelections(this.#selections ?? []);
  		});
  	}
@@ -637,7 +645,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  	#updateAltColumnSelections() {
  		const drag = this.#altColumnDrag;
  		const selectionStart = this.#selectionStart;
-@@ -2848,7 +3140,10 @@ var Editor = class {
+@@ -2848,7 +3141,10 @@ var Editor = class {
  			this.#overlayElements?.clear();
  			this.#selectionAction?.cleanup();
  			this.#selectionAction = void 0;
@@ -649,7 +657,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  			return;
  		}
  		const fragment = document.createDocumentFragment();
-@@ -2879,7 +3174,23 @@ var Editor = class {
+@@ -2879,7 +3175,23 @@ var Editor = class {
  		this.#overlayElements?.clear();
  		this.#overlayElements = renderCtx.elements;
  		this.#updateSelectionActionPopover();
@@ -674,7 +682,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  	}
  	#renderCarets() {
  		const carets = this.#carets;
-@@ -3477,9 +3788,10 @@ var Editor = class {
+@@ -3477,9 +3789,10 @@ var Editor = class {
  		return getSelectionClipboardTexts(textDocument, selections);
  	}
  	/** Writes both the portable text and the selection pairing metadata. */
@@ -686,7 +694,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  		if (selectionTexts.length > 1) clipboardData.setData(MULTI_SELECTION_CLIPBOARD_TYPE, JSON.stringify(selectionTexts));
  	}
  	#cutSelectionText() {
-@@ -3512,7 +3824,7 @@ var Editor = class {
+@@ -3512,7 +3825,7 @@ var Editor = class {
  		textDocument.setLastUndoSelectionsAfter(nextSelections);
  		this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
@@ -695,7 +703,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..6d0f9639a1351f02f253d542facda049
  		if (selections === void 0) return;
  		const textDocument = this.#editSession?.document;
  		const primarySelection = selections.at(-1);
-@@ -3521,7 +3833,7 @@ var Editor = class {
+@@ -3521,7 +3834,7 @@ var Editor = class {
  			start: textDocument.offsetAt(primarySelection.start),
  			end: textDocument.offsetAt(primarySelection.end),
  			text: Array.isArray(text) ? text.join("\n") : text
