@@ -182,6 +182,18 @@ func TestAnEditAServerSendsLandsInTheTextEditorsShareAndOnDisk(t *testing.T) {
 	}
 }
 
+func TestAnEditWritesTheLineBreaksOfTheLinesItLandsIn(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, map[string]string{"go.mod": "module example.com/m\r\n", "a.go": "def one\r\ndef two\r\n"})
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_ACTS=1", "NYTE_TEST_GOFMT=1")
+	owner, at := nytetest.Trusting(t), params{"folder": dir, "path": "a.go"}
+	owner.Watch("documents.open", at).Next()
+	owner.Call("documents.save", params{"folder": dir, "path": "a.go", "format": true}).AssertOK()
+	if saved := readFile(t, dir, "a.go"); saved != "def one\r\n\r\ndef two\r\n" {
+		t.Errorf("the save wrote %q, want the empty line gopls adds to end in \\r\\n as the others do", saved)
+	}
+}
+
 func TestAnEditMadeForTextThatHasChangedSinceChangesNothing(t *testing.T) {
 	t.Parallel()
 	dir := scriptedProject(t, map[string]string{"a.ts": "let a = 1;\n", "b.ts": "let b = 1;\n"})

@@ -22,7 +22,9 @@ import (
 //	def <name>          Add test for <name>, with its edit, which writes def Test<name> at the end of the file with spaces after it; and Move declaration <name>, a command that asks for a file and sends its edit while it runs: the line goes to the end of that file, with spaces after it, and the file is made when it is not there. def disabled is listed as disabled, and nowhere in the file's name fails the command
 //	class <name>        Add methods to <name>, a command that asks for an interface by a name it looks up, as <folder>.<Class>, and sends an edit that adds is <interface>
 //
-// Formatting a file removes the space that ends a line. An edit it sends is
+// Formatting a file removes the space that ends a line, and with
+// NYTE_TEST_GOFMT puts an empty line between two def lines, written \n
+// whatever the file's line breaks are, as gofmt does. An edit it sends is
 // one the client may refuse, and then the command fails with the reason.
 //
 // Told what it finds at a place, it offers fixes, with their edits: for a
@@ -304,6 +306,9 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 		for n, line := range lines {
 			if trimmed := strings.TrimRight(line, " "); trimmed != line {
 				edits = append(edits, textEdit(n, len(trimmed), n, len(line), ""))
+			}
+			if os.Getenv("NYTE_TEST_GOFMT") != "" && n > 0 && strings.HasPrefix(line, "def ") && strings.HasPrefix(lines[n-1], "def ") {
+				edits = append(edits, textEdit(n, 0, n, 0, "\n"))
 			}
 		}
 		return edits, "", true

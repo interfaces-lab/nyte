@@ -229,7 +229,7 @@ func (in *instance) plan(planned []Planned, steps []change, fits func(file strin
 			if !f.there {
 				return nil, conflict("the edit changes %s, which is not there", step.path)
 			}
-			if f.After, err = workspace.Spliced(step.path, f.After, ordered(step.edits)); err != nil {
+			if f.After, err = workspace.Spliced(step.path, f.After, ordered(f.After, step.edits)); err != nil {
 				return nil, err
 			}
 			for _, edit := range step.edits {

@@ -309,7 +309,11 @@ func (in *instance) step(ctx context.Context, c change, at map[string]string) (u
 	}
 	switch c.kind {
 	case editText:
-		return write(ordered(c.edits))
+		shared, err := in.text(c.path)
+		if err != nil {
+			return nil, err
+		}
+		return write(ordered(shared.Text, c.edits))
 	case createFile:
 		if _, err := os.Lstat(c.path); err == nil {
 			if c.options.Overwrite {
@@ -376,15 +380,33 @@ func (in *instance) step(ctx context.Context, c change, at map[string]string) (u
 	return func() error { return errKept }, nil
 }
 
-// ordered returns edits, which LSP applies all at once to the text as it
-// was, in an order that applies them one after another as documents.change
-// does: the last in the text first, and of those that start at the same
-// place, the one that ends last first, then the later in the list first, so
-// that inserts at one place keep their order.
-func ordered(edits []TextEdit) []workspace.Edit {
+// ordered returns edits, which LSP applies all at once to text as it was,
+// in an order that applies them one after another as documents.change does:
+// the last in the text first, and of those that start at the same place, the
+// one that ends last first, then the later in the list first, so that inserts
+// at one place keep their order. In a text with a \r\n in it, what an edit
+// writes has the line break of the line it starts on, as an editor writes a
+// line typed into it: a server such as gopls writes \n there too.
+func ordered(text string, edits []TextEdit) []workspace.Edit {
+	// crlf says of each line break whether it is a \r\n.
+	var crlf []bool
+	if strings.Contains(text, "\r\n") {
+		for at := range len(text) {
+			if text[at] == '\n' {
+				crlf = append(crlf, at > 0 && text[at-1] == '\r')
+			}
+		}
+	}
 	sequence := make([]workspace.Edit, len(edits))
 	for i, edit := range edits {
-		sequence[len(edits)-1-i] = workspace.Edit{Range: &edit.Range, Text: edit.NewText}
+		written := edit.NewText
+		if len(crlf) > 0 && strings.Contains(written, "\n") {
+			written = strings.ReplaceAll(written, "\r\n", "\n")
+			if crlf[min(edit.Range.Start.Line, len(crlf)-1)] {
+				written = strings.ReplaceAll(written, "\n", "\r\n")
+			}
+		}
+		sequence[len(edits)-1-i] = workspace.Edit{Range: &edit.Range, Text: written}
 	}
 	slices.SortStableFunc(sequence, func(x, y workspace.Edit) int {
 		a, b := x.Range, y.Range

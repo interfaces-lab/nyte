@@ -19,6 +19,7 @@
 - **Organize Imports**, in the command menu and the Edit menu or with `⇧⌥O`, removes a file's unused imports and sorts the rest, as its language server does. For Go it also adds the imports that are missing.
 - Oxlint's problems appear in a JavaScript or TypeScript file of a project that installs Oxlint but no TypeScript server.
 - When Oxlint or Oxfmt stops on an error in its config, such as a syntax error in `.oxlintrc.json`, the file shows a warning on its first line that names the config file and gives the tool's message. It goes away once the tool runs again.
+- Saving a Go file with Windows line endings (CRLF) with formatting keeps CRLF on every line; gopls added lines ending in LF. Fixes and other edits from a language tool keep a file's line endings too.
 
 ### Desktop
 
