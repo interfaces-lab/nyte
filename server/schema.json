@@ -3944,6 +3944,53 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "files.replace": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "query": { "type": "string" },
+            "regex": { "type": "boolean" },
+            "case_sensitive": { "type": "boolean" },
+            "replacement": { "type": "string" },
+            "files": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/workspace.Found" },
+              "description": "the files and their matches as files.search sent them, less those the user left out"
+            }
+          },
+          "required": ["folder", "query", "replacement", "files"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "replaced": { "type": "integer", "description": "how many matches were replaced" },
+            "files": { "type": "integer", "description": "in how many files" },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": { "type": "string" },
+                  "reason": { "type": "string", "enum": ["changed", "failed"] },
+                  "message": { "type": "string" }
+                },
+                "required": ["path", "reason", "message"]
+              },
+              "description": "the files left as they were, in the order they were sent"
+            }
+          },
+          "required": ["replaced", "files"]
+        }
+      },
+      "description": "Replace what files.search found. Send the query, regex and case_sensitive the search took, and in files the files and matches it sent, less those the user left out: nothing else is changed, so whole_word, include and exclude have no part here. Each file changes whole or not at all. It is left as it was, and named in skipped, when a line with a match no longer reads as the search showed it (reason changed), or when it can't be read or written, or the query doesn't match where and as long as the search found (reason failed). The other files are changed. A file open as a document is changed there, with the origin replace, and is left unsaved; any other file is written to disk. Here the query is read one line at a time by Go's regexp package, in RE2 syntax, which agrees with ripgrep's but that \\w, \\d, \\s and \\b match only ASCII. For a query taken as written, replacement is too. For a regex, $1 or ${1} in replacement stands for a numbered group, $name or ${name} for a named one, $0 for the whole match, and $$ for a dollar sign; a name is the longest run of letters, digits and underscores, so $1x is the group named 1x and ${1}x is group 1 followed by x, and a group that isn't there stands for nothing. The answer counts the matches replaced and the files changed. folder is an absolute path and each path is relative to it.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "files.search": {
       "type": "object",
       "properties": {
@@ -12508,6 +12555,7 @@
     "files.move",
     "files.read",
     "files.remove",
+    "files.replace",
     "files.search",
     "files.stat",
     "files.watch",
@@ -12727,7 +12775,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "7952d2f310cb",
+  "hash": "22d5ddc39a62",
   "services": {
     "type": "object",
     "properties": {

@@ -3222,6 +3222,25 @@ export interface Methods {
       cursor: ApiCursor;
     };
   };
+  "files.replace": {
+    params: {
+      folder: AbsPath;
+      query: string;
+      regex?: boolean;
+      case_sensitive?: boolean;
+      replacement: string;
+      files: WorkspaceFound[];
+    };
+    result: {
+      replaced: number;
+      files: number;
+      skipped?: ({
+        path: string;
+        reason: "changed" | "failed";
+        message: string;
+      })[];
+    };
+  };
   "files.search": {
     params: {
       folder: AbsPath;
@@ -5229,6 +5248,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "files.remove": {},
+  "files.replace": {
+    "since": 33
+  },
   "files.search": {
     "stream": true
   },
@@ -5637,4 +5659,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":32,"oldestServer":0} as const;
+export const api = {"revision":33,"oldestServer":0} as const;

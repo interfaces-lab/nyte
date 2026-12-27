@@ -1,5 +1,5 @@
 {
-  "revision": 32,
+  "revision": 33,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -125,6 +125,7 @@
     "documents.states": 20,
     "extensions.MCPView.signed_in": 18,
     "files.list": 7,
+    "files.replace": 33,
     "git.check_commit": 27,
     "git.check_push": 27,
     "git.commit.params.expect": 27,
