@@ -1,4 +1,5 @@
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
@@ -44,7 +45,7 @@ export function WindowHead({
             {sidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
           </TooltipContent>
         </Tooltip>
-        {marked && <span aria-hidden {...props(styles.attention)} />}
+        {marked && <span aria-hidden {...props(intent.primary, styles.attention)} />}
       </span>
     </div>
   );

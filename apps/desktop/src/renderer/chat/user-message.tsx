@@ -9,7 +9,7 @@ import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react"
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { flushSync } from "react-dom";
-import type { ChatsBranch, IdEntry, StoreModel } from "@nyte-ai/sdk/server";
+import type { IdEntry, StoreModel } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -51,7 +51,6 @@ import {
   patchEdit,
   useMessageEdit,
 } from "./message-edits.ts";
-import { MessageVersions } from "./message-versions.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
 
 function UserMessagePreview({
@@ -139,14 +138,6 @@ export interface MessageEditing {
     content: ComposerContent,
     choice: BranchModelChoice,
   ) => Promise<void>;
-  readonly onMove: (entry: IdEntry) => void;
-  readonly moveWaits: string | undefined;
-}
-
-export interface PendingActions {
-  readonly onEdit: () => void;
-  readonly onRemove: () => void;
-  readonly editWaits: string | undefined;
 }
 
 type UserMessageViewProps =
@@ -154,7 +145,6 @@ type UserMessageViewProps =
       readonly content: UserContent;
       readonly sender?: ReactNode;
       readonly pending: true;
-      readonly actions?: PendingActions;
     }
   | {
       readonly content: UserContent;
@@ -162,7 +152,6 @@ type UserMessageViewProps =
       readonly pending?: false;
       readonly entry: IdEntry;
       readonly clipped: boolean;
-      readonly branch?: ChatsBranch;
       readonly editing: MessageEditing | undefined;
     };
 
@@ -406,41 +395,6 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           </div>
         )}
       </Message>
-      {view.pending === true && view.actions !== undefined && (
-        <div {...props(turnStyles.messageControls)}>
-          <Button
-            variant="ghost"
-            size="xs"
-            iconOnly
-            icon="pencil"
-            aria-label="Edit Message"
-            disabled={view.actions.editWaits !== undefined}
-            disabledReason={view.actions.editWaits}
-            onClick={view.actions.onEdit}
-          />
-          <Button
-            variant="ghost"
-            size="xs"
-            iconOnly
-            icon="trash"
-            aria-label="Remove Message"
-            onClick={view.actions.onRemove}
-          />
-        </div>
-      )}
-      {view.pending !== true &&
-        edit === undefined &&
-        view.branch !== undefined &&
-        editing !== undefined && (
-          <MessageVersions
-            branch={view.branch}
-            waits={editing.moveWaits}
-            onMove={(entry) => {
-              if (rowRef.current !== null) transcript?.hold(rowRef.current);
-              editing.onMove(entry);
-            }}
-          />
-        )}
     </div>
   );
 }

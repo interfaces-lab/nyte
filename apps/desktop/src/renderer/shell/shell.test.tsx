@@ -1,3 +1,5 @@
+import { intent } from "@nyte-ai/ui/surface-theme";
+import { props } from "@stylexjs/stylex";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ShellLayout } from "./layout.tsx";
@@ -46,5 +48,11 @@ describe("ShellLayout", () => {
 
     expect(html).toContain("Show sidebar, a chat needs you");
     expect(html).toMatch(/inert=""[^>]*>(<[^>]+>)*Window switch/);
+
+    const dot =
+      /<span aria-hidden="true" class="([^"]*)"><\/span>/.exec(html)?.[1]?.split(" ") ?? [];
+    const primary = props(intent.primary).className?.split(" ") ?? [];
+
+    expect(dot).toEqual(expect.arrayContaining(primary));
   });
 });

@@ -278,6 +278,7 @@ export function WorkbenchPanel({
           card
             ? [cardSurface, !covering && workbenchStyles.panelCardBeside]
             : !covering && hairline.inlineStartAfter,
+          workbenchStyles.panelSurface,
           workbenchStyles.panelWidth(view.width.pixels),
           workbenchStyles.chatMin(frame.chatMin),
         )}

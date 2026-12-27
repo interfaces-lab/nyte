@@ -314,6 +314,7 @@ function ChatRow({
   deleting,
   besideFull,
   readFamily,
+  byStatus,
   onSelect,
   onWarm,
   onPin,
@@ -335,6 +336,7 @@ function ChatRow({
   readonly project?: string;
   readonly now: number;
   readonly showUpdated: boolean;
+  readonly byStatus: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onWarm?: (chatId: IdChat) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
@@ -496,7 +498,7 @@ function ChatRow({
         data-nyte-session-row-actions=""
         xstyle={[styles.rowActionsBesideMeta, detail !== undefined && styles.rowActionsAsk]}
       >
-        {onSettle === undefined ? (
+        {onSettle === undefined || !byStatus ? (
           <Button
             size="sm"
             iconOnly
@@ -664,6 +666,7 @@ export function Sidebar({
         project={project}
         now={now}
         showUpdated={showUpdated}
+        byStatus={byStatus}
         onSelect={onSelectChat}
         onWarm={onWarmChat}
         onPin={onPinChat}
@@ -737,7 +740,17 @@ export function Sidebar({
 
         <ScrollArea gutter="none" xstyle={styles.scroll}>
           <PinnedSection />
-          <ChatsSection onOpenFolder={onOpenFolder} />
+          <ChatsSection
+            needing={
+              chats.filter(
+                (chat) =>
+                  chat.parent === undefined &&
+                  chat.archived !== true &&
+                  rowStatus(chat) === "needs-you",
+              ).length
+            }
+            onOpenFolder={onOpenFolder}
+          />
           {pages.retry !== undefined && <ArchivedFailure onRetry={pages.retry} />}
         </ScrollArea>
         {byStatus && <SettledSection />}

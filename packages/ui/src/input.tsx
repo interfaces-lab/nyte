@@ -307,6 +307,7 @@ const textarea = create({
     lineHeight: "var(--_input-leading)",
     letterSpacing: type.letterBase,
     resize: "none",
+    userSelect: { default: "text", ":disabled": "none" },
   },
   bare: { paddingBlock: 0, paddingInline: 0, boxShadow: "none" },
 });

@@ -180,11 +180,15 @@ async function settle(): Promise<void> {
   }
 }
 
-async function open(fake: Fake): Promise<void> {
+async function open(fake: Fake, initialSidebarOpen = true): Promise<void> {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
 
-  act(() => root.render(<App connection={fake.connection} sharedDesk />));
+  act(() =>
+    root.render(
+      <App connection={fake.connection} initialSidebarOpen={initialSidebarOpen} sharedDesk />,
+    ),
+  );
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -607,4 +611,22 @@ test("Zoom In goes on from a zoom another window took past 200%", async () => {
   await command("zoom-in");
   await command("zoom-out");
   expect(set).toEqual([2.6, 2.4]);
+});
+
+test("the collapsed sidebar toggle marks unread chats, not running or archived ones", async () => {
+  const fake = fakeServer(
+    [chat("a", "Open"), chat("b", "Working", { status: "running" })],
+    [showing("a")],
+  );
+
+  await open(fake, false);
+  expect(find("button", "Show sidebar").getAttribute("aria-label")).toBe("Show sidebar");
+
+  await fake.send([chat("a", "Open"), chat("b", "Done", { unread: true })]);
+  expect(find("button", "Show sidebar").getAttribute("aria-label")).toBe(
+    "Show sidebar, a chat needs you",
+  );
+
+  await fake.send([chat("a", "Open"), chat("b", "Archived", { unread: true, archived: true })]);
+  expect(find("button", "Show sidebar").getAttribute("aria-label")).toBe("Show sidebar");
 });

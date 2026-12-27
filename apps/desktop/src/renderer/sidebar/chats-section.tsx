@@ -25,8 +25,10 @@ import type { ChatMarks, SessionPlace } from "@nyte-ai/sdk/view";
 import { errorMessage } from "../../shared/error-message.ts";
 
 export function ChatsSection({
+  needing,
   onOpenFolder,
 }: {
+  readonly needing: number;
   readonly onOpenFolder: () => void;
 }): ReactElement {
   const collectionId = useId();
@@ -35,7 +37,7 @@ export function ChatsSection({
   const view = usePersisted(preferences.sidebarView);
   const homeVisible = usePersisted(preferences.homeVisible);
   const byStatus = usePersisted(preferences.byStatus);
-  const { entries, roots, rowStatus } = useChatListContext();
+  const { entries } = useChatListContext();
   const openFolder = onOpenFolder;
   const [expanded, setExpanded] = useState(true);
   const label = byStatus ? "Status" : flat ? "Chats" : "Projects";
@@ -59,7 +61,7 @@ export function ChatsSection({
           </Collapsible.Trigger>
           <WorkspaceControls
             byStatus={byStatus}
-            needing={roots.filter((chat) => rowStatus(chat) === "needs-you").length}
+            needing={needing}
             onByStatusChange={preferences.byStatus.set}
             value={view}
             homeVisible={homeVisible}

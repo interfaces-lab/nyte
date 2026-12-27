@@ -33,7 +33,7 @@ export const titlebarStyles = create({
     width: space.s2,
     height: space.s2,
     borderRadius: radius.pill,
-    backgroundColor: role.buttonFill,
+    backgroundColor: role.contentAccent,
     boxShadow: `0 0 0 ${space.s0_5} ${role.bgChrome}`,
     pointerEvents: "none",
   },

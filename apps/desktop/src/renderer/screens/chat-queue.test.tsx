@@ -268,22 +268,38 @@ test("after Stop the tray says the inbox is held and lists the steer that never 
   expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: steer.id }]);
 });
 
-test("a steer that hasn't landed is edited in the composer or removed from the transcript", async () => {
+test("a steer that hasn't landed is in the transcript as it was written, with nothing to edit or remove it", async () => {
   const steer: StoreItem = { id: "entry_s1", delivery: "steer", text: "Skip the iPad." };
   const fake = fakeConnection({ snapshot: working([steer]) });
   const host = await render(fake);
   const pending = host.querySelector<HTMLElement>('[data-row-key="prompt:entry_s1"]');
   if (pending === null) throw new Error("no pending steer");
 
-  await press(pending, "Edit Message");
-  await typeInComposer(host, "Skip the iPad and the watch.");
-  await pressEnter(host);
-  expect(called(fake, "inbox.edit")).toMatchObject([
-    { item: "entry_s1", text: "Skip the iPad and the watch.", delivery: "steer" },
-  ]);
+  expect(pending.textContent).toContain(steer.text);
+  expect(pending.querySelector("button")).toBeNull();
+  expect(host.querySelector("[data-queue-row]")).toBeNull();
+});
 
-  await press(pending, "Remove Message");
-  expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: "entry_s1" }]);
+test("Stop leaves the steers it sends on in the transcript while the run stops, and the tray holds only what was queued", async () => {
+  const steer: StoreItem = { id: "entry_s1", delivery: "steer", text: "Stop after 5 attempts." };
+  const held = working([first, steer], true);
+  const stopping = (run: Partial<ChatsRunView>): ChatsChange => ({
+    ...held,
+    runs: held.runs.map((each) => ({ ...each, status: "stopping", ...run })),
+  });
+  const fake = fakeConnection({ snapshot: stopping({ steers_free: true }) });
+  const host = await render(fake);
+  const rows = (): (string | null)[] =>
+    [...host.querySelectorAll("[data-queue-row]")].map((row) => row.textContent);
+
+  expect(host.querySelector('[data-row-key="prompt:entry_s1"]')?.textContent).toContain(steer.text);
+  expect(rows()).toEqual([first.text]);
+  expect(queuedTray(host)).toContain("1 queued message · Held until your next message");
+
+  await act(async () => fake.push(stopping({})));
+  await settle();
+  expect(host.querySelector('[data-row-key="prompt:entry_s1"]')).toBeNull();
+  expect(rows()).toEqual([steer.text, first.text]);
 });
 
 test("Enter in an empty composer steers the first queued message, and the tray promises it only while it would", async () => {

@@ -11,6 +11,7 @@ export const workbenchStyles = create({
     flexDirection: "column",
     minHeight: 0,
   },
+  panelSurface: { backgroundColor: role.bgBase },
   toolbar: {
     display: "flex",
     alignItems: "center",

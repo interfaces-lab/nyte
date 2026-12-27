@@ -93,21 +93,19 @@ test("a changed edit of a sent message is there after leaving the chat, and Esca
   expect(editField(back)).toBeNull();
 });
 
-test("an edited message says which of its versions is shown and moves to the others", async () => {
+test("an edited message reads as the one message of its turn, with nothing to move to an earlier version", async () => {
   const turn = {
     ...turnFor("Fix it.", "1"),
     branch: { prev: "entry_before", index: 2, count: 2 },
   } satisfies ChatsChange["turns"][number];
   const fake = fakeConnection({ snapshot: snapshot([], [turn]) });
   const host = await render(fake);
+  const message = host.querySelector("[data-sticky-user-message]");
 
-  expect(host.querySelector('[aria-label="Message versions"]')?.textContent).toBe("2 of 2");
-  expect(buttonNamed(host, "Next Version").disabled).toBe(true);
-  await act(async () => buttonNamed(host, "Previous Version").click());
-  expect(fake.calls.find((call) => call.method === "chats.move")?.params).toEqual({
-    chat: CHAT,
-    entry: "entry_before",
-  });
+  expect(message?.textContent).toContain("Fix it.");
+  expect(message?.textContent).not.toContain("2 of 2");
+  expect(host.querySelector('button[aria-label="Previous Version"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Next Version"]')).toBeNull();
 });
 
 test("a sent message shows its images, and an edit sends chats.edit with kept and new files", async () => {

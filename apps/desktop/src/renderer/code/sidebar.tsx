@@ -108,6 +108,7 @@ const styles = create({
     display: "flex",
     flexDirection: "column",
     height: "100%",
+    userSelect: "none",
   },
   sidebarHidden: {
     visibility: "hidden",

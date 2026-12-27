@@ -110,15 +110,6 @@ export const turnStyles = create({
     maskImage: `linear-gradient(to bottom, #000 calc(100% - calc(${type.leadingLg} * ${(USER_MESSAGE_PREVIEW_LINES % 1) + 1} + ${USER_PROMPT_PADDING_BLOCK}px)), transparent 100%)`,
   },
   userPreviewToggle: { marginBlockStart: space.s1 },
-  messageControls: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space.s0_5,
-    marginBlockStart: space.s0_5,
-    color: role.contentSecondary,
-    fontVariantNumeric: "tabular-nums",
-  },
   userEdit: {
     display: "flex",
     flexDirection: "column",

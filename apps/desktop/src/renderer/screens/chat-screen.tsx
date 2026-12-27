@@ -53,6 +53,7 @@ import {
   readPrompts,
   recallTyped,
   heldSince,
+  holdsSteers,
   runIsActive,
   showsRecalled,
   shownView,
@@ -307,7 +308,8 @@ function ChatView({
   const queuedItems = inbox.filter((item) => item.delivery === "queue");
   const held = snapshot?.chat.held === true;
   const reports = steeredItems.filter((item) => item.from !== undefined || item.job !== undefined);
-  const heldSteers = held ? steeredItems.filter((item) => !reports.includes(item)) : [];
+  const steersHeld = snapshot !== undefined && holdsSteers(snapshot);
+  const heldSteers = steersHeld ? steeredItems.filter((item) => !reports.includes(item)) : [];
   const trayItems = [...heldSteers, ...queuedItems];
   const queue = useQueuedRows(connection, chatId, trayItems, held);
   const editedGone =
@@ -639,16 +641,6 @@ function ChatView({
     picksModel,
     upload,
     onEdit: messageEditor(connection, chatId, sideOf === undefined ? modelsView : undefined),
-    onMove: (entry) =>
-      orNotify(
-        "Couldn't open that version",
-        connection.call("chats.move", { chat: chatId, entry }),
-      ),
-    moveWaits: disabled
-      ? "Wait for the server to answer"
-      : activeRun === undefined
-        ? undefined
-        : "Available when the agent is done",
   };
 
   const screen = (
@@ -661,23 +653,9 @@ function ChatView({
           work={work}
           live={live}
           readThrough={snapshot?.read_through}
-          steered={held ? reports : steeredItems}
+          steered={steersHeld ? reports : steeredItems}
           held={held}
           unsent={unsent}
-          steering={{
-            onEdit: editQueued,
-            onRemove: (item) =>
-              orNotify(
-                "Couldn't remove the message",
-                connection.call("inbox.remove", { chat: chatId, item: item.id }),
-              ),
-            editWaits:
-              answering !== undefined
-                ? "Answer the question first"
-                : queuedEdit === undefined
-                  ? undefined
-                  : "Finish editing the queued message first",
-          }}
           cwd={folder}
           files={mentions.data}
           loading={turnsFeed.status === "loading"}

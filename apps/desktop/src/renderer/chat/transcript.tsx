@@ -78,7 +78,7 @@ import { ShownCanvasesContext, shownCanvases } from "../canvas/canvas-context.ts
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
 import { DockInput } from "./scroll/dock-input.tsx";
 import type { TranscriptDock } from "./scroll/dock-input.tsx";
-import type { MessageEditing, PendingActions } from "./user-message.tsx";
+import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 import { TurnFailure } from "./turn-failure.tsx";
 import { TurnObservation } from "./turn-observation.tsx";
@@ -93,12 +93,6 @@ export interface TranscriptHandle {
   readonly follow: () => void;
 }
 
-export interface Steering {
-  readonly onEdit: (item: StoreItem) => void;
-  readonly onRemove: (item: StoreItem) => void;
-  readonly editWaits: string | undefined;
-}
-
 export interface ChatTranscriptProps {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
@@ -109,7 +103,6 @@ export interface ChatTranscriptProps {
   readonly held?: boolean;
   /** Messages the server is slow to take. */
   readonly unsent?: readonly StoreItem[];
-  readonly steering?: Steering;
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly loading?: boolean;
@@ -228,9 +221,7 @@ function LeadRow({
   text,
   files = [],
   clipped,
-  branch,
   waiting,
-  actions,
   editing,
 }: {
   readonly id: IdEntry;
@@ -238,9 +229,7 @@ function LeadRow({
   readonly text: string;
   readonly files: UserContent["files"] | undefined;
   readonly clipped: boolean;
-  readonly branch?: ChatsTurn["branch"];
   readonly waiting: "held" | "next" | undefined;
-  readonly actions?: PendingActions;
   readonly editing: MessageEditing | undefined;
 }): ReactElement | null {
   if (source.kind !== "owner" && source.kind !== "agent") {
@@ -267,11 +256,10 @@ function LeadRow({
           sender={sender}
           entry={id}
           clipped={clipped}
-          branch={branch}
           editing={editing}
         />
       ) : (
-        <UserMessageView content={content} sender={sender} pending actions={actions} />
+        <UserMessageView content={content} sender={sender} pending />
       )}
     </div>
   );
@@ -396,7 +384,6 @@ export function ChatTranscript({
   steered = [],
   held = false,
   unsent = [],
-  steering,
   cwd,
   files,
   loading = false,
@@ -578,7 +565,6 @@ export function ChatTranscript({
                                 text={turn.text ?? ""}
                                 files={turn.files}
                                 clipped={turn.clipped !== undefined}
-                                branch={turn.branch}
                                 waiting={undefined}
                                 editing={messageEditing}
                               />
@@ -623,13 +609,6 @@ export function ChatTranscript({
                             files={item.files}
                             clipped={false}
                             waiting={held ? "held" : "next"}
-                            actions={
-                              steering && {
-                                onEdit: () => steering.onEdit(item),
-                                onRemove: () => steering.onRemove(item),
-                                editWaits: steering.editWaits,
-                              }
-                            }
                             editing={undefined}
                           />
                         </Fragment>

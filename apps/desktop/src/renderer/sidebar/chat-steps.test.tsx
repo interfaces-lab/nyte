@@ -60,3 +60,19 @@ test("questions come before unread chats, and the walk wraps", () => {
   expect(nextNeedingYou(chats, blocked, "chat_unread")).toBe("chat_asks");
   expect(nextNeedingYou(chats, new Set(), "chat_unread")).toBeUndefined();
 });
+
+test("archived, settled, stopped, failed, working, and side-chat asks do not count as needing you", () => {
+  const chats = [
+    chat("chat_archived", { unread: true, archived: true }),
+    chat("chat_settled", { unread: true, settled: true }),
+    chat("chat_running", { status: "running", unread: true }),
+    chat("chat_failed", { status: "failed", unread: true }),
+    chat("chat_stopped", { status: "stopped", unread: true }),
+    chat("chat_parent"),
+    chat("chat_side", { parent: "chat_parent", side: true }),
+    chat("chat_archived_child", { parent: "chat_parent", archived: true }),
+  ];
+  const blocked = new Set<IdChat>(["chat_archived", "chat_side", "chat_archived_child"]);
+
+  expect(nextNeedingYou(chats, blocked, undefined)).toBeUndefined();
+});

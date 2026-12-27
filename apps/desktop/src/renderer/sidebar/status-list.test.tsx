@@ -1,6 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -80,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  preferences.sidebarView.set(DEFAULT_SESSION_VIEW);
   preferences.byStatus.set(false);
   preferences.settledOpen.set(false);
   vi.clearAllMocks();
@@ -187,6 +189,13 @@ test("only a chat that is over and not settled offers Settle", () => {
   expect(HANDLERS.onSettleChat).toHaveBeenCalledWith("c_failed");
 });
 
+test("outside the status list an unread chat offers Pin, not Settle", () => {
+  render([makeChat("c_unread", { unread: true })]);
+
+  expect(button("Pin c_unread")).toBeDefined();
+  expect(host.querySelector('[aria-label="Settle c_unread"]')).toBeNull();
+});
+
 test("the open chat stays in Needs You once it is read, and settles when another opens or by hand", () => {
   preferences.byStatus.set(true);
   preferences.settledOpen.set(true);
@@ -208,4 +217,22 @@ test("the open chat stays in Needs You once it is read, and settles when another
 
   render([makeChat("c_open", { settled: true }), other], { selectedChatId: "c_open" });
   expect(listed()).toEqual({ Working: ["c_other"], Settled: ["c_open"] });
+});
+
+test("the eye dot tracks active needing chats, even while viewing archived chats", () => {
+  const archivedChats = {
+    rows: [makeChat("c_archived_unread", { archived: true, unread: true })],
+    more: false,
+    loadMore: () => undefined,
+  };
+
+  preferences.sidebarView.set({ ...DEFAULT_SESSION_VIEW, archived: true });
+  render(
+    [makeChat("c_active_unread", { unread: true }), makeChat("c_working", { status: "running" })],
+    { archivedChats },
+  );
+  expect(button("Show by status, 1 chat needs you")).toBeDefined();
+
+  render([makeChat("c_working", { status: "running" })], { archivedChats });
+  expect(button("Show by status")).toBeDefined();
 });

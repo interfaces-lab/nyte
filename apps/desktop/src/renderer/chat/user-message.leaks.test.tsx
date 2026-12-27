@@ -57,8 +57,6 @@ const editing: MessageEditing = {
       size: file.size,
     }),
   onEdit: () => Promise.resolve(),
-  onMove: () => undefined,
-  moveWaits: undefined,
 };
 
 function settle(): Promise<void> {

@@ -75,7 +75,7 @@ import { Sidebar } from "./sidebar/sidebar.tsx";
 import { MoonPhase } from "./update/moon-phase.tsx";
 import { UpdateToasts } from "./update/update-toasts.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
-import { chatBeside, nextNeedingYou } from "./sidebar/chat-steps.ts";
+import { chatBeside, needingYou, nextNeedingYou } from "./sidebar/chat-steps.ts";
 import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
 import { useNowMinute } from "./lib/use-now-minute.ts";
 import { usePersisted } from "./lib/persisted.ts";
@@ -463,7 +463,7 @@ export function App({
 
   const settleChat = (chatId: IdChat): void => {
     if (chatId === selectedChatId) {
-      stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, chatId));
+      stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, chatId, jobChatIds));
     }
     orToast("Couldn't settle the chat.", connection.call("chats.settle", { chat: chatId }));
   };
@@ -517,7 +517,9 @@ export function App({
         stepTo(chatBeside(selectedChatId, -1));
         break;
       case "next-needing-you":
-        stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, selectedChatId));
+        stepTo(
+          nextNeedingYou(listedChats.current, blocked.blockedChatIds, selectedChatId, jobChatIds),
+        );
         break;
       case "zoom-in":
         fire(stepZoom(0.1));
@@ -565,7 +567,7 @@ export function App({
   };
 
   const archivedNow = activeChat?.archived ?? chatStage?.chat?.archived;
-  const needing = nextNeedingYou(chats, blocked.blockedChatIds, selectedChatId);
+  const needing = needingYou(chats, blocked.blockedChatIds, jobChatIds);
 
   useMenuState({
     off: paused
@@ -574,7 +576,7 @@ export function App({
           ...(panesShown ? [] : ["split-right", "split-down", "close-pane", "focus-composer"]),
           ...(selectedChatId === undefined ? ["archive-chat"] : []),
           ...(chats.length === 0 ? ["next-chat", "previous-chat"] : []),
-          ...(needing === undefined ? ["next-needing-you"] : []),
+          ...(needing.some((id) => id !== selectedChatId) ? [] : ["next-needing-you"]),
         ],
     names: {
       ...(sidebarOpen ? { "toggle-sidebar": "Hide Sidebar" } : {}),
@@ -776,7 +778,7 @@ export function App({
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={toggleSidebar}
         mac={mac}
-        attention={blocked.blockedChatIds.size > 0}
+        attention={needing.length > 0}
         codeSwitch={
           window.nyteCode === undefined ? undefined : (
             <WindowSwitch

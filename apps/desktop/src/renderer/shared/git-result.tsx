@@ -26,6 +26,7 @@ const styles = create({
     overflowY: "auto",
     color: role.contentSecondary,
     whiteSpace: "pre-wrap",
+    userSelect: "text",
   },
 });
 
