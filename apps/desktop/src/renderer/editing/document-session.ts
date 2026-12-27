@@ -91,7 +91,9 @@ export function useDocumentSession(input: SessionInput): DocumentSession {
 /**
  * One window's side of a document the server holds. It sends the editor's edits, applies everyone
  * else's to it, and merges the two when they were made at once or while the server was away. Unsaved
- * text lives in the server's document, so it outlasts the session.
+ * text lives in the server's document, so it outlasts the session. With auto save on, it saves once
+ * the text went unedited for the delay, unless it is in conflict, refused, already being saved or
+ * the file is gone.
  */
 export function createDocumentSession(input: {
   readonly connection: Connection;
@@ -147,6 +149,9 @@ export function createDocumentSession(input: {
   let unsent = false;
   let applying = false;
   let first = true;
+  let saves = 0;
+  let autoSaver: (() => Promise<unknown>) | undefined;
+  let autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
   let state: DocumentState = { dirty: false, deleted: false, conflict: false, disk: "" };
 
   const attached = () => {
@@ -320,9 +325,22 @@ export function createDocumentSession(input: {
     sending = undefined;
   };
 
+  const restartAutoSave = (): void => {
+    clearTimeout(autoSaveTimer);
+    if (autoSaver === undefined || !editorSettings.autoSave.get()) return;
+    autoSaveTimer = setTimeout(() => {
+      if (!editorSettings.autoSave.get()) return;
+      if (saves > 0) restartAutoSave();
+      else if ((state.dirty || unsent) && !state.conflict && !state.deleted && !refused) {
+        void autoSaver?.();
+      }
+    }, editorSettings.autoSaveDelay.get());
+  };
+
   const queue = (changes: readonly DocumentEdit[]): void => {
     pending.push(...changes);
     unsent ||= changes.length > 0;
+    if (changes.length > 0) restartAutoSave();
     if (sending === undefined && (pending.length > 0 || stale)) sending = send();
   };
 
@@ -517,13 +535,26 @@ export function createDocumentSession(input: {
     },
     flush: (): Promise<void> => sending ?? Promise.resolve(),
     save: async (overwrite: boolean): Promise<void> => {
-      await reach();
-      await input.connection.call("documents.save", {
-        ...address,
-        ...(overwrite && { overwrite }),
-        ...(editorSettings.formatOnSave.get() &&
-          input.connection.supports("documents.save", "format") && { format: true }),
-      });
+      saves += 1;
+      try {
+        await reach();
+        await input.connection.call("documents.save", {
+          ...address,
+          ...(overwrite && { overwrite }),
+          ...(editorSettings.formatOnSave.get() &&
+            input.connection.supports("documents.save", "format") && { format: true }),
+        });
+      } finally {
+        saves -= 1;
+      }
+    },
+    autoSave: (save: () => Promise<unknown>): (() => void) => {
+      autoSaver = save;
+
+      return () => {
+        autoSaver = undefined;
+        clearTimeout(autoSaveTimer);
+      };
     },
     atVersion: async <Answer>(
       work: (document: { readonly id?: string; readonly document: number }) => Promise<Answer>,

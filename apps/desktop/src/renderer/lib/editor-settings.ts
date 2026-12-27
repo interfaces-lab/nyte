@@ -5,7 +5,13 @@ import type { Persisted } from "./persisted.ts";
 
 const EDITOR = "nyte.desktop.editor.v1";
 
-type EditorSwitch = "lineNumbers" | "wordWrap" | "gitBlame" | "outline" | "formatOnSave";
+type EditorSwitch =
+  | "lineNumbers"
+  | "wordWrap"
+  | "gitBlame"
+  | "outline"
+  | "formatOnSave"
+  | "autoSave";
 
 const SWITCHES: Readonly<
   Record<EditorSwitch, { readonly legacy?: string; readonly fallback: boolean }>
@@ -15,6 +21,7 @@ const SWITCHES: Readonly<
   gitBlame: { legacy: "nyte.desktop.editor.git-blame.v1", fallback: false },
   outline: { legacy: "nyte.desktop.editor.outline.v1", fallback: true },
   formatOnSave: { fallback: true },
+  autoSave: { fallback: false },
 };
 
 const NAMES = Object.keys(SWITCHES).filter((name): name is EditorSwitch =>
@@ -83,11 +90,15 @@ const NOTHING_STORED: Readonly<Record<string, unknown>> = {};
 
 const stored = persisted(EDITOR, Type.Record(Type.String(), Type.Unknown()), NOTHING_STORED);
 
-function editorSwitch(name: EditorSwitch): Persisted<boolean> {
-  const read = (): boolean => {
+function editorSetting<T>(
+  name: string,
+  fallback: T,
+  holds: (value: unknown) => value is T,
+): Persisted<T> {
+  const read = (): T => {
     const value = stored.get()[name];
 
-    return typeof value === "boolean" ? value : SWITCHES[name].fallback;
+    return holds(value) ? value : fallback;
   };
 
   return {
@@ -97,13 +108,29 @@ function editorSwitch(name: EditorSwitch): Persisted<boolean> {
   };
 }
 
+function editorSwitch(name: EditorSwitch): Persisted<boolean> {
+  return editorSetting(
+    name,
+    SWITCHES[name].fallback,
+    (value): value is boolean => typeof value === "boolean",
+  );
+}
+
 export const editorSettings = {
   lineNumbers: editorSwitch("lineNumbers"),
   wordWrap: editorSwitch("wordWrap"),
   gitBlame: editorSwitch("gitBlame"),
   outline: editorSwitch("outline"),
   formatOnSave: editorSwitch("formatOnSave"),
-} as const satisfies Record<EditorSwitch, Persisted<boolean>>;
+  autoSave: editorSwitch("autoSave"),
+  /** How long a document goes unedited before auto save saves it, in milliseconds. */
+  autoSaveDelay: editorSetting(
+    "autoSaveDelay",
+    2000,
+    (value): value is number => typeof value === "number",
+  ),
+} as const satisfies Record<EditorSwitch, Persisted<boolean>> &
+  Record<"autoSaveDelay", Persisted<number>>;
 
 export function useEditorSetting(setting: Persisted<boolean>): boolean {
   return useSyncExternalStore(setting.subscribe, setting.get, setting.get);

@@ -336,6 +336,8 @@ function TextFileEditor({
 
   useImperativeHandle(ref, () => ({ save, discard }));
 
+  useMountEffect(() => (file.external ? undefined : document.autoSave(save)));
+
   const documentView = opensAsMarkdown(file.path) && !file.showSource;
   const chosen = useFileLanguage(file.path)?.id;
 

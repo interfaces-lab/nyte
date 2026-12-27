@@ -1,7 +1,8 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { Events, Params, Result } from "@nyte-ai/sdk/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { editorSettings } from "../lib/editor-settings.ts";
 import { createDocumentSession, openDocument } from "./document-session.ts";
 import type { DocumentOpening, DocumentState } from "./document-session.ts";
 
@@ -392,6 +393,85 @@ test("a file that can't be read as text says so, and the text stays", async () =
   push({ version: 1, from: 1, disk: "d", unreadable: "notes.md is a binary file, not text" });
   await expect.poll(() => states.at(-1)?.unreadable).toBe("notes.md is a binary file, not text");
   expect(session.text()).toBe("# Notes\n\nOne\n");
+});
+
+describe("auto save", () => {
+  afterEach(() => {
+    editorSettings.autoSave.set(false);
+    editorSettings.autoSaveDelay.set(2000);
+    editorSettings.formatOnSave.set(true);
+  });
+
+  async function typed(answers: Answers = {}) {
+    vi.useFakeTimers();
+    const document = open(answers);
+
+    await document.ready;
+    stops.push(document.session.autoSave(() => document.session.save(false)));
+
+    return {
+      ...document,
+      type: async (text: string, event: Partial<Events<"documents.open">> = {}) => {
+        document.session.edit(text);
+        await document.session.flush();
+        const version = document.sent.length + 1;
+
+        document.push({
+          version,
+          from: version,
+          disk: "d",
+          dirty: true,
+          origin: document.sent[0]?.origin ?? "",
+          ...event,
+        });
+        await expect.poll(() => document.states.at(-1)?.dirty).toBe(true);
+      },
+    };
+  }
+
+  test("saves once the text went unedited for the delay, and each edit starts the delay again", async () => {
+    editorSettings.autoSave.set(true);
+    editorSettings.autoSaveDelay.set(5000);
+    const { saves, type } = await typed();
+
+    await type("# Notes\n\nT\n");
+    await vi.advanceTimersByTimeAsync(4000);
+    await type("# Notes\n\nTwo\n");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(saves).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saves).toHaveLength(1);
+  });
+
+  test("off, it never saves", async () => {
+    const { saves, type } = await typed();
+
+    await type("# Notes\n\nTwo\n");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(saves).toEqual([]);
+  });
+
+  test("it doesn't save over a file that changed on disk", async () => {
+    editorSettings.autoSave.set(true);
+    const { saves, type } = await typed();
+
+    await type("# Notes\n\nTwo\n", { conflict: true, disk: "e" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(saves).toEqual([]);
+  });
+
+  test("it formats as a save does, only while format on save is on", async () => {
+    editorSettings.autoSave.set(true);
+    const { saves, type } = await typed();
+
+    await type("# Notes\n\nTwo\n");
+    await vi.advanceTimersByTimeAsync(2000);
+    editorSettings.formatOnSave.set(false);
+    await type("# Notes\n\nThree\n");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saves).toMatchObject([{ format: true }, {}]);
+    expect(saves[1]).not.toHaveProperty("format");
+  });
 });
 
 test("work on a version starts once the typed text is sent, and a conflict is read again, not repeated", async () => {

@@ -17,7 +17,10 @@ export type DocumentHandle = ReturnType<typeof documentHandle>;
 
 export type MarkdownView = "document" | "source";
 
-/** What the user asks of a document. Each says why when it fails, with a way to ask again. */
+/**
+ * What the user asks of a document, and its auto save. Each says why when it fails, with a way to ask
+ * again; auto save says it once until a save goes through.
+ */
 export function documentRequests(input: {
   readonly connection: Pick<Connection, "state">;
   readonly path: string;
@@ -26,6 +29,8 @@ export function documentRequests(input: {
 }) {
   const id = `document:${input.path}`;
   const name = baseName(input.path);
+  const saveTitle = `Couldn’t save ${name}`;
+  let failing = false;
 
   const attempt = async (title: string, work: () => Promise<void>): Promise<void> => {
     if (input.connection.state.get().kind === "open") toast.close(id);
@@ -41,18 +46,37 @@ export function documentRequests(input: {
 
         return;
       }
-      toast.add({
-        id,
-        type: "error",
-        title,
-        description: errorMessage(cause),
-        actionProps: { children: "Try Again", onClick: () => void attempt(title, work) },
-      });
+      tell(title, work, cause);
     }
   };
 
+  const tell = (title: string, work: () => Promise<void>, cause: unknown): void => {
+    toast.add({
+      id,
+      type: "error",
+      title,
+      description: errorMessage(cause),
+      actionProps: { children: "Try Again", onClick: () => void attempt(title, work) },
+    });
+  };
+
+  const save = async (overwrite: boolean): Promise<void> => {
+    await input.save(overwrite);
+    failing = false;
+  };
+
   return {
-    save: (overwrite = false) => attempt(`Couldn’t save ${name}`, () => input.save(overwrite)),
+    save: (overwrite = false) => attempt(saveTitle, () => save(overwrite)),
+    autoSave: async (): Promise<void> => {
+      try {
+        await save(false);
+        toast.close(id);
+      } catch (cause: unknown) {
+        if (failing || (cause instanceof ServerError && cause.code === "conflict")) return;
+        failing = true;
+        tell(saveTitle, () => save(false), cause);
+      }
+    },
     merge: () => attempt(`Couldn’t merge ${name}`, input.session.mergeFile),
     takeFile: () => attempt(`Couldn’t reload ${name}`, input.session.discard),
   };

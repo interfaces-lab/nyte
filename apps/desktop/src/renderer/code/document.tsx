@@ -388,6 +388,7 @@ function DocumentSession(
     announced.current = announce;
     if (seed !== undefined) announce();
     const stopUnsaved = unsavedText.follow(session);
+    const stopAutoSave = outside ? undefined : session.autoSave(opened.ask.autoSave);
     const stopReview = review.start();
     const stopTests = tests?.start();
     const stopDebug = debug?.start();
@@ -410,6 +411,7 @@ function DocumentSession(
     return () => {
       clearTimeout(symbolTimer.current);
       stopUnsaved();
+      stopAutoSave?.();
       stopReview();
       stopTests?.();
       stopDebug?.();
