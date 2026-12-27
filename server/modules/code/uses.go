@@ -30,6 +30,8 @@ type used struct {
 	// own is every mention that leads to its own file or nowhere, such as a
 	// member of an object spelled out there, or a name in a string.
 	own []place
+	// mentioned is every place the name is written in the files looked at.
+	mentioned mentioned
 }
 
 type mentionAnswer struct {
@@ -139,7 +141,7 @@ func (q *query) uses(t *target) (used, error) {
 	if outside != "" {
 		checked += fmt.Sprintf("; %s here of what is declared outside the folder's own files, which are not searched", count(len(allUses)-len(declared), "use"))
 	}
-	return used{places: allUses, declared: declared, apart: apart, twins: twins, outside: outside, checked: checked, own: own}, nil
+	return used{places: allUses, declared: declared, apart: apart, twins: twins, outside: outside, checked: checked, own: own, mentioned: found}, nil
 }
 
 func filesWithoutRows(files []string, listed []place) []string {

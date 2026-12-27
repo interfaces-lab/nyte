@@ -15,6 +15,7 @@
 - `⌘[` and `⌘]` go back and forward while the cursor is in the code.
 - **Change Language Mode**, in the command menu and the Edit menu or with `⌥⌘L`, opens **Select Language Mode** for the file in front. The main window's Editor tab colours a file as the language chosen for it too, and a chosen language follows a file that is renamed or moved.
 - In Nyte Code, the language chosen for a file also decides which language tools get it. Plain Text, or any language without a tool, turns them off for the file. TypeScript, Oxlint and gopls still read a file by its extension.
+- A Go rename no longer breaks the build in two more cases: a package that imports the name with a dot already has the new name, or the renamed field is in a struct without a name that is written out again elsewhere. Nothing is changed, and the file is listed.
 
 ### Desktop
 

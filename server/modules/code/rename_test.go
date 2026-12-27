@@ -341,6 +341,69 @@ func TestAGoRenameLooksInOtherBuilds(t *testing.T) {
 	}
 }
 
+func TestAGoFieldOfAStructWithoutANameIsLeftWhereTheSameStructIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26\n",
+		"a.go":   "package m\n\nfunc F() struct{ Port int } { return struct{ Port int }{1} }\n",
+		"b.go":   "package m\n\nvar X = F().Port\n",
+		"c.go":   "package m\n\nvar tests = []struct {\n\tPort string\n\tn    int\n}{{Port: \"a\"}}\n",
+	})
+	owner, before := nytetest.Trusting(t), files(t, dir)
+	rename := func(path, of string) renamed {
+		line, column := spotted(t, before[path], of)
+		return owner.Call("code.rename", params{"folder": dir, "path": path, "line": line, "column": column, "new_name": "Gate"}).Decode[renamed]("")
+	}
+	if made := rename("a.go", "Port int } {"); made.Applied || made.Answer.State != code.Partial || made.Answer.Unchecked[0].What != "a.go" {
+		t.Errorf("renaming a field of the struct F returns answered %+v, want it partial for the struct a.go writes again", made)
+	}
+	sameFiles(t, "after a partial rename", files(t, dir), before)
+	if made := rename("c.go", "Port string"); !made.Applied {
+		t.Errorf("renaming a field of a struct that is written once answered %+v, want it applied", made)
+	}
+}
+
+func TestAGoFieldOfAStructWithoutANameIsLeftWhereAnotherBuildWritesTheStruct(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.26\n",
+		"a.go":       "package m\n\nfunc F(o struct{ Port int }) int { return o.Port }\n",
+		"b_plan9.go": "package m\n\nvar X = F(struct{ Port int }{Port: 1})\n",
+	})
+	before := files(t, dir)
+	line, column := spotted(t, before["a.go"], "Port }")
+	made := nytetest.Trusting(t).Call("code.rename", params{"folder": dir, "path": "a.go", "line": line, "column": column, "new_name": "Gate"}).Decode[renamed]("")
+	if made.Applied || made.Answer.State != code.Partial || made.Answer.Unchecked[0].What != "b_plan9.go" {
+		t.Errorf("renaming a field of the struct F takes answered %+v, want it partial for b_plan9.go", made)
+	}
+	sameFiles(t, "after a partial rename", files(t, dir), before)
+}
+
+func TestAGoRenameLooksInThePackagesThatImportTheNameWithADot(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	dir := repository(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26\n",
+		"p/p.go": "package p\n\nfunc Open() int { return 1 }\n",
+		"a.go":   "package m\n\nimport . \"example.com/m/p\"\n\nvar X = Open()\n",
+		"c.go":   "package m\n\ntype T struct{}\n\nfunc (T) Shut() {}\n\nfunc Start() int { return 2 }\n",
+	})
+	owner, before := nytetest.Trusting(t), files(t, dir)
+	rename := func(to string) renamed {
+		line, column := spotted(t, before["p/p.go"], "Open")
+		return owner.Call("code.rename", params{"folder": dir, "path": "p/p.go", "line": line, "column": column, "new_name": to}).Decode[renamed]("")
+	}
+	if made := rename("Start"); made.Applied || made.Answer.State != code.Partial || made.Answer.Unchecked[0].What != "c.go" {
+		t.Errorf("renaming Open to the Start of a package that imports it with a dot answered %+v, want it partial for c.go", made)
+	}
+	sameFiles(t, "after a partial rename", files(t, dir), before)
+	if made := rename("Shut"); !made.Applied {
+		t.Errorf("renaming Open to the name of a method there answered %+v, want it applied", made)
+	}
+}
+
 func TestARenameThatCannotReachEveryUseIsNotAppliedUnlessAsked(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, map[string]string{

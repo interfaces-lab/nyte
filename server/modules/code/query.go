@@ -1106,6 +1106,8 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 type mentioned struct {
 	files []string
 	at    map[string][]position
+	// local is set when the name is known only inside a function of its file.
+	local bool
 }
 
 // local says whether a name is known only inside a function of its file, as far
@@ -1193,7 +1195,7 @@ func (q *query) mentions(t *target) (mentioned, error) {
 	}
 	slices.Sort(files)
 	var (
-		found   = mentioned{at: map[string][]position{}}
+		found   = mentioned{at: map[string][]position{}, local: local}
 		outside = map[string][]string{}
 	)
 	for _, rel := range slices.Compact(files) {

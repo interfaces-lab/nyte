@@ -235,7 +235,7 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 	}
 
 	gaps := len(q.gaps)
-	if err := q.try(server, made, declared, found.own, p.NewName, t.name); err != nil {
+	if err := q.try(server, made, declared, found, p.NewName, t.name); err != nil {
 		return renameResult{}, err
 	}
 	if found.outside != "" && len(q.gaps) > gaps {
@@ -305,13 +305,13 @@ func (q *query) followAliases(server *language.Server, edit *language.Edit, aske
 // name, or a class that has the new one already, can be wrong though nothing in it
 // is renamed, and so can one that hands an object of the same shape to what the
 // member's file exports. For a member it looks in those too. A server that loads its root
-// looks for all this itself, but not in other builds of the code.
-func (q *query) try(server *language.Server, made plan, declared, own []place, newName, name string) error {
+// looks for most of this itself, and clashes for the rest.
+func (q *query) try(server *language.Server, made plan, declared []place, found used, newName, name string) error {
 	if len(made.planned) == 0 {
 		return nil
 	}
 	if server.LoadsRoot() {
-		return q.clashes(server, declared, own, newName, name)
+		return q.clashes(server, made, declared, found, newName, name)
 	}
 	if !checks.offeredBy(server) {
 		return nil
@@ -404,7 +404,7 @@ func (q *query) try(server *language.Server, made plan, declared, own []place, n
 		if err := server.Show(having...); err != nil {
 			return err
 		}
-		for _, at := range own {
+		for _, at := range found.own {
 			having = append(having, at.file)
 		}
 		files = slices.Compact(slices.Sorted(slices.Values(slices.Concat(files, having))))
@@ -546,31 +546,53 @@ func (q *query) importing(server *language.Server, file string) ([]string, error
 	return files[:min(len(files), limit(server))], err
 }
 
-// clashes notes what gopls doesn't look for, since it sees one build of the code
-// at a time: the new name declared beside the old one in a file of another build,
-// and a method there that goes with the old one through an interface.
-func (q *query) clashes(server *language.Server, declared, own []place, newName, name string) error {
-	if len(declared) == 0 {
+// clashes notes what gopls doesn't look for. It sees one build of the code at a
+// time, so it misses the new name declared beside the old one in a file of
+// another build, and a method there that goes with the old one through an
+// interface. Nor does it look in a package that imports the old name with a
+// dot, or where a struct or interface without a name is written again.
+func (q *query) clashes(server *language.Server, made plan, declared []place, found used, newName, name string) error {
+	if len(declared) == 0 || found.mentioned.local {
 		return nil
 	}
 	symbols, err := q.outlineAt(server, declared[0].file)
+	if err != nil {
+		return err
+	}
 	at := slices.IndexFunc(symbols, func(s symbol) bool { return s.place == declared[0] })
-	if err != nil || at < 0 {
-		return err
-	}
-	beside := filepath.Dir(declared[0].file)
-	having, err := q.having(server, newName, beside)
-	if err != nil {
-		return err
-	}
-	for _, at := range own {
-		having = append(having, at.file)
-	}
-	outlined, err := q.outlined(server, append(having, declared[0].file))
-	if err != nil {
-		return err
+	// A member of a struct or interface without a name is in no outline, or is
+	// listed under the variable or field of that type.
+	if at < 0 || len(symbols[at].path) > 1 && slices.ContainsFunc(symbols, func(s symbol) bool {
+		return slices.Equal(s.path, symbols[at].path[:len(symbols[at].path)-1]) && slices.Contains([]string{"variable", "field"}, kindName(s.kind))
+	}) {
+		if err := q.unnamed(server, made, found.mentioned, declared[0], name); err != nil || at < 0 {
+			return err
+		}
 	}
 	is := symbols[at]
+	homes := []home{{filepath.Dir(is.file), q.packaged(server, is.file)}}
+	if len(is.path) == 1 {
+		dotted, err := q.dotted(server, made, is.file)
+		if err != nil {
+			return err
+		}
+		homes = append(homes, dotted...)
+	}
+	var having []string
+	for _, each := range homes {
+		in, err := q.having(server, newName, each.dir)
+		if err != nil {
+			return err
+		}
+		having = append(having, in...)
+	}
+	for _, at := range found.own {
+		having = append(having, at.file)
+	}
+	outlined, err := q.outlined(server, append(having, is.file))
+	if err != nil {
+		return err
+	}
 	asks := func(s symbol) bool {
 		return slices.ContainsFunc(outlined[s.file], func(in symbol) bool { return kindName(in.kind) == "interface" && in.holds(s.at) })
 	}
@@ -578,10 +600,10 @@ func (q *query) clashes(server *language.Server, declared, own []place, newName,
 	var clashing, asking []string
 	for file, symbols := range outlined {
 		for _, s := range symbols {
-			if slices.Equal(s.path, taken) && filepath.Dir(file) == beside && q.packaged(server, file) == q.packaged(server, is.file) {
+			if slices.Equal(s.path, taken) && slices.Contains(homes, home{filepath.Dir(file), q.packaged(server, file)}) {
 				clashing = append(clashing, file)
 			}
-			if len(is.path) > 1 && slices.Contains(own, s.place) && (asks(s) || asks(is)) {
+			if len(is.path) > 1 && slices.Contains(found.own, s.place) && (asks(s) || asks(is)) {
 				asking = append(asking, file)
 			}
 		}
@@ -589,6 +611,191 @@ func (q *query) clashes(server *language.Server, declared, own []place, newName,
 	q.doubt(clashing, newName+" is already the name of something else there")
 	q.doubt(asking, "a method "+name+" there can go with this one through an interface")
 	return nil
+}
+
+// home is a Go package by its folder and name: a folder can have a package and
+// its external tests.
+type home struct{ dir, name string }
+
+// dotted is the package of each file the edit changes, outside the declared
+// one's folder, that imports the declared one's package with a dot and so has
+// its names as its own. One gopls can't say the imports of is a gap.
+func (q *query) dotted(server *language.Server, made plan, declared string) ([]home, error) {
+	var offered []string
+	_ = json.Unmarshal(server.Capability("executeCommandProvider.commands"), &offered)
+	if !slices.Contains(offered, "gopls.list_imports") {
+		return nil, nil
+	}
+	var files []string
+	for _, each := range made.planned {
+		if filepath.Dir(each.File) != filepath.Dir(declared) && server.Language(each.File) != "" {
+			files = append(files, each.File)
+		}
+	}
+	type imported struct{ Path, Name string }
+	imports := make([][]imported, len(files))
+	unsaid := make([]bool, len(files))
+	if err := each(len(files), func(i int) error {
+		err := q.askShowingOnRefusal(server, files[i], func() error {
+			answer, err := server.Request(q.ctx, commands.method, map[string]any{"command": "gopls.list_imports", "arguments": []any{map[string]string{"URI": language.URI(files[i])}}})
+			if err != nil {
+				return err
+			}
+			var listed struct{ Imports []imported }
+			err = json.Unmarshal(answer, &listed)
+			imports[i] = slices.DeleteFunc(listed.Imports, func(each imported) bool { return each.Name != "." })
+			return err
+		})
+		if refused(err) {
+			unsaid[i] = true
+			return nil
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var gaps []string
+	for i, file := range files {
+		if unsaid[i] {
+			gaps = append(gaps, file)
+		}
+	}
+	q.doubt(gaps, "gopls doesn't say what it imports, and it may import the name with a dot")
+	if !slices.ContainsFunc(imports, func(each []imported) bool { return len(each) > 0 }) {
+		return nil, nil
+	}
+	answer, err := server.Request(q.ctx, commands.method, map[string]any{"command": "gopls.packages", "arguments": []any{map[string][]string{"Files": {language.URI(declared)}}}})
+	if err != nil {
+		return nil, err
+	}
+	var packages struct{ Packages []struct{ Path string } }
+	if err := json.Unmarshal(answer, &packages); err != nil {
+		return nil, err
+	}
+	var homes []home
+	for i, file := range files {
+		if slices.ContainsFunc(imports[i], func(each imported) bool {
+			return slices.ContainsFunc(packages.Packages, func(p struct{ Path string }) bool { return p.Path == each.Path })
+		}) {
+			if at := (home{filepath.Dir(file), q.packaged(server, file)}); !slices.Contains(homes, at) {
+				homes = append(homes, at)
+			}
+		}
+	}
+	return homes, nil
+}
+
+// unnamed notes where the struct or interface that a member is renamed in is
+// written again without a name. gopls renames the member of the one it is
+// asked about, and the two are then different types. A struct is the same
+// where gopls writes it the same; an interface can take another that has the
+// method too.
+func (q *query) unnamed(server *language.Server, made plan, mentioned mentioned, declared place, name string) error {
+	said, err := q.said(server, declared)
+	field := strings.HasPrefix(said, "field ")
+	if err != nil || !field && !strings.HasPrefix(said, "func (interface) ") {
+		return err
+	}
+	shape, err := q.shape(server, declared)
+	if err != nil || shape == "" {
+		return err
+	}
+	// A file that writes the same struct has every word gopls writes it with.
+	words := strings.FieldsFunc(strings.ReplaceAll(shape, `\`, ""), func(r rune) bool { return !isNameRune(r) })
+	var left []place
+	for _, file := range mentioned.files {
+		lines, err := q.lines(server, file)
+		if err != nil {
+			return err
+		}
+		if field && slices.ContainsFunc(words, func(word string) bool { return len(occurrences(lines, word)) == 0 }) {
+			continue
+		}
+		for _, at := range mentioned.at[file] {
+			if !slices.ContainsFunc(made.edit.Replaces(), func(each language.Replaced) bool { return each.File == file && within(at, each.Range) }) {
+				left = append(left, place{file, at})
+			}
+		}
+	}
+	again := make([]bool, len(left))
+	if err := each(len(left), func(i int) error {
+		leads, err := q.definitionAt(server, left[i])
+		if refused(err) {
+			return nil
+		}
+		if err != nil || !slices.Contains(leads, left[i]) {
+			return err
+		}
+		if said, err := q.said(server, left[i]); err != nil || !strings.HasPrefix(said, "field ") && !strings.HasPrefix(said, "func (") {
+			return err
+		}
+		theirs, err := q.shape(server, left[i])
+		again[i] = theirs == shape || !field && strings.HasPrefix(theirs, "interface{")
+		return err
+	}); err != nil {
+		return err
+	}
+	var files []string
+	for i, at := range left {
+		if again[i] {
+			files = append(files, at.file)
+		}
+	}
+	if field {
+		q.doubt(files, shape+" is written there too, and keeps "+name)
+	} else {
+		q.doubt(files, "an interface there has a method "+name+" too, and keeps it")
+	}
+	return nil
+}
+
+// shape is the struct or interface type a member is declared in, as gopls
+// hovers it at the type's keyword: struct{Port int}. It is empty for what is
+// not a member of one.
+func (q *query) shape(server *language.Server, at place) (string, error) {
+	answer, err := server.Request(q.ctx, "textDocument/selectionRange", map[string]any{"textDocument": textDoc(at.file), "positions": []position{at.at}})
+	if err != nil {
+		return "", err
+	}
+	type span struct {
+		Range  workspace.Span `json:"range"`
+		Parent *span          `json:"parent"`
+	}
+	var spans []span
+	if err := json.Unmarshal(answer, &spans); err != nil || len(spans) == 0 {
+		return "", err
+	}
+	// Up from the name: the field, which gopls hovers as code, the braces, which
+	// it says nothing of, and the type, which it hovers as text.
+	for each := spans[0].Parent; each != nil; each = each.Parent {
+		if position(each.Range.Start) == at.at {
+			continue
+		}
+		answer, err := server.Request(q.ctx, "textDocument/hover", textDocPos(place{at.file, position(each.Range.Start)}))
+		if refused(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var hover struct {
+			Contents struct {
+				Value string `json:"value"`
+			} `json:"contents"`
+		}
+		if err := json.Unmarshal(answer, &hover); err != nil {
+			return "", err
+		}
+		said := strings.TrimSpace(hover.Contents.Value)
+		if said == "" || strings.HasPrefix(said, "```") {
+			continue
+		}
+		if strings.HasPrefix(said, "struct{") || strings.HasPrefix(said, "interface{") {
+			return said, nil
+		}
+		return "", nil
+	}
+	return "", nil
 }
 
 // doubt names files that a rename may leave wrong.
