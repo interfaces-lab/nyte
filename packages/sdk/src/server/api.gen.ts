@@ -1123,6 +1123,7 @@ export interface LanguageStatus {
   untrusted?: string;
   progress?: LanguageProgress;
   declared?: string;
+  config?: string;
 }
 export interface LanguageUse {
   path: string;
@@ -3102,6 +3103,7 @@ export interface Methods {
       path: string;
       id?: string;
       overwrite?: boolean;
+      format?: boolean;
     };
     result: {
       cursor: ApiCursor;
@@ -3547,6 +3549,13 @@ export interface Methods {
     result: {
       result: unknown;
     };
+  };
+  "language.restart": {
+    params: {
+      folder: AbsPath;
+      path: string;
+    };
+    result: {};
   };
   "language.status": {
     params: {
@@ -5176,7 +5185,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "documents.save": {
     "params": {
-      "id": 27
+      "id": 27,
+      "format": 30
     }
   },
   "documents.states": {
@@ -5319,6 +5329,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "language.move": {},
   "language.request": {},
+  "language.restart": {
+    "since": 30
+  },
   "language.status": {
     "repeatable": true
   },
@@ -5611,4 +5624,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":29,"oldestServer":0} as const;
+export const api = {"revision":30,"oldestServer":0} as const;

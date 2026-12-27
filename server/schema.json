@@ -3629,7 +3629,11 @@
               "type": "string",
               "description": "the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"
             },
-            "overwrite": { "type": "boolean" }
+            "overwrite": { "type": "boolean" },
+            "format": {
+              "type": "boolean",
+              "description": "format the document first, as an editor formats on save"
+            }
           },
           "required": ["folder", "path"],
           "additionalProperties": false
@@ -3643,7 +3647,7 @@
           "required": ["cursor", "version"]
         }
       },
-      "description": "Write a document's text to its file. First the document is formatted, as an editor formats on save: by a helper that formats the file, which is the project's own formatter, or by gopls for Go. It is not when its text changes meanwhile, or formatting takes over 2 seconds. If the file changed on disk since the document read it, the save is a conflict that writes nothing and marks the document; overwrite writes anyway. The answer is what files.write answers. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Write a document's text to its file. With format, the document is first formatted, as an editor formats on save: by a helper that formats the file, which is the project's own formatter, or by gopls for Go. It is not when its text changes meanwhile, or formatting takes over 2 seconds. If the file changed on disk since the document read it, the save is a conflict that writes nothing and marks the document; overwrite writes anyway. The answer is what files.write answers. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -4751,6 +4755,22 @@
         "result": { "type": "object", "properties": { "result": true }, "required": ["result"] }
       },
       "description": "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not. Helpers run beside the server for a file where the project installs them in its own node_modules/.bin and the folder is trusted: oxlint and oxfmt for TypeScript and JavaScript. One that formats answers textDocument/formatting and textDocument/rangeFormatting in place of the server. textDocument/codeAction lists the helpers' actions after the server's, each with nyteServer naming the helper, and waits at most 300 ms for them. codeAction/resolve goes to the helper an action names, and workspace/executeCommand to the helper whose commands include the command. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "language.restart": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "End the servers that serve a file, its helpers among them, so that the next call for it starts them again: after a config file changed, or when one is stuck. A failed one is started again at once.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -10542,6 +10562,10 @@
         "declared": {
           "type": "string",
           "description": "what the folder's .nyte/code.json declares for the server that it runs without, and why; absent when it declares nothing for it, or it is used"
+        },
+        "config": {
+          "type": "string",
+          "description": "the config file the server reads for the file: the nearest of its names in the file's folder or one above it, up to the root, as an absolute path; absent when there is none"
         }
       },
       "required": ["name", "root", "state"]
@@ -12491,6 +12515,7 @@
     "language.diagnostics",
     "language.move",
     "language.request",
+    "language.restart",
     "language.status",
     "language.tokens",
     "language.uses",
@@ -12673,7 +12698,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "9dac7d3b8aab",
+  "hash": "a1350cce44aa",
   "services": {
     "type": "object",
     "properties": {

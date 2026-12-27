@@ -5,14 +5,17 @@ import type { Persisted } from "./persisted.ts";
 
 const EDITOR = "nyte.desktop.editor.v1";
 
-const SWITCHES = {
+type EditorSwitch = "lineNumbers" | "wordWrap" | "gitBlame" | "outline" | "formatOnSave";
+
+const SWITCHES: Readonly<
+  Record<EditorSwitch, { readonly legacy?: string; readonly fallback: boolean }>
+> = {
   lineNumbers: { legacy: "nyte.desktop.code.line-numbers.v1", fallback: true },
   wordWrap: { legacy: "nyte.desktop.code.word-wrap.v1", fallback: true },
   gitBlame: { legacy: "nyte.desktop.editor.git-blame.v1", fallback: false },
   outline: { legacy: "nyte.desktop.editor.outline.v1", fallback: true },
-} as const;
-
-type EditorSwitch = keyof typeof SWITCHES;
+  formatOnSave: { fallback: true },
+};
 
 const NAMES = Object.keys(SWITCHES).filter((name): name is EditorSwitch =>
   Object.hasOwn(SWITCHES, name),
@@ -23,7 +26,9 @@ export function migrateEditorSettings(area: Storage): void {
   const moved: Partial<Record<EditorSwitch, boolean>> = {};
 
   for (const name of NAMES) {
-    const raw = area.getItem(SWITCHES[name].legacy);
+    const legacy = SWITCHES[name].legacy;
+    if (legacy === undefined) continue;
+    const raw = area.getItem(legacy);
     let value: unknown;
 
     try {
@@ -36,7 +41,10 @@ export function migrateEditorSettings(area: Storage): void {
 
   if (Object.keys(moved).length === 0) return;
   area.setItem(EDITOR, JSON.stringify(moved));
-  for (const name of NAMES) area.removeItem(SWITCHES[name].legacy);
+  for (const name of NAMES) {
+    const legacy = SWITCHES[name].legacy;
+    if (legacy !== undefined) area.removeItem(legacy);
+  }
 }
 
 const APPEARANCE = "nyte:appearance:v1";
@@ -94,6 +102,7 @@ export const editorSettings = {
   wordWrap: editorSwitch("wordWrap"),
   gitBlame: editorSwitch("gitBlame"),
   outline: editorSwitch("outline"),
+  formatOnSave: editorSwitch("formatOnSave"),
 } as const satisfies Record<EditorSwitch, Persisted<boolean>>;
 
 export function useEditorSetting(setting: Persisted<boolean>): boolean {

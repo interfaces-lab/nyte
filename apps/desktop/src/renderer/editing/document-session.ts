@@ -5,6 +5,7 @@ import type { Editor, EditorChange } from "@nyte-ai/ui/diffs/edit";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useState } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
+import { editorSettings } from "../lib/editor-settings.ts";
 import { replaceContents } from "./outside-edits.ts";
 import { keepLineBreaks } from "./kept-breaks.ts";
 import { firstLineBreak, readLineBreak, withLineBreak } from "./line-breaks.ts";
@@ -517,10 +518,12 @@ export function createDocumentSession(input: {
     flush: (): Promise<void> => sending ?? Promise.resolve(),
     save: async (overwrite: boolean): Promise<void> => {
       await reach();
-      await input.connection.call(
-        "documents.save",
-        overwrite ? { ...address, overwrite } : address,
-      );
+      await input.connection.call("documents.save", {
+        ...address,
+        ...(overwrite && { overwrite }),
+        ...(editorSettings.formatOnSave.get() &&
+          input.connection.supports("documents.save", "format") && { format: true }),
+      });
     },
     atVersion: async <Answer>(
       work: (document: { readonly id?: string; readonly document: number }) => Promise<Answer>,

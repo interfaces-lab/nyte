@@ -49,6 +49,7 @@ type saveParams struct {
 	Path      string   `json:"path"`
 	ID        string   `json:"id,omitzero" jsonschema:"the document's id, as documents.open or documents.read sent it. A call works on the text that it names, wherever files.move took the file, and one that changes something is refused as a conflict when that is gone"`
 	Overwrite bool     `json:"overwrite,omitzero"`
+	Format    bool     `json:"format,omitzero" jsonschema:"format the document first, as an editor formats on save"`
 }
 
 type reloadParams struct {
@@ -513,7 +514,7 @@ func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParam
 }
 
 func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams) (wrote, error) {
-	if w.Formats != nil {
+	if w.Formats != nil && p.Format {
 		path := p.Path
 		if p.ID != "" {
 			path, _ = w.whereabouts(string(p.Folder), p.Path, p.ID)

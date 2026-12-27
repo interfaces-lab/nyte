@@ -134,6 +134,8 @@ type server struct {
 	// formatsOnSave says the server formats a file before it is saved, as an
 	// editor of its language does by default.
 	formatsOnSave bool
+	// configs is the names of the config files the server reads, nearest first.
+	configs []string
 	// formats says the helper formats files, which is all it is started for
 	// when a file is saved.
 	formats bool
@@ -340,6 +342,7 @@ var servers = []server{
 	},
 	{
 		name:      "typescript",
+		configs:   []string{"tsconfig.json", "jsconfig.json"},
 		commands:  [][]string{{"typescript-language-server", "--stdio"}, {"tsgo", "--lsp", "--stdio"}, {"tsc", "--lsp", "--stdio"}},
 		languages: scripts,
 		markers:   []string{"tsconfig.json", "jsconfig.json", "package.json"},
@@ -412,6 +415,7 @@ var servers = []server{
 	{
 		name:       "oxlint",
 		helper:     true,
+		configs:    []string{".oxlintrc.json", "oxlint.config.ts"},
 		commands:   [][]string{{"oxlint", "--lsp"}},
 		languages:  scripts,
 		markers:    []string{"package.json"},
@@ -422,6 +426,7 @@ var servers = []server{
 	{
 		name:       "oxfmt",
 		helper:     true,
+		configs:    []string{".oxfmtrc.json", ".oxfmtrc.jsonc", "oxfmt.config.ts"},
 		commands:   [][]string{{"oxfmt", "--lsp"}},
 		languages:  scripts,
 		markers:    []string{"package.json"},
@@ -527,6 +532,7 @@ type Status struct {
 	Untrusted string    `json:"untrusted,omitzero" jsonschema:"the folder that isn't trusted, for which the server is not started, or runs without what message says; workspace.trust of it changes that. Absent when trusting a folder changes nothing, or when the one that isn't trusted is below the root"`
 	Progress  *Progress `json:"progress,omitzero"`
 	Declared  string    `json:"declared,omitzero" jsonschema:"what the folder's .nyte/code.json declares for the server that it runs without, and why; absent when it declares nothing for it, or it is used"`
+	Config    string    `json:"config,omitzero" jsonschema:"the config file the server reads for the file: the nearest of its names in the file's folder or one above it, up to the root, as an absolute path; absent when there is none"`
 }
 
 type value jsontext.Value
@@ -581,6 +587,7 @@ func (l *Language) Methods() []api.Method {
 		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. The diagnostics of the helpers that run beside the server, as language.request says, follow the server's, once the server has sent its first. A helper that fails leaves out only its own. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
 		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. A helper is listed when it serves the file and may be started there."+within, l.status, api.Repeatable),
+		api.Define("language.restart", "End the servers that serve a file, its helpers among them, so that the next call for it starts them again: after a config file changed, or when one is stuck. A failed one is started again at once.", l.restart),
 		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, Again(l.uses), api.Repeatable),
 		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
 	}
@@ -1507,7 +1514,7 @@ func (l *Language) statusOf(ctx context.Context, t target, s *server) (Status, e
 	if err != nil {
 		return Status{}, err
 	}
-	said := Status{Name: s.name, Root: c.root, State: c.state, Message: c.why, Untrusted: c.distrusted, Declared: c.unused}
+	said := Status{Name: s.name, Root: c.root, State: c.state, Message: c.why, Untrusted: c.distrusted, Declared: c.unused, Config: t.config(s, c.root)}
 	if c.state != "" {
 		return said, nil
 	}
@@ -1624,6 +1631,21 @@ func (t target) folders() iter.Seq[string] {
 	}
 }
 
+// config is the nearest config file a server reads for the file, up to its root.
+func (t target) config(s *server, root string) string {
+	for dir := range t.folders() {
+		for _, name := range s.configs {
+			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+				return filepath.Join(dir, name)
+			}
+		}
+		if dir == root {
+			break
+		}
+	}
+	return ""
+}
+
 func (t target) servers() iter.Seq[*server] {
 	return func(yield func(*server) bool) {
 		for i := range servers {
@@ -1704,4 +1726,31 @@ func (s *server) wanted() string {
 		names[i] = cmd[0]
 	}
 	return strings.Join(names, " or ")
+}
+
+func (l *Language) restart(ctx context.Context, _ api.Owner, p fileParams) (api.None, error) {
+	t, err := locate(string(p.Folder), p.Path)
+	if err != nil {
+		return api.None{}, err
+	}
+	l.mu.Lock()
+	var ending []*instance
+	for s := range t.servers() {
+		for k, in := range l.running {
+			if k.server == s.name && in.root == t.root(s) {
+				delete(l.running, k)
+				ending = append(ending, in)
+			}
+		}
+	}
+	l.decided++
+	close(l.moved)
+	l.moved = make(chan struct{})
+	l.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, stopWithin)
+	defer cancel()
+	for _, in := range ending {
+		in.shutdown(ctx)
+	}
+	return api.None{}, nil
 }

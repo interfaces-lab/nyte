@@ -1,5 +1,5 @@
 {
-  "revision": 29,
+  "revision": 30,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -120,6 +120,7 @@
     "documents.read.params.id": 27,
     "documents.reload.params.id": 27,
     "documents.reload.params.version": 27,
+    "documents.save.params.format": 30,
     "documents.save.params.id": 27,
     "documents.states": 20,
     "extensions.MCPView.signed_in": 18,
@@ -135,9 +136,11 @@
     "imports.run": 17,
     "imports.scan": 17,
     "inbox.release": 27,
+    "language.Status.config": 30,
     "language.Status.declared": 18,
     "language.Status.untrusted": 27,
     "language.diagnostics.events.off": 27,
+    "language.restart": 30,
     "language.uses": 16,
     "mcp.logout": 18,
     "models.Provider.update": 27,
