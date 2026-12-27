@@ -194,6 +194,8 @@ Oxlint and Oxfmt run for TypeScript and JavaScript when they are in the project'
 
 Saving formats the file with the project's own formatter, or with gofmt for Go. A file with Windows line endings keeps them. Turn it off with **Format on save** in **Settings › Editor**.
 
+**Auto save** in **Settings › Editor**, off at first, saves a file once you stop typing, after 1, 2 or 5 seconds. It formats when **Format on save** is on. It leaves a file that changed on disk, or was deleted there, for you to settle, and saves it after that.
+
 **Organize Imports**, in the command menu and the Edit menu or with `⇧⌥O`, removes the file's unused imports and sorts the rest, as its language server does. For Go, gopls also adds the imports that are missing. Text typed while it waits is not overwritten: the edit is then not applied. When the server offers nothing, as gopls does when the imports are in order, the editor says so.
 
 The language name beside the item opens **Select Language Mode**, as does **Change Language Mode** in the command menu and the Edit menu, or `⌥⌘L`. Choosing a language colours the file as that language, on this Mac, also in the Editor tab of the main window. **Auto Detect** goes by the file's name again. The file's language tools go by the chosen language too: a language without a tool, such as Plain Text, turns them off for the file. TypeScript, Oxlint and gopls still read a file by its extension.
@@ -208,8 +210,8 @@ In the Editor tab, **File options** (`…`) in the toolbar has:
 - **Git Blame**, which names who last changed the line under the cursor, below the text
 - **Discard Changes…** (reloads buffer from disk)
 
-**Settings › Editor** has **Line numbers**, **Word wrap**, **Format on save**, **Outline**, **Git blame**, and **Confirm before deleting files**.
+**Settings › Editor** has **Line numbers**, **Word wrap**, **Auto save**, **Format on save**, **Outline**, **Git blame**, and **Confirm before deleting files**.
 
 Markdown files open as a document. Turn on **Show Source** in **File options**, or press `⇧⌘V`, to edit the source.
 
-Code folding, auto save and manual indentation overrides are not yet implemented.
+Code folding and manual indentation overrides are not yet implemented.
