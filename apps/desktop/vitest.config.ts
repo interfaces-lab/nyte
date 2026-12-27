@@ -30,6 +30,14 @@ export default defineConfig({
         test: {
           name: "unit",
           isolate: false,
+          // WARNING: without this a happy-dom test that mounts an editor fetches the TextMate WebAssembly from port 3000.
+          environmentOptions: {
+            happyDOM: {
+              settings: {
+                fetch: { virtualServers: [{ url: "http://localhost:3000/@fs/", directory: "/" }] },
+              },
+            },
+          },
           exclude: [
             ...configDefaults.exclude,
             "bench/**",
