@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { docMarkdown } from "../src/doc.ts";
 import { platformColors, platformScopes } from "../src/platform-colors.ts";
-import { motion, radius, space, target, text, weight } from "../src/platform-scale.ts";
+import { hairline, motion, radius, space, target, text, weight } from "../src/platform-scale.ts";
 
 const check = process.argv.includes("--check");
 
@@ -278,9 +278,48 @@ for (const { entry, doc } of docs) {
   );
 }
 
+const themeValues = (mode) => {
+  const color = platformColors[mode];
+  const ink = platformScopes[mode];
+
+  return [
+    `page ${code(color.bgBase)}, chrome ${code(color.bgChrome)}, muted ${code(color.bgMuted)}, raised ${code(color.bgElevated)}`,
+    `text ${code(color.contentPrimary)}, secondary ${code(color.contentSecondary)}, tertiary ${code(color.contentTertiary)}`,
+    `border ${code(color.strokeTertiary)}, hairline ${code(color.strokeQuaternary)}`,
+    `status ink ${Object.entries(intents)
+      .map(([name, hue]) => `${name} ${code(ink[hue].contentSecondary)}`)
+      .join(", ")}`,
+  ].join("; ");
+};
+
+const durations = Object.values(motion).filter((value) => typeof value === "number");
+
+const foundationValues = [
+  `- **Type scale, size over line height in px.** ${Object.entries(text)
+    .map(
+      ([step, { fontSize, lineHeight }]) =>
+        `${code(handle("text", step))} ${fontSize}/${lineHeight}`,
+    )
+    .join(", ")}.`,
+  `- **Weights.** ${cap(
+    Object.entries(weight)
+      .map(([name, value]) => `${name} ${value}`)
+      .join(", "),
+  )}.`,
+  `- **Light theme.** ${cap(themeValues("light"))}.`,
+  `- **Dark theme.** ${cap(themeValues("dark"))}.`,
+  `- **Spacing.** A 4px unit: ${Object.values(space).join(", ")}.`,
+  `- **Shape.** Radius ${Object.entries(radius)
+    .map(([name, value]) => `${name === "pill" ? "fully round" : value} on ${name}s`)
+    .join(", ")}. Hairlines are ${hairline}px.`,
+  `- **Targets.** A hit area is at least ${target.min}px for a mouse and ${target.minTouch}px for touch, with ${target.gap}px and ${target.gapTouch}px between two of them.`,
+  `- **Motion.** ${durations.join(", ")}ms.`,
+].join("\n");
+
 files.set(
   "SKILL.md",
   (await readFile(join(sources, "skill.md"), "utf8"))
+    .replace("<!-- values -->", foundationValues)
     .replace("<!-- foundations -->", `## Foundations\n\n${foundationLines.join("\n")}`)
     .replace("<!-- components -->", `## Components\n\n${componentLines.join("\n")}`)
     .trim(),

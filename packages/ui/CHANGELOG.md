@@ -4,6 +4,7 @@
 
 - Removed Skeleton and its `./skeleton` entry. Read content ahead, and show Loader for a read that takes longer than a second.
 - Removed `above` from ToastStack. Toasts always sit in the window's bottom end corner.
+- The agent skill in `skills/nds/` is now "Design like Nyte": one guide that is enough to build a Nyte interface, with the surfaces, the working passes, and the foundation values for when NDS can't load.
 
 ## 0.1.0
 
