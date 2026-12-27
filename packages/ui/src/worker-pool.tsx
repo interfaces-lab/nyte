@@ -1,4 +1,4 @@
-import { registerCustomTheme } from "@pierre/diffs";
+import { registerCustomTheme, setTextMateLoader } from "@pierre/diffs";
 import { WorkerPoolContext } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import type {
@@ -8,6 +8,7 @@ import type {
   WorkerResponse,
 } from "@pierre/diffs/worker";
 import PierreDiffWorkerUrl from "@pierre/diffs/worker/worker-portable.js?url";
+import TextMateUrl from "vscode-textmate/release/wasm/vscode-textmate.wasm?url";
 import { useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import {
@@ -126,6 +127,10 @@ const poolOptions = {
   mainThreadMaxCharacters: MAIN_THREAD_MAX_CHARACTERS,
 } satisfies WorkerPoolOptions;
 
+setTextMateLoader(async () =>
+  (await import("vscode-textmate/wasm")).loadWASM(await fetch(TextMateUrl)),
+);
+
 registerCustomTheme("nyte-light", async () => codeThemes.light, "zed");
 registerCustomTheme("nyte-light", async () => textmateCodeThemes.light, "textmate");
 
@@ -141,13 +146,13 @@ registerCustomTheme("nyte-editor-dark", async () => textmateEditorThemes.dark, "
 /** Pierre runs one backend per page, so every surface on a page takes it. */
 export const PIERRE_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-light", dark: "nyte-dark" },
-  preferredHighlighter: "highlights",
+  preferredHighlighter: "shiki-wasm",
 } as const;
 
 /** For surfaces outside the worker pool that never draw diff tints: the editor and its peeks. */
 export const PIERRE_EDITOR_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-editor-light", dark: "nyte-editor-dark" },
-  preferredHighlighter: "highlights",
+  preferredHighlighter: "shiki-wasm",
 } as const;
 
 export const PIERRE_TREE_CSS = `

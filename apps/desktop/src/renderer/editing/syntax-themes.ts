@@ -23,7 +23,7 @@ export type SyntaxTheme =
 
 interface HighlighterOptions {
   readonly theme: { readonly light: string; readonly dark: string };
-  readonly preferredHighlighter: "highlights" | "shiki-js";
+  readonly preferredHighlighter: "shiki-wasm";
 }
 
 const syntaxThemeNames = new Map<string, string>();
@@ -34,19 +34,12 @@ let codeOptions: HighlighterOptions = PIERRE_HIGHLIGHTER_OPTIONS;
 
 let editorOptions: HighlighterOptions = PIERRE_EDITOR_HIGHLIGHTER_OPTIONS;
 
-let started = false;
-
 export function setSyntaxThemes(themes: {
   readonly light: SyntaxTheme | null;
   readonly dark: SyntaxTheme | null;
 }): void {
   const light = syntaxThemeName(themes.light);
   const dark = syntaxThemeName(themes.dark);
-  const preferredHighlighter = light === null && dark === null ? "highlights" : "shiki-js";
-  const restyled = started;
-
-  started = true;
-
   const code = {
     light: light ?? PIERRE_HIGHLIGHTER_OPTIONS.theme.light,
     dark: dark ?? PIERRE_HIGHLIGHTER_OPTIONS.theme.dark,
@@ -54,16 +47,9 @@ export function setSyntaxThemes(themes: {
 
   if (code.light === codeOptions.theme.light && code.dark === codeOptions.theme.dark) return;
 
-  // WARNING: Pierre runs one highlighter backend per page; a theme that needs the other one can only take a fresh page.
-  if (restyled && preferredHighlighter !== codeOptions.preferredHighlighter) {
-    location.reload();
-
-    return;
-  }
-
-  codeOptions = { theme: code, preferredHighlighter };
+  codeOptions = { ...codeOptions, theme: code };
   editorOptions = {
-    preferredHighlighter,
+    ...editorOptions,
     theme: {
       light: light ?? PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.light,
       dark: dark ?? PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.dark,

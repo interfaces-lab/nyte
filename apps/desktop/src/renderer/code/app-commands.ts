@@ -44,7 +44,6 @@ export function ensureHighlighterPreloaded(langs: readonly SupportedLanguages[] 
     langs: fresh,
   })
     .then(() => {
-      if (editor.preferredHighlighter !== "highlights") return;
       requestIdleCallback(() => {
         const highlighter = getHighlighterIfLoaded({ theme: editor.theme });
 

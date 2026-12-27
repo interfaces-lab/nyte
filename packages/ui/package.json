@@ -493,7 +493,8 @@
     "lucide-react": "^1.88.0",
     "motion": "^15.0.1",
     "recharts": "^3.11.3",
-    "simple-icons": "^16.40.0"
+    "simple-icons": "^16.40.0",
+    "vscode-textmate": "9.4.1"
   },
   "devDependencies": {
     "@stylexjs/unplugin": "^0.19.2",
