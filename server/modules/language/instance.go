@@ -116,6 +116,9 @@ type instance struct {
 	trees        *tree.Ledger
 
 	ready chan struct{}
+	// configured is closed once the server has been answered what it asked
+	// for its configuration.
+	configured chan struct{}
 	// dead is closed once the server has exited, and done once nothing of it is
 	// left.
 	dead, done chan struct{}
@@ -172,6 +175,7 @@ type instance struct {
 	drained      chan struct{}
 	state        State
 	message      string
+	reported     time.Time
 	next         int64
 	waiting      map[int64]chan message
 	pushed       map[string]*pushed
@@ -250,28 +254,29 @@ type (
 
 func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger, line *lineage) *instance {
 	in := &instance{
-		server:    s,
-		root:      root,
-		folder:    folder,
-		files:     files,
-		tree:      tree.Tree{Tag: uuid.NewV7().String()},
-		trees:     trees,
-		ready:     make(chan struct{}),
-		done:      make(chan struct{}),
-		dead:      make(chan struct{}),
-		calm:      make(chan struct{}),
-		line:      line,
-		shown:     map[string]shown{},
-		state:     StateStarting,
-		waiting:   map[int64]chan message{},
-		pushed:    map[string]*pushed{},
-		telling:   map[string]chan struct{}{},
-		holds:     map[string]int{},
-		refreshed: make(chan struct{}),
-		turn:      make(chan struct{}, 1),
-		told:      make(chan struct{}),
-		watchers:  map[string][]watcher{},
-		dynamic:   map[string]string{},
+		server:     s,
+		root:       root,
+		folder:     folder,
+		files:      files,
+		tree:       tree.Tree{Tag: uuid.NewV7().String()},
+		trees:      trees,
+		ready:      make(chan struct{}),
+		configured: make(chan struct{}),
+		done:       make(chan struct{}),
+		dead:       make(chan struct{}),
+		calm:       make(chan struct{}),
+		line:       line,
+		shown:      map[string]shown{},
+		state:      StateStarting,
+		waiting:    map[int64]chan message{},
+		pushed:     map[string]*pushed{},
+		telling:    map[string]chan struct{}{},
+		holds:      map[string]int{},
+		refreshed:  make(chan struct{}),
+		turn:       make(chan struct{}, 1),
+		told:       make(chan struct{}),
+		watchers:   map[string][]watcher{},
+		dynamic:    map[string]string{},
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
 	in.cmd.Dir = cmp.Or(s.starts.dir, root)
@@ -404,6 +409,15 @@ func (in *instance) initialize(ctx context.Context) {
 		return
 	}
 
+	// A server that answers as if it had no configuration until it has asked
+	// for it is ready once it has been answered.
+	if in.server.configures {
+		select {
+		case <-in.configured:
+		case <-in.dead:
+		case <-time.After(stopWithin):
+		}
+	}
 	in.offered = answer.Capabilities
 	in.pulling = len(offered.DiagnosticProvider) > 0 && !bytes.Equal(offered.DiagnosticProvider, []byte("null"))
 	var pulls struct {
@@ -560,6 +574,18 @@ func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 			in.publish(m.Params)
 		case m.Method == "$/progress":
 			in.progressed(m.Params)
+		case m.Method == "window/showMessage" && in.server.helper:
+			var said struct {
+				Type    int    `json:"type"`
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(m.Params, &said) == nil && said.Type == 1 {
+				in.mu.Lock()
+				in.reported = time.Now()
+				in.mu.Unlock()
+				in.fail(said.Message)
+				_ = in.cmd.Process.Kill()
+			}
 		}
 	}
 }
@@ -627,6 +653,16 @@ func (in *instance) collectEdit(m message) bool {
 // A request the server sends while it works on one of the client's,
 // such as workspace/applyEdit during workspace/executeCommand, is answered
 // while the client's still waits.
+func (in *instance) configuredOnce() {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	select {
+	case <-in.configured:
+	default:
+		close(in.configured)
+	}
+}
+
 func (in *instance) answer(ctx context.Context, request message) {
 	reply := outMessage{ID: request.ID, Result: jsontext.Value("null")}
 	switch request.Method {
@@ -642,6 +678,7 @@ func (in *instance) answer(ctx context.Context, request message) {
 			sections[i] = in.server.section(item.Section)
 		}
 		reply.Result = sections
+		defer in.configuredOnce()
 	case "workspace/workspaceFolders":
 		reply.Result = []folder{{URI: fileURI(in.root), Name: filepath.Base(in.root)}}
 	case "workspace/applyEdit":
@@ -1042,6 +1079,52 @@ func (in *instance) fail(reason string) {
 	if in.state != StateFailed {
 		in.state, in.message = StateFailed, reason
 	}
+}
+
+// complained is when the server reported an error and was stopped for it, or
+// the zero time.
+func (in *instance) complained() time.Time {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.reported
+}
+
+// broken says the server failed, as a helper does that reports an error, such
+// as a config it can't read, and goes on as if it had none.
+func (in *instance) broken() bool {
+	state, _ := in.status()
+	return state == StateFailed
+}
+
+// capability is what the server named for a capability when it started, by
+// its path, such as executeCommandProvider.commands.
+func (in *instance) capability(path string) jsontext.Value {
+	found := in.offered
+	for name := range strings.SplitSeq(path, ".") {
+		var inside map[string]jsontext.Value
+		if json.Unmarshal(found, &inside) != nil {
+			return nil
+		}
+		found = inside[name]
+	}
+	return found
+}
+
+// offers says whether the server answers an LSP request: it named the
+// request's capability when it started, as anything but false or null, or has
+// registered the request's method since.
+func (in *instance) offers(method, capability string) bool {
+	if named := bytes.TrimSpace(in.capability(capability)); len(named) > 0 && !bytes.Equal(named, []byte("false")) && !bytes.Equal(named, []byte("null")) {
+		return true
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for _, registered := range in.dynamic {
+		if registered == method {
+			return true
+		}
+	}
+	return false
 }
 
 func (in *instance) status() (State, string) {

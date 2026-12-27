@@ -127,6 +127,21 @@ type server struct {
 	// harmless is the workspace/executeCommand commands that run nothing of
 	// the folder's. No other is run where the folder isn't trusted.
 	harmless []string
+	// configures says the server asks for its configuration once it has
+	// started, and answers as if it had none until it is answered: Oxfmt
+	// leaves a file unformatted.
+	configures bool
+	// formatsOnSave says the server formats a file before it is saved, as an
+	// editor of its language does by default.
+	formatsOnSave bool
+	// formats says the helper formats files, which is all it is started for
+	// when a file is saved.
+	formats bool
+	// helper says the server runs beside the one for a file, such as a linter
+	// or a formatter, and only where the project installs it in its own
+	// node_modules/.bin. Its findings and fixes are added to the server's, and
+	// it formats the file when it says it can.
+	helper bool
 }
 
 // reach is how far above its root a server looks for what it loads.
@@ -266,8 +281,9 @@ var servers = []server{
 		// It is not told the client reads a string: it would then ask which
 		// tags Add struct tags adds, which an editor that shows no question
 		// could no longer run.
-		capabilities: jsontext.Value(`{"experimental": {"interactiveResolve": {"inputTypes": ["file", "lazyEnum"]}}}`),
-		formatting:   jsontext.Value(`{"tabSize": 8, "insertSpaces": false}`),
+		capabilities:  jsontext.Value(`{"experimental": {"interactiveResolve": {"inputTypes": ["file", "lazyEnum"]}}}`),
+		formatting:    jsontext.Value(`{"tabSize": 8, "insertSpaces": false}`),
+		formatsOnSave: true,
 		operations: map[string]Operation{
 			"extract.function": {Kinds: []string{"refactor.extract.function"}, Placeholder: `^newFunction\d*$`, Then: []string{"rename"}},
 			"extract.method":   {Kinds: []string{"refactor.extract.method"}, Placeholder: `^newMethod\d*$`, Then: []string{"rename"}},
@@ -323,12 +339,9 @@ var servers = []server{
 		},
 	},
 	{
-		name:     "typescript",
-		commands: [][]string{{"typescript-language-server", "--stdio"}, {"tsgo", "--lsp", "--stdio"}, {"tsc", "--lsp", "--stdio"}},
-		languages: map[string]string{
-			".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript", ".jsx": "javascriptreact",
-			".mts": "typescript", ".cts": "typescript", ".mjs": "javascript", ".cjs": "javascript",
-		},
+		name:      "typescript",
+		commands:  [][]string{{"typescript-language-server", "--stdio"}, {"tsgo", "--lsp", "--stdio"}, {"tsc", "--lsp", "--stdio"}},
+		languages: scripts,
 		markers:   []string{"tsconfig.json", "jsconfig.json", "package.json"},
 		scope:     perWorkspace,
 		misses:    map[string]string{"textDocument/implementation": "what fits the type without naming it"},
@@ -396,6 +409,33 @@ var servers = []server{
 		loadsFrom: []string{".venv/bin/python"},
 		harmless:  []string{"basedpyright.organizeimports", "pyright.organizeimports", "pyright.addoptionalforparam"},
 	},
+	{
+		name:       "oxlint",
+		helper:     true,
+		commands:   [][]string{{"oxlint", "--lsp"}},
+		languages:  scripts,
+		markers:    []string{"package.json"},
+		scope:      perWorkspace,
+		runs:       "loads its config, which can be code",
+		configures: true,
+	},
+	{
+		name:       "oxfmt",
+		helper:     true,
+		commands:   [][]string{{"oxfmt", "--lsp"}},
+		languages:  scripts,
+		markers:    []string{"package.json"},
+		scope:      perWorkspace,
+		runs:       "loads its config, which can be code",
+		configures: true,
+		formats:    true,
+	},
+}
+
+// scripts is the files of TypeScript and JavaScript, with their language IDs.
+var scripts = map[string]string{
+	".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript", ".jsx": "javascriptreact",
+	".mts": "typescript", ".cts": "typescript", ".mjs": "javascript", ".cjs": "javascript",
 }
 
 type Language struct {
@@ -536,11 +576,11 @@ func (l *Language) Close() error {
 func (l *Language) Methods() []api.Method {
 	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, and basedpyright and pyright of a Python outside of it. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why."
 	return []api.Method{
-		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not."+within, l.request),
+		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it, but that an edit in it that names no version of a text it changes is given the one the server was shown. Completions asked for by a character the server doesn't complete after are asked for as if by hand. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not. Helpers run beside the server for a file where the project installs them in its own node_modules/.bin and the folder is trusted: oxlint and oxfmt for TypeScript and JavaScript. One that formats answers textDocument/formatting and textDocument/rangeFormatting in place of the server. textDocument/codeAction lists the helpers' actions after the server's, each with nyteServer naming the helper, and waits at most 300 ms for them. codeAction/resolve goes to the helper an action names, and workspace/executeCommand to the helper whose commands include the command."+within, l.request),
 		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. When a change fails, the ones before it are undone and the call is a conflict that says why, and names the files that could not be put back: one changed again since, one moved over another, or a deleted one, which is in the Trash. An edit that moves, deletes or overwrites a file with unsaved changes is a conflict. The server is then shown the files it was shown, as they are now."+within, l.edit),
-		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
+		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says they changed and, where it says they can depend on other files, once no file has changed for a moment. When the server dies, another is started and asked. When the same text kills that one too, the list is empty until the text changes. The diagnostics of the helpers that run beside the server, as language.request says, follow the server's, once the server has sent its first. A helper that fails leaves out only its own. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
 		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
-		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
+		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, missing with message naming the commands looked for, or untrusted with message saying why it is not started in a folder that is not trusted. A ready server says in message what it runs without there. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. declared says what the folder's .nyte/code.json declares for the server that it runs without, as in a folder that is not trusted. A server that failed is started again by the next language.request or language.diagnostics. A helper is listed when it serves the file and may be started there."+within, l.status, api.Repeatable),
 		api.Define("language.uses", "List every use of the name written at a place, its declaration among them, as the server for the file answers textDocument/references. A server that answers only for the projects of the files it is shown, as the TypeScript servers do, is first shown every file under its root that has the name in its text, as a whole word in the same case, among the files files.search reads. A server that loads its root, as gopls does, is asked as it is. others lists the files that have the name and no use in the answer: there it names something else, or is in a comment or a string. unchecked lists those of them where it may be the name asked about though the server does not say so. A server that is shown the files is asked where the name leads in each other file it serves, at each place it is written at, and the file is unchecked when one leads to the file the asked name is declared in, a file of that file's package that the search does not read, as a built copy of it is, or a place in the file itself that the server has nothing to say of, as an import it can't follow. A file is unchecked too when the server fails to answer for it, and every such file when the server does not say where the asked name is declared. A server that loads its root is asked which files it loaded instead, and any other that has the name is unchecked, such as one of another build of the code. state is complete when every file that has the name was put to the server and none is unchecked; partial, with why, when some are, when more than 1000 files have the name, of which the first 1000 in path order are looked at, or when it has more than 1000 uses, of which the first 1000 are listed; and unavailable, with why, when no server answers for the file, no name is written at the place or the server refused. The same code gives the same answer."+within, Again(l.uses), api.Repeatable),
 		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
 	}
@@ -575,11 +615,281 @@ func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (a
 var edits = []string{"textDocument/rename", "textDocument/codeAction", "codeAction/resolve", "workspace/willRenameFiles"}
 
 func (l *Language) Request(ctx context.Context, folder, path, method string, params any) (jsontext.Value, error) {
-	_, in, release, err := l.open(ctx, folder, path)
+	t, err := locate(folder, path)
 	if err != nil {
 		return nil, err
 	}
+	main := func() (jsontext.Value, error) {
+		_, in, release, err := l.open(ctx, folder, path)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return l.ask(ctx, in, folder, method, params)
+	}
+	if !slices.Contains(helped, method) {
+		return main()
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	switch method {
+	case "codeAction/resolve":
+		var action map[string]jsontext.Value
+		if err := json.Unmarshal(raw, &action); err != nil {
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
+		}
+		var name string
+		if json.Unmarshal(action["nyteServer"], &name) != nil || name == "" {
+			return main()
+		}
+		delete(action, "nyteServer")
+		for s := range t.servers() {
+			if s.helper && s.name == name {
+				answer, err := l.helped(ctx, t, s, folder, method, action)
+				return tagged(answer, name, err)
+			}
+		}
+		return nil, &api.Error{Code: api.CodeNotFound, Message: name + ", which offered the action, doesn't serve " + path}
+	case "workspace/executeCommand":
+		var asked struct {
+			Command string `json:"command"`
+		}
+		_ = json.Unmarshal(raw, &asked)
+		if in, release := l.commanding(t, asked.Command); in != nil {
+			defer release()
+			return l.ask(ctx, in, folder, method, params)
+		}
+	case "textDocument/codeAction":
+		var helpers []*server
+		for s := range t.servers() {
+			if s.helper {
+				helpers = append(helpers, s)
+			}
+		}
+		answers := make([]jsontext.Value, len(helpers))
+		var asking sync.WaitGroup
+		for i, s := range helpers {
+			asking.Go(func() {
+				within, cancel := context.WithTimeout(ctx, helpWithin)
+				defer cancel()
+				answer, err := l.helped(within, t, s, folder, method, params)
+				answers[i], _ = tagged(answer, s.name, err)
+			})
+		}
+		answer, err := main()
+		asking.Wait()
+		if err != nil {
+			return nil, err
+		}
+		return joined(append([]jsontext.Value{answer}, answers...))
+	default:
+		for s := range t.servers() {
+			if s.helper && s.formats {
+				if answer, err := l.helped(ctx, t, s, folder, method, params); !errors.Is(err, errNotOffered) {
+					return answer, err
+				}
+			}
+		}
+	}
+	return main()
+}
+
+// errNotOffered is that a helper doesn't answer a request, or isn't started.
+var errNotOffered = errors.New("the helper doesn't answer that here")
+
+// helped asks a helper for a file a request, starting it when it isn't
+// running. It is errNotOffered when the helper can't be started or doesn't
+// answer the request, and when the helper reported its config broken.
+func (l *Language) helped(ctx context.Context, t target, s *server, folder, method string, params any) (jsontext.Value, error) {
+	in, release, err := l.helping(ctx, t, s)
+	if err != nil {
+		return nil, errNotOffered
+	}
 	defer release()
+	if provider, named := providers[method]; named && !in.offers(method, provider) {
+		return nil, errNotOffered
+	}
+	if _, err := in.sync(t); err != nil {
+		return nil, err
+	}
+	answer, err := l.ask(ctx, in, folder, method, params)
+	if in.broken() {
+		return nil, errNotOffered
+	}
+	return answer, err
+}
+
+// commanding is the helper running for a file whose commands include one, held.
+func (l *Language) commanding(t target, command string) (*instance, func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, in := range l.running {
+		var commands []string
+		if !in.server.helper || in.root != t.root(in.server) || json.Unmarshal(in.capability("executeCommandProvider.commands"), &commands) != nil || !slices.Contains(commands, command) {
+			continue
+		}
+		rel, _ := filepath.Rel(in.root, t.file())
+		return in, l.keep(k, in, rel)
+	}
+	return nil, nil
+}
+
+// Format formats a file's document before it is saved: with a helper that
+// formats it, as the project's own formatter, or else with its server where
+// the server formats on save, as gopls does. It waits at most formatWithin, and
+// formats nothing when the text changed since it was called, when the
+// formatter fails or reports its config broken, or after that.
+func (l *Language) Format(ctx context.Context, folder, path string) {
+	t, err := locate(folder, path)
+	if err != nil {
+		return
+	}
+	before, err := l.files.Text(folder, path, "")
+	if err != nil {
+		return
+	}
+	var late sync.Mutex
+	gaveUp := false
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(ctx, formatWithin)
+		defer cancel()
+		in, release := l.formatter(ctx, t)
+		if in == nil {
+			return
+		}
+		defer release()
+		if _, err := in.sync(t); err != nil {
+			return
+		}
+		asked := l.server(in, folder, time.Now(), nil)
+		if rel, _ := in.within(t.file()); asked.seen[rel] != hashed(before.Text) {
+			return
+		}
+		options := in.server.formatting
+		if options == nil {
+			options = jsontext.Value(`{"tabSize": 2, "insertSpaces": true}`)
+		}
+		answer, err := in.call(ctx, "textDocument/formatting", map[string]any{"textDocument": map[string]string{"uri": t.uri()}, "options": options})
+		if err != nil || in.broken() {
+			return
+		}
+		edit, err := json.Marshal(map[string]any{"changes": map[string]jsontext.Value{t.uri(): answer}})
+		if err == nil {
+			edit, err = asked.versioned(edit)
+		}
+		late.Lock()
+		defer late.Unlock()
+		if err == nil && !gaveUp {
+			_ = in.edit(ctx, edit)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(formatWithin):
+		late.Lock()
+		gaveUp = true
+		late.Unlock()
+	}
+}
+
+// formatter is what formats a file on save, held: the first helper that
+// formats it, or its server where the server formats on save. A server that
+// doesn't is not started for it.
+func (l *Language) formatter(ctx context.Context, t target) (*instance, func()) {
+	for s := range t.servers() {
+		if !s.helper || !s.formats {
+			continue
+		}
+		if in, release, err := l.helping(ctx, t, s); err == nil {
+			if in.offers("textDocument/formatting", providers["textDocument/formatting"]) {
+				return in, release
+			}
+			release()
+		}
+	}
+	if c, _, err := l.resolve(ctx, t); err != nil || c.server == nil || !c.server.formatsOnSave {
+		return nil, nil
+	}
+	in, release, err := l.serving(ctx, t)
+	if err != nil {
+		return nil, nil
+	}
+	return in, release
+}
+
+// retryHelperAfter is how long a helper that failed is left before it is
+// started again.
+const retryHelperAfter = 3 * time.Second
+
+// formatWithin is how long a save waits for the file to be formatted.
+const formatWithin = 2 * time.Second
+
+// helped is the requests the helpers for a file answer too: they format it
+// when they say they can, add their code actions to the server's, and resolve
+// and run what is theirs.
+var helped = []string{"textDocument/formatting", "textDocument/rangeFormatting", "textDocument/codeAction", "codeAction/resolve", "workspace/executeCommand"}
+
+// providers is the capability a server names for each request a helper
+// answers by itself.
+var providers = map[string]string{
+	"textDocument/formatting":      "documentFormattingProvider",
+	"textDocument/rangeFormatting": "documentRangeFormattingProvider",
+	"textDocument/codeAction":      "codeActionProvider",
+}
+
+// helpWithin is how long the server's code actions wait for a helper's.
+const helpWithin = 300 * time.Millisecond
+
+// tagged names the helper that answered with code actions in each of them, as
+// nyteServer, so that codeAction/resolve goes back to it.
+func tagged(answer jsontext.Value, name string, err error) (jsontext.Value, error) {
+	if err != nil || len(answer) == 0 || answer[0] == 'n' {
+		return answer, err
+	}
+	var actions []map[string]any
+	list := answer[0] == '['
+	if !list {
+		var action map[string]any
+		if err := json.Unmarshal(answer, &action); err != nil {
+			return nil, err
+		}
+		actions = []map[string]any{action}
+	} else if err := json.Unmarshal(answer, &actions); err != nil {
+		return nil, err
+	}
+	for _, action := range actions {
+		action["nyteServer"] = name
+	}
+	if !list {
+		return json.Marshal(actions[0])
+	}
+	return json.Marshal(actions)
+}
+
+// joined is the code actions of several answers in one list.
+func joined(answers []jsontext.Value) (jsontext.Value, error) {
+	var all []jsontext.Value
+	for _, answer := range answers {
+		var some []jsontext.Value
+		if len(answer) > 0 {
+			if err := json.Unmarshal(answer, &some); err != nil {
+				return nil, err
+			}
+		}
+		all = append(all, some...)
+	}
+	if all == nil {
+		return jsontext.Value("null"), nil
+	}
+	return json.Marshal(all)
+}
+
+// ask asks one server a request for the file it was shown.
+func (l *Language) ask(ctx context.Context, in *instance, folder, method string, params any) (jsontext.Value, error) {
 	if slices.Contains(edits, method) {
 		in.flush()
 	}
@@ -758,13 +1068,118 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 	return l.follow(ctx, folder, path, func(found []api.JSONObject, checked bool, _ Off) error { return emit(found, checked) })
 }
 
+// follow follows what the server for a file finds in it, and what each of its
+// helpers does, added after. Nothing is said until the server has said
+// something, and the helpers start once it has said what it finds, or a while
+// after, so that they never delay it. One that fails or dies only leaves its own
+// findings out until the text changes.
 func (l *Language) follow(ctx context.Context, folder, path string, emit func(found []api.JSONObject, checked bool, off Off) error) error {
 	t, err := locate(folder, path)
 	if err != nil {
 		return err
 	}
+	var helping sync.WaitGroup
+	defer helping.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var (
-		f    = follower{l: l, t: t, release: func() {}}
+		mu      sync.Mutex
+		said    bool
+		own     []api.JSONObject
+		checked bool
+		off     Off
+		helped  = map[string][]api.JSONObject{}
+		spoke   = make(chan struct{})
+		heard   bool
+	)
+	tell := func() error {
+		if !said {
+			return nil
+		}
+		all := slices.Clone(own)
+		for _, name := range slices.Sorted(maps.Keys(helped)) {
+			all = append(all, helped[name]...)
+		}
+		return emit(all, checked, off)
+	}
+	helping.Go(func() {
+		select {
+		case <-spoke:
+		case <-time.After(stopWithin):
+		case <-ctx.Done():
+			return
+		}
+		started := map[string]bool{}
+		for {
+			moved := l.decisions()
+			for s := range t.servers() {
+				if !s.helper || started[s.name] {
+					continue
+				}
+				if c, err := l.choose(ctx, t, s); err != nil || c.state != "" {
+					continue
+				}
+				started[s.name] = true
+				helping.Go(func() {
+					set := func(found []api.JSONObject) error {
+						mu.Lock()
+						defer mu.Unlock()
+						if helped[s.name] = found; found == nil {
+							delete(helped, s.name)
+						}
+						return tell()
+					}
+					// One that dies of the text is followed again once the text
+					// changes, and one that fails then too, or a while later.
+					for {
+						shared, err := l.files.Text(t.folder, t.path, "")
+						if err != nil {
+							return
+						}
+						err = l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.helping(ctx, t, s) }, func(found []api.JSONObject, _ bool, _ Off) error {
+							return set(found)
+						})
+						if ctx.Err() != nil || set(nil) != nil {
+							return
+						}
+						if _, died := errors.AsType[*DiedError](err); died {
+							if l.Rewritten(ctx, t.folder, t.path, shared.Text) != nil {
+								return
+							}
+							continue
+						}
+						select {
+						case <-shared.Changed:
+						case <-time.After(retryHelperAfter):
+						case <-ctx.Done():
+							return
+						}
+					}
+				})
+			}
+			select {
+			case <-moved:
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+	return l.followOne(ctx, t, func(ctx context.Context) (*instance, func(), error) { return l.serving(ctx, t) }, func(found []api.JSONObject, spoken bool, now Off) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if spoken && !heard {
+			heard = true
+			close(spoke)
+		}
+		said, own, checked, off = true, found, spoken, now
+		return tell()
+	})
+}
+
+// followOne follows what one server finds in a file, which serve starts.
+func (l *Language) followOne(ctx context.Context, t target, serve func(context.Context) (*instance, func(), error), emit func(found []api.JSONObject, checked bool, off Off) error) error {
+	var (
+		f    = follower{l: l, t: t, serve: serve, release: func() {}}
 		sent []api.JSONObject
 		told bool
 		off  bool
@@ -859,6 +1274,7 @@ type (
 	follower struct {
 		l       *Language
 		t       target
+		serve   func(context.Context) (*instance, func(), error)
 		in      *instance
 		release func()
 		text    string
@@ -890,7 +1306,7 @@ func (f *follower) ask(ctx context.Context) (found, error) {
 			return found{}, ctx.Err()
 		}
 	}
-	in, release, err := f.l.serving(ctx, f.t)
+	in, release, err := f.serve(ctx)
 	f.release()
 	if f.release = release; err != nil {
 		f.release = func() {}
@@ -994,7 +1410,9 @@ func (l *Language) hold(c choice, t target, policy launchPolicy) (in *instance, 
 	in = l.running[k]
 	was := in
 	if in != nil && policy == restartFailed {
-		if state, _ := in.status(); state == StateFailed {
+		// A helper that reported its config broken is started again only a
+		// while later, so that each request doesn't start one.
+		if state, _ := in.status(); state == StateFailed && time.Since(in.complained()) >= retryHelperAfter {
 			in = nil
 		}
 	}
@@ -1075,7 +1493,9 @@ func (l *Language) status(ctx context.Context, _ api.Owner, p fileParams) (statu
 			if err != nil {
 				return statuses{}, err
 			}
-			answer.Servers = append(answer.Servers, said)
+			if !s.helper || said.State != StateMissing && said.State != StateUntrusted {
+				answer.Servers = append(answer.Servers, said)
+			}
 			break
 		}
 	}
@@ -1106,6 +1526,9 @@ func (l *Language) statusOf(ctx context.Context, t target, s *server) (Status, e
 // server when none serves the file.
 func (l *Language) resolve(ctx context.Context, t target) (c choice, wanted []string, err error) {
 	for each := range t.servers() {
+		if each.helper {
+			continue
+		}
 		found, err := l.choose(ctx, t, each)
 		if err != nil {
 			return choice{}, nil, err
@@ -1141,6 +1564,11 @@ func (l *Language) serve(ctx context.Context, t target) (in *instance, release f
 	case c.state == StateUntrusted:
 		return nil, nil, &UnservedError{Server: c.server.name, State: StateUntrusted, Why: c.why, Distrusted: c.distrusted, err: &api.Error{Code: api.CodeConflict, Message: c.server.name + " is not started: " + c.why}}
 	}
+	return l.start(ctx, c, t)
+}
+
+// start holds the server of a choice, started for the file, once it is ready.
+func (l *Language) start(ctx context.Context, c choice, t target) (in *instance, release func(), err error) {
 	if in, release, err = l.hold(c, t, restartFailed); err != nil {
 		return nil, nil, err
 	}
@@ -1155,6 +1583,24 @@ func (l *Language) serve(ctx context.Context, t target) (in *instance, release f
 		return nil, nil, &UnservedError{Server: c.server.name, State: StateFailed, Why: message, err: fmt.Errorf("%s failed: %s", c.server.name, message)}
 	}
 	return in, release, nil
+}
+
+// helping is a helper for a file, started once it is ready. It is an
+// UnservedError where the project doesn't install it, or it may not start.
+func (l *Language) helping(ctx context.Context, t target, s *server) (*instance, func(), error) {
+	for {
+		c, err := l.choose(ctx, t, s)
+		if err != nil {
+			return nil, nil, err
+		}
+		if c.state != "" {
+			return nil, nil, &UnservedError{Server: s.name, State: c.state, Why: c.why, err: &api.Error{Code: api.CodeNotFound, Message: s.name + " is not started: " + c.why}}
+		}
+		in, release, err := l.start(ctx, c, t)
+		if !errors.Is(err, errDecided) {
+			return in, release, err
+		}
+	}
 }
 
 func locate(folder, path string) (target, error) {
@@ -1245,7 +1691,7 @@ func (s *server) find(t target, root string, may func(dir, found string) bool) (
 				return append([]string{found}, cmd[1:]...), true
 			}
 		}
-		if found, err := exec.LookPath(cmd[0]); err == nil {
+		if found, err := exec.LookPath(cmd[0]); err == nil && !s.helper {
 			return append([]string{found}, cmd[1:]...), true
 		}
 	}

@@ -513,6 +513,15 @@ func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParam
 }
 
 func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams) (wrote, error) {
+	if w.Formats != nil {
+		path := p.Path
+		if p.ID != "" {
+			path, _ = w.whereabouts(string(p.Folder), p.Path, p.ID)
+		}
+		if path != "" {
+			w.Formats(ctx, string(p.Folder), path)
+		}
+	}
 	return w.holding(ctx, string(p.Folder), p.Path, p.ID, func(doc *document, at place) (wrote, error) {
 		expect, text := doc.made, doc.text
 		switch {

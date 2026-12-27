@@ -300,6 +300,7 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	// which is also where the owner's trust of the folder is checked.
 	declares := declared.New(st, opts.Home)
 	a.language = language.New(a.files, a.Trees, observe.Starts(declares.Language), a.resources)
+	a.files.Formats = a.language.Format
 	a.resources.TrustChanged = func() {
 		a.files.Recheck()
 		a.language.Recheck()

@@ -1,15 +1,12 @@
 package language
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"hash/maphash"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -210,34 +207,12 @@ func (s *Server) Package(file string) string {
 // capabilities, such as referencesProvider or, with dots, a capability inside
 // another, such as workspace.fileOperations.willRename. It is nil when the
 // server didn't name it.
-func (s *Server) Capability(path string) jsontext.Value {
-	found := s.in.offered
-	for name := range strings.SplitSeq(path, ".") {
-		var inside map[string]jsontext.Value
-		if json.Unmarshal(found, &inside) != nil {
-			return nil
-		}
-		found = inside[name]
-	}
-	return found
-}
+func (s *Server) Capability(path string) jsontext.Value { return s.in.capability(path) }
 
 // Offers says whether the server answers an LSP request: it named the
 // request's capability when it started, as anything but false or null, or has
 // registered the request's method since.
-func (s *Server) Offers(method, capability string) bool {
-	if named := bytes.TrimSpace(s.Capability(capability)); len(named) > 0 && !bytes.Equal(named, []byte("false")) && !bytes.Equal(named, []byte("null")) {
-		return true
-	}
-	s.in.mu.Lock()
-	defer s.in.mu.Unlock()
-	for _, registered := range s.in.dynamic {
-		if registered == method {
-			return true
-		}
-	}
-	return false
-}
+func (s *Server) Offers(method, capability string) bool { return s.in.offers(method, capability) }
 
 // Misses is what the server's answer to an LSP request leaves out though
 // its language counts it, as its row says. It is empty when the row says
