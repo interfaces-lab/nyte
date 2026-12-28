@@ -49,6 +49,7 @@ export async function downloadCatalog(
     if (providers === undefined) {
       throw new Error("The model catalog isn't in a shape Nyte reads.");
     }
+    const compatKeys: readonly string[] = COMPAT_KEYS;
     await link
       .server(options.signal)
       .then((server) =>
@@ -66,7 +67,7 @@ export async function downloadCatalog(
                     ...model,
                     compat: Object.fromEntries(
                       Object.entries(model.compat ?? {}).filter(([key]) =>
-                        COMPAT_KEYS.some((each) => each === key),
+                        compatKeys.includes(key),
                       ),
                     ),
                   })),

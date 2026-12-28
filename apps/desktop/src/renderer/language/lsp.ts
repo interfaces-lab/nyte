@@ -442,8 +442,7 @@ function parseCompletionItem(value: unknown): CompletionCandidate | undefined {
     insertText,
     insertRange,
     additionalTextEdits: parseTextEdits(value["additionalTextEdits"]),
-    deprecated:
-      value["deprecated"] === true || (Array.isArray(rawTags) && rawTags.some((tag) => tag === 1)),
+    deprecated: value["deprecated"] === true || (Array.isArray(rawTags) && rawTags.includes(1)),
     snippet: value["insertTextFormat"] === 2,
     command: parseCommand(value["command"]),
     raw: value,

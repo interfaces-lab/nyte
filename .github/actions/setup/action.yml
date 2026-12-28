@@ -75,7 +75,7 @@ runs:
         [ -n "$version" ] || { echo "::error::mise.toml has no golangci-lint = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - if: inputs.go-lint == 'true'
-      uses: golangci/golangci-lint-action@v9
+      uses: golangci/golangci-lint-action@v10
       with:
         version: v${{ steps.golangci.outputs.version }}
         install-only: true

@@ -432,8 +432,9 @@ function collapse<C>(layout: Layout<C>, nodeId: string, collapsed: boolean): Lay
   if (root === layout.root) return layout;
   const next = { ...layout, root };
   const shown = visibleGroups(next);
+  const focused = findGroup(root, layout.focus[0]);
 
-  if (shown.some((group) => findGroup(root, layout.focus[0]) === group)) return next;
+  if (focused !== undefined && shown.includes(focused)) return next;
   const first = shown[0];
 
   return first === undefined ? next : focus(next, shownPane(first).id);

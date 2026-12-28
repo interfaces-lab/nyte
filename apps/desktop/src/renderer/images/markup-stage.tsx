@@ -562,7 +562,8 @@ export function Stage(input: {
   };
 
   const ordered = [...input.marks].sort((a, b) => layerOrder(a) - layerOrder(b));
-  const drawing = INSTRUMENTS.some((each) => each === input.tool);
+  const instruments: readonly Tool[] = INSTRUMENTS;
+  const drawing = instruments.includes(input.tool);
 
   return (
     <div ref={measure} {...props(styles.stage)}>

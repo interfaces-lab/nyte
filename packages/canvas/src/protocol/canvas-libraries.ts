@@ -1,5 +1,5 @@
 export const CANVAS_LIBRARY_VERSIONS = {
-  three: "0.186.1",
+  three: "0.188.0",
   "d3-array": "3.2.4",
   "d3-scale": "4.0.2",
   "d3-shape": "3.2.0",

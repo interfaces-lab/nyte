@@ -33,7 +33,9 @@ function size(value: unknown): number | undefined {
 }
 
 function spoken(value: unknown): value is Api {
-  return APIS.some((api) => api === value);
+  const known: readonly unknown[] = APIS;
+
+  return known.includes(value);
 }
 
 function textMap(value: unknown): Readonly<Record<string, string>> | undefined {

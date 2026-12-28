@@ -16,10 +16,10 @@
     "catalog:publish": "curl --fail-with-body -X PUT -H \"Authorization: Bearer $(cat ~/.config/nyte/catalog-admin-token)\" --data-binary @models.json https://nyte-catalog.daniel-fu90.workers.dev/v1/models.json"
   },
   "dependencies": {
-    "typebox": "^1.4.8"
+    "typebox": "^1.4.13"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "vitest": "^5.1.2"
   },
   "engines": {

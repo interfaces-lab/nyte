@@ -270,7 +270,9 @@ export function clearSessionFilters(settings: SessionViewSettings): SessionViewS
 }
 
 export function amongOptions<T extends string>(value: unknown, options: readonly T[]): value is T {
-  return options.some((option) => option === value);
+  const known: readonly unknown[] = options;
+
+  return known.includes(value);
 }
 
 export function toggleOption<T extends string>(

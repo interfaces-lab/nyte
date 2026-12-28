@@ -15,20 +15,20 @@
   },
   "dependencies": {
     "@nyte-ai/sdk": "workspace:*",
-    "@opentui/core": "^0.9.17",
-    "@opentui/keymap": "^0.9.17",
-    "@opentui/solid": "^0.9.17",
-    "diff": "^9.0.0",
+    "@opentui/core": "^0.9.19",
+    "@opentui/keymap": "^0.9.19",
+    "@opentui/solid": "^0.9.19",
+    "diff": "^10.0.1",
     "open": "^11.0.4",
     "semver": "^7.8.6",
-    "solid-js": "^1.9.19"
+    "solid-js": "^1.9.21"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/semver": "^7.8.0",
-    "solid-refresh": "^0.6.3",
-    "vite": "^8.4.1",
+    "solid-refresh": "^0.7.8",
+    "vite": "^8.4.6",
     "vite-plugin-solid": "^2.11.17"
   },
   "engines": {

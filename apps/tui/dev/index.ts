@@ -83,7 +83,7 @@ export function openVite(): Promise<ViteDevServer> {
         hot: false,
         dev: true,
         solid: { generate: "universal", moduleName: "@opentui/solid" },
-        babel: { plugins: [[refresh, { bundler: "vite" }]] },
+        babel: { plugins: [[refresh, { bundler: "vite", jsx: false }]] },
       }),
     ],
     environments: {
