@@ -175,7 +175,11 @@ function stubConnection(recorded: Recorded): Connection {
     });
     version += 1;
   };
-  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
+  const open = {
+    kind: "open" as const,
+    server: { version: "0.4.0", api: 1, started_at: "2026-01-01T00:00:00Z" },
+    fit: "fits",
+  };
   const stub = {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
     wake: () => {},

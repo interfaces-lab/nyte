@@ -158,10 +158,10 @@ function editorRoot(scope: Document | ShadowRoot = document): ShadowRoot | null 
   return null;
 }
 
-function background(root: ShadowRoot, selector: string, layer?: "::after"): string {
+function background(root: ShadowRoot, selector: string): string {
   const element = root.querySelector(selector);
 
-  return element === null ? "missing" : getComputedStyle(element, layer).backgroundColor;
+  return element === null ? "missing" : getComputedStyle(element).backgroundColor;
 }
 
 function buttonIn(container: Element | null, label: string): HTMLButtonElement | undefined {
@@ -206,8 +206,8 @@ export async function run(): Promise<string> {
     await until(() => document.querySelector("[data-review-hunk]"), "the review annotations");
     await until(() => shadow.querySelector('[data-line="6"]'), "the added rows");
 
-    const plain = background(shadow, '[data-line="3"]', "::after");
-    const addedRow = background(shadow, '[data-line="6"]', "::after");
+    const plain = background(shadow, '[data-line="3"]');
+    const addedRow = background(shadow, '[data-line="6"]');
     const addedGutter = background(shadow, '[data-column-number="6"]');
     const removedBlock = [...document.querySelectorAll('[data-review-hunk] [role="group"]')].map(
       (group) => group.textContent,
@@ -244,7 +244,7 @@ export async function run(): Promise<string> {
       () => document.querySelectorAll("[data-review-hunk]").length === 1,
       "the kept hunk to clear",
     );
-    const keptPlainAgain = background(shadow, '[data-line="6"]', "::after");
+    const keptPlainAgain = background(shadow, '[data-line="6"]');
 
     await sendKey({ key: "F7", code: "F7", keyCode: 118 });
     const second = await until(

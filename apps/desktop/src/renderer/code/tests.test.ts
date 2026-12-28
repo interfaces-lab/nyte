@@ -93,6 +93,7 @@ test("a test file has a control at each test, a run shows how each went at its l
         {
           folder: FOLDER,
           path: "shop/price_test.go",
+          format: true,
         },
       ],
       controls: [

@@ -232,6 +232,7 @@ test("breakpoints are set in the gutter beside the tests, a test is debugged fro
         {
           folder: "/nyte-debug-test",
           path: "shop/price.go",
+          format: true,
         },
       ],
     },

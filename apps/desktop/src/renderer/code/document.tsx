@@ -797,6 +797,7 @@ function DocumentCodeView({
       ref={container}
       {...reviewPointerHandlers(review)}
       onFocus={(event) => {
+        if (fromReviewUi(event)) pendingFocusRef.current = false;
         if (!event.currentTarget.contains(event.relatedTarget)) tabKey.entered();
       }}
       onPointerDownCapture={(event) => {
