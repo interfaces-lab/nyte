@@ -129,10 +129,18 @@ func files(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// in starts a server and a chat in a folder that holds the files, with the
-// language server installed there. A folder made by repository is one git
-// tracks, committed.
+// in starts a server with observing on and a chat in a folder that holds the
+// files, with the language server installed there. A folder made by repository
+// is one git tracks, committed.
 func in(t *testing.T, dir string, create params) *world {
+	t.Helper()
+	w := off(t, dir, create)
+	w.owner.Call("settings.set", params{"id": "agents.observe", "value": true}).AssertOK()
+	return w
+}
+
+// off is in with observing as a new server has it: off.
+func off(t *testing.T, dir string, create params) *world {
 	t.Helper()
 	asked, hangs := filepath.Join(t.TempDir(), "asked"), filepath.Join(t.TempDir(), "hangs")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ASKED='"+asked+"'", "NYTE_TEST_HANGS=textDocument/diagnostic", "NYTE_TEST_WHILE='"+hangs+"'")
@@ -407,10 +415,9 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 
 func TestObservingOffChecksNothing(t *testing.T) {
 	t.Parallel()
-	w := in(t, repository(t, packages), nil)
-	w.owner.Call("settings.set", params{"id": "agents.observe", "value": false}).AssertOK()
+	w := off(t, repository(t, packages), nil)
 	if got := w.observed(w.run(edits("app/lib.ts", "def greet\n", "def hello\n"))); got != nil {
-		t.Errorf("with observing off, the run that broke main.ts has the observation %+v, want none", got)
+		t.Errorf("with observing off by default, the run that broke main.ts has the observation %+v, want none", got)
 	}
 	if asked := w.requests(); asked != "" {
 		t.Errorf("with observing off, the language server was started and asked\n%s", asked)
