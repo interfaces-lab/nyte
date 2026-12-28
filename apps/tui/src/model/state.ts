@@ -19,8 +19,8 @@ import type {
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
-import { openAsks, questionFields } from "@nyte-ai/sdk/view";
-import type { QuestionInfo } from "@nyte-ai/sdk/view";
+import { chatModelChoice, openAsks, questionFields } from "@nyte-ai/sdk/view";
+import type { ModelChoice, QuestionInfo } from "@nyte-ai/sdk/view";
 import { NO_REFERENCES } from "../lib/mentions.ts";
 import type { References } from "../lib/mentions.ts";
 import type { ChatView } from "./chat.ts";
@@ -255,6 +255,18 @@ export function initialState(options: {
 
 export function chatFolder(state: State): string {
   return state.chat.view?.info.folder ?? state.cwd;
+}
+
+/** The model and thinking level that answer the chat in front: the chosen ones until it is created, then its own. */
+export function chatChoice(state: State): ModelChoice {
+  const view = state.chat.view;
+
+  return chatModelChoice(
+    state.models?.default,
+    state.chat.created
+      ? { model: view?.info.model, thinking: view?.info.thinking }
+      : { model: state.model ?? undefined, thinking: state.thinking ?? undefined },
+  );
 }
 
 export function waitingOn(state: State): ActivityRecord | null {

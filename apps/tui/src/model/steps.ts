@@ -36,6 +36,7 @@ export const HELP = [
   "ctrl+r           switch chat",
   "ctrl+q           waiting messages",
   "ctrl+o           show or hide the work: steps, thinking and tool output",
+  "shift+tab        the model's next thinking level",
   "ctrl+home        read the earlier turns",
   "ctrl+g           write the message in your editor",
   "pgup pgdn        scroll, ctrl+end for the latest",

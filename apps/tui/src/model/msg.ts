@@ -119,6 +119,7 @@ export type Intent =
   | { readonly kind: "typed"; readonly text: string }
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "toggle-tools" }
+  | { readonly kind: "cycle-thinking" }
   | { readonly kind: "read-earlier" }
   | { readonly kind: "edit-last" }
   | { readonly kind: "editor" }

@@ -3,7 +3,6 @@ import {
   approvalTitle,
   basename,
   chatContext,
-  chatModelChoice,
   contextPercent,
   formatTokens,
   runIsActive,
@@ -25,7 +24,7 @@ import { completionItems } from "./reduce.ts";
 import { pasteSpans } from "./pastes.ts";
 import { highlightedRow, mentionable } from "./steps.ts";
 import type { CompletionItem } from "./steps.ts";
-import { activeQuestion, chatFolder, waitingOn } from "./state.ts";
+import { activeQuestion, chatChoice, chatFolder, waitingOn } from "./state.ts";
 import type { ActiveQuestion, Notice, State, Tone } from "./state.ts";
 import { deriveTranscript } from "./transcript.ts";
 import type { TranscriptModel } from "./transcript.ts";
@@ -276,15 +275,9 @@ function powerline(state: State): Partial<PowerlineState> {
   const view = state.chat.view;
   const folder = chatFolder(state);
   const git = state.git?.folder === folder ? state.git : null;
-  const fresh = !state.chat.created;
-  const choice = chatModelChoice(
-    state.models?.default,
-    fresh
-      ? { model: state.model ?? undefined, thinking: state.thinking ?? undefined }
-      : { model: view?.info.model, thinking: view?.info.thinking },
-  );
+  const choice = chatChoice(state);
   const branch = git?.repository?.branch;
-  const used = fresh ? undefined : view?.info.context;
+  const used = state.chat.created ? view?.info.context : undefined;
   const usage = chatContext(used, choice.model, state.models ?? undefined);
   const percent = usage === undefined ? undefined : contextPercent(usage);
   const context =

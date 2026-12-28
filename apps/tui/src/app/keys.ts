@@ -81,6 +81,7 @@ export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Sto
         "ctrl+r": { kind: "open", dialog: "chats" },
         "ctrl+q": { kind: "open", dialog: "inbox" },
         "ctrl+o": { kind: "toggle-tools" },
+        "shift+tab": { kind: "cycle-thinking" },
         "ctrl+g": { kind: "editor" },
         pageup: { kind: "scroll", to: "page-up" },
         pagedown: { kind: "scroll", to: "page-down" },

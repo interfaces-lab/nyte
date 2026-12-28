@@ -9,7 +9,6 @@ import type {
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
 import {
-  chatModelChoice,
   completionTrigger,
   draftWithReturned,
   entryText,
@@ -17,7 +16,11 @@ import {
   readAlertSettings,
   runState,
   fileReferenceText,
+  sessionModel,
+  supportedThinkingLevel,
   takenBack,
+  thinkingLevelsFor,
+  toModelCatalog,
 } from "@nyte-ai/sdk/view";
 import { applyChatEvent, applyTurnsPage, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
@@ -38,7 +41,7 @@ import {
   promptSecret,
   typed,
 } from "./reduce-dialog.ts";
-import { activeQuestion, chatFolder, openQuestion } from "./state.ts";
+import { activeQuestion, chatChoice, chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, Completion, State } from "./state.ts";
 import {
   beginEdit,
@@ -80,6 +83,7 @@ function reduceMsg(state: State, msg: Msg): Step {
     case "typed":
     case "key":
     case "toggle-tools":
+    case "cycle-thinking":
     case "read-earlier":
     case "edit-last":
     case "editor":
@@ -745,6 +749,8 @@ function intent(state: State, msg: Intent): Step {
       return state.dialog?.kind === "list" ? listKey(state, state.dialog, msg.key) : stay(state);
     case "toggle-tools":
       return toggleExpanded(state);
+    case "cycle-thinking":
+      return cycleThinking(state);
     case "read-earlier":
       return readEarlier(state);
     case "edit-last": {
@@ -883,10 +889,7 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
     );
   }
 
-  const choice = chatModelChoice(state.models?.default, {
-    model: state.model ?? undefined,
-    thinking: state.thinking ?? undefined,
-  });
+  const choice = chatChoice(state);
 
   return stay(
     next,
@@ -914,4 +917,19 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
         ]),
     { kind: "scroll", to: "latest" },
   );
+}
+
+function cycleThinking(state: State): Step {
+  const choice = chatChoice(state);
+  const option =
+    state.models === null ? undefined : sessionModel(toModelCatalog(state.models), choice).option;
+  const levels = thinkingLevelsFor(option);
+  const now = supportedThinkingLevel(option, choice.thinking);
+  const next = levels[(levels.indexOf(now) + 1) % levels.length];
+
+  if (next === undefined || next === now) return stay(state);
+
+  return state.chat.created
+    ? stay(state, call("chats.update", { chat: state.chat.id, thinking: next }))
+    : stay({ ...state, thinking: next });
 }
