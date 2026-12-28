@@ -329,6 +329,8 @@ func (s *scripted) command(name string, arguments []jsontext.Value) any {
 		_ = json.Unmarshal(argument, &s.diagnosis)
 		s.mu.Unlock()
 		return s.ask("workspace/diagnostic/refresh", nil)
+	case "hint":
+		return s.ask("workspace/inlayHint/refresh", nil)
 	}
 	return nil
 }

@@ -6,7 +6,6 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { continuesWord, WORD_CHARACTER, wordStart } from "./words.ts";
-import { lineText } from "../editing/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { primaryModifier } from "../lib/window-keys.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -16,7 +15,6 @@ import {
   caretFromSelection,
   codeActionContextFor,
   diagnosticsAtPosition,
-  identifierAtPosition,
   mergeDiagnosticRanges,
   selectQuickFixes,
   tokenPosition,
@@ -29,9 +27,12 @@ import { organizeEditorImports } from "./intellisense-organize.ts";
 import { createNavigation } from "./intellisense-navigation.ts";
 import { createRename, NOTHING_TO_CHANGE } from "./intellisense-rename.ts";
 import type { LookupMode } from "./intellisense-navigation.ts";
+import { useInlayHints } from "./inlay-hints.ts";
+import { createAnchors } from "./intellisense-anchors.ts";
 import {
   executeCommand,
   requestDocumentHighlights,
+  requestInlayHints,
   requestLinkedEditingRanges,
   requestSignatureHelp,
 } from "./lsp-features.ts";
@@ -147,47 +148,15 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     line: position.line,
     character: position.character,
   });
-  const rangeRect = (range: LspRange): DOMRect | undefined => options.editor()?.getRangeRect(range);
-  const pointRect = (position: LspPosition): DOMRect | undefined =>
-    rangeRect({ start: position, end: position });
-  const fallbackRect = (): DOMRect => {
-    const box = options.container?.()?.getBoundingClientRect();
-    return box === undefined
-      ? new DOMRect(48, 48, 1, 18)
-      : new DOMRect(box.left + 24, box.top + 24, 1, 18);
-  };
-  const anchorForPosition = (position: LspPosition, explicitAnchor?: DOMRect) => {
-    const word = identifierAtPosition(lineText(options.editor(), position.line) ?? "", position);
-    return {
-      word,
-      place:
-        explicitAnchor ??
-        (word === undefined ? undefined : rangeRect(word.range)) ??
-        pointRect(position) ??
-        fallbackRect(),
-    };
-  };
-  const currentCaret = (): LspPosition | undefined =>
-    caretFromSelection(options.editor()?.getViewState().selections?.at(-1));
-  const caretRect = (): DOMRect => {
-    const caret = currentCaret();
-    return (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect();
-  };
-  const caretInfo = (): { readonly position: LspPosition; readonly line: string } | undefined => {
-    const editor = options.editor();
-    const selections = editor?.getViewState().selections;
-    const only = selections?.length === 1 ? selections[0] : undefined;
-    if (
-      editor === undefined ||
-      only === undefined ||
-      only.start.line !== only.end.line ||
-      only.start.character !== only.end.character
-    ) {
-      return undefined;
-    }
-    const line = lineText(editor, only.end.line);
-    return line === undefined ? undefined : { position: only.end, line };
-  };
+  const {
+    rangeRect,
+    pointRect,
+    fallbackRect,
+    anchorForPosition,
+    currentCaret,
+    caretRect,
+    caretInfo,
+  } = createAnchors(options);
   const setLinkedToken = (element: HTMLElement | undefined): void => {
     refs.current.linked?.removeAttribute("data-declaration-link");
     refs.current.linked = element;
@@ -213,6 +182,21 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         autoInsert: (position, rest, signal) =>
           requestAutoInsert({ ...posReq(position, signal), ...rest }),
       }),
+  );
+  const inlayHints = useInlayHints(
+    {
+      request: (range, signal) => requestInlayHints({ ...fileReq(signal), range }),
+      editor: options.editor,
+      refreshes: options.connection.supports("language.refreshes")
+        ? (signal) =>
+            options.connection.watch(
+              "language.refreshes",
+              { folder: options.folder, path: options.through ?? options.path },
+              { signal },
+            )
+        : undefined,
+    },
+    options.active,
   );
   const closeCompletion = (): void => {
     const r = refs.current;
@@ -798,6 +782,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     if (!["Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) dismissTransientHover();
   };
   const onEditChange = (changes: readonly EditorChange[]): void => {
+    inlayHints.refresh();
     const assisting = assists.applying;
     assists.edited(changes, refs.current.applyingEdit);
     if (refs.current.applyingEdit || assisting) return;
@@ -984,7 +969,10 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         closeCompletion();
       }
     },
-    attach: (host) => assists.attach(host),
+    attach: (host) => {
+      assists.attach(host);
+      inlayHints.attach();
+    },
     onScroll: () => {
       closeUnpinnedHover();
       signatureHelp.reposition();

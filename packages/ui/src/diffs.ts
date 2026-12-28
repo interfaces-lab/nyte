@@ -20,6 +20,7 @@ export type {
   PostRenderPhase,
   SearchPanelMode,
   SearchPanelView,
+  SearchParams,
   SearchSession,
   SelectedLineRange,
   SupportedLanguages,

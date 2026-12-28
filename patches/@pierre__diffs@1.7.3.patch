@@ -1,8 +1,46 @@
 diff --git a/dist/components/File.js b/dist/components/File.js
-index e715452aa752ce40908c753f23b07b27cab4dfac..530d2cdb8ba76c66f11bd513894a629762b10072 100644
+index e715452aa752ce40908c753f23b07b27cab4dfac..d3fbdb2cf2e41534b7642bb2f55c087153400b1b 100644
 --- a/dist/components/File.js
 +++ b/dist/components/File.js
-@@ -842,6 +842,7 @@ var File = class {
+@@ -42,6 +42,7 @@ import { isHandledWorkerPoolError } from "../worker/errors.js";
+ import "./web-components.js";
+ //#region src/components/File.ts
+ let instanceId = -1;
++const NO_HIDDEN_LINES = /* @__PURE__ */ new Set();
+ var File = class {
+ 	options;
+ 	workerManager;
+@@ -341,6 +342,21 @@ var File = class {
+ 		if (attributesReset) this.interactionManager.setSelectionDirty();
+ 		if (attributesReset || gutterRewritten) this.managersDirty = true;
+ 	}
++	getHiddenLines() {
++		return this.editor?.__getHiddenLines() ?? NO_HIDDEN_LINES;
++	}
++	isLineInCollapsedContext(lineNumber) {
++		return this.getHiddenLines().has(lineNumber - 1);
++	}
++	getNearestRenderableLine(lineNumber, direction) {
++		const hidden = this.getHiddenLines();
++		let line = lineNumber;
++		while (hidden.has(line - 1)) line += direction === "up" ? -1 : 1;
++		return line;
++	}
++	revealLine(lineNumber) {
++		this.editor?.__revealHiddenLine(lineNumber - 1);
++	}
+ 	/** @internal The content element of a document line's row, if on screen. */
+ 	lineElement(line) {
+ 		const { code } = this;
+@@ -731,6 +747,7 @@ var File = class {
+ 		if (annotationsChanged) this.managersDirty = true;
+ 		const nextRenderFile = this.getFileForNextRender(workingFile);
+ 		this.fileRenderer.setLineAnnotations(this.getAnnotationsForFile(nextRenderFile));
++		this.fileRenderer.hiddenLines = this.getHiddenLines();
+ 		const { disableErrorHandling = false, disableFileHeader = false } = this.options;
+ 		if (disableFileHeader) {
+ 			if (this.headerElement != null) {
+@@ -842,6 +859,7 @@ var File = class {
  	async primeHighlightCache(file = this.getInputFile()) {
  		const { workerManager } = this;
  		if (file == null || workerManager == null || !workerManager.isWorkingPool() || file.cacheKey == null || isFilePlainText(file)) return;
@@ -10,6 +48,40 @@ index e715452aa752ce40908c753f23b07b27cab4dfac..530d2cdb8ba76c66f11bd513894a6297
  		const tokenizeMaxLength = this.options.tokenizeMaxLength ?? 1e5;
  		if (this.fileRenderer.getLineCount(file) > tokenizeMaxLength) return;
  		await workerManager.primeFileHighlightCache(file).catch((error) => {
+diff --git a/dist/components/VirtualizedFile.js b/dist/components/VirtualizedFile.js
+index 99216a4ca1dd991a649ae38455cdc80c35b18a16..0237b5c8bc31d601007c6a60c8a9857d08dc025e 100644
+--- a/dist/components/VirtualizedFile.js
++++ b/dist/components/VirtualizedFile.js
+@@ -76,12 +76,13 @@ var VirtualizedFile = class extends File {
+ 	}
+ 	hasUniformLineHeights() {
+ 		const { overflow = "scroll" } = this.options;
+-		return overflow === "scroll" && !this.hasLineAnnotations() && this.cache.heights.size === 0 && this.cache.ghostTextRows.size === 0;
++		return overflow === "scroll" && !this.hasLineAnnotations() && this.cache.heights.size === 0 && this.cache.ghostTextRows.size === 0 && this.getHiddenLines().size === 0;
+ 	}
+ 	currentGhostTextRows() {
+ 		return this.editor?.__getGhostTextRows() ?? NO_GHOST_TEXT_ROWS;
+ 	}
+ 	getLineHeight(lineIndex, hasMetadataLine = false) {
++		if (this.getHiddenLines().has(lineIndex)) return 0;
+ 		const { cache } = this;
+ 		const cached = cache.heights.get(lineIndex);
+ 		if (cache.ghostTextRows.size === 0) return cached ?? this.metrics.lineHeight * (hasMetadataLine ? 2 : 1);
+@@ -670,11 +671,12 @@ var VirtualizedFile = class extends File {
+ 		const startingLine = startHunk * hunkLineCount;
+ 		const codeBufferBefore = hunkOffsets[startHunk] ?? 0;
+ 		const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + codeBufferBefore;
+-		const finalHunkIndex = startHunk + totalHunks;
++		const windowHunks = this.getHiddenLines().size === 0 ? totalHunks : Math.max(totalHunks, Math.ceil(currentLine / hunkLineCount) - startHunk);
++		const finalHunkIndex = startHunk + windowHunks;
+ 		const bufferAfter = finalHunkIndex < hunkOffsets.length ? codeRowsHeight - hunkOffsets[finalHunkIndex] : codeRowsHeight - (absoluteLineTop - fileTop - codeRegionTop);
+ 		return {
+ 			startingLine,
+-			totalLines,
++			totalLines: windowHunks * hunkLineCount,
+ 			bufferBefore,
+ 			bufferAfter: Math.max(0, bufferAfter)
+ 		};
 diff --git a/dist/editor/command.d.ts b/dist/editor/command.d.ts
 index 7f0b4b365348ab6c80ae75617fec0d30cef3d1fb..ac8d6b0da812d3d9022a7015669f3d44087919ac 100644
 --- a/dist/editor/command.d.ts
@@ -22,7 +94,7 @@ index 7f0b4b365348ab6c80ae75617fec0d30cef3d1fb..ac8d6b0da812d3d9022a7015669f3d44
  type KeyboardModifier = 'cmdOrCtrl' | 'shift' | 'alt' | 'ctrl' | 'cmd';
  type EditorShortcut = KeyboardKey | `${KeyboardModifier}+${KeyboardKey}` | `${KeyboardModifier}+${KeyboardModifier}+${KeyboardKey}`;
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b966f2a45 100644
+index a23eed91f24b119e362e7aef01a0ac80c91a547c..1d7de11be989ea6249a2a69d35c5202d01a28eb6 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -4,7 +4,7 @@ import { DiffsHighlighter } from "../highlighter/DiffsHighlighter.js";
@@ -30,7 +102,7 @@ index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b
  import { RetainedDiffSessionSnapshot } from "../model/types.js";
  import { MatchRange, SearchPanelMode, SearchPanelState, SearchParams } from "../search/index.js";
 -import { EditState, EditorCaret, EditorChangeEvent, EditorColumns, EditorEditCompleteEvent, EditorInitialState, EditorLineAnnotation, EditorType, EditorViewState, Range, TextEdit } from "./types.js";
-+import { EditState, EditorCaret, EditorChangeEvent, EditorColumns, EditorEditCompleteEvent, EditorInitialState, EditorLineAnnotation, EditorSelection, EditorType, EditorViewState, Range, TextEdit } from "./types.js";
++import { EditState, EditorCaret, EditorChangeEvent, EditorColumns, EditorEditCompleteEvent, EditorInitialState, EditorLineAnnotation, EditorSelection, EditorType, EditorViewState, Position, Range, TextEdit } from "./types.js";
  import { File } from "../components/File.js";
  import { FileDiff } from "../components/FileDiff.js";
  import { EditorKeymap } from "./command.js";
@@ -47,7 +119,7 @@ index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b
    /** Per-language comment tokens used by the comment commands. */
    languageCommentConfig?: LanguageConfigMap;
    /**
-@@ -143,6 +149,28 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
+@@ -143,6 +149,30 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
     * missing. There is no way to accept or reject from this API.
     */
    onComplete?: (event: EditorEditCompleteEvent<EType, LAnnotation, Caret>) => void;
@@ -56,6 +128,8 @@ index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b
 +   * edit, `setSelections` or `setViewState`. The primary selection is last.
 +   */
 +  onSelectionChange?: (selections: EditorSelection[]) => void;
++  /** Called when a selection, search match or reveal lands on a line `setHiddenLines` hid. */
++  onRevealHiddenLine?: (line: number) => void;
 +  /**
 +   * What one level of indent is, such as a tab or four spaces. Enter adds one
 +   * after an opening bracket. Without it, the indent of the line decides.
@@ -76,17 +150,25 @@ index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b
    /** Callback when the editor gains focus. */
    onFocus?: () => void;
    /** Callback when the editor loses focus. */
-@@ -219,6 +247,8 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
+@@ -219,7 +249,16 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
    setSelections(selections: (Range & {
      direction: 'none' | 'backward' | 'forward';
    })[], { preserveFocus, align }?: EditorSelectionOptions): void;
 +  /** The client rectangle of a range on one line, or undefined while that line isn't drawn. */
 +  getRangeRect(range: Range): DOMRect | undefined;
++  /** Draws an empty span with these attributes at each position, outside the text; it moves with edits. Replaces the ones before. */
++  setInlays(inlays: readonly {
++    readonly position: Position;
++    readonly attributes: Readonly<Record<string, string>>;
++  }[]): void;
    setMarkers(markers: Marker[]): void;
++  /** Hides lines of a plain file, counted from 0; the caret steps over them. */
++  setHiddenLines(lines: ReadonlySet<number>): void;
    focus(options?: EditorFocusOptions): void;
    blur(): void;
+   cleanUp(reason?: 'discard' | 'recycle' | 'complete'): void;
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b6b386864 100644
+index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..be1006ecb75c90def28622262a5d4457c8b97377 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -1,6 +1,6 @@
@@ -132,7 +214,17 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	#shiftKeyPressed = false;
  	#selectionStart;
  	#deletedSelectionText = "";
-@@ -192,6 +213,7 @@ var Editor = class {
+@@ -152,6 +173,9 @@ var Editor = class {
+ 	#editPredictionHistory = [];
+ 	#editPredictionSpacers = /* @__PURE__ */ new Map();
+ 	#ghostTextRows = /* @__PURE__ */ new Map();
++	#hiddenLines = /* @__PURE__ */ new Set();
++	#inlays = [];
++	#inlayLines = /* @__PURE__ */ new Map();
+ 	#onDeferTokenize = (lines) => {
+ 		this.#fileInstance?.applyTokens(lines);
+ 		if (this.#isRendering && this.#renderRange !== void 0 && this.#renderRange.totalLines !== Infinity && this.#editPrediction !== void 0 && this.#selections !== void 0) {
+@@ -192,6 +216,7 @@ var Editor = class {
  			this.#caretElements = void 0;
  			this.#renderCarets();
  		}
@@ -140,15 +232,51 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		if (previousEditPrediction !== this.#options.editPrediction) {
  			this.#cancelEditPrediction(true);
  			this.#editPredictionHistory = [];
-@@ -455,6 +477,7 @@ var Editor = class {
+@@ -205,6 +230,25 @@ var Editor = class {
+ 	__getGhostTextRows() {
+ 		return this.#ghostTextRows;
+ 	}
++	/**
++	* Hides lines of a plain file, counted from 0. The caret steps over them;
++	* a selection, search match or reveal that lands on one calls
++	* `onRevealHiddenLine`.
++	*/
++	setHiddenLines(lines) {
++		this.#hiddenLines = lines;
++		this.#resetCache();
++		this.#virtualizedInstance?.getAdvancedVirtualizer()?.capturePendingLayoutAnchor();
++		this.#fileInstance?.renderChange(true);
++	}
++	/** @internal */
++	__getHiddenLines() {
++		return this.#hiddenLines;
++	}
++	/** @internal */
++	__revealHiddenLine(line) {
++		this.#options.onRevealHiddenLine?.(line);
++	}
+ 	setCarets(carets) {
+ 		const textDocument = this.#editSession?.document;
+ 		if (textDocument === void 0) return;
+@@ -248,6 +292,7 @@ var Editor = class {
+ 		this.#initialState = void 0;
+ 		this.#editSession = editSession;
+ 		this.#fileInstance = fileInstance;
++		if (this.#inlays.length > 0 && editSession.document != null) this.#placeInlays(editSession.document);
+ 		this.#trackOwnedViewport();
+ 		this.#isRendering = true;
+ 		this.#restoreEditorStateOnSync = editSession.editor != null;
+@@ -455,6 +500,9 @@ var Editor = class {
  		if (!this.#isRendering || this.#fileInstance === void 0 || this.#editSession?.document === void 0) throw new Error("Editor.setViewState: Editor is not attached");
  		this.#canMountSelectionAction = false;
  		this.#updateSelections(selections ?? []);
++		const primarySelection = selections?.at(-1);
++		if (primarySelection !== void 0) this.#revealLineIfCollapsed(getCaretPosition(primarySelection).line);
 +		this.#syncWindowSelection();
  		if (view != null) {
  			this.#fileInstance.setCodeScrollLeft(view.scrollLeft);
  			const viewport = this.#getOwnedVerticalViewport();
-@@ -491,6 +514,7 @@ var Editor = class {
+@@ -491,6 +539,7 @@ var Editor = class {
  			this.#contentHasFocus = this.#contentElement?.matches(":focus") === true;
  		}
  		this.#updateSelections(resolvedSelections);
@@ -156,7 +284,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		if (!this.#isRendering || this.#restoreEditorStateOnSync) editSession.editor = cloneEditorViewState({
  			...editSession.editor,
  			selections: this.#selections
-@@ -505,6 +529,20 @@ var Editor = class {
+@@ -505,6 +554,43 @@ var Editor = class {
  		this.#scrollingToLineFixed = false;
  		this.#virtualizedInstance?.cancelScroll(this.#handleCaretRevealDone);
  	}
@@ -174,10 +302,42 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
 +		const origin = box.left - lineElement.offsetLeft - this.#getGutterWidth();
 +		return new DOMRect(origin + left, box.top + wrapLine * this.#metrics.lineHeight, endWrapLine === wrapLine ? Math.max(0, right - left) : 0, this.#metrics.lineHeight);
 +	}
++	setInlays(inlays) {
++		const textDocument = this.#editSession?.document;
++		this.#inlays = inlays.map(({ position, attributes }) => ({
++			offset: textDocument.offsetAt(textDocument.normalizePosition(position)),
++			attributes
++		}));
++		this.#placeInlays(textDocument);
++		this.#wrapLineOffsetsCache.clear();
++		this.#resetCache();
++		this.#fileInstance?.rerender();
++	}
++	#placeInlays(textDocument) {
++		const lines = /* @__PURE__ */ new Map();
++		for (const { offset, attributes } of this.#inlays) {
++			const { line, character } = textDocument.positionAt(offset);
++			lines.set(line, [...lines.get(line) ?? [], {
++				character,
++				attributes
++			}]);
++		}
++		this.#inlayLines = lines;
++		this.#fileInstance?.fileRenderer.setInlays(lines);
++	}
  	setMarkers(markers) {
  		const textDocument = this.#editSession?.document;
  		if (textDocument === void 0) throw new Error("Editor.setMarkers: Text document is not initialized");
-@@ -785,8 +823,8 @@ var Editor = class {
+@@ -726,6 +812,8 @@ var Editor = class {
+ 			this.#invalidateOnAttach();
+ 			editSession.editor = void 0;
+ 			editSession.document = new TextDocument(file.name, file.contents, languageId, 0, new EditStack({ maxEntries: this.#options.historyMaxEntries }));
++			this.#inlays = [];
++			this.#placeInlays(editSession.document);
+ 			editSession.diffSession = void 0;
+ 			this.#tokenizer?.cleanUp();
+ 			this.#tokenizer = void 0;
+@@ -785,8 +873,8 @@ var Editor = class {
  			if (this.#spriteElement !== void 0) shadowRoot.prepend(this.#spriteElement);
  		}
  		const languageId = fileOrDiff.lang ?? getFiletypeFromFileName(fileOrDiff.name);
@@ -187,7 +347,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			this.#cancelEditPrediction(true);
  			this.#editPredictionHistory = [];
  			this.#invalidateOnAttach();
-@@ -833,6 +871,7 @@ var Editor = class {
+@@ -833,6 +921,7 @@ var Editor = class {
  				spellcheck: false,
  				translate: false
  			});
@@ -195,7 +355,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			if (this.#overlayElement !== void 0) contentEl.after(this.#overlayElement);
  			this.#metrics.init(contentEl);
  			this.#remeasureMetricsOnFontLoad();
-@@ -858,7 +897,10 @@ var Editor = class {
+@@ -858,7 +947,10 @@ var Editor = class {
  				this.#initSelections = void 0;
  				this.#scrollToPrimaryCaret(false, "center");
  			} else if (this.#scrollingToLine !== void 0) this.#scrollToLine(this.#scrollingToLine, this.#scrollingToLineChar, this.#scrollingToLineNoFocus);
@@ -207,7 +367,38 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			else if (this.#selections !== void 0 && this.#selections.length > 0 && this.#contentHasFocus && !this.#retainSearchPanelFocus) this.focus({ preventScroll: true });
  			if (this.#retainSearchPanelFocus) this.#searchPanel?.focus();
  			if (restoreEditorStateOnSync) {
-@@ -1053,7 +1095,17 @@ var Editor = class {
+@@ -905,6 +997,8 @@ var Editor = class {
+ 		if (this.#lineAnnotations != null || lineAnnotations != null) textDocument.setLastUndoLineAnnotations(this.#lineAnnotations ?? [], lineAnnotations ?? []);
+ 		this.#tokenizer?.cleanUp();
+ 		this.#tokenizer = void 0;
++		this.#inlays = [];
++		this.#placeInlays(textDocument);
+ 		this.#resetCache();
+ 		this.#wrapLineOffsetsCache.clear();
+ 		this.#markerRenderer?.removePopover();
+@@ -917,10 +1011,10 @@ var Editor = class {
+ 		return isVirtualizedEditorComponent(this.#fileInstance) ? this.#fileInstance : void 0;
+ 	}
+ 	#isLineInCollapsedContext(line) {
+-		return this.#fileDiffInstance?.isLineInCollapsedContext?.(line + 1) ?? false;
++		return this.#fileInstance?.isLineInCollapsedContext?.(line + 1) ?? false;
+ 	}
+ 	get #resolveRenderableLine() {
+-		const fileInstance = this.#fileDiffInstance;
++		const fileInstance = this.#fileInstance;
+ 		if (fileInstance == null) return;
+ 		return (line, direction) => {
+ 			const nearest = fileInstance.getNearestRenderableLine(line + 1, direction);
+@@ -928,7 +1022,7 @@ var Editor = class {
+ 		};
+ 	}
+ 	#revealLineIfCollapsed(line) {
+-		if (this.#isLineInCollapsedContext(line)) this.#fileDiffInstance?.revealLine?.(line + 1);
++		if (this.#isLineInCollapsedContext(line)) this.#fileInstance?.revealLine?.(line + 1);
+ 	}
+ 	get #diffSyle() {
+ 		return this.#fileDiffInstance?.options.diffStyle ?? "split";
+@@ -1053,7 +1147,17 @@ var Editor = class {
  		const finishMouseSelection = (event) => {
  			if (event.pointerType !== "mouse") return;
  			const refocusEditor = this.#isGutterMouseDown;
@@ -225,7 +416,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			if (refocusEditor) this.#focus();
  			if (this.#options.enabledSelectionAction === true && this.#selections !== void 0 && this.#selections.length > 0 && !isCollapsedSelection(this.#selections.at(-1))) this.#updateSelections(this.#selections);
  		};
-@@ -1082,6 +1134,7 @@ var Editor = class {
+@@ -1082,6 +1186,7 @@ var Editor = class {
  				if (composedRange === void 0 || !this.#rangeBelongsToEditor(composedRange)) return;
  				const selection = convertSelection(composedRange, 0);
  				if (selection === void 0) return;
@@ -233,7 +424,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				if (this.#isContentMouseDown && this.#shiftKeyPressed && this.#selections !== void 0 && this.#selections.length > 0) {
  					const primarySelection = this.#selections.at(-1);
  					this.#updateSelections([extendSelection(primarySelection, selection)]);
-@@ -1115,6 +1168,8 @@ var Editor = class {
+@@ -1115,6 +1220,8 @@ var Editor = class {
  		];
  	}
  	#resetSelectionGesture() {
@@ -242,7 +433,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		this.#selectEventDisposes?.forEach((dispose) => dispose());
  		this.#selectEventDisposes = void 0;
  		this.#isPointerOverAnnotation = false;
-@@ -1135,8 +1190,42 @@ var Editor = class {
+@@ -1135,8 +1242,42 @@ var Editor = class {
  	#preserveEditorSelectionsForGutterGesture() {
  		this.#suppressNativeSelectionSync = this.#selections !== void 0;
  	}
@@ -286,7 +477,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	}
  	#listenContentElement(contentEl, gutterEl) {
  		this.#setComposing(false);
-@@ -1157,7 +1246,12 @@ var Editor = class {
+@@ -1157,7 +1298,12 @@ var Editor = class {
  				this.#contentHasFocus = false;
  				onBlur?.();
  			}, { passive: true }),
@@ -299,7 +490,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				this.#canMountSelectionAction = true;
  				if (this.#focusRequest?.restore != null) this.#cancelFocusRequest();
  				this.#suppressNativeSelectionSync = false;
-@@ -1200,7 +1294,41 @@ var Editor = class {
+@@ -1200,7 +1346,41 @@ var Editor = class {
  						capture: true,
  						passive: true
  					}));
@@ -341,7 +532,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				this.#replaceSelectEventListeners(selectEventDisposes);
  				if (e.shiftKey) {
  					const primarySelection = this.#selections?.at(-1);
-@@ -1230,6 +1358,7 @@ var Editor = class {
+@@ -1230,6 +1410,7 @@ var Editor = class {
  					return;
  				}
  				const command = resolveEditorCommandFromKeyboardEvent(e, this.#options.keymap);
@@ -349,7 +540,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				const hostOwnsSearch = this.#options.searchPanel === "host" && (command === "openSearchPanel" || command === "openSearchReplacePanel");
  				if (command != null && !hostOwnsSearch) {
  					e.preventDefault();
-@@ -1250,8 +1379,42 @@ var Editor = class {
+@@ -1250,8 +1431,42 @@ var Editor = class {
  						getSoftLineOffsets: this.#isWrap ? (line) => this.#wrapLineTextOrWholeLine(line) : void 0,
  						resolveRenderableLine: this.#resolveRenderableLine
  					};
@@ -394,7 +585,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  					this.#scrollToPrimaryCaret();
  					e.preventDefault();
  					return;
-@@ -1281,20 +1444,23 @@ var Editor = class {
+@@ -1281,20 +1496,23 @@ var Editor = class {
  				if (!targetIsContentElement(e)) return;
  				e.preventDefault();
  				if (this.#isDeletedTextSelectionActive()) e.clipboardData?.setData("text", this.#deletedTextForClipboard());
@@ -420,7 +611,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				const clipboardData = e.clipboardData;
  				const textDocument = this.#editSession?.document;
  				if (clipboardData === null || textDocument === void 0) return;
-@@ -1307,6 +1473,10 @@ var Editor = class {
+@@ -1307,6 +1525,10 @@ var Editor = class {
  						if (Array.isArray(selectionTexts) && selectionTexts.length === selectionCount) text = selectionTexts;
  					} catch {}
  				}
@@ -431,7 +622,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  				this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  			}),
  			addEventListener(contentEl, "beforeinput", (e) => {
-@@ -1438,6 +1608,13 @@ var Editor = class {
+@@ -1438,6 +1660,13 @@ var Editor = class {
  				} catch {}
  			}
  			const textDocument = this.#editSession?.document;
@@ -445,7 +636,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			if (textDocument != null) this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  		}
  	};
-@@ -1453,9 +1630,20 @@ var Editor = class {
+@@ -1453,9 +1682,20 @@ var Editor = class {
  	get #activeContentOffset() {
  		if (this.#isDiff && this.#diffSyle === "split" && this.#isWrap) return this.#contentOffset;
  	}
@@ -466,7 +657,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		switch (command) {
  			case "openSearchPanel":
  				this.#openSearchPanel("find");
-@@ -1549,7 +1737,7 @@ var Editor = class {
+@@ -1549,7 +1789,7 @@ var Editor = class {
  						const outdent = command === "outdent" || command === "indentLess";
  						const lineBased = command === "indentLess" || command === "indentMore";
  						if (startLine !== selection.end.line || outdent || lineBased) {
@@ -475,7 +666,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  							for (const edit of ret[0]) {
  								const line = edit.range.start.line;
  								if (!editedLines.has(line)) {
-@@ -1562,7 +1750,7 @@ var Editor = class {
+@@ -1562,7 +1802,7 @@ var Editor = class {
  							const text = textDocument.charAt({
  								line: startLine,
  								character: 0
@@ -484,7 +675,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  							edits.push({
  								range: selection,
  								newText: text
-@@ -1636,6 +1824,14 @@ var Editor = class {
+@@ -1636,6 +1876,14 @@ var Editor = class {
  			case "redo": this.#applyHistoryChange(command);
  		}
  	}
@@ -499,7 +690,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	#applyHistoryChange(command) {
  		const textDocument = this.#editSession?.document;
  		if (textDocument == null) return;
-@@ -1921,23 +2117,78 @@ var Editor = class {
+@@ -1921,23 +2169,78 @@ var Editor = class {
  		if (typeof process !== "undefined" && process.env.NODE_ENV === "development" && this.#options.__debug === true) console.log(`[diffs/editor] re-render in: ${round(performance.now() - t2)}ms,`, `tokenize in: ${round(t2 - t)}ms (${dirtyLines?.size ?? 0} dirty lines)`);
  	}
  	#handleInput(inputType, data) {
@@ -580,7 +771,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			case "deleteContentForward":
  				this.#deleteSelectionText(true);
  				break;
-@@ -1972,7 +2223,8 @@ var Editor = class {
+@@ -1972,7 +2275,8 @@ var Editor = class {
  				}
  				request.restore = void 0;
  				this.#contentElement?.focus({ preventScroll });
@@ -590,7 +781,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			};
  			const request = {
  				frame,
-@@ -2067,6 +2319,12 @@ var Editor = class {
+@@ -2067,6 +2371,12 @@ var Editor = class {
  		if (preventScroll) this.#focus(selection, true);
  		else this.#scrollToPrimaryCaret();
  	}
@@ -603,7 +794,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	#syncNativeSelection(selection) {
  		const exact = this.#setWindowSelection(selection);
  		this.#suppressNativeSelectionSync = !exact;
-@@ -2352,6 +2610,41 @@ var Editor = class {
+@@ -2352,6 +2662,41 @@ var Editor = class {
  			if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) this.#updateSelections(this.#selections ?? []);
  		});
  	}
@@ -645,7 +836,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	#updateAltColumnSelections() {
  		const drag = this.#altColumnDrag;
  		const selectionStart = this.#selectionStart;
-@@ -2848,7 +3141,10 @@ var Editor = class {
+@@ -2848,7 +3193,10 @@ var Editor = class {
  			this.#overlayElements?.clear();
  			this.#selectionAction?.cleanup();
  			this.#selectionAction = void 0;
@@ -657,7 +848,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  			return;
  		}
  		const fragment = document.createDocumentFragment();
-@@ -2879,7 +3175,23 @@ var Editor = class {
+@@ -2879,7 +3227,23 @@ var Editor = class {
  		this.#overlayElements?.clear();
  		this.#overlayElements = renderCtx.elements;
  		this.#updateSelectionActionPopover();
@@ -682,7 +873,41 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  	}
  	#renderCarets() {
  		const carets = this.#carets;
-@@ -3477,9 +3789,10 @@ var Editor = class {
+@@ -2960,7 +3324,7 @@ var Editor = class {
+ 			if (this.#isWrap) {
+ 				const contentWidth = this.#getContentWidth();
+ 				const lineText = this.#editSession?.document.getLineText(line);
+-				if (2 * this.#metrics.ch + this.#metrics.measureTextWidth(lineText) > contentWidth) {
++				if (this.#inlayLines.has(line) || 2 * this.#metrics.ch + this.#metrics.measureTextWidth(lineText) > contentWidth) {
+ 					this.#renderWrappedSelection(renderCtx, line, lineText, startChar, endChar, isLastLine, type, extraDataset, connectedCaret);
+ 					continue;
+ 				}
+@@ -2989,19 +3353,21 @@ var Editor = class {
+ 			const wrapStartChar = Math.max(startChar, segmentStart);
+ 			const wrapEndChar = Math.min(endChar, segmentEnd);
+ 			if (wrapStartChar > wrapEndChar) continue;
+-			const segmentStartWidth = this.#segmentTextWidth(lineText, segmentStart, wrapStartChar);
++			const segmentStartWidth = this.#segmentTextWidth(line, lineText, segmentStart, wrapStartChar);
+ 			const segmentLeft = offsetLeft + segmentStartWidth;
+ 			let paddingEnd = 0;
+ 			if (!isLastLine && wrapLine === segmentCount - 1 && type === "selection") paddingEnd = this.#metrics.ch;
+-			const segmentWidth = wrapStartChar === wrapEndChar ? paddingEnd : this.#segmentTextWidth(lineText, segmentStart, wrapEndChar) - segmentStartWidth + paddingEnd;
++			const segmentWidth = wrapStartChar === wrapEndChar ? paddingEnd : this.#segmentTextWidth(line, lineText, segmentStart, wrapEndChar) - segmentStartWidth + paddingEnd;
+ 			this.#renderSelectionBlock(renderCtx, type, line, wrapLine, segmentLeft, segmentWidth, extraDataset, {
+ 				start: connectedCaret?.line === line && connectedCaret.character === startChar && wrapStartChar === startChar,
+ 				end: connectedCaret?.line === line && connectedCaret.character === endChar && wrapEndChar === endChar
+ 			});
+ 		}
+ 	}
+-	#segmentTextWidth(lineText, segmentStart, character) {
++	#segmentTextWidth(line, lineText, segmentStart, character) {
+ 		if (character <= segmentStart) return 0;
++		const inlaid = this.#getInlaidCharX(line, lineText, character);
++		if (inlaid !== void 0) return inlaid[0] - this.#getGutterWidth() - this.#metrics.ch;
+ 		const segmentText = lineText.slice(segmentStart, character);
+ 		const asciiColumns = getExpandedAsciiTextColumns(segmentText, this.#metrics.tabSize);
+ 		return asciiColumns !== -1 ? asciiColumns * this.#metrics.ch : this.#metrics.measureTextWidth(segmentText);
+@@ -3477,9 +3843,10 @@ var Editor = class {
  		return getSelectionClipboardTexts(textDocument, selections);
  	}
  	/** Writes both the portable text and the selection pairing metadata. */
@@ -694,7 +919,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		if (selectionTexts.length > 1) clipboardData.setData(MULTI_SELECTION_CLIPBOARD_TYPE, JSON.stringify(selectionTexts));
  	}
  	#cutSelectionText() {
-@@ -3512,7 +3825,7 @@ var Editor = class {
+@@ -3512,7 +3879,7 @@ var Editor = class {
  		textDocument.setLastUndoSelectionsAfter(nextSelections);
  		this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
@@ -703,7 +928,7 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		if (selections === void 0) return;
  		const textDocument = this.#editSession?.document;
  		const primarySelection = selections.at(-1);
-@@ -3521,7 +3834,7 @@ var Editor = class {
+@@ -3521,7 +3888,7 @@ var Editor = class {
  			start: textDocument.offsetAt(primarySelection.start),
  			end: textDocument.offsetAt(primarySelection.end),
  			text: Array.isArray(text) ? text.join("\n") : text
@@ -712,6 +937,67 @@ index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..c91cd3b58b0e384624ceff97ffb2c03b
  		if (change !== void 0) this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
  	#deleteSelectionText(forward = false) {
+@@ -3577,6 +3944,10 @@ var Editor = class {
+ 			trackedCaret.caret.anchor = textDocument.positionAt(trackedCaret.anchorOffset);
+ 			trackedCaret.caret.focus = textDocument.positionAt(trackedCaret.focusOffset);
+ 		}
++		if (this.#inlays.length > 0) {
++			for (const inlay of this.#inlays) inlay.offset = remapOffsetThroughEdits(inlay.offset, change.changes);
++			this.#placeInlays(textDocument);
++		}
+ 		if (change.lineDelta !== 0 || this.#isWrap) {
+ 			for (const line of this.#lineYCache.keys()) if (line >= change.startLine) this.#lineYCache.delete(line);
+ 		}
+@@ -3727,6 +4098,8 @@ var Editor = class {
+ 		const offsetLeft = this.#getGutterWidth() + this.#metrics.ch;
+ 		if (lineText === void 0 || lineText.length === 0 || char <= 0) return [offsetLeft + (this.#activeContentOffset?.left ?? 0), 0];
+ 		const boundedCharacter = snapTextOffsetToUnicodeBoundary(lineText, Math.min(char, lineText.length));
++		const inlaid = this.#getInlaidCharX(line, lineText, boundedCharacter);
++		if (inlaid !== void 0) return inlaid;
+ 		const textBeforeCharacter = lineText.slice(0, boundedCharacter);
+ 		const asciiColumns = getExpandedAsciiTextColumns(textBeforeCharacter, this.#metrics.tabSize);
+ 		let left = 0;
+@@ -3765,6 +4138,23 @@ var Editor = class {
+ 		];
+ 		return [left, wrapLine];
+ 	}
++	#getInlaidCharX(line, lineText, char) {
++		const lineElement = this.#inlayLines.has(line) ? this.#getLineElement(line) : void 0;
++		if (lineElement === void 0) return;
++		const pair = char > 1 && lineText.charCodeAt(char - 1) >= 56320 && lineText.charCodeAt(char - 1) <= 57343;
++		const rect = this.#getInlaidRect(lineElement, char - (pair ? 2 : 1), char);
++		const box = lineElement.getBoundingClientRect();
++		return [rect.right - box.left + lineElement.offsetLeft + this.#getGutterWidth(), Math.max(0, Math.floor((rect.top + rect.height / 2 - box.top) / this.#metrics.lineHeight))];
++	}
++	#getInlaidRect(lineElement, start, end) {
++		const [startNode, startOffset] = getSelectionAnchor(lineElement, start);
++		const [endNode, endOffset] = getSelectionAnchor(lineElement, end);
++		const range = document.createRange();
++		range.setStart(startNode, clampDomOffset(startNode, startOffset));
++		range.setEnd(endNode, clampDomOffset(endNode, endOffset));
++		const clientRects = range.getClientRects();
++		return clientRects.item(clientRects.length - 1) ?? range.getBoundingClientRect();
++	}
+ 	#wrapLineText(line) {
+ 		const cachedOffsets = this.#wrapLineOffsetsCache.get(line);
+ 		if (cachedOffsets !== void 0) return cachedOffsets;
+@@ -3777,6 +4167,8 @@ var Editor = class {
+ 		}
+ 		const contentElement = this.#contentElement;
+ 		if (contentElement == null || !contentElement.isConnected) return;
++		const inlaidElement = this.#inlayLines.has(line) ? this.#getLineElement(line) : void 0;
++		if (this.#inlayLines.has(line) && inlaidElement === void 0) return;
+ 		const div = h("div", {
+ 			style: {
+ 				position: "absolute",
+@@ -3806,6 +4198,7 @@ var Editor = class {
+ 			const graphemeCount = unicodeOffsets === void 0 ? lineText.length : unicodeOffsets.length - 1;
+ 			const graphemeStart = (index) => unicodeOffsets === void 0 ? index : unicodeOffsets[index];
+ 			const measureGrapheme = (index) => {
++				if (inlaidElement !== void 0) return this.#getInlaidRect(inlaidElement, graphemeStart(index), graphemeStart(index + 1));
+ 				range.setStart(textNode, graphemeStart(index));
+ 				range.setEnd(textNode, graphemeStart(index + 1));
+ 				const clientRects = range.getClientRects();
 diff --git a/dist/editor/selection.js b/dist/editor/selection.js
 index 0fd8a1ad7fe7d702b57acbeced7ed18569e187fd..3c7b4b1aa53145eefde0bee7b744750d6d37615c 100644
 --- a/dist/editor/selection.js
@@ -1522,6 +1808,81 @@ index 4be33bb05db9e9da32e679578c289d76b1655eea..4ca5e713e314222387a732336be44a44
  import { trimPatchContext } from "./utils/trimPatchContext.js";
 -export { AttachedLanguages, BACKGROUND_TASK_BUDGET_MS, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, CODE_VIEW_SEARCH_CARRIAGE_RETURN_LOOKAHEAD, CODE_VIEW_SEARCH_CLOCK_CHECK_CHARACTERS, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, CodeViewSearchDiffCursor, CodeViewSearchScan, CodeViewSearchTextCursor, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, DiffRowCursor, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineCuts, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, RegisteredHighlightsLanguages, ResizeManager, ResolvedHighlightsLanguages, ResolvedLanguages, ResolvingHighlightsLanguages, ResolvingLanguages, RowCells, RowSource, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areCodeViewSearchMatchesEqual, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionalCodeViewSearchMatchesEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, compileSearchQuery, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, cutLineLength, dequeueBackgroundTask, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, endsWithNewline, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getDefaultWorkerPoolSize, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineIndexForDiff, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, matchSearchLine, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueBackgroundTask, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, runBackgroundTask, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, splitWithNewlines, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
 +export { AttachedLanguages, BACKGROUND_TASK_BUDGET_MS, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, CODE_VIEW_SEARCH_CARRIAGE_RETURN_LOOKAHEAD, CODE_VIEW_SEARCH_CLOCK_CHECK_CHARACTERS, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, CodeViewSearchDiffCursor, CodeViewSearchScan, CodeViewSearchTextCursor, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, DiffRowCursor, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineCuts, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, RegisteredHighlightsLanguages, ResizeManager, ResolvedHighlightsLanguages, ResolvedLanguages, ResolvingHighlightsLanguages, ResolvingLanguages, RowCells, RowSource, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areCodeViewSearchMatchesEqual, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionalCodeViewSearchMatchesEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, compileSearchQuery, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, cutLineLength, dequeueBackgroundTask, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, endsWithNewline, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getDefaultWorkerPoolSize, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineIndexForDiff, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, matchSearchLine, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueBackgroundTask, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, runBackgroundTask, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, setTextMateLoader, splitWithNewlines, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
+diff --git a/dist/layout/FileLayout.js b/dist/layout/FileLayout.js
+index 603e7a19f4953dde3126a2b030ea118f79b94e49..5ea92c1955f1382e8fae88e6963f518e9fd3d878 100644
+--- a/dist/layout/FileLayout.js
++++ b/dist/layout/FileLayout.js
+@@ -3,9 +3,10 @@ import { getFileAnnotations, shouldRenderFileAnnotations } from "../utils/includ
+ import { areRenderRangesEqual } from "../utils/areRenderRangesEqual.js";
+ import { createAnnotationElement } from "../utils/createAnnotationElement.js";
+ import { RowCells, createColumn, pushRow, readOnly } from "./RowCells.js";
++import { markRow } from "../rows/markRow.js";
+ //#region src/layout/FileLayout.ts
+ function sameInputs(last, next) {
+-	return last.model === next.model && last.rows === next.rows && last.annotations === next.annotations && last.annotationSlotName === next.annotationSlotName && areRenderRangesEqual(last.renderRange, next.renderRange);
++	return last.model === next.model && last.rows === next.rows && last.annotations === next.annotations && last.annotationSlotName === next.annotationSlotName && last.hiddenLines === next.hiddenLines && areRenderRangesEqual(last.renderRange, next.renderRange);
+ }
+ /**
+ * Places the rows of a plain file for one render: the file-level annotation
+@@ -21,6 +22,7 @@ var FileLayout = class {
+ 	#cells = new RowCells();
+ 	#last;
+ 	#marked;
++	#inlaidRows = /* @__PURE__ */ new WeakMap();
+ 	constructor(lineCuts) {
+ 		this.lineCuts = lineCuts;
+ 	}
+@@ -57,6 +59,7 @@ var FileLayout = class {
+ 		const totalLines = model.lineCount;
+ 		const end = Math.min(renderRange.startingLine + renderRange.totalLines, totalLines);
+ 		for (let line = renderRange.startingLine; line < end; line++) {
++			if (input.hiddenLines.has(line)) continue;
+ 			const lineNumber = line + 1;
+ 			const key = `a${model.lineId(line)}`;
+ 			positions.set(key, column.specs.length);
+@@ -108,17 +111,40 @@ var FileLayout = class {
+ 		};
+ 		return result;
+ 	}
+-	#lineRow({ model, rows }, line, key) {
++	#lineRow({ model, rows, inlays }, line, key) {
+ 		const lineNumber = line + 1;
+ 		const lineIndexText = `${line}`;
+ 		const base = rows.additionRow(model, line);
+-		const content = this.#cells.line(this.lineCuts.additionRow(base, model, line, lineNumber), { "data-line-type": "context" }, lineNumber, void 0, lineIndexText);
++		const content = this.#cells.line(this.lineCuts.additionRow(this.#inlaid(base, model.lineText(line), inlays?.get(line)), model, line, lineNumber), { "data-line-type": "context" }, lineNumber, void 0, lineIndexText);
+ 		return {
+ 			key,
+ 			gutter: this.#cells.gutter(key, "context", lineNumber, lineIndexText),
+ 			content
+ 		};
+ 	}
++	/**
++	* A line's row with an empty span for each inlay, the same object while its
++	* inlays are. Each span takes the data-char of the token it is drawn in, so
++	* that a token it splits stays one token.
++	*/
++	#inlaid(base, text, inlays) {
++		if (inlays == null || text === "") return base;
++		const cached = this.#inlaidRows.get(base);
++		if (cached?.inlays.length === inlays.length && cached.inlays.every((inlay, index) => inlay.character === inlays[index].character && inlay.attributes === inlays[index].attributes)) return cached.row;
++		const row = markRow(base, inlays.map(({ character, attributes }) => {
++			let token = 0;
++			for (const child of base.children) if (child.type === "element" && child.properties["data-char"] <= character) token = child.properties["data-char"];
++			return [character, character, {
++				...attributes,
++				"data-char": token
++			}];
++		}));
++		this.#inlaidRows.set(base, {
++			inlays,
++			row
++		});
++		return row;
++	}
+ 	/** Drops the rows kept for lines an edit removed. */
+ 	forgetLines(ids) {
+ 		this.#cells.forgetLines(ids);
 diff --git a/dist/model/FileModel.d.ts b/dist/model/FileModel.d.ts
 index 8b721efb490c0e9194ac5235afc61427594b51a1..832b410253ebbc065f6f7404619739af125e2f39 100644
 --- a/dist/model/FileModel.d.ts
@@ -1600,10 +1961,38 @@ index 5202b9d989e30dbdbc032f13cea20f94b8ae0791..600fcf3cffe4c5183a81999c047e190b
    getLineCount(file: FileContents): number;
    private modelFor;
 diff --git a/dist/renderers/FileRenderer.js b/dist/renderers/FileRenderer.js
-index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c97359219 100644
+index ead760f2fbf2c94a7d972b918f689c9cef1156d9..c9cb612d3132099ac24eec42b97dcecd3e7c9c39 100644
 --- a/dist/renderers/FileRenderer.js
 +++ b/dist/renderers/FileRenderer.js
-@@ -293,7 +293,7 @@ var FileRenderer = class {
+@@ -43,12 +43,14 @@ var FileRenderer = class {
+ 	computedLang = "text";
+ 	annotationList = [];
+ 	lineAnnotations = {};
++	hiddenLines = /* @__PURE__ */ new Set();
+ 	lineCuts = new LineCuts();
+ 	editSessionActive = false;
+ 	localHighlight;
+ 	model;
+ 	rowSource;
+ 	layout;
++	inlays = /* @__PURE__ */ new Map();
+ 	get fileCache() {
+ 		return this.renderCache?.file;
+ 	}
+@@ -182,6 +184,12 @@ var FileRenderer = class {
+ 		this.layout?.markLines(changed);
+ 		return changed;
+ 	}
++	/** Takes the editor's inlays, by line, and lays out the lines that had or have them. */
++	setInlays(lines) {
++		this.layout?.markLines(this.inlays.keys());
++		this.layout?.markLines(lines.keys());
++		this.inlays = lines;
++	}
+ 	/** The key of the row showing a line of the editor's document. */
+ 	lineKey(line) {
+ 		const model = this.requireSession();
+@@ -293,7 +301,7 @@ var FileRenderer = class {
  		const workerManager = this.getHighlightWorkerManager(file);
  		if (workerManager == null || file.cacheKey == null || workerManager.didHighlightFail(file)) return false;
  		const options = workerManager.getFileRenderOptions();
@@ -1612,7 +2001,7 @@ index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c
  	}
  	getHighlightWorkerManager(file) {
  		const { editSessionActive, workerManager } = this;
-@@ -360,7 +360,7 @@ var FileRenderer = class {
+@@ -360,7 +368,7 @@ var FileRenderer = class {
  		const { renderCache } = this;
  		if (renderCache == null) return file;
  		if (areFileTargetsEqual(renderCache.file, file)) return renderCache.file;
@@ -1621,7 +2010,7 @@ index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c
  		return this.canRenderFile(file, options, forcePlainText) ? file : renderCache.file;
  	}
  	canRenderFile(file, options, forcePlainText) {
-@@ -371,6 +371,12 @@ var FileRenderer = class {
+@@ -371,6 +379,12 @@ var FileRenderer = class {
  		if (this.getHighlightWorkerManager(file) != null) return !renderCache.highlighted;
  		return getHighlighterIfLoaded({ theme: options.theme }) != null;
  	}
@@ -1634,7 +2023,7 @@ index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c
  	/** The number of lines the file renders, counting an empty last line. */
  	getLineCount(file) {
  		const { model } = this;
-@@ -435,7 +441,7 @@ var FileRenderer = class {
+@@ -435,7 +449,7 @@ var FileRenderer = class {
  		const newContent = !areFileTargetsEqual(file, this.renderCache.file);
  		const cacheFile = newContent ? file : this.renderCache.file;
  		const model = this.modelFor(cacheFile);
@@ -1643,6 +2032,61 @@ index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c
  		const forcePlainText = !hasContent || isFilePlainText(file) || isFileMassive(model.lineCount, this.getTokenizeMaxLength());
  		const canRenderFile = this.canRenderFile(file, options, forcePlainText);
  		const newRenderRange = !areRenderRangesEqual(this.renderCache.renderRange, renderRange);
+@@ -569,7 +583,9 @@ var FileRenderer = class {
+ 			rows,
+ 			renderRange,
+ 			annotations: this.lineAnnotations,
+-			annotationSlotName: this.annotationSlotName
++			annotationSlotName: this.annotationSlotName,
++			inlays: this.inlays,
++			hiddenLines: this.hiddenLines
+ 		};
+ 	}
+ 	layoutResult(file, renderRange, result, lines) {
+diff --git a/dist/rows/markRow.js b/dist/rows/markRow.js
+index a5e0c151a16a35ab96b7dc038021310784219ac8..85063b26223c09581f85ec470ef060519435275e 100644
+--- a/dist/rows/markRow.js
++++ b/dist/rows/markRow.js
+@@ -21,7 +21,7 @@ function markRow(row, ranges) {
+ 		properties: { ...row.properties },
+ 		children: []
+ 	};
+-	const spans = ranges.map(([start, end]) => ({
++	const spans = ranges.map(([start, end, properties = { "data-diff-span": "" }]) => ({
+ 		start: {
+ 			line: 0,
+ 			character: start
+@@ -30,7 +30,7 @@ function markRow(row, ranges) {
+ 			line: 0,
+ 			character: end
+ 		},
+-		properties: { "data-diff-span": "" },
++		properties,
+ 		alwaysWrap: true
+ 	}));
+ 	let lineLength = 0;
+diff --git a/dist/search/CodeViewSearchManager.js b/dist/search/CodeViewSearchManager.js
+index 6f60a578c18c27698433b7eec97a653d52b65920..b7979fd19fe04121c4fe96cb465236c48ab6d0f3 100644
+--- a/dist/search/CodeViewSearchManager.js
++++ b/dist/search/CodeViewSearchManager.js
+@@ -459,7 +459,7 @@ var CodeViewSearchManager = class {
+ 	}
+ 	isMatchHidden(item, match) {
+ 		if (item.item.collapsed === true) return true;
+-		return item.type === "diff" && item.instance.isLineInCollapsedContext(match.lineNumber, match.side);
++		return item.instance.isLineInCollapsedContext(match.lineNumber, match.side);
+ 	}
+ 	revealMatch(item, match) {
+ 		const { item: collapsedItem } = item;
+@@ -473,7 +473,7 @@ var CodeViewSearchManager = class {
+ 			const { onItemCollapsedChange } = this.view.options;
+ 			onItemCollapsedChange?.(collapsedItem, openedItem);
+ 		}
+-		if (item.type === "diff" && item.instance.isLineInCollapsedContext(match.lineNumber, match.side)) item.instance.revealLine(match.lineNumber, match.side);
++		if (item.instance.isLineInCollapsedContext(match.lineNumber, match.side)) item.instance.revealLine(match.lineNumber, match.side);
+ 	}
+ 	getTopInset() {
+ 		const { panel, view } = this;
 diff --git a/dist/utils/areFileTargetsEqual.js b/dist/utils/areFileTargetsEqual.js
 index c0369b2520bff163761dfc58182ebd81f459df75..e87a10ca101e3dad832db23bce2cf423a9aefe4a 100644
 --- a/dist/utils/areFileTargetsEqual.js

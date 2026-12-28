@@ -8,6 +8,7 @@ const EDITOR = "nyte.desktop.editor.v1";
 type EditorSwitch =
   | "lineNumbers"
   | "wordWrap"
+  | "inlayHints"
   | "gitBlame"
   | "outline"
   | "formatOnSave"
@@ -18,6 +19,7 @@ const SWITCHES: Readonly<
 > = {
   lineNumbers: { legacy: "nyte.desktop.code.line-numbers.v1", fallback: true },
   wordWrap: { legacy: "nyte.desktop.code.word-wrap.v1", fallback: true },
+  inlayHints: { fallback: true },
   gitBlame: { legacy: "nyte.desktop.editor.git-blame.v1", fallback: false },
   outline: { legacy: "nyte.desktop.editor.outline.v1", fallback: true },
   formatOnSave: { fallback: true },
@@ -119,6 +121,7 @@ function editorSwitch(name: EditorSwitch): Persisted<boolean> {
 export const editorSettings = {
   lineNumbers: editorSwitch("lineNumbers"),
   wordWrap: editorSwitch("wordWrap"),
+  inlayHints: editorSwitch("inlayHints"),
   gitBlame: editorSwitch("gitBlame"),
   outline: editorSwitch("outline"),
   formatOnSave: editorSwitch("formatOnSave"),

@@ -4,7 +4,7 @@ import type { AnnotationLines } from "./annotation-lines.ts";
 import type { Breakpoint } from "./breakpoints.ts";
 import { knownFrames, underDebugger } from "./debug-program.ts";
 import type { BreakpointStatus, Debugger } from "./debugger.ts";
-import type { GutterSlots } from "./gutter-slots.ts";
+import type { GutterSlots } from "../editing/gutter-slots.ts";
 import type { LineChange } from "./line-shift.ts";
 
 /** What the lane of a line shows. */

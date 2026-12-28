@@ -4816,6 +4816,24 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "language.refreshes": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
+          "required": ["folder", "path"],
+          "additionalProperties": false
+        },
+        "events": { "type": "object", "properties": {} },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow when to ask the server for a file again for its inlay hints, with language.request and textDocument/inlayHint. Each event, which is empty, says to ask now. The first comes once the server is ready, and another each time the server asks with workspace/inlayHint/refresh, as once its project has loaded, and when the owner decides on a folder, a restart or the file's language. After the server ends, the next comes with the next of those decisions. The server is started when it isn't running. A file no server serves, or whose server can't start, ends the call as language.request would fail. An edit to the file asks for nothing: a client asks again after one itself. Cancel the call to stop. folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. It runs for the project the file is in, whose root is a folder holding a file that marks one, or folder when there is none between the file and folder. gopls and the TypeScript servers run once for a workspace: the root is the outermost such folder, the one nearest folder, holding go.work or go.mod for Go, and tsconfig.json, jsconfig.json or package.json for TypeScript and JavaScript, so one process answers for every package below it. The others run once for a package: the root is the nearest such folder, holding Cargo.toml, compile_commands.json or compile_flags.txt, Package.swift, or pyproject.toml, setup.py or requirements.txt. A server is looked for in the node_modules/.bin of the root and of each folder above it up to folder, then in those from the file's folder up to the root, then on the PATH, so what the workspace installs wins over what one package carries. Files under one root that find different commands get a process each. A file no server serves, or whose server isn't installed, is not_found with what to install. In a folder the owner trusts, as workspace.trust says, a server is started as the folder's .nyte/code.json declares for it under providers, by the server's name: with the words of wrap before its command, the variables of env added to its environment, and options and settings put, object by object, over what it is initialized with and what it is answered when it asks for its configuration. tsc --lsp and tsgo are initialized there with runExternalCode, so they run the content mappers its tsconfig.json names, unless the folder declares the option false. A server started so is a process of its own, which a folder that declares nothing for it, or something else, does not get. In a folder that is not trusted, which the file's own folder and the root have to be, nothing of the folder is started: the file starts nothing, a server is looked for on the PATH alone, outside of the folder, and runs with no code of the folder's. typescript-language-server is told of a TypeScript outside of it, basedpyright and pyright of a Python outside of it, and tsc --lsp and tsgo run no content mapper. rust-analyzer and sourcekit-lsp can't be told, and are not started. The same goes for a file in a trusted folder when a folder below the server's root is denied, or one around it that the server would load something from is not trusted. Such a file is a conflict that says why.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "language.request": {
       "type": "object",
       "properties": {
@@ -12721,6 +12739,7 @@
     "language.assign",
     "language.diagnostics",
     "language.move",
+    "language.refreshes",
     "language.request",
     "language.restart",
     "language.status",
@@ -12907,7 +12926,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "f37aa9ab2d0e",
+  "hash": "d76ca7d99f1c",
   "services": {
     "type": "object",
     "properties": {

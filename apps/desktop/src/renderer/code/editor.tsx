@@ -662,6 +662,7 @@ export function EditorPane({
               showReplace={findReplace}
               onClose={onCloseFind}
               onToggleReplace={onToggleFindReplace}
+              onSearch={(search) => opened.current.get(active.path)?.folding.showSearch(search)}
             />
           )}
 

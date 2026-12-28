@@ -211,7 +211,8 @@ export function objectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsePosition(value: unknown): LspPosition | undefined {
+/** A position as a language server sends one, or undefined when it isn't one. */
+export function parsePosition(value: unknown): LspPosition | undefined {
   if (!objectRecord(value)) return undefined;
   const { line, character } = value;
 

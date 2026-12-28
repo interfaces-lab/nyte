@@ -3,8 +3,10 @@ import { describe, expect, test } from "vitest";
 import {
   parseCallHierarchyCalls,
   parseCallHierarchyItems,
+  parseInlayHints,
   parseLinkedEditingRanges,
   parseSignatureHelp,
+  requestInlayHints,
   requestSignatureHelp,
 } from "./lsp-features.ts";
 import { applyCompletionToEditor, parseCodeActions, parseCompletionResult } from "./lsp.ts";
@@ -109,6 +111,49 @@ describe("parseSignatureHelp", () => {
         },
       },
     });
+  });
+});
+
+describe("inlay hints", () => {
+  test("joins a label of parts, keeps the padding, leaves out a hint without a place or text, and asks for the range given", async () => {
+    const answer = [
+      { position: { line: 1, character: 19 }, label: "a:", kind: 2, paddingRight: true },
+      {
+        position: { line: 1, character: 11 },
+        label: [{ value: ": " }, { value: "number", location: { uri: "file:///lib.d.ts" } }],
+        kind: 1,
+        paddingLeft: true,
+      },
+      { position: { line: 2 }, label: "lost" },
+      { position: { line: 2, character: 0 }, label: [] },
+    ];
+    const { connection, calls } = recordingConnection(answer);
+    const range = { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } };
+
+    expect(
+      await requestInlayHints({ connection, folder: "/repo", path: "src/a.ts", range }),
+    ).toEqual([
+      {
+        position: { line: 1, character: 19 },
+        label: "a:",
+        paddingLeft: false,
+        paddingRight: true,
+      },
+      {
+        position: { line: 1, character: 11 },
+        label: ": number",
+        paddingLeft: true,
+        paddingRight: false,
+      },
+    ]);
+    expect(calls).toEqual([
+      {
+        method: "textDocument/inlayHint",
+        params: { textDocument: { uri: "file:///repo/src/a.ts" }, range },
+        path: "src/a.ts",
+      },
+    ]);
+    expect(parseInlayHints(null)).toEqual([]);
   });
 });
 

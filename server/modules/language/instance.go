@@ -44,7 +44,8 @@ var capabilities = jsontext.Value(`{
 		"executeCommand": {},
 		"symbol": {},
 		"fileOperations": {"willRename": true, "didRename": true},
-		"diagnostics": {"refreshSupport": true}
+		"diagnostics": {"refreshSupport": true},
+		"inlayHint": {"refreshSupport": true}
 	},
 	"textDocument": {
 		"synchronization": {},
@@ -191,9 +192,12 @@ type instance struct {
 	// refreshes counts the times the server asked to be asked again for
 	// what it finds.
 	refreshes int
-	working   []work
-	worked    *Progress
-	watchers  map[string][]watcher
+	// hinted is closed and made again each time the server asks to be asked
+	// again for its inlay hints.
+	hinted   chan struct{}
+	working  []work
+	worked   *Progress
+	watchers map[string][]watcher
 	// loaded is the files, by their paths under the root, that the server
 	// answered a question about since they, and the files that mark a
 	// project, last changed on disk.
@@ -276,6 +280,7 @@ func launch(ctx context.Context, l *Language, s *server, argv []string, root, fo
 		telling:    map[string]chan struct{}{},
 		holds:      map[string]int{},
 		refreshed:  make(chan struct{}),
+		hinted:     make(chan struct{}),
 		turn:       make(chan struct{}, 1),
 		told:       make(chan struct{}),
 		watchers:   map[string][]watcher{},
@@ -696,8 +701,13 @@ func (in *instance) answer(ctx context.Context, request message) {
 		in.refreshed = make(chan struct{})
 		in.refreshes++
 		in.mu.Unlock()
+	case "workspace/inlayHint/refresh":
+		in.mu.Lock()
+		close(in.hinted)
+		in.hinted = make(chan struct{})
+		in.mu.Unlock()
 	case "window/workDoneProgress/create", "window/showMessageRequest",
-		"workspace/inlayHint/refresh", "workspace/semanticTokens/refresh", "workspace/codeLens/refresh",
+		"workspace/semanticTokens/refresh", "workspace/codeLens/refresh",
 		// typescript-language-server asks to start renaming what a refactor
 		// named, such as an extracted constant, once it has applied it.
 		// Only the editor could, and it isn't asked; the refactor stands.

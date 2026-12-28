@@ -20,6 +20,9 @@ import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } fro
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
+import { useCodeFolding } from "../editing/code-folding.ts";
+import type { CodeFolding } from "../editing/code-folding.ts";
+import { FoldControls } from "../editing/fold-controls.tsx";
 import { createEditorCommands } from "../editing/editor-commands.ts";
 import {
   editorViewOptions,
@@ -37,6 +40,7 @@ import { absolutePath, fileAddress, workspaceFile } from "../workbench/paths.ts"
 import { useDisplayMode } from "./appearance.ts";
 import { useIntellisense } from "../language/intellisense.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
+import { requestFoldingRanges } from "../language/folding-ranges.ts";
 import { diagnosticMarkers } from "../language/lsp.ts";
 import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { RunProblemsContext } from "./run-problems.ts";
@@ -208,6 +212,23 @@ function DocumentSession(
   const flushed = useRef<() => Promise<void>>(() => Promise.resolve());
   const assigned = useRef<Promise<unknown>>(Promise.resolve());
 
+  const folding = useCodeFolding(
+    {
+      fetch: (signal) =>
+        requestFoldingRanges({
+          connection,
+          folder,
+          path,
+          through: outside ? from : undefined,
+          flushed: () => flushed.current(),
+          signal,
+          lineText: (at) => lineText(getEditor(), at),
+        }),
+      editor: getEditor,
+    },
+    marks.slots,
+  );
+
   const intellisense = useIntellisense({
     connection,
     folder,
@@ -248,6 +269,7 @@ function DocumentSession(
 
     markersRef.current = markers;
     showMarkers(getEditor(), markers);
+    folding.showProblems(markers);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- getEditor reads a ref
   }, [diagnosticItems]);
 
@@ -346,6 +368,7 @@ function DocumentSession(
     },
     review: () => review.handle,
     debug: () => debug,
+    folding,
     reveal: (target) => {
       const current = latestCallbacks.get();
 
@@ -530,6 +553,7 @@ function DocumentSession(
         readOnly={outside}
         review={review}
         marks={marks}
+        folding={folding}
         onCursor={input.onCursor}
         onEdited={() => {
           unsaved.current = true;
@@ -563,6 +587,7 @@ function DocumentCodeView({
   readOnly,
   review,
   marks,
+  folding,
   onCursor,
   onEdited,
   onUnmount,
@@ -588,6 +613,7 @@ function DocumentCodeView({
   readonly readOnly: boolean;
   readonly review: ReviewSession;
   readonly marks: DocumentMarks;
+  readonly folding: CodeFolding;
   readonly onCursor: ((cursor: CursorLocation | null) => void) | undefined;
   readonly onEdited: () => void;
   readonly onUnmount: () => void;
@@ -679,6 +705,7 @@ function DocumentCodeView({
   >(() => ({
     ...fileEditorOptions(path, initialText),
     readOnly,
+    onRevealHiddenLine: folding.revealed,
     onSelectionChange: (selections) => {
       const current = latestView.get();
 
@@ -688,6 +715,7 @@ function DocumentCodeView({
     },
     onAttach: (editor) => {
       if (markersRef.current.length > 0) showMarkers(editor, markersRef.current);
+      folding.attached(editor);
       if (editor.type === "file") {
         review.attached();
         tests?.attached();
@@ -705,6 +733,7 @@ function DocumentCodeView({
 
   const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
   const [tabKey] = useState(() => createTabKey(getShellBridge().platform));
+  const mac = getShellBridge().platform === "darwin";
 
   const [postRenderHandler] = useState(() => ({
     onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
@@ -716,6 +745,7 @@ function DocumentCodeView({
       paintEditorTheme(node, file);
       review.attach(node);
       marks.slots.attach(node);
+      folding.attach(node);
       tests?.attach(node);
       debug?.attach(node);
       const targetLine = pendingLine.current;
@@ -769,7 +799,10 @@ function DocumentCodeView({
       onFocus={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) tabKey.entered();
       }}
-      onPointerDownCapture={tabKey.placed}
+      onPointerDownCapture={(event) => {
+        folding.pointerDown(event.nativeEvent);
+        tabKey.placed();
+      }}
       onPointerMoveCapture={(event) => debug?.pointerMoved(event.nativeEvent)}
       onPointerOutCapture={(event) => {
         if (event.relatedTarget === null) debug?.pointerMoved(new Event("pointerleave"));
@@ -785,7 +818,11 @@ function DocumentCodeView({
           return;
         }
 
-        if (tabKey.switched(event) || runCommand(event.nativeEvent, opened.editor())) {
+        if (
+          folding.keyDown(event.nativeEvent, mac) ||
+          tabKey.switched(event) ||
+          runCommand(event.nativeEvent, opened.editor())
+        ) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -807,6 +844,7 @@ function DocumentCodeView({
           tests?.edited(event.changes);
           debug?.edited(event.changes);
           semantic.edited(event.changes);
+          folding.edited(event.changes);
           intellisense.onEditChange(event.changes);
           const editor = opened.editor();
           const cursor = cursorFromSelections(editor?.getViewState().selections, editor);
@@ -822,6 +860,7 @@ function DocumentCodeView({
         }}
       />
       <IntellisensePopups {...intellisense.popupProps} />
+      <FoldControls folding={folding} mac={mac} />
       {tests !== null && <GutterTests path={path} session={tests} />}
       {debug !== null && <GutterBreakpoints session={debug} />}
       <FileReviewBar session={review} path={path} inSource />

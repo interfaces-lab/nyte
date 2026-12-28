@@ -27,7 +27,7 @@ import { useDebugger } from "./debugger.ts";
 import type { BreakpointStatus } from "./debugger.ts";
 import type { DocumentDebug, LaneLine } from "./document-debug.ts";
 import { baseName } from "./format.ts";
-import { gutterSlot } from "./gutter-slots.ts";
+import { gutterSlot } from "../editing/gutter-slots.ts";
 import { useTestRuns } from "./test-runs.ts";
 
 export type SendStop = (stop: DebugStop) => Promise<void>;

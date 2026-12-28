@@ -1,9 +1,9 @@
-import { adoptSheet } from "../editing/pierre-editor.ts";
+import { adoptSheet } from "./pierre-editor.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 
-export type SlotKind = "test" | "debug";
+export type SlotKind = "test" | "debug" | "fold";
 
-const KINDS: readonly SlotKind[] = ["debug", "test"];
+const KINDS: readonly SlotKind[] = ["debug", "test", "fold"];
 
 const NO_LINES: ReadonlySet<number> = new Set();
 
@@ -43,8 +43,8 @@ function sheetCss(lane: boolean, tests: boolean): string {
 }
 
 /**
- * The slots in the gutter of one document as it is drawn, for the controls of its tests and its
- * breakpoints. The editor draws the lines in view, so the slots follow what it draws.
+ * The slots in the gutter of one document as it is drawn, for the controls of its tests, its
+ * breakpoints and its folds. The editor draws the lines in view, so the slots follow what it draws.
  */
 export class GutterSlots {
   private readonly listeners = listenerSet();

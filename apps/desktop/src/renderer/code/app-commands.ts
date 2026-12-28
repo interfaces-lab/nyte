@@ -8,6 +8,7 @@ import type { SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { ShellMenuState } from "../../shared/bridge-contract.ts";
 import { CODE_COMMAND_NAMES } from "../../shared/code-command-names.ts";
+import { foldCommand } from "../editing/code-folding.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
 import { freeKey, primaryModifier } from "../lib/window-keys.ts";
 import { servedLanguage } from "../language/languages.ts";
@@ -285,6 +286,10 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["go-to-symbol", "Go to Symbol…", "Navigation", "list", ["⇧", "⌘", "O"]],
       ["go-to-line", "Go to Line…", "Navigation", "chevron-right", ["⌃", "G"]],
       ["format-document", "Format Document", "Editor", "sparkle", ["⇧", "⌥", "F"]],
+      ["fold", "Fold", "Editor", "collapse", ["⌥", "⌘", "["]],
+      ["unfold", "Unfold", "Editor", "expand", ["⌥", "⌘", "]"]],
+      ["fold-all", "Fold All", "Editor", "collapse", ["⇧", "⌥", "⌘", "["]],
+      ["unfold-all", "Unfold All", "Editor", "expand", ["⇧", "⌥", "⌘", "]"]],
       ["organize-imports", "Organize Imports", "Editor", "filters", ["⇧", "⌥", "O"]],
       ["change-language-mode", "Change Language Mode", "Editor", "code-brackets", ["⌥", "⌘", "L"]],
       ["rename-symbol", "Rename Symbol", "Editor", "pencil", ["F2"]],
@@ -472,8 +477,10 @@ const LANGUAGE_COMMANDS: Readonly<
 
 export function runDocumentCommand(document: DocumentHandle | undefined, command: string): void {
   const action = LANGUAGE_COMMANDS[command];
+  const fold = foldCommand(command);
 
-  if (action !== undefined) document?.actions()[action]();
+  if (fold !== undefined) document?.folding.run(fold);
+  else if (action !== undefined) document?.actions()[action]();
 }
 
 export function closeDeletedTabs(layout: SplitLayout, deletedPath: string): SplitLayout {

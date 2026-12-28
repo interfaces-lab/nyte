@@ -2,7 +2,7 @@ import type { TestsDeclares, TestsFailure } from "@nyte-ai/sdk/server";
 import { adoptSheet } from "../editing/pierre-editor.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { AnnotationLines } from "./annotation-lines.ts";
-import type { GutterSlots } from "./gutter-slots.ts";
+import type { GutterSlots } from "../editing/gutter-slots.ts";
 import { shiftLine } from "./line-shift.ts";
 import type { LineChange } from "./line-shift.ts";
 import { failuresIn, lineNow, resultHolds } from "./test-runs.ts";

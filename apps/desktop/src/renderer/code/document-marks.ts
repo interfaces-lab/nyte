@@ -2,7 +2,7 @@ import { use, useState } from "react";
 import { AnnotationLines } from "./annotation-lines.ts";
 import { DebuggerContext } from "./debugger.ts";
 import { DocumentDebug } from "./document-debug.ts";
-import { GutterSlots } from "./gutter-slots.ts";
+import { GutterSlots } from "../editing/gutter-slots.ts";
 import { TestRunsContext } from "./test-runs.ts";
 import { DocumentTests } from "./test-session.ts";
 

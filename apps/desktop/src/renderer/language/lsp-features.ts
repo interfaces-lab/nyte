@@ -4,11 +4,19 @@ import {
   languageCall,
   objectRecord,
   parseMarkupText,
+  parsePosition,
   parseRange,
   positionParams,
   SYMBOL_KINDS,
+  toFileUri,
 } from "./lsp.ts";
-import type { LspCommand, LspFileRequest, LspPositionRequest, LspRange } from "./lsp.ts";
+import type {
+  LspCommand,
+  LspFileRequest,
+  LspPosition,
+  LspPositionRequest,
+  LspRange,
+} from "./lsp.ts";
 
 interface SignatureParameterView {
   readonly label: string;
@@ -170,6 +178,45 @@ export function parseLinkedEditingRanges(raw: unknown): LinkedEditingRanges | un
   return { ranges, wordPattern };
 }
 
+/** An inlay hint: text a language server shows at a position, such as a parameter's name or an inferred type. */
+export interface InlayHintItem {
+  readonly position: LspPosition;
+  readonly label: string;
+  readonly paddingLeft: boolean;
+  readonly paddingRight: boolean;
+}
+
+/** The hints in a textDocument/inlayHint answer, with a label of parts joined into one. */
+export function parseInlayHints(raw: unknown): readonly InlayHintItem[] {
+  if (!Array.isArray(raw)) return [];
+
+  return raw.flatMap((entry) => {
+    if (!objectRecord(entry)) return [];
+    const position = parsePosition(entry["position"]);
+    const label = inlayLabel(entry["label"]);
+
+    return position === undefined || label === ""
+      ? []
+      : [
+          {
+            position,
+            label,
+            paddingLeft: entry["paddingLeft"] === true,
+            paddingRight: entry["paddingRight"] === true,
+          },
+        ];
+  });
+}
+
+function inlayLabel(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  if (!Array.isArray(raw)) return "";
+
+  return raw
+    .map((part) => (objectRecord(part) && typeof part["value"] === "string" ? part["value"] : ""))
+    .join("");
+}
+
 export interface CallHierarchyNode {
   readonly name: string;
   readonly kind: SymbolKindName;
@@ -283,6 +330,18 @@ export async function requestLinkedEditingRanges(
 ): Promise<LinkedEditingRanges | undefined> {
   return parseLinkedEditingRanges(
     await languageCall(input, "textDocument/linkedEditingRange", positionParams(input)),
+  );
+}
+
+/** Asks the file's language server for the inlay hints in a range of the file. */
+export async function requestInlayHints(
+  input: LspFileRequest & { readonly range: LspRange },
+): Promise<readonly InlayHintItem[]> {
+  return parseInlayHints(
+    await languageCall(input, "textDocument/inlayHint", {
+      textDocument: { uri: toFileUri(input.folder, input.path) },
+      range: input.range,
+    }),
   );
 }
 

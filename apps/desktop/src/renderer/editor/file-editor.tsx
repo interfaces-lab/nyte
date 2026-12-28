@@ -1,5 +1,5 @@
 import { resolveSearchShortcut } from "@nyte-ai/ui/diffs/edit";
-import type { EditorSelection, Marker } from "@nyte-ai/ui/diffs/edit";
+import type { Editor, EditorSelection, Marker } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -55,6 +55,11 @@ import { workbenchKeyCommand } from "./editor-keys.ts";
 import { LanguageBar } from "./language-bar.tsx";
 import { holdDocument } from "./open-documents.ts";
 import { createEditorCommands } from "../editing/editor-commands.ts";
+import { useCodeFolding } from "../editing/code-folding.ts";
+import type { CodeFolding } from "../editing/code-folding.ts";
+import { FoldControls } from "../editing/fold-controls.tsx";
+import { GutterSlots } from "../editing/gutter-slots.ts";
+import { requestFoldingRanges } from "../language/folding-ranges.ts";
 import { TAB_COLUMNS, visualColumn } from "../editing/indentation.ts";
 import { lineText } from "../editing/line-text.ts";
 import { createTabKey } from "../editing/tab-key.ts";
@@ -367,11 +372,17 @@ function TextFileEditor({
 
     return () => stop.abort();
   }, [connection, viewKey, file.path, file.external, chosen]);
+  const served = !file.external && servedLanguage(file.path) !== undefined;
+  const folding = useFolding({ connection, address, served, document, editor: currentEditor });
+
   const { problems, markers } = useProblems({
     connection,
     address,
-    followed: !file.external && servedLanguage(file.path) !== undefined,
-    show: (found) => showMarkers(session.attached.current, found),
+    followed: served,
+    show: (found) => {
+      showMarkers(session.attached.current, found);
+      folding.showProblems(found);
+    },
   });
 
   const goTo = (path: string, line: number, column: number): void =>
@@ -396,7 +407,7 @@ function TextFileEditor({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the document to the outline and the palette while this editor holds the file
   useLayoutEffect(() => holdDocument(viewKey, file.path, document), [viewKey, file.path, document]);
 
-  const handlers = useViewerHandlers(language);
+  const handlers = useViewerHandlers(language, folding);
 
   const options = useCodeLook({ root, viewer, document });
 
@@ -434,7 +445,10 @@ function TextFileEditor({
       onFocus={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) tabKey.entered();
       }}
-      onPointerDownCapture={tabKey.placed}
+      onPointerDownCapture={(event) => {
+        folding.pointerDown(event.nativeEvent);
+        tabKey.placed();
+      }}
       onKeyDownCapture={
         documentView
           ? undefined
@@ -448,7 +462,11 @@ function TextFileEditor({
                 return;
               }
 
-              if (tabKey.switched(event) || runCommand(event.nativeEvent, currentEditor())) {
+              if (
+                folding.keyDown(event.nativeEvent, mac) ||
+                tabKey.switched(event) ||
+                runCommand(event.nativeEvent, currentEditor())
+              ) {
                 event.preventDefault();
                 event.stopPropagation();
               }
@@ -513,6 +531,7 @@ function TextFileEditor({
               path: file.path,
               text: document.text,
               latest: session.callbacks,
+              folding,
             })
           }
           options={viewOptions}
@@ -521,6 +540,7 @@ function TextFileEditor({
 
             if (document.edited(changes)) setSaving(IDLE);
             language?.onEditChange(changes);
+            folding.edited(changes);
           }}
           onEnded={(editor) => {
             if (session.release(editor)) language?.popupProps.onCloseCompletion();
@@ -533,6 +553,7 @@ function TextFileEditor({
         />
       )}
       {language !== undefined && active && <IntellisensePopups {...language.popupProps} />}
+      {!documentView && <FoldControls folding={folding} mac={mac} />}
       <EditorFind
         search={search}
         onClose={() => {
@@ -688,13 +709,43 @@ function useProblems(input: {
   return { problems, markers: () => held.current };
 }
 
-function useViewerHandlers(language: IntellisenseController | undefined) {
+function useViewerHandlers(language: IntellisenseController | undefined, folding: CodeFolding) {
   const [latest] = useState(() => latestValue(language));
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the latest language features for Pierre's callbacks, which keeps the viewer's options stable
   useLayoutEffect(() => latest.set(language));
 
-  const [handlers] = useState(() => viewerHandlers(latest.get));
+  const [handlers] = useState(() => viewerHandlers(latest.get, folding));
 
   return handlers;
+}
+
+function useFolding(input: {
+  readonly connection: Connection;
+  readonly address: { readonly folder: string; readonly path: string };
+  readonly served: boolean;
+  readonly document: DocumentSession;
+  readonly editor: () => Editor<"file"> | undefined;
+}): CodeFolding {
+  const { connection, address, served, document, editor } = input;
+  const [slots] = useState(() => new GutterSlots());
+
+  useMountEffect(() => () => slots.stop());
+
+  return useCodeFolding(
+    {
+      fetch: (signal) =>
+        served
+          ? requestFoldingRanges({
+              connection,
+              ...address,
+              flushed: document.flush,
+              signal,
+              lineText: (line) => lineText(editor(), line),
+            })
+          : Promise.resolve([]),
+      editor,
+    },
+    slots,
+  );
 }

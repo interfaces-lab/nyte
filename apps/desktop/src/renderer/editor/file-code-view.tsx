@@ -15,6 +15,7 @@ import { props } from "@stylexjs/stylex";
 import { useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { adoptSheet, createEditor, fileEditorOptions } from "../editing/pierre-editor.ts";
+import type { CodeFolding } from "../editing/code-folding.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
 import {
   colorChanges,
@@ -123,6 +124,7 @@ export function FileCodeView(input: {
 /** The view's callbacks. `language` is undefined for a file no language server is asked about. */
 export function viewerHandlers(
   language: () => Pick<IntellisenseController, "attach" | "tokenHandlers"> | undefined,
+  folding: CodeFolding,
 ) {
   return {
     onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
@@ -132,7 +134,9 @@ export function viewerHandlers(
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
       language()?.attach(node);
+      folding.attach(node);
     },
+    onSearchStateChange: folding.showSearch,
     onTokenEnter: (token, event) => language()?.tokenHandlers.onTokenEnter(token, event),
     onTokenLeave: (token) => language()?.tokenHandlers.onTokenLeave(token),
     onTokenClick: (token, event) => language()?.tokenHandlers.onTokenClick(token, event),
@@ -143,11 +147,16 @@ export function itemEditorOptions(input: {
   readonly path: string;
   readonly text: () => string;
   readonly latest: () => ItemEditorCallbacks | undefined;
+  readonly folding: CodeFolding;
 }): Omit<EditorOptions<EditorType, undefined, undefined>, "onChange"> {
   return {
     ...fileEditorOptions(input.path, input.text()),
     onSelectionChange: (selections) => input.latest()?.select(selections),
-    onAttach: (editor) => input.latest()?.attach(editor),
+    onRevealHiddenLine: input.folding.revealed,
+    onAttach: (editor) => {
+      input.latest()?.attach(editor);
+      input.folding.attached(editor);
+    },
   };
 }
 

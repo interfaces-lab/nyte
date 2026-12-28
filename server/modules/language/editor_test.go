@@ -72,6 +72,7 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 			Equals("workspace.workspaceEdit.resourceOperations", []string{"create", "rename", "delete"}).
 			Equals("workspace.didChangeWatchedFiles.dynamicRegistration", true).
 			Equals("workspace.fileOperations", params{"willRename": true, "didRename": true}).
+			Equals("workspace.inlayHint.refreshSupport", true).
 			Equals("window.workDoneProgress", true).
 			Has("workspace.symbol")
 		for _, feature := range []string{"declaration", "typeDefinition", "implementation", "documentHighlight", "callHierarchy", "inlayHint", "foldingRange", "selectionRange", "linkedEditingRange", "rangeFormatting", "onTypeFormatting"} {

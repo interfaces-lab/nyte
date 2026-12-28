@@ -27,7 +27,7 @@ import type { SendStop } from "./debug-view.tsx";
 import { DebuggerContext, useDebugger } from "./debugger.ts";
 import type { Debugger } from "./debugger.ts";
 import { plural } from "./format.ts";
-import { gutterSlot } from "./gutter-slots.ts";
+import { gutterSlot } from "../editing/gutter-slots.ts";
 import { testControl } from "./test-marker.stylex.ts";
 import { resultHolds, marksIn, TestRunsContext, testState, useTestRuns } from "./test-runs.ts";
 import type { TestMark, TestRuns, TestState } from "./test-runs.ts";

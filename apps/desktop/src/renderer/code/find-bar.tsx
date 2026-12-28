@@ -1,4 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
+import type { SearchParams } from "@nyte-ai/ui/diffs";
 import type { Editor } from "@nyte-ai/ui/diffs/edit";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
@@ -19,6 +20,8 @@ interface FindBarProps {
   readonly showReplace: boolean;
   readonly onClose: () => void;
   readonly onToggleReplace: () => void;
+  /** What the bar looks for as it changes, and undefined once it closes. */
+  readonly onSearch: (search: SearchParams | undefined) => void;
 }
 
 export interface MatchOptions {
@@ -135,6 +138,7 @@ export function FindBar({
   showReplace,
   onClose,
   onToggleReplace,
+  onSearch,
 }: FindBarProps): ReactElement | null {
   if (!open) return null;
 
@@ -144,6 +148,7 @@ export function FindBar({
       showReplace={showReplace}
       onClose={onClose}
       onToggleReplace={onToggleReplace}
+      onSearch={onSearch}
     />
   );
 }
@@ -153,6 +158,7 @@ function OpenFindBar({
   showReplace,
   onClose,
   onToggleReplace,
+  onSearch,
 }: Omit<FindBarProps, "open">): ReactElement {
   const findInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState<FindQuery>(() => ({
@@ -185,6 +191,7 @@ function OpenFindBar({
   };
 
   const runSearch = (nextQuery: FindQuery, nextReplace: string, preferredOffset?: number): void => {
+    onSearch({ ...nextQuery, replaceText: nextReplace });
     const found = searchOrClear(nextQuery, nextReplace);
 
     if (found === undefined) return;
@@ -211,6 +218,8 @@ function OpenFindBar({
     if (query.text !== "") {
       runSearch(query, replaceText);
     }
+
+    return () => onSearch(undefined);
   });
 
   const updateQuery = (next: FindQuery): void => {

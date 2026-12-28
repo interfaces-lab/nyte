@@ -5,6 +5,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
+import type { CodeFolding } from "../editing/code-folding.ts";
 import type { DocumentSession } from "../editing/document-session.ts";
 import type { IntellisenseController } from "../language/intellisense.ts";
 import { placeSelection } from "./document-dom.ts";
@@ -90,6 +91,7 @@ function documentHandle(input: {
   readonly onSaved: () => void;
   readonly review: () => DocumentReview | undefined;
   readonly debug: () => DocumentDebug | null;
+  readonly folding: CodeFolding;
   readonly reveal: (line: number) => boolean;
 }) {
   const { session } = input;
@@ -164,6 +166,7 @@ function documentHandle(input: {
     },
     review: input.review,
     debug: input.debug,
+    folding: input.folding,
   };
 }
 

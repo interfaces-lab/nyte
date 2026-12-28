@@ -23,6 +23,11 @@ export function EditorSettings(): ReactElement {
         title="Word wrap"
         description="Editor and chat code blocks"
       />
+      <SwitchRow
+        setting={editorSettings.inlayHints}
+        title="Inline type hints"
+        description="Parameter names and inferred types, from the language server"
+      />
       <SwitchRow setting={editorSettings.autoSave} title="Auto save" />
       {autoSave && (
         <SettingsRow title="Auto save delay">

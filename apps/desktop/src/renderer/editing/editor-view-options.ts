@@ -60,6 +60,26 @@ const EDITOR_WIDGET_CSS = `
 [data-marker-popover] {
   display: none !important;
 }
+[data-inlay] {
+  display: inline-block;
+}
+[data-inlay][data-padding-left] {
+  padding-inline-start: 0.35ch;
+}
+[data-inlay][data-padding-right] {
+  padding-inline-end: 0.35ch;
+}
+[data-inlay]::before {
+  content: attr(data-inlay);
+  padding-inline: 0.4ch;
+  border-radius: ${radius.indicator};
+  background-color: ${role.fillTertiary};
+  color: ${role.contentTertiary};
+  font-size: calc(1em * 11 / 13);
+  line-height: 1;
+  font-style: normal;
+  font-weight: normal;
+}
 [data-marker-range][data-marker-hint] {
   box-sizing: border-box;
   border-block-end: 2px dotted ${role.contentTertiary};
