@@ -19,6 +19,7 @@ import type {
 import { chatMarks } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useWarmTranscripts } from "../chat/transcript-keeper.ts";
+import type { TranscriptWarmer } from "../chat/warm-transcripts.ts";
 import { useChosenProject } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { useHost } from "../computers/host-context.tsx";
@@ -42,6 +43,7 @@ export interface ServerFeeds {
   readonly models: FeedState<ModelsView>;
   readonly limit: number;
   readonly loadMore: () => void;
+  readonly warmer: TranscriptWarmer;
 }
 
 const Feeds = createContext<ServerFeeds | undefined>(undefined);
@@ -61,7 +63,10 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
     .toSorted((left, right) => activityAt(right) - activityAt(left));
   const marks = chatMarks(listed, activity.status === "ready" ? activity.data.records : []);
   const projects = useChosenProject(store, workspaces, roots);
-  useWarmTranscripts(chats.status === "ready" ? listed : NO_CHATS);
+  const warmer = useWarmTranscripts(
+    chats.status === "ready" ? chats.data : undefined,
+    chats.status === "ready" ? listed : NO_CHATS,
+  );
 
   return (
     <Feeds
@@ -78,6 +83,7 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
         models,
         limit: watch.limit,
         loadMore: () => watch.loadMore(chats),
+        warmer,
       }}
     >
       {children}

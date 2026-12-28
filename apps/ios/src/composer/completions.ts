@@ -3,7 +3,6 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { useFolderOrHomeCatalogFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import { first } from "@nyte-ai/sdk/server";
 import type {
   ExtensionsListed,
   ResourcesCatalog,
@@ -17,6 +16,7 @@ import {
   mentionPaths,
   rankSlashChoices,
   skillReferenceText,
+  wholeListing,
 } from "@nyte-ai/sdk/view";
 import type { CompletionTrigger, MentionPath, RankedMention } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
@@ -93,7 +93,7 @@ export function useCompletions(
 
   const files = useQuery({
     queryKey: ["files.watch", host.id, folder],
-    queryFn: () => first(connection, "files.watch", { folder: folder ?? "" }),
+    queryFn: () => wholeListing(connection, folder ?? ""),
     select: fileRanking,
     enabled: trigger?.kind === "@" && folder !== undefined,
     staleTime: 30_000,

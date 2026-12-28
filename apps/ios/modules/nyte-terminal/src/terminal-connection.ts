@@ -1,4 +1,5 @@
-import type { Params, Server } from "@nyte-ai/sdk/server";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Params } from "@nyte-ai/sdk/server";
 import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
 import type { LanePosition, LaneSocket, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 
@@ -18,7 +19,8 @@ export type TerminalStatus =
   | { readonly phase: "exited"; readonly exitedAt: number | null };
 
 export interface TerminalSurface {
-  restore(snapshot: Uint8Array): Promise<void>;
+  restore(snapshot: Uint8Array, size: number): Promise<void>;
+  backfill(bytes: Uint8Array): Promise<void>;
   write(bytes: Uint8Array): Promise<void>;
   resize(columns: number, rows: number): Promise<void>;
   text(): Promise<string>;
@@ -29,7 +31,7 @@ export interface TerminalSurface {
 
 export interface ConnectionOptions {
   readonly terminal: string;
-  readonly server: Pick<Server, "call">;
+  readonly server: Pick<Connection, "call" | "supports">;
   readonly open: (path: string, protocol: string) => LaneSocket;
   readonly client: string;
   readonly name: string;
@@ -152,21 +154,38 @@ export class TerminalConnection {
     this.sending = false;
   }
 
+  refresh(): void {
+    if (this.surface === undefined || this.exited) return;
+    this.position = undefined;
+    void this.connect();
+  }
+
   async connect(): Promise<void> {
     if (this.surface === undefined) return;
     this.exited = false;
-    this.lane?.close();
+    const leaving = this.lane;
     this.lane = undefined;
     this.live = false;
     this.publish({ phase: this.size === undefined ? "connecting" : "reconnecting" });
 
     let ticket: string;
     try {
-      ticket = (await this.options.server.call("terminals.connect", {})).ticket;
+      ticket = (
+        await this.options.server.call(
+          "terminals.connect",
+          this.options.server.supports("terminals.connect", "stream_history")
+            ? { stream_history: true }
+            : {},
+        )
+      ).ticket;
     } catch {
+      leaving?.close();
       return this.again();
     }
-    if (this.surface === undefined) return;
+    if (this.surface === undefined) {
+      leaving?.close();
+      return;
+    }
 
     const lane: TerminalLane = new TerminalLane(
       this.options.open(DATA_PATH, TERMINAL_SUBPROTOCOL),
@@ -185,6 +204,7 @@ export class TerminalConnection {
         if (end !== "exited") this.again();
       },
     );
+    if (leaving !== undefined) lane.takeOver(leaving);
     this.lane = lane;
   }
 
@@ -195,7 +215,10 @@ export class TerminalConnection {
 
     switch (frame.type) {
       case "snapshot":
-        void surface?.restore(frame.snapshot.slice());
+        void surface?.restore(frame.snapshot.slice(), frame.size);
+        break;
+      case "history":
+        void surface?.backfill(frame.bytes.slice());
         break;
       case "data":
         void surface?.write(frame.bytes.slice());

@@ -134,11 +134,16 @@ export function pairFailure(outcome: PairResult, name: string): ConnectCopy | un
 export function blockedFix(reason: BlockedReason, host: string): FixCopy {
   switch (reason) {
     case "unpaired":
-    case "other-server":
       return {
         symbol: "qrcode.viewfinder",
         title: `Pair with ${host} again`,
         body: `Scan the pairing code in Nyte › ${SHARE_LOCATION} on ${host}.`,
+      };
+    case "other-server":
+      return {
+        symbol: "arrow.triangle.2.circlepath",
+        title: "Use the Nyte that answers",
+        body: `It already knows this ${DEVICE}, so no pairing code is needed. Chats and drafts saved here stay with ${host}.`,
       };
     case "tailscale-sign-in":
       return {

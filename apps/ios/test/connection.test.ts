@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { displayAddress } from "../src/computers/connection.ts";
-import { createSavedHostStore, parseStoredHosts } from "../src/computers/connection-store.ts";
+import {
+  createSavedHostStore,
+  pairedPlace,
+  parseStoredHosts,
+} from "../src/computers/connection-store.ts";
 import type { SavedHostStorage } from "../src/computers/connection-store.ts";
 
 const ADDRESS = "https://studio.tail1234.ts.net";
@@ -89,5 +93,40 @@ describe("saved hosts", () => {
     await store.remove(laptop.id);
     expect(store.getSnapshot()).toEqual({ kind: "none" });
     expect(storage.text).toBeNull();
+  });
+
+  it("puts a paired host in the place of the saved host with its ID, else of the one at its address", async () => {
+    const storage = memoryStorage();
+    const store = createSavedHostStore(storage);
+    await store.save(studio);
+    await store.save(laptop);
+
+    const renamed = { ...laptop, name: "Laptop", address: "https://laptop-1.tail1234.ts.net" };
+    expect(pairedPlace([studio, laptop], renamed)).toBe(laptop);
+    await store.save(renamed);
+    expect(store.getSnapshot()).toEqual({
+      kind: "saved",
+      hosts: [studio, renamed],
+      active: renamed,
+    });
+
+    const reinstalled = { id: "server_3", name: "Studio", address: ADDRESS };
+    expect(pairedPlace([studio, renamed], reinstalled)).toBe(studio);
+    await store.save(reinstalled);
+    expect(store.getSnapshot()).toEqual({
+      kind: "saved",
+      hosts: [reinstalled, renamed],
+      active: reinstalled,
+    });
+    expect(parseStoredHosts(storage.text ?? "")).toEqual(store.getSnapshot());
+
+    const other = { id: "server_4", name: "Mini", address: "https://mini.tail1234.ts.net" };
+    expect(pairedPlace([reinstalled, renamed], other)).toBeUndefined();
+    await store.save(other);
+    expect(store.getSnapshot()).toEqual({
+      kind: "saved",
+      hosts: [reinstalled, renamed, other],
+      active: other,
+    });
   });
 });

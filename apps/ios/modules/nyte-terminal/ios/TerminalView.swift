@@ -199,9 +199,14 @@ final class TerminalView: ExpoView, UIScrollViewDelegate, UIGestureRecognizerDel
     place()
   }
 
-  func restore(_ snapshot: Data) {
-    guard let screen, screen.restore(snapshot) else { return }
+  func restore(_ snapshot: Data, size: Int) {
+    guard let screen, screen.restore(snapshot, size: size) else { return }
     applyColors()
+    changed()
+  }
+
+  func backfill(_ bytes: Data) {
+    screen?.backfill(bytes)
     changed()
   }
 

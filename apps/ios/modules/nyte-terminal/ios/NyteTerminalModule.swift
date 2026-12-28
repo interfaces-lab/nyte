@@ -35,8 +35,12 @@ public final class NyteTerminalModule: Module {
         view.colors = TerminalColors(colors)
       }
 
-      AsyncFunction("restore") { (view: TerminalView, snapshot: Data) in
-        view.restore(snapshot)
+      AsyncFunction("restore") { (view: TerminalView, snapshot: Data, size: Int) in
+        view.restore(snapshot, size: size)
+      }.runOnQueue(.main)
+
+      AsyncFunction("backfill") { (view: TerminalView, bytes: Data) in
+        view.backfill(bytes)
       }.runOnQueue(.main)
 
       AsyncFunction("write") { (view: TerminalView, bytes: Data) in

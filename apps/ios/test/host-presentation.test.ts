@@ -225,14 +225,44 @@ describe("the host's presentation across the background", () => {
     expect(studio.publishes()).toBe(0);
 
     studio.foreground.set(true);
-    expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.status()).toEqual({ kind: "syncing" });
     vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
-    expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.status()).toEqual({ kind: "syncing" });
     vi.advanceTimersByTime(1);
     expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
     expect(studio.store.get().since).toBe(lost);
     vi.advanceTimersByTime(UNREACHABLE_MS - STATUS_GRACE_MS);
     expect(studio.status()).toEqual({ kind: "away", phase: "unreachable" });
+  });
+
+  it("is syncing, quietly, from the return until the server is heard, then live", () => {
+    const studio = settled();
+    studio.foreground.set(false);
+    studio.store.heard();
+    studio.foreground.set(true);
+
+    expect(studio.status()).toEqual({ kind: "syncing" });
+    expect(statusShown(studio.status())).toBe(false);
+    vi.advanceTimersByTime(UNREACHABLE_MS);
+    expect(studio.status()).toEqual({ kind: "syncing" });
+
+    studio.store.heard();
+    expect(studio.status()).toEqual({ kind: "live" });
+    studio.store.heard();
+    expect(studio.publishes()).toBe(2);
+  });
+
+  it("takes the answer on a new connection after the return as heard", () => {
+    const studio = settled();
+    studio.foreground.set(false);
+    studio.foreground.set(true);
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    expect(studio.status()).toEqual({ kind: "syncing" });
+
+    studio.store.heard();
+    studio.state.set({ ...OPEN });
+    expect(studio.status()).toEqual({ kind: "live" });
   });
 });
 
@@ -263,5 +293,18 @@ describe("awaitingHost", () => {
     expect(awaitingHost({ kind: "away", phase: "unstable" })).toBe(false);
     expect(awaitingHost({ kind: "offline" })).toBe(false);
     expect(awaitingHost({ kind: "blocked", reason: "tailscale-sign-in" })).toBe(false);
+  });
+});
+
+describe("the copy for a host that turned this phone away", () => {
+  it("asks to pair again only when the host no longer knows this phone, and says why", () => {
+    const unpaired = statusCopy({ kind: "blocked", reason: "unpaired" }, "Studio");
+    expect(unpaired.title).toBe("Pair with Studio again to reconnect");
+    expect(unpaired.detail).toContain("Nyte on Studio was set up again");
+    expect(unpaired.detail).toContain("switched between Built-in Tailscale and the Tailscale app");
+
+    const other = statusCopy({ kind: "blocked", reason: "other-server" }, "Studio");
+    expect(other.title).toBe("Another Nyte answers for Studio");
+    expect(other.detail).not.toContain("Pair");
   });
 });

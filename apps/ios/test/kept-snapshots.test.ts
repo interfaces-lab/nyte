@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import type {
   ChatsChange,
   ChatsRow,
@@ -14,7 +15,11 @@ import {
   writeKeptTranscript,
 } from "../src/chat/kept-transcript.ts";
 import { createTranscriptItems } from "../src/chat/transcript-items.ts";
-import { WARM_CHATS, createTranscriptWarmer } from "../src/chat/warm-transcripts.ts";
+import {
+  WARM_CHATS,
+  createTranscriptWarmer,
+  openChatLoading,
+} from "../src/chat/warm-transcripts.ts";
 import type { ReadSnapshot } from "../src/chat/warm-transcripts.ts";
 import { readKeptChats, writeKeptChats } from "../src/inbox/kept-chats.ts";
 import { debounced, keptGroup, utf8Bytes } from "../src/store/kept.ts";
@@ -464,5 +469,81 @@ describe("warming the newest chats' transcripts", () => {
 
     expect(asked).toEqual(["chat_a", "chat_c"]);
     expect(readKeptTranscript(store, "chat_a")).toBeUndefined();
+  });
+
+  it("reads nothing while the open chat loads, and goes on once it has", async () => {
+    const store = storage();
+    const asked: IdChat[] = [];
+    const cancelled: IdChat[] = [];
+    const read: ReadSnapshot = (chat, signal) => {
+      asked.push(chat);
+      if (chat !== "chat_a") return Promise.resolve(snapshot(chat));
+
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          cancelled.push(chat);
+          reject(signal.reason);
+        });
+      });
+    };
+    const warmer = createTranscriptWarmer({ storage: store, read });
+
+    const first = warmer.warm([row("chat_a"), row("chat_b")]);
+    const release = warmer.hold();
+    await first;
+
+    expect(cancelled).toEqual(["chat_a"]);
+    expect(asked).toEqual(["chat_a"]);
+
+    const held = warmer.warm([row("chat_b"), row("chat_c")]);
+    await held;
+
+    expect(asked).toEqual(["chat_a"]);
+
+    release();
+    await vi.waitFor(() => expect(readKeptTranscript(store, "chat_c")).toBeDefined());
+
+    expect(asked).toEqual(["chat_a", "chat_b", "chat_c"]);
+  });
+
+  it("does not read the chat that is open, which keeps its own transcript", async () => {
+    const store = storage();
+    const { asked, read } = reader();
+    const warmer = createTranscriptWarmer({ storage: store, read });
+
+    const close = warmer.skip("chat_a");
+    await warmer.warm([row("chat_a"), row("chat_b")]);
+    close();
+    await warmer.warm([row("chat_a"), row("chat_b")]);
+
+    expect(asked).toEqual(["chat_b", "chat_a"]);
+  });
+
+  it("counts the open chat as loading until its snapshot is as new as its row", () => {
+    const shown: FeedState<ChatsChange> = {
+      status: "ready",
+      data: change([], [], { sequence: "4" }),
+    };
+
+    expect(openChatLoading({ status: "loading" }, row("chat_a"))).toBe(true);
+    expect(openChatLoading({ status: "idle" }, undefined)).toBe(true);
+    expect(openChatLoading(shown, row("chat_a", AT, { sequence: "5" }))).toBe(true);
+    expect(openChatLoading(shown, row("chat_a", AT, { sequence: "4" }))).toBe(false);
+    expect(openChatLoading(shown, undefined)).toBe(false);
+    expect(openChatLoading({ status: "error", message: "gone" }, row("chat_a"))).toBe(false);
+  });
+
+  it("does not start again on release once it was stopped", async () => {
+    const store = storage();
+    const { asked, read } = reader();
+    const warmer = createTranscriptWarmer({ storage: store, read });
+
+    const release = warmer.hold();
+    await warmer.warm([row("chat_a")]);
+    warmer.stop();
+    release();
+    await warmer.warm([]);
+
+    expect(asked).toEqual([]);
   });
 });

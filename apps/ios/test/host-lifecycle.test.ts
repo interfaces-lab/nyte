@@ -120,7 +120,7 @@ describe("the host connection's gate", () => {
 
     tailnet.set(RUNNING);
     await flush();
-    expect(sockets).toEqual(["wss://studio.tail1234.ts.net/api/control"]);
+    expect(sockets).toEqual(["wss://studio.tail1234.ts.net/api/control?hello=1"]);
   });
 
   it("ends the old host's wait when the host switches, and dials only the new one", async () => {
@@ -136,7 +136,7 @@ describe("the host connection's gate", () => {
 
     tailnet.set(RUNNING);
     await flush();
-    expect(sockets).toEqual(["wss://mini.tail1234.ts.net/api/control"]);
+    expect(sockets).toEqual(["wss://mini.tail1234.ts.net/api/control?hello=1"]);
   });
 
   it("waits for nothing once the host is closed", async () => {

@@ -37,7 +37,7 @@ import type { ChatCanvases } from "./canvas-reads.ts";
 import { sameChatStructure } from "./chat-structure.ts";
 import type { ChatStructure } from "./chat-structure.ts";
 import { ChatFolder } from "./reply-links.tsx";
-import { useKeptTranscript } from "./transcript-keeper.ts";
+import { useKeptTranscript, useOpenChatFirst } from "./transcript-keeper.ts";
 
 export type { ChatStructure } from "./chat-structure.ts";
 
@@ -167,6 +167,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
 
   const { listed } = feeds;
   const row = listed.find((candidate) => candidate.id === chat);
+  useOpenChatFirst(feeds.warmer, chat, feed, row);
   const header = snapshot?.chat;
   const parentId = row?.side === true ? undefined : header?.parent?.chat;
   const parentRow = listed.find((candidate) => candidate.id === parentId);

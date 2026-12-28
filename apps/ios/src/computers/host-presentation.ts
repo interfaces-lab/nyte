@@ -17,6 +17,7 @@ export interface HostPresentation {
 }
 
 export interface HostPresentationStore extends Live<HostPresentation> {
+  heard(): void;
   close(): void;
 }
 
@@ -44,6 +45,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
   let timer: ReturnType<typeof setTimeout> | undefined;
   let behind = !sources.foreground.get();
   let returnedAt = -Infinity;
+  let unconfirmed = false;
 
   const clockFrom = (at: number): number => Math.max(at, returnedAt);
 
@@ -74,7 +76,10 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
   const update = (): void => {
     const now = Date.now();
     const front = sources.foreground.get();
-    if (front && behind) returnedAt = now;
+    if (front && behind) {
+      returnedAt = now;
+      unconfirmed = true;
+    }
     behind = !front;
     const state = sources.state.get();
     const raw = rawStatus(state, sources.path.get(), sources.gate.get());
@@ -93,7 +98,9 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
       lostAt ??= now;
     }
 
-    const status = present(raw, now);
+    const presented = present(raw, now);
+    const status: HostStatus =
+      unconfirmed && presented.kind === "live" ? { kind: "syncing" } : presented;
     const next: HostPresentation = {
       status,
       since: status.kind === "live" ? undefined : lostAt,
@@ -122,6 +129,11 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    heard() {
+      if (!unconfirmed) return;
+      unconfirmed = false;
+      update();
     },
     close() {
       clearTimeout(timer);

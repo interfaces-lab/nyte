@@ -7,6 +7,7 @@ final class TerminalScreen {
   private var rowIterator: GhosttyRenderStateRowIterator?
   private var rowCells: GhosttyRenderStateRowCells?
   private var overscan: UInt16 = 0
+  private var filling: SnapshotBackfill?
 
   init?() {
     guard ghostty_render_state_new(nil, &state) == GHOSTTY_SUCCESS,
@@ -19,6 +20,7 @@ final class TerminalScreen {
   }
 
   deinit {
+    filling = nil
     if let rowCells { ghostty_render_state_row_cells_free(rowCells) }
     if let rowIterator { ghostty_render_state_row_iterator_free(rowIterator) }
     if let state { ghostty_render_state_free(state) }
@@ -34,9 +36,19 @@ final class TerminalScreen {
 
   var tracksMouse: Bool { read(GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, as: Bool.self) ?? false }
 
-  func restore(_ snapshot: Data) -> Bool {
+  func restore(_ snapshot: Data, size: Int) -> Bool {
     guard !snapshot.isEmpty else {
+      filling = nil
       ghostty_terminal_reset(terminal)
+      return true
+    }
+
+    if size > snapshot.count {
+      guard let restored = SnapshotBackfill.restore(snapshot, size: size) else { return false }
+      filling = nil
+      ghostty_terminal_free(terminal)
+      terminal = restored.1
+      filling = restored.0
       return true
     }
 
@@ -54,9 +66,14 @@ final class TerminalScreen {
     }
     guard decoded, let restored else { return false }
 
+    filling = nil
     ghostty_terminal_free(terminal)
     terminal = restored
     return true
+  }
+
+  func backfill(_ bytes: Data) {
+    filling?.add(bytes)
   }
 
   func write(_ bytes: Data) {

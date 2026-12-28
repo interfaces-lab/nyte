@@ -75,9 +75,9 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
     save: (host) =>
       update((saved) => {
         const hosts = saved?.hosts ?? [];
-        const next = hosts.some((one) => one.id === host.id)
-          ? hosts.map((one) => (one.id === host.id ? host : one))
-          : [...hosts, host];
+        const place = pairedPlace(hosts, host);
+        const next =
+          place === undefined ? [...hosts, host] : hosts.map((one) => (one === place ? host : one));
         return { kind: "saved", hosts: next, active: host };
       }),
     select: (id) =>
@@ -106,6 +106,13 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
         return active === undefined ? undefined : { kind: "saved", hosts, active };
       }),
   };
+}
+
+/** The saved host a newly paired one takes the place of: the one with its server ID, else the one at its address, where a different Nyte now answers. */
+export function pairedPlace(hosts: readonly SavedHost[], host: SavedHost): SavedHost | undefined {
+  return (
+    hosts.find((one) => one.id === host.id) ?? hosts.find((one) => one.address === host.address)
+  );
 }
 
 const StoredHostsSchema = Type.Object({

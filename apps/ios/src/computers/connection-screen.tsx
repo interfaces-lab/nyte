@@ -25,12 +25,19 @@ import { firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { blockedFix } from "./connect-copy.ts";
-import { displayAddress } from "./connection.ts";
+import { describeError, displayAddress } from "./connection.ts";
 import { GroupedSheet } from "./grouped-sheet.tsx";
 import { openHost } from "./host-actions.ts";
-import { lastSeen, useHost, useHostPresentation, useHostStatus } from "./host-context.tsx";
+import {
+  adoptAnsweringServer,
+  lastSeen,
+  useHost,
+  useHostPresentation,
+  useHostStatus,
+} from "./host-context.tsx";
 import { DEVICE } from "../ui/device.ts";
 import { useSecondClock } from "../ui/second-clock.ts";
+import { toast } from "../ui/toast.tsx";
 import { recoveries } from "./recoveries.ts";
 import { describeRecovery } from "./recovery-log.ts";
 import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
@@ -50,8 +57,8 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const lastRecovery = recovered.findLast((each) => each.steps.open !== undefined);
   const others = hosts.filter((saved) => saved.id !== host.id);
   const signInTitle = tailnetSignInLabel(status);
-  const pairAgain =
-    status.kind === "blocked" && (status.reason === "unpaired" || status.reason === "other-server");
+  const pairAgain = status.kind === "blocked" && status.reason === "unpaired";
+  const adopt = status.kind === "blocked" && status.reason === "other-server";
 
   return (
     <GroupedSheet title={host.name}>
@@ -129,6 +136,17 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             label="Pair Again"
             systemImage="qrcode.viewfinder"
             onPress={() => open("/scan")}
+          />
+        ) : null}
+        {adopt ? (
+          <Button
+            label="Use This Nyte"
+            systemImage="arrow.triangle.2.circlepath"
+            onPress={() =>
+              void adoptAnsweringServer(host).catch((cause: unknown) =>
+                toast.error(describeError(cause)),
+              )
+            }
           />
         ) : null}
         {recovered.length === 0 ? null : (

@@ -4,13 +4,14 @@ import { AppState } from "react-native";
 import { deleteItemAsync, getItem, setItemAsync } from "expo-secure-store";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import type { Connection, Dial, SavedHost } from "@nyte-ai/sdk/connect";
+import { connect } from "@nyte-ai/sdk/server";
 import { attachmentUpload } from "../media/attachment-upload.ts";
 import { discardAttachment } from "../media/files-picker.ts";
-import { openHostStore, wipeHostStore } from "../store/host-store.ts";
+import { copyHostStore, openHostStore, wipeHostStore } from "../store/host-store.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";
 import { controlUrl } from "./connection.ts";
-import { createSavedHostStore } from "./connection-store.ts";
+import { createSavedHostStore, pairedPlace } from "./connection-store.ts";
 import { hostForwards } from "./forwarded-page.ts";
 import type { Forwards } from "./forwards.ts";
 import { hostUpload, serverUrl } from "./host-http.ts";
@@ -86,15 +87,34 @@ export function controlDial(address: string): Dial {
   });
 }
 
+/** Saves a host the phone just paired with in the place of the saved one it replaces, and carries over what that one saved on the phone. */
 export async function savePairedHost(host: SavedHost): Promise<void> {
-  const again = running?.runtime.host.id === host.id;
+  const saved = savedHosts.getSnapshot();
+  const place = saved.kind === "saved" ? pairedPlace(saved.hosts, host) : undefined;
+  const again = place !== undefined && running?.runtime.host.id === place.id;
+  const key = storeKey;
+  const moved = place !== undefined && place.id !== host.id && key !== undefined;
   if (again) stopRunning();
+  if (moved) copyHostStore(place.id, host.id, key);
 
   try {
     await savedHosts.save(host);
   } catch (cause) {
+    if (moved) wipeHostStore(host.id, key);
     if (again && running === undefined) follow();
     throw cause;
+  }
+  if (moved) wipeHostStore(place.id, key);
+}
+
+/** Saves the Nyte that answers at a saved host's address, which already knows this phone, in that host's place. */
+export async function adoptAnsweringServer(host: SavedHost): Promise<void> {
+  const server = connect(controlDial(host.address)());
+  try {
+    const said = await server.call("server.version", {});
+    await savePairedHost({ id: said.id, name: said.name, address: host.address });
+  } finally {
+    server.close();
   }
 }
 
@@ -161,7 +181,14 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
 
   stopRunning();
   const store = openHostStore(host.id, key);
-  const connection = open(controlDial(host.address), {
+  const dial = controlDial(host.address);
+  const heardDial: Dial = (serve) => {
+    const socket = dial(serve);
+    socket.addEventListener("message", () => presentation.heard());
+
+    return socket;
+  };
+  const connection = open(heardDial, {
     server: host.id,
     ready: dialReady(tailnet, host.address),
     outbox: store.outbox,

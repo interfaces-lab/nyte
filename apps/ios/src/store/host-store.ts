@@ -40,6 +40,17 @@ export function wipeHostStore(id: string, encryptionKey: string): void {
   opened.trim();
 }
 
+/** Replaces what the host `to` saved with a copy of what `from` saved, for a host that takes another's place. */
+export function copyHostStore(from: string, to: string, encryptionKey: string): void {
+  const source = openInstance(from, encryptionKey);
+  const target = openInstance(to, encryptionKey);
+  target.clearAll();
+  for (const key of source.getAllKeys()) {
+    const value = source.getString(key);
+    if (value !== undefined) target.set(key, value);
+  }
+}
+
 function openInstance(id: string, encryptionKey: string): MMKV {
   return createMMKV({ id: `nyte.server.${id}`, encryptionKey, encryptionType: "AES-256" });
 }

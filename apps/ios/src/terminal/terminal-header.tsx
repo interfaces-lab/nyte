@@ -97,6 +97,9 @@ export function TerminalMenu({
           <Stack.Toolbar.MenuAction icon="text.cursor" onPress={() => connection.showText()}>
             Select Text…
           </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="arrow.clockwise" onPress={() => connection.refresh()}>
+            Refresh Screen
+          </Stack.Toolbar.MenuAction>
           {onSend === undefined ? null : (
             <Stack.Toolbar.MenuAction icon="text.bubble" onPress={onSend}>
               Send Output to Chat

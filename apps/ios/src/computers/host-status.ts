@@ -208,15 +208,15 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
         title: `Pair with ${host} again to reconnect`,
         headline: "Not paired",
         label: "Not paired",
-        detail: `${host} doesn\u2019t know this ${DEVICE} anymore. It was removed on ${host}, or this ${DEVICE} signed in to Tailscale again. ${SAVED_STAY}`,
+        detail: `${host} doesn\u2019t know this ${DEVICE} anymore. It was removed on ${host}, Nyte on ${host} was set up again, or this ${DEVICE} signed in to Tailscale again or switched between Built-in Tailscale and the Tailscale app. ${SAVED_STAY}`,
       };
     case "other-server":
       return {
         ...blocked,
-        title: `Pair with ${host} again to reconnect`,
+        title: `Another Nyte answers for ${host}`,
         headline: "Another Nyte answered",
         label: "Another server",
-        detail: `A different Nyte answers at ${host}\u2019s address.`,
+        detail: `A different Nyte answers at ${host}\u2019s address, and it already knows this ${DEVICE}. Nyte on ${host} may have been set up again. ${SAVED_STAY}`,
       };
     case "tailscale-sign-in":
       return {
