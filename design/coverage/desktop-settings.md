@@ -372,6 +372,8 @@ States: preset (shared Accent and Contrast rows), custom (Light and Dark tabs in
 | appearance.code-theme-remove | Remove | button | None | click, when an imported theme is chosen | Deletes the imported theme at once; back to Same as Theme | settings/code-theme.tsx:184 |
 | appearance.code-theme-import | Import… | button | None | click | Opens the system file picker (.json, .jsonc, .itermcolors); the theme is added and chosen for its own mode. Failure toast "Couldn't use {file}" | settings/code-theme.tsx:188 |
 | appearance.full-width-chat | Full-width chat | toggle | None | click | Chat column fills the pane | settings/appearance.tsx:813 |
+| appearance.pane-style | Pane Style: Comfortable, Compact | tab | canvas-grid, split-right | click | Comfortable draws panes as inset cards; Compact takes off the inset, gap, radius and shadow in every window | settings/panes.tsx:27 |
+| appearance.pane-header | Pane Header (aria-label Pane header) | select | chevron | click, options Always show, Show on hover | Show on hover takes the header row off chat panes; the title and actions fade in as pills under the pointer | settings/panes.tsx:44 |
 
 ## Font menu
 
@@ -447,6 +449,7 @@ States: ready
 |---|---|---|---|---|---|---|
 | editor.line-numbers | Line numbers | toggle | None | click | Applies in open editors; on by default | settings/editor.tsx:9 |
 | editor.word-wrap | Word wrap | toggle | None | click | Applies in editors and chat code blocks; on by default | settings/editor.tsx:10 |
+| editor.inlay-hints | Inline type hints | toggle | None | click | Shows or hides the language server's parameter names and inferred types in the code; on by default | settings/editor.tsx:26 |
 | editor.outline | Outline | toggle | None | click | Shows or hides symbols beside the editor; on by default | settings/editor.tsx:15 |
 | editor.git-blame | Git blame | toggle | None | click | Shows or hides who last changed the current line; off by default | settings/editor.tsx:20 |
 | editor.confirm-delete | Confirm before deleting files | toggle | None | click | Nyte Code asks, or stops asking, before deleting; on by default | settings/editor.tsx:25 |
