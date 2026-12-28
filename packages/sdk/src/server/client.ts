@@ -60,6 +60,7 @@ export interface Server {
     params: Params<M>,
     options?: CallOptions,
   ): AsyncIterable<Events<M>, Result<M> | undefined>;
+  readonly hello: Promise<Result<"server.version">>;
   readonly closed: Promise<void>;
   close(): void;
 }
@@ -109,7 +110,8 @@ const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 3;
 const COMPACT_HEAD = 64;
-const PATCH_ERROR_MESSAGE = "The server sent an event patch this client can't apply.";
+const HELLO_ID = 0;
+const PATCH_ERROR_MESSAGE = "The server sent an event or event patch this client can't read.";
 const TAG = {
   request: 1,
   cancel: 2,
@@ -166,6 +168,11 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
 
   if (useBinary) socket.binaryType = "arraybuffer";
   opened.promise.catch(() => undefined);
+  const hello = Promise.withResolvers<unknown>();
+  hello.promise.catch(() => undefined);
+  pending.set(HELLO_ID, { done: hello.resolve, failed: hello.reject });
+  const greeted = hello.promise;
+  trustServerType<Promise<Result<"server.version">>>(undefined, greeted);
 
   const shut = (): void => {
     if (closed) return;
@@ -240,7 +247,6 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
         event = JSON.parse(decoder.decode(bytes.subarray(pos)));
         if (tag === TAG.patch) event = applyPatch(call.last, event);
       } catch {
-        if (tag === TAG.event) return;
         cancel(id);
         return call.failed(new ServerError("internal", PATCH_ERROR_MESSAGE));
       }
@@ -471,6 +477,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       }
     },
 
+    hello: greeted,
     closed: done.promise,
     close() {
       shut();

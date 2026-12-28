@@ -50,5 +50,6 @@ export * from "./transcript-turns.ts";
 export * from "./transcript-unread.ts";
 export * from "./turn-groups.ts";
 export * from "./view-kinds.ts";
+export * from "./whole-listing.ts";
 export * from "./whole-result.ts";
 export * from "./whole-text.ts";

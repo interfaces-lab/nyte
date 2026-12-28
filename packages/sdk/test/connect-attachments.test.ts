@@ -83,7 +83,7 @@ function fakeSockets(): {
   };
 }
 
-test("a WebSocket dial names the services it serves in the query, and sends bytes as array buffers", () => {
+test("a WebSocket dial asks for the hello and names the services it serves in the query, and sends bytes as array buffers", () => {
   const sockets = fakeSockets();
   const dial = webSocketDial("wss://studio.tailnet.ts.net/api/control", { create: sockets.create });
 
@@ -93,8 +93,8 @@ test("a WebSocket dial names the services it serves in the query, and sends byte
   serving.send(new Uint8Array([1, 2, 3]).subarray(1));
 
   expect(sockets.made.map((socket) => socket.url)).toEqual([
-    "wss://studio.tailnet.ts.net/api/control",
-    "wss://studio.tailnet.ts.net/api/control?serve=canvas&serve=browser",
+    "wss://studio.tailnet.ts.net/api/control?hello=1",
+    "wss://studio.tailnet.ts.net/api/control?hello=1&serve=canvas&serve=browser",
   ]);
   expect(sockets.made[1]?.binaryType).toBe("arraybuffer");
   expect(sockets.made[1]?.frames).toEqual([new Uint8Array([2, 3])]);

@@ -6,10 +6,13 @@ import { connect } from "./client.ts";
 import type { Server, ServerSocket, Serving } from "./client.ts";
 
 function openSocket(socketPath: string, serve?: readonly string[]): WebSocket {
-  const query = serve?.length
-    ? `?${serve.map((s) => `serve=${encodeURIComponent(s)}`).join("&")}`
-    : "";
-  return new WebSocket(`ws+unix://${socketPath}:/api/control${query}`).on("error", () => undefined);
+  const query = ["hello=1", ...(serve ?? []).map((s) => `serve=${encodeURIComponent(s)}`)].join(
+    "&",
+  );
+  return new WebSocket(`ws+unix://${socketPath}:/api/control?${query}`).on(
+    "error",
+    () => undefined,
+  );
 }
 
 export function dial(socketPath: string, serving?: Serving): Server {

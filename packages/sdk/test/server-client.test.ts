@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { connect, errorCodes, first, ServerError } from "../src/server/client.ts";
+import { connect, errorCodes, first, patchFailed, ServerError } from "../src/server/client.ts";
 import type { ServerSocket } from "../src/server/client.ts";
 
 const encode = new TextEncoder();
@@ -342,6 +342,24 @@ it("never sends TagAck to a server that answers TagAcks with an error, as one fr
   await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
 
   expect(acks()).toEqual([]);
+});
+
+it("fails a watch and cancels it on an unreadable binary event frame, so no later patch applies to the event before it", async () => {
+  const { socket, deliver, sent } = ackingSocket();
+  const server = connect(socket);
+  const iter = server.watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+
+  deliver(binaryJSON(3, 1, { count: 1 }));
+  deliver(binaryFrame(3, 1, encode.encode("{not json")));
+  deliver(binaryJSON(9, 1, [1, { count: [0, 3] }]));
+
+  await expect(first).resolves.toEqual({ done: false, value: { count: 1 } });
+  const failure = await iter.next().catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(ServerError);
+  expect(patchFailed(failure)).toBe(true);
+  expect(sent).toContainEqual(new Uint8Array([2, 1]));
 });
 
 it("names the method in every binary request, as TagRequest (1)", async () => {

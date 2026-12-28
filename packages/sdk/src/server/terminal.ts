@@ -25,7 +25,9 @@ export type TerminalFrame =
       readonly epoch: number;
       readonly offset: number;
       readonly snapshot: Uint8Array;
+      readonly size: number;
     }
+  | { readonly type: "history"; readonly bytes: Uint8Array }
   | { readonly type: "data"; readonly offset: number; readonly bytes: Uint8Array }
   | {
       readonly type: "size";
@@ -47,6 +49,8 @@ const SNAPSHOT = 0x10;
 const DATA = 0x11;
 const SIZE = 0x12;
 const EXIT = 0x13;
+const SCREEN = 0x14;
+const HISTORY = 0x15;
 const WELCOME = 0x81;
 const REJECT = 0x82;
 const MODES: Readonly<Record<SizeMode, number>> = { request: 0, take: 1, give: 2 };
@@ -125,7 +129,23 @@ export function decodeFrame(frame: Uint8Array): TerminalFrame {
     case REJECT:
       return { type: "reject", reason: frame[1] ?? 0 };
     case SNAPSHOT:
-      return { type: "snapshot", epoch: int64(1), offset: int64(9), snapshot: frame.subarray(17) };
+      return {
+        type: "snapshot",
+        epoch: int64(1),
+        offset: int64(9),
+        snapshot: frame.subarray(17),
+        size: frame.length - 17,
+      };
+    case SCREEN:
+      return {
+        type: "snapshot",
+        epoch: int64(1),
+        offset: int64(9),
+        snapshot: frame.subarray(25),
+        size: int64(17),
+      };
+    case HISTORY:
+      return { type: "history", bytes: frame.subarray(1) };
     case DATA:
       return { type: "data", offset: int64(1), bytes: frame.subarray(9) };
     case SIZE:
@@ -169,7 +189,10 @@ export class TerminalLane {
   private epoch = 0;
   private at = -1;
   private acked = -1;
+  private unsent = 0;
   private welcomed = false;
+  private asked = false;
+  private leaving: TerminalLane | undefined;
   private readonly socket: LaneSocket;
 
   constructor(
@@ -186,7 +209,10 @@ export class TerminalLane {
     }
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", () => socket.send(encodeHello(hello)));
-    socket.addEventListener("close", () => onEnd(exited ? "exited" : "closed"));
+    socket.addEventListener("close", () => {
+      this.release();
+      onEnd(exited ? "exited" : "closed");
+    });
     socket.addEventListener("message", ({ data }) => {
       if (!(data instanceof ArrayBuffer)) return;
       let frame: TerminalFrame;
@@ -204,6 +230,7 @@ export class TerminalLane {
         onEnd(new Error(`the server refused the terminal stream (reason ${String(frame.reason)})`));
       }
       if (frame.type !== "welcome") onFrame(frame);
+      if (frame.type === "size" && (frame.answer || !this.asked)) this.release();
       if (this.at - this.acked >= TERMINAL_WINDOW / 4) {
         this.acked = this.at;
         socket.send(encodeAck(this.at));
@@ -216,11 +243,23 @@ export class TerminalLane {
   }
 
   want(columns: number, rows: number, mode: SizeMode): void {
+    this.asked = true;
     this.socket.send(encodeSize(columns, rows, mode));
   }
 
+  /** Keeps `old` open until this lane's first SIZE, or the answer to a SIZE this lane sent, so the view's size claim never lapses between the two. */
+  takeOver(old: TerminalLane): void {
+    this.leaving = old;
+  }
+
   close(): void {
+    this.release();
     this.socket.close();
+  }
+
+  private release(): void {
+    this.leaving?.close();
+    this.leaving = undefined;
   }
 
   private follow(frame: TerminalFrame): void {
@@ -235,6 +274,13 @@ export class TerminalLane {
     if (frame.type === "snapshot") {
       this.epoch = frame.epoch;
       this.at = this.acked = frame.offset;
+      this.unsent = frame.size - frame.snapshot.length;
+    }
+    if (frame.type === "history") {
+      if (frame.bytes.length > this.unsent) {
+        throw new Error(`HISTORY of ${String(frame.bytes.length)} bytes is past the snapshot`);
+      }
+      this.unsent -= frame.bytes.length;
     }
     if (frame.type === "data") {
       if (frame.offset !== this.at) {

@@ -74,9 +74,9 @@ export function webSocketDial(url: string, options: WebSocketDialOptions = {}): 
   const create = options.create ?? ((address: string) => new WebSocket(address));
 
   return (serve = []) => {
-    const query = serve.map((name) => `serve=${encodeURIComponent(name)}`).join("&");
-    return serverSocket(
-      create(query === "" ? url : `${url}${url.includes("?") ? "&" : "?"}${query}`),
+    const query = ["hello=1", ...serve.map((name) => `serve=${encodeURIComponent(name)}`)].join(
+      "&",
     );
+    return serverSocket(create(`${url}${url.includes("?") ? "&" : "?"}${query}`));
   };
 }

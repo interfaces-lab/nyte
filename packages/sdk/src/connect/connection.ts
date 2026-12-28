@@ -181,6 +181,24 @@ function supportedAt(revision: number, method: Method, param?: string): boolean 
 
 const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
+function backoff(failures: number, longest: number): number {
+  const jitter = 0.8 + Math.random() * 0.4;
+  return Math.min(Math.round(FIRST_RETRY_MS * 2 ** (failures - 1) * jitter), longest);
+}
+
+function pause(ms: number, signals: readonly (AbortSignal | undefined)[]): Promise<void> {
+  if (ms === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      for (const signal of signals) signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    for (const signal of signals) signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
 function eventSequence(value: unknown): string | undefined {
   if (typeof value !== "object" || value === null || !("sequence" in value)) return undefined;
   const seq = value.sequence;
@@ -295,13 +313,15 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   };
 
   const hello = (server: Server, signal: AbortSignal): Promise<ServerInfo> =>
-    server.call("server.version", {}, { signal }).catch((cause: unknown) => {
-      if (cause instanceof ServerError && cause.code === "denied" && !closed) {
-        state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
-        throw stopped();
-      }
-      throw cause;
-    });
+    Promise.race([server.hello, server.call("server.version", {}, { signal })]).catch(
+      (cause: unknown) => {
+        if (cause instanceof ServerError && cause.code === "denied" && !closed) {
+          state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
+          throw stopped();
+        }
+        throw cause;
+      },
+    );
 
   const refuseOther = (info: ServerInfo): void => {
     if (options.server === undefined || info.id === options.server) return;
@@ -363,14 +383,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       if (failures > 0 && !skipWait && !halted()) {
         const longest =
           earlyDrops >= UNSTABLE_AFTER_EARLY_DROPS ? LONGEST_UNSTABLE_RETRY_MS : LONGEST_RETRY_MS;
-        const jitter = 0.8 + Math.random() * 0.4;
-        const pause = Math.min(Math.round(FIRST_RETRY_MS * 2 ** (failures - 1) * jitter), longest);
-        retry.set(Date.now() + pause);
+        const wait = backoff(failures, longest);
+        retry.set(Date.now() + wait);
         await new Promise<void>((resolve) => {
           const timer = setTimeout(() => {
             wakeSpent = false;
             retryNow();
-          }, pause);
+          }, wait);
           retryNow = () => {
             clearTimeout(timer);
             retryNow = () => undefined;
@@ -643,11 +662,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
               );
         const nextParams = watchParams(method, params, lastSequence, clearAfter);
         const iter = live.watch(method, nextParams, opts)[Symbol.asyncIterator]();
+        let events = 0;
         try {
           for (;;) {
             const step = await iter.next();
             if (step.done) return step.value;
-            patchFailures = 0;
+            events += 1;
+            if (events > 1) patchFailures = 0;
             if (method === "turns.watch") {
               clearAfter = false;
               const seq = eventSequence(step.value);
@@ -664,10 +685,14 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         if (cause instanceof ServerError && cause.code === "not_found") {
           refuseUnsupported(method, params);
         }
-        if (patchFailed(cause) && methods[method].repeatable === true && patchFailures < 2) {
+        if (patchFailed(cause) && methods[method].repeatable === true) {
           patchFailures += 1;
           lastSequence = undefined;
           clearAfter = true;
+          await pause(patchFailures === 1 ? 0 : backoff(patchFailures - 1, LONGEST_RETRY_MS), [
+            opts?.signal,
+            ending.signal,
+          ]);
           continue;
         }
         onLost(live, method, methods[method].repeatable === true, cause, opts?.signal);

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.ts";
 import type { Connection, Upload } from "../src/connect/index.ts";
 import { first, ServerError } from "../src/server/client.ts";
-import type { ChatsChange, IdChat, StoreFile } from "../src/server/client.ts";
+import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
 import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
@@ -112,6 +112,58 @@ test("a connection says which side to update when the two are too far apart", as
   expect(newer.state.get()).toMatchObject({ fit: "update_client" });
   newer.close();
 });
+
+test("a connection opens on the hello the server sends at connect, with no answer to server.version", async () => {
+  const dial = localSocket(rig.socket);
+  const connection = open(() => withoutFirstAnswer(dial()));
+
+  await opened(connection);
+  expect(connection.state.get()).toMatchObject({ server: { revision: expect.any(Number) } });
+  await expect(connection.call("chats.list", {})).resolves.toMatchObject({
+    chats: expect.any(Array),
+  });
+  connection.close();
+});
+
+function withoutFirstAnswer(socket: ServerSocket): ServerSocket {
+  function addEventListener(type: "open", listener: () => void): void;
+  function addEventListener(type: "close", listener: () => void): void;
+  function addEventListener(
+    type: "message",
+    listener: (event: { readonly data: unknown }) => void,
+  ): void;
+  function addEventListener(
+    type: "open" | "close" | "message",
+    listener: (event: { readonly data: unknown }) => void,
+  ): void {
+    if (type === "message") {
+      socket.addEventListener("message", (event) => {
+        const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : undefined;
+        if (bytes?.[1] === 1 && [4, 5, 6].includes(bytes[0] ?? 0)) return;
+        listener(event);
+      });
+    } else if (type === "close") {
+      socket.addEventListener("close", () => listener({ data: undefined }));
+    } else {
+      socket.addEventListener("open", () => listener({ data: undefined }));
+    }
+  }
+
+  return {
+    get readyState() {
+      return socket.readyState;
+    },
+    get binaryType() {
+      return socket.binaryType;
+    },
+    set binaryType(value) {
+      socket.binaryType = value;
+    },
+    send: (data) => socket.send(data),
+    close: () => socket.close(),
+    addEventListener,
+  };
+}
 
 test("a call or param an older server lacks is refused here, and says why", async () => {
   const told: string[] = [];
