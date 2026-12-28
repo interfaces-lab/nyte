@@ -180,6 +180,16 @@ test("a server that can't keep its text says which, and stops only when the owne
   expect(await calls()).toEqual(["server stop", "server stop", "server stop"]);
 });
 
+test("a server with no runtime named starts on the Node on PATH", async () => {
+  const { command } = await fakeNyte({});
+  const onPath = { ...command, node: undefined };
+
+  await runServer(onPath, "restart");
+  expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
+    `server restart --home ${command.nyteHome}\n`,
+  );
+});
+
 test("a stop that lost the text it was allowed to lose is done", async () => {
   const { command } = await fakeNyte({ state: "running", this_build: "aaa" });
 

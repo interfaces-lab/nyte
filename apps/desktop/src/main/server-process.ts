@@ -22,7 +22,7 @@ export interface ServerStatus {
 export interface ServerCommand {
   readonly nyte: string;
   readonly nyteHome: string;
-  readonly node: string;
+  readonly node: string | undefined;
 }
 
 const printedStatus = Compile(
@@ -90,7 +90,7 @@ function callServer(
   verb: Verb,
   options: readonly ("--if-kept" | "--if-safe" | "--force")[],
 ): Promise<Said> {
-  const node = verb === "stop" ? [] : ["--node", command.node];
+  const node = verb === "stop" || command.node === undefined ? [] : ["--node", command.node];
   const args = ["server", verb, "--home", command.nyteHome, ...node, ...options];
 
   return new Promise((resolve, reject) => {

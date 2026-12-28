@@ -29,6 +29,13 @@ export function ownServer(
   };
 }
 
+/** How a development build reaches the server `pnpm dev:desktop` keeps: the nyte it built, on the Node on PATH. */
+export function devServer(env: NodeJS.ProcessEnv, nyteHome: string): ServerCommand | undefined {
+  const nyte = env["NYTE_EXECUTABLE"];
+
+  return nyte === undefined || nyte === "" ? undefined : { nyte, nyteHome, node: undefined };
+}
+
 /** Starts the server at once. What rarely goes wrong is looked at beside it and put right after. */
 export async function startServer(ports: StartupPorts): Promise<ServerStart> {
   let started = await ports.start();

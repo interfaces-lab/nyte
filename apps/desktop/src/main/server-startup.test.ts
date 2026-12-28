@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ServerStart } from "./server-process.ts";
-import { startServer } from "./server-startup.ts";
+import { devServer, startServer } from "./server-startup.ts";
 
 const FAILED: ServerStart = { kind: "failed", message: "the socket is held" };
 
@@ -72,4 +72,14 @@ test("a server given a runtime macOS won't run is restarted on the app's own", a
   runtime.resolve(false);
   await started;
   expect(seen).toEqual(["start", "restart"]);
+});
+
+test("a development build runs the nyte the dev script built, on the Node on PATH", () => {
+  expect(devServer({ NYTE_EXECUTABLE: "/repo/server/nyte" }, "/tmp/home")).toEqual({
+    nyte: "/repo/server/nyte",
+    nyteHome: "/tmp/home",
+    node: undefined,
+  });
+  expect(devServer({}, "/tmp/home")).toBeUndefined();
+  expect(devServer({ NYTE_EXECUTABLE: "" }, "/tmp/home")).toBeUndefined();
 });

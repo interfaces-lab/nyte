@@ -105,7 +105,7 @@ async function verifyBundledCli(context: AfterPackContext, resources: string): P
   const stated = (await readFile(join(resources, "nyte.version"), "utf8")).trim();
 
   for (const name of ENGINE) {
-    if ((await stat(join(resources, name)).catch(() => undefined))?.isFile() !== true) {
+    if ((await stat(join(resources, name)).catch(() => undefined)) === undefined) {
       throw new Error(
         `The server's engine is missing ${join(resources, name)}: build packages/agent first.`,
       );

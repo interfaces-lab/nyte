@@ -60,7 +60,7 @@ import {
   stopKeeping,
 } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
-import { ownServer, startServer } from "./server-startup.ts";
+import { devServer, ownServer, startServer } from "./server-startup.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsUpdates } from "./settings-verbs.ts";
 import type { SettingsWindowStart } from "./settings-window.ts";
@@ -135,7 +135,9 @@ let hostTray: HostTray | undefined;
 let menus: WindowMenus | undefined;
 let unsent: readonly [channel: string, value: string] | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
-let serverCommand: Promise<ServerCommand> | undefined;
+const devCommand = app.isPackaged ? undefined : devServer(process.env, nyteHome);
+let serverCommand: Promise<ServerCommand> | undefined =
+  devCommand === undefined ? undefined : Promise.resolve(devCommand);
 let stagedBuild: StagedBuild | undefined;
 let stopWatchingStaged: (() => void) | undefined;
 let serverProcess: Pick<HostProbe, "starting" | "failed"> = { starting: false, failed: false };
@@ -748,7 +750,7 @@ async function mayQuit(question: string): Promise<boolean> {
 }
 
 async function stopForQuit(): Promise<boolean> {
-  if (serverCommand === undefined) return true;
+  if (stagedCli === undefined) return true;
 
   try {
     await startup;
@@ -765,7 +767,7 @@ async function stopForQuit(): Promise<boolean> {
 const mayStopWork = serverQuestion(() => serverLink?.server());
 const quitting = quitWithServer({
   stopServer: async () => {
-    if (serverCommand !== undefined && !(await mayStopWork("quit", null))) return false;
+    if (stagedCli !== undefined && !(await mayStopWork("quit", null))) return false;
     updates?.callOff();
     hideWindows();
 
