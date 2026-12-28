@@ -76,6 +76,7 @@ function observeTrust(connection: Connection, path: string): void {
   setPrompts([...prompts, { connection, path }]);
 }
 
+/** Asks once to trust a folder whose own config is withheld, except the home, which the server won't trust. */
 export function TrustOffer({
   connection,
   folder,
@@ -86,9 +87,9 @@ export function TrustOffer({
   readonly catalog: ResourcesCatalog;
 }): null {
   useMountEffect(() => {
-    if (offered.has(folder)) return undefined;
-    let shown = true;
     const top = folder.replace(/\/$/u, "");
+    if (offered.has(folder) || top === catalog.home) return undefined;
+    let shown = true;
     const withheld = catalog.skills.some((skill) => skill.scope === "project")
       ? Promise.resolve(true)
       : Promise.all(
