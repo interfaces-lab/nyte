@@ -56,7 +56,7 @@ export function remoteEndpoint(host: SavedHost): Endpoint {
 
 export function dialer(endpoint: Endpoint): Dial {
   if (endpoint.kind === "local") return localSocket(endpoint.socket);
-  const url = socketUrl(endpoint.url, "/api/control?compress=1");
+  const url = socketUrl(endpoint.url, "/api/control?compress=1&hello=1");
 
   return () => new WebSocket(url);
 }
@@ -84,7 +84,10 @@ export async function openReachableServer(
     const callSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
 
     try {
-      const version = await server.call("server.version", {}, { signal: callSignal });
+      const version = await Promise.race([
+        server.hello,
+        server.call("server.version", {}, { signal: callSignal }),
+      ]);
 
       if (endpoint.kind === "remote" && endpoint.host !== null && version.id !== endpoint.host.id) {
         server.close();
