@@ -46,6 +46,9 @@
 - Stop sends the steers the run had not taken once it has stopped. They stay in the chat meanwhile, instead of moving to the queued tray and back.
 - The workbench's header has the same background as the terminal, file or diff under it. The window's tint showed through the header only.
 - Extensions load from `~/.nyte/agent/extensions`: each `.ts` file, or a folder's `index.ts`, whose default export is an extension adds its tools, commands, settings, prompts and skills. One the server refuses, or that fails to load, is left out and named in the server log; the others still load.
+- A terminal tab's menu has **Refresh Screen**, which draws the terminal again from the server's screen when what it shows has gone wrong. It keeps the terminal's size.
+- A terminal that opens or reconnects shows its screen and takes typing before its scrollback has arrived. The scrollback fills in behind it, newest first.
+- In a large folder, @-mentions offer the files nearest the top at once and the rest once the whole folder is listed; they offered nothing until then. The explorer and Go to File get those files early too, where they had only the top level. Go to File says it is still loading while a search finds nothing among the files so far.
 
 ### iPhone
 
@@ -59,7 +62,12 @@
 - A localhost page's last bytes always arrive. The connection could close before them, which left some pages cut short or blank.
 - A link to `127.0.0.1` or `[::1]` reaches that address on the Mac. It could reach another program that listens on the same port of the other address.
 - A localhost page that is open when you leave Nyte keeps loading for about half a minute, as long as iOS lets the app run: long enough to switch apps and back, or to open the page in Safari.
+- Pairing again with a Mac whose Nyte was set up again replaces its entry in the list, with its unsent messages, drafts and saved chats, instead of adding a second one beside the old one.
+- When a different Nyte answers at a Mac's address and already knows the phone, **Use This Nyte** switches to it without a pairing code. A pairing code is asked for only when the Mac no longer knows the phone, and the status says why.
 - A steer no longer reads as held while the Stop that sends it on is going.
+- Terminal options have **Refresh Screen**, which draws the terminal again from the server's screen. It keeps the terminal's size.
+- A terminal shows its screen and takes typing before its scrollback has arrived, which over a slow connection was most of the wait. The scrollback fills in behind it. It needs a Mac on this version or later.
+- When you come back to Nyte, a chat is no longer marked read, and its timers no longer run, until your Mac has answered. Before, what was on screen counted as live while the connection was still being checked.
 
 ### Server
 
@@ -69,6 +77,11 @@
 - An agent can replace a whole file with its edit tool, so the change shows in the chat as an edit. It was refused before, and agents wrote the file from a shell command instead.
 - An agent that waits for a background job as if it were a subagent is told to read or stop it as a job, and that its result arrives as a message. The error it got before led agents to sleep in a shell command.
 - On models Nyte calls itself, the tool calls of one message run in order when one of them runs a command, changes something or asks you, so a build sees the edit made just before it. Reads and web searches on their own still run at once. Tools of an extension or an MCP server run at once unless the extension sets `execution_mode` to `sequential`.
+- A terminal's SIZE frame says the size is yours on every lane of the client that owns it. A client that attached a second time before leaving, to refresh its screen, was told on the new lane that someone else owned it.
+- `terminals.connect` takes `stream_history`. The lane then sends the screen first in a SCREEN frame (0x14) and the scrollback behind it in HISTORY frames (0x15), between the output, instead of one SNAPSHOT.
+- `desks.change` takes `expect`: panes with the content the caller saw. A pane that shows other content now is a conflict that changes nothing. The desktop names the panes its changes replace, so a chat opened in a pane on another machine is no longer replaced by a change made on an older view of the desk.
+- The first event of `files.watch` in a large folder lists the paths nearest the top and says `partial`; the events after it add the rest until one comes without `partial`.
+- `nyte terminal attach <TERMINAL_ID>` shows a terminal or an agent's background job in the terminal app you run it in, and sends it what you type. It takes that terminal's size only when no other view has sized it. Ctrl+] detaches and leaves the program running; when the program exits, so does `nyte`, with its exit code.
 
 ## v0.4.4 — 2026-12-23
 
