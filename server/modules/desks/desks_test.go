@@ -185,6 +185,34 @@ func TestDesksSurviveARestart(t *testing.T) {
 	}
 }
 
+func TestAReplaceMadeOnAStaleViewIsRefusedWhenThePaneChanged(t *testing.T) {
+	t.Parallel()
+
+	owner := nytetest.New(t).Owner()
+	sent, picked := nytetest.NewID("chat"), nytetest.NewID("chat")
+	for _, chat := range []string{sent, picked} {
+		owner.Call("chats.create", params{"id": chat}).AssertOK()
+	}
+	owner.Call("desks.create", params{"id": "d1", "label": "Main", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertOK()
+	seen := desk(t, owner, "d1")
+	draft := seen["tabs"].([]any)[0].(map[string]any)["layout"].(map[string]any)["root"].(map[string]any)["content"]
+	replace := func(chat string) params {
+		return params{"kind": "pane.replace", "layout": params{"tab": "t1"}, "pane": "p1", "content": params{"kind": "chat", "chat": chat}}
+	}
+	expectDraft := []any{params{"layout": params{"tab": "t1"}, "pane": "p1", "content": draft}}
+
+	owner.Call("desks.change", params{"desk": "d1", "base": seen["revision"], "expect": expectDraft, "ops": []any{replace(sent)}}).AssertOK()
+	before := desk(t, owner, "d1")
+
+	owner.Call("desks.change", params{"desk": "d1", "base": seen["revision"], "expect": expectDraft, "ops": []any{replace(picked)}}).AssertCode(api.CodeConflict)
+	if after := desk(t, owner, "d1"); !reflect.DeepEqual(after, before) {
+		t.Errorf("a refused stale replace changed the desk to\n%s\nwant\n%s", encode(after), encode(before))
+	}
+
+	owner.Call("desks.change", params{"desk": "d1", "expect": []any{params{"layout": params{"tab": "t1"}, "pane": "gone", "content": draft}}, "ops": []any{replace(picked)}}).AssertCode(api.CodeNotFound)
+	owner.Call("desks.change", params{"desk": "d1", "base": seen["revision"], "expect": []any{params{"layout": params{"tab": "t1"}, "pane": "p1", "content": params{"kind": "chat", "chat": sent}}}, "ops": []any{replace(picked)}}).AssertOK()
+}
+
 func chatPane(pane, chat string) params {
 	return params{"kind": "pane", "id": pane, "content": params{"kind": "chat", "chat": chat}}
 }

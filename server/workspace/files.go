@@ -44,6 +44,9 @@ type listing struct {
 	// unreadable is the folders in files that the system keeps the server out of.
 	unreadable []string
 	truncated  bool
+	// partial says the listing is the paths nearest the top of a folder that
+	// is still being walked for the rest.
+	partial bool
 }
 
 type seenPath struct {
@@ -187,7 +190,11 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 				err = fs.ErrNotExist
 			}
 		}
-		if err == nil {
+		if err == nil && last == nil {
+			read, err = t.preview(ctx)
+			changed = read != nil
+		}
+		if err == nil && read == nil {
 			var ignored map[string]bool
 			if ignored, err = Ignored(ctx, t.root, nil); err == nil {
 				if ignored == nil {
@@ -201,7 +208,7 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 				slices.Sort(read.unreadable)
 				read.files, read.ignored = slices.Compact(read.files), slices.Compact(read.ignored)
 				t.rested = time.Now().Add(restFor * time.Since(began))
-				changed = last == nil || last.truncated != read.truncated || !slices.Equal(last.files, read.files) || !slices.Equal(last.ignored, read.ignored) || !slices.Equal(last.unreadable, read.unreadable)
+				changed = last == nil || last.partial || last.truncated != read.truncated || !slices.Equal(last.files, read.files) || !slices.Equal(last.ignored, read.ignored) || !slices.Equal(last.unreadable, read.unreadable)
 			}
 		}
 	} else {
@@ -217,7 +224,51 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 		t.listing = read
 		t.cursor++
 	}
+	t.full = t.full || t.listing.partial
 	return t.listing, t.cursor, nil
+}
+
+const previewLimit = 2_000
+
+// preview lists the paths nearest the top of a folder that holds more than
+// previewLimit, so that they can be sent before the whole folder is walked. It
+// is nil for a smaller folder. Git is asked by its rules alone, as git
+// check-ignore takes a millisecond a path in a large index: a tracked file
+// that a rule names is ignored here until the whole folder is listed.
+func (t *tree) preview(ctx context.Context) (*listing, error) {
+	skipped := systemDirs(t.root)
+	var seen listing
+	seen.walk(t.root, ".", skipped, previewLimit)
+	if !seen.truncated {
+		return nil, nil
+	}
+	names := make([]string, len(seen.files))
+	for i, path := range seen.files {
+		names[i] = strings.TrimSuffix(path, "/")
+	}
+	ignored, err := ignoredAmong(ctx, t.root, names, "--no-index")
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(ignored, skipped)
+	read := &listing{ignored: seen.ignored, partial: true}
+	inIgnored := func(path string) bool {
+		return ancestorMatches(strings.TrimSuffix(path, "/"), func(dir string) bool { return ignored[dir] })
+	}
+	for _, path := range seen.files {
+		switch {
+		case inIgnored(path):
+		case ignored[path]:
+			read.ignored = append(read.ignored, path)
+		default:
+			read.files = append(read.files, path)
+		}
+	}
+	read.unreadable = slices.DeleteFunc(seen.unreadable, func(path string) bool { return ignored[path] || inIgnored(path) })
+	slices.Sort(read.files)
+	slices.Sort(read.ignored)
+	slices.Sort(read.unreadable)
+	return read, nil
 }
 
 func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]struct{}) (*listing, bool, error) {
@@ -306,8 +357,12 @@ func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]s
 
 func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	t.stream.Flush()
-	_, cursor, err := t.current(ctx)
-	return cursor, err
+	for {
+		now, cursor, err := t.current(ctx)
+		if err != nil || !now.partial {
+			return cursor, err
+		}
+	}
 }
 
 // systemDirs is the folders under root that macOS and its apps write to and the

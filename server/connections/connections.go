@@ -31,6 +31,11 @@ const (
 
 const maxInFlight = 1024
 
+const (
+	helloMethod = "server.version"
+	helloID     = "0"
+)
+
 var (
 	liveness     = keepalive.Limits{Quiet: 30 * time.Second, Answer: 15 * time.Second, Stall: 10 * time.Second}
 	drainWithin  = 10 * time.Second
@@ -273,6 +278,10 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		}
 		if query.Get("deflate") == "1" {
 			s.deflate = newStream()
+		}
+		if query.Get("hello") == "1" {
+			result, refused := s.invoke(r.Context(), helloMethod, nil, nil)
+			s.sendResponse(callID{text: helloID}, result, refused)
 		}
 		ended = s.serve(ctx, r.Context(), offer)
 	})

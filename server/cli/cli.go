@@ -183,6 +183,7 @@ func newRoot(e *env) *cobra.Command {
 		profileCommand(e),
 		debugCommand(e),
 		forwardCommand(e),
+		terminalCommand(e),
 		&cobra.Command{
 			Use:   "version",
 			Short: "Print the version",

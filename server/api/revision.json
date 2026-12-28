@@ -1,5 +1,5 @@
 {
-  "revision": 36,
+  "revision": 37,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -112,6 +112,7 @@
     "desks.BenchTab.slot": 3,
     "desks.BenchTab.state": 3,
     "desks.change": 3,
+    "desks.change.params.expect": 37,
     "desks.create": 3,
     "desks.watch": 3,
     "documents.change.params.base": 18,
@@ -190,6 +191,7 @@
     "server.watch.events.unsaved_id": 27,
     "store.Item.job": 9,
     "store.Item.sent_by": 17,
+    "terminals.connect.params.stream_history": 37,
     "tests.Covered.missed": 13,
     "tests.Failure.error": 22,
     "tests.follow": 13,
@@ -198,6 +200,7 @@
     "tests.run.params.missed": 13,
     "tests.run.result.versions": 13,
     "workspace.Change.more_staged": 27,
+    "workspace.FilesChange.partial": 37,
     "workspace.FilesChange.unreadable": 19,
     "workspace.Opened.base": 18,
     "workspace.Opened.id": 27,

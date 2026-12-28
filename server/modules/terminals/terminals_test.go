@@ -990,14 +990,20 @@ func TestALongUnfinishedSequenceStillGivesAScreen(t *testing.T) {
 		t.Errorf("in a 90 KB clipboard sequence, a fresh lane began with a snapshot of %d bytes; want the screen", len(v.snapshot))
 	}
 
-	r.Call("terminals.start", params{"id": flood, "folder": t.TempDir(), "command": `printf 'top\033]52;c;'; head -c 2200000 /dev/zero | tr '\0' A; read line; printf '\007'; read line`, "columns": 80, "rows": 24}).AssertOK()
-	printedUpTo(t, r, flood, 2200000)
+	r.Call("terminals.start", params{"id": flood, "folder": t.TempDir(), "command": `stty -echo; printf 'top\033]52;c;'; head -c 2200000 /dev/zero | tr '\0' A; read line; printf '\007after'; read line`, "columns": 80, "rows": 24}).AssertOK()
+	printed := int64(len("top\033]52;c;") + 2200000)
+	printedUpTo(t, r, flood, printed)
 
 	v := connect(t, r, flood, "phone", "iPhone", 0, -1)
-	r.Call("terminals.write", params{"id": flood, "data": "\r"}).AssertOK()
+	if v.next() != 0x10 || v.at != printed || !strings.HasPrefix(screenOf(t, v.snapshot, ""), "top") {
+		t.Fatalf("in a 2.2 MB clipboard sequence that went quiet, a fresh lane began with a snapshot at %d; want one at once at %d, showing the screen", v.at, printed)
+	}
 
-	if ended := int64(len("top\033]52;c;") + 2200000 + 1); v.next() != 0x10 || v.at < ended || !strings.HasPrefix(screenOf(t, v.snapshot, ""), "top") {
-		t.Errorf("in a 2.2 MB clipboard sequence, a fresh lane began with a snapshot at %d; want one once the sequence ended at %d, showing the screen", v.at, ended)
+	r.Call("terminals.write", params{"id": flood, "data": "\r"}).AssertOK()
+	v.until("after", func() bool { return bytes.HasSuffix(v.out, []byte("after")) })
+
+	if screen := screenOf(t, v.snapshot, string(v.out)); screen != "topafter" {
+		t.Errorf("once the 2.2 MB clipboard sequence ended, the lane's screen reads %q, want topafter", tail([]byte(screen)))
 	}
 }
 

@@ -320,6 +320,22 @@ func TestAConnectionItsAdmissionRefusesIsNotServed(t *testing.T) {
 	}
 }
 
+func TestAClientThatAsksForHelloIsToldServerVersionBeforeItCalls(t *testing.T) {
+	t.Parallel()
+
+	version := func(context.Context, api.Owner, api.None) (text, error) { return text{Text: "v1"}, nil }
+	method := api.Define("server.version", "Say the version.", version)
+	owner := serveAdmitting(t, connections.Owner, slog.New(slog.DiscardHandler), method)
+	stranger := serveAdmitting(t, func(*http.Request, uint64) (api.Caller, error) { return api.Stranger{}, nil }, slog.New(slog.DiscardHandler), method)
+
+	if got, want := next(t, dialQuery(t, owner, "?hello=1")), `response 0 {"text":"v1"}`; got != want {
+		t.Errorf("the first frame after asking for hello is %s, want %s", got, want)
+	}
+	if got, want := next(t, dialQuery(t, stranger, "?hello=1")), "error 0 denied"; got != want {
+		t.Errorf("the hello to a stranger is %s, want %s", got, want)
+	}
+}
+
 func TestTheControlSocketNeverCompresses(t *testing.T) {
 	t.Parallel()
 

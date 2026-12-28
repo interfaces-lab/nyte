@@ -19,6 +19,8 @@ const (
 	frameData     byte = 0x11
 	frameSize     byte = 0x12
 	frameExit     byte = 0x13
+	frameScreen   byte = 0x14
+	frameHistory  byte = 0x15
 
 	ackLength  = 1 + 8
 	wantLength = 1 + 2 + 2 + 1
@@ -29,13 +31,19 @@ const (
 	modeGive    byte = 2
 )
 
-const connectDescription = "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO. It holds the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects. name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it. An after of -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). It then sends frames, each one binary message starting with its type. 0x10 SNAPSHOT holds the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran. On a SNAPSHOT, drop what you hold, restore it into a new emulator and apply output from offset on. 0x11 DATA holds the 64-bit offset of its first byte and then up to 64 KiB of the bytes the program printed, raw. 0x12 SIZE holds the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for. A SIZE comes before any output printed at that size, and in answer to each SIZE you send. Flag 1 says this client owns the size, and flag 2 says the SIZE answers one you sent. 0x13 EXIT holds a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw. It comes after all the output, and the server then closes the stream with 1000. terminals.rerun starts the terminal again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to. The server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so. The program never waits for you. Send 0x12 SIZE with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner, and the terminal takes your size. request makes you the owner only when no client has claimed the size, and otherwise changes nothing. give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write."
+const connectDescription = "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO. It holds the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects. name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it. An after of -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). It then sends frames, each one binary message starting with its type. 0x10 SNAPSHOT holds the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran. On a SNAPSHOT, drop what you hold, restore it into a new emulator and apply output from offset on. With stream_history, the server sends 0x14 SCREEN in place of SNAPSHOT, so you can draw and type before the scrollback arrives. SCREEN holds the epoch and offset, the size of the whole snapshot as a 64-bit integer, and then the snapshot's first bytes, through its READY record: restore those with a libghostty snapshot decoder's ready step and apply output from offset on. 0x15 HISTORY frames carry the rest of the snapshot in order, newest scrollback first, between the other frames, until the sizes add up. Each HISTORY ends between two records, so decode the records of a HISTORY once the next one has come, or all of them once the last has: the decoder reads a record's header ahead. A SIZE that changes the columns waits until all the HISTORY is sent, because a decoder drops scrollback of another width. 0x11 DATA holds the 64-bit offset of its first byte and then up to 64 KiB of the bytes the program printed, raw. 0x12 SIZE holds the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for. A SIZE comes before any output printed at that size, and in answer to each SIZE you send. Flag 1 says this client owns the size, and flag 2 says the SIZE answers one you sent. 0x13 EXIT holds a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw. It comes after all the output, and the server then closes the stream with 1000. terminals.rerun starts the terminal again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to. The server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so. The program never waits for you. Send 0x12 SIZE with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner, and the terminal takes your size. request makes you the owner only when no client has claimed the size, and otherwise changes nothing. give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write."
 
 type Ticket struct {
 	api.Object
 
 	Ticket  string    `json:"ticket" jsonschema:"redeem it once on /api/data"`
 	Expires time.Time `json:"expires" jsonschema:"when the ticket can no longer be redeemed"`
+}
+
+type connectParams struct {
+	api.Object
+
+	StreamHistory bool `json:"stream_history,omitzero" jsonschema:"send the screen in a SCREEN frame first and the scrollback behind it in HISTORY frames, in place of one SNAPSHOT"`
 }
 
 type lane struct {
@@ -47,6 +55,10 @@ type lane struct {
 	at, acked int64
 
 	heard bool
+
+	streams        bool
+	history        []byte
+	historyColumns uint16
 
 	acknowledged chan struct{}
 }
@@ -66,12 +78,14 @@ type hello struct {
 	after    int64
 }
 
-func (t *Terminals) connect(ctx context.Context, _ api.Owner, _ api.None) (Ticket, error) {
+func (t *Terminals) connect(ctx context.Context, _ api.Owner, p connectParams) (Ticket, error) {
 	if t.data == nil {
 		return Ticket{}, errors.New("this server has no /api/data")
 	}
 
-	ticket, expires := t.data.IssueMessages(api.Connection(ctx), data.Terminal, t.serveLane)
+	ticket, expires := t.data.IssueMessages(api.Connection(ctx), data.Terminal, func(ctx context.Context, raw []byte, conn *data.Messages) {
+		t.serveLane(ctx, raw, conn, p)
+	})
 
 	return Ticket{Ticket: ticket.String(), Expires: expires}, nil
 }
@@ -105,7 +119,7 @@ func parseHello(raw []byte) (hello, error) {
 	return h, nil
 }
 
-func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messages) {
+func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messages, p connectParams) {
 	hello, err := parseHello(raw)
 	if err != nil {
 		conn.Reset(err.Error())
@@ -118,7 +132,7 @@ func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messag
 		return
 	}
 
-	l := &lane{client: hello.client, name: hello.name, at: -1, acknowledged: make(chan struct{}, 1)}
+	l := &lane{client: hello.client, name: hello.name, at: -1, streams: p.StreamHistory, acknowledged: make(chan struct{}, 1)}
 	if hello.after >= 0 && hello.epoch == term.Epoch {
 		l.at, l.acked = hello.after, hello.after
 	}
@@ -180,25 +194,19 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 
 	if l.at < first || l.at > term.end {
 		at := term.end - int64(term.heldLen)
-		frame = append(frame, frameSnapshot)
-		frame = binary.LittleEndian.AppendUint64(frame, uint64(term.Epoch)) //nolint:gosec // Epochs are positive.
-		frame = binary.LittleEndian.AppendUint64(frame, uint64(at))         //nolint:gosec // Offsets are positive.
 
-		switch {
-		case term.finished != nil:
-			var err error
+		var err error
+		if l.streams {
+			frame, err = term.appendScreen(frame, l, at)
+		} else {
+			frame = append(frame, frameSnapshot)
+			frame = binary.LittleEndian.AppendUint64(frame, uint64(term.Epoch)) //nolint:gosec // Epochs are positive.
+			frame = binary.LittleEndian.AppendUint64(frame, uint64(at))         //nolint:gosec // Offsets are positive.
+			frame, err = term.appendSnapshot(frame)
+		}
 
-			frame, err = term.finished.appendSnapshot(frame)
-			if err != nil {
-				return frame[:0], err
-			}
-		case term.screen != nil:
-			var err error
-
-			frame, err = term.snapshotInto(frame)
-			if err != nil && !term.done {
-				return frame[:0], errMidSequence
-			}
+		if err != nil {
+			return frame[:0], err
 		}
 
 		l.at, l.acked, seen.sized = at, at, false
@@ -208,10 +216,15 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 
 	now := shown{columns: term.Columns, rows: term.Rows, name: machine, sized: true}
 	if owner := term.owner(); owner != nil {
-		now.yours, now.name = owner == l, owner.name
+		now.yours, now.name = owner.client == l.client, owner.name
 	}
 
-	if l.at >= term.resized && (*seen != now || l.heard) {
+	sizeDue := l.at >= term.resized && (*seen != now || l.heard)
+	if sizeDue && len(l.history) > 0 && now.columns != l.historyColumns {
+		return l.appendHistory(frame), nil
+	}
+
+	if sizeDue {
 		flags := boolByte(now.yours)
 		if l.heard {
 			flags |= 2
@@ -233,19 +246,25 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 			upTo = min(upTo, term.resized)
 		}
 
-		if upTo <= l.at {
+		if upTo > l.at {
+			frame = append(frame, frameData)
+			frame = binary.LittleEndian.AppendUint64(frame, uint64(l.at)) //nolint:gosec // Offsets are positive.
+			frame, err := term.appendLog(frame, int(l.at-first), int(upTo-first))
+			if err != nil {
+				return frame[:0], err
+			}
+
+			l.at = upTo
+
 			return frame, nil
 		}
+	}
 
-		frame = append(frame, frameData)
-		frame = binary.LittleEndian.AppendUint64(frame, uint64(l.at)) //nolint:gosec // Offsets are positive.
-		frame, err := term.appendLog(frame, int(l.at-first), int(upTo-first))
-		if err != nil {
-			return frame[:0], err
-		}
+	if len(l.history) > 0 {
+		return l.appendHistory(frame), nil
+	}
 
-		l.at = upTo
-
+	if l.at < term.end {
 		return frame, nil
 	}
 

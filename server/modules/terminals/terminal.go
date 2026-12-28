@@ -70,6 +70,8 @@ type terminal struct {
 	finished *finishedScreen
 	heldBuf  [utf8.UTFMax]byte
 	heldLen  int
+	atLimit  []byte
+	room     int
 
 	scanner oscScanner
 	found   []sequence
@@ -154,7 +156,7 @@ func (term *terminal) closeResources() {
 		term.screen.Close()
 		term.screen = nil
 	}
-	term.finished = nil
+	term.finished, term.atLimit = nil, nil
 }
 
 func (t *Terminals) run(term *terminal) {
@@ -235,7 +237,7 @@ func (t *Terminals) run(term *terminal) {
 	term.done = true
 
 	if term.screen != nil && term.heldLen > 0 {
-		term.screen.VTWrite(term.heldBuf[:term.heldLen])
+		term.feed(term.heldBuf[:term.heldLen])
 	}
 
 	term.heldLen = 0
@@ -312,18 +314,18 @@ func (term *terminal) record(output []byte) {
 			if rem := partial(join[:n]); rem > 0 {
 				cut := n - rem
 				if cut > 0 {
-					term.screen.VTWrite(join[:cut])
+					term.feed(join[:cut])
 				}
 				if take == len(rest) {
 					term.heldLen = copy(term.heldBuf[:], join[cut:n])
 					rest = nil
 				} else {
 					term.heldLen = 0
-					term.screen.VTWrite(join[cut:n])
+					term.feed(join[cut:n])
 					rest = rest[take:]
 				}
 			} else {
-				term.screen.VTWrite(join[:n])
+				term.feed(join[:n])
 				term.heldLen = 0
 				rest = rest[take:]
 			}
@@ -333,7 +335,7 @@ func (term *terminal) record(output []byte) {
 			rem := partial(rest)
 			cut := len(rest) - rem
 			if cut > 0 {
-				term.screen.VTWrite(rest[:cut])
+				term.feed(rest[:cut])
 			}
 			term.heldLen = copy(term.heldBuf[:], rest[cut:])
 		}
@@ -349,6 +351,29 @@ func (term *terminal) record(output []byte) {
 	term.lastOutput = time.Now()
 	term.compressed = false
 	term.wake()
+}
+
+func (term *terminal) feed(output []byte) {
+	for len(output) > term.room {
+		held, err := term.screen.ContinuationBuf(nil)
+		if err != nil && !errors.Is(err, libghostty.ErrOutOfSpace) {
+			break
+		}
+
+		term.atLimit, term.room = nil, continuationLimit-held
+		if term.room == 0 {
+			term.atLimit, _ = term.screen.Snapshot()
+
+			break
+		}
+
+		cut := min(len(output), term.room)
+		term.screen.VTWrite(output[:cut])
+		output, term.room = output[cut:], term.room-cut
+	}
+
+	term.room = max(0, term.room-len(output))
+	term.screen.VTWrite(output)
 }
 
 func (term *terminal) heard(seq sequence) {
@@ -470,6 +495,27 @@ func partial(output []byte) int {
 	}
 
 	return 0
+}
+
+func (term *terminal) appendSnapshot(dst []byte) ([]byte, error) {
+	switch {
+	case term.finished != nil:
+		return term.finished.appendSnapshot(dst)
+	case term.screen != nil:
+		snapshot, err := term.snapshotInto(dst)
+
+		switch {
+		case err == nil:
+		case term.atLimit != nil:
+			snapshot = append(snapshot, term.atLimit...)
+		case !term.done:
+			return snapshot, errMidSequence
+		}
+
+		return snapshot, nil
+	}
+
+	return dst, nil
 }
 
 func (term *terminal) snapshotInto(dst []byte) ([]byte, error) {

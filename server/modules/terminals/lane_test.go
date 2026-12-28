@@ -32,6 +32,9 @@ type viewer struct {
 	sizes    int
 	answers  int
 	snapshot []byte
+	whole    int
+	screen   int
+	frames   []byte
 	exited   bool
 	code     *int32
 	exitAt   int64
@@ -47,7 +50,13 @@ type sized struct {
 func connect(t *testing.T, owner *nytetest.Client, term, client, name string, epoch, after int64) *viewer {
 	t.Helper()
 
-	ticket := owner.Call("terminals.connect", params{}).Decode[terminals.Ticket]("")
+	return dial(t, owner, params{}, term, client, name, epoch, after)
+}
+
+func dial(t *testing.T, owner *nytetest.Client, asked params, term, client, name string, epoch, after int64) *viewer {
+	t.Helper()
+
+	ticket := owner.Call("terminals.connect", asked).Decode[terminals.Ticket]("")
 
 	hello := binary.LittleEndian.AppendUint64(nil, uint64(epoch))
 	hello = binary.LittleEndian.AppendUint64(hello, uint64(after))
@@ -76,12 +85,26 @@ func (v *viewer) next() byte {
 		v.t.Fatalf("reading the terminal's frames: %v", err)
 	}
 
+	v.frames = append(v.frames, frame[0])
+
 	switch frame[0] {
 	case 0x10:
 		v.epoch, v.at = int64(binary.LittleEndian.Uint64(frame[1:])), int64(binary.LittleEndian.Uint64(frame[9:]))
 		v.acked = v.at
 		v.snapshot, v.out = frame[17:], nil
 		v.snapshots++
+	case 0x14:
+		v.epoch, v.at = int64(binary.LittleEndian.Uint64(frame[1:])), int64(binary.LittleEndian.Uint64(frame[9:]))
+		v.acked = v.at
+		v.whole = int(binary.LittleEndian.Uint64(frame[17:]))
+		v.snapshot, v.out = frame[25:], nil
+		v.screen = len(v.snapshot)
+		v.snapshots++
+	case 0x15:
+		v.snapshot = append(v.snapshot, frame[1:]...)
+		if len(v.snapshot) > v.whole {
+			v.t.Fatalf("HISTORY brought the snapshot to %d bytes, past the %d SCREEN announced", len(v.snapshot), v.whole)
+		}
 	case 0x11:
 		if at := int64(binary.LittleEndian.Uint64(frame[1:])); at != v.at {
 			v.t.Fatalf("DATA starts at %d, after output that ended at %d", at, v.at)
@@ -325,6 +348,41 @@ func TestTheSizeFollowsItsOwner(t *testing.T) {
 	check("the owner is back", back.want(50, 20, 0), sized{50, 20, true, "iPhone"}, [2]uint16{50, 20})
 
 	check("the phone gives it back", back.want(50, 20, 2), sized{80, 24, false, machine}, [2]uint16{80, 24})
+}
+
+func TestAViewThatAttachesAgainBeforeLeavingKeepsTheSize(t *testing.T) {
+	t.Parallel()
+
+	owner := nytetest.New(t).Owner()
+	term := newID()
+
+	owner.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "cat", "columns": 80, "rows": 24}).AssertOK()
+
+	old := connect(t, owner, term, "phone", "iPhone", 0, -1)
+	old.sized()
+	old.want(50, 20, 1)
+
+	fresh := connect(t, owner, term, "phone", "iPhone", 0, -1)
+	fresh.sized()
+	if want := (sized{50, 20, true, "iPhone"}); fresh.size != want {
+		t.Errorf("the view's second lane began with SIZE %+v, want %+v", fresh.size, want)
+	}
+
+	if got, want := fresh.want(50, 20, 0), (sized{50, 20, true, "iPhone"}); got != want {
+		t.Errorf("the second lane's request was answered with %+v, want %+v", got, want)
+	}
+
+	if err := old.conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := fresh.want(50, 20, 0), (sized{50, 20, true, "iPhone"}); got != want {
+		t.Errorf("after the first lane left, SIZE says %+v, want %+v", got, want)
+	}
+
+	if listed := sizeOf(t, owner, term); listed != [2]uint16{50, 20} {
+		t.Errorf("after the first lane left, the terminal is %v, want 50 by 20", listed)
+	}
 }
 
 func TestARerunStartsTheCommandAgainInPlace(t *testing.T) {

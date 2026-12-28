@@ -17,6 +17,7 @@ type FilesChange struct {
 	Removed    []string `json:"removed,omitzero" jsonschema:"the paths neither listed nor ignored any more"`
 	Unreadable []string `json:"unreadable,omitzero" jsonschema:"every folder in files that couldn't be read, so what it holds isn't listed"`
 	Truncated  bool     `json:"truncated,omitzero"`
+	Partial    bool     `json:"partial,omitzero" jsonschema:"the folder is still being listed: the paths so far are the ones nearest the top, and the events after this one add the rest until one comes without partial"`
 }
 
 func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
@@ -37,9 +38,9 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 			leftIgnored, ignored := difference(sent.ignored, now.ignored)
 			gone, _ := difference(leftFiles, ignored)
 			goneIgnored, _ := difference(leftIgnored, files)
-			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Unreadable: now.unreadable, Truncated: now.truncated}
+			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Unreadable: now.unreadable, Truncated: now.truncated, Partial: now.partial}
 			slices.Sort(event.Removed)
-			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 || !slices.Equal(now.unreadable, sent.unreadable) {
+			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 || !slices.Equal(now.unreadable, sent.unreadable) || now.partial != sent.partial {
 				if err := emit(event); err != nil {
 					return api.None{}, err
 				}
@@ -47,6 +48,9 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 			}
 		}
 		sent = now
+		if now.partial {
+			continue
+		}
 		if err := waitSettled(ctx, wake); err != nil {
 			return api.None{}, err
 		}
@@ -78,6 +82,9 @@ func (w *Workspace) Listed(ctx context.Context, folder string) (files []string, 
 	defer release()
 	t.stream.Flush()
 	now, _, _, err := w.latest(ctx, t)
+	for err == nil && now.partial {
+		now, _, _, err = w.latest(ctx, t)
+	}
 	if err != nil {
 		return nil, false, err
 	}

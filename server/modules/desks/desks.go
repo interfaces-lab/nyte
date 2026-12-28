@@ -57,9 +57,17 @@ type createParams struct {
 type changeParams struct {
 	api.Object
 
-	Desk string `json:"desk"`
-	Base *int64 `json:"base,omitzero" jsonschema:"the revision the ops were made against; advisory, since ops name IDs and apply to whatever the desk holds now"`
-	Ops  []Op   `json:"ops"`
+	Desk   string  `json:"desk"`
+	Base   *int64  `json:"base,omitzero" jsonschema:"the revision the ops were made against; advisory, since ops name IDs and apply to whatever the desk holds now"`
+	Expect []Shown `json:"expect,omitzero" jsonschema:"panes with the content the caller saw them show, checked before any op applies. When a pane shows other content now, the call is refused as conflict; when it is gone, as not_found. Name the panes your pane.replace ops change, so a change made elsewhere since is not lost"`
+	Ops    []Op    `json:"ops"`
+}
+
+// Shown is a pane and the content a caller saw it show, for desks.change to check.
+type Shown struct {
+	Layout  Target  `json:"layout"`
+	Pane    string  `json:"pane"`
+	Content Content `json:"content"`
 }
 
 type changeResult struct {
@@ -187,6 +195,11 @@ func (d *Desks) change(ctx context.Context, _ api.Owner, p changeParams) (change
 			return nil, err
 		}
 		desk := desks[at]
+		for _, want := range p.Expect {
+			if err := checkShown(&desk, want); err != nil {
+				return nil, err
+			}
+		}
 		for i, op := range p.Ops {
 			if err := apply(&desk, op); err != nil {
 				refused, _ := errors.AsType[*api.Error](err)
@@ -198,6 +211,22 @@ func (d *Desks) change(ctx context.Context, _ api.Owner, p changeParams) (change
 		return desks, nil
 	})
 	return result, err
+}
+
+func checkShown(d *Desk, want Shown) error {
+	l, _, err := layoutOf(d, want.Layout)
+	if err != nil {
+		return err
+	}
+	pane, ok := findPane(l.Root, want.Pane)
+	if !ok {
+		return fail(api.CodeNotFound, "the layout has no pane %q", want.Pane)
+	}
+	have := pane.Content
+	if have.Kind != want.Content.Kind || have.Chat != want.Content.Chat || have.Draft != want.Content.Draft || have.Slot != want.Content.Slot {
+		return fail(api.CodeConflict, "pane %s shows %s now, not %s: the desk changed since you read it; read it again", pane.ID, have, want.Content)
+	}
+	return nil
 }
 
 func (d *Desks) Forget(ctx context.Context, tx *store.Tx, gone store.Gone) error {

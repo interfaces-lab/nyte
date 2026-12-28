@@ -949,6 +949,11 @@ export interface DesksRefs {
   chat?: IdChat;
   terminal?: IdTerminal;
 }
+export interface DesksShown {
+  layout: DesksTarget;
+  pane: string;
+  content: DesksContent;
+}
 export type DesksSize = number | {
   px: number;
 };
@@ -1787,6 +1792,7 @@ export interface WorkspaceFilesChange {
   removed?: string[];
   unreadable?: string[];
   truncated?: boolean;
+  partial?: boolean;
 }
 export interface WorkspaceFound {
   path: string;
@@ -3048,6 +3054,7 @@ export interface Methods {
     params: {
       desk: string;
       base?: number;
+      expect?: DesksShown[];
       ops: DesksOp[];
     };
     result: {
@@ -4390,7 +4397,9 @@ export interface Methods {
     result: {};
   };
   "terminals.connect": {
-    params: {};
+    params: {
+      stream_history?: boolean;
+    };
     result: TerminalsTicket;
   };
   "terminals.input": {
@@ -5209,6 +5218,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "desks.change": {
     "since": 3,
+    "params": {
+      "expect": 37
+    },
     "ordered": true
   },
   "desks.create": {
@@ -5635,7 +5647,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "terminals.connect": {},
+  "terminals.connect": {
+    "params": {
+      "stream_history": 37
+    }
+  },
   "terminals.input": {},
   "terminals.read": {
     "repeatable": true
@@ -5714,4 +5730,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":36,"oldestServer":0} as const;
+export const api = {"revision":37,"oldestServer":0} as const;

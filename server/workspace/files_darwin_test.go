@@ -1692,6 +1692,35 @@ func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	}
 }
 
+func TestFilesWatchListsALargeFolderFromTheTopFirst(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	r.Write(".gitignore", "*.log\nbuild/\n")
+	r.Write("build/out.js", "built")
+	r.Write("pkg00/debug.log", "ignore")
+	for pkg := range 30 {
+		for file := range 100 {
+			r.Write(fmt.Sprintf("pkg%02d/deep/file%03d.ts", pkg, file), "x")
+		}
+	}
+
+	tree := nytetest.New(t).Owner().Watch("files.watch", params{"folder": r.Dir})
+	first := tree.Next().Missing("from").Equals("partial", true).Decode[workspace.FilesChange]("")
+	if !slices.Contains(first.Files, "pkg29/") || !slices.Contains(first.Files, ".gitignore") || !slices.Equal(first.Ignored, []string{"build/", "pkg00/debug.log"}) {
+		t.Fatalf("the first event lists %q, ignoring %q; want every path at the top, with build/ ignored", first.Files, first.Ignored)
+	}
+	if slices.Contains(first.Files, "pkg29/deep/file099.ts") || slices.Contains(first.Files, "build/out.js") {
+		t.Fatalf("the first event lists %d paths, the deepest among them; want only those nearest the top", len(first.Files))
+	}
+
+	rest := tree.Next().Equals("from", first.Cursor).Missing("partial").Missing("removed").Decode[workspace.FilesChange]("")
+	files, ignored := onDisk(t, r.Dir, r)
+	listed := slices.Sorted(slices.Values(slices.Concat(first.Files, rest.Files)))
+	if !slices.Equal(listed, files) || !slices.Equal(slices.Concat(first.Ignored, rest.Ignored), ignored) {
+		t.Errorf("the two events list %d paths, ignoring %q; want the %d on disk, ignoring %q", len(listed), slices.Concat(first.Ignored, rest.Ignored), len(files), ignored)
+	}
+}
+
 func TestFilesWatchNamesTheFoldersItCannotRead(t *testing.T) {
 	t.Parallel()
 	folder := realTempDir(t)
