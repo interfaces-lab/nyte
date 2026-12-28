@@ -185,7 +185,7 @@ test("the composer goes on answering through a questionnaire, one question after
     ],
   });
 
-  await typeAnswer(host, "orders");
+  await typeInComposer(host, "orders");
   await submit(mainComposer(host));
   expect(mainComposer(host).textContent).toContain("Answering the question");
   await typeInComposer(host, "East");
@@ -210,6 +210,7 @@ test("while the agent waits for an answer, the composer says a message waits too
     });
   const says = async (fake: Fake, record: ReturnType<typeof question>): Promise<boolean> => {
     const host = await render(fake, { chats: [agent], activityRecords: [record] });
+    await press(buttonNamed(host, "Stop Answering"));
 
     return mainComposer(host).textContent.includes(
       "Messages wait while the agent waits for your answer.",
@@ -233,7 +234,7 @@ test("an answer typed in the composer replaces a single choice, and a choice rep
 
   const chosenLast = fakeConnection({ snapshot: snapshot() });
   const chosenHost = await render(chosenLast, { activityRecords: [question(false)] });
-  await typeAnswer(chosenHost, "DuckDB");
+  await typeInComposer(chosenHost, "DuckDB");
   await choose(chosenHost, "SQLite");
   expect(composerField(chosenHost).textContent).toBe("");
   expect(composerField(chosenHost).dataset["placeholder"]).toBe(ORDINARY);
@@ -248,7 +249,7 @@ test("an answer typed in the composer joins the choices of a multiple-choice que
   const host = await render(fake, { activityRecords: [question(true)] });
 
   await choose(host, "Postgres");
-  await typeAnswer(host, "DuckDB");
+  await typeInComposer(host, "DuckDB");
   await submit(mainComposer(host));
 
   expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres", "DuckDB"]] }]);
@@ -261,7 +262,7 @@ test("the composer keeps the keyboard while an answer is sent, and brings back o
     answer: (method) => (method === "activity.act" ? answered.promise : undefined),
   });
   const host = await render(fake, { activityRecords: [question(false)] });
-  await typeAnswer(host, "DuckDB");
+  await typeInComposer(host, "DuckDB");
   act(() => composerField(host).focus());
   await submit(mainComposer(host));
 

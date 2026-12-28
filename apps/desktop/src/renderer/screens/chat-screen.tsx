@@ -435,7 +435,12 @@ function ChatView({
   const composerEmpty =
     queuedEdit === undefined &&
     draftEmpty(composerView.document.text, composerView.attachments.length);
-  const answerField = useAnswerField(questions, owner, typeDraft);
+  const answerField = useAnswerField(
+    questions,
+    owner,
+    composerEmpty && intake.reading.length === 0,
+    typeDraft,
+  );
   const { answering } = answerField;
   const steers = held || runningPreference(modelsView, snapshot?.chat.model) === "steer";
   const steerQueued =
@@ -876,7 +881,7 @@ function ChatView({
                     keptFiles: queuedEdit?.kept,
                     onKeptFileRemove: (file: StoreFile) =>
                       patchDraft({ kind: "removed-kept", file }),
-                    attachmentBusy: intake.reads !== 0,
+                    reading: intake.reading,
                     attachmentError:
                       intake.error ??
                       (activeRun?.status === "unresponsive" ? STILL_STOPPING : undefined),

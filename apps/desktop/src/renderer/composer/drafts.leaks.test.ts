@@ -4,7 +4,7 @@ import { resolveObjectURL } from "node:buffer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { trackResources } from "../../../test/resource-balance.ts";
 import type { ResourceBalance } from "../../../test/resource-balance.ts";
-import { attachComposerFiles } from "./composer-files.ts";
+import { attachComposerFiles, readingImages } from "./composer-files.ts";
 import { ComposerDrafts } from "./drafts.ts";
 
 let balance: ResourceBalance;
@@ -31,10 +31,10 @@ async function pasted(
   name: string,
   bytes = 512 * 1024,
 ): Promise<Awaited<ReturnType<typeof attachComposerFiles>>["attachments"]> {
-  const attached = await attachComposerFiles({
-    files: [{ kind: "file", file: new File([new Uint8Array(bytes)], name, { type: "image/png" }) }],
-    upload,
-  });
+  const files = [
+    { kind: "file" as const, file: new File([new Uint8Array(bytes)], name, { type: "image/png" }) },
+  ];
+  const attached = await attachComposerFiles({ files, reading: readingImages(files), upload });
 
   return attached.attachments;
 }

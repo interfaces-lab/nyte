@@ -24,17 +24,25 @@ const EMPTY: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd
 const fieldKey = (dock: QuestionDock, index: number): string =>
   `${dock.record.id}:${String(index)}`;
 
-/** The composer answers a question only after the owner chose Type Answer for it. */
+/** The composer answers a question that arrives while it is empty, and one the owner chose Type Answer for. */
 export function useAnswerField(
   dock: QuestionDock | undefined,
   owner: DraftOwner,
+  messageEmpty: boolean,
   changeMessage: (document: ComposerDocumentState) => void,
 ): AnswerField {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [asked, setAsked] = useState<string>();
 
   if (dock?.ownWords !== true) return { dock, answering: undefined, open: undefined };
   const field = fieldKey(dock, dock.current);
   const open = (key: string): void => setOpened((current) => new Set([...current, key]));
+
+  if (asked !== dock.record.id) {
+    setAsked(dock.record.id);
+
+    if (messageEmpty) open(field);
+  }
   const close = (): void =>
     setOpened((current) => new Set([...current].filter((key) => key !== field)));
 

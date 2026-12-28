@@ -314,7 +314,7 @@ export function NewChatScreen({
             )
           }
           attachments={draft.attachments}
-          attachmentBusy={intake.reads !== 0}
+          reading={intake.reading}
           attachmentError={intake.error}
           onFilesSelected={(files, signal) =>
             takeFiles({

@@ -50,39 +50,59 @@ export function mentionComposerFiles(
   return { mentions, attach };
 }
 
+/** An image shown in the composer while it uploads, under the ID its attachment will have. */
+export interface ReadingImage {
+  readonly id: string;
+  readonly name: string;
+  readonly previewUrl: string;
+  readonly file: File;
+}
+
+/** The images among files, each with an object URL to show while it uploads. */
+export function readingImages(files: readonly ComposerFile[]): readonly ReadingImage[] {
+  return files.filter(attachesInline).map(({ file }) => ({
+    id: crypto.randomUUID(),
+    name: file.name,
+    previewUrl: URL.createObjectURL(file),
+    file,
+  }));
+}
+
+/** Uploads the images being read, and names the files that can't be attached. */
 export async function attachComposerFiles(args: {
   readonly files: readonly ComposerFile[];
+  readonly reading: readonly ReadingImage[];
   readonly upload: UploadFile;
 }): Promise<{
   readonly attachments: readonly ComposerAttachment[];
   readonly error: string | undefined;
 }> {
-  const uploads: File[] = [];
-  const unreachable: string[] = [];
-
-  for (const entry of args.files) {
-    if (attachesInline(entry)) uploads.push(entry.file);
-    else unreachable.push(entry.file.name);
-  }
+  const unreachable = args.files.flatMap((entry) =>
+    attachesInline(entry) ? [] : [entry.file.name],
+  );
 
   const results = await Promise.allSettled(
-    uploads.map(async (file): Promise<ComposerAttachment> => {
-      const upload = await args.upload(file);
-      const id = crypto.randomUUID();
-
-      return inlineImageType(file) === undefined
-        ? { kind: "file", id, name: file.name, upload }
-        : { kind: "image", id, name: file.name, previewUrl: URL.createObjectURL(file), upload };
-    }),
+    args.reading.map(async ({ id, name, previewUrl, file }): Promise<ComposerAttachment> => ({
+      kind: "image",
+      id,
+      name,
+      previewUrl,
+      upload: await args.upload(file),
+    })),
   );
 
   const attachments = results.flatMap((result) =>
     result.status === "fulfilled" ? [result.value] : [],
   );
 
-  const failed = results.flatMap((result, index) =>
-    result.status === "rejected" ? [{ name: uploads[index]?.name, cause: result.reason }] : [],
-  );
+  const failed = results.flatMap((result, index) => {
+    const image = args.reading[index];
+
+    if (result.status === "fulfilled" || image === undefined) return [];
+    URL.revokeObjectURL(image.previewUrl);
+
+    return [{ name: image.name, cause: result.reason }];
+  });
 
   const reason = failed[0]?.cause instanceof Error ? ` ${failed[0].cause.message}` : "";
 
@@ -101,26 +121,29 @@ export async function attachComposerFiles(args: {
 }
 
 export interface Intake {
-  readonly reads: number;
+  readonly reading: readonly ReadingImage[];
   readonly error: string | undefined;
 }
 
-export const NO_INTAKE: Intake = { reads: 0, error: undefined };
+export const NO_INTAKE: Intake = { reading: [], error: undefined };
 
 export type IntakeEvent =
-  | { readonly kind: "reading" }
+  | { readonly kind: "reading"; readonly images: readonly ReadingImage[] }
   | { readonly kind: "read"; readonly error: string | undefined }
-  | { readonly kind: "settled" }
+  | { readonly kind: "settled"; readonly images: readonly ReadingImage[] }
   | { readonly kind: "cleared" };
 
 export function nextIntake(intake: Intake, event: IntakeEvent): Intake {
   switch (event.kind) {
     case "reading":
-      return { ...intake, reads: intake.reads + 1 };
+      return { ...intake, reading: [...intake.reading, ...event.images] };
     case "read":
       return intake.error === event.error ? intake : { ...intake, error: event.error };
     case "settled":
-      return { ...intake, reads: intake.reads - 1 };
+      return {
+        ...intake,
+        reading: intake.reading.filter((image) => !event.images.includes(image)),
+      };
     case "cleared":
       return intake.error === undefined ? intake : { ...intake, error: undefined };
     default: {
@@ -131,6 +154,7 @@ export function nextIntake(intake: Intake, event: IntakeEvent): Intake {
   }
 }
 
+/** Shows the images among files while they upload, then attaches each in the same step that stops showing it as read. */
 export async function takeFiles(input: {
   readonly files: readonly ComposerFile[];
   readonly upload: UploadFile;
@@ -138,21 +162,25 @@ export async function takeFiles(input: {
   readonly step: (event: IntakeEvent) => void;
   readonly attach: (attachments: readonly ComposerAttachment[]) => void;
 }): Promise<string | undefined> {
-  input.step({ kind: "reading" });
+  const images = readingImages(input.files);
+  input.step({ kind: "reading", images });
 
-  return attachComposerFiles({ files: input.files, upload: input.upload })
-    .then((result) => {
-      if (input.signal?.aborted === true) {
-        for (const attachment of result.attachments) {
-          if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
-        }
-        input.signal.throwIfAborted();
-      }
+  const result = await attachComposerFiles({
+    files: input.files,
+    reading: images,
+    upload: input.upload,
+  });
+  input.step({ kind: "settled", images });
 
-      if (result.attachments.length > 0) input.attach(result.attachments);
-      input.step({ kind: "read", error: result.error });
+  if (input.signal?.aborted === true) {
+    for (const attachment of result.attachments) {
+      if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
+    }
+    input.signal.throwIfAborted();
+  }
 
-      return result.error;
-    })
-    .finally(() => input.step({ kind: "settled" }));
+  if (result.attachments.length > 0) input.attach(result.attachments);
+  input.step({ kind: "read", error: result.error });
+
+  return result.error;
 }

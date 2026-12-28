@@ -121,7 +121,6 @@ export const composerStyles = create({
     transitionProperty: "opacity",
     ...FAST_TRANSITION,
   },
-  attachmentStatus: { display: "flex", alignItems: "center", gap: space.s1_5 },
   attachmentNote: { marginInline: space.s3, color: role.contentSecondary },
   attachmentNoteNewChat: { marginBlockStart: space.s2_5 },
   layout: {

@@ -302,17 +302,28 @@ describe("Send", () => {
     expect(sendButton().tabIndex).toBe(0);
   });
 
-  it("waits for attachments that are still being read", () => {
+  it("shows an image that is still being read, without a status line, and waits for it", () => {
     render(
       <Composer
         variant="new-chat"
         document={{ text: "Look at this", selectionStart: 12, selectionEnd: 12 }}
         onDocumentChange={() => undefined}
         onSubmit={() => undefined}
-        attachmentBusy
+        reading={[
+          {
+            id: "shot",
+            name: "shot.png",
+            previewUrl: "data:image/png;base64,",
+            file: new File(["png"], "shot.png", { type: "image/png" }),
+          },
+        ]}
       />,
     );
 
+    expect(document.querySelector('[aria-label="Attachments"] img')?.getAttribute("alt")).toBe(
+      "shot.png",
+    );
+    expect(document.querySelector('[role="status"]')).toBeNull();
     expect(sendButton().title).toBe("Wait for the attachments to finish reading");
   });
 

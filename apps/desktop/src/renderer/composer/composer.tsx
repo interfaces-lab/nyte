@@ -7,7 +7,6 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -26,6 +25,7 @@ import {
   transferredFiles,
 } from "./file-drop.ts";
 import { mentionComposerFiles } from "./composer-files.ts";
+import type { ReadingImage } from "./composer-files.ts";
 import type { ComposerFile } from "./file-drop.ts";
 import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { ComposerEditor } from "./editor.tsx";
@@ -117,7 +117,8 @@ export interface ComposerProps {
   readonly attachments?: readonly ComposerAttachment[];
   readonly keptFiles?: readonly StoreFile[];
   readonly onKeptFileRemove?: (file: StoreFile) => void;
-  readonly attachmentBusy?: boolean;
+  /** Images that are uploading, shown as they will be attached. */
+  readonly reading?: readonly ReadingImage[];
   readonly attachmentError?: string;
   readonly onFilesSelected?: (
     files: readonly ComposerFile[],
@@ -162,7 +163,7 @@ export function Composer({
   attachments = [],
   keptFiles = [],
   onKeptFileRemove,
-  attachmentBusy = false,
+  reading = [],
   attachmentError,
   onFilesSelected,
   onRemoveAttachment,
@@ -217,6 +218,7 @@ export function Composer({
     },
   }));
 
+  const attachmentBusy = reading.length > 0;
   const attached = attachments.length > 0 || keptFiles.length > 0;
   const commandsEnabled = !answering && editing === undefined && !attached;
   const newChat = variant === "new-chat";
@@ -268,6 +270,7 @@ export function Composer({
     !collapsed &&
     (expanded ||
       attached ||
+      attachmentBusy ||
       attachmentError !== undefined ||
       notice !== undefined ||
       editing !== undefined ||
@@ -519,7 +522,7 @@ export function Composer({
         />
       )}
       {modeIndicator}
-      {!collapsed && attached && (
+      {!collapsed && (attached || attachmentBusy) && (
         <ul
           aria-label="Attachments"
           {...props(
@@ -602,13 +605,16 @@ export function Composer({
               )}
             </li>
           ))}
+          {reading.map((image) => (
+            <li
+              key={image.id}
+              aria-busy="true"
+              {...props(surfaceTheme.gray, composerStyles.attachment)}
+            >
+              <ImagePreview src={image.previewUrl} name={image.name} compact={!messageEdit} />
+            </li>
+          ))}
         </ul>
-      )}
-      {!collapsed && attachmentBusy && (
-        <div role="status" {...props(note, composerStyles.attachmentStatus)}>
-          <Loader />
-          Reading attachments…
-        </div>
       )}
       {!collapsed && refused !== undefined && refused === sendWaits && !attachmentBusy && (
         <div role="status" {...props(note)}>

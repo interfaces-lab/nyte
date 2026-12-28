@@ -150,7 +150,7 @@ export function FirstQuestion({
           thinking={picked === undefined ? beside?.thinking : picked.thinking}
           onSelectModel={(model, thinking) => composerDrafts.choose(owner, { model, thinking })}
           attachments={starting ? [] : draft.attachments}
-          attachmentBusy={intake.reads !== 0}
+          reading={intake.reading}
           attachmentError={intake.error}
           onFilesSelected={(files, signal) =>
             takeFiles({

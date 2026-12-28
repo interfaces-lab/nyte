@@ -173,6 +173,21 @@ test("two untrusted folders are offered one after the other, each for one file: 
   await press(buttonNamed(document.body, "Not Now"));
   expect(asked()).toContain("/work/second");
   expect(asked()).not.toContain("/work/first");
+  await press(buttonNamed(document.body, "Not Now"));
+  expect(asked()).toBe("");
+});
+
+test("a chat in the home folder is never offered trust, though it has a Codex config", async () => {
+  await render(
+    fakeConnection({
+      snapshot: { ...snapshot(), chat: { ...snapshot().chat, folder: "/Users/me" } },
+      catalog: { home: "/Users/me", trusted: false, context_files: [], skills: [] },
+      answer: (method, { path }) =>
+        method === "files.stat" ? { exists: path === "/Users/me/.codex/config.toml" } : undefined,
+    }),
+  );
+
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 });
 
 test("a delegate step shows its child as an agent row that opens the child next to its parent, and the Agents tray opens it in a tab of its own", async () => {

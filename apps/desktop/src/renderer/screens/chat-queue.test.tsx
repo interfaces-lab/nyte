@@ -11,7 +11,6 @@ import { ChatScreen } from "./chat-screen.tsx";
 import { composerDrafts } from "../composer/drafts.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
 import {
-  buttonNamed,
   composerField,
   mainComposer,
   settle,
@@ -333,7 +332,6 @@ test("with a question up, Enter in the empty composer steers what is queued, and
   const fake = fakeConnection({ snapshot: working([first]) });
   const host = await render(fake, { activityRecords });
 
-  await act(async () => buttonNamed(host, "Type Answer").click());
   expect(queuedTray(host)).toContain("1 queued message");
   expect(queuedTray(host)).not.toContain("Enter to steer");
   await pressEnter(host);

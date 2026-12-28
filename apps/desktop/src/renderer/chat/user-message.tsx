@@ -14,7 +14,8 @@ import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Composer } from "../composer/composer.tsx";
-import { attachComposerFiles } from "../composer/composer-files.ts";
+import { attachComposerFiles, readingImages } from "../composer/composer-files.ts";
+import type { ReadingImage } from "../composer/composer-files.ts";
 import type { UploadFile } from "@nyte-ai/sdk/connect";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
@@ -172,6 +173,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const transcript = useTranscriptControls();
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<string>();
+  const [reading, setReading] = useState<readonly ReadingImage[]>([]);
   const original = whole ?? content.text;
   const images = messageImages(content.files);
 
@@ -228,24 +230,26 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     files: readonly ComposerFile[],
     signal?: AbortSignal,
   ): Promise<string | undefined> => {
+    const uploading = readingImages(files);
     step({ kind: "reading", delta: 1 });
+    setReading((current) => [...current, ...uploading]);
 
-    return attachComposerFiles({ files, upload })
-      .then((result) => {
-        const taken =
-          signal?.aborted !== true &&
-          step({ kind: "attached", attachments: result.attachments, error: result.error });
+    const result = await attachComposerFiles({ files, reading: uploading, upload });
+    step({ kind: "reading", delta: -1 });
+    setReading((current) => current.filter((image) => !uploading.includes(image)));
 
-        if (!taken) {
-          for (const attachment of result.attachments) {
-            if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
-          }
-        }
-        signal?.throwIfAborted();
+    const taken =
+      signal?.aborted !== true &&
+      step({ kind: "attached", attachments: result.attachments, error: result.error });
 
-        return result.error;
-      })
-      .finally(() => step({ kind: "reading", delta: -1 }));
+    if (!taken) {
+      for (const attachment of result.attachments) {
+        if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
+      }
+    }
+    signal?.throwIfAborted();
+
+    return result.error;
   };
 
   const save = async (submission: ComposerSubmitPayload): Promise<void> => {
@@ -371,7 +375,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               attachments={edit.attachments}
               keptFiles={edit.kept}
               onKeptFileRemove={(file) => step({ kind: "removed-kept", file })}
-              attachmentBusy={edit.attachmentReads !== 0}
+              reading={reading}
               attachmentError={edit.attachmentError}
               onFilesSelected={
                 editing === undefined
