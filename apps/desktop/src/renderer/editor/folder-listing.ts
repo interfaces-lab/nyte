@@ -25,6 +25,7 @@ async function followListing(
   show: (paths: readonly string[], loading: boolean) => void,
 ): Promise<void> {
   let paths: readonly string[] | undefined;
+  let partial = true;
 
   connection.call("files.list", { folder }, { signal }).then(
     ({ files = [] }) => {
@@ -44,9 +45,10 @@ async function followListing(
             new Set([...(change.ignored ?? []), ...(change.removed ?? [])]),
           );
 
-    if (next === paths) continue;
+    if (next === paths && partial === (change.partial === true)) continue;
     paths = next;
-    show(paths, false);
+    partial = change.partial === true;
+    show(paths, partial);
   }
 }
 

@@ -568,11 +568,18 @@ function mountTerminalSession(input: {
       switch (frame.type) {
         case "snapshot": {
           const snapshot = frame.snapshot.slice();
+          const size = frame.size;
 
           later(async () => {
             if (!surface.asleep()) terminal.clearSelection();
-            await surface.restore(snapshot);
+            await surface.restore(snapshot, size);
           });
+          break;
+        }
+        case "history": {
+          const bytes = frame.bytes.slice();
+
+          later(() => surface.backfill(bytes));
           break;
         }
         case "data":
@@ -616,7 +623,9 @@ function mountTerminalSession(input: {
       }
       const { ticket } = await input.connection.call(
         "terminals.connect",
-        {},
+        input.connection.supports("terminals.connect", "stream_history")
+          ? { stream_history: true }
+          : {},
         { signal: stop.signal },
       );
 

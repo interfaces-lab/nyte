@@ -246,12 +246,15 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
 
   views.set(id, view);
   attachTerminalOutput(id, {
-    restore(snapshot) {
+    restore(snapshot, size) {
       inOrder(async () => {
         if (!surface.asleep()) terminal.clearSelection();
-        await surface.restore(snapshot);
+        await surface.restore(snapshot, size);
         mirror();
       });
+    },
+    backfill(bytes) {
+      inOrder(() => surface.backfill(bytes));
     },
     write(data) {
       inOrder(async () => {

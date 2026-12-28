@@ -73,6 +73,22 @@ function fakeSocket(path: string, protocol: string) {
     },
     open: () => emit("open", { data: undefined }),
     welcome: () => frame(Uint8Array.of(0x81)),
+    screen(epoch: number, offset: number, size: number, screen: Uint8Array) {
+      const out = new Uint8Array(25 + screen.length);
+      const view = new DataView(out.buffer);
+      out[0] = 0x14;
+      view.setBigInt64(1, BigInt(epoch), true);
+      view.setBigInt64(9, BigInt(offset), true);
+      view.setBigInt64(17, BigInt(size), true);
+      out.set(screen, 25);
+      frame(out);
+    },
+    history(bytes: Uint8Array) {
+      const out = new Uint8Array(1 + bytes.length);
+      out[0] = 0x15;
+      out.set(bytes, 1);
+      frame(out);
+    },
     snapshot(epoch: number, offset: number, screen = new Uint8Array()) {
       const out = new Uint8Array(17 + screen.length);
       const view = new DataView(out.buffer);
@@ -182,6 +198,7 @@ function fakeHost(answers: Partial<Record<string, (params: unknown) => unknown>>
         calls.push({ method, params });
         yield answers[method]?.(params);
       } as unknown as TerminalHost["connection"]["watch"],
+      supports: () => true,
     },
   };
 
@@ -205,6 +222,7 @@ function sink() {
   const decoder = new TextDecoder();
   let contents = "";
   const restored: number[] = [];
+  const backfilled: string[] = [];
   const sizes: string[] = [];
 
   return {
@@ -212,10 +230,15 @@ function sink() {
       return contents;
     },
     restored,
+    backfilled,
     sizes,
-    restore(snapshot: Uint8Array) {
+    restore(snapshot: Uint8Array, size: number) {
       restored.push(snapshot.length);
+      backfilled.push(`restore ${String(snapshot.length)} of ${String(size)}`);
       contents = "";
+    },
+    backfill(bytes: Uint8Array) {
+      backfilled.push(`backfill ${String(bytes.length)} after ${contents}`);
     },
     write(data: Uint8Array) {
       contents += decoder.decode(data, { stream: true });
@@ -229,6 +252,7 @@ function sink() {
   } satisfies TerminalOutput & {
     readonly contents: string;
     readonly restored: number[];
+    readonly backfilled: string[];
     readonly sizes: string[];
   };
 }
@@ -297,6 +321,29 @@ describe("shell terminals", () => {
     await terminalActions.write(id, encoder.encode("ls\r"));
     expect(fake.called("terminals.write")).toEqual([
       { method: "terminals.write", params: { id: terminal, data: "ls\r" } },
+    ]);
+  });
+
+  test("asks for the screen first and hands the scrollback behind it to the view, between the output", async () => {
+    const fake = fakeHost();
+    const output = sink();
+    const { id } = await openShell(fake.host);
+    attachTerminalOutput(id, output);
+    const socket = await fake.socket(0);
+    socket.open();
+    socket.welcome();
+    socket.screen(7, 0, 30, new Uint8Array(10));
+    socket.data(0, "$ ");
+    socket.history(new Uint8Array(12));
+    socket.history(new Uint8Array(8));
+
+    expect(fake.called("terminals.connect")).toEqual([
+      { method: "terminals.connect", params: { stream_history: true } },
+    ]);
+    expect(output.backfilled).toEqual([
+      "restore 10 of 30",
+      "backfill 12 after $ ",
+      "backfill 8 after $ ",
     ]);
   });
 
@@ -380,6 +427,44 @@ describe("shell terminals", () => {
     expect(output.contents).toBe("hello world");
     expect(second.sizes()).toEqual([{ columns: 100, rows: 30, mode: "request" }]);
     expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
+  test("a refresh restores a fresh screen and keeps the old lane until the new one owns the size", async () => {
+    const fake = fakeHost();
+    const output = sink();
+    const { id, terminal } = await openShell(fake.host);
+    attachTerminalOutput(id, output);
+    terminalActions.resize(id, 100, 30);
+    const old = await fake.socket(0);
+    old.open();
+    old.welcome();
+    old.snapshot(5, 10);
+    old.size(100, 30, 3, "Mac");
+    old.data(10, "drifted");
+
+    terminalActions.refresh(id);
+    const fresh = await fake.socket(1);
+    fresh.open();
+    expect(fresh.hello()).toEqual({ terminal, client: id, epoch: 0, after: -1 });
+    old.data(17, "stale");
+    fresh.welcome();
+    fresh.snapshot(5, 17, encoder.encode("screen"));
+    fresh.size(100, 30, 1, "Mac");
+
+    expect(output.restored).toEqual([0, 6]);
+    expect(output.contents).toBe("");
+    expect(fresh.sizes()).toEqual([{ columns: 100, rows: 30, mode: "request" }]);
+    expect(old.closed).toBe(false);
+    fresh.size(100, 30, 3, "Mac");
+    expect(old.closed).toBe(true);
+    fresh.data(17, "$ ");
+
+    expect(output.contents).toBe("$ ");
+    expect(fake.sockets).toHaveLength(2);
+    expect(getTerminal(id)).toMatchObject({
+      state: { kind: "running" },
+      size: { columns: 100, rows: 30, yours: true, settled: true },
+    });
   });
 
   test("a stopping server resets the lane, and the shell follows the next server's", async () => {

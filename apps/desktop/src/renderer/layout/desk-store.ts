@@ -1,9 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { DesksDeskList } from "@nyte-ai/sdk/server";
+import type { DesksDeskList, DesksShown } from "@nyte-ai/sdk/server";
 import { applyDeskOps, rebase } from "./desk.ts";
 import type { Desk, DeskOp } from "./desk.ts";
 import { readDesk, writeOp } from "./desk-wire.ts";
+import { listPanes } from "./tree.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 
@@ -20,7 +21,7 @@ export interface DeskStore {
 }
 
 export interface DeskStoreOptions {
-  readonly connection: Pick<Connection, "call" | "watch">;
+  readonly connection: Pick<Connection, "call" | "watch" | "supports">;
   readonly desk: string;
   readonly label: string;
   readonly createId: () => string;
@@ -60,6 +61,20 @@ function catchUp(server: Desk, { desk, benchOps }: Held): readonly DeskOp[] {
     reached = result.desk;
 
     return true;
+  });
+}
+
+function shownBefore(desk: Desk, ops: readonly DeskOp[]): readonly DesksShown[] {
+  const named = new Set<string>();
+
+  return ops.flatMap((op) => {
+    if (op.kind !== "pane.replace" || !("tab" in op.layout) || named.has(op.pane)) return [];
+    named.add(op.pane);
+    const { tab } = op.layout;
+    const root = desk.tabs.find(({ id }) => id === tab)?.layout.root;
+    const pane = root && listPanes(root).find(({ id }) => id === op.pane);
+
+    return pane === undefined ? [] : [{ layout: op.layout, pane: op.pane, content: pane.content }];
   });
 }
 
@@ -105,8 +120,9 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
     pending = [];
   };
 
-  const send = (ops: readonly DeskOp[]): void => {
+  const send = (ops: readonly DeskOp[], shown: readonly DesksShown[]): void => {
     const entry: Pending = { ops, revision: undefined };
+    const expect = options.connection.supports("desks.change", "expect") ? shown : [];
 
     pending = [...pending, entry];
     publish();
@@ -117,6 +133,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
         const result = await options.connection.call("desks.change", {
           desk: options.desk,
           ...(confirmed === undefined ? {} : { base: confirmed.revision }),
+          ...(expect.length === 0 ? {} : { expect: [...expect] }),
           ops: ops.map(writeOp),
         });
 
@@ -196,7 +213,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
       held = undefined;
 
       if (ops.length > 0) {
-        send(ops);
+        send(ops, []);
 
         return;
       }
@@ -230,7 +247,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
       if (result.kind === "error") return false;
 
       if (held === undefined) {
-        send(ops);
+        send(ops, shownBefore(snapshot.desk, ops));
       } else {
         held = { desk: result.desk, benchOps: [...held.benchOps, ...ops.filter(onBench)] };
         publish();

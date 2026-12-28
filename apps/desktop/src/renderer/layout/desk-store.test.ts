@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
+import { applyDeskOps } from "./desk.ts";
 import type { Desk, DeskOp } from "./desk.ts";
 import { createDeskStore } from "./desk-store.ts";
 import { readDesk } from "./desk-wire.ts";
@@ -13,13 +14,15 @@ interface FakeServer {
   readonly refuse: (cause: Error | string) => void;
 }
 
-function fakeServer(): FakeServer {
+function fakeServer(expects = true): FakeServer {
   const calls: { method: string; params: unknown }[] = [];
   const waiting: ((value: { desks: readonly Desk[] }) => void)[] = [];
   const queue: { desks: readonly Desk[] }[] = [];
   const replies: { resolve: (value: unknown) => void; reject: (cause: Error) => void }[] = [];
 
   const stub = {
+    supports: (method: string, param?: string) =>
+      expects || method !== "desks.change" || param !== "expect",
     watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) => ({
       [Symbol.asyncIterator]: () => ({
         next: () => {
@@ -150,6 +153,126 @@ test("a batch the desk refuses is never sent, and one the server refuses drops f
   store.close();
 });
 
+function viewDesk(revision: number): Desk {
+  const draft = (id: string) =>
+    ({ kind: "pane", id, content: { kind: "draft", draft: id } }) as const;
+
+  return {
+    id: "main",
+    label: "Main",
+    revision,
+    tabs: [
+      {
+        id: "tab",
+        preview: false,
+        layout: {
+          root: {
+            kind: "split",
+            id: "split",
+            direction: "row",
+            children: [
+              { node: draft("left"), size: 1 },
+              { node: draft("right"), size: 1 },
+            ],
+          },
+        },
+      },
+    ],
+    benches: [
+      {
+        folder: "/work",
+        tabs: [
+          { id: "one", kind: "file", slot: "one", state: { path: "/work/a" } },
+          { id: "two", kind: "file", slot: "two", state: { path: "/work/b" } },
+        ],
+        layout: {
+          root: {
+            kind: "stack",
+            id: "stack",
+            panes: [
+              { kind: "pane", id: "pane-one", content: "one" },
+              { kind: "pane", id: "pane-two", content: "two" },
+            ],
+            active: "pane-one",
+          },
+        },
+      },
+    ],
+  };
+}
+
+function viewFlags(snapshot: ReturnType<ReturnType<typeof createDeskStore>["getSnapshot"]>) {
+  if (snapshot.status !== "ready") return undefined;
+  const [tab] = snapshot.desk.tabs;
+  const [bench] = snapshot.desk.benches;
+  const root = tab?.layout.root;
+  const stack = bench?.layout?.root;
+
+  return {
+    zoom: tab?.layout.zoom,
+    collapsed: root?.kind === "split" ? root.children.map((child) => child.collapsed) : [],
+    active: stack?.kind === "stack" ? stack.active : undefined,
+    path: bench?.tabs.find((entry) => entry.id === "two")?.state?.["path"],
+  };
+}
+
+const TOGGLES: readonly { readonly name: string; readonly op: DeskOp; readonly shows: object }[] = [
+  {
+    name: "zoom",
+    op: { kind: "pane.zoom", layout: { tab: "tab" }, pane: "left" },
+    shows: { zoom: "left" },
+  },
+  {
+    name: "collapse",
+    op: { kind: "pane.collapse", layout: { tab: "tab" }, node: "right", collapsed: true },
+    shows: { collapsed: [undefined, true] },
+  },
+  {
+    name: "stack activate",
+    op: { kind: "pane.activate", layout: { bench: "/work" }, pane: "pane-two" },
+    shows: { active: "pane-two" },
+  },
+  {
+    name: "bench tab state",
+    op: { kind: "bench.set", folder: "/work", tab: "two", patch: { state: { path: "/work/c" } } },
+    shows: { path: "/work/c" },
+  },
+];
+
+test.each(TOGGLES)(
+  "a $name toggle paints before the server answers, holds through the echo of its own write, and yields to a later write from another machine once answered",
+  async ({ op, shows }) => {
+    const server = fakeServer();
+    const store = openStore(server);
+
+    server.push([viewDesk(1)]);
+    await settle();
+    expect(store.change([op])).toBe(true);
+    expect(viewFlags(store.getSnapshot())).toMatchObject(shows);
+
+    await settle();
+    expect(server.calls.at(-1)?.method).toBe("desks.change");
+    const applied = applyDeskOps(viewDesk(2), [op]);
+
+    if (applied.kind === "error") throw new Error(applied.code);
+    server.push([{ ...applied.desk, revision: 3 }]);
+    await settle();
+    expect(viewFlags(store.getSnapshot())).toMatchObject(shows);
+
+    server.push([viewDesk(4)]);
+    await settle();
+    expect(viewFlags(store.getSnapshot())).toMatchObject(shows);
+
+    server.answer({ revision: 3 });
+    await settle();
+    const snapshot = store.getSnapshot();
+
+    expect(snapshot.status === "ready" && snapshot.pending).toBe(0);
+    expect(viewFlags(snapshot)).not.toMatchObject(shows);
+    store.close();
+  },
+);
+
 const TOO_OLD = new ServerError("unsupported", "This needs a newer Nyte server.");
 
 const showChat = (pane: string, chat: string): DeskOp => ({
@@ -176,6 +299,46 @@ function paneChats(snapshot: ReturnType<ReturnType<typeof createDeskStore>["getS
     ? snapshot.desk.tabs.map(({ layout }) => layout.root.kind === "pane" && layout.root.content)
     : undefined;
 }
+
+test("a pane.replace names the content the window saw, on top of its own pending edits, so a change made elsewhere is refused and not lost", async () => {
+  const server = fakeServer();
+  const refused: string[] = [];
+  const store = openStore(server, refused);
+
+  server.push([desk(1, ["a"])]);
+  await settle();
+  store.change([showChat("pane-a", "b")]);
+  store.change([showChat("pane-a", "c")]);
+  await settle();
+  expect(server.calls[0]?.params).toMatchObject({
+    base: 1,
+    expect: [{ layout: { tab: "tab-a" }, pane: "pane-a", content: { kind: "chat", chat: "a" } }],
+  });
+  server.answer({ revision: 2 });
+  await settle();
+  expect(server.calls[1]?.params).toMatchObject({
+    expect: [{ layout: { tab: "tab-a" }, pane: "pane-a", content: { kind: "chat", chat: "b" } }],
+  });
+  server.refuse(new ServerError("conflict", "pane pane-a shows chat d now, not chat b"));
+  await settle();
+
+  expect(paneChats(store.getSnapshot())).toEqual([{ kind: "chat", chat: "b" }]);
+  expect(refused).toEqual(["conflict"]);
+  store.close();
+});
+
+test("a server without expect gets pane.replace without it", async () => {
+  const server = fakeServer(false);
+  const store = openStore(server);
+
+  server.push([desk(1, ["a"])]);
+  await settle();
+  store.change([showChat("pane-a", "b")]);
+  await settle();
+
+  expect(server.calls[0]?.params).not.toHaveProperty("expect");
+  store.close();
+});
 
 test("a server too old for layout changes keeps them in the window, and gets them once it restarts", async () => {
   const server = fakeServer();

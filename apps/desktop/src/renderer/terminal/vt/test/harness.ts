@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { createTerminal, loadEngine, restoreTerminal } from "../index.ts";
+import { createTerminal, loadEngine, restoreScreen, restoreTerminal } from "../index.ts";
 
 import type {
   ColorScheme,
@@ -40,6 +40,10 @@ export async function restoreSession(
   options: SessionOptions = {},
 ): Promise<Recorded> {
   return record(options, (settings) => restoreTerminal(engine, snapshot, settings));
+}
+
+export async function restoreScreenSession(screen: Uint8Array, size: number): Promise<Recorded> {
+  return record({}, (settings) => restoreScreen(engine, screen, size, settings));
 }
 
 async function record(

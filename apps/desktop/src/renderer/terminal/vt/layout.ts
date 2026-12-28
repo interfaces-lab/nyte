@@ -33,6 +33,7 @@ export function readLayout(manifest: Manifest) {
   const paste = struct("GhosttyPaste");
   const mimeReader = struct("GhosttyMimeReader");
   const writer = struct("GhosttyWriter");
+  const reader = struct("GhosttyReader");
   const string = struct("GhosttyString");
   const buffer = struct("GhosttyBuffer");
   const valueOffset = scrollViewport.field("value");
@@ -175,6 +176,7 @@ export function readLayout(manifest: Manifest) {
       allowUnsafe: paste.field("allow_unsafe", 1),
     },
     writer: { write: writer.field("write", 4), userdata: writer.field("userdata", 4) },
+    reader: { size: reader.size, read: reader.field("read", 4) },
     string: { size: string.size, pointer: string.field("ptr", 4), length: string.field("len", 4) },
     buffer: {
       size: buffer.size,

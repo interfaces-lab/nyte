@@ -3,7 +3,7 @@ import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 
 export interface TerminalHost {
-  readonly connection: Pick<Connection, "call" | "watch">;
+  readonly connection: Pick<Connection, "call" | "watch" | "supports">;
   readonly open: (path: string, protocol: string) => LaneSocket;
   readonly name: string;
 }

@@ -55,6 +55,7 @@ function fakeHost(lanes: Lane[], opened: () => void): TerminalHost {
       watch: async function* () {
         yield* [];
       } as unknown as TerminalHost["connection"]["watch"],
+      supports: () => true,
     },
   };
 }
@@ -62,6 +63,7 @@ function fakeHost(lanes: Lane[], opened: () => void): TerminalHost {
 function output(): TerminalOutput {
   return {
     restore: () => undefined,
+    backfill: () => undefined,
     write: () => undefined,
     size: () => undefined,
     update: () => undefined,

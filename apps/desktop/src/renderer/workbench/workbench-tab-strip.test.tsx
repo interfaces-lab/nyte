@@ -66,6 +66,7 @@ function fakeServer() {
         calls.push({ method, params });
         yield { cursor: "c", terminals: [{ id: TERMINAL, busy: false, title }] };
       } as unknown as TerminalHost["connection"]["watch"],
+      supports: () => true,
     },
   };
 
@@ -172,6 +173,7 @@ test("each tab's menu offers New only on Terminal and Browser, and Rename only w
   expect(menuEntries(await openMenu("Terminal"))).toEqual([
     "New Terminal",
     "Rename Tab…",
+    "Refresh Screen",
     "—",
     ...LAYOUT_ENTRIES,
   ]);

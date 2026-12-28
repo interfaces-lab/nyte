@@ -1,6 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { first } from "@nyte-ai/sdk/server";
-import { mentionPath, mentionPaths } from "@nyte-ai/sdk/view";
+import { listings, mentionPath, mentionPaths } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { useSyncExternalStore } from "react";
@@ -37,37 +36,41 @@ function folderFiles(connection: Connection, folder: string): FolderFiles {
   let reading = false;
   let current: MentionFiles = { isError: false, load };
 
+  function take(root: string, files: readonly string[]): void {
+    const kept = listed?.files;
+    if (
+      listed?.root === root &&
+      kept?.length === files.length &&
+      files.every((path, index) => path === kept[index])
+    ) {
+      return;
+    }
+    listed = { root, files };
+    const data = mentionPaths(root, files).map((mention) => ({
+      ...mention,
+      url: fileUrl(mention.path),
+    }));
+    current = { data, isError: false, load };
+    listeners.notify();
+  }
+
+  async function read(): Promise<void> {
+    try {
+      for await (const { root, files = [] } of listings(connection, folder)) take(root, files);
+    } catch {
+      readAt = -Infinity;
+      current = { data: current.data, isError: current.data === undefined, load };
+    } finally {
+      reading = false;
+      listeners.notify();
+    }
+  }
+
   function load(): void {
     if (reading || Date.now() - readAt < FRESH_MS) return;
     reading = true;
     readAt = Date.now();
-    first(connection, "files.watch", { folder })
-      .then(
-        ({ root, files = [] }) => {
-          const kept = listed?.files;
-          if (
-            listed?.root === root &&
-            kept?.length === files.length &&
-            files.every((path, index) => path === kept[index])
-          ) {
-            return;
-          }
-          listed = { root, files };
-          const data = mentionPaths(root, files).map((mention) => ({
-            ...mention,
-            url: fileUrl(mention.path),
-          }));
-          current = { data, isError: false, load };
-        },
-        () => {
-          readAt = -Infinity;
-          current = { data: current.data, isError: current.data === undefined, load };
-        },
-      )
-      .finally(() => {
-        reading = false;
-        listeners.notify();
-      });
+    void read();
   }
 
   const files: FolderFiles = { subscribe: listeners.subscribe, get: () => current };

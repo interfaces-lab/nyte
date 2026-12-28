@@ -1,4 +1,5 @@
-import { dial } from "@nyte-ai/sdk/server/node";
+import { open } from "@nyte-ai/sdk/connect";
+import { localSocket } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -20,9 +21,18 @@ let ids = 0;
 
 const nextId = (): string => `e2e-${String((ids += 1))}`;
 
-function machine(desk: string): { readonly store: DeskStore; readonly close: () => void } {
-  const connection = dial(server.socket);
-  const store = createDeskStore({ connection, desk, label: "Shared", createId: nextId });
+function machine(
+  desk: string,
+  refused: string[] = [],
+): { readonly store: DeskStore; readonly close: () => void } {
+  const connection = open(localSocket(server.socket));
+  const store = createDeskStore({
+    connection,
+    desk,
+    label: "Shared",
+    createId: nextId,
+    onRefused: (code) => refused.push(code),
+  });
 
   return {
     store,
@@ -104,6 +114,46 @@ test("two machines on one desk see one arrangement: a split on one shows on the 
   });
 
   expect(resized.revision).toBeGreaterThan(seen.revision);
+  a.close();
+  b.close();
+}, 30_000);
+
+test("two machines that put a chat into the same pane at once keep the first, and the other is told", async () => {
+  const refusedOnA: string[] = [];
+  const refusedOnB: string[] = [];
+  const a = machine("desk_replace", refusedOnA);
+  const b = machine("desk_replace", refusedOnB);
+
+  await until(a.store, () => true);
+  a.store.change([draftTab("t-one")]);
+  const hasTab = (desk: Desk): boolean => desk.tabs.some((tab) => tab.id === "t-one");
+
+  await until(a.store, hasTab);
+  await until(b.store, hasTab);
+
+  const showChat = (chat: string): DeskOp => ({
+    kind: "pane.replace",
+    layout: { tab: "t-one" },
+    pane: "t-one-pane",
+    content: { kind: "chat", chat: `chat_${chat}` },
+  });
+  const chatA = crypto.randomUUID();
+  const chatB = crypto.randomUUID();
+
+  a.store.change([showChat(chatA)]);
+  b.store.change([showChat(chatB)]);
+
+  const shown = (desk: Desk) => {
+    const root = desk.tabs.find((tab) => tab.id === "t-one")?.layout.root;
+
+    return root?.kind === "pane" && root.content.kind === "chat" ? root.content.chat : undefined;
+  };
+  const onA = shown(await until(a.store, (desk) => shown(desk) !== undefined));
+  const onB = shown(await until(b.store, (desk) => shown(desk) === onA));
+
+  expect(onB).toBe(onA);
+  expect([...refusedOnA, ...refusedOnB]).toEqual(["conflict"]);
+  expect(onA === `chat_${chatA}` ? refusedOnB : refusedOnA).toEqual(["conflict"]);
   a.close();
   b.close();
 }, 30_000);

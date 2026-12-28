@@ -131,6 +131,7 @@ export interface Terminal {
   readonly rows: number;
   readonly screen: Screen;
   write(bytes: Uint8Array): void;
+  backfill(bytes: Uint8Array): void;
   resize(cols: number, rows: number, cell: CellSize): void;
   reset(): void;
   setPalette(palette: Palette): void;
@@ -167,7 +168,7 @@ export interface Engine {
 
 export { loadEngine } from "./engine.ts";
 
-export { createTerminal, restoreTerminal } from "./terminal.ts";
+export { createTerminal, restoreScreen, restoreTerminal } from "./terminal.ts";
 
 export { CellFlag, NO_COLOR } from "./screen.ts";
 

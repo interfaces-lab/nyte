@@ -1,3 +1,4 @@
+import { createBackfill } from "./backfill.ts";
 import { createContext } from "./context.ts";
 import {
   CursorStyle,
@@ -56,6 +57,17 @@ export async function restoreTerminal(
 ): Promise<Terminal> {
   return wrap(
     await openSession(engine, settings, (native, memory) => decode(native, memory, snapshot)),
+  );
+}
+
+export async function restoreScreen(
+  engine: Engine,
+  screen: Uint8Array,
+  size: number,
+  settings: TerminalSettings,
+): Promise<Terminal> {
+  return wrap(
+    await openSession(engine, settings, (_native, _memory, restore) => restore(screen, size)),
   );
 }
 
@@ -123,6 +135,7 @@ function wrap(opened: Terminal): Terminal {
       return live().screen;
     },
     write: (bytes) => live().write(bytes),
+    backfill: (bytes) => live().backfill(bytes),
     resize: (nextCols, nextRows, cell) => {
       live().resize(nextCols, nextRows, cell);
       cols = nextCols;
@@ -161,7 +174,11 @@ function wrap(opened: Terminal): Terminal {
 async function openSession(
   engine: Engine,
   options: TerminalSettings,
-  create: (native: Native, memory: Memory) => number,
+  create: (
+    native: Native,
+    memory: Memory,
+    restore: (screen: Uint8Array, size: number) => number,
+  ) => number,
 ): Promise<Terminal> {
   const instance = await WebAssembly.instantiate(engine.module, {});
   const native = instance.exports;
@@ -169,6 +186,7 @@ async function openSession(
   requireNative(native);
   const layout = engine.layout;
   const memory = createMemory(native);
+  const backfill = createBackfill(native, memory, layout);
 
   const effects = createEffects(
     native,
@@ -183,13 +201,14 @@ async function openSession(
     },
   );
 
-  const pointer = await installTrampolines(
-    engine.trampolines,
-    native.__indirect_function_table,
-    effects.handlers,
-  );
+  const pointer = await installTrampolines(engine.trampolines, native.__indirect_function_table, {
+    ...effects.handlers,
+    readSnapshot: backfill.read,
+  });
 
-  const terminal = create(native, memory);
+  const terminal = create(native, memory, (screen, size) =>
+    backfill.restore(screen, size, pointer("readSnapshot")),
+  );
   const value = memory.allocate(layout.rgb.size * 256);
 
   const grid = (data: number) => {
@@ -321,6 +340,7 @@ async function openSession(
       vtWrite(bytes);
       effects.flush();
     },
+    backfill: (bytes) => backfill.add(bytes),
     resize: (cols, rows, cell) => {
       resize(cols, rows, cell);
       effects.flush();
@@ -384,6 +404,7 @@ async function openSession(
     markCursorLine: selection.markCursorLine,
     snapshot: () => encode(native, memory, terminal),
     dispose: () => {
+      backfill.dispose();
       selection.dispose();
       input.dispose();
       frames.dispose();

@@ -1,5 +1,6 @@
+import { open } from "@nyte-ai/sdk/connect";
 import { first } from "@nyte-ai/sdk/server";
-import { dial } from "@nyte-ai/sdk/server/node";
+import { localSocket } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -21,7 +22,7 @@ afterAll(async () => {
 test("a chat archived once the layout is flushed leaves its pane to the chat that replaced it", async () => {
   let ids = 0;
   const nextId = (): string => `archive-${String((ids += 1))}`;
-  const connection = dial(server.socket);
+  const connection = open(localSocket(server.socket));
   const store = createWindowLayout({
     openDesk: () =>
       createDeskStore({ connection, desk: "desk_archive", label: "Archive", createId: nextId }),

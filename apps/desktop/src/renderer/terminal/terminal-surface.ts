@@ -1,4 +1,4 @@
-import { createTerminal, restoreTerminal } from "./vt/index.ts";
+import { createTerminal, restoreScreen, restoreTerminal } from "./vt/index.ts";
 import type {
   CellSize,
   Cursor,
@@ -33,7 +33,8 @@ export interface TerminalSurface {
   focus(focused: boolean): void;
   restartBlink(): void;
   showLink(link: TerminalLink | null): void;
-  restore(snapshot: Uint8Array): Promise<void>;
+  restore(snapshot: Uint8Array, size: number): Promise<void>;
+  backfill(bytes: Uint8Array): void;
   dispose(): void;
 }
 
@@ -322,17 +323,24 @@ export async function openTerminalSurface(
       if (blinkTimer !== undefined) startBlink();
       draw(false);
     },
-    async restore(snapshot) {
+    async restore(snapshot, size) {
       const next = await resting.replace(() =>
-        snapshot.length === 0
+        size === 0
           ? createTerminal(engine, { ...settings(), cols: grid.cols, rows: grid.rows })
-          : restoreTerminal(engine, snapshot, settings()),
+          : size === snapshot.length
+            ? restoreTerminal(engine, snapshot, settings())
+            : restoreScreen(engine, snapshot, size, settings()),
       );
 
       if (next === undefined) return;
       grid = { cols: next.cols, rows: next.rows, cell: cell() };
       next.resize(grid.cols, grid.rows, grid.cell);
       draw(true);
+    },
+    backfill(bytes) {
+      if (resting.asleep()) return;
+      terminal.backfill(bytes);
+      draw(false);
     },
     dispose() {
       cancelAnimationFrame(tick);

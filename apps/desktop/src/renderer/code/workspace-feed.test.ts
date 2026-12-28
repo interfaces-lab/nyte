@@ -36,3 +36,30 @@ test("a folder that went away is listed again once it is back", async () => {
   expect(feed.get()).toMatchObject({ failure: null, files: ["a.ts", "new.ts"] });
   stop();
 });
+
+test("a partial listing shows its files and is still loading until the rest comes", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("requestIdleCallback", () => 0);
+  const rest = Promise.withResolvers<void>();
+  const stub = {
+    call: () => Promise.resolve({}),
+    async *watch(method: string, _params: unknown, call: { signal: AbortSignal }) {
+      if (method === "files.watch") {
+        yield { cursor: "1", root: "/repo/app", files: ["a.ts", "src/"], partial: true };
+        await rest.promise;
+        yield { cursor: "2", from: "1", root: "/repo/app", files: ["src/b.ts"] };
+      }
+      await new Promise((resolve) => call.signal.addEventListener("abort", resolve));
+    },
+  };
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls and watches a feed makes
+  const feed = createWorkspaceFeed(stub as unknown as Connection, "/repo/app");
+  const stop = feed.start();
+
+  await vi.advanceTimersByTimeAsync(0);
+  expect(feed.get()).toMatchObject({ listed: true, loading: true, files: ["a.ts"] });
+  rest.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(feed.get()).toMatchObject({ listed: true, loading: false, files: ["a.ts", "src/b.ts"] });
+  stop();
+});

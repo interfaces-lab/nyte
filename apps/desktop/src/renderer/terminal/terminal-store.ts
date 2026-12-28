@@ -67,7 +67,8 @@ interface JobTerminalTab extends TerminalTabFields {
 export type TerminalTab = ShellTerminalTab | JobTerminalTab;
 
 export interface TerminalOutput {
-  restore(snapshot: Uint8Array): void;
+  restore(snapshot: Uint8Array, size: number): void;
+  backfill(bytes: Uint8Array): void;
   write(data: Uint8Array): void;
   size(columns: number, rows: number): void;
   update(tab: TerminalTab): void;
@@ -76,7 +77,8 @@ export interface TerminalOutput {
 }
 
 type OutputOp =
-  | { readonly kind: "restore"; readonly snapshot: Uint8Array }
+  | { readonly kind: "restore"; readonly snapshot: Uint8Array; readonly size: number }
+  | { readonly kind: "backfill"; readonly bytes: Uint8Array }
   | { readonly kind: "write"; readonly data: Uint8Array }
   | { readonly kind: "size"; readonly columns: number; readonly rows: number };
 
@@ -242,7 +244,10 @@ function forget(feed: Feed): void {
 function apply(sink: TerminalOutput, op: OutputOp): void {
   switch (op.kind) {
     case "restore":
-      sink.restore(op.snapshot);
+      sink.restore(op.snapshot, op.size);
+      break;
+    case "backfill":
+      sink.backfill(op.bytes);
       break;
     case "write":
       sink.write(op.data);
@@ -314,29 +319,47 @@ function askSize(feed: Feed, mode: "request" | "take"): void {
 async function connect(id: WorkbenchTabId, feed: Feed): Promise<void> {
   if (!following(id, feed)) return;
   clearTimeout(feed.retry);
-  feed.lane?.close();
+  const leaving = feed.lane;
   feed.lane = undefined;
   feed.ready = false;
   let ticket: string;
 
   try {
-    ticket = (await feed.host.connection.call("terminals.connect", {})).ticket;
+    ticket = (
+      await feed.host.connection.call(
+        "terminals.connect",
+        feed.host.connection.supports("terminals.connect", "stream_history")
+          ? { stream_history: true }
+          : {},
+      )
+    ).ticket;
   } catch {
+    leaving?.close();
     again(id, feed);
 
     return;
   }
 
-  if (!following(id, feed)) return;
+  if (!following(id, feed)) {
+    leaving?.close();
+
+    return;
+  }
 
   try {
-    follow(id, feed, ticket);
+    follow(id, feed, ticket, leaving);
   } catch {
+    leaving?.close();
     again(id, feed);
   }
 }
 
-function follow(id: WorkbenchTabId, feed: Feed, ticket: string): void {
+function follow(
+  id: WorkbenchTabId,
+  feed: Feed,
+  ticket: string,
+  leaving: TerminalLane | undefined,
+): void {
   const socket = feed.host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
   let closedWith: number | undefined;
   let first = true;
@@ -378,6 +401,7 @@ function follow(id: WorkbenchTabId, feed: Feed, ticket: string): void {
     },
   );
 
+  if (leaving !== undefined) lane.takeOver(leaving);
   feed.lane = lane;
 }
 
@@ -421,10 +445,14 @@ function receive(id: WorkbenchTabId, feed: Feed, frame: TerminalFrame): void {
       feed.decoder = new TextDecoder();
       forget(feed);
       updateProgram(id, feed.reader.gap());
-      send(id, { kind: "restore", snapshot: frame.snapshot.slice() });
+      send(id, { kind: "restore", snapshot: frame.snapshot.slice(), size: frame.size });
       live(id);
       break;
     }
+
+    case "history":
+      send(id, { kind: "backfill", bytes: frame.bytes.slice() });
+      break;
 
     case "data": {
       const text = feed.decoder.decode(frame.bytes, { stream: true });
@@ -764,6 +792,13 @@ export const terminalActions = {
 
     if (tab?.kind !== "shell" || feed === undefined || tab.size?.yours !== false) return;
     askSize(feed, "take");
+  },
+  refresh(id: WorkbenchTabId): void {
+    const feed = feeds.get(id);
+
+    if (feed === undefined || !following(id, feed) || feed.exited) return;
+    feed.position = undefined;
+    void connect(id, feed);
   },
   async idle(id: WorkbenchTabId): Promise<boolean> {
     const feed = feeds.get(id);

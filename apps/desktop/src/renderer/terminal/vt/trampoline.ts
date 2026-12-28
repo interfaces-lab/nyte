@@ -13,6 +13,7 @@ const callbackNames = [
   "renderHold",
   "randomSecure",
   "readMime",
+  "readSnapshot",
 ] as const;
 
 export type CallbackName = (typeof callbackNames)[number];
@@ -25,6 +26,7 @@ const callbackSignatures: Readonly<Record<CallbackName, Signature>> = {
   renderHold: { params: 3, returns: false },
   randomSecure: { params: 3, returns: true },
   readMime: { params: 3, returns: true },
+  readSnapshot: { params: 4, returns: true },
 };
 
 const i32 = 0x7f;

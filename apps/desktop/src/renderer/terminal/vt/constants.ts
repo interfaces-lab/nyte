@@ -109,6 +109,8 @@ export const PasteSource = { CLIPBOARD: 0 } as const;
 
 export const SysOption = { RANDOM_SECURE: 4 } as const;
 
+export const SnapshotDecoderData = { SOURCE_OFFSET: 2 } as const;
+
 export const GestureEventType = { PRESS: 0, RELEASE: 1, DRAG: 2 } as const;
 
 export const GestureEventOption = {
@@ -148,6 +150,7 @@ export const manifestEnums = {
   GhosttyClipboardLocation: ClipboardLocation,
   GhosttyPasteSource: PasteSource,
   GhosttySysOption: SysOption,
+  GhosttySnapshotDecoderData: SnapshotDecoderData,
   GhosttySelectionGestureEventType: GestureEventType,
   GhosttySelectionGestureEventOption: GestureEventOption,
 } as const;

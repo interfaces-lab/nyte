@@ -71,6 +71,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
   const ignoredPaths = new Set<string>();
   const changeMap = new Map<string, WorkspaceFile>();
   let listed = false;
+  let partial = false;
   let preview: Result<"files.list"> | undefined;
   let watched = false;
   let repository: WorkspaceRepository | null = null;
@@ -106,7 +107,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
 
     snapshot = {
       listed: listed || preview !== undefined,
-      loading: !listed && failure === null,
+      loading: (!listed || partial) && failure === null,
       empty: listed && listedPaths.size === 0 && ignoredPaths.size === 0,
       truncated,
       files,
@@ -169,6 +170,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
 
     files = first ? addedFiles : mergePaths(files, addedFiles, new Set([...hidden, ...removed]));
     listed = true;
+    partial = event.partial === true;
     truncated = event.truncated === true;
     const closed = new Set(event.unreadable);
     const redecorated = closed.symmetricDifference(unreadable).size > 0;

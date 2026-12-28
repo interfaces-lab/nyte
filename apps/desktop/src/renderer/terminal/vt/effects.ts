@@ -9,7 +9,7 @@ import type { Native } from "./native.ts";
 import type { Callback, CallbackName } from "./trampoline.ts";
 
 interface Effects {
-  readonly handlers: Readonly<Record<CallbackName, Callback>>;
+  readonly handlers: Readonly<Record<Exclude<CallbackName, "readSnapshot">, Callback>>;
   readonly reply: (bytes: Uint8Array) => void;
   readonly flush: () => void;
   readonly capture: (run: () => number) => { readonly result: number; readonly output: Uint8Array };

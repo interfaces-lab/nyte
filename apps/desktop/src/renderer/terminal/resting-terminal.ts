@@ -148,6 +148,7 @@ function followCurrent(current: () => Terminal): Terminal {
       return current().screen;
     },
     write: (bytes) => current().write(bytes),
+    backfill: (bytes) => current().backfill(bytes),
     resize: (cols, rows, cell) => current().resize(cols, rows, cell),
     reset: () => current().reset(),
     setPalette: (palette) => current().setPalette(palette),

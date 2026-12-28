@@ -27,6 +27,7 @@ function fakeServer(): FakeServer {
   let aborted = false;
 
   const stub = {
+    supports: () => true,
     watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) => ({
       [Symbol.asyncIterator]: () => ({
         next: () => {

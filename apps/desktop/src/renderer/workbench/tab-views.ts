@@ -25,6 +25,7 @@ export interface TabFacts {
   readonly title?: string;
   readonly agent?: boolean;
   readonly rename?: (title: string) => void;
+  readonly refresh?: () => void;
 }
 
 export interface TabLaunch {

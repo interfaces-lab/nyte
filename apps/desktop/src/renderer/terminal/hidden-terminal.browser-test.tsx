@@ -128,6 +128,7 @@ export async function run(): Promise<string> {
     async *watch() {
       yield* [];
     },
+    supports: () => false,
   };
 
   const host: TerminalHost = {

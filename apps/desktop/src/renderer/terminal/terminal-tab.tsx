@@ -101,6 +101,7 @@ defineTabView({
         .filter((part) => part !== undefined && part !== "")
         .join("\n"),
       rename: (title) => void terminalActions.rename(tab.id, title),
+      refresh: () => terminalActions.refresh(tab.id),
     };
   },
   launch: { repeats: true, open: (view) => void launchTerminal(view) },

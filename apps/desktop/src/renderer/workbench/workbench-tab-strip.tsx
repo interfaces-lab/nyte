@@ -478,7 +478,7 @@ export function WorkbenchTabStrip({
               const selected = activeValue === tab.id;
               const shownTab = tab.kind === "editor" ? { id: tab.id, kind: tab.kind } : tab;
               const label = name(shownTab);
-              const { title, agent = false, rename } = tabFacts(shownTab, label);
+              const { title, agent = false, rename, refresh } = tabFacts(shownTab, label);
               const fresh = repeats(tab.kind) ? describeKind(tab.kind) : undefined;
               const shift = drag === undefined ? 0 : slideDistance(drag, tab.id);
 
@@ -619,7 +619,14 @@ export function WorkbenchTabStrip({
                           Rename Tab…
                         </ContextMenuItem>
                       )}
-                      {(fresh !== undefined || rename !== undefined) && <ContextMenuSeparator />}
+                      {refresh !== undefined && (
+                        <ContextMenuItem icon="refresh" onClick={refresh}>
+                          Refresh Screen
+                        </ContextMenuItem>
+                      )}
+                      {(fresh !== undefined || rename !== undefined || refresh !== undefined) && (
+                        <ContextMenuSeparator />
+                      )}
                       <SlotMenuItems viewKey={viewKey} slot={tab.id} onClose={() => close(tab)} />
                     </ContextMenuContent>
                   </ContextMenu>
