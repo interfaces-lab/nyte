@@ -1,7 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { create, props } from "@stylexjs/stylex";
+import { props } from "@stylexjs/stylex";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
@@ -9,15 +9,14 @@ import { Type } from "typebox";
 import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { persisted, usePersisted } from "../lib/persisted.ts";
-import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { LimitCards } from "./limits.tsx";
+import { PlanLimits } from "./limits.tsx";
 import { listPrices, toSnapshot, useUsageReport } from "./usage-data.ts";
-import { ModelColumns, TopModels } from "./usage-models.tsx";
+import { TopModels } from "./usage-models.tsx";
 import { Empty, Notice, PinnedModel, SectionHead, UsageFocusContext } from "./usage-parts.tsx";
 import type { UsageFocus } from "./usage-parts.tsx";
 import { usageStyles as styles } from "./usage-settings.stylex.ts";
-import { SpendBone, SpendCard, UsageFigures } from "./usage-spend.tsx";
+import { SpendBone, SpendCard } from "./usage-spend.tsx";
 import { MODEL_DETAILS, ModelTable, ShareRows } from "./usage-tables.tsx";
 import type { ModelDetail } from "./usage-tables.tsx";
 import {
@@ -51,12 +50,6 @@ const MEASURES = [
   { value: "cost", label: "Cost" },
   { value: "tokens", label: "Tokens" },
 ] as const satisfies readonly { readonly value: UsageMeasure; readonly label: string }[];
-
-const layout = create({
-  overview: { display: "flex", flexWrap: "wrap", gap: settings.cardGap },
-  slot: { display: "flex", flexDirection: "column", flex: "1 1 12rem", minWidth: 0 },
-  wide: { flex: "1 1 100%" },
-});
 
 const usageRange = persisted(
   "nyte:usage-range:v1",
@@ -173,15 +166,37 @@ export function UsageSettings({
           </span>
         )}
 
-        <div aria-busy={report === undefined || superseded} {...props(layout.overview)}>
+        <PlanLimits connection={connection} providers={modelsView?.providers ?? []} />
+
+        <section
+          aria-label="Spend"
+          aria-busy={report === undefined || superseded}
+          {...props(settingsPatterns.section)}
+        >
+          <SectionHead title="Spend">
+            {usage !== undefined && empty === undefined && (
+              <>
+                {usage.priced && (
+                  <Segmented
+                    label="Measure"
+                    value={usage.measure}
+                    options={MEASURES}
+                    onChange={setMeasure}
+                  />
+                )}
+                <Segmented label="Grain" value={grain} options={GRAINS} onChange={setGrain} />
+              </>
+            )}
+          </SectionHead>
           {report === undefined && error !== null ? (
-            <div role="alert" {...props(styles.card, layout.wide)}>
+            <div role="alert" {...props(styles.card)}>
               <Empty title="Couldn't read usage" body={error.message} action={refreshButton} />
             </div>
           ) : usage === undefined ? (
             <SpendBone />
           ) : empty === undefined ? (
-            <div {...props(layout.slot, freshness)}>
+            <div {...props(styles.stack, freshness)}>
+              <PinnedModel />
               <SpendCard
                 usage={usage}
                 rangeLabel={windowLabel(shown)}
@@ -189,7 +204,7 @@ export function UsageSettings({
               />
             </div>
           ) : (
-            <div {...props(styles.card, layout.wide, freshness)}>
+            <div {...props(styles.card, freshness)}>
               <Empty
                 title={empty.title}
                 body={empty.body}
@@ -205,8 +220,7 @@ export function UsageSettings({
               />
             </div>
           )}
-          <LimitCards connection={connection} providers={modelsView?.providers ?? []} />
-        </div>
+        </section>
 
         {report !== undefined && error !== null && (
           <Notice
@@ -223,24 +237,8 @@ export function UsageSettings({
 
         {usage !== undefined && empty === undefined && (
           <div aria-busy={superseded} {...props(styles.stack, freshness)}>
-            <UsageFigures usage={usage} />
-
             <section aria-label="Models" {...props(settingsPatterns.section)}>
-              <SectionHead title="Models">
-                {usage.priced && (
-                  <Segmented
-                    label="Measure"
-                    value={usage.measure}
-                    options={MEASURES}
-                    onChange={setMeasure}
-                  />
-                )}
-                <Segmented label="Grain" value={grain} options={GRAINS} onChange={setGrain} />
-              </SectionHead>
-              <PinnedModel />
-              <div {...props(styles.card)}>
-                <ModelColumns usage={usage} />
-              </div>
+              <SectionHead title="Models" />
               <TopModels usage={usage} />
             </section>
 

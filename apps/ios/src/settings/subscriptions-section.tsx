@@ -9,7 +9,7 @@ import {
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { planLimits } from "@nyte-ai/sdk/view";
+import { planAccounts } from "@nyte-ai/sdk/view";
 import type { AccountLimits, LimitMeter } from "@nyte-ai/sdk/view";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { firstSectionMargin } from "../ui/form-sheet.tsx";
@@ -26,9 +26,7 @@ export function useSubscriptions(): readonly AccountLimits[] {
 
   if (models.status !== "ready") return [];
 
-  return models.data.providers
-    .map((provider) => planLimits(provider, now))
-    .filter((account) => account !== null);
+  return planAccounts(models.data.providers, now);
 }
 
 export function SubscriptionSections({ accounts }: { accounts: readonly AccountLimits[] }) {

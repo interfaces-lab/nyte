@@ -46,8 +46,6 @@ export const USAGE_RANGE_LABELS: Readonly<Record<UsageRange, string>> = {
   all: "All time",
 };
 
-const PACE_SAMPLE_DAYS = 7;
-
 export type UsageGrain = "day" | "week";
 
 export type UsageMeasure = "cost" | "tokens";
@@ -98,17 +96,6 @@ export interface UsageBucket {
   readonly values: readonly number[];
 }
 
-interface PacePoint {
-  readonly day: string;
-  readonly value: number;
-}
-
-interface UsagePace {
-  readonly points: readonly PacePoint[];
-  readonly forecast: PacePoint | undefined;
-  readonly days: readonly string[];
-}
-
 export interface ShareRow {
   readonly key: string;
   readonly label: string;
@@ -133,7 +120,6 @@ export interface UsageDerived {
   readonly series: readonly UsageSeries[];
   readonly buckets: readonly UsageBucket[];
   readonly average: number;
-  readonly pace: UsagePace;
   readonly folders: readonly ShareRow[];
   readonly chatRows: readonly ShareRow[];
 }
@@ -206,12 +192,6 @@ function weekdayLabel(day: string): string {
 
 function monthLabel(day: string): string {
   return new Date(dayStart(day)).toLocaleDateString(undefined, { month: "short" });
-}
-
-function monthEnd(day: string): string {
-  const date = new Date(dayStart(day));
-
-  return localDay(new Date(date.getFullYear(), date.getMonth() + 1, 0).getTime());
 }
 
 export function timeLabel(at: number): string {
@@ -310,7 +290,6 @@ export function deriveUsage({
   >();
 
   const whole = Array.from({ length: bucketCount }, () => 0);
-  const daily = Array.from({ length: days.length }, () => 0);
 
   for (const entry of report.entries) {
     const index = dayIndex.get(entry.day);
@@ -319,7 +298,6 @@ export function deriveUsage({
     const bucket = bucketOfIndex(index);
     const value = pick(entry.totals);
     whole[bucket] = (whole[bucket] ?? 0) + value;
-    daily[index] = (daily[index] ?? 0) + value;
 
     if (entry.subject.kind !== "model") continue;
     const key = `${entry.subject.provider}/${entry.subject.model}`;
@@ -438,7 +416,6 @@ export function deriveUsage({
       counted.length === 0
         ? 0
         : counted.reduce((sum, bucket) => sum + bucket.total, 0) / counted.length,
-    pace: derivePace(days, daily),
     ...deriveShares(report, measure, amount),
   };
 }
@@ -460,32 +437,6 @@ function tickFor(
   if (span <= 45) return new Date(dayStart(first)).getDay() === 1 ? dayLabel(first) : undefined;
 
   return first.endsWith("-01") ? monthLabel(first) : undefined;
-}
-
-function derivePace(days: readonly string[], daily: readonly number[]): UsagePace {
-  let running = 0;
-
-  const points = days.map((day, index) => {
-    running += daily[index] ?? 0;
-
-    return { day, value: running };
-  });
-
-  const today = days.at(-1);
-  const firstUsed = daily.findIndex((value) => value > 0);
-  const sample = daily.slice(Math.max(firstUsed, daily.length - 1 - PACE_SAMPLE_DAYS), -1);
-
-  if (today === undefined || firstUsed === -1 || sample.length < 3) {
-    return { points, forecast: undefined, days };
-  }
-
-  const end = monthEnd(today) === today ? shiftDay(today, PACE_SAMPLE_DAYS) : monthEnd(today);
-  const ahead = daySpan(shiftDay(today, 1), end);
-  const perDay = sample.reduce((sum, value) => sum + value, 0) / sample.length;
-  const todaySoFar = daily.at(-1) ?? 0;
-  const value = running + Math.max(perDay - todaySoFar, 0) + perDay * ahead.length;
-
-  return { points, forecast: { day: end, value }, days: [...days, ...ahead] };
 }
 
 function deriveShares(

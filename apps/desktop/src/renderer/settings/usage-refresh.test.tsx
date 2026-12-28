@@ -9,7 +9,7 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { settle } from "../../../test/settle.ts";
-import { LimitCards } from "./limits.tsx";
+import { PlanLimits } from "./limits.tsx";
 import { useUsageReport } from "./usage-data.ts";
 
 declare global {
@@ -78,7 +78,7 @@ test("limits that can't be refreshed say so, and old ones say when they were rea
     },
   };
   const host = await render(
-    <LimitCards
+    <PlanLimits
       connection={connection(() => Promise.reject(new Error("No network.")))}
       providers={[provider]}
     />,
@@ -94,4 +94,33 @@ test("limits that can't be refreshed say so, and old ones say when they were rea
     title: "Couldn't refresh the plan limits.",
     description: "No network.",
   });
+});
+
+test("two providers that read one plan show its windows once", async () => {
+  const resets = Date.now() + 3 * 86_400_000;
+  const reading = (id: string, name: string): ModelsProvider => ({
+    id,
+    name,
+    configured: true,
+    sign_in: [],
+    accounts: [],
+    models: [],
+    limits: {
+      plan: "max",
+      windows: [{ id: "seven_day", label: "Weekly", used_percent: 77, resets_at: resets }],
+      observed_at: Date.now(),
+    },
+  });
+  const host = await render(
+    <PlanLimits
+      connection={connection(() => Promise.resolve({}))}
+      providers={[reading("claude-code", "Claude Code"), reading("anthropic", "Anthropic")]}
+    />,
+  );
+
+  expect(host.querySelectorAll('[role="group"]')).toHaveLength(1);
+  expect(host.querySelectorAll('[role="meter"]')).toHaveLength(1);
+  expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(
+    "Claude Code, Anthropic max limits",
+  );
 });
