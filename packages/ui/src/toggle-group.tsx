@@ -18,7 +18,7 @@ const styles = create({
     alignItems: "center",
     gap: space.px,
     padding: space.s0_5,
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
   },
   indicator: {
     position: "absolute",
@@ -28,7 +28,7 @@ const styles = create({
     width: "var(--_toggle-w)",
     height: "var(--_toggle-h)",
     translate: "var(--_toggle-x) var(--_toggle-y)",
-    borderRadius: `calc(${radius.control} - ${space.s0_5})`,
+    borderRadius: radius.pill,
     backgroundColor: role.fillSecondary,
     pointerEvents: "none",
     display: { default: null, [media.forcedColors]: "none" },

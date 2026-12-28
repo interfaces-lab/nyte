@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./toggle-group.tsx")> = {
   status: "public",
   title: "Toggle group",
   summary:
-    "Joins a few toggles in one frame. With one choice at a time it works as a segmented control, such as unified or split diffs. With `multiple`, each toggle is on or off by itself.",
+    "Joins a few toggles in one pill-shaped frame. With one choice at a time it works as a segmented control, such as unified or split diffs. With `multiple`, each toggle is on or off by itself.",
   page: "toggle",
   guidance: {
     do: [

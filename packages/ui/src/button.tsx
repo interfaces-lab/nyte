@@ -104,7 +104,7 @@ const controlStyles = create({
   },
   joinedIcon: { width: `max(var(--_btn-height), ${target.min})` },
   grouped: {
-    "--_btn-radius": `calc(${radius.control} - ${space.s0_5})`,
+    "--_btn-radius": radius.pill,
     marginBlock: 0,
     marginInline: 0,
   },

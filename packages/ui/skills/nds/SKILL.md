@@ -368,7 +368,7 @@ Import each from the entry named like its page: `components/alert-dialog.md` doc
 - [Text](components/text.md): Text in one of the type scale's sizes and a tone, such as a caption under a title, a timestamp or a status line. React Native too.
 - [Toast](components/toast.md): A short notice that appears in a stack.
 - [Toggle](components/toggle.md): A button that stays pressed until it's pressed again.
-- [Toggle group](components/toggle-group.md): Joins a few toggles in one frame.
+- [Toggle group](components/toggle-group.md): Joins a few toggles in one pill-shaped frame.
 - [Toolbar](components/toolbar.md): A row of buttons and toggles that takes one tab stop, with arrow keys to move between them.
 - [Tooltip](components/tooltip.md): A short label that appears beside a control on hover or keyboard focus.
 - [Virtual list](components/virtual-list.md): A scrolling list that draws only the rows in view, for lists that can run to thousands of rows, such as the changed files in a repository.

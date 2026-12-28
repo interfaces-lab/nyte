@@ -2,7 +2,7 @@
 
 Import from `@nyte-ai/ui/toggle-group`.
 
-Joins a few toggles in one frame. With one choice at a time it works as a segmented control, such as unified or split diffs. With `multiple`, each toggle is on or off by itself.
+Joins a few toggles in one pill-shaped frame. With one choice at a time it works as a segmented control, such as unified or split diffs. With `multiple`, each toggle is on or off by itself.
 
 ## Usage
 
