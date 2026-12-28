@@ -532,7 +532,7 @@ func TestTheOwnerCanSteerADelegatedChat(t *testing.T) {
 	}
 }
 
-func TestToolsThatOnlyReadOrWaitRunAtOnce(t *testing.T) {
+func TestToolsThatReadWaitOrDelegateRunAtOnce(t *testing.T) {
 	t.Parallel()
 
 	var atOnce []string
@@ -545,7 +545,7 @@ func TestToolsThatOnlyReadOrWaitRunAtOnce(t *testing.T) {
 		}
 	}
 	slices.Sort(atOnce)
-	if want := []string{"await", "list", "read", "read_agent", "thread_list"}; !slices.Equal(atOnce, want) {
+	if want := []string{"await", "delegate", "list", "read", "read_agent", "send", "stop", "thread_list"}; !slices.Equal(atOnce, want) {
 		t.Errorf("the tools that run at once are %q, want %q", atOnce, want)
 	}
 }
