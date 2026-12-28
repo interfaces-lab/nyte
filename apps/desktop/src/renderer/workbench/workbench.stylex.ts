@@ -1,6 +1,6 @@
 import { create } from "@stylexjs/stylex";
 import { control, media, radius, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
-import { shell } from "../theme/schema.stylex.ts";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -134,8 +134,8 @@ export const workbenchStyles = create({
   },
   panelSashCard: {
     insetBlock: 0,
-    insetInlineStart: `calc(-1 * ${shell.cardInset})`,
-    width: shell.cardInset,
+    insetInlineStart: shell.sashOffset,
+    width: sidebar.handleWidth,
   },
   panelCover: { flex: 1, minWidth: 0 },
   panelCardBeside: { marginInlineStart: shell.cardInset },

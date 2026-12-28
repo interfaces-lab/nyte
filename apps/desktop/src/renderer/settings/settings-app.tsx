@@ -57,7 +57,7 @@ const styles = create({
     flexShrink: 0,
     width: SIDEBAR_WIDTH,
     minHeight: 0,
-    paddingInline: shell.cardInset,
+    paddingInline: shell.titlebarInset,
   },
   content: {
     position: "relative",
@@ -73,7 +73,7 @@ const styles = create({
     alignItems: "center",
     gap: space.s3,
     flexShrink: 0,
-    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
+    height: `calc(${shell.titlebarInset} + ${shell.headerHeight})`,
     paddingInline: space.s3,
     WebkitAppRegion: "drag",
   },

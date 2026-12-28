@@ -108,6 +108,28 @@ test("Mode picks System, Light or Dark for the window", async () => {
   preferences.theme.set("light");
 });
 
+test("Pane Style takes the inset, gap and radius off the panes, and back", async () => {
+  const host = await render(<AppearanceSettings />);
+  const press = (label: string): void => {
+    const toggle = [
+      ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Pane style"] button'),
+    ].find((node) => node.textContent === label);
+
+    if (toggle === undefined) throw new Error(`no ${label} toggle`);
+    act(() => toggle.click());
+  };
+
+  press("Compact");
+
+  expect(preferences.paneStyle.get()).toBe("compact");
+  expect(root.style.getPropertyValue("--nyte-shell-flush")).toBe("1");
+
+  press("Comfortable");
+
+  expect(preferences.paneStyle.get()).toBe("comfortable");
+  expect(root.style.getPropertyValue("--nyte-shell-flush")).toBe("");
+});
+
 test("a preset sets both modes, and Nyte takes the window back to the built-in tokens", async () => {
   startLight();
   const host = await render(<AppearanceSettings />);

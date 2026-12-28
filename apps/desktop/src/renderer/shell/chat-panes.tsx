@@ -60,12 +60,16 @@ import {
   CARD_GAP,
   cardDrop,
   cardPane,
+  FloatingPaneHeader,
   PaneAction,
   PaneActions,
   PaneBody,
   PaneHeader,
   PaneTitle,
 } from "../chrome/pane-chrome.tsx";
+import { usePersisted } from "../lib/persisted.ts";
+import { preferences } from "../theme/appearance-store.ts";
+import type { PaneStyle } from "../theme/appearance-store.ts";
 import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES } from "./chat-layout.ts";
 import type { ChatLayout, ChatLayoutAction, ChatPane } from "./chat-layout.ts";
 import { RenameTitle } from "./pane-menu.tsx";
@@ -99,16 +103,22 @@ export interface ChatPaneServices {
 
 const Services = createContext<ChatPaneServices | undefined>(undefined);
 
-const METRICS: PaneMetrics = {
-  gap: CARD_GAP,
+const COMFORTABLE: PaneMetrics = {
+  gap: CARD_GAP.comfortable,
   min: { width: CHAT_PANE_MIN_WIDTH, height: 200 },
   strict: true,
 };
 
+const METRICS: Record<PaneStyle, PaneMetrics> = {
+  comfortable: COMFORTABLE,
+  compact: { ...COMFORTABLE, gap: CARD_GAP.compact },
+};
+
 const PROBE: ChatPane = { kind: "draft", draft: "probe" };
 
-export function chatLayoutMinWidth(layout: ChatLayout): number {
-  return minimumLength(layout.root, "row", METRICS);
+/** The narrowest the panes of a layout can get, with the gaps its pane style puts between them. */
+export function chatLayoutMinWidth(layout: ChatLayout, style: PaneStyle): number {
+  return minimumLength(layout.root, "row", METRICS[style]);
 }
 
 const styles = create({
@@ -192,6 +202,7 @@ export function ChatPanes({
 }): ReactElement {
   const handle = useRef<PaneLayoutHandle>(null);
   const [drop, setDrop] = useState<DropPreview | null>(null);
+  const metrics = METRICS[usePersisted(preferences.paneStyle)];
 
   const place = (drag: ChatDrag) => {
     const element = handle.current?.element();
@@ -219,7 +230,7 @@ export function ChatPanes({
       chatRules(() => "probe"),
     );
     const room =
-      split !== layout && layoutFits(split.root, element.getBoundingClientRect(), METRICS);
+      split !== layout && layoutFits(split.root, element.getBoundingClientRect(), metrics);
 
     return { ...hit, edge: room ? hit.edge : ("center" as const) };
   };
@@ -278,7 +289,7 @@ export function ChatPanes({
             pane.content.kind === "chat" ? services.rowFor(pane.content.chat) : undefined,
           )
         }
-        metrics={METRICS}
+        metrics={metrics}
         separatorLabel="Resize chat panes"
         separatorRule="none"
         paneStyle={cardPane}
@@ -361,6 +372,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   const actions = usePaneActions();
   const services = useServices();
   const [renaming, setRenaming] = useState(false);
+  const Header = usePersisted(preferences.paneHeader) === "hover" ? FloatingPaneHeader : PaneHeader;
   const { mac, chatActions } = services;
   const chat = pane.content.kind === "chat" ? pane.content.chat : undefined;
   const stage = useChatStage(chat);
@@ -377,7 +389,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   );
 
   return (
-    <PaneHeader edge={state.topStart ? "lead" : state.topEdge ? "top" : "inner"}>
+    <Header edge={state.topStart ? "lead" : state.topEdge ? "top" : "inner"}>
       {parent !== undefined && (
         <span {...props(styles.control)}>
           <Button
@@ -451,7 +463,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
           <WorkbenchToggle folder={folder} mac={mac} primary={state.focused} />
         )}
       </PaneActions>
-    </PaneHeader>
+    </Header>
   );
 }
 

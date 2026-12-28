@@ -188,7 +188,12 @@ export const preferences = {
   codeFontSize: definePreference("codeFontSize", integer(11, 15), 12),
   codeBlockWordWrap: definePreference("codeBlockWordWrap", Type.Boolean(), false),
   fullWidthChat: definePreference("fullWidthChat", Type.Boolean(), false),
+  paneStyle: definePreference("paneStyle", Type.Enum(["comfortable", "compact"]), "comfortable"),
+  paneHeader: definePreference("paneHeader", Type.Enum(["always", "hover"]), "always"),
 } as const;
+
+/** Panes as inset cards, or flush with the window and each other. */
+export type PaneStyle = ReturnType<typeof preferences.paneStyle.get>;
 
 export interface Appearance {
   readonly theme: ShellTheme;
@@ -204,6 +209,7 @@ export interface Appearance {
   readonly reduceTransparency: number;
   readonly codeBlockWordWrap: boolean;
   readonly fullWidthChat: boolean;
+  readonly paneStyle: PaneStyle;
 }
 
 function readAppearance(system: {
@@ -235,6 +241,7 @@ function readAppearance(system: {
     reduceTransparency: system.reducesTransparency ? 1 : 1 - preferences.glass.get() / 100,
     codeBlockWordWrap: editorSettings.wordWrap.get(),
     fullWidthChat: preferences.fullWidthChat.get(),
+    paneStyle: preferences.paneStyle.get(),
   };
 }
 

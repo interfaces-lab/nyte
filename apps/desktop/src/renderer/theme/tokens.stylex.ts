@@ -29,10 +29,15 @@ export const settingsDensity = defineVars({
 export const layout = defineVars({
   "--nyte-shell-header-height": "34px",
   "--nyte-titlebar-traffic-light-inset": "calc(93px / var(--nyte-window-zoom, 1))",
-  "--nyte-shell-card-inset": "8px",
+  "--nyte-shell-flush": "0",
+  "--nyte-titlebar-inset": "8px",
+  "--nyte-shell-card-inset": "calc(8px * (1 - var(--nyte-shell-flush)))",
   "--nyte-shell-lead-clear": "0px",
   "--nyte-shell-region-padding-block-start": "6px",
-  "--nyte-shell-card-radius": { default: "10px", "@media (pointer: coarse)": "14px" },
+  "--nyte-shell-card-radius": {
+    default: "calc(10px * (1 - var(--nyte-shell-flush)))",
+    "@media (pointer: coarse)": "calc(14px * (1 - var(--nyte-shell-flush)))",
+  },
   "--nyte-shell-edge-light": "1",
   "--nyte-shell-pane-dim": { default: "0.92", "@media (prefers-color-scheme: dark)": "0.8" },
   "--nyte-tab-min-width": "72px",

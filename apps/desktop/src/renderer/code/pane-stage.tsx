@@ -7,6 +7,9 @@ import { PaneLayout } from "../layout/pane-layout.tsx";
 import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import type { Edge, LayoutAction } from "../layout/tree.ts";
 import { CARD_GAP, cardDrop, cardPane } from "../chrome/pane-chrome.tsx";
+import { usePersisted } from "../lib/persisted.ts";
+import { preferences } from "../theme/appearance-store.ts";
+import type { PaneStyle } from "../theme/appearance-store.ts";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { EditorPane } from "./editor.tsx";
@@ -81,10 +84,15 @@ interface StageProps {
 
 const Stage = createContext<StageProps | undefined>(undefined);
 
-const METRICS: PaneMetrics = {
-  gap: CARD_GAP,
+const COMFORTABLE: PaneMetrics = {
+  gap: CARD_GAP.comfortable,
   min: { width: 240, height: 160 },
   strict: true,
+};
+
+const METRICS: Record<PaneStyle, PaneMetrics> = {
+  comfortable: COMFORTABLE,
+  compact: { ...COMFORTABLE, gap: CARD_GAP.compact },
 };
 
 function paneLabel(pane: Pane): string {
@@ -106,6 +114,7 @@ export function PaneStage({
   readonly ref?: Ref<PaneLayoutHandle>;
 }): ReactElement {
   const { dropTarget, callbacks } = stage;
+  const metrics = METRICS[usePersisted(preferences.paneStyle)];
   const drop: DropPreview | null =
     dropTarget?.kind === "pane" ? { group: dropTarget.paneId, edge: dropTarget.zone } : null;
 
@@ -117,7 +126,7 @@ export function PaneStage({
           onAction={callbacks.onLayoutAction}
           renderPane={renderPane}
           paneLabel={paneLabel}
-          metrics={METRICS}
+          metrics={metrics}
           separatorLabel="Resize editor panes"
           drop={drop}
           onSplit={callbacks.onSplit}

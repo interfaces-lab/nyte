@@ -13,7 +13,7 @@ export const titlebarStyles = create({
   head: {
     position: "absolute",
     zIndex: layer.chrome,
-    insetBlockStart: shell.cardInset,
+    insetBlockStart: shell.titlebarInset,
     insetInlineStart: START_PAST_TRAFFIC_LIGHTS,
     display: "flex",
     alignItems: "center",
@@ -40,13 +40,13 @@ export const titlebarStyles = create({
   sidebarHead: {
     position: "relative",
     flexShrink: 0,
-    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
+    height: `calc(${shell.titlebarInset} + ${shell.headerHeight})`,
     overflow: "clip",
     WebkitAppRegion: "drag",
   },
   sidebarControls: (width: number) => ({
     position: "absolute",
-    insetBlockStart: shell.cardInset,
+    insetBlockStart: shell.titlebarInset,
     insetInlineStart: 0,
     display: "flex",
     alignItems: "center",

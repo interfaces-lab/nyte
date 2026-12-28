@@ -56,6 +56,7 @@ import type { ThemePresetId } from "../theme/theme-presets.ts";
 import { CodeThemeRow } from "./code-theme.tsx";
 import { FontFamilySelect, fontSelectGroups } from "./font-family-select.tsx";
 import type { FontOption } from "./font-family-select.tsx";
+import { PaneRows } from "./panes.tsx";
 import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 
@@ -809,6 +810,9 @@ export function AppearanceSettings(): ReactElement {
         <FontRows />
         <CodeThemeRow />
         <SwitchRow setting={preferences.fullWidthChat} title="Full-width chat" />
+      </SettingsSection>
+      <SettingsSection title="Panes">
+        <PaneRows />
       </SettingsSection>
     </>
   );

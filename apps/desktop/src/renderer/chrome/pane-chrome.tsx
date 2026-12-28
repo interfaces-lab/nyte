@@ -1,14 +1,20 @@
 import { Button } from "@nyte-ai/ui/button";
 import type { IconName } from "@nyte-ai/ui/icon";
+import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
+import { createContext, use, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { PaneStyle } from "../theme/appearance-store.ts";
 import { paneChromeStyles as styles } from "./pane-chrome.stylex.ts";
 import { paneHost } from "./pane-marker.stylex.ts";
 
-export const CARD_GAP = 8;
+/** The space between two panes: a card's gap, or none where compact panes share a hairline. */
+export const CARD_GAP: Record<PaneStyle, number> = { comfortable: 8, compact: 0 };
+
+const Floats = createContext(false);
 
 export const cardSurface = [hairline.ringAfter, styles.card];
 
@@ -35,11 +41,57 @@ export function PaneHeader({
       {...props(
         styles.header,
         rule && hairline.blockEnd,
-        edge !== "inner" && styles.headerTop,
+        edge !== "inner" && [styles.headerTop, styles.headerDrags],
         edge === "lead" && styles.headerLead,
       )}
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * A header that takes no room: its title and actions fade in as pills over the pane while the
+ * pointer is in the header's band, a control in it has the keyboard focus or one of its menus is open.
+ */
+export function FloatingPaneHeader({
+  edge = "inner",
+  children,
+}: {
+  readonly edge?: "inner" | "top" | "lead";
+  readonly children: ReactNode;
+}): ReactElement {
+  const [shown, setShown] = useState(false);
+  // WARNING: a drag region gets no pointer events, so a shown band stays until the pointer moves outside it.
+  const [watch] = useState(() => (header: HTMLDivElement) => {
+    const pane = header.parentElement;
+    const move = (event: PointerEvent) =>
+      setShown(event.clientY <= header.getBoundingClientRect().bottom);
+    const leave = () => setShown(false);
+
+    pane?.addEventListener("pointermove", move);
+    pane?.addEventListener("pointerleave", leave);
+
+    return () => {
+      pane?.removeEventListener("pointermove", move);
+      pane?.removeEventListener("pointerleave", leave);
+    };
+  });
+
+  return (
+    <div
+      ref={watch}
+      data-pane-header="floating"
+      data-shown={shown || undefined}
+      {...props(
+        styles.header,
+        styles.headerFloats,
+        edge !== "inner" && styles.headerTop,
+        edge !== "inner" && shown && styles.headerDrags,
+        edge === "lead" && styles.headerLead,
+      )}
+    >
+      <Floats value>{children}</Floats>
     </div>
   );
 }
@@ -54,7 +106,12 @@ export function PaneTitle({
   readonly label: ReactNode;
   readonly detail?: ReactNode;
 }): ReactElement {
-  const sx = props(text.base, styles.title);
+  const floats = use(Floats);
+  const sx = props(
+    text.base,
+    styles.title,
+    floats && [floatingSurfaceStyles.popup, styles.titlePill],
+  );
 
   return (
     <div
@@ -77,7 +134,19 @@ export function PaneActions({
   readonly overTitle?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
-  return <span {...props(styles.actions, overTitle && styles.actionsOverTitle)}>{children}</span>;
+  const floats = use(Floats);
+
+  return (
+    <span
+      {...props(
+        styles.actions,
+        overTitle && styles.actionsOverTitle,
+        floats && [floatingSurfaceStyles.popup, styles.actionsPill],
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 export function PaneAction({

@@ -61,6 +61,7 @@ test("the stored appearance lands on the window when it boots", async () => {
     uiFont: "local:Avenir Next",
     fullWidthChat: true,
     codeBlockWordWrap: true,
+    paneStyle: "compact",
   });
 
   expect(root.dataset["displayMode"]).toBe("dark");
@@ -72,6 +73,7 @@ test("the stored appearance lands on the window when it boots", async () => {
   expect(variable("--nyte-font-family-sans")).toBe('"Avenir Next", system-ui, sans-serif');
   expect(variable("--nyte-conversation-measure")).toBe("100%");
   expect(variable("--nyte-prose-measure")).toBe("100%");
+  expect(variable("--nyte-shell-flush")).toBe("1");
   expect(root.dataset["nyteCodeBlockWordWrap"]).toBe("true");
 });
 
@@ -94,6 +96,7 @@ test("a window with nothing stored is untinted, 13px, at the default chat width 
   expect(written()).toEqual([]);
   expect(variable("--nyte-font-size-base")).toBe("13px");
   expect(variable("--nyte-conversation-measure")).toBe("");
+  expect(variable("--nyte-shell-flush")).toBe("");
 
   preferences.pointerCursors.set(true);
 

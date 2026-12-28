@@ -2,7 +2,7 @@ import { defineConsts } from "@stylexjs/stylex";
 import "./tokens.stylex.ts";
 
 const lit = (channels: string, alpha: number) =>
-  `rgb(${channels} / calc(${String(alpha)} * (1 - var(--nyte-reduce-transparency)) * var(--nyte-shell-edge-light)))`;
+  `rgb(${channels} / calc(${String(alpha)} * (1 - var(--nyte-reduce-transparency)) * var(--nyte-shell-edge-light) * (1 - var(--nyte-shell-flush))))`;
 
 const white = (alpha: number) => lit("255 255 255", alpha);
 
@@ -14,7 +14,11 @@ const edge = (strength: number) =>
 export const shell = defineConsts({
   headerHeight: "var(--nyte-shell-header-height)",
   trafficLightInset: "var(--nyte-titlebar-traffic-light-inset)",
+  titlebarInset: "var(--nyte-titlebar-inset)",
+  topClear: "calc(var(--nyte-titlebar-inset) * var(--nyte-shell-flush))",
   cardInset: "var(--nyte-shell-card-inset)",
+  sashOffset: "calc((var(--nyte-shell-card-inset) + var(--nyte-sidebar-handle-width)) / -2)",
+  flush: "var(--nyte-shell-flush)",
   leadClear: "var(--nyte-shell-lead-clear, 0px)",
   regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
   cardRadius: "var(--nyte-shell-card-radius)",

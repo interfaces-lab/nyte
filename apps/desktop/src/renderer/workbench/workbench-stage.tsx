@@ -5,6 +5,8 @@ import type { ReactElement, ReactNode } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { CARD_GAP } from "../chrome/pane-chrome.tsx";
+import { usePersisted } from "../lib/persisted.ts";
+import { preferences } from "../theme/appearance-store.ts";
 import { toggleWorkbench, togglesWorkbench } from "./commands.ts";
 import { useWorkbenchViewState } from "./store.ts";
 import { pressTabKey } from "./tab-views.ts";
@@ -105,6 +107,7 @@ export function WorkbenchStage({
   const view = useWorkbenchViewState(key);
   const frame = useWorkbenchFrame(key);
   const covered = folder !== undefined && coversChat(view, frame);
+  const gap = CARD_GAP[usePersisted(preferences.paneStyle)];
 
   const closedRail: ClosedRail | undefined =
     card && folder !== undefined && !view.expanded
@@ -118,7 +121,7 @@ export function WorkbenchStage({
       const width = Math.floor(stage.getBoundingClientRect().width);
 
       if (width !== 0) {
-        updateFrame(folder, { stage: width, chatMin: chatMinWidth + (card ? CARD_GAP : 0) });
+        updateFrame(folder, { stage: width, chatMin: chatMinWidth + (card ? gap : 0) });
       }
     };
 

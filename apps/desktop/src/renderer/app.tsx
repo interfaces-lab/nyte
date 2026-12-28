@@ -77,6 +77,7 @@ import { UpdateToasts } from "./update/update-toasts.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
 import { chatBeside, needingYou, nextNeedingYou } from "./sidebar/chat-steps.ts";
 import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
+import { preferences } from "./theme/appearance-store.ts";
 import { useNowMinute } from "./lib/use-now-minute.ts";
 import { usePersisted } from "./lib/persisted.ts";
 import { deferredComponent } from "./lib/deferred-component.ts";
@@ -276,6 +277,7 @@ export function App({
   const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
+  const paneStyle = usePersisted(preferences.paneStyle);
   const archivedChats = useArchivedChats(
     connection,
     usePersisted(sidebarPreferences.sidebarView).archived,
@@ -877,7 +879,9 @@ export function App({
                   chatId={selectedChatId}
                   fallbackFolder={selectedChatId === undefined ? draftFolder : activeChat?.folder}
                   mac={mac}
-                  chatMinWidth={shown === undefined ? undefined : chatLayoutMinWidth(shown.layout)}
+                  chatMinWidth={
+                    shown === undefined ? undefined : chatLayoutMinWidth(shown.layout, paneStyle)
+                  }
                   screen={{
                     modelsView,
                     activityRecords,

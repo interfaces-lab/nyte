@@ -11,7 +11,9 @@ const AT_REST = ":not([data-focused]):not(:hover):not(:has(:focus-visible))";
 const OVER_TABS =
   ":not([data-focused]):is(:not(:hover), :has([data-editor-tabs]:hover)):not(:has(:focus-visible))";
 
-const RING = `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeQuaternary}`;
+const RING = `inset calc(${strokeWidth.hairline} * ${shell.flush}) calc(${strokeWidth.hairline} * ${shell.flush}) 0 calc(${strokeWidth.hairline} * (1 - ${shell.flush})) ${role.strokeQuaternary}`;
+
+const SHOWN = ":is([data-shown], :has(:focus-visible), :has([aria-expanded='true']))";
 
 export const paneChromeStyles = create({
   card: {
@@ -40,7 +42,27 @@ export const paneChromeStyles = create({
     paddingInlineStart: space.s1_5,
     paddingInlineEnd: `calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2)`,
   },
-  headerTop: { WebkitAppRegion: "drag" },
+  headerTop: {
+    height: `calc(${shell.headerHeight} + ${shell.topClear})`,
+    paddingBlockStart: shell.topClear,
+  },
+  headerDrags: { WebkitAppRegion: "drag" },
+  headerFloats: {
+    position: "absolute",
+    zIndex: 1,
+    insetBlockStart: 0,
+    insetInline: 0,
+    opacity: { default: 0, [SHOWN]: 1 },
+    pointerEvents: { default: "none", [SHOWN]: "auto" },
+    transitionProperty: "opacity",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  titlePill: { height: control.heightMd, paddingInline: space.s2_5, borderRadius: radius.pill },
+  actionsPill: { padding: space.s0_5, borderRadius: radius.pill, opacity: 1 },
   headerLead: {
     "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2_5} - ${shell.leadClear}), ${space.s2_5})`,
     paddingInlineStart: `max(${space.s1_5}, ${shell.leadClear})`,

@@ -19,7 +19,7 @@ export const shellLayoutStyles = create({
     position: "absolute",
     insetBlockStart: 0,
     insetInline: 0,
-    height: shell.cardInset,
+    height: shell.titlebarInset,
     WebkitAppRegion: "drag",
   },
   sidebarSeat: {

@@ -60,7 +60,7 @@ import {
   PaneHeader,
   PaneTitle,
 } from "../chrome/pane-chrome.tsx";
-import { shell } from "../theme/schema.stylex.ts";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
 import {
   chatMarks,
   clampDockWidth,
@@ -700,8 +700,8 @@ const styles = create({
   width: (width: number, min: number) => ({ width, minWidth: min }),
   sash: {
     insetBlock: 0,
-    insetInlineStart: `calc(-1 * ${shell.cardInset})`,
-    width: shell.cardInset,
+    insetInlineStart: shell.sashOffset,
+    width: sidebar.handleWidth,
   },
   card: {
     position: "relative",
