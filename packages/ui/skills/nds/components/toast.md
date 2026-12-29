@@ -32,4 +32,4 @@ Connects `toast` to the toasts on screen. Wrap the app in one. It shows at most 
 
 ## `ToastStack`
 
-Where the toasts show: stacked up from the bottom end corner of the window. Every toast is the same size and shows three lines of text. Older toasts tuck behind the newest one and fan out while the pointer is over them. Longer text then scrolls inside its toast. Swiping a toast down or right dismisses it.
+Where the toasts show: stacked up from the bottom end corner of the window. Every toast is the same width and shows up to three lines of text. A short title without a description takes one row. Older toasts tuck behind the newest one and fan out while the pointer is over them. Longer text then scrolls inside its toast. Swiping a toast down or right dismisses it.

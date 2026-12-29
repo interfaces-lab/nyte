@@ -46,12 +46,6 @@ const WIDTH = `min(${toastSize.width}, calc(100vw - 2 * ${space.s4}))`;
 
 const AT_CORNER = "translateY(16px) scale(0.92)";
 
-const COLLAPSED =
-  "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-index) * var(--_peek))) scale(var(--_scale))";
-
-const EXPANDED =
-  "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-offset-y) - var(--toast-index) * var(--_gap)))";
-
 const bumpOdd = keyframes({ "0%": { scale: 1 }, "50%": { scale: 1.02 }, "100%": { scale: 1 } });
 
 const bumpEven = keyframes({ from: { scale: 1 }, "50%": { scale: 1.02 }, to: { scale: 1 } });
@@ -74,9 +68,6 @@ const styles = create({
   },
   root: {
     "--nyte-hairline-elevation": shadow.shadowLg,
-    "--_gap": space.s2,
-    "--_peek": space.s2,
-    "--_scale": "max(0, 1 - var(--toast-index) * 0.05)",
     position: "fixed",
     zIndex: "calc(100 - var(--toast-index))",
     boxSizing: "border-box",
@@ -91,8 +82,8 @@ const styles = create({
     outlineOffset: 0,
     transformOrigin: "bottom center",
     transform: {
-      default: COLLAPSED,
-      "[data-expanded]": EXPANDED,
+      default: `translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-index) * ${space.s2})) scale(max(0, 1 - var(--toast-index) * 0.05))`,
+      "[data-expanded]": `translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-offset-y) - var(--toast-index) * ${space.s2}))`,
       "[data-starting-style]": AT_CORNER,
       "[data-ending-style]": {
         default: AT_CORNER,
@@ -113,6 +104,7 @@ const styles = create({
     },
     transitionTimingFunction: motion.easeOutQuint,
   },
+  behind: { height: { default: "var(--toast-frontmost-height)", "[data-expanded]": "auto" } },
   bump: (odd: boolean) => ({
     animationName: {
       default: odd ? bumpOdd : bumpEven,
@@ -140,6 +132,7 @@ const styles = create({
     paddingInlineStart: space.s3,
     paddingInlineEnd: space.s2_5,
     opacity: { default: 1, "[data-behind]:not([data-expanded])": 0 },
+    pointerEvents: { default: null, "[data-behind]:not([data-expanded])": "none" },
     transitionProperty: "opacity",
     transitionDuration: {
       default: motion.durationFast,
@@ -179,12 +172,11 @@ const styles = create({
     whiteSpace: "nowrap",
   },
   description: { margin: 0, color: role.contentSecondary, lineHeight: type.leadingBase },
-  controls: {
-    display: "flex",
+  controls: { display: "flex", alignItems: "center", gap: space.s1, flexShrink: 0 },
+  cornerControls: {
     flexDirection: "column",
     alignItems: "flex-end",
     justifyContent: "space-between",
-    flexShrink: 0,
     height: `max(${TEXT_HEIGHT}, 2 * ${control.heightSm} + ${space.s1})`,
   },
   tools: { display: "flex", gap: space.s0_5 },
@@ -244,8 +236,10 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
 }
 
 function ToastCards(): ReactElement[] {
-  return Toast.useToastManager<ToastData>().toasts.map((item) => {
+  return Toast.useToastManager<ToastData>().toasts.map((item, index) => {
     const copy = item.type === "error" ? copyText(item.title, item.description) : undefined;
+    const oneRow = item.description === undefined;
+    const action = <Toast.Action {...buttonStyle("outline", "sm", {})} />;
     const count = item.data?.count ?? 1;
     return (
       <Toast.Root
@@ -257,6 +251,7 @@ function ToastCards(): ReactElement[] {
           floatingSurfaceStyles.material,
           styles.root,
           styles.placed,
+          index > 0 && styles.behind,
           count > 1 && styles.bump(count % 2 === 1),
           styles.bridge,
           hairline.floatingRing,
@@ -273,7 +268,8 @@ function ToastCards(): ReactElement[] {
               <Toast.Description {...props(text.sm, styles.description)} />
             </div>
           </div>
-          <div {...props(styles.controls)}>
+          <div {...props(styles.controls, !oneRow && styles.cornerControls)}>
+            {oneRow && action}
             <div {...props(styles.tools)}>
               {copy !== undefined && <CopyButton value={copy} />}
               <Toast.Close
@@ -282,7 +278,7 @@ function ToastCards(): ReactElement[] {
                 }
               />
             </div>
-            <Toast.Action {...buttonStyle("outline", "sm", {})} />
+            {!oneRow && action}
           </div>
         </Toast.Content>
       </Toast.Root>
