@@ -336,7 +336,7 @@ Import each from the entry named like its page: `components/alert-dialog.md` doc
 - [Collapsible](components/collapsible.md): A section that opens and closes from a trigger.
 - [Command](components/command.md): A search palette that opens over the app behind a dimmed backdrop.
 - [Context menu](components/context-menu.md): A menu of actions for the thing under the pointer, opened by right click or a long press.
-- [Dialog](components/dialog.md): A modal panel in the middle of the window, over a dimmed backdrop.
+- [Dialog](components/dialog.md): A centered dialog, swipeable sheet, side drawer or full-screen page.
 - [Divider](components/divider.md): A horizontal line that separates groups of content, such as the sections of a panel or a summary and the details under it. React Native too.
 - [Empty state](components/empty-state.md): What a pane shows when nothing is open in it, such as an editor with no file.
 - [File type icon](components/file-type-icon.md): The icon for a file's language or format, picked from its path and tinted to match, such as a blue icon for TypeScript.

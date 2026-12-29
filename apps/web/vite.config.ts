@@ -50,6 +50,7 @@ const BASE_UI_PARTS = [
   "combobox",
   "context-menu",
   "dialog",
+  "drawer",
   "field",
   "input",
   "menu",

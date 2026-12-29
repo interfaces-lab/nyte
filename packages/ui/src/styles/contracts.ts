@@ -140,7 +140,7 @@ const dialog = "packages/ui/src/dialog.tsx";
 
 const dialogPopup = {
   file: dialog,
-  options: ["tint"],
+  options: ["tint", "variant"],
   allow: ["width", "height", "inset", "motion"],
   also: ["gap", "alignItems", "textAlign", "padding"],
 } as const;
@@ -288,6 +288,7 @@ export const restyleContracts = {
   "Dialog.Title": heading(dialog),
   "Dialog.Description": heading(dialog),
   "Dialog.Footer": placed(dialog),
+  "Dialog.Scroll": { file: dialog, options: [], allow: ["layout", "width", "contents"] },
   "Command.Trigger": host(command),
   "Command.Close": host(command),
   "Command.Group": host(command),
