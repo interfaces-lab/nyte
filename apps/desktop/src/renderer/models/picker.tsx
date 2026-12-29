@@ -45,7 +45,7 @@ import {
 } from "@nyte-ai/sdk/view";
 import { modelSettings } from "./saved-settings.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { modelIcon } from "./picker-state.ts";
+import { modelIcon, pickerOrder } from "./picker-state.ts";
 
 export interface ModelPickerChange {
   readonly option: ModelOption;
@@ -184,7 +184,9 @@ export function ModelPicker({
   const [edited, setEdited] = useState<string | null>(null);
   const [opened, setOpened] = useState<Opened>();
 
-  if (open && opened === undefined && catalog !== undefined) setOpened({ catalog, current });
+  if (open && opened === undefined && catalog !== undefined) {
+    setOpened({ catalog: pickerOrder(catalog, current), current });
+  }
 
   const thinking = supportedThinkingLevel(current, thinkingLevel);
   const active = current === undefined ? [] : supportedModes(current, modes);

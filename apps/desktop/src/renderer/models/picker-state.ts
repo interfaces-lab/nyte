@@ -6,7 +6,28 @@ import {
   sessionModel,
   toModelCatalog,
 } from "@nyte-ai/sdk/view";
+import type { ModelCatalog, ModelOption } from "@nyte-ai/sdk/view";
 import type { IconName } from "@nyte-ai/ui/icon";
+
+/** Puts the current model and its provider first without changing the order of Starred. */
+export function pickerOrder(catalog: ModelCatalog, current: ModelOption | undefined): ModelCatalog {
+  if (current === undefined || (current.listed && current.listing === "favorite")) return catalog;
+
+  return {
+    ...catalog,
+    providers: moveToFront(catalog.providers, (provider) => provider.id === current.provider),
+    models: moveToFront(catalog.models, (model) => model.key === current.key),
+  };
+}
+
+function moveToFront<T>(items: readonly T[], matches: (item: T) => boolean): readonly T[] {
+  const index = items.findIndex(matches);
+  if (index <= 0) return items;
+  const ordered = items.slice();
+  ordered.unshift(...ordered.splice(index, 1));
+
+  return ordered;
+}
 
 const PROVIDER_ICONS = new Map<string, IconName>(
   Object.entries({
@@ -23,6 +44,7 @@ const PROVIDER_ICONS = new Map<string, IconName>(
     "github-copilot": "provider-copilot",
     glm: "model-zai",
     grok: "grok",
+    "grok-build": "grok",
     "kimi-code": "model-kimi",
     "mistral-vibe": "model-mistral",
     openai: "model-openai",

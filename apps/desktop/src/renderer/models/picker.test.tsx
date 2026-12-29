@@ -2,14 +2,13 @@
 // @vitest-environment happy-dom
 import type { ModelsView } from "@nyte-ai/sdk/server";
 import { toModelCatalog } from "@nyte-ai/sdk/view";
-import type { ModelCatalog, ModelOption } from "@nyte-ai/sdk/view";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ChatModelChip } from "./chat-model-chip.tsx";
 import { ManageProviders, ModelPicker } from "./picker.tsx";
-import type { ModelPickerChange } from "./picker.tsx";
 import { modelSettings } from "./saved-settings.ts";
 import { settle } from "../../../test/settle.ts";
 
@@ -44,6 +43,8 @@ const VIEW: ModelsView = {
       sign_in: [],
       accounts: [],
       models: [
+        { id: "mini", name: "Mini" },
+        { id: "pro", name: "Pro" },
         {
           id: "gpt",
           name: "GPT",
@@ -75,24 +76,21 @@ afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
 });
 
-function option(key: string): ModelOption {
-  const found = CATALOG.models.find((entry) => entry.key === key);
-
-  if (found === undefined) throw new Error(`no ${key}`);
-
-  return found;
-}
-
-function render(element: ReactElement): void {
+function render(element: ReactElement): (next: ReactElement) => void {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(element));
+  const update = (next: ReactElement) => {
+    act(() => root.render(next));
+  };
+  update(element);
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
   });
+
+  return update;
 }
 
 async function click(element: Element | null | undefined): Promise<void> {
@@ -117,27 +115,25 @@ function item(name: string): HTMLElement {
   return found;
 }
 
+function expectOrder(...names: string[]): void {
+  expect(items().map((row) => row.textContent)).toEqual(
+    names.map((name) => expect.stringContaining(name)),
+  );
+}
+
 function open(): boolean {
   return document.querySelector('[data-slot="menu-content"]') !== null;
 }
 
-function picker({
-  current = option("anthropic/sonnet"),
-  thinking = "high",
-  catalog = CATALOG,
-}: {
-  current?: ModelOption | undefined;
-  thinking?: ModelPickerChange["thinkingLevel"];
-  catalog?: ModelCatalog;
-} = {}) {
+function picker() {
   const changes: { key: string; thinking: string; modes: readonly string[] }[] = [];
   const stars: { key: string; starred: boolean }[] = [];
 
   render(
     <ModelPicker
-      catalog={catalog}
-      current={current}
-      thinkingLevel={thinking}
+      catalog={CATALOG}
+      current={CATALOG.models[0]}
+      thinkingLevel="high"
       modes={[]}
       onChange={(change) =>
         changes.push({
@@ -168,6 +164,37 @@ describe("ModelPicker", () => {
 
     expect(changes).toEqual([{ key: "anthropic/haiku", thinking: "off", modes: [] }]);
     expect(open()).toBe(false);
+  });
+
+  it("moves the chat's model just below Starred only when the picker reopens", async () => {
+    const view: ModelsView = {
+      ...VIEW,
+      listings: [
+        { model: { provider: "anthropic", id: "sonnet" }, starred: true },
+        { model: { provider: "openai", id: "pro" }, starred: true },
+      ],
+    };
+    const chip = (id: string) => (
+      <ChatModelChip
+        modelsView={view}
+        model={{ provider: "openai", id }}
+        thinking="medium"
+        onSelect={() => undefined}
+      />
+    );
+    const update = render(chip("pro"));
+    const trigger = document.querySelector("button");
+    await click(trigger);
+    expectOrder("Claude Sonnet", "Pro", "Claude Haiku", "Mini", "GPT");
+
+    update(chip("gpt-fast"));
+    expect(item("GPT").textContent).toContain("Medium · Fast, current");
+    expectOrder("Claude Sonnet", "Pro", "Claude Haiku", "Mini", "GPT");
+
+    await click(trigger);
+    expect(open()).toBe(false);
+    await click(trigger);
+    expectOrder("Claude Sonnet", "Pro", "GPT", "Mini", "Claude Haiku");
   });
 
   it("resets the current row from its reset mark and stays open", async () => {
