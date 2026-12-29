@@ -24,12 +24,7 @@ const styles = create({
     containerType: "inline-size",
   },
   chat: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
-  chatCovered: {
-    flex: "0 0 0",
-    width: 0,
-    overflow: "clip",
-    contentVisibility: "hidden",
-  },
+  chatCovered: { display: "none" },
   seat: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
 });
 

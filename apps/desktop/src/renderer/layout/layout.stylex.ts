@@ -24,11 +24,8 @@ export const layoutStyles = create({
     outlineStyle: "none",
     containerType: "inline-size",
   },
-  hostHidden: {
-    contentVisibility: "hidden",
-    visibility: "hidden",
-    pointerEvents: "none",
-  },
+  // WARNING: content-visibility around size containers can crash Blink (electron/electron#56405).
+  hostHidden: { display: "none" },
   hostZoomed: { zIndex: 1 },
   hostLayer: { transform: "translateZ(0)" },
   drop: {

@@ -48,7 +48,7 @@ import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
-import { recoverRenderer } from "./renderer-recovery.ts";
+import { recoverWindow } from "./renderer-recovery.ts";
 import { serverForSettings } from "./settings-server.ts";
 import {
   drifted,
@@ -295,19 +295,16 @@ function createWindow(
   }
   window.on("page-title-updated", (event) => event.preventDefault());
 
-  const stopRecovering = recoverRenderer(window, {
-    gone: () => {
-      readyWindows.delete(window);
-      codeWindows?.lost(window);
-      settingsWindow?.lost(window);
-      if (shown || settings) return;
-      clearTimeout(revealTimer);
-      revealTimer = undefined;
-      window.webContents.once("did-finish-load", () => {
-        revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
-      });
-    },
-    reload: () => window.webContents.reload(),
+  const stopRecovering = recoverWindow(window, dialog, () => {
+    readyWindows.delete(window);
+    codeWindows?.lost(window);
+    settingsWindow?.lost(window);
+    if (shown || settings) return;
+    clearTimeout(revealTimer);
+    revealTimer = undefined;
+    window.webContents.once("did-finish-load", () => {
+      revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
+    });
   });
 
   window.once("closed", stopRecovering);
