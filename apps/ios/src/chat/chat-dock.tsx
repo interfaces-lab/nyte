@@ -86,6 +86,7 @@ function ChatComposer() {
       target={{
         kind: "chat",
         chat: active.id,
+        title: active.title,
         folder: active.folder,
         running: run !== undefined,
         stop: run === undefined ? "stop" : stop.control(run),

@@ -218,7 +218,7 @@ func New(s *store.Store, settings *settings.Settings, chats *chats.Chats) *Exten
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
 		byCommand: map[string]*registration{},
-		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
+		snap:      snapshot{commands: builtIn},
 		reports:   map[MCPName]mcpReportParams{},
 		changed:   make(chan struct{}),
 		mcpEngine: mcpEngine{
@@ -241,8 +241,8 @@ func (e *Extensions) Methods() []api.Method {
 	return []api.Method{
 		e.service.Method(),
 		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. Registering a name that another registration holds takes the extension over, and the other call ends with a conflict. This lets a restarted extension replace the one whose connection hasn't gone yet. A tool name that the server or another extension uses is refused, and so is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away. A tool call it was running is recorded with the outcome unknown.", e.register),
-		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
-		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
+		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, compact and rename, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
+		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. rename gives the chat the text as its title, as chats.update does, and refuses one that is empty or has several lines. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
 		api.Stream("mcp.watch", "Follow the MCP servers the owner added. Each comes with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, needs_sign_in, failed with the reason, or off. The engine starts each one that isn't disabled and registers its tools as the extension named mcp__ and the server's name, so they appear in tools.list as that extension's. With the exposure codemode, the default, they are code tools that only scripts call. With direct, they are offered to the model. The first event lists them all. The call sends the whole list again whenever one is added, changed or removed, or how one is doing changes, and each event replaces what you hold. A paired device gets the names in env and headers with empty values. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
 		api.Define("mcp.add", "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected. From a paired device, an empty value in env or headers keeps the one the server has, unless command, args, cwd or url changes, which needs the value again.", e.mcpAdd),
 		api.Define("mcp.remove", "Remove an MCP server. The engine stops it, its tools leave tools.list, and its sign-in is forgotten. Removing one that isn't there changes nothing.", e.mcpRemove),
@@ -317,7 +317,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 			}
 		}
 		for _, c := range mine.commands {
-			if c.Name == compact.Name {
+			if isBuiltIn(c.Name) {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own command %s", c.Name)
 			}
 			if other := e.byCommand[c.Name]; other != nil && other.name != name {
@@ -399,7 +399,7 @@ func (e *Extensions) detachLocked(r *registration) {
 
 func (e *Extensions) refreshLocked() {
 	var tools []Tool
-	cmds := []Listed{{Command: compact, Source: "server"}}
+	cmds := slices.Clone(builtIn)
 	var added resources.Added
 	for _, name := range slices.Sorted(maps.Keys(e.byName)) {
 		r := e.byName[name]

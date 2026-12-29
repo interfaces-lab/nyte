@@ -4,6 +4,7 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import type { ExtensionsListed, IdChat, StoreDelivery } from "@nyte-ai/sdk/server";
 import { editEndedNotice, editSave, parseSlashCommand, sendDelivery } from "@nyte-ai/sdk/view";
 import type { TextEdit } from "@nyte-ai/sdk/view";
+import { promptChatTitle } from "../chat/rename-prompt.ts";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { discardAttachment } from "../media/files-picker.ts";
@@ -224,6 +225,16 @@ export function useSubmit({
     }
 
     dispatch({ kind: "settle" });
+
+    if (command.name === "rename" && command.argument === "") {
+      setDraft("");
+      promptChatTitle(chat.title, (title) =>
+        runCommand(chat, submitted.draft, { ...command, argument: title }),
+      );
+
+      return;
+    }
+
     runCommand(chat, submitted.draft, command);
   };
 

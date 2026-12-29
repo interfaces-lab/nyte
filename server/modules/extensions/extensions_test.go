@@ -193,6 +193,7 @@ func TestAToolNameIsTakenOnceAndARegistrationCanBeTakenOver(t *testing.T) {
 
 	refuse(params{"name": "second", "tools": []params{greet("other")}}, api.CodeConflict)
 	refuse(params{"name": "squash", "commands": []params{{"name": "compact", "description": "mine"}}}, api.CodeConflict)
+	refuse(params{"name": "retitle", "commands": []params{{"name": "rename", "description": "mine"}}}, api.CodeConflict)
 	extensiontest.Register(app, params{"name": "standup", "commands": []params{{"name": "standup", "description": "Write a standup."}}})
 	refuse(params{"name": "standup_two", "commands": []params{{"name": "standup", "description": "Mine."}}}, api.CodeConflict)
 	refuse(params{"name": "first", "tools": []params{greet("other")}, "settings": []params{{"id": "other.thing", "title": "Thing", "type": "switch"}}}, api.CodeBadRequest)
@@ -296,8 +297,8 @@ func TestAnExtensionsCommandRunsOnItAndCanSendAMessage(t *testing.T) {
 		names = append(names, c.Source+"/"+c.Name)
 	}
 
-	if !slices.Equal(names, []string{"server/compact", "standup/standup"}) {
-		t.Errorf("commands.list has %v, want server/compact and standup/standup", names)
+	if !slices.Equal(names, []string{"server/compact", "server/rename", "standup/standup"}) {
+		t.Errorf("commands.list has %v, want server/compact, server/rename and standup/standup", names)
 	}
 
 	chat, entry := nytetest.NewID("chat"), nytetest.NewID("entry")
@@ -315,6 +316,24 @@ func TestAnExtensionsCommandRunsOnItAndCanSendAMessage(t *testing.T) {
 	if app.Owner().Call("commands.run", params{"name": "nothing", "chat": chat, "id": nytetest.NewID("entry")}).Err() == nil {
 		t.Error("commands.run ran a command nobody has")
 	}
+}
+
+func TestRenameGivesTheChatTheTitleTyped(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner, chat := app.Owner(), nytetest.NewID("chat")
+	owner.Call("chats.create", params{"id": chat, "title": "Before"}).AssertOK()
+	rename := func(text string) *nytetest.Result {
+		return owner.Call("commands.run", params{"name": "rename", "text": text, "chat": chat, "id": nytetest.NewID("entry")})
+	}
+
+	rename("  Billing export ").AssertOK()
+	owner.Call("chats.read", params{"chat": chat}).JSON().Equals("chat.title", "Billing export")
+	rename(" ").AssertCode(api.CodeBadRequest)
+	rename("two\nlines").AssertCode(api.CodeBadRequest)
+	owner.Call("chats.read", params{"chat": chat}).JSON().Equals("chat.title", "Billing export")
+	owner.Call("commands.run", params{"name": "rename", "text": "Nowhere", "id": nytetest.NewID("entry")}).AssertCode(api.CodeBadRequest)
 }
 
 func TestResendingACommandRunsTheExtensionAgain(t *testing.T) {
@@ -532,17 +551,17 @@ func TestCommandOptionsFollowTheRegistrationAndRunAsText(t *testing.T) {
 	owner := app.Owner()
 	listed := owner.Call("commands.list", params{}).JSON().
 		Equals("commands.0.takes_text", true).
-		Equals("commands.1.source", "appearance").
-		Equals("commands.1.takes_text", true).
-		Equals("commands.1.completes", true).
-		Count("commands.1.options", 2).
-		Equals("commands.1.options.0.label", "Midnight").
-		Equals("commands.1.options.0.description", "A blue theme").
+		Equals("commands.2.source", "appearance").
 		Equals("commands.2.takes_text", true).
-		Equals("commands.3.takes_text", true)
-	owner.Call("commands.run", params{"name": "theme", "text": listed.String("commands.1.options.0.value"), "id": nytetest.NewID("entry")}).JSON().Equals("notice", "midnight blue")
+		Equals("commands.2.completes", true).
+		Count("commands.2.options", 2).
+		Equals("commands.2.options.0.label", "Midnight").
+		Equals("commands.2.options.0.description", "A blue theme").
+		Equals("commands.3.takes_text", true).
+		Equals("commands.4.takes_text", true)
+	owner.Call("commands.run", params{"name": "theme", "text": listed.String("commands.2.options.0.value"), "id": nytetest.NewID("entry")}).JSON().Equals("notice", "midnight blue")
 	ext.Cancel().AssertCode(api.CodeCanceled)
-	eventually(t, func() bool { return len(owner.Call("commands.list", params{}).Decode[[]any]("commands")) == 1 })
+	eventually(t, func() bool { return len(owner.Call("commands.list", params{}).Decode[[]any]("commands")) == 2 })
 }
 
 func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {

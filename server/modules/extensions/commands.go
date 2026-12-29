@@ -3,6 +3,8 @@ package extensions
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
@@ -38,6 +40,16 @@ type ranResult struct {
 
 var compact = Command{Name: "compact", TakesText: true, Description: "Summarize the chat so far, so a chat filling its model's context window can go on.", Hint: "[what the summary should keep]"}
 
+var rename = Command{Name: "rename", TakesText: true, Description: "Give the chat another title.", Hint: "[title]"}
+
+// builtIn lists the commands the server runs itself, whose names no extension
+// can take.
+var builtIn = []Listed{{Command: compact, Source: "server"}, {Command: rename, Source: "server"}}
+
+func isBuiltIn(name string) bool {
+	return slices.ContainsFunc(builtIn, func(c Listed) bool { return c.Name == name })
+}
+
 func (e *Extensions) commands(context.Context, api.Owner, api.None) (commandsResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -45,12 +57,19 @@ func (e *Extensions) commands(context.Context, api.Owner, api.None) (commandsRes
 }
 
 func (e *Extensions) run(ctx context.Context, _ api.Owner, p runParams) (ranResult, error) {
-	if p.Name == compact.Name {
-		if p.Chat == nil {
-			return ranResult{}, apiErrorf(api.CodeBadRequest, "commands.run: compact needs the chat to compact")
-		}
+	if isBuiltIn(p.Name) && p.Chat == nil {
+		return ranResult{}, apiErrorf(api.CodeBadRequest, "commands.run: %s needs the chat to %s", p.Name, p.Name)
+	}
+	switch p.Name {
+	case compact.Name:
 		compacted, err := e.chats.Compact(ctx, *p.Chat, p.ID, p.Text)
 		return ranResult{Entry: &compacted}, err
+	case rename.Name:
+		title := strings.TrimSpace(p.Text)
+		if title == "" || strings.ContainsAny(title, "\r\n") {
+			return ranResult{}, apiErrorf(api.CodeBadRequest, "Type a title on one line after /rename.")
+		}
+		return ranResult{}, e.chats.Rename(ctx, *p.Chat, title)
 	}
 
 	owner, calling, finish := e.open(ctx, e.byCommand, p.Name)

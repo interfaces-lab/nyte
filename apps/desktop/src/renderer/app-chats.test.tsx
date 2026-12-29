@@ -12,7 +12,7 @@ import { getShellBridge } from "./lib/shell-bridge.ts";
 import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import { preferences } from "./sidebar/sidebar-view.ts";
 import { workbench } from "./workbench/store.ts";
-import { typeInComposer } from "./screens/chat-screen-kit.tsx";
+import { mainComposer, submit, typeInComposer } from "./screens/chat-screen-kit.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -300,6 +300,43 @@ test("Enter that accepts composed text leaves a chat's name open, and the next o
   expect(field()).not.toBeNull();
   enter(false);
   expect(field()).toBeNull();
+});
+
+test("/rename without a title opens the name in the pane's header, and with one the server renames the chat", async () => {
+  const fake = fakeServer([chat("a", "Fix it")], [showing("a")], {
+    "turns.watch": () => ({
+      read_through: "1",
+      chat: { id: "chat_a", title: "Fix it", folder: FOLDER, held: false },
+      turns: [],
+      runs: [],
+      inbox: [],
+    }),
+    "catalog.watch": () => ({ trusted: true, context_files: [], skills: [] }),
+    "commands.list": () => ({
+      commands: [{ name: "rename", description: "Rename", source: "server" }],
+    }),
+    "commands.run": () => ({}),
+  });
+
+  await open(fake);
+  const [pane] = chatPanes();
+
+  if (pane === undefined) throw new Error("no chat pane");
+  const ran = () => fake.calls.filter((call) => call.method === "commands.run");
+
+  await typeInComposer(pane, "/rename Billing export");
+  await submit(mainComposer(pane));
+  expect(ran()).toMatchObject([
+    { params: { chat: "chat_a", name: "rename", text: "Billing export" } },
+  ]);
+
+  await typeInComposer(pane, "/rename");
+  await submit(mainComposer(pane));
+  expect(ran()).toHaveLength(1);
+  const field = pane.querySelector<HTMLInputElement>('input[aria-label="Rename Fix it"]');
+
+  expect(field).not.toBeNull();
+  expect(document.activeElement).toBe(field);
 });
 
 test("the title's button and the sidebar row offer the same actions on a chat", async () => {

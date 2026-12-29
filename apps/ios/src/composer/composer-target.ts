@@ -11,6 +11,7 @@ export interface NewTarget {
 export interface ChatTarget {
   readonly kind: "chat";
   readonly chat: IdChat;
+  readonly title: string;
   readonly folder: string | undefined;
   readonly running: boolean;
   readonly stop: StopControl;

@@ -304,6 +304,7 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
   const services = useServices();
   const { focused, shown } = usePane();
   const composer = useRef<ComposerFocus>(null);
+  const [renaming, setRenaming] = useState(false);
   const content = pane.content;
   const row = content.kind === "chat" ? services.rowFor(content.chat) : undefined;
 
@@ -314,7 +315,7 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
       <PaneWhenFocused>
         <TypeToCompose input={composer} mac={services.mac} />
       </PaneWhenFocused>
-      <ChatPaneHeader pane={pane} />
+      <ChatPaneHeader pane={pane} renaming={renaming} onRenaming={setRenaming} />
       <WorkbenchRailSeat taken={focused}>
         <PaneBody dims>
           {content.kind === "chat" ? (
@@ -329,6 +330,7 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
                 chats={services.chats}
                 onOpenChat={services.onOpenChat}
                 onForked={services.onForked}
+                onRename={row === undefined ? undefined : () => setRenaming(true)}
                 onNewChat={services.onNewChat}
                 disabled={services.disabled}
                 inputRef={composer}
@@ -367,11 +369,18 @@ function splitShortcut(mac: boolean, shift: boolean): string[] {
   return mac ? [...(shift ? ["⇧"] : []), "⌘", "D"] : ["Ctrl", ...(shift ? ["Shift"] : []), "D"];
 }
 
-function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactElement {
+function ChatPaneHeader({
+  pane,
+  renaming,
+  onRenaming,
+}: {
+  readonly pane: PaneNode<ChatPane>;
+  readonly renaming: boolean;
+  readonly onRenaming: (renaming: boolean) => void;
+}): ReactElement {
   const state = usePane();
   const actions = usePaneActions();
   const services = useServices();
-  const [renaming, setRenaming] = useState(false);
   const Header = usePersisted(preferences.paneHeader) === "hover" ? FloatingPaneHeader : PaneHeader;
   const { mac, chatActions } = services;
   const chat = pane.content.kind === "chat" ? pane.content.chat : undefined;
@@ -408,7 +417,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
             xstyle={styles.rename}
             onRename={(next) => chatActions.onRenameChat(row.id, next)}
             onDone={() => {
-              setRenaming(false);
+              onRenaming(false);
               focusIfLost(() => actions.dispatch("pane.focus"));
             }}
           />
@@ -423,7 +432,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
           actions={chatActions}
           blockedChatIds={services.blockedChatIds}
           mac={mac}
-          onRename={() => setRenaming(true)}
+          onRename={() => onRenaming(true)}
           onDone={() => actions.dispatch("pane.focus")}
         />
       )}

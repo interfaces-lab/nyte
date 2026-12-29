@@ -153,6 +153,8 @@ export interface ChatScreenProps {
   readonly chats?: readonly ChatsRow[];
   readonly onOpenChat?: Subagents["open"];
   readonly onForked?: (chat: IdChat) => void;
+  /** Opens the field that renames the chat, for /rename without a title. */
+  readonly onRename?: (() => void) | undefined;
   readonly onNewChat?: ((folder: string | undefined) => void) | undefined;
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
@@ -170,6 +172,7 @@ export function ChatScreen({
   chats = [],
   onOpenChat,
   onForked,
+  onRename,
   onNewChat,
   disabled = false,
   inputRef,
@@ -192,6 +195,7 @@ export function ChatScreen({
       chats={rows}
       onOpenChat={onOpenChat}
       onForked={onForked}
+      onRename={onRename}
       onNewChat={onNewChat}
       disabled={disabled}
       inputRef={inputRef}
@@ -211,6 +215,7 @@ function ChatView({
   chats,
   onOpenChat,
   onForked,
+  onRename,
   onNewChat,
   disabled,
   inputRef,
@@ -546,6 +551,12 @@ function ChatView({
       fire(
         askOnTheSide(sideHost, command.argument, sideAnswerer(modelsView, snapshot?.chat.model)),
       );
+
+      return;
+    }
+    if (command?.name === "rename" && command.argument === "" && onRename !== undefined) {
+      sentImagesSettled();
+      onRename();
 
       return;
     }

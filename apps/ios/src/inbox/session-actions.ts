@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { warmTurnsFeed } from "@nyte-ai/sdk/react";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+import { promptChatTitle } from "../chat/rename-prompt.ts";
 import { describeError } from "../computers/connection.ts";
 import { useConnection, useHost } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
@@ -52,18 +53,8 @@ export function useSessionActions(status: HostStatus): SessionActions {
     rename: (row) => {
       if (refused("Couldn't rename")) return;
 
-      Alert.prompt(
-        "Rename Chat",
-        undefined,
-        (entered) => {
-          const title = entered?.trim() ?? "";
-
-          if (title !== "") {
-            run("Couldn't rename", () => connection.call("chats.update", { chat: row.id, title }));
-          }
-        },
-        "plain-text",
-        row.title,
+      promptChatTitle(row.title, (title) =>
+        run("Couldn't rename", () => connection.call("chats.update", { chat: row.id, title })),
       );
     },
     toggleArchived: (row) =>
