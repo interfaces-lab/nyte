@@ -43,6 +43,9 @@ __pycache__/
 # Git only: the lab stays on your machine.
 /packages/lab/
 
+# Dev-only macOS 26 UIKit Icon Studio
+/apps/icon-studio/
+
 # The brand kit and what `pnpm brand` draws stay on your machine
 /scripts/brand/
 /output/brand/
