@@ -9,20 +9,22 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/settings"
 )
 
-const awakeCooldown = 10 * time.Minute
-
+// KeepAwake prevents idle sleep while the server has work or a connected device.
 func (a *App) KeepAwake(ctx context.Context, log *slog.Logger) {
 	var (
-		awake    power.Awake
-		lastBusy time.Time
-		warned   bool
+		awake  power.Awake
+		watch  awakeWatch
+		warned bool
 	)
 	defer func() { _ = awake.Set(false) }()
 
 	for {
-		wanted, settingsChanged, connectedChanged, workingChanged := a.awakeWanted(ctx, &lastBusy)
+		wanted, after := a.awakeWanted(ctx, &watch, time.Now())
 
 		if err := awake.Set(wanted); err != nil {
+			if after == 0 {
+				after = time.Minute
+			}
 			if !warned {
 				log.Warn("couldn't keep the machine awake", "error", err)
 				warned = true
@@ -31,33 +33,58 @@ func (a *App) KeepAwake(ctx context.Context, log *slog.Logger) {
 			warned = false
 		}
 
+		var check <-chan time.Time
+		if after > 0 {
+			check = time.After(after)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-settingsChanged:
-		case <-connectedChanged:
-		case <-workingChanged:
-		case <-time.After(time.Minute): // The cooldown and the power adapter are polled.
+		case <-watch.settings:
+		case <-watch.connections:
+		case <-watch.runs:
+		case <-watch.subagents:
+		case <-check:
 		}
 	}
 }
 
-func (a *App) awakeWanted(ctx context.Context, lastBusy *time.Time) (wanted bool, settingsChanged, connectedChanged, workingChanged <-chan struct{}) {
-	values, settingsChanged, err := a.settings.Values(ctx, settings.Server)
-	connected, connectedChanged := a.Tailscale.Connected()
-	working, workingChanged := a.chats.Working()
+type awakeWatch struct {
+	settings, connections, runs, subagents <-chan struct{}
+	busy                                   bool
+	until                                  time.Time
+}
 
-	if connected > 0 || working > 0 || len(a.activity.Subagents()) > 0 {
-		*lastBusy = time.Now()
+func (a *App) awakeWanted(ctx context.Context, watch *awakeWatch, now time.Time) (bool, time.Duration) {
+	values, changed, err := a.settings.Values(ctx, settings.Server)
+	watch.settings = changed
+	connected, connectionsChanged := a.Tailscale.Connected()
+	runs, runsChanged := a.chats.Working()
+	subagents, subagentsChanged := a.activity.WorkingSubagents()
+
+	worked := watch.runs != nil &&
+		(watch.connections != connectionsChanged || watch.runs != runsChanged || watch.subagents != subagentsChanged)
+	watch.connections, watch.runs, watch.subagents = connectionsChanged, runsChanged, subagentsChanged
+	busy := connected > 0 || runs > 0 || subagents > 0
+	if !busy && (watch.busy || worked) {
+		watch.until = now.Add(time.Minute)
 	}
-	if err == nil {
-		recent := time.Since(*lastBusy) < awakeCooldown
-		switch string(values["agents.sleep"]) {
-		case `"keep_awake"`:
-			wanted = recent
-		case `"power_adapter"`:
-			wanted = recent || power.PluggedIn()
-		}
+	watch.busy = busy
+
+	if err != nil {
+		return false, time.Minute
 	}
-	return wanted, settingsChanged, connectedChanged, workingChanged
+	mode := string(values["agents.sleep"])
+	switch {
+	case mode != `"keep_awake"` && mode != `"power_adapter"`:
+		return false, 0
+	case busy:
+		return true, 0
+	case now.Before(watch.until):
+		return true, watch.until.Sub(now)
+	case mode == `"power_adapter"`:
+		return power.PluggedIn(), time.Minute
+	default:
+		return false, 0
+	}
 }

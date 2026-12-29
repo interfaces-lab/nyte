@@ -8,9 +8,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-func (a *App) AwakeWanted(ctx context.Context, lastBusy time.Time) bool {
-	wanted, _, _, _ := a.awakeWanted(ctx, &lastBusy)
-	return wanted
+// AwakeWanted follows the server's sleep decision and timer at the given times.
+func (a *App) AwakeWanted(ctx context.Context) func(time.Time) (bool, time.Duration) {
+	var watch awakeWatch
+	return func(now time.Time) (bool, time.Duration) {
+		return a.awakeWanted(ctx, &watch, now)
+	}
 }
 
 func (a *App) Store() *store.Store { return a.store }

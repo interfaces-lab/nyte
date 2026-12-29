@@ -386,33 +386,97 @@ func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessLetSleep(t *testing.T) {
 
 	r := nytetest.New(t)
 	chat := newChat(r)
+	awake := r.Server().AwakeWanted(t.Context())
+	now := time.Now()
 
-	if r.Server().AwakeWanted(t.Context(), time.Time{}) {
+	if wanted, _ := awake(now); wanted {
 		t.Fatal("wants the Mac awake with nothing working and nothing connected")
-	}
-	if !r.Server().AwakeWanted(t.Context(), time.Now().Add(-9*time.Minute)) {
-		t.Fatal("lets the Mac sleep 9 minutes after work ended")
-	}
-	if r.Server().AwakeWanted(t.Context(), time.Now().Add(-10*time.Minute)) {
-		t.Fatal("wants the Mac awake 10 minutes after work ended")
 	}
 
 	sendTo(t, r, chat)
-	claim(r)
+	run := claim(r)
 
-	if !r.Server().AwakeWanted(t.Context(), time.Time{}) {
+	if wanted, _ := awake(now); !wanted {
 		t.Fatal("doesn't want the Mac awake while a run works")
 	}
 
 	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "pause"}).AssertOK()
 
-	if r.Server().AwakeWanted(t.Context(), time.Time{}) {
+	if wanted, _ := awake(now); wanted {
 		t.Fatal("wants the Mac awake with agents.sleep set to pause")
+	}
+
+	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "power_adapter"}).AssertOK()
+
+	if wanted, _ := awake(now); !wanted {
+		t.Fatal("lets the Mac sleep while a run works with agents.sleep set to power_adapter")
 	}
 
 	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "keep_awake"}).AssertOK()
 
-	if !r.Server().AwakeWanted(t.Context(), time.Time{}) {
+	if wanted, _ := awake(now); !wanted {
 		t.Fatal("doesn't want the Mac awake with agents.sleep set back to keep_awake")
+	}
+
+	r.Engine().Call("runs.finish", params{"run": run.Run.ID}).AssertOK()
+	ended := now.Add(10 * time.Minute)
+	if wanted, after := awake(ended); !wanted || after != time.Minute {
+		t.Fatalf("at the end of a run got awake %t for %s, want a full minute", wanted, after)
+	}
+	if wanted, after := awake(ended.Add(59 * time.Second)); !wanted || after != time.Second {
+		t.Fatalf("after 59 seconds got awake %t for %s, want one more second", wanted, after)
+	}
+	if wanted, after := awake(ended.Add(time.Minute)); wanted || after != 0 {
+		t.Fatalf("after a minute got awake %t with next check in %s, want no hold or timer", wanted, after)
+	}
+}
+
+func TestARunBetweenChecksRestartsTheMinuteBeforeSleep(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	chat := newChat(r)
+	awake := r.Server().AwakeWanted(t.Context())
+	now := time.Now()
+	awake(now)
+
+	for range 2 {
+		sendTo(t, r, chat)
+		run := claim(r)
+		r.Engine().Call("runs.finish", params{"run": run.Run.ID}).AssertOK()
+		now = now.Add(45 * time.Second)
+		if wanted, after := awake(now); !wanted || after != time.Minute {
+			t.Fatalf("after a short run got awake %t for %s, want a fresh minute", wanted, after)
+		}
+	}
+	if wanted, _ := awake(now.Add(time.Minute)); wanted {
+		t.Fatal("wants the Mac awake a minute after the last short run")
+	}
+}
+
+func TestTheMinuteBeforeSleepStartsWhenTheLastSubagentStops(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	chat := newChat(r)
+	awake := r.Server().AwakeWanted(t.Context())
+	now := time.Now()
+	sendTo(t, r, chat)
+	run := claim(r)
+	awake(now)
+	records := r.Owner().Watch("activity.watch", nil)
+	held := r.Engine().Watch("activity.notify", params{"id": chat, "chat": chat, "app": "subagent", "state": "working"})
+	records.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]struct{}]("records")) == 1 })
+	r.Engine().Call("runs.finish", params{"run": run.Run.ID}).AssertOK()
+
+	if wanted, after := awake(now.Add(time.Minute)); !wanted || after != 0 {
+		t.Fatalf("while a subagent works got awake %t with next check in %s, want a hold without a timer", wanted, after)
+	}
+
+	held.Cancel()
+	held.End().AssertCode(api.CodeCanceled)
+	records.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]struct{}]("records")) == 0 })
+	if wanted, after := awake(now.Add(2 * time.Minute)); !wanted || after != time.Minute {
+		t.Fatalf("after the subagent stopped got awake %t for %s, want a full minute", wanted, after)
 	}
 }

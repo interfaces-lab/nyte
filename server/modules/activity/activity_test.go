@@ -239,6 +239,76 @@ func newActivity(t *testing.T, steer activity.Steer) *activity.Activity {
 	return doing
 }
 
+func TestWorkingSubagentsReportsStartsAndStopsButNotProgress(t *testing.T) {
+	t.Parallel()
+
+	doing := newActivity(t, func(context.Context, id.Chat, string, string) error { return nil })
+	_, idle := doing.WorkingSubagents()
+	record := activity.Record{ID: "review", App: "subagent", State: activity.StateWorking, Chat: new(id.NewChat())}
+	holder, err := doing.Hold(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-idle:
+	default:
+		t.Fatal("starting a subagent didn't wake the watcher")
+	}
+	count, running := doing.WorkingSubagents()
+	if count != 1 {
+		t.Fatalf("got %d working subagents, want 1", count)
+	}
+	record.Msg = "checking tests"
+	holder.Update(record)
+	replacement, err := doing.Hold(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder.Release()
+	select {
+	case <-running:
+		t.Fatal("reporting progress woke the watcher")
+	default:
+	}
+	replacement.Release()
+	select {
+	case <-running:
+	default:
+		t.Fatal("releasing the last subagent didn't wake the watcher")
+	}
+	if count, _ := doing.WorkingSubagents(); count != 0 {
+		t.Fatalf("got %d working subagents after release, want 0", count)
+	}
+}
+
+func TestWorkingSubagentsKeepsCountingAfterOneFinishes(t *testing.T) {
+	t.Parallel()
+
+	doing := newActivity(t, func(context.Context, id.Chat, string, string) error { return nil })
+	hold := func(name string, state activity.State) *activity.Holder {
+		t.Helper()
+		holder, err := doing.Hold(activity.Record{ID: name, App: "subagent", State: state, Chat: new(id.NewChat())})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return holder
+	}
+	check := func(want int) {
+		t.Helper()
+		if got, _ := doing.WorkingSubagents(); got != want || len(doing.Subagents()) != want {
+			t.Fatalf("counted %d working subagents, listed %d, want %d", got, len(doing.Subagents()), want)
+		}
+	}
+	first := hold("first", activity.StateWorking)
+	second := hold("second", activity.StateWorking)
+	check(2)
+	hold("first", activity.StateDone).Release()
+	first.Release()
+	check(1)
+	second.Release()
+	check(0)
+}
+
 func TestAnActOnABlockedRecordFailsWhenItsHolderLetsGoBeforeTakingIt(t *testing.T) {
 	t.Parallel()
 

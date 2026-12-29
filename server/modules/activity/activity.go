@@ -132,6 +132,9 @@ type Activity struct {
 	held    map[string]*Holder
 	order   []string
 	changed chan struct{}
+
+	workingSubagents int
+	subagentsChanged chan struct{}
 }
 
 type Holder struct {
@@ -157,7 +160,10 @@ func New(opts Options) (*Activity, error) {
 	if err := required.Check(opts); err != nil {
 		return nil, err
 	}
-	return &Activity{steer: opts.Steer, wakeChat: opts.Wake, onBlocked: opts.Blocked, held: map[string]*Holder{}, changed: make(chan struct{})}, nil
+	return &Activity{
+		steer: opts.Steer, wakeChat: opts.Wake, onBlocked: opts.Blocked,
+		held: map[string]*Holder{}, changed: make(chan struct{}), subagentsChanged: make(chan struct{}),
+	}, nil
 }
 
 func (a *Activity) Methods() []api.Method {
@@ -199,18 +205,18 @@ func (a *Activity) put(key string, record Record) (*Holder, error) {
 
 	holder := &Holder{activity: a, key: key, record: record, wake: make(chan struct{}, 1), ended: make(chan struct{})}
 
-	switch {
-	case before == nil:
+	var previous *Record
+	if before == nil {
 		a.order = append(a.order, record.ID)
-	case !before.gone:
-		before.end(fmt.Sprintf("record %q was replaced", record.ID))
+	} else {
+		previous = &before.record
+		if !before.gone {
+			before.end(fmt.Sprintf("record %q was replaced", record.ID))
+		}
 	}
 
 	a.held[record.ID] = holder
-	a.change(record)
-	if before != nil {
-		a.wake(before.record)
-	}
+	a.change(previous, &record)
 
 	return holder, nil
 }
@@ -225,9 +231,8 @@ func (h *Holder) Update(record Record) bool {
 	}
 
 	before := h.record
-	a.wake(before)
 	h.record = record
-	a.change(record)
+	a.change(&before, &record)
 	a.mu.Unlock()
 
 	if before.State != StateBlocked {
@@ -277,7 +282,7 @@ func (h *Holder) Release() {
 	}
 
 	if h.record.State == StateDone || h.record.State == StateError {
-		a.change(h.record)
+		a.change(&h.record, &h.record)
 
 		return
 	}
@@ -312,22 +317,34 @@ func (h *Holder) end(why string) {
 }
 
 func (a *Activity) drop(record string) {
-	dropped := a.held[record].record
+	dropped := &a.held[record].record
 	delete(a.held, record)
 	a.order = slices.DeleteFunc(a.order, func(held string) bool { return held == record })
-	a.change(dropped)
+	a.change(dropped, nil)
 }
 
-func (a *Activity) change(record Record) {
+func (a *Activity) change(before, after *Record) {
+	if working := after.workingSubagent(); working != before.workingSubagent() {
+		if working {
+			a.workingSubagents++
+		} else {
+			a.workingSubagents--
+		}
+		close(a.subagentsChanged)
+		a.subagentsChanged = make(chan struct{})
+	}
 	close(a.changed)
 	a.changed = make(chan struct{})
-	a.wake(record)
+	if before != nil && before.Chat != nil {
+		a.wakeChat(*before.Chat)
+	}
+	if after != nil && after.Chat != nil && (before == nil || before.Chat == nil || *before.Chat != *after.Chat) {
+		a.wakeChat(*after.Chat)
+	}
 }
 
-func (a *Activity) wake(record Record) {
-	if record.Chat != nil {
-		a.wakeChat(*record.Chat)
-	}
+func (r *Record) workingSubagent() bool {
+	return r != nil && r.App == "subagent" && r.State == StateWorking && r.Chat != nil
 }
 
 // Subagents lists the subagents that agents run inside themselves and that are
@@ -338,12 +355,20 @@ func (a *Activity) Subagents() []Record {
 
 	var working []Record
 	for _, record := range a.order {
-		if held := a.held[record]; !held.gone && held.record.App == "subagent" && held.record.State == StateWorking && held.record.Chat != nil {
+		if held := a.held[record]; !held.gone && held.record.workingSubagent() {
 			working = append(working, held.record)
 		}
 	}
 
 	return working
+}
+
+// WorkingSubagents counts working subagents and signals when the count changes.
+func (a *Activity) WorkingSubagents() (int, <-chan struct{}) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return a.workingSubagents, a.subagentsChanged
 }
 
 func (a *Activity) Asking(run id.Run) bool {
@@ -410,7 +435,7 @@ func (a *Activity) leave(_ context.Context, engine api.Engine, p leaveParams) (a
 	late := holder.record
 	late.Late = true
 	a.held[p.ID] = &Holder{activity: a, key: "server", record: late, wake: make(chan struct{}, 1), ended: make(chan struct{}), left: true}
-	a.change(late)
+	a.change(&holder.record, &late)
 
 	return api.None{}, nil
 }
