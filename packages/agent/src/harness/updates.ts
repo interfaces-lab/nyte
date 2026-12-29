@@ -20,6 +20,23 @@ export interface UpdatableAgent {
   readonly id: string;
   readonly name: string;
   readonly cli?: AgentCli;
+  /** The copy Nyte installs itself, for an agent that isn't a command on the PATH. */
+  readonly copy?: AgentCopy;
+}
+
+/** A copy of an agent that Nyte installs and updates itself. */
+export interface AgentCopy {
+  /** The version installed, or nothing before Nyte installed it. */
+  version(): string | undefined;
+  readonly command: string;
+  latest(signal: AbortSignal): Promise<string | undefined>;
+  install(signal: AbortSignal): Promise<void>;
+}
+
+interface LocatedUpdate {
+  readonly command: string;
+  readonly latest: Installation["latest"];
+  readonly run?: () => Promise<string | undefined>;
 }
 
 export interface AgentUpdatesOptions {
@@ -70,15 +87,61 @@ export function createAgentUpdates(options: AgentUpdatesOptions) {
     if (update !== undefined) tell(agent, { version, update: { ...update, state, message } });
   };
 
-  const look = async (
-    { id, cli }: UpdatableAgent,
-    fresh = false,
-  ): Promise<Installation | undefined> => {
+  const locate = async ({
+    cli,
+    copy,
+  }: UpdatableAgent): Promise<
+    { readonly version: string; readonly found: LocatedUpdate | undefined } | undefined
+  > => {
+    if (copy !== undefined) {
+      const version = copy.version();
+
+      return version === undefined
+        ? undefined
+        : {
+            version,
+            found: {
+              command: copy.command,
+              latest: (lookup) => copy.latest(lookup),
+              run: () =>
+                copy.install(AbortSignal.timeout(COMMAND_MS)).then(
+                  () => undefined,
+                  (error: unknown) => errorMessage(error),
+                ),
+            },
+          };
+    }
     const launcher = cli && findExecutable(cli.command, env);
     const version = launcher && (await readVersion(launcher, env, signal));
 
     if (cli === undefined || launcher === undefined || version === undefined) return undefined;
     const found = await find(cli, launcher, env, signal);
+    const run = found?.run;
+
+    return {
+      version,
+      found:
+        found === undefined
+          ? undefined
+          : {
+              command: found.command,
+              latest: (lookup) => found.latest(lookup),
+              ...(run === undefined
+                ? {}
+                : {
+                    run: async () =>
+                      (await runTool(run.file, run.args, run.env, { timeout: COMMAND_MS })).error,
+                  }),
+            },
+    };
+  };
+
+  const look = async (agent: UpdatableAgent, fresh = false): Promise<LocatedUpdate | undefined> => {
+    const { id } = agent;
+    const located = await locate(agent);
+
+    if (located === undefined) return undefined;
+    const { version, found } = located;
     let lookup = lookups.get(id);
 
     if (found !== undefined && (fresh || lookup === undefined || lookup.until <= now())) {
@@ -136,7 +199,7 @@ export function createAgentUpdates(options: AgentUpdatesOptions) {
       }
       await options.release(id);
       say(id, "running", `Running ${command}`);
-      const { error } = await runTool(run.file, run.args, run.env, { timeout: COMMAND_MS });
+      const error = await run();
 
       if (error !== undefined) throw new Error(`${command} didn't work: ${error}`);
       if ((await look(agent)) === undefined || statuses.get(id)?.update !== undefined) {

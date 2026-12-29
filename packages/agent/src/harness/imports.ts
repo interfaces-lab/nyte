@@ -75,10 +75,12 @@ export function transcriptWriter(): TranscriptWriter {
 
     return kept;
   };
-  const flush = (): void => {
+  const flush = (): Promise<void> => {
     const kept = drain();
 
     if (kept.length > 0) said.push({ at, role: "assistant", parts: kept });
+
+    return Promise.resolve();
   };
   const toolResult = (id: string, result: AgentToolResult): void => {
     const call = open.get(id);
@@ -98,7 +100,7 @@ export function transcriptWriter(): TranscriptWriter {
   };
   const settle = (): void => {
     for (const id of open.keys()) toolResult(id, { text: NO_RESULT, outcome: "unknown" });
-    flush();
+    void flush();
   };
 
   return {
@@ -281,7 +283,7 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
       }
       case "AgentMessage":
         writer.text(texts("content"));
-        writer.flush();
+        void writer.flush();
         return;
       case "Reasoning": {
         const summary = strings(item["summary_text"]).join("\n\n");
@@ -311,7 +313,7 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
             .map((part) => str(part["text"]) ?? "")
             .join(""),
         );
-        writer.flush();
+        void writer.flush();
         return;
       case "reasoning": {
         const summary = records(item["summary"])

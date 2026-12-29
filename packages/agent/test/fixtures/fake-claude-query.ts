@@ -90,7 +90,10 @@ export function fakeClaude(): FakeClaude {
     const closed = Promise.withResolvers<void>();
     let takers: { readonly count: number; readonly resolve: () => void }[] = [];
     const session: FakeClaudeSession = {
-      id: options.resume ?? `session-${randomUUID()}`,
+      id:
+        options.resume !== undefined && options.forkSession !== true
+          ? options.resume
+          : `session-${randomUUID()}`,
       options,
       prompts: [],
       interrupts: 0,
@@ -143,7 +146,7 @@ export function fakeClaude(): FakeClaude {
       const block = kind === "text" ? { type: "text", text } : { type: "thinking", thinking: text };
 
       stream({ type: "content_block_delta", delta });
-      push({ type: "assistant", message: { id, content: [block] } });
+      push({ type: "assistant", uuid: `uuid-${id}`, message: { id, content: [block] } });
     };
 
     const uses = (name: string, input: Record<string, unknown>, parent?: string): string => {

@@ -29,6 +29,7 @@ import type {
 import { errorMessage, parseJson, record } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import { resolveModes } from "../model-modes.ts";
+import { chatTitler } from "../titles.ts";
 import type { Turn } from "../turn.ts";
 import { accountStore, activeAccount } from "./accounts.ts";
 import type { Account, Accounts } from "./accounts.ts";
@@ -52,7 +53,6 @@ import {
   buildTranscript,
   extractSteeredUserMessages,
   summaryMessage,
-  titleChat,
   toChatsParts,
   toToolResultMessage,
 } from "./transcript.ts";
@@ -182,6 +182,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     { readonly fetchedAtMs: number; readonly limits?: ModelsLimits }
   >();
   const shutdownController = new AbortController();
+  const nameChat = chatTitler({ signal: shutdownController.signal, log });
   let catalog: readonly Provider[] = [];
   let providers: readonly Provider[] = [];
   let listing: Listing = { providers: [], problems: [] };
@@ -729,19 +730,19 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       const { model, modes } = resolved;
       const caller = callerFor(model);
       const session = turn.chat.id;
-      if (turn.untitled === true && turn.compaction === undefined) {
-        void titleChat(turn, async (request, titleSignal) => {
-          const { text, failure } = await completeText(
-            callerFor(model),
-            { ...request, session },
-            titleSignal,
-          );
-          if (failure !== undefined) throw new Error(failure.message);
-          return text;
-        }).catch((error: unknown) => {
-          log(`naming ${turn.chat.id} failed: ${errorMessage(error)}`);
-        });
-      }
+      nameChat(turn, async ({ system, text: asked }, titleSignal) => {
+        const { text, failure } = await completeText(
+          caller,
+          {
+            system,
+            messages: [{ role: "user", content: [{ type: "text", text: asked }] }],
+            maxTokens: 64,
+          },
+          titleSignal,
+        );
+        if (failure !== undefined) throw new Error(failure.message);
+        return text;
+      });
       let messages = turn.history.map((entry) => entry.message);
       if (turn.compaction !== undefined) {
         await turn.compact(await summarize(caller, turn, messages, signal));
@@ -864,6 +865,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         void refreshUsageLimits();
       }
     },
+    refreshLimits: () => refreshUsageLimits(0),
     async close() {
       closed = true;
       shutdownController.abort();

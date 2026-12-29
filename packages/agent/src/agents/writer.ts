@@ -49,7 +49,7 @@ export interface AgentWriter {
   usage(usage: StoreUsage): void;
   takeText(): string;
   /** Saves what was said so far, so what comes next is a message of its own. */
-  flush(): void;
+  flush(): Promise<void>;
   finish(): Promise<void>;
 }
 
@@ -159,14 +159,23 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
     });
   };
 
-  const flush = (): void => {
-    if (textOnly) return;
-    const { parts, shown } = drainBufferedParts();
+  const flush = async (): Promise<void> => {
+    if (textOnly) {
+      await writeQueue;
 
-    if (parts.length === 0) return;
-    const usage = drainPendingUsage();
+      return;
+    }
+    for (;;) {
+      const { parts, shown } = drainBufferedParts();
 
-    enqueueWrite(() => turn.append(parts, usage, shown));
+      if (parts.length > 0) {
+        const usage = drainPendingUsage();
+
+        enqueueWrite(() => turn.append(parts, usage, shown));
+      }
+      await writeQueue;
+      if (bufferedParts.length === 0) return;
+    }
   };
 
   return {
@@ -264,7 +273,7 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
         commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
       }
 
-      flush();
+      void flush();
       const unsaid = drainPendingUsage();
 
       if (unsaid !== undefined) enqueueWrite(() => turn.spend(unsaid));

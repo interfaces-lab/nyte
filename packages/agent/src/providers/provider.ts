@@ -53,6 +53,8 @@ export interface ProviderEngine {
   list(): Listing;
   watch(changed: () => void): () => void;
   refresh(signal: AbortSignal): Promise<void>;
+  /** Reads the plans' limits again and nothing else. Those that can't be read stay as they were. */
+  refreshLimits(signal: AbortSignal): Promise<void>;
   signIn?(request: SignIn): Promise<void> | undefined;
   selectAccount?(account: AccountRef, signal: AbortSignal): Promise<void>;
   renameAccount?(account: AccountRef, label: string, signal: AbortSignal): Promise<void>;

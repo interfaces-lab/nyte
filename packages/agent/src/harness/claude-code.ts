@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import os from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type {
   EffortLevel,
@@ -12,8 +10,14 @@ import type {
   Query,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ModelsMode, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
-import { agentEnv, findCommand, findExecutable } from "../agents/find.ts";
+import type {
+  ModelsLimits,
+  ModelsMode,
+  ModelsModel,
+  StoreFailure,
+  StoreThinking,
+} from "@nyte-ai/sdk/server";
+import { findCommand, findExecutable } from "../agents/find.ts";
 import { startWith } from "./claude-start.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../thinking.ts";
@@ -32,7 +36,6 @@ import {
 } from "../read.ts";
 import type { Json } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
-import { VERSION } from "../version.ts";
 import type {
   DetectOptions,
   Harness,
@@ -44,6 +47,8 @@ import type {
 } from "./harness.ts";
 import { agentQuestion, askQuestions, classifyRunError, extractContentText } from "./harness.ts";
 import { CLAUDE_CLI } from "./installation.ts";
+import { claudeEnv } from "./claude-env.ts";
+import { checkAuthStatus, probeClaude } from "./claude-probe.ts";
 import { trackBackground } from "./claude-background.ts";
 import type { ClaudeBackground } from "./claude-background.ts";
 import { readToolEdits } from "./claude-edits.ts";
@@ -69,9 +74,16 @@ export type ClaudeQuery = (params: {
   options: Options;
 }) => ClaudeRun;
 
+/** Reads what Claude Code saved about a session, as the SDK's `getSessionInfo` does. */
+export type ReadSessionInfo = (
+  session: string,
+  options: { readonly dir: string },
+) => Promise<{ readonly customTitle?: string } | undefined>;
+
 export interface ClaudeCodeOptions {
   readonly executable?: string;
   readonly query?: ClaudeQuery;
+  readonly sessionInfo?: ReadSessionInfo;
   readonly uid?: () => number;
 }
 
@@ -85,7 +97,6 @@ const SIGNED_OUT =
   "Claude Code isn't signed in. Run `claude` in a terminal and sign in, then refresh the models.";
 
 const START_TIMEOUT_MS = 60_000;
-const STATUS_TIMEOUT_MS = 15_000;
 const LIMITS_EVERY_MS = 60_000;
 const TOOL_TIMEOUT_MS = 24 * 60 * 60_000;
 const CLOSE_GRACE_MS = 5000;
@@ -97,24 +108,6 @@ const ULTRACODE_NEEDS: StoreThinking = "xhigh";
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 const API_DEFAULT_EFFORT: StoreThinking = "high";
 const ROOT_ERROR = /root\/sudo|bypass_root|running as root/iu;
-const PROBE_SETTINGS = {
-  disableAllHooks: true,
-  disableClaudeAiConnectors: true,
-} as const;
-const CLAUDE_HOST_SESSION_VARS = {
-  CLAUDECODE: undefined,
-  CLAUDE_CODE_SESSION_ID: undefined,
-  CLAUDE_CODE_HOST_SESSION_ID: undefined,
-  CLAUDE_CODE_CHILD_SESSION: undefined,
-  CLAUDE_CODE_SESSION_ATTENDED: undefined,
-  CLAUDE_CODE_MESSAGING_SOCKET: undefined,
-  CLAUDE_CODE_MESSAGING_TOKEN: undefined,
-  CLAUDE_CODE_EXECPATH: undefined,
-  CLAUDE_CODE_DESKTOP_APP_VERSION: undefined,
-  CLAUDE_EFFORT: undefined,
-  CLAUDE_PID: undefined,
-  CLAUDE_AGENT_SDK_VERSION: undefined,
-} as const;
 
 const CLAUDE_FAILURES: Readonly<Record<string, StoreFailure>> = {
   authentication_failed: "auth",
@@ -134,6 +127,10 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
   const uid = options.uid ?? (() => process.getuid?.() ?? -1);
   const loadQuery = async (): Promise<ClaudeQuery> =>
     options.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
+  const readSessionInfo: ReadSessionInfo =
+    options.sessionInfo ??
+    (async (id, where) =>
+      (await import("@anthropic-ai/claude-agent-sdk")).getSessionInfo(id, where));
   const refusesRoot = (env: NodeJS.ProcessEnv): boolean => uid() === 0 && env["IS_SANDBOX"] !== "1";
 
   return {
@@ -150,50 +147,19 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
         return { unavailableReason: SIGNED_OUT, signedOut: true };
       }
 
-      const query = await loadQuery();
-      const keepAliveDeferred = Promise.withResolvers<void>();
-      const run = query({
-        prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
-          await keepAliveDeferred.promise;
-          yield* [];
-        })(),
-        options: {
-          pathToClaudeCodeExecutable: claude,
-          cwd: env["HOME"] ?? os.homedir(),
-          env: claudeEnv(env, {
-            ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-            FORCE_CODE_TERMINAL: undefined,
-            CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
-            CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1",
-          }),
-          persistSession: false,
-          settings: PROBE_SETTINGS,
-          allowedTools: [],
-          mcpServers: {},
-          ...(hasManagedMcpConfig() ? {} : { strictMcpConfig: true }),
-          stderr: () => {},
-        },
-      });
-
-      const initPromise = run.initializationResult();
-
-      void initPromise.catch(() => undefined);
-
-      try {
-        const { models } = await withTimeout(
-          initPromise,
-          START_TIMEOUT_MS,
-          `Claude Code didn't answer in ${START_TIMEOUT_MS / 1000} s.`,
-          signal,
-        );
-
-        return models.length === 0
+      return probeClaude(await loadQuery(), claude, env, signal, async (run, models) =>
+        models.length === 0
           ? { unavailableReason: SIGNED_OUT, signedOut: true }
-          : { models: models.map(toModel), limits: await readLimits(run) };
-      } finally {
-        keepAliveDeferred.resolve();
-        run.close();
-      }
+          : { models: models.map(toModel), limits: await readLimits(run) },
+      );
+    },
+
+    async limits({ env, signal }: DetectOptions): Promise<ModelsLimits | undefined> {
+      const claude = findExecutable(options.executable ?? "claude", env);
+
+      if (claude === undefined) return undefined;
+
+      return probeClaude(await loadQuery(), claude, env, signal, (run) => readLimits(run));
     },
 
     async open(session: SessionOptions): Promise<HarnessSession> {
@@ -203,55 +169,9 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
       if (claude === undefined) throw new Error(NOT_INSTALLED);
       if (refusesRoot(session.env)) throw new RunFailure("runner", ROOT_REFUSAL);
 
-      return startSession(await loadQuery(), claude, session);
+      return startSession(await loadQuery(), readSessionInfo, claude, session);
     },
   };
-}
-
-function claudeEnv(
-  env: NodeJS.ProcessEnv,
-  extra: Readonly<Record<string, string | undefined>> = {},
-): NodeJS.ProcessEnv {
-  return agentEnv(env, {
-    ...CLAUDE_HOST_SESSION_VARS,
-    CLAUDE_AGENT_SDK_CLIENT_APP: `nyte/${VERSION}`,
-    ...extra,
-  });
-}
-
-function hasManagedMcpConfig(): boolean {
-  const managedMcpPath =
-    process.platform === "darwin"
-      ? "/Library/Application Support/ClaudeCode/managed-mcp.json"
-      : process.platform === "win32"
-        ? String.raw`C:\Program Files\ClaudeCode\managed-mcp.json`
-        : "/etc/claude-code/managed-mcp.json";
-
-  return existsSync(managedMcpPath);
-}
-
-function checkAuthStatus(
-  claude: string,
-  env: NodeJS.ProcessEnv,
-  signal: AbortSignal,
-): Promise<boolean | undefined> {
-  return new Promise((resolve) => {
-    execFile(
-      claude,
-      ["auth", "status"],
-      {
-        cwd: env["HOME"] ?? os.homedir(),
-        env: claudeEnv(env),
-        signal,
-        timeout: STATUS_TIMEOUT_MS,
-      },
-      (_error, stdout) => {
-        const loggedIn = parseJson(stdout)?.["loggedIn"];
-
-        resolve(typeof loggedIn === "boolean" ? loggedIn : undefined);
-      },
-    );
-  });
 }
 
 function toModel(model: ModelInfo): ModelsModel {
@@ -357,6 +277,7 @@ interface OpenInput {
 
 async function startSession(
   query: ClaudeQuery,
+  readSessionInfo: ReadSessionInfo,
   claude: readonly string[],
   session: SessionOptions,
 ): Promise<HarnessSession> {
@@ -366,14 +287,15 @@ async function startSession(
   const keepStderr = (text: string): void => {
     stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
   };
-  let sessionId = session.resume;
+  let sessionId = session.resume?.kind === "continue" ? session.resume.session : undefined;
+  let lastAt: string | undefined;
   let hasExited = false;
   let spent = false;
   let streamError: unknown;
   let activeTurn: ActiveTurn | undefined;
   let unfollowed: Json[] = [];
   let model = session.model;
-  let cumulativeCostUsd = 0;
+  let cumulativeCostUsd: number | undefined = session.resume === undefined ? 0 : undefined;
   let limitsToldAt = 0;
 
   const background = trackBackground({
@@ -394,7 +316,10 @@ async function startSession(
       env: claudeEnv(session.env),
       model: model.id,
       effort: thinkingToEffort(model.thinking),
-      resume: session.resume,
+      resume: session.resume?.session,
+      ...(session.resume?.kind === "fork"
+        ? { resumeSessionAt: session.resume.at, forkSession: true }
+        : {}),
       persistSession: session.ephemeral !== true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       tools: { type: "preset", preset: "claude_code" },
@@ -495,11 +420,13 @@ async function startSession(
         handleStreamEvent(turn, record(sent["event"]));
         break;
       case "assistant":
+        if (typeof sent["error"] !== "string") lastAt = nonEmpty(sent["uuid"]) ?? lastAt;
         handleAssistantMessage(turn, sent);
         break;
       case "user": {
         const summary = turn.compacted ? readCompactSummary(sent) : undefined;
 
+        lastAt = nonEmpty(sent["uuid"]) ?? lastAt;
         if (summary === undefined) {
           handleToolResults(turn, sent);
         } else {
@@ -524,7 +451,7 @@ async function startSession(
     turn.replying = false;
     turn.sink.writer.usage(readUsage(result, cumulativeCostUsd));
     cumulativeCostUsd = num(result["total_cost_usd"]) ?? cumulativeCostUsd;
-    turn.sink.writer.flush();
+    void turn.sink.writer.flush();
   };
 
   const openTurn = (sink: TurnSink, compacting = false): ActiveTurn => {
@@ -620,6 +547,9 @@ async function startSession(
     get id() {
       return sessionId;
     },
+    get at() {
+      return lastAt;
+    },
     get hasExited() {
       return hasExited || spent;
     },
@@ -688,6 +618,14 @@ async function startSession(
     },
 
     stopTask: (id) => run.stopTask(id),
+
+    // WARNING: the SDK looks for sessions where this process's CLAUDE_CONFIG_DIR says, not the session's.
+    ...(session.env["CLAUDE_CONFIG_DIR"] === process.env["CLAUDE_CONFIG_DIR"]
+      ? {
+          title: (_request, signal) =>
+            awaitClaudeTitle(readSessionInfo, () => sessionId, session.cwd, signal),
+        }
+      : {}),
 
     async steer(prompt) {
       if (activeTurn === undefined || activeTurn.interrupted || hasExited) return false;
@@ -977,4 +915,30 @@ async function answerQuestions(
       questions.map(({ question }, index) => [question, answers[index]?.join(", ") ?? ""]),
     )
   );
+}
+
+const TITLE_POLL_FIRST_MS = 1000;
+const TITLE_POLL_MAX_MS = 15_000;
+
+async function awaitClaudeTitle(
+  read: ReadSessionInfo,
+  id: () => string | undefined,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  for (
+    let wait = TITLE_POLL_FIRST_MS;
+    !signal.aborted;
+    wait = Math.min(wait * 2, TITLE_POLL_MAX_MS)
+  ) {
+    const sessionId = id();
+    // WARNING: only customTitle is a title Claude wrote. summary can be the prompt itself.
+    const title =
+      sessionId === undefined ? undefined : (await read(sessionId, { dir: cwd }))?.customTitle;
+
+    if (title !== undefined && !title.endsWith(" (fork)")) return title;
+    await sleep(wait, undefined, { ref: false, signal }).catch(() => undefined);
+  }
+
+  return undefined;
 }

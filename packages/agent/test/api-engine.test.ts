@@ -95,6 +95,8 @@ let modelsDown = false;
 
 let tokenOutages = 0;
 
+let planUsed = 12;
+
 const routed: typeof fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url === `${acme.url}/v1/models`) {
@@ -105,7 +107,9 @@ const routed: typeof fetch = async (input, init) => {
       : Response.json({ data: [{ id: "u-1" }, { id: "u-2" }] });
   }
   if (url.endsWith("/api/oauth/usage")) {
-    return Response.json({ five_hour: { utilization: 12, resets_at: "2030-01-01T00:00:00Z" } });
+    return Response.json({
+      five_hour: { utilization: planUsed, resets_at: "2030-01-01T00:00:00Z" },
+    });
   }
   if (url !== "https://platform.claude.com/v1/oauth/token") return fetch(input, init);
   if (tokenOutages > 0) {
@@ -585,6 +589,15 @@ test("Claude OAuth gets tokens, refreshes on expiry or 401, reports limits, and 
     },
   ]);
   expect(JSON.stringify(await view())).not.toMatch(/access-\d|refresh-\d/u);
+});
+
+test("a plan's limits are read again when asked, however fresh, and the catalog isn't downloaded", async () => {
+  const before = catalogRequests;
+
+  planUsed = 34;
+  await rig.server.call("models.refresh_limits", {});
+  expect((await provider("claude"))?.limits?.windows[0]?.used_percent).toBe(34);
+  expect(catalogRequests).toBe(before);
 });
 
 test("models.json hot-reloads replacements, custom providers, command keys, and refusals without leaking secrets", async () => {

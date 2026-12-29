@@ -26,7 +26,7 @@ function track(writes?: Written[]): ReturnType<typeof createTurnUpdateTracker> {
     compact: () => undefined,
     usage: () => undefined,
     takeText: () => "",
-    flush: () => undefined,
+    flush: async () => undefined,
     finish: async () => undefined,
   };
   const sink: TurnSink = {

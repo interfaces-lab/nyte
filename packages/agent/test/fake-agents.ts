@@ -8,6 +8,8 @@ import { acpHarness } from "../src/acp/harness.ts";
 import { claudeCode } from "../src/harness/claude-code.ts";
 import { codex } from "../src/harness/codex.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
+import type { Link } from "../src/link.ts";
+import { readAntigravityLimits } from "../src/plan-limits.ts";
 import type { ProviderEngine } from "../src/providers/provider.ts";
 import { claudeModel, codexModel, FAKE_ACP, FAKE_CLAUDE, FAKE_CODEX, readLog } from "./agents.ts";
 import type { Sent } from "./agents.ts";
@@ -38,7 +40,7 @@ export interface FakeAgents {
   ) => AcpAgent;
   readonly acpAgent: (name: string, model: StoreModel) => FakeAgent;
   readonly acpCalls: (agent: string, method?: string) => Sent[];
-  engines(acp: readonly AcpAgent[], log: (line: string) => void): ProviderEngine[];
+  engines(link: Link, acp: readonly AcpAgent[], log: (line: string) => void): ProviderEngine[];
 }
 
 function promptText(message: Sent | undefined): string {
@@ -126,7 +128,10 @@ export function createFakeAgents(): FakeAgents {
         "antigravity",
         "Antigravity",
         { FAKE_ACP_MODELS: "session", FAKE_ACP_PERMISSION: "1", FAKE_ACP_FAKE_V2_VERSION: "1" },
-        ANTIGRAVITY,
+        {
+          ...ANTIGRAVITY,
+          limits: { args: [FAKE_ACP, "usage"], read: readAntigravityLimits },
+        },
       ),
       acpFake(
         "opencode-acp",
@@ -136,7 +141,7 @@ export function createFakeAgents(): FakeAgents {
       ),
     ],
 
-    engines: (acp, log) => [
+    engines: (link, acp, log) => [
       harnessEngine({
         env: { ...process.env, FAKE_CODEX_LOG: codexLog },
         harnesses: [
@@ -145,7 +150,7 @@ export function createFakeAgents(): FakeAgents {
         ],
         log,
       }),
-      harnessEngine({ kind: "acp", harnesses: acp.map((agent) => acpHarness(agent)), log }),
+      harnessEngine({ kind: "acp", link, harnesses: acp.map((agent) => acpHarness(agent)), log }),
     ],
   };
 }

@@ -21,6 +21,15 @@ if (process.argv.includes("--login")) {
   process.exit(1);
 }
 
+if (process.argv.includes("usage")) {
+  const buckets = [{ id: "gemini-5h", window: "5h", remaining_fraction: 0.25 }];
+
+  console.log(
+    JSON.stringify({ command: { data: { groups: [{ name: "Gemini Models", buckets }] } } }),
+  );
+  process.exit(0);
+}
+
 if (env.FAKE_ACP_INIT === "fail") {
   process.stderr.write("fake agent: this build is broken\n");
   process.exit(3);

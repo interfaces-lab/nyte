@@ -1,12 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { ModelsLimits } from "@nyte-ai/sdk/server";
 import { agentEnv, findCommand, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { RpcError } from "../agents/rpc-process.ts";
 import type { AgentCommand } from "../agents/rpc-process.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import type { Harness, HarnessSession, SessionOptions, TurnSink } from "../harness/harness.ts";
+import { runTool } from "../harness/installation.ts";
+import { parseJson } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { AcpAgent, SteeringMode } from "./agents.ts";
 import { authenticateWithAgent, formatAgentError } from "./auth.ts";
@@ -16,6 +19,7 @@ import { createTurnUpdateTracker } from "./updates.ts";
 import type { TurnUpdateTracker } from "./updates.ts";
 
 const SETUP_TIMEOUT_MS = 60_000;
+const LIMITS_EVERY_MS = 60_000;
 
 export function acpHarness(agent: AcpAgent): Harness {
   const notInstalled = `${agent.name} isn't installed on this computer, or \`${[agent.command, ...agent.args].join(" ")}\` doesn't start. Install ${agent.name}, then refresh the models.`;
@@ -52,6 +56,7 @@ export function acpHarness(agent: AcpAgent): Harness {
         return { unavailableReason: notInstalled };
       }
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(SETUP_TIMEOUT_MS)]);
+      const limits = readLimits(agent, env, log, signal);
       const cwd = mkdtempSync(path.join(os.tmpdir(), "nyte-acp-"));
       let client: AcpClient | undefined;
 
@@ -81,6 +86,7 @@ export function acpHarness(agent: AcpAgent): Harness {
           return {
             models,
             accounts: await client.readAccounts({ timeoutMs: SETUP_TIMEOUT_MS, signal: deadline }),
+            limits: await limits,
           };
         } finally {
           await session.closeRemote();
@@ -110,7 +116,9 @@ export function acpHarness(agent: AcpAgent): Harness {
       }
     },
 
-    async open({ cwd, env, find, resume, ephemeral, model, tools, signal }) {
+    limits: ({ env, signal, log }) => readLimits(agent, env, log, signal),
+
+    async open({ cwd, env, find, resume, ephemeral, model, tools, signal, events, log }) {
       const client = await connectAcp({
         command: await command(env, cwd, find),
         timeoutMs: SETUP_TIMEOUT_MS,
@@ -132,18 +140,25 @@ export function acpHarness(agent: AcpAgent): Harness {
                 },
               ];
 
-        if (resume !== undefined && !capabilities.supportsResume && !capabilities.supportsLoad) {
+        const resumeId = resume?.kind === "continue" ? resume.session : undefined;
+
+        if (resumeId !== undefined && !capabilities.supportsResume && !capabilities.supportsLoad) {
           throw new Error(`${agent.name} can't resume a session.`);
         }
         const session =
-          resume === undefined
+          resumeId === undefined
             ? await client.createSession(cwd, mcpServers, setup)
-            : await client.resumeOrLoadSession(resume, cwd, mcpServers, setup);
+            : await client.resumeOrLoadSession(resumeId, cwd, mcpServers, setup);
         const opened = openSession(agent, client, session, {
           steering: agent.resolveSteeringMode?.(capabilities),
-          billed: resume === undefined ? 0 : undefined,
+          billed: resumeId === undefined ? 0 : undefined,
           ephemeral: ephemeral === true,
           signedOut,
+          async refreshLimits() {
+            const limits = await readLimits(agent, env, log);
+
+            if (limits !== undefined) events?.limits(limits);
+          },
         });
 
         await opened.configure(model, signal);
@@ -192,6 +207,24 @@ export function acpHarness(agent: AcpAgent): Harness {
   };
 }
 
+async function readLimits(
+  agent: AcpAgent,
+  env: NodeJS.ProcessEnv,
+  log: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<ModelsLimits | undefined> {
+  if (agent.limits === undefined) return undefined;
+  const { command, limits } = agent;
+  const { stdout, error } = await runTool(command, limits.args, agentEnv(env, agent.env), {
+    signal,
+  });
+
+  if (error === undefined) return limits.read(parseJson(stdout) ?? {});
+  log(`${agent.name}'s plan limits couldn't be read: ${error}`);
+
+  return undefined;
+}
+
 function openSession(
   agent: AcpAgent,
   client: AcpClient,
@@ -200,11 +233,13 @@ function openSession(
     readonly steering: SteeringMode | undefined;
     readonly ephemeral: boolean;
     readonly signedOut: () => RunFailure;
+    readonly refreshLimits: () => Promise<void>;
     billed: number | undefined;
   },
 ): HarnessSession {
   let touch = (): void => undefined;
   const trackers = new WeakMap<TurnSink, TurnUpdateTracker>();
+  let limitsReadAt = 0;
 
   return {
     id: session.id,
@@ -272,6 +307,10 @@ function openSession(
         watchdog.stop();
         unsubscribe();
         touch = () => undefined;
+        if (Date.now() - limitsReadAt >= LIMITS_EVERY_MS) {
+          limitsReadAt = Date.now();
+          void state.refreshLimits();
+        }
       }
 
       const cost = session.cost;

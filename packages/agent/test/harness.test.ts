@@ -1,11 +1,13 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
-import type { ModelsProvider, Params, StoreModel } from "@nyte-ai/sdk/server";
+import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
+import { first } from "@nyte-ai/sdk/server";
+import type { ModelsLimits, ModelsProvider, Params, StoreModel } from "@nyte-ai/sdk/server";
 import { claudeCode, ROOT_REFUSAL } from "../src/harness/claude-code.ts";
 import { codex, FULL_ACCESS_APPROVALS } from "../src/harness/codex.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
+import type { Harness } from "../src/harness/harness.ts";
 import {
   claudeModel,
   codexModel,
@@ -16,7 +18,7 @@ import {
   toolResults,
   watchBlocked,
 } from "./agents.ts";
-import { sendTo, settle } from "./chats.ts";
+import { sendTo, settle, transcript } from "./chats.ts";
 import { FAKE_CLAUDE_MODELS, fakeClaude } from "./fixtures/fake-claude-query.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
@@ -296,7 +298,7 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
       "tool ok: hi\n",
       `assistant: Answered: hello ${offered.id}`,
     ]);
-    expect(run.usage).toMatchObject({ input: 15, output: 10, cache_read: 5, cache_write: 1 });
+    expect(run.usage).toMatchObject({ input: 14, output: 10, cache_read: 5, cache_write: 1 });
 
     if (offered.id === "fake-mini") {
       expect(codexCalls("initialize")[0]?.params).toMatchObject({
@@ -382,6 +384,9 @@ test("a model's modes and levels reach the harness that offers them, and can be 
   const openai = await openChat(codexModel("fake-max-fast"), { thinking: "ultra" });
 
   await rig.ask(openai.chat, openai.events, "hello");
+  expect(codexCalls("thread/start").at(-1)?.params).toMatchObject({
+    config: { model_reasoning_effort: "ultra" },
+  });
   expect(codexCalls("turn/start").at(-1)?.params).toMatchObject({
     model: "fake-max",
     effort: "ultra",
@@ -401,6 +406,58 @@ test("each harness lists how full its plan's windows are", () => {
       { id: "five_hour", label: "5-hour", used_percent: 3 },
     ],
   });
+});
+
+test("the plans' windows are read again without listing models or reading accounts", async () => {
+  const listed = async (id: string) =>
+    (await first(rig.server, "models.watch", {})).providers.find((provider) => provider.id === id);
+  const before = await listed("claude-code");
+
+  writeFileSync(CODEX_LOG, "");
+  await rig.server.call("models.refresh_limits", {});
+  const after = await listed("claude-code");
+
+  expect(after?.limits?.windows[0]?.used_percent).toBeGreaterThan(
+    before?.limits?.windows[0]?.used_percent ?? Infinity,
+  );
+  expect(after?.models).toEqual(before?.models);
+  expect(fake.sessions.at(-1)?.closed).toBe(true);
+  expect(codexCalls("account/rateLimits/read")).toHaveLength(1);
+  expect(codexCalls("account/read")).toEqual([]);
+  expect(codexCalls("model/list")).toEqual([]);
+});
+
+test("an agent whose limits can't be read keeps the last ones, and the others are still read", async () => {
+  const lines: string[] = [];
+  const plan = (used: number): ModelsLimits => ({
+    windows: [{ id: "seven_day", label: "Weekly", used_percent: used }],
+    observed_at: used,
+  });
+  const agent = (id: string, limits: () => Promise<ModelsLimits>): Harness => ({
+    id,
+    name: id,
+    detect: async () => ({ models: [], limits: plan(1) }),
+    limits,
+    open: () => Promise.reject(new Error("No chat runs here.")),
+  });
+  const engine = harnessEngine({
+    harnesses: [
+      agent("broken", () => Promise.reject(new Error("it crashed"))),
+      agent("working", async () => plan(2)),
+    ],
+    log: (line) => lines.push(line),
+  });
+  const { signal } = new AbortController();
+
+  onTestFinished(() => engine.close());
+  await engine.refresh(signal);
+  await engine.refreshLimits(signal);
+
+  expect(engine.list().providers.map(({ id, limits }) => [id, limits])).toEqual([
+    ["broken", plan(1)],
+    ["working", plan(2)],
+  ]);
+  expect(lines).toContain("broken's plan limits couldn't be read: it crashed");
 });
 
 test("a chat that may use only some tools is refused", async () => {
@@ -664,4 +721,38 @@ test("Codex command actions, file changes, plan updates and its own agents land 
     "tool ok: Plan updated",
     "assistant: Planned.",
   ]);
+});
+
+test("a mid-turn Codex reply stays ahead of a steered follow-up, and a stale turn completion doesn't drop the answer", async () => {
+  const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
+
+  await sendTo(rig.server, chat, "reply then hold");
+  await expect
+    .poll(async () => {
+      const read = await rig.server.call("chats.read", { chat });
+      const liveText = read.live?.items.map((item) => item.text).join("") ?? "";
+      const saved = await transcript(rig.server, chat);
+
+      return (
+        liveText.includes("I agree. I overcomplicated it.") ||
+        saved.includes("assistant: I agree. I overcomplicated it.")
+      );
+    })
+    .toBe(true);
+
+  await sendTo(rig.server, chat, "good, continue fully.");
+  const first = await settle(rig.server, chat, events);
+
+  expect(first.run.status).toBe("completed");
+  expect(first.landed).toEqual([
+    "user: reply then hold",
+    "assistant: I agree. I overcomplicated it.",
+    "user: good, continue fully.",
+    "assistant: Continuing: good, continue fully.",
+  ]);
+
+  const stale = await rig.ask(chat, events, "stale turn");
+
+  expect(stale.run.status).toBe("completed");
+  expect(stale.landed).toEqual(["user: stale turn", "assistant: Real answer."]);
 });

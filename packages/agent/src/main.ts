@@ -48,13 +48,17 @@ async function main(): Promise<void> {
   const nyteHomeDir = process.env["NYTE_HOME"] ?? path.join(os.homedir(), ".nyte");
   const isTestMode = process.env["NYTE_TEST"] === "1";
   const api = apiEngine({ link, home: nyteHomeDir });
-  const harnesses = isTestMode ? undefined : harnessEngine({ link });
+  const harnesses = isTestMode ? undefined : harnessEngine({ link, nyteHome: nyteHomeDir });
   const externalEngines: ProviderEngine[] =
     harnesses === undefined
       ? []
       : [
           harnesses,
-          harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
+          harnessEngine({
+            kind: "acp",
+            link,
+            harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)),
+          }),
         ];
   const providers = createProviders({
     engines: [api, ...externalEngines],

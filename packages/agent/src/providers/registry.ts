@@ -104,14 +104,15 @@ export function createProviders(options: ProvidersOptions): Providers {
     await server.call("engine.publish", published(), { signal });
   };
 
-  const refresh = async (signal: AbortSignal): Promise<void> => {
-    const refreshResults = await Promise.allSettled(
-      engines.map((engine) => engine.refresh(signal)),
-    );
-    const firstRejection = refreshResults.find((result) => result.status === "rejected");
+  const askEveryEngine = async (ask: (engine: ProviderEngine) => Promise<void>): Promise<void> => {
+    const results = await Promise.allSettled(engines.map(ask));
+    const firstRejection = results.find((result) => result.status === "rejected");
 
     if (firstRejection !== undefined) throw firstRejection.reason;
   };
+
+  const refresh = (signal: AbortSignal): Promise<void> =>
+    askEveryEngine((engine) => engine.refresh(signal));
 
   const waitForSignInAnswer = (requestId: string, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
@@ -200,6 +201,16 @@ export function createProviders(options: ProvidersOptions): Providers {
       async "models.refresh"(_params, { server, signal }) {
         try {
           await refresh(signal);
+        } finally {
+          await publishCatalog(server, signal).catch(() => undefined);
+        }
+
+        return {};
+      },
+
+      async "models.refresh_limits"(_params, { server, signal }) {
+        try {
+          await askEveryEngine((engine) => engine.refreshLimits(signal));
         } finally {
           await publishCatalog(server, signal).catch(() => undefined);
         }

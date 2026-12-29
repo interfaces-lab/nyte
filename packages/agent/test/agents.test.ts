@@ -160,7 +160,7 @@ async function twoTurns(provider: string): Promise<{ first: string; second: stri
 }
 
 beforeAll(async () => {
-  rig = await startRig(() => agents.engines(ACP_AGENTS, (line) => engineLog.push(line)));
+  rig = await startRig((link) => agents.engines(link, ACP_AGENTS, (line) => engineLog.push(line)));
   blocked = watchBlocked(rig);
   listed = await rig.published(
     (providers) =>
@@ -176,7 +176,7 @@ afterAll(async () => {
 });
 
 test.each(EVERY_KIND)(
-  "$name goes on in its session for the next turn, and starts a new one with the chat replayed when the history changes",
+  "$name goes on in its session for the next turn, and forks or replays when the history changes",
   async (agent) => {
     const { chat, events } = await openChat(agent.model);
 
@@ -191,9 +191,13 @@ test.each(EVERY_KIND)(
 
     expect(run.status).toBe("completed");
     expect(fresh.session).not.toBe(first.session);
-    expect(fresh.text).toMatch(
-      /^This conversation started in another session[\s\S]*User: first[\s\S]*second again$/u,
-    );
+    if (agent === CLAUDE || agent === CODEX) {
+      expect(fresh.text).toBe("second again");
+    } else {
+      expect(fresh.text).toMatch(
+        /^This conversation started in another session[\s\S]*User: first[\s\S]*second again$/u,
+      );
+    }
   },
 );
 
@@ -438,6 +442,18 @@ test("only agents whose launch works are listed, with models from the session's 
   expect(engineLog.some((line) => line.includes("nyte-no-such-agent-here"))).toBe(true);
 });
 
+test("Antigravity's plan limits are listed, and read again after a turn", async () => {
+  const limits = (providers: readonly ModelsProvider[]) =>
+    providers.find(({ id }) => id === "antigravity")?.limits;
+  const before = limits(rig.providers.published().providers)?.observed_at ?? 0;
+  const { chat, events } = await openChat(ANTI);
+  const updated = rig.published((providers) => (limits(providers)?.observed_at ?? 0) > before);
+
+  expect(limits(listed)?.windows).toMatchObject([{ id: "gemini-5h", used_percent: 75 }]);
+  await rig.ask(chat, events, "hello");
+  await updated;
+});
+
 test("every listed model does a turn, with the nearest thinking level it offers applied", async () => {
   const cases: [StoreModel, StoreThinking, string][] = [
     [{ provider: "antigravity", id: "m-deep" }, "xhigh", "xhigh"],
@@ -600,6 +616,18 @@ test("an agent that can't resume gets a new session with the chat replayed", asy
   const { first, second } = await twoTurns("cold-none");
   expect(sessionIn(second.at(-1))).not.toBe(sessionIn(first));
   expect(second.at(-1)).toContain("replayed");
+});
+
+test("reading Antigravity's plan limits again starts no agent", async () => {
+  const observed = () =>
+    rig.providers.published().providers.find(({ id }) => id === "antigravity")?.limits?.observed_at;
+  const started = () => EXPECTED_IDS.map((id) => acpCalls(id, "initialize").length);
+  const before = observed();
+  const startedBefore = started();
+
+  await rig.server.call("models.refresh_limits", {});
+  expect(observed()).toBeGreaterThan(before ?? Infinity);
+  expect(started()).toEqual(startedBefore);
 });
 
 test("a refresh while another is going joins it: each agent is started once for both", async () => {

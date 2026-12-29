@@ -1,3 +1,4 @@
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { agentWriter } from "../agents/writer.ts";
 import type { AgentWriterTurn } from "../agents/writer.ts";
@@ -32,12 +33,33 @@ export function subagentChats(options: {
     const ended = Promise.withResolvers<SubagentEnd>();
     const writer = agentWriter(once(turn.promise));
     let told = false;
+    let runSignal: AbortSignal | undefined;
+    let saving: Promise<void> | undefined;
+
+    const record = async (error: string | undefined): Promise<void> => {
+      try {
+        await writer.finish();
+        const opened = await turn.promise;
+
+        await opened.recordOutcome(error);
+      } catch (cause) {
+        const endedAlready =
+          closing.aborted ||
+          runSignal?.aborted === true ||
+          (cause instanceof ServerError && cause.code === "ended");
+
+        if (!endedAlready) {
+          log(`couldn't save ${start.title}'s pending outcome: ${errorMessage(cause)}`);
+        }
+      }
+    };
 
     const engine: Engine = {
       name,
       answers: () => true,
       told: () => told,
       async run(opened, signal) {
+        runSignal = signal;
         const stopped = (): void => {
           void stop(id).catch(() => undefined);
           ended.resolve({ told: true });
@@ -50,6 +72,7 @@ export function subagentChats(options: {
         signal.removeEventListener("abort", stopped);
 
         told = end.told;
+        await saving;
         await writer.finish();
         if (end.error !== undefined) throw new Error(end.error);
       },
@@ -111,7 +134,12 @@ export function subagentChats(options: {
 
     shown.set(id, subagent);
 
-    return { writer, opened: subagent.opened, end: ended.resolve };
+    return {
+      writer,
+      opened: subagent.opened,
+      finished: (error) => (saving ??= record(error)),
+      end: ended.resolve,
+    };
   };
 }
 

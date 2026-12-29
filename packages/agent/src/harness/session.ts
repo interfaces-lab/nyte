@@ -6,15 +6,29 @@ import type { AgentPrompt } from "../agents/prompt.ts";
 import type { Link } from "../link.ts";
 import { holdRun } from "../manager.ts";
 import type { Engine } from "../manager.ts";
-import { nonEmpty, parseJson, str } from "../read.ts";
+import { nonEmpty, parseJson, records, str } from "../read.ts";
 import type { Turn } from "../turn.ts";
-import { missedEntries } from "./handoff.ts";
-import type { FolderTrust, Harness, HarnessSession, SessionModel } from "./harness.ts";
+import { historyEnd, missedEntries } from "./handoff.ts";
+import type {
+  FolderTrust,
+  Harness,
+  HarnessSession,
+  NativeResume,
+  SessionModel,
+} from "./harness.ts";
+
+/** One clean turn recorded in a checkpoint, mapping a chat entry to the native session point it reached. */
+export interface CheckpointTurn {
+  readonly entry: IdEntry;
+  readonly session: string;
+  readonly at: string;
+}
 
 export interface Checkpoint {
   readonly session: string;
   readonly cwd: string;
   readonly lastEntry?: IdEntry;
+  readonly turns?: readonly CheckpointTurn[];
 }
 
 const CHECKPOINT_WRITE_TIMEOUT_MS = 5000;
@@ -28,7 +42,7 @@ const checkpointBlobName = (provider: string, chatId: string): string =>
   `sessions/${provider}/${chatId}`;
 
 export async function readCheckpoint(
-  turn: Pick<Turn, "chat" | "readBlob">,
+  turn: { readonly chat: Pick<Turn["chat"], "id">; readonly readBlob: Turn["readBlob"] },
   provider: string,
   signal?: AbortSignal,
 ): Promise<Checkpoint | undefined> {
@@ -43,25 +57,122 @@ export async function readCheckpoint(
     const cwd = str(parsed["cwd"]);
 
     if (session === undefined || cwd === undefined) return undefined;
+    const lastEntry = nonEmpty(parsed["lastEntry"]);
+    const rawTurns = parsed["turns"];
+    const turns =
+      rawTurns === undefined
+        ? undefined
+        : records(rawTurns).flatMap((item): CheckpointTurn[] => {
+            const entry = nonEmpty(item["entry"]);
+            const turnSession = nonEmpty(item["session"]);
+            const at = nonEmpty(item["at"]);
 
-    return { session, cwd, lastEntry: nonEmpty(parsed["lastEntry"]) };
+            return entry !== undefined && turnSession !== undefined && at !== undefined
+              ? [{ entry, session: turnSession, at }]
+              : [];
+          });
+
+    return {
+      session,
+      cwd,
+      ...(lastEntry === undefined ? {} : { lastEntry }),
+      ...(turns === undefined ? {} : { turns }),
+    };
   } catch {
     return undefined;
   }
 }
 
+/** Chooses whether the next run continues the saved session or forks from an earlier clean turn. */
+export function planResume(
+  checkpoint: Checkpoint | undefined,
+  turn: Pick<Turn, "history" | "input" | "cutOff" | "compaction">,
+  cwd: string,
+): { readonly resume: NativeResume; readonly seen: IdEntry } | undefined {
+  if (checkpoint === undefined || checkpoint.cwd !== cwd) return undefined;
+  if (
+    checkpoint.lastEntry !== undefined &&
+    (turn.compaction === undefined
+      ? missedEntries(turn, checkpoint.lastEntry) !== undefined
+      : turn.history.at(-1)?.id === checkpoint.lastEntry)
+  ) {
+    return {
+      resume: { kind: "continue", session: checkpoint.session },
+      seen: checkpoint.lastEntry,
+    };
+  }
+  if (checkpoint.turns === undefined) return undefined;
+  const byEntry = new Map(checkpoint.turns.map((item) => [item.entry, item]));
+  const end = turn.compaction === undefined ? historyEnd(turn) : turn.history.length;
+
+  for (const entry of turn.history.slice(0, end).toReversed()) {
+    const found = byEntry.get(entry.id);
+
+    if (found !== undefined) {
+      return {
+        resume: { kind: "fork", session: found.session, at: found.at },
+        seen: found.entry,
+      };
+    }
+    if (entry.message.role === "compaction") break;
+  }
+
+  return undefined;
+}
+
+/** Appends a forkable turn point to the checkpoint history, keeping the latest 256. */
+export function recordTurn(
+  turns: readonly CheckpointTurn[],
+  entry: IdEntry | undefined,
+  session: string | undefined,
+  at: string | undefined,
+): readonly CheckpointTurn[] {
+  return entry !== undefined && session !== undefined && at !== undefined
+    ? [...turns, { entry, session, at }].slice(-256)
+    : turns;
+}
+
+/** Builds the checkpoint to save for an opened session. */
+export function buildCheckpoint(opened: {
+  readonly session: Pick<HarnessSession, "id">;
+  readonly cwd: string;
+  readonly lastEntry: IdEntry | undefined;
+  readonly turns: readonly CheckpointTurn[];
+}): Checkpoint | undefined {
+  const session = opened.session.id ?? opened.turns.at(-1)?.session;
+
+  if (session === undefined) return undefined;
+
+  return {
+    session,
+    cwd: opened.cwd,
+    ...(opened.session.id === undefined || opened.lastEntry === undefined
+      ? {}
+      : { lastEntry: opened.lastEntry }),
+    ...(opened.turns.length === 0 ? {} : { turns: opened.turns }),
+  };
+}
+
+/** Saves a checkpoint and throws if the server refuses or times out. */
+export async function saveCheckpoint(
+  turn: Pick<Turn, "chat" | "writeBlob">,
+  provider: string,
+  checkpoint: Checkpoint | undefined,
+): Promise<void> {
+  await turn.writeBlob(
+    checkpointBlobName(provider, turn.chat.id),
+    checkpoint === undefined ? "{}" : JSON.stringify(checkpoint),
+    AbortSignal.timeout(CHECKPOINT_WRITE_TIMEOUT_MS),
+  );
+}
+
+/** Saves a checkpoint, ignoring server failures. */
 export async function writeCheckpoint(
   turn: Pick<Turn, "chat" | "writeBlob">,
   provider: string,
   checkpoint: Checkpoint | undefined,
 ): Promise<void> {
-  try {
-    await turn.writeBlob(
-      checkpointBlobName(provider, turn.chat.id),
-      checkpoint === undefined ? "{}" : JSON.stringify(checkpoint),
-      AbortSignal.timeout(CHECKPOINT_WRITE_TIMEOUT_MS),
-    );
-  } catch {}
+  await saveCheckpoint(turn, provider, checkpoint).catch(() => undefined);
 }
 
 export async function underHold<Result>(
@@ -143,7 +254,7 @@ export interface WarmPool<Entry extends WarmEntry> {
   /** The parked entry itself, for a run that goes on from where it stopped. */
   take(key: string): Entry | undefined;
   peek(key: string): Entry | undefined;
-  park(key: string, entry: Entry): void;
+  park(key: string, entry: Entry, whileViewed?: WhileViewed): void;
   evict(key: string): Promise<void>;
   evictByPrefix(prefix: string): Promise<void>;
   /** Whether closing any of these would cut off work. */
@@ -151,23 +262,22 @@ export interface WarmPool<Entry extends WarmEntry> {
   closeAll(): Promise<void>;
 }
 
+type WhileViewed = (signal: AbortSignal) => Promise<void>;
+
 interface Parked<Entry extends WarmEntry> {
   readonly entry: Entry;
   idleTimer: NodeJS.Timeout;
+  viewing?: AbortController;
 }
 
-export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPool<Entry> {
+const IDLE_MS = 10 * 60_000;
+const RESUMABLE_IDLE_MS = 2 * 60_000;
+const VIEWED_IDLE_MS = 8 * 60_000;
+
+/** Keeps idle sessions available for reuse without closing a busy agent. */
+export function createWarmPool<Entry extends WarmEntry>(idleMs?: number): WarmPool<Entry> {
   const parked = new Map<string, Parked<Entry>>();
   let closed = false;
-
-  const evict = async (key: string): Promise<void> => {
-    const held = parked.get(key);
-
-    if (held === undefined) return;
-    parked.delete(key);
-    clearTimeout(held.idleTimer);
-    await held.entry.close().catch(() => undefined);
-  };
 
   const take = (key: string): Entry | undefined => {
     const held = parked.get(key);
@@ -175,17 +285,46 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     if (held === undefined) return undefined;
     parked.delete(key);
     clearTimeout(held.idleTimer);
+    held.viewing?.abort();
 
     return held.entry;
   };
 
-  const evictOnceIdle = (key: string): NodeJS.Timeout =>
-    setTimeout(() => {
-      const held = parked.get(key);
+  const evict = async (key: string): Promise<void> => {
+    await take(key)
+      ?.close()
+      .catch(() => undefined);
+  };
 
-      if (held?.entry.isBusy() === true) held.idleTimer = evictOnceIdle(key);
-      else void evict(key);
-    }, idleMs).unref();
+  const park = (key: string, entry: Entry, whileViewed?: WhileViewed): void => {
+    if (closed || (idleMs !== undefined && idleMs <= 0 && !entry.isBusy())) {
+      void entry.close().catch(() => undefined);
+      return;
+    }
+    if (parked.has(key)) void evict(key);
+    const delay = idleMs ?? (whileViewed === undefined ? IDLE_MS : RESUMABLE_IDLE_MS);
+    const deadline = Date.now() + VIEWED_IDLE_MS;
+    const schedule = (): NodeJS.Timeout => setTimeout(() => void check(), delay).unref();
+    const check = async (): Promise<void> => {
+      const remaining = deadline - Date.now();
+
+      if (idleMs === undefined && whileViewed !== undefined && remaining > 0 && !entry.isBusy()) {
+        const viewing = new AbortController();
+
+        held.viewing = viewing;
+        held.idleTimer = setTimeout(() => viewing.abort(), remaining).unref();
+        await whileViewed(viewing.signal).catch(() => undefined);
+        if (parked.get(key) !== held) return;
+        clearTimeout(held.idleTimer);
+        held.viewing = undefined;
+      }
+      if (entry.isBusy()) held.idleTimer = schedule();
+      else await evict(key);
+    };
+    const held: Parked<Entry> = { entry, idleTimer: schedule() };
+
+    parked.set(key, held);
+  };
 
   return {
     take,
@@ -210,22 +349,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
       return entry;
     },
 
-    park(key, entry) {
-      if (closed || (idleMs <= 0 && !entry.isBusy())) {
-        void entry.close().catch(() => undefined);
-
-        return;
-      }
-
-      const previous = parked.get(key);
-
-      if (previous !== undefined) {
-        clearTimeout(previous.idleTimer);
-        void previous.entry.close().catch(() => undefined);
-      }
-
-      parked.set(key, { entry, idleTimer: evictOnceIdle(key) });
-    },
+    park,
 
     evict,
 
@@ -240,11 +364,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
 
     async closeAll() {
       closed = true;
-      const entries = [...parked.values()];
-
-      parked.clear();
-      for (const held of entries) clearTimeout(held.idleTimer);
-      await Promise.allSettled(entries.map((held) => held.entry.close()));
+      await Promise.allSettled([...parked.keys()].map(evict));
     },
   };
 }
@@ -410,12 +530,13 @@ async function forwardSteeredMessages(
     let entries: ChatsEntry[];
 
     try {
-      entries = await turn.take({ wait: true, signal });
+      await turn.waitSteers(signal);
+      entries = await turn.take();
     } catch {
       return unsteered;
     }
 
-    if (entries.length === 0) return unsteered;
+    if (entries.length === 0) continue;
     const userEntries = entries.filter((entry) => entry.message.role === "user");
 
     if (userEntries.length === 0) continue;

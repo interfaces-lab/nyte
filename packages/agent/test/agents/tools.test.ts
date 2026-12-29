@@ -14,6 +14,7 @@ const TOOLS: ExtensionsTool[] = [
     input: { properties: { task: { type: "string" } }, required: ["task"] },
     kind: "delegate",
   },
+  { name: "alpha", description: "First.", input: {} },
   { name: "codemode_only", description: "For scripts.", input: {}, exposure: "code" },
 ];
 
@@ -49,12 +50,15 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
   };
 
   try {
-    expect([...tools.names]).toEqual(["delegate"]);
+    expect([...tools.names]).toEqual(["alpha", "delegate"]);
     await expect(connect(tools.url, "not-the-token")).rejects.toThrow();
 
     const client = await connect(tools.url, tools.token);
 
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["delegate"]);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      "alpha",
+      "delegate",
+    ]);
     expect(await client.callTool({ name: "delegate", arguments: { task: "look" } })).toMatchObject({
       isError: true,
       content: [{ type: "text", text: "No run is going for this tool call." }],

@@ -32,7 +32,7 @@ export async function readLimits(run: TellsUsage): Promise<ModelsLimits | undefi
   }
 }
 
-export function readUsage(result: Json, cumulativeCostUsd: number): StoreUsage {
+export function readUsage(result: Json, cumulativeCostUsd: number | undefined): StoreUsage {
   const usageByModel = record(result["model_usage_since_last_result"]);
 
   if (usageByModel !== undefined) {
@@ -60,6 +60,9 @@ export function readUsage(result: Json, cumulativeCostUsd: number): StoreUsage {
     output: num(usage?.["output_tokens"]),
     cache_read: num(usage?.["cache_read_input_tokens"]),
     cache_write: num(usage?.["cache_creation_input_tokens"]),
-    cost: totalCostUsd === undefined ? undefined : Math.max(0, totalCostUsd - cumulativeCostUsd),
+    cost:
+      totalCostUsd === undefined || cumulativeCostUsd === undefined
+        ? undefined
+        : Math.max(0, totalCostUsd - cumulativeCostUsd),
   };
 }

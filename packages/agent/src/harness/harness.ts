@@ -9,6 +9,7 @@ import type {
   ModelsLimits,
   ModelsMode,
   ModelsModel,
+  ModelsSignIn,
   StoreFailure,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
@@ -19,8 +20,10 @@ import type { Listed, SignIn } from "../providers/provider.ts";
 import { nonEmpty, records } from "../read.ts";
 import type { Json } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
+import type { TitleWriter } from "../titles.ts";
 import type { JobReport } from "../turn.ts";
 import type { AgentCli } from "./installation.ts";
+import type { AgentCopy } from "./updates.ts";
 
 export type HarnessDetectionResult =
   | {
@@ -63,6 +66,7 @@ export interface SubagentChat {
   readonly writer: AgentWriter;
   /** The chat once it is there, or undefined when it couldn't be made. */
   readonly opened: Promise<IdChat | undefined>;
+  finished?(error: string | undefined): Promise<void>;
   end(ended: SubagentEnd): void;
 }
 
@@ -102,10 +106,15 @@ export interface FolderTrust {
   readonly distrust: readonly string[];
 }
 
+/** How to reopen a harness's own session: continue at its tip, or fork a new session from an earlier turn. */
+export type NativeResume =
+  | { readonly kind: "continue"; readonly session: string }
+  | { readonly kind: "fork"; readonly session: string; readonly at: string };
+
 export interface SessionOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
-  readonly resume?: string;
+  readonly resume?: NativeResume;
   readonly ephemeral?: boolean;
   readonly trust?: FolderTrust | undefined;
   /** Finds what starts a program without the folder choosing it. Without it the program is looked for on the PATH. */
@@ -128,6 +137,8 @@ export interface TurnSink {
 
 export interface HarnessSession {
   readonly id: string | undefined;
+  /** The native point the session's last clean turn reached, to fork from later. */
+  readonly at?: string;
   readonly hasExited: boolean;
   configure(model: SessionModel, signal?: AbortSignal): Promise<void>;
   prompt(input: AgentPrompt, sink: TurnSink): Promise<void>;
@@ -144,6 +155,8 @@ export interface HarnessSession {
    * what the owner asked to keep, and `instructions` ask for a summary where the agent gives none.
    */
   compact?(focus: string, instructions: string, sink: TurnSink): Promise<string>;
+  /** Names the chat without adding to the conversation. */
+  title?: TitleWriter;
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }
@@ -154,9 +167,15 @@ export interface Harness {
   readonly maxToolWaitS?: number;
   /** Its command, when Nyte knows how that is installed and updated. */
   readonly cli?: AgentCli;
+  /** The copy Nyte installs and updates itself, for an agent that is no command on the PATH. */
+  readonly copy?: AgentCopy;
+  /** The ways the owner signs in through Nyte. Without it a harness that signs in offers its own one way. */
+  readonly signInMethods?: readonly ModelsSignIn[];
   /** Whether it is told of a folder the owner doesn't trust, and starts again once that changes. */
   readonly heedsTrust?: boolean;
   detect(options: DetectOptions): Promise<HarnessDetectionResult>;
+  /** Reads how full the plan's usage windows are without listing the models, or nothing when the agent doesn't tell. */
+  limits?(options: DetectOptions): Promise<ModelsLimits | undefined>;
   open(options: SessionOptions): Promise<HarnessSession>;
   signIn?(request: SignIn, env: NodeJS.ProcessEnv): Promise<void>;
   signOut?(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void>;

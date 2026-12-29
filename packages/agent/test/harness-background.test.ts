@@ -440,6 +440,37 @@ test("a report Codex waited for isn't sent to it again", async () => {
   expect((await rig.server.call("chats.read", { chat })).runs).toHaveLength(1);
 });
 
+test("a Codex subagent's message to the main agent leaves the answer in the chat and the subagent completed", async () => {
+  const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
+  const { landed } = await rig.ask(chat, events, "a team to message root");
+  const child = await readChild(chat, "Fix parser");
+
+  expect(landed.slice(-3)).toEqual([
+    'assistant: await {"title":"Fix parser"}',
+    "tool ok: The parser is fixed.",
+    "assistant: The team is done.",
+  ]);
+  expect((await toolResults(rig, chat)).at(-1)?.child).toBe(child.id);
+  await expect.poll(() => readStatus(chat, "Fix parser")).toBe("completed");
+  expect((await rig.server.call("chats.list", { parent: chat })).chats).toHaveLength(1);
+  expect((await rig.server.call("chats.list", { parent: child.id })).chats).toEqual([]);
+  expect((await rig.server.call("chats.read", { chat })).runs).toHaveLength(1);
+});
+
+test("a Codex subagent that ends while Codex refuses the next prompt keeps its outcome, and its report starts a run", async () => {
+  const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
+
+  await rig.ask(chat, events, "leave a team");
+  const child = await readChild(chat, "Fix parser");
+  const refused = await rig.ask(chat, events, "refuse");
+
+  expect(refused.run.status).toBe("failed");
+  await expect.poll(() => readStatus(chat, "Fix parser")).toBe("completed");
+  const reported = await settle(rig.server, chat, events);
+
+  expect(reported.landed[0]).toBe(`user from ${child.id}: The parser is fixed.`);
+});
+
 test("stopping Codex ends the command it waits on and leaves its subagent, which still reports", async () => {
   const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
 

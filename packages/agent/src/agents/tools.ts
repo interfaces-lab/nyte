@@ -39,11 +39,13 @@ export async function serveTools(
   tools: readonly ExtensionsTool[],
   maxWaitS?: number,
 ): Promise<AgentTools | undefined> {
-  const servedTools = tools.filter(
-    (tool) =>
-      tool.exposure !== "code" &&
-      !(tool.kind !== undefined && AGENT_NATIVE_TOOL_KINDS.has(tool.kind)),
-  );
+  const servedTools = tools
+    .filter(
+      (tool) =>
+        tool.exposure !== "code" &&
+        !(tool.kind !== undefined && AGENT_NATIVE_TOOL_KINDS.has(tool.kind)),
+    )
+    .toSorted((left, right) => left.name.localeCompare(right.name));
 
   if (servedTools.length === 0) return undefined;
 

@@ -25,7 +25,9 @@ beforeAll(async () => {
     FAKE_ACP_EXIT_AFTER: "1",
   });
 
-  rig = await startRig(() => agents.engines([...agents.familiar, moved], (line) => log.push(line)));
+  rig = await startRig((link) =>
+    agents.engines(link, [...agents.familiar, moved], (line) => log.push(line)),
+  );
   await rig.published((providers) =>
     ["claude-code", "codex-cli", "antigravity", "opencode-acp", "cold-moved"].every((id) =>
       providers.some((provider) => provider.id === id),

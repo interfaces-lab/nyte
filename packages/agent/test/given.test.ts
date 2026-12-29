@@ -62,13 +62,14 @@ function cutOffChat() {
     runTool: never,
     ask: never,
     askQuestions: never,
-    async take({ wait = false, signal } = {}) {
-      if (wait && queued.length === 0) {
-        await Promise.race([
-          arrived.promise,
-          new Promise((_, reject) => signal?.addEventListener("abort", reject, { once: true })),
-        ]);
-      }
+    async waitSteers(signal) {
+      if (queued.length > 0) return;
+      await Promise.race([
+        arrived.promise,
+        new Promise((_, reject) => signal.addEventListener("abort", reject, { once: true })),
+      ]);
+    },
+    async take() {
       const taken = queued.splice(0);
 
       history.push(...taken);
@@ -82,6 +83,7 @@ function cutOffChat() {
       blobs.set(name, value);
     },
     setTitle: async () => undefined,
+    recordOutcome: never,
     hold: async () => async () => undefined,
     keepProcesses: async () => undefined,
   });
@@ -125,7 +127,7 @@ function cutOffChat() {
             async prompt(input, { writer }) {
               prompts.push(input);
               writer.text("On it.");
-              writer.flush();
+              void writer.flush();
               await agent.prompt?.(input);
             },
             steer: async () => agent.steer?.() ?? false,

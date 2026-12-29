@@ -24,7 +24,8 @@ export const NOT_SEEN = "The user has since sent this, which you haven't seen ye
 
 type Told = Pick<Turn, "history" | "input" | "cutOff">;
 
-function historyEnd(turn: Told): number {
+/** The exclusive end of prior history before the turn's own user input. */
+export function historyEnd(turn: Told): number {
   return turn.cutOff === true ? turn.history.length : inputStart(turn);
 }
 

@@ -58,7 +58,7 @@ test(
           drainMs: 20,
           find: async () => ({
             command: "claude update",
-            run: { file: installer, args: [], env },
+            run: { kind: "command", file: installer, args: [], env },
             latest: async () => "2.2.0",
           }),
         },

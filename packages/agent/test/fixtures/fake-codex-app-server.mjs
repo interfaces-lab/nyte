@@ -20,11 +20,13 @@ const trust = fakeTrust(process.env.CODEX_HOME, process.argv);
 const waiting = new Map();
 const threads = new Map();
 const servers = new Map();
+const titleThreads = new Set();
 let nextRequest = 0;
 let experimental = false;
 let steered;
 let interrupted;
 let terminated;
+let finishLeft;
 let turns = 0;
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -38,6 +40,7 @@ const ask = (method, params) =>
   });
 
 const efforts = (levels) => levels.map((reasoningEffort) => ({ reasoningEffort }));
+const LUNA = { id: "gpt-5.6-luna", supportedReasoningEfforts: efforts(["low", "high"]) };
 const MODELS = [
   [
     {
@@ -162,6 +165,40 @@ async function runTurn(threadId, turnId, text) {
       result: { content: [{ type: "text", text: report }] },
     });
     say(threadId, `msg-${n}-delegated`, `The report: ${report}`);
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text.includes("reply then hold")) {
+    item(threadId, "started", {
+      type: "agentMessage",
+      id: `msg-${n}-mid`,
+      text: "",
+      phase: "commentary",
+    });
+    notify("item/agentMessage/delta", {
+      threadId,
+      itemId: `msg-${n}-mid`,
+      delta: "I agree. I overcomplicated it.",
+    });
+    item(threadId, "completed", {
+      type: "agentMessage",
+      id: `msg-${n}-mid`,
+      text: "I agree. I overcomplicated it.",
+      phase: "commentary",
+    });
+    const steer = await new Promise((resolve) => (steered = resolve));
+
+    say(threadId, `msg-${n}-after`, `Continuing: ${steer}`);
+    usage(threadId);
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text.includes("stale turn")) {
+    say(threadId, `msg-${n}-real`, "Real answer.");
     complete(threadId, turnId, "completed");
 
     return;
@@ -302,6 +339,20 @@ async function runTurn(threadId, turnId, text) {
     notify("turn/started", { threadId: child, turn: { id: childTurn, status: "inProgress" } });
     usage(threadId);
 
+    if (text.includes("message root")) {
+      for (const id of [`note-${n}-1`, `note-${n}-2`]) {
+        const note = { type: "subAgentActivity", id, kind: "interacted", agentThreadId: threadId };
+
+        item(child, "completed", { ...note, agentPath: "/root" });
+      }
+      report("The parser is fixed.");
+      usage(threadId);
+      say(threadId, `msg-${n}-root`, "The team is done.");
+      usage(threadId);
+      complete(threadId, turnId, "completed");
+
+      return;
+    }
     if (text.includes("wait for")) {
       const waited = {
         type: "collabAgentToolCall",
@@ -338,7 +389,11 @@ async function runTurn(threadId, turnId, text) {
     usage(threadId);
     complete(threadId, turnId, "completed");
     terminated = () => done("", "failed", -1);
-    if (text.includes("leave")) return;
+    if (text.includes("leave")) {
+      finishLeft = () => report("The parser is fixed.");
+
+      return;
+    }
     setTimeout(() => report("The parser is fixed."), 200);
     setTimeout(() => {
       terminated = undefined;
@@ -474,22 +529,62 @@ function handle({ id, method, params }) {
       };
     case "model/list":
       return params.cursor === "page-2"
-        ? { result: { data: MODELS[1], nextCursor: null } }
+        ? {
+            result: {
+              data: process.env.FAKE_CODEX_LUNA === "1" ? [...MODELS[1], LUNA] : MODELS[1],
+              nextCursor: null,
+            },
+          }
         : { result: { data: MODELS[0], nextCursor: "page-2" } };
     case "thread/start":
       if (params.cwd !== undefined && params.sandbox === "danger-full-access") {
         trust.mark(params.cwd);
       }
 
+      if (params.isolatedDynamicTools === true) {
+        const thread = `title-${process.pid}-${id}`;
+
+        titleThreads.add(thread);
+
+        return {
+          result: { thread: { id: thread }, model: params.model, isolatedDynamicTools: true },
+        };
+      }
+
       return threadStarted(params, `thread-${process.pid}-${id}`);
+    case "thread/unsubscribe":
+      return { result: { status: "unsubscribed" } };
     case "thread/resume":
       return threadStarted(params, params.threadId);
+    case "thread/fork":
+      return threadStarted(params, `thread-fork-${process.pid}-${id}`);
     case "turn/start": {
       const turnId = `turn-${process.pid}-${id}`;
+
+      if (titleThreads.has(params.threadId)) {
+        setImmediate(() => {
+          notify("turn/started", { threadId: params.threadId, turn: { id: turnId } });
+          say(params.threadId, "msg-title", "Fetch timeout on CI");
+          usage(params.threadId);
+          complete(params.threadId, turnId, "completed");
+        });
+
+        return { result: { turn: { id: turnId } } };
+      }
       threads.set(params.threadId, params.cwd ?? threads.get(params.threadId));
       const text = params.input.findLast((input) => input.type === "text")?.text ?? "";
 
-      setImmediate(() => void runTurn(params.threadId, turnId, text.split("\n").at(-1)));
+      const lastLine = text.split("\n").at(-1);
+
+      if (lastLine === "refuse") {
+        finishLeft?.();
+        finishLeft = undefined;
+
+        return { error: { code: -32_600, message: "fake codex: refused" } };
+      }
+      if (lastLine === "stale turn") complete(params.threadId, "stale-turn-id", "completed");
+
+      setImmediate(() => void runTurn(params.threadId, turnId, lastLine));
 
       return { result: { turn: { id: turnId } } };
     }

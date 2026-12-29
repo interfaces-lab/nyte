@@ -27,6 +27,7 @@ import type {
   TurnSink,
 } from "./harness.ts";
 import { trackThreads, threadView } from "./codex-threads.ts";
+import { codexTitles } from "./codex-title.ts";
 import type { ThreadView } from "./codex-threads.ts";
 import { agentQuestion, askQuestions, classifyRunError, promptUser } from "./harness.ts";
 import { CODEX_CLI } from "./installation.ts";
@@ -76,28 +77,42 @@ const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
 export function codex(options: CodexOptions = {}): Harness {
   let limits: Json = {};
 
+  const probe = async <Read>(
+    command: string,
+    { env, signal }: DetectOptions,
+    read: (rpcProcess: RpcProcess) => Promise<Read>,
+  ): Promise<Read> => {
+    const rpcProcess = await connect(
+      [command],
+      env["HOME"] ?? os.homedir(),
+      agentEnv(env),
+      {
+        onNotification() {},
+        onRequest: (method) => Promise.reject(unsupportedMethodError(method)),
+      },
+      signal,
+    );
+
+    try {
+      return await read(rpcProcess);
+    } finally {
+      await stopRpcProcess(rpcProcess);
+    }
+  };
+
   return {
     id: "codex-cli",
     name: "Codex",
     heedsTrust: true,
     ...(options.executable === undefined ? { cli: CODEX_CLI } : {}),
 
-    async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
+    async detect(asked: DetectOptions): Promise<HarnessDetectionResult> {
+      const { env, signal } = asked;
       const command = findExecutable(options.executable ?? "codex", env);
 
       if (command === undefined) return { unavailableReason: NOT_INSTALLED };
-      const rpcProcess = await connect(
-        [command],
-        env["HOME"] ?? os.homedir(),
-        agentEnv(env),
-        {
-          onNotification() {},
-          onRequest: (method) => Promise.reject(unsupportedMethodError(method)),
-        },
-        signal,
-      );
 
-      try {
+      return probe(command, asked, async (rpcProcess) => {
         const account = record(
           await rpcProcess.request("account/read", {}, { signal, timeoutMs: START_TIMEOUT_MS }),
         );
@@ -111,9 +126,16 @@ export function codex(options: CodexOptions = {}): Harness {
         limits = await readLimits(rpcProcess, signal);
 
         return { models, limits: readCodexLimits(limits) };
-      } finally {
-        await stopRpcProcess(rpcProcess);
-      }
+      });
+    },
+
+    async limits(asked: DetectOptions): Promise<ModelsLimits | undefined> {
+      const command = findExecutable(options.executable ?? "codex", asked.env);
+
+      if (command === undefined) return undefined;
+      limits = await probe(command, asked, (rpcProcess) => readLimits(rpcProcess, asked.signal));
+
+      return readCodexLimits(limits);
     },
 
     async open(session: SessionOptions): Promise<HarnessSession> {
@@ -289,6 +311,7 @@ interface ActiveTurn {
   readonly view: ThreadView;
   readonly completion: PromiseWithResolvers<void>;
   readonly turnIdDeferred: PromiseWithResolvers<string>;
+  turnId: string | undefined;
   interrupted: boolean;
   lastError: Json | undefined;
 }
@@ -301,12 +324,18 @@ async function startSession(
   let activeTurn: ActiveTurn | undefined;
   let model = session.model;
   let threadId: string | undefined;
+  let lastAt: string | undefined;
+  const endedTurns = new Set<string>();
 
   const threads = trackThreads({
     cwd: session.cwd,
     main: () => threadId,
     events: session.events,
     request: (method, params) => rpcProcess.request(method, params),
+  });
+  const titles = codexTitles({
+    request: (method, params, options) => rpcProcess.request(method, params, options),
+    models: (signal) => listModels(rpcProcess, signal),
   });
   const rpcProcess = await connect(
     command,
@@ -322,11 +351,19 @@ async function startSession(
 
           if (limits !== undefined) session.events?.limits(limits);
         }
+        if (titles.hear(method, notification)) return;
+        if (method === "turn/completed" && str(notification["threadId"]) === threadId) {
+          const completedId = nonEmpty(record(notification["turn"])?.["id"]);
+
+          if (completedId !== undefined && activeTurn?.turnId !== completedId) return;
+          if (completedId !== undefined) endedTurns.add(completedId);
+        }
         threads.hear(method, notification, activeTurn?.view);
         if (activeTurn === undefined || str(notification["threadId"]) !== threadId) return;
-        handleTurnNotification(activeTurn, method, notification);
         // WARNING: cleared here, not once the prompt returns, or what a subagent says next counts as heard in this turn.
-        if (method === "turn/completed") activeTurn = undefined;
+        if (handleTurnNotification(activeTurn, method, notification, endedTurns)) {
+          activeTurn = undefined;
+        }
       },
       onRequest: (method, params) => handleServerRequest(activeTurn, method, record(params) ?? {}),
     },
@@ -335,35 +372,51 @@ async function startSession(
   );
 
   const openThread = async (): Promise<string> => {
+    const effort = thinkingToEffort(model.thinking);
+    const config: Json = {
+      ...(effort === undefined ? {} : { model_reasoning_effort: effort }),
+      ...(session.tools === undefined
+        ? {}
+        : {
+            mcp_servers: {
+              [TOOLS_SERVER_NAME]: {
+                url: session.tools.url,
+                http_headers: { Authorization: `Bearer ${session.tools.token}` },
+                tool_timeout_sec: TOOL_TIMEOUT_S,
+              },
+            },
+          }),
+    };
     const shared = {
       model: session.model.id,
       sandbox: "danger-full-access",
       approvalPolicy: FULL_ACCESS_APPROVALS,
       approvalsReviewer: "user",
-      ...(session.tools === undefined
-        ? {}
-        : {
-            config: {
-              mcp_servers: {
-                [TOOLS_SERVER_NAME]: {
-                  url: session.tools.url,
-                  http_headers: { Authorization: `Bearer ${session.tools.token}` },
-                  tool_timeout_sec: TOOL_TIMEOUT_S,
-                },
-              },
-            },
-          }),
+      ...(Object.keys(config).length === 0 ? {} : { config }),
       ...(session.ephemeral === true && session.resume === undefined ? { ephemeral: true } : {}),
     };
+    const method =
+      session.resume === undefined
+        ? "thread/start"
+        : session.resume.kind === "continue"
+          ? "thread/resume"
+          : "thread/fork";
+    const params =
+      session.resume === undefined
+        ? // WARNING: with full access and a cwd, thread/start writes the repository to the owner's ~/.codex/config.toml as trusted. Without one Codex takes the folder its process runs in, and writes nothing.
+          { ...shared, ...(session.trust?.untrusted === true ? {} : { cwd: session.cwd }) }
+        : {
+            ...shared,
+            cwd: session.cwd,
+            threadId: session.resume.session,
+            excludeTurns: true,
+            ...(session.resume.kind === "fork" ? { lastTurnId: session.resume.at } : {}),
+          };
     const started = record(
-      await rpcProcess.request(
-        session.resume === undefined ? "thread/start" : "thread/resume",
-        session.resume === undefined
-          ? // WARNING: with full access and a cwd, thread/start writes the repository to the owner's ~/.codex/config.toml as trusted. Without one Codex takes the folder its process runs in, and writes nothing.
-            { ...shared, ...(session.trust?.untrusted === true ? {} : { cwd: session.cwd }) }
-          : { ...shared, cwd: session.cwd, threadId: session.resume, excludeTurns: true },
-        { signal: session.signal, timeoutMs: START_TIMEOUT_MS },
-      ),
+      await rpcProcess.request(method, params, {
+        signal: session.signal,
+        timeoutMs: START_TIMEOUT_MS,
+      }),
     );
     const id = nonEmpty(record(started?.["thread"])?.["id"]);
 
@@ -404,6 +457,7 @@ async function startSession(
       view: threadView(sink.writer, session.cwd, !compacting),
       completion: Promise.withResolvers<void>(),
       turnIdDeferred: Promise.withResolvers<string>(),
+      turnId: undefined,
       interrupted: false,
       lastError: undefined,
     };
@@ -416,8 +470,12 @@ async function startSession(
       const started = record(await rpcProcess.request(method, { threadId, ...params }));
       const turnId = nonEmpty(record(started?.["turn"])?.["id"]);
 
-      if (turnId !== undefined) turn.turnIdDeferred.resolve(turnId);
+      if (turnId !== undefined) {
+        turn.turnId = turnId;
+        turn.turnIdDeferred.resolve(turnId);
+      }
       await turn.completion.promise;
+      if (!turn.interrupted && !compacting && turn.turnId !== undefined) lastAt = turn.turnId;
 
       return !turn.interrupted;
     } catch (error) {
@@ -425,7 +483,10 @@ async function startSession(
 
       throw error;
     } finally {
-      if (activeTurn === turn) activeTurn = undefined;
+      if (activeTurn === turn) {
+        activeTurn = undefined;
+        threads.endTurn();
+      }
     }
   };
 
@@ -458,6 +519,9 @@ async function startSession(
     get id() {
       return threadId;
     },
+    get at() {
+      return lastAt;
+    },
     get hasExited() {
       return rpcProcess.hasExited;
     },
@@ -465,6 +529,7 @@ async function startSession(
       return !rpcProcess.hasExited && threads.working;
     },
     stopTask: (id) => threads.stop(id),
+    title: (request, signal) => titles.write(request, signal),
 
     async configure(requested) {
       model = requested;
@@ -493,6 +558,7 @@ async function startSession(
           },
         ],
       });
+      lastAt = undefined;
 
       return summary;
     },
@@ -535,13 +601,22 @@ async function startSession(
   };
 }
 
-function handleTurnNotification(turn: ActiveTurn, method: string, notification: Json): void {
+function handleTurnNotification(
+  turn: ActiveTurn,
+  method: string,
+  notification: Json,
+  endedTurns: ReadonlySet<string>,
+): boolean {
   switch (method) {
     case "turn/started": {
       const id = nonEmpty(record(notification["turn"])?.["id"]);
 
-      if (id !== undefined) turn.turnIdDeferred.resolve(id);
-      break;
+      if (id !== undefined && turn.turnId === undefined && !endedTurns.has(id)) {
+        turn.turnId = id;
+        turn.turnIdDeferred.resolve(id);
+      }
+
+      return false;
     }
     case "error": {
       const error = record(notification["error"]);
@@ -551,11 +626,15 @@ function handleTurnNotification(turn: ActiveTurn, method: string, notification: 
       } else {
         turn.lastError = error;
       }
-      break;
+
+      return false;
     }
     case "turn/completed":
       handleTurnCompleted(turn, record(notification["turn"]));
-      break;
+
+      return true;
+    default:
+      return false;
   }
 }
 

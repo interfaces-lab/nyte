@@ -48,9 +48,11 @@ const waiting = (): Promise<void> => {
   return started.promise;
 };
 
-function openFake(options: SessionOptions): FakeSession {
-  const id = options.resume ?? randomUUID();
+function openFake(options: SessionOptions, tracksAt: boolean): FakeSession {
+  const id = options.resume?.kind === "continue" ? options.resume.session : randomUUID();
   let model = options.model.id;
+  let lastAt: string | undefined;
+  let turnCount = 0;
   let said: string[] = [];
   let shown: TurnSink | undefined;
   let going = Promise.withResolvers<boolean>();
@@ -64,6 +66,9 @@ function openFake(options: SessionOptions): FakeSession {
   };
   const session: FakeSession = {
     id,
+    get at() {
+      return lastAt;
+    },
     options,
     prompts: [],
     steers: [],
@@ -89,7 +94,7 @@ function openFake(options: SessionOptions): FakeSession {
     },
     says(text) {
       shown?.writer.text(text);
-      shown?.writer.flush();
+      void shown?.writer.flush();
     },
     async configure(requested) {
       if (requested.id === SLOW_MODEL) await finishes(WAITS);
@@ -108,9 +113,12 @@ function openFake(options: SessionOptions): FakeSession {
       if (session.exited) throw new Error("It exited before it was done.");
       if (input.text.startsWith("write")) {
         writer.text(`Started ${input.text}`);
-        writer.flush();
+        void writer.flush();
       }
-      if (await finishes(input.text)) writer.text(`Answered: ${input.text}`);
+      if (await finishes(input.text)) {
+        if (tracksAt) lastAt = `${id}-at-${++turnCount}`;
+        writer.text(`Answered: ${input.text}`);
+      }
     },
     async follow({ writer }) {
       writer.text(said.join(" "));
@@ -130,6 +138,8 @@ function openFake(options: SessionOptions): FakeSession {
 
       return focus === "say nothing" ? "" : "What was kept.";
     },
+    title: async ({ text }) =>
+      text.includes("What is this chat about?") ? "Named by the agent" : undefined,
     interrupt: async () => going.resolve(false),
     async close() {
       session.closed = true;
@@ -159,11 +169,13 @@ const fakeHarness = (id: string): Harness => ({
       await untilAborted(new Promise<never>(() => undefined), options.signal);
     }
 
-    return openFake(options);
+    return openFake(options, id === "forking");
   },
 });
 
 let refusesHold = false;
+let refusesWriteBlob = false;
+let savedCheckpoint = "{}";
 let opensSlowly = false;
 let failsToOpen = false;
 let forgets = false;
@@ -187,6 +199,7 @@ const holdsLate = (server: Server): Server =>
 
 beforeEach(() => {
   refusesHold = false;
+  refusesWriteBlob = false;
   opensSlowly = false;
   failsToOpen = false;
   forgets = false;
@@ -198,7 +211,7 @@ beforeAll(async () => {
   rig = await startRig((link) => {
     const engine = harnessEngine({
       link: { ...link, server: async (signal) => holdsLate(await link.server(signal)) },
-      harnesses: [fakeHarness("one"), fakeHarness("two")],
+      harnesses: [fakeHarness("one"), fakeHarness("two"), fakeHarness("forking")],
       idleMs: 50,
       log: () => undefined,
     });
@@ -210,24 +223,32 @@ beforeAll(async () => {
           runSignal = signal;
 
           return engine.run(
-            refusesHold
-              ? { ...turn, hold: () => Promise.reject(new Error("The hold was refused.")) }
-              : turn,
+            {
+              ...turn,
+              ...(refusesHold
+                ? { hold: () => Promise.reject(new Error("The hold was refused.")) }
+                : {}),
+              async writeBlob(name, value, callSignal) {
+                if (refusesWriteBlob) throw new Error("The blob write was refused.");
+                savedCheckpoint = value;
+                await turn.writeBlob(name, value, callSignal);
+              },
+            },
             signal,
           );
         },
       },
     ];
   });
-  await rig.published((providers) => providers.some((provider) => provider.id === "two"));
+  await rig.published((providers) => providers.some((provider) => provider.id === "forking"));
 }, SERVER_START_MS);
 
 afterAll(() => rig.stop());
 
 const model = (provider: string, id = "small") => ({ provider, id });
 
-async function begin() {
-  const { chat, events } = await rig.newChat({ model: model("one"), folder: tempFolder() });
+async function begin(provider = "one") {
+  const { chat, events } = await rig.newChat({ model: model(provider), folder: tempFolder() });
 
   await rig.ask(chat, events, "first");
   const session = sessions.at(-1);
@@ -293,8 +314,19 @@ test("a session goes on after its prompt was stopped and taken back, warm or fro
   await stopRun(chat);
   session.exited = true;
   await rig.ask(chat, events, "third");
-  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.options.resume).toEqual({ kind: "continue", session: session.id });
   expect(sessions.at(-1)?.prompts).toEqual([{ text: "third", images: [], context: undefined }]);
+});
+
+test("an agent names a chat beside its run, and a title the owner gave stays", async () => {
+  const title = async (chat: IdChat) => (await rig.server.call("chats.read", { chat })).chat.title;
+  const untitled = await rig.newChat({ model: model("one"), folder: tempFolder() });
+  const named = await rig.newChat({ model: model("one"), folder: tempFolder(), title: "Mine" });
+
+  await rig.ask(untitled.chat, untitled.events, "What is this chat about?");
+  await expect.poll(() => title(untitled.chat)).toBe("Named by the agent");
+  await rig.ask(named.chat, named.events, "What is this chat about?");
+  expect(await title(named.chat)).toBe("Mine");
 });
 
 test("a message steered in just before a Stop is told to the agent with its next prompt", async () => {
@@ -388,7 +420,7 @@ test("a message an agent was gone for goes to another session in the same run", 
 
   expect(run.status).toBe("completed");
   expect(session.prompts.map(({ text }) => text)).toEqual(["first"]);
-  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.options.resume).toEqual({ kind: "continue", session: session.id });
   expect(sessions.at(-1)?.prompts).toEqual([{ text: "second", images: [], context: undefined }]);
 });
 
@@ -429,7 +461,7 @@ test("a second message an agent was gone for goes to another session in the same
   const { landed, run, session } = await followedUp("refused");
 
   expect(run.status).toBe("completed");
-  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.options.resume).toEqual({ kind: "continue", session: session.id });
   expect(sessions.at(-1)?.prompts).toEqual([{ text: "and this", images: [], context: undefined }]);
   expect(landed).toEqual(
     expect.arrayContaining([
@@ -548,7 +580,7 @@ test("a Stop before the agent has the message keeps it from the agent, and its s
   await stopRun(chat);
   opensSlowly = false;
   await rig.ask(chat, events, "second");
-  expect(sessions.at(-1)?.options.resume).toBe(session.id);
+  expect(sessions.at(-1)?.options.resume).toEqual({ kind: "continue", session: session.id });
 });
 
 test("a session at work stays open whatever its chat did with another agent", async () => {
@@ -672,3 +704,114 @@ test.for(["is prompted", "takes the run's model"])(
     expect((await stopRun(chat)).withdrawn?.map(({ text }) => text)).toEqual(["work"]);
   },
 );
+
+test("editing a later message forks natively, and moving back to the earlier branch forks natively too", async () => {
+  const { chat, events, session: first } = await begin("forking");
+  const firstAt = first.at;
+
+  await rig.ask(chat, events, "second");
+  const secondAt = first.at;
+
+  first.working = false;
+  const { turns, head: secondReply } = await rig.server.call("chats.read", { chat });
+  const secondUser = turns[1]?.id ?? "entry_";
+
+  if (secondReply === undefined) throw new Error("No reply head was recorded.");
+
+  await rig.server.call("chats.edit", {
+    chat,
+    entry: secondUser,
+    id: `entry_${randomUUIDv7()}`,
+    text: "second edited",
+  });
+  await lands(chat, "assistant: Answered: second edited");
+  const forked = sessions.at(-1);
+
+  expect(forked).not.toBe(first);
+  expect(forked?.options.resume).toEqual({ kind: "fork", session: first.id, at: firstAt });
+  expect(forked?.prompts).toEqual([{ text: "second edited", images: [], context: undefined }]);
+
+  await rig.server.call("chats.move", { chat, entry: secondReply });
+  await rig.ask(chat, events, "third on first branch");
+  const resumed = sessions.at(-1);
+
+  expect(resumed?.options.resume).toEqual({ kind: "fork", session: first.id, at: secondAt });
+  expect(resumed?.prompts).toEqual([
+    { text: "third on first branch", images: [], context: undefined },
+  ]);
+});
+
+test("a Stop without background work preserves prior turns instead of erasing the checkpoint", async () => {
+  const { chat, events, session: first } = await begin("forking");
+  const firstAt = first.at;
+
+  first.working = false;
+  await sendsWaiting(chat);
+  await stopRun(chat);
+  await expect.poll(() => first.closed).toBe(true);
+
+  await rig.ask(chat, events, "after stop");
+  const forked = sessions.at(-1);
+
+  expect(forked?.options.resume).toEqual({ kind: "fork", session: first.id, at: firstAt });
+  expect(forked?.prompts).toEqual([{ text: "after stop", images: [], context: undefined }]);
+
+  const fresh = await rig.newChat({ model: model("forking"), folder: tempFolder() });
+
+  await sendsWaiting(fresh.chat);
+  const turnOne = sessions.at(-1);
+
+  if (turnOne === undefined) throw new Error("No session was opened.");
+  turnOne.working = false;
+  await stopRun(fresh.chat);
+  await expect.poll(() => turnOne.closed).toBe(true);
+  await rig.ask(fresh.chat, fresh.events, "retry first");
+  expect(sessions.at(-1)?.options.resume).toBeUndefined();
+});
+
+test("a fallback compaction preserves earlier turns so moving back before it still forks natively", async () => {
+  const { chat, events, session: first } = await begin("forking");
+  const firstAt = first.at;
+  const { head: firstReply } = await rig.server.call("chats.read", { chat });
+
+  if (firstReply === undefined) throw new Error("No reply head was recorded.");
+
+  await rig.ask(chat, events, "second");
+  first.working = false;
+
+  await rig.server.call("chats.update", { chat, model: model("two") });
+  await rig.ask(chat, events, "other");
+  await rig.server.call("chats.update", { chat, model: model("forking") });
+  await compact(chat);
+  await status(chat, "completed");
+
+  await rig.server.call("chats.move", { chat, entry: firstReply });
+  await rig.ask(chat, events, "back before compaction");
+  const forked = sessions.at(-1);
+
+  expect(forked?.options.resume).toEqual({ kind: "fork", session: first.id, at: firstAt });
+  expect(forked?.prompts).toEqual([
+    { text: "back before compaction", images: [], context: undefined },
+  ]);
+});
+
+test("a run that never ends leaves no session to continue, only earlier turns to fork from", async () => {
+  const { chat } = await begin("forking");
+
+  expect(JSON.parse(savedCheckpoint)).toHaveProperty("lastEntry");
+  await sendsWaiting(chat);
+  const during = JSON.parse(savedCheckpoint);
+
+  expect(during).not.toHaveProperty("lastEntry");
+  expect(during.turns).toHaveLength(1);
+  await stopRun(chat);
+});
+
+test("a preflight dirty checkpoint write failure refuses to advance the native session", async () => {
+  const { chat, events, session: first } = await begin("forking");
+  refusesWriteBlob = true;
+  const failed = await rig.ask(chat, events, "should not run");
+
+  expect(failed.run.status).toBe("failed");
+  expect(first.prompts.map(({ text }) => text)).toEqual(["first"]);
+});

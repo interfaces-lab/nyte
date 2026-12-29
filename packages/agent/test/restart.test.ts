@@ -73,7 +73,7 @@ beforeAll(async () => {
         catalogUrl: "http://127.0.0.1:1/catalog.json",
         log: () => undefined,
       }),
-      ...agents.engines(agents.familiar, () => undefined),
+      ...agents.engines(link, agents.familiar, () => undefined),
     ],
     server,
   );

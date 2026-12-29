@@ -1,9 +1,16 @@
-import type { ChatsEntry } from "@nyte-ai/sdk/server";
+import type { ChatsEntry, StoreUsage } from "@nyte-ai/sdk/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentWriter } from "../src/agents/writer.ts";
 import { claudeCode } from "../src/harness/claude-code.ts";
 import type { ClaudeQuery } from "../src/harness/claude-code.ts";
-import type { HarnessSession, SubagentEnd, TurnSink } from "../src/harness/harness.ts";
+import { claudeEnv } from "../src/harness/claude-env.ts";
+import type {
+  HarnessSession,
+  NativeResume,
+  SubagentEnd,
+  TurnSink,
+} from "../src/harness/harness.ts";
+import { record as asRecord } from "../src/read.ts";
 import { FAKE_CLAUDE, tempFolder } from "./agents.ts";
 import { fakeClaude } from "./fixtures/fake-claude-query.ts";
 import type { FakeClaudeSession } from "./fixtures/fake-claude-query.ts";
@@ -21,16 +28,19 @@ afterEach(() => vi.restoreAllMocks());
 
 interface Recorder {
   readonly said: string[];
+  readonly usages: StoreUsage[];
   readonly sink: TurnSink;
 }
 
 function record(textOnly = false): Recorder {
   const said: string[] = [];
+  const usages: StoreUsage[] = [];
   const writer = agentWriter(
     {
       progress: () => undefined,
-      async append(parts) {
+      async append(parts, usage) {
         for (const part of parts) said.push(part.text ?? part.type);
+        if (usage !== undefined) usages.push(usage);
 
         return ENTRY;
       },
@@ -40,13 +50,14 @@ function record(textOnly = false): Recorder {
         return ENTRY;
       },
       compact: async () => ENTRY,
-      spend: async () => undefined,
+      spend: async (usage) => void usages.push(usage),
     },
     { textOnly },
   );
 
   return {
     said,
+    usages,
     sink: {
       writer,
       ask: async () => ({ dismiss: true }),
@@ -58,12 +69,48 @@ function record(textOnly = false): Recorder {
   };
 }
 
+test("a session is named by what Claude Code saved, skipping fork titles and other config dirs", async () => {
+  const saved = [{ customTitle: "Old chat (fork)" }, { customTitle: "Fetch timeout" }];
+  const read = vi.fn(async () => saved.shift());
+  const cwd = tempFolder();
+  const openWith = (env: NodeJS.ProcessEnv): Promise<HarnessSession> =>
+    claudeCode({
+      executable: FAKE_CLAUDE,
+      query: fake.query,
+      sessionInfo: read,
+      uid: () => 501,
+    }).open({ cwd, env, model: { id: "haiku", modes: [] }, log: () => undefined });
+  const session = await openWith({ ...process.env });
+
+  await session.prompt({ text: "hello", images: [] }, record().sink);
+  vi.useFakeTimers();
+  try {
+    const title = session.title?.({ system: "", text: "" }, new AbortController().signal);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await title).toBe("Fetch timeout");
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledWith(session.id, { dir: cwd });
+  await session.close();
+
+  const elsewhere = await openWith({ ...process.env, CLAUDE_CONFIG_DIR: tempFolder() });
+
+  expect(elsewhere.title).toBeUndefined();
+  await elsewhere.close();
+});
+
 interface Chat {
   readonly said: string[];
   readonly ended: SubagentEnd[];
 }
 
-async function open(query: ClaudeQuery = fake.query): Promise<{
+async function open(
+  query: ClaudeQuery = fake.query,
+  resume?: NativeResume,
+): Promise<{
   readonly session: HarnessSession;
   readonly claude: FakeClaudeSession;
   readonly chats: Chat[];
@@ -76,6 +123,7 @@ async function open(query: ClaudeQuery = fake.query): Promise<{
   const session = await claudeCode({ executable: FAKE_CLAUDE, query, uid: () => 501 }).open({
     cwd: tempFolder(),
     env: process.env,
+    resume,
     model: { id: "haiku", modes: [] },
     events: {
       subagent() {
@@ -326,4 +374,76 @@ test("a subagent that leaves Claude's list without a report ends", async () => {
   ]);
   expect(session.busy).toBe(false);
   await session.close();
+});
+
+test("tracks root chain UUIDs without compact_boundary or subagents, forks via resumeSessionAt, and establishes a resumed cost baseline", async () => {
+  const { session, claude } = await open();
+
+  await ask(session, "hello");
+  expect(session.at).toMatch(/^uuid-/u);
+  const firstAt = session.at;
+
+  claude.sends(
+    { type: "system", subtype: "compact_boundary", uuid: "uuid-boundary" },
+    {
+      type: "assistant",
+      uuid: "uuid-subagent",
+      parent_tool_use_id: "call_1",
+      message: { content: [{ type: "text", text: "Sub." }] },
+    },
+  );
+  await ask(session, "still root");
+  expect(session.at).not.toBe("uuid-boundary");
+  expect(session.at).not.toBe("uuid-subagent");
+  expect(session.at).not.toBe(firstAt);
+
+  const forked = await open(fake.query, {
+    kind: "fork",
+    session: session.id ?? "s1",
+    at: firstAt ?? "u1",
+  });
+
+  expect(forked.claude.options).toMatchObject({
+    resume: session.id,
+    resumeSessionAt: firstAt,
+    forkSession: true,
+  });
+  expect(forked.session.id).not.toBe(session.id);
+
+  const totals = [1.5, 1.75];
+  const { session: resumed } = await open(
+    (params) => {
+      const run = fake.query(params);
+
+      return {
+        ...run,
+        async *[Symbol.asyncIterator]() {
+          for await (const raw of run) {
+            const msg = asRecord(raw);
+
+            yield msg?.["type"] === "result"
+              ? { ...msg, model_usage_since_last_result: undefined, total_cost_usd: totals.shift() }
+              : raw;
+          }
+        },
+      };
+    },
+    { kind: "continue", session: "resumed-1" },
+  );
+  const firstRec = record();
+  const secondRec = record();
+
+  await resumed.prompt({ text: "one", images: [] }, firstRec.sink);
+  await firstRec.sink.writer.finish();
+  expect(firstRec.usages.at(-1)?.cost).toBeUndefined();
+  await resumed.prompt({ text: "two", images: [] }, secondRec.sink);
+  await secondRec.sink.writer.finish();
+  expect(secondRec.usages.at(-1)?.cost).toBeCloseTo(0.25);
+
+  expect(
+    claudeEnv({ CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1" })["CLAUDE_CODE_RESUME_INTERRUPTED_TURN"],
+  ).toBeUndefined();
+  await session.close();
+  await forked.session.close();
+  await resumed.close();
 });

@@ -72,11 +72,6 @@ interface RunningTool {
 
 export type ToolPlace = { readonly call: string } | { readonly parent: string };
 
-interface TakeOptions {
-  readonly wait?: boolean;
-  readonly signal?: AbortSignal;
-}
-
 export interface JobReport {
   readonly state: "working" | "done" | "error";
   readonly title: string;
@@ -120,11 +115,13 @@ export interface Turn {
   ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
   /** Questions the owner answers with a choice or in their own words. */
   askQuestions(questions: ActivityQuestion[]): Promise<ActivityAct>;
-  take(options?: TakeOptions): Promise<ChatsEntry[]>;
+  waitSteers(signal: AbortSignal): Promise<void>;
+  take(): Promise<ChatsEntry[]>;
   attachment(path: string): Promise<Result<"runs.attachment">>;
   readBlob(name: string, callSignal?: AbortSignal): Promise<string | undefined>;
   writeBlob(name: string, value: string, callSignal?: AbortSignal): Promise<void>;
   setTitle(title: string, callSignal?: AbortSignal): Promise<void>;
+  recordOutcome(error: string | undefined): Promise<void>;
   hold(tree?: string): Promise<() => Promise<void>>;
   /** Has a stopped run's release of its hold leave alone what the agent has working in the background. */
   keepProcesses(): Promise<void>;
@@ -401,16 +398,20 @@ export function openTurn(
 
       askQuestions: (questions) => askOwner({ questions }),
 
-      async take(options) {
+      async waitSteers(signal) {
+        await server.call(
+          "runs.wait",
+          { run: runId },
+          { signal: AbortSignal.any([claimSignal, signal]) },
+        );
+      },
+
+      async take() {
         const after = latestEntry?.id ?? claimed.run.input;
-        const callSignal =
-          options?.signal === undefined
-            ? claimSignal
-            : AbortSignal.any([claimSignal, options.signal]);
         const { entries } = await server.call(
           "runs.take",
-          { run: runId, after, wait: options?.wait },
-          { signal: callSignal },
+          { run: runId, after },
+          { signal: claimSignal },
         );
 
         for (const entry of entries) advanceLatestEntry(entry);
@@ -434,6 +435,10 @@ export function openTurn(
 
       async setTitle(title, callSignal) {
         await server.call("chats.title", { chat: claimed.chat.id, title }, { signal: callSignal });
+      },
+
+      async recordOutcome(error) {
+        await server.call("runs.outcome", { run: runId, error }, { signal: claimSignal });
       },
 
       async keepProcesses() {

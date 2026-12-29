@@ -386,3 +386,16 @@ func TestImportRefusesWhatItCantBringIn(t *testing.T) { //nolint:paralleltest //
 	m.app.Owner().Call("imports.run", params{"sessions": both[:1]}).JSON().
 		Count("chats", 0).Equals("failed.0.message", fmt.Sprintf("it was imported as chat %s, which was deleted", chat))
 }
+
+func TestScanSkipsForkedCheckpointTurnSessions(t *testing.T) { //nolint:paralleltest // newMachine sets environment variables.
+	m := newMachine(t)
+	app := m.folder("app")
+	m.claudeSession(claudeID, app, time.Hour, claudeUser(app, "Original branch"))
+	m.claudeSession(oldID, app, time.Hour, claudeUser(app, "Forked branch"))
+	checkpoint := fmt.Sprintf(`{"session":%q,"cwd":%q,"turns":[{"entry":"entry_1","session":%q,"at":"u1"},{"entry":"entry_2","session":%q,"at":"u2"}]}`, oldID, app, claudeID, oldID)
+	m.app.Engine().Call("blobs.write", params{"name": "sessions/claude-code/" + nytetest.NewID("chat"), "value": checkpoint}).AssertOK()
+
+	if got := ids(scanned(m, params{})); len(got) != 0 {
+		t.Errorf("imports.scan lists %v, want sessions referenced in checkpoint turns left out", got)
+	}
+}

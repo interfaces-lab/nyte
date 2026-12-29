@@ -13,6 +13,7 @@ function slowEngine(kind: Kind): ProviderEngine & { readonly looked: PromiseWith
     list: () => ({ providers: [], problems: [] }),
     watch: () => () => undefined,
     refresh: () => looked.promise,
+    refreshLimits: async () => undefined,
     run: async () => undefined,
     close: async () => undefined,
   };

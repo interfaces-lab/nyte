@@ -185,9 +185,15 @@ func (i *Imports) sessions(ctx context.Context, since time.Time, wanted map[key]
 			provider, _, _ := strings.Cut(strings.TrimPrefix(name, "sessions/"), "/")
 			var checkpoint struct {
 				Session string `json:"session"`
+				Turns   []struct {
+					Session string `json:"session"`
+				} `json:"turns"`
 			}
-			if json.Unmarshal([]byte(value), &checkpoint) == nil && checkpoint.Session != "" {
+			if json.Unmarshal([]byte(value), &checkpoint) == nil {
 				gone[key{provider, checkpoint.Session}] = "it ran in one of Nyte's chats"
+				for _, turn := range checkpoint.Turns {
+					gone[key{provider, turn.Session}] = "it ran in one of Nyte's chats"
+				}
 			}
 		}
 		for _, found := range all {

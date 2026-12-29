@@ -26,7 +26,7 @@ import {
 import type { MutableTokenCounts } from "./http.ts";
 
 const ANTHROPIC_VERSION = "2023-06-01";
-const CLAUDE_CODE_VERSION = "2.1.345";
+const CLAUDE_CODE_VERSION = "2.1.358";
 const CLAUDE_CODE_SYSTEM = "You are Claude Code, Anthropic's official CLI for Claude.";
 const CLAUDE_CODE_TOOLS = new Map(
   [

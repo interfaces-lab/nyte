@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import type { ModelsLimits } from "@nyte-ai/sdk/server";
+import type { ModelsLimits, StoreUsage } from "@nyte-ai/sdk/server";
 import type { AgentToolResult, AgentWriter } from "../src/agents/writer.ts";
 import { codex } from "../src/harness/codex.ts";
 import { readFileChangeEdits } from "../src/harness/codex-items.ts";
 import { threadView, trackThreads } from "../src/harness/codex-threads.ts";
-import type { SessionEvents, SubagentEnd } from "../src/harness/harness.ts";
+import type { NativeResume, SessionEvents, SubagentEnd, TurnSink } from "../src/harness/harness.ts";
 import { undoHunks } from "../src/harness/hunks.ts";
 import type { Json } from "../src/read.ts";
 import { FAKE_CODEX, readLog, tempFolder } from "./agents.ts";
@@ -31,31 +31,48 @@ function recordWriter(
     compact: () => undefined,
     usage: () => undefined,
     takeText: () => said,
-    flush: () => undefined,
+    flush: () => Promise.resolve(),
     finish: () => Promise.resolve(),
   };
 }
 
+interface RecordedChat {
+  readonly id: string;
+  end: SubagentEnd | undefined;
+  readonly finished: (string | undefined)[];
+}
+
 function recordEvents() {
   const ended = new Map<string, SubagentEnd>();
+  const chats: RecordedChat[] = [];
   const reported: string[] = [];
   const results = new Map<string, AgentToolResult[]>();
   const limits: ModelsLimits[] = [];
   const events: SessionEvents = {
-    subagent: (id) => ({
-      writer: recordWriter(undefined, (result) =>
-        results.set(id, [...(results.get(id) ?? []), result]),
-      ),
-      opened: Promise.resolve(undefined),
-      end: (end) => void ended.set(id, end),
-    }),
+    subagent: (id) => {
+      const chat: RecordedChat = { id, end: undefined, finished: [] };
+
+      chats.push(chat);
+
+      return {
+        writer: recordWriter(undefined, (result) =>
+          results.set(id, [...(results.get(id) ?? []), result]),
+        ),
+        opened: Promise.resolve(undefined),
+        end(end) {
+          ended.set(id, end);
+          chat.end ??= end;
+        },
+        finished: async (error) => void chat.finished.push(error),
+      };
+    },
     background: () => undefined,
     commandEnded: (command) => void reported.push(command),
     limits: (now) => void limits.push(now),
     woke: () => undefined,
   };
 
-  return { events, ended, reported, results, limits };
+  return { events, ended, chats, reported, results, limits };
 }
 
 function followThreads(cwd = "/", compacting = false) {
@@ -99,8 +116,323 @@ function followThreads(cwd = "/", compacting = false) {
       },
     });
 
-  return { ...recorded, shown, threads, requests, collected, hear, command, spawn };
+  const ends = (threadId: string, status = "completed", message?: string): void =>
+    hear("turn/completed", {
+      threadId,
+      turn: { status, error: message === undefined ? null : { message } },
+    });
+  const outcomes = (): [string, SubagentEnd | undefined][] =>
+    recorded.chats.map(({ id, end }) => [id, end]);
+
+  return { ...recorded, shown, threads, requests, collected, hear, command, spawn, ends, outcomes };
 }
+
+const STOPPED = "Codex stopped before this finished.";
+
+test("a subagent's message to the main agent leaves the main agent's turns and the report where they belong", () => {
+  const { hear, spawn, ends, outcomes, shown, threads } = followThreads();
+  const toMain = (id: string): void =>
+    hear("item/completed", {
+      threadId: "child",
+      item: { type: "subAgentActivity", id, kind: "interacted", agentThreadId: "main" },
+    });
+
+  hear("turn/started", { turn: { id: "first" } });
+  spawn("main", "child");
+  hear("turn/started", { threadId: "child", turn: { id: "child-turn" } });
+  hear("thread/tokenUsage/updated");
+  toMain("note-1");
+  toMain("note-2");
+  hear("item/completed", {
+    threadId: "child",
+    item: { type: "agentMessage", id: "said", text: "Done." },
+  });
+  ends("child");
+  hear("thread/tokenUsage/updated");
+  hear("item/started", { item: { type: "agentMessage", id: "answer" } });
+  ends("main");
+  hear("turn/started", { turn: { id: "second" } });
+  ends("main");
+
+  expect(outcomes()).toEqual([["child", { error: undefined, told: true }]]);
+  expect(shown.map(({ text }) => text)).toEqual(["Working in the background.", "Done."]);
+  expect(threads.working).toBe(false);
+});
+
+test("Codex stopping keeps the outcome of each subagent whose report hadn't reached the main agent, and fails only the one at work", () => {
+  const { hear, spawn, ends, outcomes, chats, threads } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  for (const child of ["one", "two", "three"]) spawn("main", child);
+  ends("one", "failed", "worker-specific failure");
+  ends("two");
+  threads.endAll(STOPPED);
+
+  expect(outcomes()).toEqual([
+    ["one", { error: "worker-specific failure", told: false }],
+    ["two", { error: undefined, told: false }],
+    ["three", { error: STOPPED, told: false }],
+  ]);
+  expect(chats.map(({ finished }) => finished)).toEqual([
+    ["worker-specific failure"],
+    [undefined],
+    [],
+  ]);
+});
+
+test("a subagent given more to do before its report was heard settles its first run before starting the second", () => {
+  const { hear, spawn, ends, outcomes, threads } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  spawn("main", "child");
+  ends("child");
+  hear("item/completed", {
+    item: { type: "subAgentActivity", id: "more", kind: "interacted", agentThreadId: "child" },
+  });
+  hear("turn/started", { threadId: "child", turn: { id: "again" } });
+  expect(outcomes()).toEqual([
+    ["child", { error: undefined, told: false }],
+    ["child", undefined],
+  ]);
+  threads.endAll(STOPPED);
+
+  expect(outcomes()).toEqual([
+    ["child", { error: undefined, told: false }],
+    ["child", { error: STOPPED, told: false }],
+  ]);
+});
+
+test("a completion notice saves and releases the worker even after turn/started when its own turn end never arrives", () => {
+  const { hear, spawn, ends, outcomes, chats, threads } = followThreads();
+
+  spawn("main", "child");
+  hear("turn/started", { threadId: "child", turn: { id: "c1" } });
+  hear("item/completed", {
+    item: { type: "subAgentActivity", id: "done", kind: "completed", agentThreadId: "child" },
+  });
+  expect(threads.working).toBe(false);
+  expect(chats[0]?.finished).toEqual([undefined]);
+  ends("main");
+  threads.endAll(STOPPED);
+  expect(outcomes()).toEqual([["child", { error: undefined, told: false }]]);
+});
+
+test("a child's turn error takes precedence over the parent's earlier completion notice", () => {
+  const { hear, spawn, ends, outcomes } = followThreads();
+
+  spawn("main", "child");
+  hear("item/completed", {
+    item: { type: "subAgentActivity", id: "done", kind: "completed", agentThreadId: "child" },
+  });
+  hear("thread/tokenUsage/updated");
+  ends("child", "failed", "command failed");
+  ends("main");
+  expect(outcomes()).toEqual([["child", { error: "command failed", told: false }]]);
+});
+
+test("endTurn drains command reports while endAll drops them, and a rejected probe emits no false report", async () => {
+  const { command, reported, requests, threads } = followThreads();
+
+  command("first")();
+  threads.endTurn();
+  await expect.poll(() => reported).toEqual(["first"]);
+
+  command("make")();
+  threads.endAll(STOPPED);
+  expect(requests).toHaveLength(1);
+
+  const failing = recordEvents();
+  const broken = trackThreads({
+    cwd: "/",
+    main: () => "main",
+    events: failing.events,
+    request: async () => Promise.reject(new Error("closed")),
+  });
+  const view = threadView(recordWriter(), "/");
+  const item = { type: "commandExecution", id: "c", processId: "c", command: "echo hi" };
+
+  broken.hear("item/started", { threadId: "main", item }, view);
+  broken.hear(
+    "item/completed",
+    { threadId: "main", item: { ...item, status: "completed", exitCode: 0 } },
+    view,
+  );
+  broken.endTurn();
+  await Promise.resolve();
+  expect(failing.reported).toEqual([]);
+});
+
+test("a worker's own turn decides its result when its parent is idle or nested", () => {
+  const { hear, spawn, outcomes, threads } = followThreads();
+
+  spawn("main", "lead");
+  spawn("lead", "helper");
+  for (const [parent, child] of [
+    ["lead", "helper"],
+    ["main", "lead"],
+  ] as const) {
+    hear("turn/started", { threadId: child, turn: { id: child } });
+    threads.hear(
+      "item/completed",
+      {
+        threadId: parent,
+        item: { type: "subAgentActivity", id: "done", kind: "completed", agentThreadId: child },
+      },
+      undefined,
+    );
+    threads.hear(
+      "turn/completed",
+      {
+        threadId: child,
+        turn: { id: child, status: "failed", error: { message: "boom" } },
+      },
+      undefined,
+    );
+  }
+  expect(outcomes()).toEqual([
+    ["lead", { error: "boom", told: false }],
+    ["helper", { error: "boom", told: true }],
+  ]);
+});
+
+test("late completion events for an earlier turn leave a follow-up running", () => {
+  const { hear, spawn, outcomes, threads } = followThreads();
+  const first = { threadId: "child", turn: { id: "first", status: "completed" } };
+
+  spawn("main", "child");
+  hear("turn/started", { threadId: "child", turn: { id: "first" } });
+  hear("turn/completed", first);
+  hear("turn/started", { threadId: "child", turn: { id: "second" } });
+  hear("item/completed", {
+    item: { type: "subAgentActivity", id: "late", kind: "completed", agentThreadId: "child" },
+  });
+  hear("turn/started", { threadId: "child", turn: { id: "first" } });
+  hear("turn/completed", first);
+  hear("turn/completed", { turn: { status: "completed" } });
+  expect(threads.working).toBe(true);
+  threads.endAll(STOPPED);
+  expect(outcomes()).toEqual([
+    ["child", { error: undefined, told: false }],
+    ["child", { error: STOPPED, told: false }],
+  ]);
+});
+
+test("a subagent Codex tells of as an activity and as a spawn has one chat and one end", () => {
+  const { hear, spawn, ends, outcomes, shown } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  spawn("main", "child");
+  hear("item/completed", {
+    item: {
+      type: "collabAgentToolCall",
+      id: "spawn",
+      tool: "spawnAgent",
+      status: "completed",
+      prompt: "Fix it",
+      receiverThreadIds: ["child"],
+    },
+  });
+  expect(shown).toHaveLength(1);
+  ends("child");
+  hear("thread/tokenUsage/updated");
+  hear("item/started", { item: { type: "agentMessage", id: "answer" } });
+  ends("main");
+
+  expect(outcomes()).toEqual([["child", { error: undefined, told: true }]]);
+});
+
+test("replaying a child's own turn does not start a follow-up or report twice", () => {
+  const { hear, spawn, ends, outcomes } = followThreads();
+
+  spawn("main", "child");
+  for (let pass = 0; pass < 2; pass++) {
+    hear("turn/started", { threadId: "child", turn: { id: "first" } });
+    hear("turn/completed", { threadId: "child", turn: { id: "first", status: "completed" } });
+  }
+  ends("main");
+  expect(outcomes()).toEqual([["child", { error: undefined, told: false }]]);
+});
+
+test("a command polled in a later turn can also carry the main agent past a report", () => {
+  const { hear, spawn, command, ends, outcomes } = followThreads();
+  const built = command("make");
+
+  ends("main");
+  hear("turn/started", { turn: { id: "next" } });
+  spawn("main", "child");
+  hear("item/commandExecution/terminalInteraction", { itemId: "make" });
+  ends("child");
+  built();
+  hear("item/started", { item: { type: "agentMessage", id: "answer" } });
+  ends("main");
+  expect(outcomes()).toEqual([["child", { error: undefined, told: true }]]);
+});
+
+test("a wait for some subagents takes only their reports, and leaves another's for the chat", () => {
+  const { hear, spawn, ends, outcomes, shown } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  for (const child of ["one", "two", "three"]) spawn("main", child);
+  ends("one", "failed", "worker-specific failure");
+  hear("item/completed", {
+    item: {
+      type: "collabAgentToolCall",
+      id: "wait",
+      tool: "wait",
+      receiverThreadIds: ["two", "three"],
+      agentsStates: {
+        two: { status: "completed", message: "two result" },
+        three: { status: "completed", message: "three result" },
+      },
+    },
+  });
+  ends("main");
+
+  expect(shown.at(-1)?.text).toBe("two result\n\nthree result");
+  expect(outcomes()).toEqual([
+    ["one", { error: "worker-specific failure", told: false }],
+    ["two", { error: undefined, told: true }],
+    ["three", { error: undefined, told: true }],
+  ]);
+});
+
+test("a report counts as heard once a command the main agent waits on ends after it", () => {
+  const { hear, spawn, command, ends, outcomes, shown } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  spawn("main", "child");
+  const built = command("make");
+
+  hear("thread/tokenUsage/updated");
+  hear("item/completed", {
+    threadId: "child",
+    item: { type: "agentMessage", id: "said", text: "Done." },
+  });
+  ends("child");
+  built();
+  hear("item/started", { item: { type: "agentMessage", id: "answer" } });
+  ends("main");
+
+  expect(outcomes()).toEqual([["child", { error: undefined, told: true }]]);
+  expect(shown.at(-1)?.text).toBe("Done.");
+});
+
+test("a report isn't heard by the step that was going when the subagent ended", () => {
+  const { hear, spawn, command, ends, outcomes } = followThreads();
+
+  hear("turn/started", { turn: { id: "turn" } });
+  spawn("main", "child");
+  const server = command("server");
+
+  hear("thread/tokenUsage/updated");
+  hear("item/started", { item: { type: "commandExecution", id: "tests", command: "tests" } });
+  ends("child");
+  server();
+  hear("item/started", { item: { type: "agentMessage", id: "answer" } });
+  ends("main");
+
+  expect(outcomes()).toEqual([["child", { error: undefined, told: false }]]);
+});
 
 test("Codex is told of a command that ended while it worked unless a poll of its own collected the end", async () => {
   const { hear, command, collected, reported } = followThreads();
@@ -433,30 +765,30 @@ test("a change at the end of a very long file can be undone", () => {
   ).toBe(true);
 });
 
+const sinkFor = (writer: AgentWriter): TurnSink => ({
+  writer,
+  ask: async () => ({ dismiss: true }),
+  askQuestions: async () => ({ dismiss: true }),
+  retrying: () => undefined,
+  progress: () => undefined,
+  reportJob: () => undefined,
+});
+
 async function openCodex(events?: SessionEvents) {
   const log = join(mkdtempSync(join(tmpdir(), "nyte-fake-codex-")), "codex.jsonl");
   const harness = codex({ executable: FAKE_CODEX });
   const env = { ...process.env, FAKE_CODEX_LOG: log };
+  const cwd = tempFolder();
+  const model = { id: "fake-mini", modes: [] };
+  const open = (resume?: NativeResume) =>
+    harness.open({ cwd, env, resume, model, events, log: () => undefined });
 
   await harness.detect({ env, signal: AbortSignal.timeout(10_000), log: () => undefined });
-  const session = await harness.open({
-    cwd: tempFolder(),
-    env,
-    model: { id: "fake-mini", modes: [] },
-    events,
-    log: () => undefined,
-  });
+  const session = await open();
   const compact = (instructions: string, writer: AgentWriter): Promise<string> | undefined =>
-    session.compact?.("", instructions, {
-      writer,
-      ask: () => Promise.resolve({ dismiss: true }),
-      askQuestions: () => Promise.resolve({ dismiss: true }),
-      retrying: () => undefined,
-      progress: () => undefined,
-      reportJob: () => undefined,
-    });
+    session.compact?.("", instructions, sinkFor(writer));
 
-  return { log, session, compact };
+  return { log, session, compact, open };
 }
 
 test("stopping Codex while it writes the summary leaves its context as it was", async () => {
@@ -488,4 +820,113 @@ test("a rolling update of Codex's limits keeps the windows it leaves out, and ot
       ],
     },
   ]);
+});
+
+test("empty deltas don't drop completed message or reasoning text, and turn completion flushes", () => {
+  const written: string[] = [];
+  let flushed = 0;
+  const writer: AgentWriter = {
+    ...recordWriter(),
+    text: (delta) => void written.push(`text:${delta}`),
+    thinking: (delta) => void written.push(`thinking:${delta}`),
+    flush: async () => {
+      flushed += 1;
+    },
+  };
+  const view = threadView(writer, "/");
+  const threads = trackThreads({
+    cwd: "/",
+    main: () => "main",
+    events: undefined,
+    request: async () => undefined,
+  });
+
+  threads.hear("item/agentMessage/delta", { threadId: "main", itemId: "m1", delta: "" }, view);
+  threads.hear(
+    "item/completed",
+    { threadId: "main", item: { type: "agentMessage", id: "m1", text: "Full answer." } },
+    view,
+  );
+  threads.hear("item/reasoning/textDelta", { threadId: "main", itemId: "r1", delta: "" }, view);
+  threads.hear(
+    "item/completed",
+    { threadId: "main", item: { type: "reasoning", id: "r1", summary: ["Checked it."] } },
+    view,
+  );
+  threads.hear("turn/completed", { threadId: "main", turn: { status: "completed" } }, view);
+
+  expect(written).toEqual(["text:", "text:Full answer.", "thinking:", "thinking:Checked it."]);
+  expect(flushed).toBe(1);
+});
+
+test("an empty agentMessage doesn't clear streamed subagent text, and an immediate wait skips pending outcome", () => {
+  const { hear, spawn, chats, shown } = followThreads();
+
+  hear("turn/started", { turn: { id: "t1" } });
+  spawn("main", "child");
+  hear("item/agentMessage/delta", { threadId: "child", itemId: "c1", delta: "Kept reply." });
+  hear("item/completed", {
+    threadId: "child",
+    item: { type: "agentMessage", id: "c1", text: "" },
+  });
+  hear("item/completed", {
+    item: {
+      type: "collabAgentToolCall",
+      id: "wait-1",
+      tool: "wait",
+      receiverThreadIds: ["child"],
+      agentsStates: { child: { status: "completed", message: "Kept reply." } },
+    },
+  });
+
+  expect(shown.at(-1)?.text).toBe("Kept reply.");
+  expect(chats[0]?.finished).toEqual([]);
+});
+
+test("Codex tracks turn IDs, clears at after manual compaction, forks with lastTurnId, and subtracts cache_write from input", async () => {
+  const usages: StoreUsage[] = [];
+  const view = threadView({ ...recordWriter(), usage: (usage) => void usages.push(usage) }, "/");
+  const threads = trackThreads({
+    cwd: "/",
+    main: () => "main",
+    events: undefined,
+    request: async () => undefined,
+  });
+
+  threads.hear(
+    "thread/tokenUsage/updated",
+    {
+      threadId: "main",
+      tokenUsage: {
+        last: {
+          inputTokens: 100,
+          cachedInputTokens: 40,
+          cacheWriteInputTokens: 60,
+          outputTokens: 10,
+        },
+      },
+    },
+    view,
+  );
+  expect(usages).toEqual([{ input: 0, output: 10, cache_read: 40, cache_write: 60 }]);
+
+  const { log, session, compact, open } = await openCodex();
+
+  await session.prompt({ text: "hello", images: [] }, sinkFor(recordWriter()));
+  const firstAt = session.at;
+
+  expect(firstAt).toMatch(/^turn-/u);
+  await compact("what I asked the summary to keep", recordWriter());
+  expect(session.at).toBeUndefined();
+  await session.close();
+
+  const forked = await open({ kind: "fork", session: session.id ?? "", at: firstAt ?? "" });
+
+  expect(forked.id).toMatch(/^thread-fork-/u);
+  expect(readLog(log).find((entry) => entry.method === "thread/fork")?.params).toMatchObject({
+    threadId: session.id,
+    lastTurnId: firstAt,
+    excludeTurns: true,
+  });
+  await forked.close();
 });

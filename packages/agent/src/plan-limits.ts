@@ -125,3 +125,62 @@ export function readCodexLimits(limits: Json): ModelsLimits | undefined {
     rate_limit: { primary_window: window("primary"), secondary_window: window("secondary") },
   });
 }
+
+/** The plan's windows, as `agy usage --json` tells them: each group of models has its own. */
+export function readAntigravityLimits(usage: Json): ModelsLimits {
+  const windows: ModelsWindow[] = [];
+  for (const group of records(record(record(usage["command"])?.["data"])?.["groups"])) {
+    const models = str(group["name"])?.replace(/ models$/iu, "") ?? "";
+    for (const [window, label, minutes] of [
+      ["5h", "5-hour", FIVE_HOURS_MINUTES],
+      ["weekly", "weekly", WEEK_MINUTES],
+    ] as const) {
+      const bucket = records(group["buckets"]).find((each) => each["window"] === window);
+      const id = str(bucket?.["id"]);
+      const remaining = num(bucket?.["remaining_fraction"]);
+      if (id === undefined || remaining === undefined) continue;
+      const resetsAt = parseResetTimestamp(bucket?.["reset_time"]);
+      windows.push({
+        id,
+        label: `${models} ${label}`,
+        used_percent: (1 - remaining) * 100,
+        resets_at: resetsAt === 0 ? undefined : resetsAt,
+        window_minutes: minutes,
+      });
+    }
+  }
+  return { windows, observed_at: Date.now() };
+}
+
+const GROK_BUILD_WINDOWS = [
+  ["totalPercentUsed", "overall", "Overall"],
+  ["autoPercentUsed", "cursor_models", "Cursor models"],
+  ["apiPercentUsed", "other_models", "Other models"],
+] as const;
+
+/** The plan's windows, as Grok Build's dashboard tells them: the share of the billing cycle's allowance used. */
+export function readGrokBuildLimits(usage: Json): ModelsLimits | undefined {
+  const plan = record(usage["planUsage"]);
+  const end = Number(usage["billingCycleEnd"]);
+  const start = Number(usage["billingCycleStart"]);
+  const resetsAt = end > 0 ? end : undefined;
+  const minutes =
+    resetsAt !== undefined && start > 0 ? Math.round((end - start) / 60_000) : undefined;
+  const windows = GROK_BUILD_WINDOWS.flatMap(([key, id, label]): ModelsWindow[] => {
+    const used = num(plan?.[key]);
+
+    return used === undefined
+      ? []
+      : [
+          {
+            id,
+            label,
+            used_percent: Math.min(100, Math.max(0, used)),
+            resets_at: resetsAt,
+            window_minutes: minutes,
+          },
+        ];
+  });
+
+  return windows.length === 0 ? undefined : { windows, observed_at: Date.now() };
+}

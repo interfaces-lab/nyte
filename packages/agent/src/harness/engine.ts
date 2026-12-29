@@ -8,6 +8,7 @@ import type {
   IdChat,
   IdEntry,
   IdRun,
+  ModelsLimits,
   ModelsModel,
   ModelsProblem,
 } from "@nyte-ai/sdk/server";
@@ -19,42 +20,47 @@ import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
 import type { Link } from "../link.ts";
-import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
-import { summaryInstructions } from "../history.ts";
+import type { Kind, Listed, ProviderEngine } from "../providers/provider.ts";
 import { errorMessage, untilAborted } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import { resolveModes } from "../model-modes.ts";
 import { pickThinking } from "../thinking.ts";
+import { chatTitler } from "../titles.ts";
 import type { Turn } from "../turn.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
 import { readStart, trackGiven } from "./given.ts";
-import { handOff, missedEntries, writeHistory } from "./handoff.ts";
+import { handOff } from "./handoff.ts";
 import type {
   FolderTrust,
   Harness,
   HarnessDetectionResult,
   HarnessSession,
+  NativeResume,
   SessionModel,
   TurnSink,
 } from "./harness.ts";
 import {
-  awaitPromptOrStop,
+  buildCheckpoint,
   closeOnce,
   configureOrStop,
   continueRun,
-  findTrust,
   createWarmPool,
+  findTrust,
+  planResume,
   readCheckpoint,
+  recordTurn,
   runTurnWithSteering,
+  saveCheckpoint,
   treeTag,
   underHold,
   writeCheckpoint,
 } from "./session.ts";
-import type { TurnOutcome } from "./session.ts";
+import type { CheckpointTurn, TurnOutcome } from "./session.ts";
 import { backgroundRecords } from "./background-records.ts";
+import { createProbeCache } from "./probe-cache.ts";
 import { subagentChats } from "./subagent-chats.ts";
-import { requireSummary, summarySink } from "./summary.ts";
+import { runCompaction } from "./summary.ts";
 import { createAgentUpdates } from "./updates.ts";
 import type { AgentUpdatesOptions } from "./updates.ts";
 
@@ -64,14 +70,14 @@ export interface HarnessEngineOptions {
   /** Where to show what an agent does between its chat's runs. Without it that waits for the next run. */
   readonly link?: Link;
   readonly env?: NodeJS.ProcessEnv;
+  /** The folder of Nyte's own state, where it keeps the agents it installs itself. */
+  readonly nyteHome?: string;
   readonly log?: (line: string) => void;
   readonly idleMs?: number;
   readonly updates?: Pick<AgentUpdatesOptions, "find" | "now" | "drainMs">;
 }
 
-const IDLE_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 5000;
-const SUMMARIZED_BYTES = 400_000;
 
 interface ChosenModel {
   readonly offered: ModelsModel;
@@ -86,6 +92,7 @@ interface Opened {
   readonly cwd: string;
   readonly trust: FolderTrust | undefined;
   readonly lastEntry: IdEntry | undefined;
+  readonly turns: readonly CheckpointTurn[];
   readonly handoffFolder: string;
   readonly ownRuns: readonly IdRun[];
   readonly model: ChosenModel;
@@ -103,11 +110,15 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
   const kind = options.kind ?? "harness";
   const env = options.env ?? process.env;
   const log = options.log ?? ((line: string) => console.error(line));
-  const harnesses = options.harnesses ?? [claudeCode(), codex()];
   const home = env["HOME"] ?? os.homedir();
-  const warmPool = createWarmPool<Opened>(options.idleMs ?? IDLE_MS);
+  const harnesses = options.harnesses ?? [
+    claudeCode(),
+    codex(),
+  ];
+  const warmPool = createWarmPool<Opened>(options.idleMs);
   const { link } = options;
   const shutdown = new AbortController();
+  const nameChat = chatTitler({ signal: shutdown.signal, log });
   const continuing = new Set<string>();
   const updates = createAgentUpdates({
     agents: harnesses,
@@ -136,25 +147,25 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
 
     try {
       for (let parked = awake(); parked !== undefined; parked = awake()) {
+        const woke = parked;
+
         await continueRun(
           { link, signal: shutdown.signal, log },
-          { chat, model: { provider: harness.id, id: parked.model.offered.id } },
+          { chat, model: { provider: harness.id, id: woke.model.offered.id } },
           {
             name: harness.id,
             answers: () => true,
             async run(turn, signal) {
-              const parked = warmPool.peek(key);
-
-              if (parked === undefined) return;
-              const { model, cwd } = parked;
+              if (warmPool.peek(key) !== woke) return;
+              const { model, cwd } = woke;
 
               try {
                 await updates.use(harness.id, signal, () =>
-                  runConversationTurn(turn, harness, model, cwd, signal, true),
+                  runConversationTurn(turn, harness, model, cwd, signal, woke),
                 );
               } finally {
                 // WARNING: a Stop can end this run before it takes the session, whose turn then still needs one.
-                if (!signal.aborted) followed = parked;
+                if (!signal.aborted) followed = woke;
               }
             },
           },
@@ -171,7 +182,19 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
   };
 
   const park = (harness: Harness, chat: IdChat, opened: Opened): void => {
-    warmPool.park(`${harness.id}/${chat}`, opened);
+    const whileViewed =
+      kind === "harness" &&
+      link !== undefined &&
+      opened.session.id !== undefined &&
+      opened.lastEntry !== undefined
+        ? async (signal: AbortSignal) => {
+            const server = await link.server(signal);
+
+            await server.call("chats.unwatched", { chat }, { signal });
+          }
+        : undefined;
+
+    warmPool.park(`${harness.id}/${chat}`, opened, whileViewed);
     void followAwake(harness, chat);
   };
 
@@ -204,7 +227,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
             id,
             name,
             configured: true,
-            sign_in: [],
+            sign_in: [...(harness.signInMethods ?? [])],
             accounts: result.accounts ?? [],
             limits: result.limits,
             models: [...result.models],
@@ -218,7 +241,11 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
             sign_in:
               harness.signIn === undefined
                 ? []
-                : [{ method: "agent", name: `Sign in with ${name}` }],
+                : [
+                    ...(harness.signInMethods ?? [
+                      { method: "agent", name: `Sign in with ${name}` },
+                    ]),
+                  ],
             accounts: result.accounts ?? [],
             models: [],
             ...updates.status(id),
@@ -231,6 +258,27 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
       return { providers, problems };
     },
   });
+
+  const listLimits = (harness: Harness, limits: ModelsLimits): void => {
+    const found = probeCache.get(harness.id);
+
+    if (found !== undefined && "models" in found) {
+      probeCache.set(harness.id, { ...found, limits });
+    }
+  };
+
+  const refreshLimits = async (harness: Harness, signal: AbortSignal): Promise<void> => {
+    const found = probeCache.get(harness.id);
+
+    if (found === undefined || !("models" in found)) return;
+    const limits = await harness.limits?.({ env, signal, log }).catch((error: unknown) => {
+      log(`${harness.name}'s plan limits couldn't be read: ${errorMessage(error)}`);
+
+      return undefined;
+    });
+
+    if (limits !== undefined) listLimits(harness, limits);
+  };
 
   const requireHarness = (provider: string): Harness => {
     const harness = harnesses.find((offered) => offered.id === provider);
@@ -271,13 +319,8 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
     signal: AbortSignal,
   ): Promise<Opened | undefined> => {
     const checkpoint = await readCheckpoint(turn, harness.id, signal);
-    const resume =
-      checkpoint?.cwd === cwd &&
-      (turn.compaction === undefined
-        ? missedEntries(turn, checkpoint.lastEntry) !== undefined
-        : turn.history.at(-1)?.id === checkpoint.lastEntry)
-        ? checkpoint.session
-        : undefined;
+    const planned = planResume(checkpoint, turn, cwd);
+    const baseTurns = checkpoint?.turns ?? [];
     let tools = await turn
       .tools()
       .then((offered) => serveTools(offered, harness.maxToolWaitS))
@@ -288,7 +331,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
 
         return undefined;
       });
-    const open = async (resumeId: string | undefined): Promise<Opened> => {
+    const open = async (
+      resume: NativeResume | undefined,
+      seen: IdEntry | undefined,
+    ): Promise<Opened> => {
       const { id: chat } = turn.chat;
       const stop = async (id: string): Promise<void> => session.stopTask?.(id);
       const records = link && backgroundRecords({ link, chat, stop });
@@ -298,7 +344,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
       const session = await harness.open({
         cwd,
         env: agentEnv(env, { NYTE_TREE: tree, NYTE_CHAT: chat }),
-        resume: resumeId,
+        resume,
         trust: findTrust(turn, harness),
         find: (name) => findProgram(name, turn, cwd, signal),
         model: sessionModel(turn, model),
@@ -317,13 +363,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
                     .catch((error: unknown) =>
                       log(`a command's end couldn't be reported: ${errorMessage(error)}`),
                     ),
-                limits: (limits) => {
-                  const found = probeCache.get(harness.id);
-
-                  if (found !== undefined && "models" in found) {
-                    probeCache.set(harness.id, { ...found, limits });
-                  }
-                },
+                limits: (limits) => listLimits(harness, limits),
                 woke: () => void followAwake(harness, chat),
               },
         log,
@@ -339,7 +379,8 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         tree,
         cwd,
         trust: findTrust(turn, harness),
-        lastEntry: resumeId === undefined ? undefined : checkpoint?.lastEntry,
+        lastEntry: seen,
+        turns: baseTurns,
         handoffFolder,
         ownRuns: [],
         model,
@@ -355,19 +396,19 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
     };
 
     try {
-      if (resume !== undefined) {
+      if (planned !== undefined) {
         try {
-          return await open(resume);
+          return await open(planned.resume, planned.seen);
         } catch (error) {
           if (signal.aborted || error instanceof RunFailure) throw error;
           log(
-            `${harness.name} couldn't resume ${resume}, so a fresh session starts: ${errorMessage(error)}`,
+            `${harness.name} couldn't ${planned.resume.kind} ${planned.resume.session}, so another session starts: ${errorMessage(error)}`,
           );
         }
       }
 
       try {
-        return await open(undefined);
+        return await open(undefined, undefined);
       } catch (error) {
         if (tools === undefined || signal.aborted || error instanceof RunFailure) throw error;
         log(
@@ -376,7 +417,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         await tools.close().catch(() => undefined);
         tools = undefined;
 
-        return await open(undefined);
+        return await open(undefined, undefined);
       }
     } catch (error) {
       await tools?.close().catch(() => undefined);
@@ -401,12 +442,14 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
     model: ChosenModel,
     cwd: string,
     signal: AbortSignal,
-    following = false,
+    woke?: Opened,
   ): Promise<void> => {
+    const following = woke !== undefined;
     const given = await trackGiven(claimed, following, signal);
     const { turn, waiting } = given;
     const key = `${harness.id}/${turn.chat.id}`;
-    const tree = warmPool.peek(key)?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
+    const tree =
+      (woke ?? warmPool.peek(key))?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
     const owed: ChatsEntry[] = [];
     const converse = async (opened: Opened, warm: boolean, asked: Turn) => {
       const { session, tools } = opened;
@@ -416,6 +459,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
       let written = asked.history.findLast((entry) => entry.message.role !== "user")?.id;
       let steered = false;
       let answered = false;
+      let cleared = false;
       const gained: ChatsEntry[] = [];
       const wrote = (entry: ChatsEntry): ChatsEntry => {
         answered = true;
@@ -448,8 +492,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
       let steeredNow = false;
       let owedMayBeTaken = false;
       const missed = owed.splice(0);
-      const take: Turn["take"] = async (options) => {
-        const taken = missed.length > 0 ? missed.splice(0) : await turn.take(options);
+      const take: Turn["take"] = async () => {
+        if (missed.length > 0) return missed.splice(0);
+        await writer.flush();
+        const taken = await turn.take();
 
         gained.push(...taken);
         owed.push(...taken.filter((entry) => entry.message.role === "user"));
@@ -470,7 +516,13 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         });
 
         return runTurnWithSteering({
-          turn: { ...turn, take: behind ? async () => [] : take },
+          turn: {
+            ...turn,
+            waitSteers: behind
+              ? (waitSignal) => untilAborted(new Promise<never>(() => undefined), waitSignal)
+              : (waitSignal) => turn.waitSteers(waitSignal),
+            take: behind ? async () => [] : take,
+          },
           stopSignal: signal,
           graceMs: STOP_GRACE_MS,
           supportsImages: images,
@@ -500,7 +552,22 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
                 );
                 // WARNING: a Stop meanwhile has interrupted the agent already, which would answer a prompt sent after it.
                 signal.throwIfAborted();
+                if (!cleared && session.id !== undefined && opened.lastEntry !== undefined) {
+                  try {
+                    await saveCheckpoint(
+                      turn,
+                      harness.id,
+                      buildCheckpoint({ ...opened, lastEntry: undefined }),
+                    );
+                  } catch (error) {
+                    throw new UndeliveredError(
+                      `${harness.name}'s checkpoint couldn't be saved: ${errorMessage(error)}`,
+                    );
+                  }
+                  cleared = true;
+                }
                 prompted = true;
+                if (session.title !== undefined) nameChat(claimed, session.title);
                 await session.prompt(input, sink);
                 delivered = true;
               } catch (error) {
@@ -551,7 +618,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
       } catch (error) {
         failure = toError(error);
       }
-      if (refused && !delivered) prompted = false;
+      if (refused && !delivered) {
+        prompted = false;
+        if (cleared) await writeCheckpoint(turn, harness.id, buildCheckpoint(opened));
+      }
       const taken = prompted && !(failure instanceof RunFailure && failure.failure === "auth");
 
       if (!taken && !answered) await given.takeBack();
@@ -560,7 +630,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         await writer.finish();
       } catch (error) {
         if (!signal.aborted) {
-          return { opened, failure: failure ?? toError(error), taken, kept: false };
+          return {
+            opened,
+            failure: failure ?? toError(error),
+            taken,
+            kept: false,
+          };
         }
       }
 
@@ -576,7 +651,13 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         const isGone =
           failure !== undefined && !stopped && !prompted && (refused || session.hasExited);
 
-        return { opened, failure, taken, kept, next: warm && !joins && isGone ? turn : undefined };
+        return {
+          opened,
+          failure,
+          taken,
+          kept,
+          next: warm && !joins && isGone ? turn : undefined,
+        };
       }
       if (refused && !stopped) {
         const history = [...asked.history, ...(asked === turn ? waiting : []), ...gained].toSorted(
@@ -588,23 +669,54 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
 
         if (input !== undefined && last !== undefined && last.message.role !== "user") {
           const next = { ...turn, cutOff: false, input, history: [...told, ...owed.splice(0)] };
+          const turns = recordTurn(opened.turns, last.id, session.id, session.at);
 
-          return { opened: { ...opened, model, lastEntry: last.id }, failure, taken, kept, next };
+          return {
+            opened: { ...opened, model, lastEntry: last.id, turns },
+            failure,
+            taken,
+            kept,
+            next,
+          };
         }
       }
-      const seen = behind
-        ? { ownRuns: [...opened.ownRuns, turn.run] }
-        : {
-            // WARNING: a stopped agent may not have seen the owner's latest messages, and the server may take them back.
-            lastEntry: stopped ? written : turn.lastEntry(),
-            ownRuns: [turn.run],
-          };
+      if (behind) {
+        return {
+          opened: { ...opened, model, ownRuns: [...opened.ownRuns, turn.run] },
+          failure,
+          taken,
+          kept,
+        };
+      }
+      if (!stopped && failure === undefined) {
+        const entry = turn.lastEntry();
+        const turns = recordTurn(opened.turns, entry, session.id, session.at);
 
-      return { opened: { ...opened, model, ...seen }, failure, taken, kept };
+        return {
+          opened: { ...opened, model, lastEntry: entry, ownRuns: [turn.run], turns },
+          failure,
+          taken,
+          kept,
+        };
+      }
+      const canFork = session.at !== undefined || opened.turns.length > 0;
+      // WARNING: a stopped agent may not have seen the owner's latest messages, and the server may take them back.
+      const lastEntry = canFork ? undefined : stopped ? written : turn.lastEntry();
+
+      return {
+        opened: { ...opened, model, lastEntry, ownRuns: [turn.run] },
+        failure,
+        taken,
+        kept,
+      };
     };
     const ran = await underHold(turn, tree, async () => {
       await dropOnceTrustChanged(turn, harness);
-      const warm = following ? warmPool.take(key) : await warmPool.takeIfValid(key, turn, cwd);
+      const warm = following
+        ? warmPool.peek(key) === woke
+          ? warmPool.take(key)
+          : undefined
+        : await warmPool.takeIfValid(key, turn, cwd);
 
       if (warm === undefined && following) return undefined;
       let went = warm && (await converse(warm, true, turn));
@@ -615,7 +727,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
         if (went !== undefined) {
           log(`${harness.name} had exited before it took a message, so another session gets it.`);
           await went.opened.close();
-          if (went.taken) await saveCheckpoint(turn, harness, went.opened);
+          if (went.taken) await writeCheckpoint(turn, harness.id, buildCheckpoint(went.opened));
         }
         const opened = await openSession(asked, harness, model, cwd, tree, signal);
 
@@ -629,156 +741,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
     if (ran === undefined) return;
     const { opened, failure, taken, kept } = ran;
 
-    if (kept && !opened.session.hasExited) park(harness, turn.chat.id, opened);
-    else await opened.close();
-    if (taken) await saveCheckpoint(turn, harness, kept ? opened : undefined);
+    const parks = kept && !opened.session.hasExited;
+
+    if (!parks) await opened.close();
+    if (taken) await writeCheckpoint(turn, harness.id, buildCheckpoint(opened));
+    if (parks) park(harness, turn.chat.id, opened);
     if (failure !== undefined) throw failure;
-  };
-
-  const compactInPlace = async (
-    turn: Turn,
-    harness: Harness,
-    model: ChosenModel,
-    cwd: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const key = `${harness.id}/${turn.chat.id}`;
-    const parked = warmPool.peek(key);
-
-    if (parked === undefined && (await readCheckpoint(turn, harness.id, signal)) === undefined) {
-      return false;
-    }
-    const tree = parked?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
-
-    return underHold(turn, tree, async () => {
-      await dropOnceTrustChanged(turn, harness);
-      const opened =
-        warmPool.take(key) ?? (await openSession(turn, harness, model, cwd, tree, signal));
-
-      if (opened === undefined) return true;
-      const { session } = opened;
-
-      if (
-        session.compact === undefined ||
-        session.hasExited ||
-        opened.cwd !== cwd ||
-        movedPast(turn, opened)
-      ) {
-        if (opened.isBusy()) park(harness, turn.chat.id, opened);
-        else await opened.close();
-
-        return false;
-      }
-      const focus = turn.compaction?.instructions?.trim() ?? "";
-      const sink = summarySink(turn);
-      let compacted = opened;
-      let summary = "";
-
-      try {
-        const configured = await configureOrStop(opened, sessionModel(turn, model), signal);
-
-        compacted = { ...opened, model };
-        const outcome =
-          configured === "stopped" || signal.aborted
-            ? "stopped"
-            : await awaitPromptOrStop({
-                promptPromise: session
-                  .compact(focus, summaryInstructions(turn), sink)
-                  .then((text) => {
-                    summary = text;
-                  }),
-                stopSignal: signal,
-                graceMs: STOP_GRACE_MS,
-                interrupt: () => session.interrupt(),
-                close: opened.end,
-              });
-
-        if (outcome !== "stopped") {
-          requireSummary(summary, harness);
-          await turn.compact(summary);
-          compacted = { ...compacted, lastEntry: turn.lastEntry(), ownRuns: [turn.run] };
-        }
-      } finally {
-        if (session.hasExited) {
-          await opened.close();
-        } else {
-          if (signal.aborted) await turn.keepProcesses().catch(() => undefined);
-          park(harness, turn.chat.id, compacted);
-        }
-        await saveCheckpoint(turn, harness, compacted);
-      }
-
-      return true;
-    });
-  };
-
-  const runCompactionTurn = async (
-    turn: Turn,
-    harness: Harness,
-    model: ChosenModel,
-    cwd: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const { text: transcript } = writeHistory(
-      turn.history.map((entry) => entry.message),
-      SUMMARIZED_BYTES,
-    );
-
-    if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
-    if (await compactInPlace(turn, harness, model, cwd, signal)) return;
-    const tree = treeTag(`${harness.id}-${randomUUID()}`, env);
-    const summary = await underHold(turn, tree, async () => {
-      let session: HarnessSession;
-
-      try {
-        session = await harness.open({
-          cwd,
-          env: agentEnv(env, { NYTE_TREE: tree, NYTE_CHAT: turn.chat.id }),
-          ephemeral: true,
-          trust: findTrust(turn, harness),
-          find: (name) => findProgram(name, turn, cwd, signal),
-          model: { ...sessionModel(turn, model), modes: [] },
-          signal,
-          log,
-        });
-      } catch (error) {
-        if (signal.aborted) return undefined;
-
-        throw error;
-      }
-
-      const end = closeOnce(session);
-      const sink = summarySink(turn);
-      const { writer } = sink;
-
-      try {
-        const outcome = await awaitPromptOrStop({
-          promptPromise: session.prompt(
-            { text: `${summaryInstructions(turn)}\n\n${transcript}`, images: [] },
-            sink,
-          ),
-          stopSignal: signal,
-          graceMs: STOP_GRACE_MS,
-          interrupt: () => session.interrupt(),
-          close: end,
-        });
-        const text = writer.takeText().trim();
-
-        await writer.finish();
-
-        return outcome === "stopped" ? undefined : text;
-      } finally {
-        await end();
-      }
-    });
-
-    if (summary === undefined) return;
-    requireSummary(summary, harness);
-    await turn.compact(summary);
-    const key = `${harness.id}/${turn.chat.id}`;
-
-    if (warmPool.peek(key)?.isBusy() !== true) await warmPool.evict(key);
-    await writeCheckpoint(turn, harness.id, undefined);
   };
 
   const runTurn = async (turn: Turn, harness: Harness, signal: AbortSignal): Promise<void> => {
@@ -796,7 +764,24 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
     try {
       await (turn.compaction === undefined
         ? runConversationTurn(turn, harness, model, cwd, signal)
-        : runCompactionTurn(turn, harness, model, cwd, signal));
+        : runCompaction(
+            {
+              env,
+              log,
+              warmPool,
+              stopGraceMs: STOP_GRACE_MS,
+              sessionModel,
+              dropOnceTrustChanged,
+              openSession,
+              park,
+              findProgram,
+            },
+            turn,
+            harness,
+            model,
+            cwd,
+            signal,
+          ));
     } catch (error) {
       if (error instanceof RunFailure && error.failure === "auth" && harness.signIn !== undefined) {
         probeCache.set(harness.id, {
@@ -834,6 +819,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
           );
       }
       await Promise.all(harnesses.map((harness) => probeCache.probe(harness, signal)));
+    },
+
+    async refreshLimits(signal) {
+      await Promise.all(harnesses.map((harness) => refreshLimits(harness, signal)));
     },
 
     update: (id) => updates.update(requireHarness(id)),
@@ -877,123 +866,6 @@ function sessionModel(turn: Turn, { offered, modes }: ChosenModel): SessionModel
   return { id: offered.id, thinking: pickThinking(turn.thinking, offered.thinking), modes };
 }
 
-function saveCheckpoint(turn: Turn, harness: Harness, opened: Opened | undefined): Promise<void> {
-  const session = opened?.session.id;
-
-  return writeCheckpoint(
-    turn,
-    harness.id,
-    opened === undefined || session === undefined
-      ? undefined
-      : { session, cwd: opened.cwd, lastEntry: opened.lastEntry },
-  );
-}
-
-function movedPast(turn: Turn, warm: Opened): boolean {
-  const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
-
-  return (
-    at < 0 ||
-    turn.history
-      .slice(at + 1)
-      .some((entry) => entry.message.role === "user" || !warm.ownRuns.includes(entry.run))
-  );
-}
-
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error), { cause: error });
-}
-
-function createProbeCache(options: {
-  readonly probeItem: (harness: Harness, signal: AbortSignal) => Promise<HarnessDetectionResult>;
-  readonly buildListing: (results: ReadonlyMap<string, HarnessDetectionResult>) => Listing;
-}) {
-  const { probeItem, buildListing } = options;
-  const results = new Map<string, HarnessDetectionResult>();
-  const inFlightProbes = new Map<string, Promise<HarnessDetectionResult>>();
-  const queuedReprobes = new Map<string, Promise<HarnessDetectionResult>>();
-  const watchers = new Set<() => void>();
-  const shutdownController = new AbortController();
-
-  const notify = (): void => {
-    for (const listener of watchers) listener();
-  };
-
-  const notifyIfChanged = (previousListingJson: string): void => {
-    if (JSON.stringify(buildListing(results)) !== previousListingJson) notify();
-  };
-
-  const set = (id: string, result: HarnessDetectionResult): void => {
-    const previousListingJson = JSON.stringify(buildListing(results));
-
-    results.set(id, result);
-    notifyIfChanged(previousListingJson);
-  };
-
-  const startProbe = (harness: Harness): Promise<HarnessDetectionResult> => {
-    const promise = probeItem(harness, shutdownController.signal)
-      .then((result) => {
-        if (!shutdownController.signal.aborted) set(harness.id, result);
-
-        return result;
-      })
-      .finally(() => {
-        if (inFlightProbes.get(harness.id) === promise) inFlightProbes.delete(harness.id);
-      });
-
-    inFlightProbes.set(harness.id, promise);
-
-    return promise;
-  };
-
-  const probe = (
-    harness: Harness,
-    signal: AbortSignal,
-    probeOptions: { readonly forceReprobe?: boolean } = {},
-  ): Promise<HarnessDetectionResult> => {
-    signal.throwIfAborted();
-    if (shutdownController.signal.aborted) {
-      return Promise.reject(new Error("The engine is closing."));
-    }
-
-    const inFlight = inFlightProbes.get(harness.id);
-
-    if (inFlight !== undefined) {
-      if (probeOptions.forceReprobe !== true) return untilAborted(inFlight, signal);
-
-      let queued = queuedReprobes.get(harness.id);
-
-      if (queued === undefined) {
-        queued = inFlight
-          .catch(() => undefined)
-          .then(() => {
-            queuedReprobes.delete(harness.id);
-            if (shutdownController.signal.aborted) throw new Error("The engine is closing.");
-
-            return startProbe(harness);
-          });
-        queuedReprobes.set(harness.id, queued);
-      }
-
-      return untilAborted(queued, signal);
-    }
-
-    return untilAborted(startProbe(harness), signal);
-  };
-
-  return {
-    get: (id: string) => results.get(id),
-    set,
-    notify,
-    probe,
-    list: () => buildListing(results),
-    watch(listener: () => void) {
-      watchers.add(listener);
-
-      return () => watchers.delete(listener);
-    },
-    close() {
-      shutdownController.abort();
-    },
-  };
 }

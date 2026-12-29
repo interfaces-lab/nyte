@@ -1,6 +1,8 @@
-import type { ApiJSONObject } from "@nyte-ai/sdk/server";
+import type { ApiJSONObject, ModelsLimits } from "@nyte-ai/sdk/server";
 import type { AgentCall } from "../agents/writer.ts";
+import { readAntigravityLimits } from "../plan-limits.ts";
 import { nonEmpty, record } from "../read.ts";
+import type { Json } from "../read.ts";
 import type { AcpAgentCapabilities, PermissionRequest, ToolCall } from "./client.ts";
 
 export type SteeringMode = "concurrent_prompt" | "steering_rpc";
@@ -15,6 +17,7 @@ export interface AcpAgent {
   extractToolName?(call: ToolCall): string | undefined;
   unwrapTool?(name: string, input: ApiJSONObject): AgentCall | undefined;
   shouldPromptUser?(request: PermissionRequest): boolean;
+  readonly limits?: { readonly args: readonly string[]; read(output: Json): ModelsLimits };
   readonly terminalCodeAuthMethodIds?: readonly string[];
   readonly idleTimeoutMs?: number;
   readonly maxToolWaitS?: number;
@@ -37,6 +40,7 @@ export const ANTIGRAVITY: AcpAgent = {
   extractToolName: (call) =>
     /^(?:Run|Running)\s+([A-Za-z_][\w.-]*)\??$/u.exec(call.title ?? "")?.[1],
   shouldPromptUser: (request) => request.toolCallId.startsWith("interaction_"),
+  limits: { args: ["usage", "--json"], read: readAntigravityLimits },
   terminalCodeAuthMethodIds: ["terminal-login"],
   unwrapTool(name, input) {
     const server = nonEmpty(input["ServerName"]);
