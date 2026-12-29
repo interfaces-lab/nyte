@@ -592,11 +592,19 @@ test("Archive All Chats asks with the number, the pinned and the ones at work, a
   ).toEqual(every.map(({ id }) => ({ chat: id, archived: true })));
 });
 
-test("a refused layout says what happened in place of the server's code", () => {
-  expect(describeRefusal("already_open")).toBe("It was changed elsewhere at the same time.");
-  expect(describeRefusal("Couldn't reach the Nyte server.")).toBe(
-    "Couldn't reach the Nyte server.",
+test("a refused layout says a race was lost, and anything else as the server said it", () => {
+  const unknownParam = 'desks.change takes no param "expect"; it takes base, desk, ops';
+
+  expect(describeRefusal("already_open", "chat a is open in the desk already")).toBe(
+    "It was changed elsewhere at the same time.",
   );
+  expect(describeRefusal("conflict", "pane p shows chat b now")).toBe(
+    "It was changed elsewhere at the same time.",
+  );
+  expect(describeRefusal("invalid", unknownParam)).toBe(unknownParam);
+  expect(
+    describeRefusal("Couldn't reach the Nyte server.", "Couldn't reach the Nyte server."),
+  ).toBe("Couldn't reach the Nyte server.");
 });
 
 test("a split that leaves a pane too narrow is off, from its button and the menu bar", async () => {

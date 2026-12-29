@@ -327,6 +327,29 @@ test("a pane.replace names the content the window saw, on top of its own pending
   store.close();
 });
 
+test("a refused change hands over the server's code and what it said", async () => {
+  const server = fakeServer();
+  const refused: string[][] = [];
+  let ids = 0;
+  const store = createDeskStore({
+    connection: server.connection,
+    desk: "main",
+    label: "Main",
+    createId: () => `id-${String((ids += 1))}`,
+    onRefused: (code, message) => refused.push([code, message]),
+  });
+
+  server.push([desk(1, ["a"])]);
+  await settle();
+  store.change([showChat("pane-a", "b")]);
+  await settle();
+  server.refuse(new ServerError("invalid", 'desks.change takes no param "expect"'));
+  await settle();
+
+  expect(refused).toEqual([["invalid", 'desks.change takes no param "expect"']]);
+  store.close();
+});
+
 test("a server without expect gets pane.replace without it", async () => {
   const server = fakeServer(false);
   const store = openStore(server);

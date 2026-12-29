@@ -25,7 +25,7 @@ export interface DeskStoreOptions {
   readonly desk: string;
   readonly label: string;
   readonly createId: () => string;
-  readonly onRefused?: (code: string) => void;
+  readonly onRefused?: (code: string, message: string) => void;
 }
 
 interface Pending {
@@ -111,7 +111,9 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
 
   const refuse = (cause: unknown): void => {
     if (unsupported(cause)) return;
-    options.onRefused?.(cause instanceof ServerError ? cause.code : errorMessage(cause));
+    const message = errorMessage(cause);
+
+    options.onRefused?.(cause instanceof ServerError ? cause.code : message, message);
   };
 
   const hold = (): void => {

@@ -175,10 +175,11 @@ function keepPaneDrafts(shown: WindowLayout): void {
   composerDrafts.keepDrafts(new Set(listDraftPanes(shown.layout).map((pane) => pane.draft)));
 }
 
-const SERVER_CODE = /^[a-z_]+$/u;
+const LOST_A_RACE: ReadonlySet<string> = new Set(["conflict", "already_open", "not_found"]);
 
-export function describeRefusal(cause: string): string {
-  return SERVER_CODE.test(cause) ? "It was changed elsewhere at the same time." : cause;
+/** What a refused layout change tells the owner: a lost race in plain words, anything else as the server said it. */
+export function describeRefusal(code: string, message: string): string {
+  return LOST_A_RACE.has(code) ? "It was changed elsewhere at the same time." : message;
 }
 
 async function readAllChats(connection: Connection): Promise<readonly ChatsRow[]> {
@@ -209,12 +210,12 @@ function openWindowLayout(connection: Connection, shared: boolean): WindowLayout
         desk: desk.id,
         label: desk.label,
         createId: nextDeskId,
-        onRefused: (code) =>
+        onRefused: (code, message) =>
           toast.add({
             type: "error",
             id: "desk-refused",
             title: "Couldn't change the layout.",
-            description: describeRefusal(code),
+            description: describeRefusal(code, message),
           }),
       }),
     connect: (desk) => workbench.connect(desk),
