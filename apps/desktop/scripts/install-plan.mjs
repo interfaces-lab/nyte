@@ -22,9 +22,9 @@ export const USAGE = `Usage:
   pnpm install:desktop [--head]  build the app around the installed server, engine and TUI, and stage it
   pnpm install:server [--head]   build the app, server, engine and TUI, and stage them
 
-Nothing stops. Settings → General restarts the app into the staged build, and
-Settings → Server restarts the server into its new version. With no app or no
-server running, the build goes straight to /Applications.
+Click Restart Nyte to apply a staged build. The server updates too if it can
+restart without losing work. When nothing is running, the build goes straight
+to /Applications.
 
 --head  build the last commit, in a worktree kept at ~/.nyte/build/head, instead of the working tree`;
 

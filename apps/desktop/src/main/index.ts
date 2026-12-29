@@ -489,7 +489,7 @@ async function checkForUpdates(): Promise<ShellUpdateStatus> {
     const { response } = await dialog.showMessageBox({
       type: "info",
       message: `Nyte ${staged.version} is ready to install`,
-      detail: `Built from ${commit}. The server keeps running.`,
+      detail: `Built from ${commit}. Nyte applies server updates only when safe.`,
       buttons: ["Restart to Update", "Later"],
       defaultId: 0,
       cancelId: 1,

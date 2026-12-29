@@ -1,4 +1,4 @@
-import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConnectionState } from "@nyte-ai/sdk/connect";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
@@ -26,6 +26,8 @@ async function fakeNyte(status: Record<string, string>) {
       'echo "$1 $2" >> "$NYTE_HOME/calls"',
       'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; exit; fi',
       'if [ "$1" = api ]; then cat "$NYTE_HOME/work.json"; exit; fi',
+      'if [ "$2" = restart ] && [ -f "$NYTE_HOME/busy" ]; then exit 3; fi',
+      'if [ "$2" = restart ] && [ -f "$NYTE_HOME/next" ]; then mv "$NYTE_HOME/next" "$NYTE_HOME/status.json"; fi',
       'case "$*" in *--if-kept) [ -f "$NYTE_HOME/lacks-if-kept" ] && exit 2 ;; esac',
       'if [ -f "$NYTE_HOME/exit" ]; then cat "$NYTE_HOME/stderr" >&2 2>/dev/null; exit "$(cat "$NYTE_HOME/exit")"; fi',
       'echo "$*" > "$NYTE_HOME/last"',
@@ -43,6 +45,34 @@ async function fakeNyte(status: Record<string, string>) {
 const ASKED = ["server start", "server status"];
 
 describe("ensureServer", () => {
+  test("a staged server restarts safely only when its app opens", async () => {
+    const running = { state: "running", version: "1.2.3", build: "old", this_build: "new" };
+    const { command, calls } = await fakeNyte(running);
+    const home = command.nyteHome;
+    await mkdir(join(home, "updates"));
+    const pending = join(home, "updates", "restart-server");
+    await writeFile(pending, "1.2.4");
+    await writeFile(join(home, "nyte.version"), "1.2.3");
+    await ensureServer(command, home);
+    expect(await calls()).toEqual(ASKED);
+
+    await writeFile(join(home, "nyte.version"), "1.2.4");
+    await writeFile(join(home, "busy"), "");
+    await expect(ensureServer(command, home)).resolves.toMatchObject({
+      kind: "running",
+      status: { build: "old" },
+    });
+    expect(await readFile(pending, "utf8")).toBe("1.2.4");
+    await rm(join(home, "busy"));
+    await writeFile(join(home, "next"), JSON.stringify({ ...running, build: "new" }));
+    await expect(ensureServer(command, home)).resolves.toMatchObject({
+      kind: "running",
+      status: { build: "new" },
+    });
+    expect(await readFile(join(home, "last"), "utf8")).toContain("--if-safe");
+    await expect(readFile(pending)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   test("the old app's host on the socket is never taken for the server", async () => {
     const nyte = await fakeNyte({ state: "unresponsive", this_build: "aaa" });
 

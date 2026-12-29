@@ -39,6 +39,8 @@ const updates = join(home, "updates");
 
 const stagedJson = join(updates, "staged.json");
 
+const restartServer = join(updates, "restart-server");
+
 const sourcesJson = join(updates, "sources.json");
 
 const headTree = join(home, "build", "head");
@@ -49,9 +51,9 @@ const CLI = [
   "nyte.version",
   "nyte-agent.cjs",
   "codemode-worker.cjs",
+  "grok-build-worker.cjs",
   "quickjs.wasm",
   "extensions",
-  "grok-build-worker.cjs",
 ];
 
 const SEEDED = [
@@ -65,10 +67,13 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
   fail(`Installing Nyte needs an Apple Silicon Mac; this is ${process.platform}/${process.arch}.`);
 }
 
+const started = performance.now();
+
+const seconds = () => Math.round((performance.now() - started) / 1000);
+
 let kept;
 
 try {
-  const started = performance.now();
   const baseline = readBaseline();
 
   if (!options.server && baseline === undefined) {
@@ -139,7 +144,6 @@ try {
     writeAtomically(sourcesJson, `${JSON.stringify(Object.fromEntries(versions), null, 2)}\n`);
   }
 
-  const seconds = () => Math.round((performance.now() - started) / 1000);
   const mode = installMode({
     installed: existsSync(application),
     appRunning:
@@ -155,19 +159,7 @@ try {
       `\nInstalled Nyte ${version} in ${seconds()}s. Nothing was running, so it went straight to ${application}.\n`,
     );
   } else {
-    const app = stage(built, { version, tree, parts: plan.parts });
-    const restart = plan.parts.some((part) => part !== "app")
-      ? "Settings → General restarts the app into it, then Settings → Server restarts the server into the new version."
-      : `Settings → General restarts the app into it; the server stays on ${version}.`;
-    process.stderr.write(
-      `\nStaged Nyte ${version} (${plan.parts.join(", ")}) in ${seconds()}s, and stopped nothing:\n  ${app}\n${restart}\n`,
-    );
-  }
-
-  if (plan.keep) {
-    process.stderr.write(
-      `The app and its windows are new. Server ${version} stays, and keeps serving its own UI to browsers on the tailnet.${options.server ? "" : " pnpm install:server replaces it when its sources changed."}\n`,
-    );
+    stage(built, { version, tree, parts: plan.parts });
   }
 } catch (error) {
   process.stderr.write(`\n✗ ${error instanceof Error ? error.message : String(error)}\n`);
@@ -300,10 +292,17 @@ function stage(built, { version, tree, parts }) {
     },
     parts,
   };
+  const updatesServer = parts.some((part) => part !== "app");
+  if (updatesServer) writeAtomically(restartServer, version);
   writeAtomically(stagedJson, `${JSON.stringify(manifest, null, 2)}\n`);
   removeStaged(basename(folder));
 
-  return app;
+  const server = updatesServer
+    ? "The server updates too if it can restart without losing work."
+    : `The server stays on ${version}.`;
+  process.stderr.write(
+    `\nStaged Nyte ${version} (${parts.join(", ")}) in ${seconds()}s.\n  ${app}\nClick Restart Nyte. ${server}\n`,
+  );
 }
 
 function removeStaged(keep) {
@@ -319,6 +318,7 @@ async function installDirect(built) {
   rmSync(application, { recursive: true, force: true });
   run("ditto", [built, application]);
   rmSync(stagedJson, { force: true });
+  rmSync(restartServer, { force: true });
   removeStaged(undefined);
   run("open", ["-a", application]);
   await engineConnected();

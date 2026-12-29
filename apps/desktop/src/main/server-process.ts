@@ -1,11 +1,15 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { AppWork } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { errorMessage } from "../shared/error-message.ts";
+import { compareVersions } from "../shared/versions.ts";
+import { bundledVersion } from "./native/cli.ts";
 import { lossQuestion } from "./unsaved-files.ts";
 import type { MayLose } from "./unsaved-files.ts";
 
@@ -230,12 +234,28 @@ export function drifted(status: ServerStatus): boolean {
   return status.state === "running" && status.build !== status.thisBuild;
 }
 
-/** `nyte server start` leaves a running server alone, so it goes first and the status only explains. */
-export async function ensureServer(command: ServerCommand): Promise<ServerStart> {
+/** Starts the server and applies a staged server update when it can restart safely. */
+export async function ensureServer(
+  command: ServerCommand,
+  resources = process.resourcesPath,
+): Promise<ServerStart> {
   try {
     await runServer(command, "start");
 
-    return { kind: "running", status: await serverStatus(command) };
+    let status = await serverStatus(command);
+    const pending = join(command.nyteHome, "updates", "restart-server");
+    const pendingVersion = () => readFile(pending, "utf8").catch(() => undefined);
+    const version = await pendingVersion();
+
+    if (version !== undefined && version === (await bundledVersion(resources))) {
+      if (drifted(status) && (compareVersions(status.version ?? "", version) ?? 0) <= 0) {
+        if (!(await runServer(command, "restart", "--if-safe"))) return { kind: "running", status };
+        status = await serverStatus(command);
+      }
+      if ((await pendingVersion()) === version) await rm(pending, { force: true });
+    }
+
+    return { kind: "running", status };
   } catch (cause) {
     const status = await serverStatus(command).catch(() => undefined);
 
