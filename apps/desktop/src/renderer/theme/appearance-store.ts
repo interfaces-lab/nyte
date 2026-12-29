@@ -209,7 +209,6 @@ export interface Appearance {
   readonly reduceTransparency: number;
   readonly codeBlockWordWrap: boolean;
   readonly fullWidthChat: boolean;
-  readonly paneStyle: PaneStyle;
 }
 
 function readAppearance(system: {
@@ -241,7 +240,6 @@ function readAppearance(system: {
     reduceTransparency: system.reducesTransparency ? 1 : 1 - preferences.glass.get() / 100,
     codeBlockWordWrap: editorSettings.wordWrap.get(),
     fullWidthChat: preferences.fullWidthChat.get(),
-    paneStyle: preferences.paneStyle.get(),
   };
 }
 

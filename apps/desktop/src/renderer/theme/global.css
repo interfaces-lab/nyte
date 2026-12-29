@@ -15,6 +15,24 @@
   initial-value: 0px;
 }
 
+@property --nyte-shell-flush {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* A pane style change also runs the appearance pass, which turns every transition off for a frame. */
+:root[data-nyte-pane-style-moving] {
+  transition: --nyte-shell-flush var(--nyte-sidebar-resize-duration)
+    var(--nyte-sidebar-resize-easing) !important;
+}
+
+:root[data-nyte-pane-style-moving] [data-nyte-pane] {
+  transition-property: inset-inline-start, inset-block-start, inline-size, block-size !important;
+  transition-duration: var(--nyte-sidebar-resize-duration) !important;
+  transition-timing-function: var(--nyte-sidebar-resize-easing) !important;
+}
+
 @layer base {
   html,
   body,

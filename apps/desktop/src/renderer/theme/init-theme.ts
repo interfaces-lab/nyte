@@ -7,6 +7,7 @@ import type { Appearance } from "./appearance-store.ts";
 import { applyGeneratedTheme } from "./apply-theme.ts";
 import { installFocusModality } from "./focus-modality.ts";
 import { codeFontFamily, localFontFamily, uiFontFamily } from "./fonts.ts";
+import { followPaneStyle } from "./pane-style.ts";
 import { applyVscodeTheme } from "./vscode-theme.ts";
 
 function apply(shown: Appearance): void {
@@ -30,7 +31,6 @@ function apply(shown: Appearance): void {
   root.style.setProperty("--nyte-moz-font-smoothing", shown.antialiased ? "grayscale" : "auto");
   root.style.setProperty("--nyte-conversation-measure", shown.fullWidthChat ? "100%" : "");
   root.style.setProperty("--nyte-prose-measure", shown.fullWidthChat ? "100%" : "");
-  root.style.setProperty("--nyte-shell-flush", shown.paneStyle === "compact" ? "1" : "");
 }
 
 function keepSystemAccent(color: string | null): void {
@@ -50,6 +50,7 @@ export function initTheme(): void {
 
   apply(appearance.get());
   appearance.subscribe(() => withoutTransitions(() => apply(appearance.get())));
+  followPaneStyle();
 
   shell.onFullscreenChange((fullscreen) => root.toggleAttribute("data-fullscreen", fullscreen));
   shell.onActiveChange(setWindowActive);
