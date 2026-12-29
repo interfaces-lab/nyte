@@ -1,5 +1,6 @@
 import type { IconName } from "@nyte-ai/ui/icon";
-import { formatTokens } from "@nyte-ai/sdk/view";
+import type { ModelsCost, ModelsView } from "@nyte-ai/sdk/server";
+import { findModel, formatTokens } from "@nyte-ai/sdk/view";
 import { formatUsd, groupDigits } from "../lib/usage-format.ts";
 
 export interface UsageWindow {
@@ -14,7 +15,6 @@ export interface UsageTotals {
   readonly cacheWrite: number;
   readonly tokens: number;
   readonly cost: number;
-  readonly cacheSavings: number;
 }
 
 export interface UsageSnapshot {
@@ -50,12 +50,6 @@ export type UsageGrain = "day" | "week";
 
 export type UsageMeasure = "cost" | "tokens";
 
-export interface ListPrice {
-  readonly input: number;
-  readonly output: number;
-  readonly cacheRead: number;
-}
-
 interface CacheUse {
   readonly ratio: number | undefined;
   readonly cached: number;
@@ -77,7 +71,7 @@ export interface ModelUsage {
   readonly series: readonly number[];
   readonly perChat: { readonly cost: number; readonly tokens: number };
   readonly rate: number | undefined;
-  readonly list: ListPrice | undefined;
+  readonly list: ModelsCost | undefined;
   readonly cache: CacheUse;
 }
 
@@ -113,6 +107,7 @@ export interface UsageDerived {
   readonly from: string;
   readonly to: string;
   readonly totals: UsageTotals;
+  readonly cacheSavings: number;
   readonly amount: number;
   readonly chats: number;
   readonly change: number | undefined;
@@ -124,26 +119,19 @@ export interface UsageDerived {
   readonly chatRows: readonly ShareRow[];
 }
 
-const EMPTY_TOTALS: UsageTotals = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  tokens: 0,
-  cost: 0,
-  cacheSavings: 0,
-};
+type RunningTotals = { -readonly [Key in keyof UsageTotals]: UsageTotals[Key] };
 
-function addTotals(left: UsageTotals, right: UsageTotals): UsageTotals {
-  return {
-    input: left.input + right.input,
-    output: left.output + right.output,
-    cacheRead: left.cacheRead + right.cacheRead,
-    cacheWrite: left.cacheWrite + right.cacheWrite,
-    tokens: left.tokens + right.tokens,
-    cost: left.cost + right.cost,
-    cacheSavings: left.cacheSavings + right.cacheSavings,
-  };
+function noTotals(): RunningTotals {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, cost: 0 };
+}
+
+function addTo(sum: RunningTotals, more: UsageTotals): void {
+  sum.input += more.input;
+  sum.output += more.output;
+  sum.cacheRead += more.cacheRead;
+  sum.cacheWrite += more.cacheWrite;
+  sum.tokens += more.tokens;
+  sum.cost += more.cost;
 }
 
 export function promptTokens(
@@ -260,13 +248,13 @@ export function deriveUsage({
   window,
   grain,
   measure: wanted,
-  prices,
+  modelsView,
 }: {
   readonly report: UsageSnapshot;
   readonly window: UsageWindow;
   readonly grain: UsageGrain;
   readonly measure: UsageMeasure;
-  readonly prices: ReadonlyMap<string, ListPrice>;
+  readonly modelsView: ModelsView | undefined;
 }): UsageDerived {
   const to = window.untilDay;
   const from = window.sinceDay ?? report.earliestDay ?? to;
@@ -278,7 +266,9 @@ export function deriveUsage({
 
   const bucketCount = bucketOfIndex(days.length - 1) + 1;
   const dayIndex = new Map(days.map((day, index) => [day, index]));
-  const totals = report.entries.reduce((sum, entry) => addTotals(sum, entry.totals), EMPTY_TOTALS);
+  const totals = noTotals();
+
+  for (const entry of report.entries) addTo(totals, entry.totals);
   const priced = totals.cost > 0;
   const measure: UsageMeasure = priced ? wanted : "tokens";
   const pick = (value: UsageTotals): number => (measure === "cost" ? value.cost : value.tokens);
@@ -286,7 +276,13 @@ export function deriveUsage({
 
   const perModel = new Map<
     string,
-    { provider: string; model: string; totals: UsageTotals; chats: Set<string>; series: number[] }
+    {
+      provider: string;
+      model: string;
+      totals: RunningTotals;
+      chats: Set<string>;
+      series: number[];
+    }
   >();
 
   const whole = Array.from({ length: bucketCount }, () => 0);
@@ -305,12 +301,12 @@ export function deriveUsage({
     const model = perModel.get(key) ?? {
       provider: entry.subject.provider,
       model: entry.subject.model,
-      totals: EMPTY_TOTALS,
+      totals: noTotals(),
       chats: new Set<string>(),
       series: Array.from({ length: bucketCount }, () => 0),
     };
 
-    model.totals = addTotals(model.totals, entry.totals);
+    addTo(model.totals, entry.totals);
     model.chats.add(entry.sessionId);
     model.series[bucket] = (model.series[bucket] ?? 0) + value;
     perModel.set(key, model);
@@ -323,6 +319,7 @@ export function deriveUsage({
       const prompt = promptTokens(model.totals);
       const ratio = prompt === 0 ? undefined : model.totals.cacheRead / prompt;
       const chats = Math.max(model.chats.size, 1);
+      const list = findModel(modelsView, { provider: model.provider, id: model.model })?.model.cost;
 
       return {
         key,
@@ -340,12 +337,15 @@ export function deriveUsage({
           model.totals.cost === 0 || model.totals.tokens === 0
             ? undefined
             : (model.totals.cost / model.totals.tokens) * 1_000_000,
-        list: prices.get(key),
+        list,
         cache: {
           ratio,
           cached: model.totals.cacheRead,
           uncached: prompt - model.totals.cacheRead,
-          saved: model.totals.cacheSavings,
+          saved:
+            list === undefined
+              ? 0
+              : (model.totals.cacheRead * Math.max(list.input - list.cache_read, 0)) / 1e6,
           low: ratio !== undefined && ratio < 0.5 && model.totals.cost > 0,
         },
       };
@@ -406,6 +406,7 @@ export function deriveUsage({
     from,
     to,
     totals,
+    cacheSavings: models.reduce((sum, model) => sum + model.cache.saved, 0),
     amount,
     chats: new Set(report.entries.map((entry) => entry.sessionId)).size,
     change: previous === undefined || previous === 0 ? undefined : (amount - previous) / previous,
@@ -446,28 +447,28 @@ function deriveShares(
 ): Pick<UsageDerived, "folders" | "chatRows"> {
   const perFolder = new Map<
     string,
-    { path: string | null; totals: UsageTotals; chats: Set<string> }
+    { path: string | null; totals: RunningTotals; chats: Set<string> }
   >();
 
-  const perChat = new Map<string, UsageTotals>();
+  const perChat = new Map<string, RunningTotals>();
 
   for (const entry of report.entries) {
     const key = entry.workspacePath ?? "";
 
     const folder = perFolder.get(key) ?? {
       path: entry.workspacePath,
-      totals: EMPTY_TOTALS,
+      totals: noTotals(),
       chats: new Set<string>(),
     };
 
-    folder.totals = addTotals(folder.totals, entry.totals);
+    addTo(folder.totals, entry.totals);
     folder.chats.add(entry.sessionId);
     perFolder.set(key, folder);
 
-    perChat.set(
-      entry.sessionId,
-      addTotals(perChat.get(entry.sessionId) ?? EMPTY_TOTALS, entry.totals),
-    );
+    const chat = perChat.get(entry.sessionId) ?? noTotals();
+
+    addTo(chat, entry.totals);
+    perChat.set(entry.sessionId, chat);
   }
 
   const leaves = new Map<string, number>();

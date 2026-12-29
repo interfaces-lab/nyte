@@ -73,6 +73,7 @@ const WITH_PAGES: readonly SettingsSetting[] = [
 interface Fake {
   readonly connection: Connection;
   readonly sets: unknown[];
+  readonly called: string[];
 }
 
 function fakeConnection(
@@ -81,13 +82,16 @@ function fakeConnection(
     state = OPEN,
     read = state.kind === "open",
     set = () => Promise.resolve({}),
+    usage = () => new Promise(() => undefined),
   }: {
     readonly state?: Partial<ConnectionState>;
     readonly read?: boolean;
     readonly set?: () => Promise<unknown>;
+    readonly usage?: () => Promise<unknown>;
   } = {},
 ): Fake {
   const sets: unknown[] = [];
+  const called: string[] = [];
   const answers: Readonly<Record<string, unknown>> = read
     ? {
         "settings.watch": { settings, sections: [{ title: "Notifications", icon: "bell" }] },
@@ -108,6 +112,8 @@ function fakeConnection(
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
     },
     call: (method: string, params: unknown) => {
+      called.push(method);
+      if (method === "usage.list") return usage();
       if (method === "settings.set") {
         sets.push(params);
 
@@ -122,6 +128,7 @@ function fakeConnection(
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the state and watches the Settings window makes.
     connection: stub as unknown as Connection,
     sets,
+    called,
   };
 }
 
@@ -282,6 +289,36 @@ test("a switch shows what was picked at once, a second one adds to it, and a fai
   await flip(other, "Chat fails");
   await settle();
   expect(checked(other, "Chat fails")).toBe("true");
+});
+
+test("the Usage page opens with figures read before it was asked for, and reads nothing itself", async () => {
+  settingsPage.set("editor");
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+  const chat = "chat_00000001-0000-4000-8000-000000000000";
+  const usage = {
+    first: day,
+    chats: [{ id: chat, title: "Fix the flaky test" }],
+    entries: [
+      {
+        day,
+        chat,
+        model: { provider: "anthropic", id: "opus" },
+        usage: { input: 1200, output: 300, cost: 4.2 },
+      },
+    ],
+  };
+  const fake = fakeConnection(WITH_PAGES, { usage: () => Promise.resolve(usage) });
+  const host = await render(fake.connection);
+  const reads = (): number => fake.called.filter((method) => method === "usage.list").length;
+
+  expect(reads()).toBe(1);
+  await open(host, "Usage");
+  expect(host.querySelector("h1")?.textContent).toBe("Usage");
+  expect(host.textContent).toContain("$4.20");
+  expect(reads()).toBe(1);
 });
 
 const STOPPED = { kind: "away", reason: "", since: 0, unstable: false } as const;

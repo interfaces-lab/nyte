@@ -102,16 +102,17 @@ function publish(stage: Partial<ChatStage>): void {
 
 function fakeConnection(
   git: WorkspaceChange,
-  usage: () => Promise<ChatsUsageList> = () => Promise.resolve(USAGE),
+  usage: (params: unknown) => Promise<ChatsUsageList> = () => Promise.resolve(USAGE),
+  supported = false,
 ): Connection {
   const stub = {
     state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
-    supports: () => false,
+    supports: () => supported,
     watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
       once(git, call?.signal),
-    call: (method: string) =>
+    call: (method: string, params: unknown) =>
       method === "usage.list"
-        ? usage()
+        ? usage(params)
         : Promise.resolve(
             method === "git.changes"
               ? {
@@ -257,6 +258,26 @@ test("a chat whose usage can't be read, or hasn't been yet, isn't said to have s
     CHAT,
   );
   expect(document.querySelector("nav")?.textContent).not.toContain("No usage yet");
+});
+
+test("the rail reads what its own chat spent, not every chat", async () => {
+  publish({});
+  const asked: unknown[] = [];
+
+  await renderStage(
+    fakeConnection(
+      NO_REPOSITORY,
+      (params) => {
+        asked.push(params);
+
+        return Promise.resolve(USAGE);
+      },
+      true,
+    ),
+    CHAT,
+  );
+  expect(asked).toEqual([{ chat: CHAT }]);
+  expect(rows()[0]).toBe("$0.42");
 });
 
 test("the rail collapses to the icon rail and back, and the toggle opens the panel in its place", async () => {

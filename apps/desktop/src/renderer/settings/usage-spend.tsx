@@ -114,7 +114,7 @@ function UsageFigures({ usage }: { readonly usage: UsageDerived }): ReactElement
       `${formatTokens(usage.totals.cacheRead)} read`,
     ],
     usage.priced
-      ? ["Saved by cache", formatUsd(usage.totals.cacheSavings), "vs list input price"]
+      ? ["Saved by cache", formatUsd(usage.cacheSavings), "vs list input price"]
       : ["Models", String(usage.models.length), "used in range"],
   ];
 

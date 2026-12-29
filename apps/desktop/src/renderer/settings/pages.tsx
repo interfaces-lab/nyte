@@ -10,6 +10,7 @@ import { ModelsSettings } from "./models.tsx";
 import { NotificationsSettings } from "./notifications.tsx";
 import { ServerSettings } from "./server.tsx";
 import type { ServerState } from "./server-state.ts";
+import type { UsageQueryView } from "./usage-data.ts";
 import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
 
 export type SettingsGroupName = "server" | "this-mac" | "shared" | "data" | "more";
@@ -18,6 +19,8 @@ export interface PageContext {
   readonly connection: Connection;
   readonly server: ServerState;
   readonly settings: readonly SettingsSetting[];
+  /** Read while Settings is loaded, so the Usage page opens with it. */
+  readonly usage: UsageQueryView;
   readonly modelsView: ModelsView | undefined;
   readonly catalog: ModelCatalog | undefined;
   readonly catalogError: string | undefined;
@@ -234,9 +237,10 @@ export const SETTINGS_PAGES = {
     icon: "trending",
     group: "data",
     keywords: ["tokens", "cost", "spend", "billing", "cache", "limits", "plan", "quota"],
-    View: ({ connection, server, modelsView, workspaces, wait }) => (
+    View: ({ connection, usage, server, modelsView, workspaces, wait }) => (
       <UsageSettings
         connection={connection}
+        usage={usage}
         modelsView={modelsView}
         workspaces={workspaces}
         away={server.connection.kind === "open" ? undefined : wait}

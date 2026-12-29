@@ -1,6 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
+import { useConnectionState } from "@nyte-ai/sdk/react";
 import { planAccounts } from "@nyte-ai/sdk/view";
 import type { AccountLimits, LimitMeter } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -118,8 +119,11 @@ export function PlanLimits({
   readonly providers: readonly ModelsProvider[];
 }): ReactElement | null {
   const now = useNowMinute();
+  const rereads = useConnectionState(connection, () =>
+    connection.supports("models.refresh_limits"),
+  );
   const reread = useMutation({
-    mutationFn: () => connection.call("models.refresh", {}),
+    mutationFn: () => connection.call("models.refresh_limits", {}),
     onError: (cause) =>
       toast.add({
         type: "error",
@@ -141,6 +145,7 @@ export function PlanLimits({
           iconOnly
           icon="refresh"
           aria-label="Refresh Plan Limits"
+          disabled={!rereads}
           loading={reread.isPending}
           onClick={() => reread.mutate()}
         />

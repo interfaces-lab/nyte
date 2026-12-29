@@ -19,7 +19,6 @@ function derive(spent: readonly (readonly [model: string, cost: number])[]): Usa
           cacheWrite: 0,
           tokens: 2,
           cost,
-          cacheSavings: 0,
         },
       })),
       sessions: [],
@@ -30,7 +29,7 @@ function derive(spent: readonly (readonly [model: string, cost: number])[]): Usa
     window: { sinceDay: DAY, untilDay: DAY },
     grain: "day",
     measure: "cost",
-    prices: new Map(),
+    modelsView: undefined,
   });
 }
 
@@ -43,6 +42,56 @@ test("a chart of five models or fewer has no Other, however their costs round", 
 
   expect(usage.series.map((series) => series.label)).toEqual(["a", "b"]);
   expect(usage.buckets[0]?.values).toHaveLength(2);
+});
+
+test("the cache saves the difference in list price, and a mode costs what its model does", () => {
+  const used = { input: 1e6, output: 0, cacheRead: 2e6, cacheWrite: 0, tokens: 3e6, cost: 9 };
+  const usage = deriveUsage({
+    report: {
+      entries: ["opus-fast", "unlisted"].map((model) => ({
+        day: DAY,
+        subject: { kind: "model", provider: "acme", model },
+        sessionId: "chat",
+        workspacePath: null,
+        totals: used,
+      })),
+      sessions: [],
+      earliestDay: DAY,
+      previous: undefined,
+      readAt: 0,
+    },
+    window: { sinceDay: DAY, untilDay: DAY },
+    grain: "day",
+    measure: "cost",
+    modelsView: {
+      connected: true,
+      default: {},
+      disabled: [],
+      listings: [],
+      providers: [
+        {
+          id: "acme",
+          name: "Acme",
+          configured: true,
+          sign_in: [],
+          accounts: [],
+          models: [
+            {
+              id: "opus",
+              name: "Opus",
+              modes: ["fast"],
+              cost: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  expect(usage.models.map((model) => model.cache.saved)).toEqual([9, 0]);
+  expect(usage.cacheSavings).toBe(9);
+  expect(usage.totals.cacheRead).toBe(4e6);
+  expect(used.cacheRead).toBe(2e6);
 });
 
 test("Other is what the models past the fifth cost", () => {

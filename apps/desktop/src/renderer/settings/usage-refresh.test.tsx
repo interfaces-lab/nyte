@@ -1,6 +1,6 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
@@ -16,6 +16,8 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
+const AWAY: ConnectionState = { kind: "away", reason: "", since: 0, unstable: false };
+
 const mounted: (() => void)[] = [];
 
 beforeEach(() => {
@@ -27,9 +29,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function connection(call: () => Promise<unknown>): Connection {
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the usage page only makes calls here
-  return { call } as unknown as Connection;
+function connection(
+  call: () => Promise<unknown>,
+  state: Pick<Connection["state"], "get" | "subscribe"> = {
+    get: () => AWAY,
+    subscribe: () => () => undefined,
+  },
+): Connection {
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the usage page only makes calls and follows the state here
+  return { call, state, supports: () => true } as unknown as Connection;
 }
 
 async function render(element: ReactElement): Promise<HTMLElement> {
@@ -46,9 +54,18 @@ async function render(element: ReactElement): Promise<HTMLElement> {
   return host;
 }
 
-test("the figures are read again when the window gets the focus", async () => {
+test("the figures are read again when the window gets the focus and when the server comes back", async () => {
   const call = vi.fn(() => Promise.resolve({ chats: [], entries: [] }));
-  const reading = connection(call);
+  let state: ConnectionState = AWAY;
+  const listeners = new Set<() => void>();
+  const reading = connection(call, {
+    get: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+  });
 
   function Figures(): null {
     useUsageReport(reading, { sinceDay: null, untilDay: "2026-12-25" });
@@ -60,6 +77,13 @@ test("the figures are read again when the window gets the focus", async () => {
   expect(call).toHaveBeenCalledTimes(1);
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(call).toHaveBeenCalledTimes(2);
+
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- only the kind is read
+  state = { kind: "open" } as ConnectionState;
+  await act(async () => {
+    for (const listener of listeners) listener();
+  });
+  expect(call).toHaveBeenCalledTimes(3);
 });
 
 test("limits that can't be refreshed say so, and old ones say when they were read", async () => {
@@ -77,18 +101,15 @@ test("limits that can't be refreshed say so, and old ones say when they were rea
       observed_at: Date.now() - 3.5 * 3_600_000,
     },
   };
-  const host = await render(
-    <PlanLimits
-      connection={connection(() => Promise.reject(new Error("No network.")))}
-      providers={[provider]}
-    />,
-  );
+  const call = vi.fn(() => Promise.reject(new Error("No network.")));
+  const host = await render(<PlanLimits connection={connection(call)} providers={[provider]} />);
 
   expect(host.textContent).toContain("Last read 3 hours ago");
   await act(async () =>
     host.querySelector<HTMLButtonElement>('button[aria-label="Refresh Plan Limits"]')?.click(),
   );
   await settle();
+  expect(call.mock.calls).toEqual([["models.refresh_limits", {}]]);
   expect(said).toHaveBeenCalledWith({
     type: "error",
     title: "Couldn't refresh the plan limits.",

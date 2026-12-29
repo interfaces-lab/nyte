@@ -70,8 +70,12 @@ const PROVIDERS = [
   provider("openai-codex", "Codex", "prolite", codexWindows),
 ];
 
-// oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the table only calls models.refresh
-const connection = { call: () => Promise.resolve({}) } as unknown as Connection;
+// oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the table only calls models.refresh_limits and asks whether the server has it
+const connection = {
+  call: () => Promise.resolve({}),
+  state: { get: () => undefined, subscribe: () => () => undefined },
+  supports: () => true,
+} as unknown as Connection;
 
 const nextFrame = (): Promise<void> =>
   new Promise((resolve) => {

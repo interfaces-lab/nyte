@@ -251,7 +251,7 @@ function TokenRate({ usage }: { readonly usage: UsageDerived }): ReactElement {
               : ([
                   ["List input", formatUsdPrecise(model.list.input)],
                   ["List output", formatUsdPrecise(model.list.output)],
-                  ["Cache read", formatUsdPrecise(model.list.cacheRead)],
+                  ["Cache read", formatUsdPrecise(model.list.cache_read)],
                 ] as const)),
           ]}
         />

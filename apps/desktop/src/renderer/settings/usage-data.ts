@@ -1,10 +1,11 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ChatsUsageList, ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { useConnectionState } from "@nyte-ai/sdk/react";
+import type { ChatsUsageList, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { findWorkspace } from "@nyte-ai/sdk/view";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffect, useState } from "react";
-import { findWorkspace, modelVariants } from "@nyte-ai/sdk/view";
 import { daysBetween, shiftDay } from "./usage-view.ts";
-import type { ListPrice, UsageSnapshot, UsageTotals, UsageWindow } from "./usage-view.ts";
+import type { UsageSnapshot, UsageTotals, UsageWindow } from "./usage-view.ts";
 
 interface UsageRead {
   readonly key: string;
@@ -13,7 +14,7 @@ interface UsageRead {
   readonly readAt: number;
 }
 
-interface UsageQueryView {
+export interface UsageQueryView {
   readonly read: UsageRead | undefined;
   readonly superseded: boolean;
   readonly error: Error | null;
@@ -21,30 +22,10 @@ interface UsageQueryView {
   readonly refresh: () => void;
 }
 
-const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-function usageKey(window: UsageWindow): string {
-  return `${window.sinceDay ?? "all"}..${window.untilDay}`;
-}
-
-function readUsageAndPriorPeriod(
-  connection: Connection,
-  window: UsageWindow,
-): Promise<ChatsUsageList> {
-  const since =
-    window.sinceDay === null
-      ? undefined
-      : shiftDay(window.sinceDay, -daysBetween(window.sinceDay, window.untilDay));
-
-  return connection.call("usage.list", {
-    ...(since === undefined ? {} : { since }),
-    until: window.untilDay,
-    zone: ZONE,
-  });
-}
-
+/** Reads the window's figures at once, and again when the window gets the focus or the server comes back. */
 export function useUsageReport(connection: Connection, window: UsageWindow): UsageQueryView {
   const key = usageKey(window);
+  const open = useConnectionState(connection, (state) => state.kind === "open");
   const [asked, setAsked] = useState(0);
   const asking = `${key}#${String(asked)}`;
   const [state, setState] = useState<{
@@ -75,7 +56,7 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
       current = false;
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- asking names the window and the refresh.
-  }, [connection, asking]);
+  }, [connection, asking, open]);
 
   useMountEffect(() => {
     const again = (): void => setAsked((count) => count + 1);
@@ -94,25 +75,32 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
   };
 }
 
-export function listPrices(view: ModelsView | undefined): ReadonlyMap<string, ListPrice> {
-  return new Map(
-    (view?.providers ?? []).flatMap((provider) =>
-      provider.models.flatMap(({ cost, ...model }) => {
-        if (cost === undefined) return [];
-        const price = { input: cost.input, output: cost.output, cacheRead: cost.cache_read };
-
-        return [model, ...modelVariants(provider.id, model).map((variant) => variant.ref)].map(
-          ({ id }) => [`${provider.id}/${id}`, price] as const,
-        );
-      }),
-    ),
-  );
+function usageKey(window: UsageWindow): string {
+  return `${window.sinceDay ?? "all"}..${window.untilDay}`;
 }
 
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function readUsageAndPriorPeriod(
+  connection: Connection,
+  window: UsageWindow,
+): Promise<ChatsUsageList> {
+  const since =
+    window.sinceDay === null
+      ? undefined
+      : shiftDay(window.sinceDay, -daysBetween(window.sinceDay, window.untilDay));
+
+  return connection.call("usage.list", {
+    ...(since === undefined ? {} : { since }),
+    until: window.untilDay,
+    zone: ZONE,
+  });
+}
+
+/** The figures as the page draws them, with the period before them added up apart. */
 export function toSnapshot(
   read: UsageRead,
   workspaces: readonly WorkspacesWorkspace[],
-  prices: ReadonlyMap<string, ListPrice>,
 ): UsageSnapshot {
   const { list, window } = read;
   const where = (folder: string | undefined): string | null =>
@@ -125,7 +113,6 @@ export function toSnapshot(
     const usage = entry.usage;
     const input = usage.input ?? 0;
     const cacheRead = usage.cache_read ?? 0;
-    const price = prices.get(`${entry.model.provider}/${entry.model.id}`);
     const totals: UsageTotals = {
       input,
       output: usage.output ?? 0,
@@ -133,8 +120,6 @@ export function toSnapshot(
       cacheWrite: usage.cache_write ?? 0,
       tokens: input + (usage.output ?? 0) + cacheRead + (usage.cache_write ?? 0),
       cost: usage.cost ?? 0,
-      cacheSavings:
-        price === undefined ? 0 : (cacheRead * Math.max(price.input - price.cacheRead, 0)) / 1e6,
     };
 
     if (window.sinceDay !== null && entry.day < window.sinceDay) {

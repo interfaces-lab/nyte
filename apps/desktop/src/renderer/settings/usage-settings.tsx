@@ -9,9 +9,11 @@ import { Type } from "typebox";
 import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { persisted, usePersisted } from "../lib/persisted.ts";
+import { useNowMinute } from "../lib/use-now-minute.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { PlanLimits } from "./limits.tsx";
-import { listPrices, toSnapshot, useUsageReport } from "./usage-data.ts";
+import { toSnapshot, useUsageReport } from "./usage-data.ts";
+import type { UsageQueryView } from "./usage-data.ts";
 import { TopModels } from "./usage-models.tsx";
 import { Empty, Notice, PinnedModel, SectionHead, UsageFocusContext } from "./usage-parts.tsx";
 import type { UsageFocus } from "./usage-parts.tsx";
@@ -84,13 +86,22 @@ export function UsageRangePicker(): ReactElement {
   );
 }
 
+/** The figures of the range chosen for the Usage page. */
+export function useUsage(connection: Connection): UsageQueryView {
+  const [range] = useUsageRange();
+
+  return useUsageReport(connection, usageWindow(range, useNowMinute()));
+}
+
 export function UsageSettings({
   connection,
+  usage: { read, superseded, error, isFetching, refresh },
   modelsView,
   workspaces,
   away,
 }: {
   readonly connection: Connection;
+  readonly usage: UsageQueryView;
   readonly modelsView: ModelsView | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];
   /** Stands in for figures that can't be read while the server is away. */
@@ -104,18 +115,13 @@ export function UsageSettings({
   const [detail, setDetail] = useState<ModelDetail>("chat");
   const [hovered, setHovered] = useState<string | undefined>(undefined);
   const [pinned, setPinned] = useState<string | undefined>(undefined);
-  const requested = usageWindow(range, openedAt);
-
-  const { read, superseded, error, isFetching, refresh } = useUsageReport(connection, requested);
-
-  const prices = useMemo(() => listPrices(modelsView), [modelsView]);
 
   const report = useMemo(
-    () => (read === undefined ? undefined : toSnapshot(read, workspaces, prices)),
-    [read, workspaces, prices],
+    () => (read === undefined ? undefined : toSnapshot(read, workspaces)),
+    [read, workspaces],
   );
 
-  const shown = read?.window ?? requested;
+  const shown = read?.window ?? usageWindow(range, openedAt);
   const grain = grainChoice ?? defaultGrain(shown, report?.earliestDay);
 
   const usage = useMemo(
@@ -127,9 +133,9 @@ export function UsageSettings({
             window: read.window,
             grain,
             measure,
-            prices,
+            modelsView,
           }),
-    [read, report, grain, measure, prices],
+    [read, report, grain, measure, modelsView],
   );
 
   const focus: UsageFocus = {

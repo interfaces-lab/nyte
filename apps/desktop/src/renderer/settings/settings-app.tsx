@@ -29,6 +29,7 @@ import { placeSettings } from "./placement.ts";
 import type { SettingsGroup } from "./placement.ts";
 import { NO_HISTORY, step, visit } from "./page-history.ts";
 import { ServerSettingGroups } from "./server-settings.tsx";
+import { useUsage } from "./usage-settings.tsx";
 import { serverThere, useServerState } from "./server-state.ts";
 import { ServerWait } from "./server-wait.tsx";
 import { settingsStyles as page } from "./settings.stylex.ts";
@@ -182,6 +183,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const settingsFeed = useSettingsFeed(connection);
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
+  const usage = useUsage(connection);
 
   const mac = getShellBridge().platform === "darwin";
   const active = useWindowActive();
@@ -258,6 +260,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     connection,
     server,
     settings,
+    usage,
     modelsView,
     catalog: modelsView === undefined ? undefined : toModelCatalog(modelsView),
     catalogError: modelsFeed.status === "error" ? modelsFeed.message : undefined,

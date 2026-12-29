@@ -128,7 +128,8 @@ function ChatStatusRows({
 
   const listed = useRead(
     started ? JSON.stringify([latest?.id, latest?.usage, latest?.ended_at]) : undefined,
-    async () => connection.call("usage.list", {}),
+    async () =>
+      connection.call("usage.list", connection.supports("usage.list", "chat") ? { chat } : {}),
   );
 
   const spend = started
