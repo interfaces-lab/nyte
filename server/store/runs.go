@@ -78,8 +78,9 @@ type Run struct {
 	// owner's, and is in nothing an engine is sent.
 	Observation string `json:"-"`
 	// Inner marks the run of a subagent an external agent runs inside itself.
-	Inner bool   `json:"-"`
-	Model *Model `json:"-"`
+	Inner      bool    `json:"-"`
+	InnerError *string `json:"-"`
+	Model      *Model  `json:"-"`
 }
 
 type Compaction struct {
@@ -202,6 +203,11 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	return nil
 }
 
+// SetInnerOutcome keeps the first outcome while the agent decides whether its parent needs the report.
+func SetInnerOutcome(ctx context.Context, tx *Tx, run id.Run, reason string) error {
+	return tx.write.SetInnerOutcome(ctx, db.SetInnerOutcomeParams{ID: run, Reason: sql.NullString{String: reason, Valid: true}})
+}
+
 // RetryRun queues a run that failed again, as one that starts now.
 func RetryRun(ctx context.Context, tx *Tx, run Run, model *Model) error {
 	sequence := tx.touch(run.Chat)
@@ -296,6 +302,9 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	if run.Status == RunStopping && run.Error != "" {
 		run.Status = RunUnresponsive
 	}
+	if row.InnerError.Valid {
+		run.InnerError = new(row.InnerError.String)
+	}
 	if row.Provider != "" || row.Model != "" {
 		run.Model = &Model{Provider: row.Provider, ID: row.Model}
 	}
@@ -335,13 +344,29 @@ type Spent struct {
 	Usage Usage
 }
 
+// Spending reads what every chat's runs claimed from since until until spent.
 func Spending(ctx context.Context, from Reader, since, until time.Time) ([]Spent, error) {
 	rows, err := from.queries().Spending(ctx, db.SpendingParams{Since: timestamp(since.Add(-time.Second)), Until: timestamp(until.Add(time.Second))})
 	if err != nil {
 		return nil, err
 	}
+	return spentFrom(rows, since, until)
+}
+
+// SpendingBelow is Spending for one chat and the chats below it. It reads no
+// other chat's runs.
+func SpendingBelow(ctx context.Context, from Reader, chat id.Chat, since, until time.Time) ([]Spent, error) {
+	rows, err := from.queries().SpendingBelow(ctx, db.SpendingBelowParams{Chat: chat, Since: timestamp(since.Add(-time.Second)), Until: timestamp(until.Add(time.Second))})
+	if err != nil {
+		return nil, err
+	}
+	return spentFrom(rows, since, until)
+}
+
+func spentFrom[Row db.SpendingRow | db.SpendingBelowRow](rows []Row, since, until time.Time) ([]Spent, error) {
 	spent := make([]Spent, 0, len(rows))
-	for _, row := range rows {
+	for _, each := range rows {
+		row := db.SpendingRow(each)
 		at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 		if err != nil {
 			return nil, fmt.Errorf("run of chat %s: %w", row.Chat, err)

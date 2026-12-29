@@ -167,6 +167,7 @@ type Run struct {
 	ResetsAt    string
 	InnerRun    bool
 	Observation string
+	InnerError  sql.NullString
 }
 
 type Server struct {

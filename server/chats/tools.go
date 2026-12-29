@@ -160,6 +160,12 @@ func (c *Chats) Send(ctx context.Context, chat id.Chat, entry id.Entry, text str
 	return err
 }
 
+// Rename gives a chat the title its owner typed.
+func (c *Chats) Rename(ctx context.Context, chat id.Chat, title string) error {
+	_, err := c.update(ctx, api.Owner{}, updateParams{Chat: chat, Title: title})
+	return err
+}
+
 func (c *Chats) Compact(ctx context.Context, chat id.Chat, entry id.Entry, instructions string) (Entry, error) {
 	compacted, err := c.compactChat(ctx, api.Owner{}, compactionParams{Chat: chat, ID: entry, Instructions: instructions})
 	return compacted.Entry, err

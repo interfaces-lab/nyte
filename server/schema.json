@@ -704,6 +704,23 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "chats.unwatched": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Wait until no client follows this chat with turns.watch, so the engine can release an idle session. Answer immediately when nobody is watching.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
+    },
     "chats.update": {
       "type": "object",
       "properties": {
@@ -2380,7 +2397,7 @@
           "required": ["commands"]
         }
       },
-      "description": "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.",
+      "description": "Read the commands the owner can run by typing / and a name: the server's own, compact and rename, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2422,7 +2439,7 @@
           }
         }
       },
-      "description": "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.",
+      "description": "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. rename gives the chat the text as its title, as chats.update does, and refuses one that is empty or has several lines. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -5167,6 +5184,17 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "models.refresh_limits": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Have the engine read again how much of each plan's limits is used, for the accounts signed in and for each harness and ACP agent that tells it. It downloads no catalog and lists no models, so it costs less than models.refresh. Answers once it has, and models.watch then carries the limits. Limits that couldn't be read stay as they were, with the time they were observed.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "models.set_default": {
       "type": "object",
       "properties": {
@@ -6252,6 +6280,26 @@
       "callers": ["engine"],
       "repeatable": true
     },
+    "runs.outcome": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "error": { "type": "string", "description": "the subagent's error, omitted on success" }
+          },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Save the first outcome of a claimed subagent run while its report awaits delivery. If the claim is lost, the server keeps this outcome and sends the report. End the run with runs.finish once the engine knows whether its parent received the report.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
+    },
     "runs.progress": {
       "type": "object",
       "properties": {
@@ -6446,8 +6494,7 @@
           "type": "object",
           "properties": {
             "run": { "$ref": "#/$defs/id.Run" },
-            "after": { "$ref": "#/$defs/id.Entry" },
-            "wait": { "type": "boolean" }
+            "after": { "$ref": "#/$defs/id.Entry" }
           },
           "required": ["run", "after"],
           "additionalProperties": false
@@ -6460,10 +6507,27 @@
           "required": ["entries"]
         }
       },
-      "description": "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing. With wait, waits until steered messages land or the run ends.",
+      "description": "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "runs.wait": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" } },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Wait until steered messages can join the run, or the run ends, without landing them so the engine can save its text first.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
     },
     "secrets.list": {
       "type": "object",
@@ -7484,6 +7548,10 @@
         "params": {
           "type": "object",
           "properties": {
+            "chat": {
+              "$ref": "#/$defs/id.Chat",
+              "description": "only what this chat, which the owner started, and the chats below it spent; without it, what every chat did"
+            },
             "since": {
               "type": "string",
               "description": "the first day to read, such as 2026-12-01; without it, from the first run that spent"
@@ -7501,7 +7569,7 @@
         },
         "result": { "$ref": "#/$defs/chats.UsageList" }
       },
-      "description": "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them. A run counts on the day it was claimed, in zone, and toward the chat the owner started: a subagent's or a side chat's run counts toward the chat it was started from. A run a fork copied counts only once, in the chat it ran in. chats names each chat the entries count toward, with its title and folder; first is the day the first run that spent anything was claimed, to offer all of it. A day that isn't a date, until before since, or a zone the server doesn't know is refused.",
+      "description": "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them. A run counts on the day it was claimed, in zone, and toward the chat the owner started: a subagent's or a side chat's run counts toward the chat it was started from. A run a fork copied counts only once, in the chat it ran in. With chat, only that chat's runs and those of the chats below it are read, which costs far less than reading them all. chats names each chat the entries count toward, with its title and folder; first is the day the first run that spent anything was claimed, to offer all of it. A day that isn't a date, until before since, or a zone the server doesn't know is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7906,7 +7974,7 @@
         "runs": {
           "type": "array",
           "items": { "$ref": "#/$defs/app.WorkRun" },
-          "description": "every run queued, running or stopping, in every chat, archived ones included, oldest first"
+          "description": "runs queued, running or stopping in every chat, archived ones included, oldest first. A finished subagent whose saved report awaits delivery has no work left and is omitted"
         },
         "terminals": {
           "type": "array",
@@ -12632,6 +12700,7 @@
     "chats.send",
     "chats.settle",
     "chats.title",
+    "chats.unwatched",
     "chats.update",
     "chats.watch",
     "code.act",
@@ -12755,6 +12824,7 @@
     "mcp.report",
     "mcp.watch",
     "models.refresh",
+    "models.refresh_limits",
     "models.set_default",
     "models.set_enabled",
     "models.set_listing",
@@ -12792,6 +12862,7 @@
     "runs.finish",
     "runs.hold",
     "runs.keep",
+    "runs.outcome",
     "runs.progress",
     "runs.read",
     "runs.report",
@@ -12800,6 +12871,7 @@
     "runs.spend",
     "runs.stop",
     "runs.take",
+    "runs.wait",
     "secrets.list",
     "secrets.put",
     "secrets.remove",
@@ -12926,7 +12998,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "d76ca7d99f1c",
+  "hash": "986d85c5ed79",
   "services": {
     "type": "object",
     "properties": {
@@ -13194,6 +13266,17 @@
             "additionalProperties": false,
             "callers": ["engine"]
           },
+          "models.refresh_limits": {
+            "type": "object",
+            "properties": {
+              "params": { "type": "object", "properties": {} },
+              "result": { "type": "object", "properties": {} }
+            },
+            "description": "Read again how much of each plan's limits is used, without downloading the model catalog or listing any models.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
           "models.update_agent": {
             "type": "object",
             "properties": {
@@ -13368,6 +13451,7 @@
         "description": "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models. When none does, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.",
         "required": [
           "models.refresh",
+          "models.refresh_limits",
           "models.update_agent",
           "accounts.select",
           "accounts.rename",

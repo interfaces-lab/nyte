@@ -34,6 +34,7 @@ test("the owner canceling a sign-in aborts the engine's callback, and the owner 
 
   const models: ServiceHandlers<"models"> = {
     "models.refresh": unused,
+    "models.refresh_limits": unused,
     "models.offered": async () => ({ models: [] }),
     "models.probe": async () => ({ models: [] }),
     "models.add_provider": async () => ({ provider: "", file: "" }),

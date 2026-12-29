@@ -14,7 +14,7 @@ import (
 type Work struct {
 	api.Object
 
-	Runs      []WorkRun      `json:"runs" jsonschema:"every run queued, running or stopping, in every chat, archived ones included, oldest first"`
+	Runs      []WorkRun      `json:"runs" jsonschema:"runs queued, running or stopping in every chat, archived ones included, oldest first. A finished subagent whose saved report awaits delivery has no work left and is omitted"`
 	Terminals []WorkTerminal `json:"terminals" jsonschema:"every terminal a command runs in, sorted by ID"`
 	Subagents []WorkSubagent `json:"subagents" jsonschema:"every subagent working inside an agent such as Claude Code, which no run holds and which ends with the server, in the order they started"`
 	Documents []WorkDocument `json:"documents" jsonschema:"every open document with unsaved text, which goes with the server when it stops, sorted by path"`
@@ -86,24 +86,26 @@ func (s *services) work(ctx context.Context) (Work, error) {
 }
 
 func workRuns(going []chats.Going) []WorkRun {
-	runs := make([]WorkRun, len(going))
+	runs := make([]WorkRun, 0, len(going))
 
-	for i, g := range going {
+	for _, g := range going {
 		fate := FateResumes
 
 		switch {
 		case g.Run.Status.Stopping():
 			fate = FateStops
+		case g.Run.InnerError != nil:
+			continue
 		case !g.Resumes:
 			fate = FateFails
 		case g.Calling, g.Run.External:
 			fate = FateWaits
 		}
 
-		runs[i] = WorkRun{
+		runs = append(runs, WorkRun{
 			ID: g.Run.ID, Chat: g.Chat.ID, Title: g.Chat.Title, Archived: g.Chat.Archived, Status: g.Run.Status, Model: g.Run.Model,
 			External: g.Run.External, Calling: g.Calling, Waiting: g.Waiting, Fate: fate,
-		}
+		})
 	}
 
 	return runs

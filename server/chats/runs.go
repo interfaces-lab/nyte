@@ -51,6 +51,11 @@ type (
 		Edits   []Write  `json:"edits,omitzero"`
 		Child   *id.Chat `json:"child,omitzero" jsonschema:"the chat of the subagent the call waited on, from runs.delegate"`
 	}
+	outcomeParams struct {
+		api.Object
+		Run   id.Run `json:"run"`
+		Error string `json:"error,omitzero" jsonschema:"the subagent's error, omitted on success"`
+	}
 	finishParams struct {
 		api.Object
 		Run      id.Run        `json:"run"`
@@ -122,11 +127,14 @@ type (
 		api.Object
 		State string `json:"state"`
 	}
+	waitParams struct {
+		api.Object
+		Run id.Run `json:"run"`
+	}
 	takeParams struct {
 		api.Object
 		Run   id.Run   `json:"run"`
 		After id.Entry `json:"after"`
-		Wait  bool     `json:"wait,omitzero"`
 	}
 	takeResult struct {
 		api.Object
@@ -893,6 +901,48 @@ func (c *Chats) outlives(ctx context.Context, child id.Chat) error {
 	})
 }
 
+func (c *Chats) recordOutcome(ctx context.Context, engine api.Engine, p outcomeParams) (api.None, error) {
+	work, err := c.claimed(ctx, p.Run, engine)
+	if err != nil {
+		return api.None{}, err
+	}
+	work.write.Lock()
+	defer work.write.Unlock()
+	return c.write(ctx, func(tx *store.Tx) error {
+		if err := c.going(work); err != nil {
+			return err
+		}
+		run, err := requireRun(ctx, tx, p.Run)
+		if err != nil {
+			return err
+		}
+		if !run.Inner {
+			return apiErr(api.CodeBadRequest, "runs.outcome: give a subagent run from runs.delegate or its continuation")
+		}
+		if p.Error == "" {
+			if err := c.noOpenCalls(work); err != nil {
+				return err
+			}
+		}
+		return store.SetInnerOutcome(ctx, tx, run.ID, p.Error)
+	})
+}
+
+func (c *Chats) noOpenCalls(work *working) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(work.open) > 0 {
+		return apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", work.run, work.open[0].ID)
+	}
+	return nil
+}
+
+func (c *Chats) canComplete(work *working) error {
+	work.write.Lock()
+	defer work.write.Unlock()
+	return c.noOpenCalls(work)
+}
+
 func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams) (runResult, error) {
 	run, err := requireRun(ctx, c.store, p.Run)
 	if err != nil {
@@ -919,13 +969,8 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 	outcome, failure := store.RunFailed, p.Failure
 	if p.Error == "" {
 		outcome, failure = store.RunCompleted, ""
-		work.write.Lock()
-		c.mu.Lock()
-		open := work.open
-		c.mu.Unlock()
-		work.write.Unlock()
-		if len(open) > 0 {
-			return runResult{}, apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", run.ID, open[0].ID)
+		if err := c.canComplete(work); err != nil {
+			return runResult{}, err
 		}
 	}
 	s := c.settle(ctx, run, conclusion{outcome: outcome, reason: p.Error, failure: failure, told: p.Told}, nil)
@@ -937,30 +982,46 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 	return runResult{Run: run}, err
 }
 
+func (c *Chats) waitRun(ctx context.Context, engine api.Engine, p waitParams) (api.None, error) {
+	work, err := c.claimed(ctx, p.Run, engine)
+	if err != nil {
+		return api.None{}, err
+	}
+	watched, forget := c.store.WatchChat(work.chat)
+	defer forget()
+	for {
+		ready, err := c.steersReady(ctx, work)
+		if err != nil || ready {
+			return api.None{}, err
+		}
+		select {
+		case <-watched:
+		case <-work.ended.Done():
+			return api.None{}, ended(p.Run, "ending")
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		}
+	}
+}
+
+func (c *Chats) steersReady(ctx context.Context, work *working) (bool, error) {
+	c.mu.Lock()
+	lands := len(work.open) == 0 && !work.compacts
+	c.mu.Unlock()
+	if !lands {
+		return false, nil
+	}
+	steering, err := work.joining(ctx, c.store)
+	return len(steering) > 0, err
+}
+
 func (c *Chats) takeRun(ctx context.Context, engine api.Engine, p takeParams) (takeResult, error) {
 	work, err := c.claimed(ctx, p.Run, engine)
 	if err != nil {
 		return takeResult{}, err
 	}
-	var changed <-chan struct{}
-	if p.Wait {
-		watched, forget := c.store.WatchChat(work.chat)
-		defer forget()
-		changed = watched
-	}
-	for {
-		entries, err := c.take(ctx, work, p.After)
-		if err != nil || len(entries) > 0 || !p.Wait {
-			return takeResult{Entries: entries}, err
-		}
-		select {
-		case <-changed:
-		case <-work.ended.Done():
-			return takeResult{}, ended(p.Run, "ending")
-		case <-ctx.Done():
-			return takeResult{}, ctx.Err()
-		}
-	}
+	entries, err := c.take(ctx, work, p.After)
+	return takeResult{Entries: entries}, err
 }
 
 // take lands the messages steered into the run, unless a call is open, and

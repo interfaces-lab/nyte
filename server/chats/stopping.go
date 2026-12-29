@@ -679,6 +679,11 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, fir
 func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) ([]Withdrawn, error) {
 	if run.Status.Stopping() && end.outcome != store.RunStopped {
 		end.outcome, end.reason, end.failure = store.RunStopped, "", ""
+	} else if run.InnerError != nil && end.outcome != store.RunStopped {
+		end.outcome, end.reason, end.failure = store.RunFailed, *run.InnerError, ""
+		if end.reason == "" {
+			end.outcome = store.RunCompleted
+		}
 	}
 	chat, err := requireChat(ctx, tx, run.Chat)
 	if err != nil {

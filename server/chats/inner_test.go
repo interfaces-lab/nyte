@@ -162,6 +162,81 @@ func TestASubagentCutOffWithItsAgentFailsAndItsParentIsTold(t *testing.T) {
 	}
 }
 
+func TestARestartKeepsSubagentOutcomesWhileTheirReportsWait(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	done := s.engine.Delegate(params{"chat": s.chat, "task": "one", "background": true})
+	done.Reply("one is done")
+	done.Call("runs.outcome", params{}).AssertOK()
+	failed := s.engine.Delegate(params{"chat": s.chat, "task": "two", "background": true})
+	failed.Call("runs.outcome", params{"error": "two failed"}).AssertOK()
+	heard := s.engine.Delegate(params{"chat": s.chat, "task": "three", "background": true})
+	heard.Reply("already heard")
+	heard.Call("runs.outcome", params{}).AssertOK()
+	heard.Call("runs.finish", params{"told": true}).AssertOK()
+	heard.End().AssertOK()
+	if got := s.takes(); len(got) > 0 {
+		t.Fatalf("the parent received reports before it asked for them: %q", got)
+	}
+
+	s.Restart()
+
+	s.Owner().Call("chats.read", params{"chat": done.Chat}).JSON().Equals("runs.0.status", "completed")
+	s.Owner().Call("chats.read", params{"chat": failed.Chat}).JSON().Equals("runs.0.status", "failed").Equals("runs.0.error", "two failed")
+	resumed := enginetest.New(s.App).Claim()
+	resumed.Equals("run.id", s.held.ID)
+	if got := history(resumed); !slices.Equal(got, []string{"user: go", "user: one is done", "user: Failed: two failed"}) {
+		t.Errorf("after restart the parent received %q, want each outstanding report once", got)
+	}
+}
+
+func TestOnlyTheEngineHoldingASubagentCanRecordItsOutcome(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	s.held.Append(called("p1", "read")).AssertOK()
+	s.held.Call("runs.outcome", params{}).AssertCode("bad_request")
+	s.held.Respond("p1", "read it")
+	child := s.engine.Delegate(params{"chat": s.chat, "task": "look", "background": true})
+	enginetest.New(s.App).Call("runs.outcome", params{"run": child.ID}).AssertCode("denied")
+	child.Append(called("c1", "read")).AssertOK()
+	child.Call("runs.outcome", params{}).AssertCode("conflict")
+	child.Respond("c1", "read it")
+	child.Reply("looked")
+	child.Call("runs.outcome", params{}).AssertOK()
+	child.Call("runs.outcome", params{"error": "late failure"}).AssertOK()
+	child.Drop()
+
+	s.Owner().Call("chats.read", params{"chat": child.Chat}).JSON().Equals("runs.0.status", "completed")
+	if got := s.takes(); !slices.Equal(got, []string{"looked"}) {
+		t.Errorf("after a dropped claim the parent received %q, want the first outcome", got)
+	}
+	child.Call("runs.outcome", params{}).AssertCode("ended")
+}
+
+func TestStoppingASubagentWithAPendingReportStillStopsIt(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	child := s.engine.Delegate(params{"chat": s.chat, "task": "look", "background": true})
+	child.Reply("looked")
+	child.Call("runs.outcome", params{}).AssertOK()
+	s.Owner().Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
+	child.End().AssertOK()
+
+	s.Owner().Call("chats.read", params{"chat": child.Chat}).JSON().Equals("runs.0.status", "stopped")
+	if got := s.takes(); len(got) > 0 {
+		t.Errorf("the parent received %q from the stopped subagent", got)
+	}
+}
+
 func TestAnAgentWaitingOnASubagentIsToldOnceThatARestartCutItOff(t *testing.T) {
 	t.Parallel()
 

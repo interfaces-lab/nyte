@@ -292,8 +292,11 @@ SELECT * FROM runs INDEXED BY runs_status WHERE status IN ('running', 'stopping'
 SELECT * FROM runs INDEXED BY runs_status WHERE status IN ('queued', 'running', 'stopping') ORDER BY id;
 
 -- name: SetRunStatus :exec
-UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
+UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), inner_error = NULL, ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
 WHERE id = sqlc.arg(id);
+
+-- name: SetInnerOutcome :exec
+UPDATE runs SET inner_error = sqlc.arg(reason) WHERE id = sqlc.arg(id) AND inner_error IS NULL;
 
 -- name: RetryRun :exec
 UPDATE runs SET status = 'queued', error = '', failure = '', resets_at = '', ended_at = '', created_at = sqlc.arg(created_at),
@@ -331,6 +334,21 @@ UPDATE runs SET external = 1 WHERE id = sqlc.arg(id);
 SELECT created_at, chat, provider, model, usage FROM runs INDEXED BY runs_spent
 WHERE usage != '' AND copied = 0 AND created_at >= sqlc.arg(since) AND created_at < sqlc.arg(until)
 ORDER BY created_at;
+
+-- name: SpendingBelow :many
+WITH RECURSIVE subtree (id) AS (
+	SELECT chats.id FROM chats WHERE chats.id = sqlc.arg(chat)
+	UNION
+	SELECT chats.id FROM chats JOIN subtree ON chats.parent = subtree.id
+)
+SELECT runs.created_at, runs.chat, runs.provider, runs.model, runs.usage
+FROM subtree CROSS JOIN runs ON runs.chat = subtree.id
+WHERE runs.usage != '' AND runs.copied = 0 AND runs.created_at >= sqlc.arg(since) AND runs.created_at < sqlc.arg(until)
+ORDER BY runs.created_at;
+
+-- name: Origins :many
+SELECT chats.id, chats.parent, chats.title, chats.folder, chats.project_folder FROM chats
+WHERE chats.id IN (sqlc.slice(chats)) AND NOT EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id);
 
 -- name: FirstSpent :one
 SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs INDEXED BY runs_spent WHERE usage != '' AND copied = 0;

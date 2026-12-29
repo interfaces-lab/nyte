@@ -396,6 +396,29 @@ func toolsFrom(raw string) ([]string, error) {
 	return tools, err
 }
 
+// Origin is where a chat came from: the chat it was started from, unless the
+// owner started it, and what names it.
+type Origin struct {
+	ID      id.Chat
+	Parent  *id.Chat
+	Title   string
+	Folder  string
+	Project string
+}
+
+// Origins reads where each of the chats came from, leaving out deleted ones.
+func Origins(ctx context.Context, from Reader, chats []id.Chat) ([]Origin, error) {
+	origins := make([]Origin, 0, len(chats))
+	err := inBatches(chats, func(batch []id.Chat) error {
+		rows, err := from.queries().Origins(ctx, batch)
+		for _, row := range rows {
+			origins = append(origins, Origin{ID: row.ID, Parent: row.Parent, Title: row.Title, Folder: row.Folder, Project: row.ProjectFolder})
+		}
+		return err
+	})
+	return origins, err
+}
+
 func timestamp(at time.Time) string {
 	return at.UTC().Format(time.RFC3339Nano)
 }

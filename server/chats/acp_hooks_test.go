@@ -239,29 +239,39 @@ func TestRunsContinueAndMultiRunViews(t *testing.T) {
 	}
 }
 
-func TestRunsTakeWait(t *testing.T) {
+func TestRunsWaitLeavesSteersInInboxUntilTake(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
 	first := s.say("start", "")
 	s.claims()
 
-	waiting := s.held.Watch("runs.take", params{"after": first, "wait": true})
+	waiting := s.held.Watch("runs.wait", params{})
 	s.say("mid-turn steer", "steer")
-	waiting.End().JSON().Count("entries", 1).Equals("entries.0.message.parts.0.text", "mid-turn steer")
+	waiting.End().AssertOK()
+
+	if seen := s.read(s.chat); seen.Head != first || len(seen.Inbox) != 1 {
+		t.Fatalf("after runs.wait head = %s inbox = %+v, want head %s and 1 waiting steer", seen.Head, seen.Inbox, first)
+	}
+	reply := s.held.Reply("before steer")
+	taken := s.held.Call("runs.take", params{"after": reply}).Decode[[]entry]("entries")
+	if len(taken) != 1 || taken[0].Message.text() != "mid-turn steer" {
+		t.Fatalf("taken entries = %+v, want mid-turn steer after reply", taken)
+	}
 
 	call := s.held.Append(enginetest.ToolCall("call-1", "shell", params{"command": "echo hi"})).String("entry.id")
 	s.say("steer after tool", "steer")
 
-	waitingAfterTool := s.held.Watch("runs.take", params{"after": call, "wait": true})
+	waitingAfterTool := s.held.Watch("runs.wait", params{})
 	s.held.Respond("call-1", "hi")
+	waitingAfterTool.End().AssertOK()
 
-	afterTool := waitingAfterTool.End().Decode[[]entry]("entries")
+	afterTool := s.held.Call("runs.take", params{"after": call}).Decode[[]entry]("entries")
 	if len(afterTool) < 2 || afterTool[len(afterTool)-1].Message.text() != "steer after tool" {
 		t.Fatalf("afterTool entries = %+v, want tool result + steer after tool", afterTool)
 	}
 
-	stopped := s.held.Watch("runs.take", params{"after": afterTool[len(afterTool)-1].ID, "wait": true})
+	stopped := s.held.Watch("runs.wait", params{})
 	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).AssertOK()
 	stopped.End().AssertCode(api.CodeEnded)
 }

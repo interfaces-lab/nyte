@@ -53,6 +53,7 @@ type publishParams struct {
 type engine struct {
 	service *api.Service
 	refresh api.Callback[api.None, api.None, api.None]
+	limits  api.Callback[api.None, api.None, api.None]
 	update  api.Callback[updateAgentParams, api.None, updateAgentResult]
 	choose  api.Callback[accountParams, api.None, api.None]
 	rename  api.Callback[renameParams, api.None, api.None]

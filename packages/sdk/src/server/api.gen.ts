@@ -2203,6 +2203,12 @@ export interface Methods {
       titled: boolean;
     };
   };
+  "chats.unwatched": {
+    params: {
+      chat: IdChat;
+    };
+    result: {};
+  };
   "chats.update": {
     params: {
       pinned?: boolean;
@@ -3733,6 +3739,10 @@ export interface Methods {
       }[];
     };
   };
+  "models.refresh_limits": {
+    params: {};
+    result: {};
+  };
   "models.set_default": {
     params: {
       model?: StoreModel;
@@ -4151,6 +4161,13 @@ export interface Methods {
     };
     result: {};
   };
+  "runs.outcome": {
+    params: {
+      run: IdRun;
+      error?: string;
+    };
+    result: {};
+  };
   "runs.progress": {
     params: {
       run: IdRun;
@@ -4226,11 +4243,16 @@ export interface Methods {
     params: {
       run: IdRun;
       after: IdEntry;
-      wait?: boolean;
     };
     result: {
       entries: ChatsEntry[];
     };
+  };
+  "runs.wait": {
+    params: {
+      run: IdRun;
+    };
+    result: {};
   };
   "secrets.list": {
     params: {};
@@ -4615,6 +4637,7 @@ export interface Methods {
   };
   "usage.list": {
     params: {
+      chat?: IdChat;
       since?: string;
       until?: string;
       zone?: string;
@@ -4818,6 +4841,10 @@ export interface Services {
       params: {};
       result: {};
     };
+    "models.refresh_limits": {
+      params: {};
+      result: {};
+    };
     "models.update_agent": {
       params: {
         provider: string;
@@ -5008,6 +5035,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "ordered": true
   },
   "chats.title": {},
+  "chats.unwatched": {
+    "repeatable": true
+  },
   "chats.update": {
     "ordered": true
   },
@@ -5227,7 +5257,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "desks.change": {
     "since": 3,
     "params": {
-      "expect": 37
+      "expect": 39
     },
     "ordered": true
   },
@@ -5464,6 +5494,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "models.refresh": {},
+  "models.refresh_limits": {
+    "since": 41
+  },
   "models.set_default": {},
   "models.set_enabled": {},
   "models.set_listing": {},
@@ -5574,6 +5607,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "runs.keep": {
     "repeatable": true
   },
+  "runs.outcome": {
+    "repeatable": true
+  },
   "runs.progress": {},
   "runs.read": {
     "repeatable": true
@@ -5592,6 +5628,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "runs.take": {},
+  "runs.wait": {
+    "repeatable": true
+  },
   "secrets.list": {
     "repeatable": true
   },
@@ -5662,7 +5701,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "terminals.connect": {
     "params": {
-      "stream_history": 37
+      "stream_history": 39
     }
   },
   "terminals.input": {},
@@ -5707,6 +5746,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "usage.list": {
+    "params": {
+      "chat": 40
+    },
     "repeatable": true
   },
   "work.list": {
@@ -5743,4 +5785,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":38,"oldestServer":0} as const;
+export const api = {"revision":41,"oldestServer":0} as const;

@@ -148,6 +148,8 @@ func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change
 }
 
 func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap *api.Snapshotter[Change]) (api.None, error) {
+	leaveChat := c.viewing(p.Chat)
+	defer leaveChat()
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
@@ -183,6 +185,45 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap 
 			return api.None{}, ctx.Err()
 		}
 	}
+}
+
+type viewers struct {
+	count int
+	gone  chan struct{}
+}
+
+func (c *Chats) viewing(chat id.Chat) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v := c.viewers[chat]
+	if v == nil {
+		v = &viewers{gone: make(chan struct{})}
+		c.viewers[chat] = v
+	}
+	v.count++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		v.count--
+		if v.count == 0 {
+			delete(c.viewers, chat)
+			close(v.gone)
+		}
+	}
+}
+
+func (c *Chats) unwatched(ctx context.Context, _ api.Engine, p chatParams) (api.None, error) {
+	c.mu.Lock()
+	v := c.viewers[p.Chat]
+	c.mu.Unlock()
+	if v != nil {
+		select {
+		case <-v.gone:
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		}
+	}
+	return api.None{}, nil
 }
 
 // from is the chat from the turn a watch began at, or from the start of a new

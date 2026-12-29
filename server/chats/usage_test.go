@@ -73,6 +73,26 @@ func TestUsageCountsEachRunOnceTowardTheChatTheOwnerStarted(t *testing.T) {
 	s.Owner().Call("usage.list", params{"since": "yesterday"}).AssertCode(api.CodeBadRequest)
 }
 
+func TestUsageOfOneChatCountsItsTreeAndNoOtherChat(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.spend(s.chat, 0.01)
+	side := s.side(s.chat)
+	s.spend(side, 0.02)
+	other := newID("chat")
+	s.Owner().Call("chats.create", params{"id": other}).AssertOK()
+	s.spend(other, 0.04)
+
+	read := s.Owner().Call("usage.list", params{"zone": "UTC", "chat": s.chat}).Decode[usageList]("")
+	if len(read.Entries) != 1 || read.Entries[0].Chat != s.chat || math.Abs(read.Entries[0].Usage.Cost-0.03) > 1e-9 {
+		t.Errorf("the chat's usage has the entries %+v, want its run and its side chat's added up, and no other chat's", read.Entries)
+	}
+	if len(read.Chats) != 1 || read.Chats[0].ID != s.chat {
+		t.Errorf("the chat's usage names the chats %+v, want only %s", read.Chats, s.chat)
+	}
+}
+
 func TestUsageCountsWhatNoMessageCarries(t *testing.T) {
 	t.Parallel()
 
