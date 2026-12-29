@@ -388,6 +388,18 @@ SOFTWARE.
   adapted from `packages/provider-core/src/server/maintenanceResolver.ts`,
   `apps/server/src/provider/providerMaintenanceRunner.ts` and
   `apps/server/src/provider/ProviderAutoUpdate.ts` at commit `f7cea306`.
+- Reading `agy usage --json` in `packages/agent/src/plan-limits.ts` is adapted from
+  `apps/server/src/provider/antigravityUsageLimits.ts` at commit `861a2335`.
+- The Grok Build harness in `packages/agent/src/harness/grok-build*.ts` adapts
+  `packages/provider-cursor` at commit `03812a3f`: the guard against the
+  rejections `@cursor/sdk` leaves unhandled and the `useHttp1ForAgent` setting
+  (`CursorSdk.ts`), the worker's handling of a send, a steer and a cancel
+  (`CursorAgentSdkWorker.ts`), reading the catalog, the key's owner and the
+  plan's usage (`CursorSdkCatalog.ts`, `usageLimits.ts`), the run parameters and
+  Max Mode (`sdkModel.ts`), the sign-in's failure messages (`auth.ts`), telling
+  a transport failure from an answer (`transportFailure.ts`), and the setting
+  sources, usage-limit codes and blocked MCP servers (`adapter.ts`,
+  `CursorAgentSdk.ts`).
 - The delayed, rate-limited reload of a crashed window in
   `apps/desktop/src/main/renderer-recovery.ts` is adapted from
   `DesktopWindow.ts`.

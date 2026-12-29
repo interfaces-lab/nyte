@@ -45,6 +45,7 @@ async function fakeApp(root: string, program = RUNS): Promise<string> {
     "nyte-tui",
     "nyte-agent.cjs",
     "codemode-worker.cjs",
+    "grok-build-worker.cjs",
     "quickjs.wasm",
   ]) {
     await writeFile(join(contents, "Resources", name), name);
@@ -82,6 +83,7 @@ async function entries(folder: string): Promise<string[]> {
 const STAGE = [
   "codemode-worker.cjs",
   "extensions",
+  "grok-build-worker.cjs",
   "nyte",
   "nyte-agent.cjs",
   "nyte-tui",

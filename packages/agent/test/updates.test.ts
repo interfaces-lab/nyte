@@ -139,6 +139,46 @@ test("a release is installed by itself once it has been out for a day and no age
   await sweepsTo("0.101.0");
 });
 
+test("a copy Nyte keeps itself is listed once installed, and updated by installing it again", async () => {
+  const closing = new AbortController();
+  let version: string | undefined;
+  const own: UpdatableAgent = {
+    id: "grok-build",
+    name: "Grok Build",
+    copy: {
+      version: () => version,
+      command: "npm install @cursor/sdk@^1.7.0",
+      latest: async () => "1.8.0",
+      async install() {
+        version = "1.8.0";
+      },
+    },
+  };
+  const updates = createAgentUpdates({
+    agents: [own],
+    env: {},
+    signal: closing.signal,
+    log: () => undefined,
+    working: () => false,
+    release: async () => undefined,
+    replaced: async () => undefined,
+    changed: () => undefined,
+    drainMs: 0,
+  });
+
+  onTestFinished(() => closing.abort());
+  await updates.check(own);
+  expect(updates.status(own.id)).toBeUndefined();
+  version = "1.6.0";
+  await updates.check(own);
+  expect(updates.status(own.id)).toEqual({
+    version: "1.6.0",
+    update: { latest: "1.8.0", command: "npm install @cursor/sdk@^1.7.0", runs: true },
+  });
+  expect(await updates.update(own)).toBe("1.8.0");
+  expect(updates.status(own.id)).toEqual({ version: "1.8.0" });
+});
+
 test("a newer release starts the day again, and one that fails twice is left", async () => {
   const { updates, machine, told } = installed("0.98.0");
   const attempts = (): number => told.filter((said) => said === "Running claude update").length;

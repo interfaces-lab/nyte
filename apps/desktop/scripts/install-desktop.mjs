@@ -51,6 +51,7 @@ const CLI = [
   "codemode-worker.cjs",
   "quickjs.wasm",
   "extensions",
+  "grok-build-worker.cjs",
 ];
 
 const SEEDED = [

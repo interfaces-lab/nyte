@@ -23,6 +23,7 @@ const STAGED = [
   "nyte-tui",
   "nyte-agent.cjs",
   "codemode-worker.cjs",
+  "grok-build-worker.cjs",
   "quickjs.wasm",
   "extensions",
   "ui",

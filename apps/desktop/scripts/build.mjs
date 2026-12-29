@@ -133,6 +133,7 @@ const missing = [
         "nyte.version",
         "nyte-agent.cjs",
         "codemode-worker.cjs",
+        "grok-build-worker.cjs",
         "quickjs.wasm",
         "extensions",
       ].map((name) => [join(cliFrom, name), `copy it into ${cliFrom}`])
@@ -141,10 +142,13 @@ const missing = [
     ? [
         [join(desktopRoot, "..", "tui", "dist", "nyte-tui"), "pnpm build:tui"],
         [join(serverRoot, "nyte"), "pnpm build:server"],
-        ...["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm", "extensions"].map((name) => [
-          join(agentDist, name),
-          "pnpm --dir packages/agent build",
-        ]),
+        ...[
+          "nyte-agent.cjs",
+          "codemode-worker.cjs",
+          "grok-build-worker.cjs",
+          "quickjs.wasm",
+          "extensions",
+        ].map((name) => [join(agentDist, name), "pnpm --dir packages/agent build"]),
       ]
     : []),
 ].find(([path]) => compiled && !existsSync(path));

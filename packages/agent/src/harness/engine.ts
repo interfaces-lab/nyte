@@ -30,6 +30,7 @@ import type { Turn } from "../turn.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
 import { readStart, trackGiven } from "./given.ts";
+import { grokBuild } from "./grok-build.ts";
 import { handOff } from "./handoff.ts";
 import type {
   FolderTrust,
@@ -114,6 +115,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): HarnessEngine
   const harnesses = options.harnesses ?? [
     claudeCode(),
     codex(),
+    grokBuild({
+      folder: path.join(options.nyteHome ?? path.join(home, ".nyte"), "agent", "grok-build"),
+      env,
+    }),
   ];
   const warmPool = createWarmPool<Opened>(options.idleMs);
   const { link } = options;

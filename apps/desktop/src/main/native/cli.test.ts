@@ -14,7 +14,12 @@ async function bundle(root: string, version: string): Promise<string> {
     await chmod(join(resources, name), 0o755);
   }
 
-  for (const name of ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"]) {
+  for (const name of [
+    "nyte-agent.cjs",
+    "codemode-worker.cjs",
+    "grok-build-worker.cjs",
+    "quickjs.wasm",
+  ]) {
     await writeFile(join(resources, name), name);
   }
 

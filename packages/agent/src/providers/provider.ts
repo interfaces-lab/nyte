@@ -74,6 +74,7 @@ export interface ProviderEngine {
 export const AGENT_NAMES: ReadonlyMap<string, string> = new Map([
   ["claude-code", "the Claude Code harness"],
   ["codex-cli", "the Codex harness"],
+  ["grok-build", "the Grok Build harness"],
   ["antigravity", "the Antigravity agent"],
   ["opencode-acp", "the OpenCode agent"],
 ]);
