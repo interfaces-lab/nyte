@@ -70,6 +70,11 @@ export const doc: ComponentDoc<typeof import("./select.tsx")> = {
           },
           default: "standard",
         },
+        pill: {
+          description:
+            "Fully rounded ends instead of the size's corner radius. For a select that sits beside pill buttons.",
+          default: false,
+        },
         "aria-invalid": {
           description: "Marks the value as invalid. The trigger turns red to match.",
           type: 'boolean | "true" | "false" | "grammar" | "spelling"',

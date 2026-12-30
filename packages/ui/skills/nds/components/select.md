@@ -50,6 +50,7 @@ An outlined button that shows the current value and a chevron that turns when th
 - `width` (`"standard" | "wide"`, default `"standard"`): How wide the trigger can grow before its value is cut off.
   - `"standard"`: Up to 180px.
   - `"wide"`: Up to the full width of its container.
+- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius. For a select that sits beside pill buttons.
 - `aria-invalid` (`boolean | "true" | "false" | "grammar" | "spelling"`): Marks the value as invalid. The trigger turns red to match.
 - `xstyle` (`ButtonLayout`, web only): StyleX styles for the trigger's place in a layout, such as margin or width.
 

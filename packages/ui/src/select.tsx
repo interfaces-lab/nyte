@@ -275,6 +275,7 @@ export function SelectGroup({
 export function SelectTrigger({
   size = "md",
   width = "standard",
+  pill = false,
   children,
   xstyle,
   className,
@@ -283,6 +284,7 @@ export function SelectTrigger({
 }: Omit<SelectPrimitive.Trigger.Props, "className" | "style" | "render"> &
   Pick<PickerTriggerProps, "width" | "xstyle" | "className" | "style"> & {
     readonly size?: SelectTriggerSize;
+    readonly pill?: boolean;
   }): ReactElement {
   const invalid = Boolean(rest["aria-invalid"] && rest["aria-invalid"] !== "false");
   const markerClass = props(selectTrigger).className;
@@ -294,6 +296,7 @@ export function SelectTrigger({
       {...rest}
       {...buttonStyle("outline", size, {
         iconEnd: "chevron-down",
+        pill,
         tone: invalid ? "danger" : "neutral",
         xstyle: [styles.trigger, triggerWidths[width], invalid && styles.triggerInvalid, xstyle],
         className: triggerClassName,

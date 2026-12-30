@@ -225,7 +225,7 @@ export const restyleContracts = {
     file: "packages/ui/src/toggle.tsx",
     options: ["size", "indicator", "tone", "iconOnly", "pill"],
   },
-  SelectTrigger: { ...button, options: ["size", "width"] },
+  SelectTrigger: { ...button, options: ["size", "width", "pill"] },
   AutocompleteTrigger: { ...button, options: ["width"] },
   ButtonGroup: sized("packages/ui/src/button.tsx"),
   "SplitButton.Root": sized("packages/ui/src/button.tsx"),
