@@ -20,9 +20,16 @@ Import base styles, font, and compiled component CSS once at the application roo
 @import "@nyte-ai/ui/ui.css";
 ```
 
-`base.css` resets defaults and sets the UI font. `ui.css` contains compiled component styles in the `nyte-ui` cascade layer and exposes all tokens as CSS custom properties (`--nyte-content-primary`, `--nyte-bg-base`, etc.). No StyleX compiler is required in the consuming app, and unlayered CSS overrides both files.
+`base.css` resets defaults and sets the UI font. `ui.css` contains compiled component styles in the `nyte-ui` cascade layer and exposes tokens in the `nyte-theme` layer as CSS custom properties (`--nyte-content-primary`, `--nyte-bg-base`, etc.). No StyleX compiler is required in the consuming app, and unlayered CSS overrides both files.
 
-For Tailwind CSS 4 projects, also import `@nyte-ai/ui/styles/tailwind.css` to map tokens into the Tailwind theme.
+For Tailwind CSS 4, declare the layer order before importing Tailwind. App StyleX rules override component defaults. Tailwind utilities override both and read the same theme variables.
+
+```css
+@layer properties, reset, theme, base, nyte-ui, nyte-theme, nyte-app, components, utilities;
+@import "tailwindcss";
+@import "@nyte-ai/ui/styles/tailwind.css";
+@import "@nyte-ai/ui/ui.css";
+```
 
 ## Components
 
@@ -67,6 +74,10 @@ import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 ### StyleX source builds
 
 Apps with a StyleX compiler can compile components from source. Enable the `nyte-source` resolve condition, register the plugins from `@nyte-ai/ui/stylex` (e.g. `stylex.vite()`), omit `ui.css`, and import tokens from `@nyte-ai/ui/styles/vars.stylex`, `@nyte-ai/ui/styles/schema.stylex`, and `@nyte-ai/ui/styles/text.stylex`.
+
+In the Nyte checkout, run `node packages/ui/scripts/build-stylex.mjs` after `pnpm install` to build the pinned Meta StyleX compiler with Git and Rust 1.97 or later. Restart dev servers after building. Vite, Rollup and esbuild use the local addon until the UI package's `node_modules` is removed. Without the addon, source builds use the installed StyleX Babel compiler.
+
+Run `node --test packages/ui/test/stylex.test.mjs` with Playwright Chromium installed to verify the cascade.
 
 ## React Native and iOS
 
