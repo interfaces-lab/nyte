@@ -16,6 +16,9 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { Input } from "@nyte-ai/ui/input";
@@ -457,6 +460,7 @@ export function ProviderRow({
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
+          <MenuSeparator />
         </MenuGroup>
       ) : (
         active !== undefined && (
@@ -477,20 +481,29 @@ export function ProviderRow({
           Rename Account…
         </MenuItem>
       )}
-      {!agent && (
-        <MenuGroup>
-          <MenuGroupLabel>Add Account</MenuGroupLabel>
-          {flows.map((flow) => (
-            <MenuItem key={flow.method} onClick={() => signIn(flow.method)}>
-              {signInLabel(flow.name)}
-            </MenuItem>
-          ))}
-          {apiKey !== undefined && (
-            <MenuItem icon="key" onClick={addKey}>
-              Add API Key…
-            </MenuItem>
-          )}
-        </MenuGroup>
+      {agent ? undefined : provider.sign_in.length === 1 ? (
+        <MenuItem
+          icon="plus"
+          onClick={() => (browser === undefined ? addKey() : signIn(browser.method))}
+        >
+          Add Account…
+        </MenuItem>
+      ) : (
+        <MenuSub>
+          <MenuSubTrigger icon="plus">Add Account</MenuSubTrigger>
+          <MenuSubContent finalFocus={() => keyField.current ?? true}>
+            {flows.map((flow) => (
+              <MenuItem key={flow.method} layout="plain" onClick={() => signIn(flow.method)}>
+                {signInLabel(flow.name)}
+              </MenuItem>
+            ))}
+            {apiKey !== undefined && (
+              <MenuItem layout="plain" onClick={addKey}>
+                Add API Key…
+              </MenuItem>
+            )}
+          </MenuSubContent>
+        </MenuSub>
       )}
       <MenuSeparator />
       <MenuItem
@@ -732,7 +745,7 @@ export function ProvidersSettings({
       ? installableAgents.filter(({ id }) => !catalog.providers.some((each) => each.id === id))
       : [];
   const rows = (providers: typeof catalog.providers): ReactElement => (
-    <div {...props(settingsPatterns.group, styles.providerList)}>
+    <div {...props(settingsPatterns.group)}>
       {providers.map((provider) => (
         <ProviderRow
           key={provider.id}
@@ -791,7 +804,7 @@ export function ProvidersSettings({
       )}
       <section aria-label="Providers" {...props(settingsPatterns.section)}>
         <div {...props(styles.sectionBar)}>
-          <div {...props(settingsPatterns.sectionHeader)}>
+          <div {...props(settingsPatterns.sectionHeader, styles.sectionBarTitle)}>
             <h2 {...props(settingsPatterns.sectionTitle)}>Providers</h2>
           </div>
           <Button

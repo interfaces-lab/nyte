@@ -46,13 +46,8 @@ const styles = create({
     overflowWrap: "anywhere",
   },
   status: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    color: role.contentSecondary,
     whiteSpace: "nowrap",
   },
-  dot: { width: 6, height: 6, borderRadius: radius.pill, backgroundColor: "currentColor" },
   control: {
     display: "inline-flex",
     justifyContent: "flex-end",
@@ -80,20 +75,11 @@ export function ConnectionStatus({
   tone,
   children,
 }: {
-  tone: "on" | "off" | "warn" | "err";
+  tone: "warn" | "err";
   children: ReactNode;
 }): ReactElement {
   return (
-    <span
-      {...props(
-        text.sm,
-        tone === "on" && intent.success,
-        tone === "warn" && intent.warning,
-        tone === "err" && intent.danger,
-        styles.status,
-      )}
-    >
-      <span aria-hidden="true" {...props(styles.dot)} />
+    <span {...props(text.sm, tone === "warn" ? intent.warning : intent.danger, styles.status)}>
       {children}
     </span>
   );
@@ -116,9 +102,9 @@ export function ConnectionMenu({
     <Menu>
       <MenuTrigger
         render={
-          <Button loading={loading} disabled={disabled}>
+          <Button variant="outline" pill loading={loading} disabled={disabled}>
             <span {...props(srOnly)}>{label}: </span>
-            <ConnectionStatus tone="on">Connected</ConnectionStatus>
+            Connected
             <Icon name="chevron-down" size="xs" />
           </Button>
         }

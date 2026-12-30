@@ -66,6 +66,9 @@
 - The model picker opens with the current model just below Starred unless it’s already starred. The order stays fixed while the picker is open.
 - Grok Build is an agent in Settings › Models. Sign in with Grok Build in the browser, or paste an API key; `CURSOR_API_KEY` in the server's environment works too. The first sign-in or chat installs `@cursor/sdk` with npm into `~/.nyte/agent/grok-build`, and Settings › Models updates it like Claude Code and Codex. Its models list their effort levels and Fast mode, Settings › Usage shows the plan's monthly usage, and a Task subagent's work shows in a chat of its own. It runs in full access, and leaves out an untrusted folder's own Cursor settings.
 - `/rename` and a title renames the chat. Without a title it opens the name in the pane's header.
+- The menus and buttons in Settings share one pill shape. A provider's Connected menu in Settings › Models is a pill like the Models button beside it, without the green dot.
+- The Connected menu in Settings › Models has one **Add Account** item, which opens the ways to sign in when there are several. Grok Build is offered in Add Provider, and has a row once it is installed or signed in.
+- Settings › Models calls the ChatGPT account ChatGPT. It was called Codex, like the Codex app in the same list.
 
 ### iPhone
 

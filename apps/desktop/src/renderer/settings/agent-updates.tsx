@@ -101,7 +101,7 @@ export function AgentUpdates({
   return (
     <section aria-label="Agent updates" {...props(settingsPatterns.section)}>
       <div {...props(styles.sectionBar)}>
-        <div {...props(settingsPatterns.sectionHeader)}>
+        <div {...props(settingsPatterns.sectionHeader, styles.sectionBarTitle)}>
           <h2 {...props(settingsPatterns.sectionTitle)}>Agent Updates</h2>
         </div>
         {agents.length > 1 && (
@@ -116,7 +116,7 @@ export function AgentUpdates({
           </Button>
         )}
       </div>
-      <div {...props(settingsPatterns.group, styles.providerList)}>
+      <div {...props(settingsPatterns.group)}>
         {agents.map(
           (agent) =>
             agent.update !== undefined && (

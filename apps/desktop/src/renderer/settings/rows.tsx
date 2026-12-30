@@ -222,7 +222,7 @@ export function OptionSelect<T extends string>({
         if (next !== null) onValueChange(next);
       }}
     >
-      <SelectTrigger aria-label={label} width={width} xstyle={xstyle}>
+      <SelectTrigger pill aria-label={label} width={width} xstyle={xstyle}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent align="end">

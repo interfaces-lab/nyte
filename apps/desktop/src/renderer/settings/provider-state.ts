@@ -9,6 +9,19 @@ export function providerState(provider: ModelsProvider): ProviderState {
   return provider.configured ? "connected" : "disconnected";
 }
 
+function agentToInstall(provider: ModelsProvider): boolean {
+  return (
+    provider.kind === "harness" &&
+    providerState(provider) === "disconnected" &&
+    provider.sign_in.length > 0 &&
+    provider.version === undefined
+  );
+}
+
+function nameByAccount(provider: ModelsProvider): ModelsProvider {
+  return provider.id === "openai-codex" ? { ...provider, name: "ChatGPT" } : provider;
+}
+
 export interface ProviderGroups {
   readonly added: readonly ModelsProvider[];
   readonly suggested: readonly ModelsProvider[];
@@ -17,12 +30,17 @@ export interface ProviderGroups {
   readonly agents: readonly ModelsProvider[];
 }
 
+/** Splits what the page lists from what Add Provider offers, where an agent that Nyte installs stays until it is. */
 export function providerGroups(
-  all: readonly ModelsProvider[],
+  listed: readonly ModelsProvider[],
   suggestedIds: readonly string[],
 ): ProviderGroups {
+  const all = listed.map(nameByAccount);
   const providers = all.filter((provider) => !runsOwnLoop(provider.kind));
-  const addable = providers.filter((provider) => providerState(provider) === "disconnected");
+  const addable = [
+    ...providers.filter((provider) => providerState(provider) === "disconnected"),
+    ...all.filter(agentToInstall),
+  ];
 
   return {
     added: providers.filter((provider) => providerState(provider) !== "disconnected"),
@@ -30,7 +48,7 @@ export function providerGroups(
     rest: addable
       .filter((provider) => !suggestedIds.includes(provider.id))
       .toSorted((left, right) => left.name.localeCompare(right.name)),
-    harnesses: all.filter((provider) => provider.kind === "harness"),
+    harnesses: all.filter((provider) => provider.kind === "harness" && !agentToInstall(provider)),
     agents: all.filter((provider) => provider.kind === "acp"),
   };
 }

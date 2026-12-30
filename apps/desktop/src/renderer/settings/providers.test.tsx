@@ -332,3 +332,63 @@ test("an agent that is signed out is listed with where to sign in, and looked fo
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(looks()).toBe(2);
 });
+
+test("a connected provider's menu holds its account, one way in to adding another, and Disconnect", async () => {
+  const { sent, connection } = signInConnection([]);
+  const host = await render(connection, {
+    ...VIEW,
+    providers: [
+      provider("anthropic", "Anthropic", {
+        kind: "api",
+        sign_in: [
+          { method: "oauth", name: "Claude" },
+          { method: "api_key", name: "API key" },
+        ],
+        accounts: [{ id: "max", label: "Claude Pro or Max", method: "oauth", active: true }],
+      }),
+    ],
+  });
+  const items = (): readonly HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ];
+  const names = (): readonly string[] => items().map((item) => item.textContent.trim());
+  const choose = async (name: string): Promise<void> => {
+    await act(async () => items()[names().indexOf(name)]?.click());
+    await settle();
+  };
+
+  await press(host, "Anthropic: Connected");
+  expect(names()).toEqual(["Rename Account…", "Add Account", "Disconnect Provider"]);
+
+  await choose("Add Account");
+  expect(names()).toEqual(expect.arrayContaining(["Sign In…", "Add API Key…"]));
+
+  await choose("Sign In…");
+  expect(sent.find(({ method }) => method === "accounts.login")?.params).toMatchObject({
+    provider: "anthropic",
+    method: "oauth",
+  });
+});
+
+test("a provider with one way to sign in adds an account without a submenu", async () => {
+  const { connection } = signInConnection([]);
+  const host = await render(connection, {
+    ...VIEW,
+    providers: [
+      provider("anthropic", "Anthropic", {
+        kind: "api",
+        sign_in: [{ method: "api_key", name: "API key" }],
+        accounts: [{ id: "work", label: "Work", method: "api_key", active: true }],
+      }),
+    ],
+  });
+
+  await press(host, "Anthropic: Connected");
+  const add = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent.trim() === "Add Account…",
+  );
+
+  await act(async () => add?.click());
+  await settle();
+  expect(host.querySelector('input[aria-label="API key"]')).not.toBeNull();
+});

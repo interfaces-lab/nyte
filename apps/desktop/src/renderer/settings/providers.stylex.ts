@@ -5,19 +5,15 @@ import { settings } from "../theme/schema.stylex.ts";
 
 export const modelsSettingsStyles = create({
   providers: { display: "flex", flexDirection: "column", gap: settings.sectionGap },
-  providerList: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-  },
   problems: { display: "flex", flexDirection: "column", gap: space.s2 },
   problemProvider: { color: role.contentPrimary, fontFamily: type.fontMono },
   sectionBar: {
     display: "flex",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: space.s3,
   },
+  sectionBarTitle: { alignSelf: "center" },
   addDetail: { marginInlineStart: space.s2, color: role.contentTertiary },
   none: { paddingInline: space.s1 },
   providerTitle: {
@@ -40,7 +36,7 @@ export const modelsSettingsStyles = create({
     color: role.contentSecondary,
     fontWeight: type.weightRegular,
   },
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s1 },
+  controls: { display: "inline-flex", alignItems: "center", gap: space.s2 },
   modelPanel: {
     display: "flex",
     flexDirection: "column",

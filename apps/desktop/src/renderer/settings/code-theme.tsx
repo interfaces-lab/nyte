@@ -148,7 +148,7 @@ export function CodeThemeRow(): ReactElement {
             if (typeof next === "string") chooseCodeTheme(scheme, next);
           }}
         >
-          <SelectTrigger aria-label="Code theme" xstyle={settingsStyles.valueField}>
+          <SelectTrigger pill aria-label="Code theme" xstyle={settingsStyles.valueField}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">

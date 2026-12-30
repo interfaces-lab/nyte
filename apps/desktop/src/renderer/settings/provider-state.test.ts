@@ -59,13 +59,43 @@ test("the page lists the model providers the owner has, offers the rest in Add P
         sign_in: [{ method: "oauth", name: "Google account" }],
       }),
       provider("codex-cli", { kind: "harness", configured: true, sign_in: [] }),
+      provider("grok-build", { kind: "harness", name: "Grok Build" }),
     ],
     ["anthropic", "openai", "google", "codex-cli", "antigravity", "missing"],
   );
 
   expect(groups.added.map((entry) => entry.id)).toEqual(["google", "local", "scripted"]);
   expect(groups.suggested.map((entry) => entry.id)).toEqual(["anthropic", "openai"]);
-  expect(groups.rest.map((entry) => entry.id)).toEqual(["baseten", "xai"]);
+  expect(groups.rest.map((entry) => entry.id)).toEqual(["baseten", "grok-build", "xai"]);
   expect(groups.harnesses.map((entry) => entry.id)).toEqual(["claude-code", "codex-cli"]);
   expect(groups.agents.map((entry) => entry.id)).toEqual(["opencode-acp", "antigravity"]);
+});
+
+test("an agent that Nyte installs has a row once it is installed or signed in, also when it is signed out again", () => {
+  const listed = (change: Partial<ModelsProvider>): readonly string[] =>
+    providerGroups([provider("grok-build", { kind: "harness", ...change })], []).harnesses.map(
+      ({ id }) => id,
+    );
+
+  expect(listed({})).toEqual([]);
+  expect(listed({ configured: true })).toEqual(["grok-build"]);
+  expect(listed({ version: "1.0.0" })).toEqual(["grok-build"]);
+  expect(listed({ sign_in: [] })).toEqual(["grok-build"]);
+});
+
+test("the ChatGPT account and the Codex app have different names, connected or not", () => {
+  const names = (configured: boolean): readonly string[] => {
+    const { added, suggested, harnesses } = providerGroups(
+      [
+        provider("openai-codex", { kind: "api", name: "Codex", configured }),
+        provider("codex-cli", { kind: "harness", name: "Codex", configured: true, sign_in: [] }),
+      ],
+      ["openai-codex"],
+    );
+
+    return [...added, ...suggested, ...harnesses].map(({ name }) => name);
+  };
+
+  expect(names(true)).toEqual(["ChatGPT", "Codex"]);
+  expect(names(false)).toEqual(["ChatGPT", "Codex"]);
 });
