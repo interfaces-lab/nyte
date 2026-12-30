@@ -1,4 +1,4 @@
-import { glob, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 
 import { stylex } from "../stylex.mjs";
@@ -38,10 +38,7 @@ const layerStylesheet = {
     build.onEnd(async (result) => {
       if (result.errors.length > 0) return;
 
-      const collected = join(outdir, "stylex.css");
-      const css = await readFile(collected, "utf8");
-      await writeFile(join(outdir, "ui.css"), `@layer nyte-ui {\n${css}\n}\n`);
-      await rm(collected);
+      await rename(join(outdir, "stylex.css"), join(outdir, "ui.css"));
 
       for (const entry of entryPoints) {
         if (
@@ -85,11 +82,6 @@ const buildContext = await context({
   plugins: [
     stylex.esbuild({
       dev: false,
-      runtimeInjection: false,
-      treeshakeCompensation: true,
-      classNamePrefix: "nyte",
-      useCSSLayers: true,
-      propertyValidationMode: "throw",
       unstable_moduleResolution: { type: "commonJS", rootDir: packageRoot },
       lightningcssOptions: {
         targets: { chrome: 123 << 16, firefox: 120 << 16, safari: (17 << 16) | (5 << 8) },

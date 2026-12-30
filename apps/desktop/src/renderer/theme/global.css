@@ -1,4 +1,4 @@
-@layer base, priority1, priority2, priority3, priority4, priority5, priority6;
+@layer properties, reset, theme, base, nyte-ui, nyte-theme, nyte-app, components, utilities;
 
 @import "@nyte-ai/ui/styles/base.css";
 @import "@nyte-ai/ui/words/styles.css";

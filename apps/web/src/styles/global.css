@@ -1,4 +1,4 @@
-@layer properties, theme, base, priority1, priority2, priority3, priority4, priority5, priority6, components, utilities;
+@layer properties, reset, theme, base, nyte-ui, nyte-theme, nyte-app, components, utilities;
 @import "tailwindcss";
 @import "@nyte-ai/ui/styles/tailwind.css";
 @import "@fontsource-variable/inter/opsz.css";

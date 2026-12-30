@@ -1,90 +1,218 @@
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 import unplugin from "@stylexjs/unplugin";
 
-const COMPONENT_SOURCE = /[\\/](?:packages[\\/]ui|@nyte-ai[\\/]ui)[\\/]src[\\/]/;
+const local = createRequire(import.meta.url);
+const require = createRequire(local.resolve("@stylexjs/unplugin"));
+const { attachRollupHooks } = require("@stylexjs/unplugin/rollup");
+const { createEsbuildPlugin } = require("unplugin");
+const { transform: transformCss } = require("lightningcss");
+const native = existsSync(new URL("./node_modules/.stylex-rust", import.meta.url))
+  ? local("./node_modules/.stylex-rust")
+  : undefined;
+const compiler = native ?? require("@stylexjs/babel-plugin");
 
-const ATOMIC_PRIORITY = 1000;
+const uiSource = `${import.meta.dirname.replaceAll("\\", "/")}/src/`;
 
-const APP_OFFSET = 10_000;
+const THEME_SOURCE = /[\\/]styles[\\/](?:theme|tokens|roles)\.stylex\.ts(?:\?|$)/;
 
-const CONST_KEY_OVERPRICE = 3000 - 200;
+const layers =
+  "@layer properties, reset, theme, base, nyte-ui, nyte-theme, nyte-app, components, utilities;";
 
-const CONST_WRAPPERS = /^(?:var\(--[\w-]+\)\{)*/;
+/** Compiles UI and application styles into separate cascade layers for each bundler. */
+export const stylex = {
+  vite(options) {
+    const plugin = rollup(unplugin.vite(options), options);
+    return [settledStylesheet(plugin), plugin, shareCentralIconBase()];
+  },
+  rollup: (options) => rollup(unplugin.rollup(options), options),
+  esbuild: createEsbuildPlugin((options) => {
+    const plugin = integration(unplugin.raw(options, { framework: "esbuild" }), options);
+    return {
+      ...plugin,
+      esbuild: {
+        setup(build) {
+          build.onEnd(async (result) => {
+            if (result.errors.length) return;
+            const { absWorkingDir = process.cwd(), outdir, outfile } = build.initialOptions;
+            const css = plugin.__stylexCollectCss();
+            const existing = Object.keys(result.metafile?.outputs ?? {}).find((file) =>
+              file.endsWith(".css"),
+            );
+            if (existing) {
+              return appendFile(resolve(absWorkingDir, existing), `\n${css}`);
+            }
+            const dir = resolve(absWorkingDir, outdir ?? dirname(outfile ?? "."));
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, "stylex.css"), css);
+          });
+        },
+      },
+    };
+  }),
+};
 
-function assertAtRuleConsts(rules) {
-  for (const [, rule] of rules) {
-    if (rule.constKey == null) continue;
-    const value = String(rule.constVal);
-
-    if (!value.startsWith(":")) continue;
-
-    throw new Error(
-      `The defineConsts value "${value}" is a pseudo-class condition. ` +
-        "StyleX orders a const key like the condition it stands for only when it is an at-rule; write this condition as a literal key.",
-    );
-  }
-}
-
-function nyteStylexOrder({ types }) {
+function rollup(base, options) {
+  const plugin = attachRollupHooks(integration(base, options));
   return {
-    name: "nyte-stylex-order",
-    post(file) {
-      const rules = file.metadata.stylex;
-
-      if (!Array.isArray(rules)) return;
-      assertAtRuleConsts(rules);
-
-      const atomic = rules.filter(
-        ([name, rule, priority]) =>
-          name.startsWith("x") &&
-          rule.constKey == null &&
-          priority - constWrappers(rule.ltr) * CONST_KEY_OVERPRICE >= ATOMIC_PRIORITY,
-      );
-
-      if (atomic.length === 0) return;
-
-      if (COMPONENT_SOURCE.test(file.opts.filename ?? "")) {
-        renameComponentClasses(file, atomic, types);
-      } else {
-        for (const rule of atomic) rule[2] += APP_OFFSET;
+    ...plugin,
+    writeBundle(output, bundle) {
+      if (!Object.keys(bundle).some((name) => name.endsWith(".css"))) {
+        return plugin.writeBundle(output, bundle);
       }
     },
   };
 }
 
-function constWrappers(ltr) {
-  return ltr.match(CONST_WRAPPERS)[0].split("{").length - 1;
+function integration(plugin, options = {}) {
+  const {
+    lightningcssOptions,
+    useCSSLayers = true,
+    classNamePrefix = "x",
+    cssInjectionTarget: _cssInjectionTarget,
+    devMode: _devMode,
+    externalPackages: _externalPackages,
+    devPersistToDisk: _devPersistToDisk,
+    babelConfig,
+    ...settings
+  } = options;
+  const config = {
+    dev: process.env.NODE_ENV === "development" || process.env.BABEL_ENV === "development",
+    runtimeInjection: false,
+    propertyValidationMode: "throw",
+    treeshakeCompensation: true,
+    unstable_moduleResolution: { type: "commonJS", rootDir: process.cwd() },
+    ...settings,
+  };
+  const store = { rulesById: new Map(), version: 0 };
+  let updates;
+  const sources = [
+    "@stylexjs/stylex",
+    "stylex",
+    ...(config.importSources ?? []).map((source) =>
+      typeof source === "string" ? source : source.from,
+    ),
+  ].flatMap((source) => [`"${source}"`, `'${source}'`]);
+  return {
+    ...plugin,
+    ...(plugin.configureServer && {
+      configureServer(server) {
+        updates = plugin.__stylexGetSharedStore();
+        return plugin.configureServer(server);
+      },
+    }),
+    buildStart() {
+      if (updates) return;
+      store.rulesById.clear();
+      store.version++;
+    },
+    shouldTransformCachedModule({ id, meta }) {
+      if (meta.stylex?.length) store.rulesById.set(id, meta.stylex);
+      return false;
+    },
+    __stylexGetSharedStore: () => store,
+    __stylexCollectCss: () =>
+      stylesheet(store.rulesById, classNamePrefix, useCSSLayers, lightningcssOptions),
+    transform(code, id) {
+      const filename = id.split("?")[0];
+      if (!/\.[cm]?[jt]sx?$/.test(filename)) return null;
+      const prefix = filename.replaceAll("\\", "/").startsWith(uiSource) ? "nyte" : classNamePrefix;
+      const result = sources.some((source) => code.includes(source))
+        ? compile(code, { ...config, filename, classNamePrefix: prefix }, babelConfig)
+        : null;
+      const rules = result?.metadata.stylex;
+      if (rules?.length || store.rulesById.delete(id)) {
+        if (rules?.length) {
+          assertAtRuleConsts(rules);
+          store.rulesById.set(id, rules);
+        }
+        store.version++;
+        if (updates) updates.version++;
+      }
+      return result && { code: result.code, map: result.map, meta: { stylex: rules } };
+    },
+  };
 }
 
-function renameComponentClasses(file, atomic, types) {
-  const names = new Set(atomic.map(([name]) => name));
-  const pattern = new RegExp(`\\b(?:${[...names].join("|")})\\b`, "g");
-  const rename = (text) => text.replaceAll(pattern, (name) => `nyte${name.slice(1)}`);
-
-  for (const rule of atomic) {
-    rule[0] = rename(rule[0]);
-    rule[1].ltr = rename(rule[1].ltr);
-
-    if (rule[1].rtl != null) rule[1].rtl = rename(rule[1].rtl);
+function compile(code, options, babelConfig) {
+  if (native && !babelConfig) {
+    const result = native.transformSync(code, { ...options, sourceMaps: true });
+    if (result.errors.length) throw new Error(result.errors.join("\n"));
+    for (const warning of result.warnings) console.warn(warning);
+    return result;
   }
-
-  file.path.traverse({
-    StringLiteral(path) {
-      const next = rename(path.node.value);
-
-      if (next !== path.node.value) path.replaceWith(types.stringLiteral(next));
-    },
+  const { filename, ...settings } = options;
+  const babel = require("@babel/core");
+  const stylexPlugin = require("@stylexjs/babel-plugin");
+  return babel.transformSync(code, {
+    filename,
+    babelrc: false,
+    sourceMaps: true,
+    parserOpts: { plugins: [/\.[cm]?tsx?$/.test(filename) ? "typescript" : "flow", "jsx"] },
+    ...babelConfig,
+    plugins: [...(babelConfig?.plugins ?? []), stylexPlugin.withOptions(settings)],
   });
 }
 
-function withOrder(options = {}) {
-  const babelConfig = options.babelConfig ?? {};
+function stylesheet(files, appPrefix, useLayers, lightningcssOptions) {
+  const ui = [];
+  const theme = [];
+  const app = [];
+  const constants = new Map();
+  for (const [id, rules] of files) {
+    const component = id.replaceAll("\\", "/").startsWith(uiSource);
+    const target = !component ? app : THEME_SOURCE.test(id) ? theme : ui;
+    for (const rule of rules) {
+      const [name, body, priority] = rule;
+      if (body.constKey == null) {
+        target.push(rule);
+        continue;
+      }
+      constants.set(name, rule);
+      const from = component ? "nyte" : appPrefix;
+      const to = component ? appPrefix : "nyte";
+      const start = name.lastIndexOf("-") + 1;
+      if (from === to || name.startsWith("--") || !name.startsWith(from, start)) continue;
+      const alias = name.slice(0, start) + to + name.slice(start + from.length);
+      constants.set(alias, [alias, { ...body, constKey: alias }, priority]);
+    }
+  }
+  if (!ui.length && !app.length && !theme.length) return "";
+  function layer(name, rules) {
+    if (!rules.length) return "";
+    const css = compiler.processStylexRules([...constants.values(), ...rules], { useLayers });
+    const selectors =
+      name === "nyte-app" && appPrefix !== "nyte"
+        ? css.replaceAll(
+            /(:(?:where|has)\(\s*(?:~\s*)?)\.([\w-]+)(?=[:[])/g,
+            (selector, relation, marker) =>
+              marker.startsWith(appPrefix)
+                ? `${relation}:is(.${marker},.nyte${marker.slice(appPrefix.length)})`
+                : selector,
+          )
+        : css;
+    return `@layer ${name} {\n${selectors}\n}`;
+  }
+  const css = layers + layer("nyte-ui", ui) + layer("nyte-theme", theme) + layer("nyte-app", app);
+  return transformCss({
+    ...lightningcssOptions,
+    filename: "stylex.css",
+    code: Buffer.from(css),
+  }).code.toString();
+}
 
-  return {
-    runtimeInjection: false,
-    propertyValidationMode: "throw",
-    ...options,
-    babelConfig: { ...babelConfig, plugins: [...(babelConfig.plugins ?? []), nyteStylexOrder] },
-  };
+function assertAtRuleConsts(rules) {
+  for (const [, rule] of rules) {
+    if (rule.constKey == null) continue;
+    if (!String(rule.constVal).startsWith(":")) continue;
+
+    throw new Error(
+      `The defineConsts value "${rule.constVal}" is a pseudo-class condition. ` +
+        "StyleX orders a const key like the condition it stands for only when it is an at-rule; write this condition as a literal key.",
+    );
+  }
 }
 
 function settledStylesheet(plugin) {
@@ -142,15 +270,3 @@ function shareCentralIconBase() {
     },
   };
 }
-
-function vite(options) {
-  const plugin = unplugin.vite(withOrder(options));
-
-  return [settledStylesheet(plugin), plugin, shareCentralIconBase()];
-}
-
-export const stylex = {
-  vite,
-  rollup: (options) => unplugin.rollup(withOrder(options)),
-  esbuild: (options) => unplugin.esbuild(withOrder(options)),
-};
