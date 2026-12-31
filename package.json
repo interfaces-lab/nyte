@@ -17,7 +17,7 @@
     "dev:server": "node scripts/dev-server.mjs",
     "dev:server:stop": "node scripts/dev-server.mjs stop",
     "dev:tui": "node scripts/dev-server.mjs pnpm --filter @nyte-ai/tui dev",
-    "dev:desktop": "node scripts/dev-server.mjs pnpm --filter @nyte-ai/desktop dev",
+    "dev:desktop": "pnpm --filter @nyte-ai/desktop dev",
     "dev:web": "pnpm --filter @nyte-ai/web dev",
     "dev:ios": "pnpm --filter @nyte-ai/ios dev",
     "format": "turbo run //#format:ts format",

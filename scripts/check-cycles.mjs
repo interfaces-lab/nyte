@@ -11,6 +11,10 @@ import {
 } from "typescript/ast/is";
 import { API } from "typescript/sync";
 
+import { createTerminal } from "./terminal.mjs";
+
+const term = createTerminal();
+
 const root = resolve(import.meta.dirname, "..");
 
 const api = new API();
@@ -359,12 +363,13 @@ if (json) {
   );
 } else {
   for (const { size, packages, cycle } of cycles) {
-    process.stdout.write(`${packages.join(", ")}: ${size} files\n  ${cycle.join("\n  -> ")}\n\n`);
+    process.stderr.write(`${packages.join(", ")}: ${size} files\n  ${cycle.join("\n  -> ")}\n\n`);
   }
 
-  process.stdout.write(
-    `${graph.size} files, ${edgeCount} runtime imports, ${cycles.length} cycles.\n`,
-  );
+  const summary = `${graph.size} files, ${edgeCount} runtime imports, ${cycles.length} cycles`;
+
+  if (cycles.length > 0) term.fail(summary);
+  else term.done(summary);
 }
 
 process.exitCode = cycles.length > 0 ? 1 : 0;

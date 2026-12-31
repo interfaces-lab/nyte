@@ -6,9 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- repo build scripts share scripts/terminal.mjs without making root a package dependency
+import { createTerminal } from "../../../scripts/terminal.mjs";
+
+const term = createTerminal();
 
 if (process.platform !== "darwin" || process.arch !== "arm64") {
-  throw new Error("The update test requires an Apple Silicon Mac.");
+  term.fail("The update test requires an Apple Silicon Mac.");
+  process.exit(1);
 }
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
@@ -29,7 +34,10 @@ function run(command, args, options) {
   if (result.status !== 0) throw new Error(`${command} failed with exit code ${result.status}`);
 }
 
-for (const version of ["1.0.0", "1.0.1"]) {
+const versions = ["1.0.0", "1.0.1"];
+
+for (const [index, version] of versions.entries()) {
+  term.heading(`${index + 1}/${versions.length}`, `Building Nyte Update Test ${version}`);
   const env = {
     ...process.env,
     NYTE_DESKTOP_BUILD: "Nyte Update Test",
@@ -68,11 +76,20 @@ const server = createServer((request, response) => void serve(request, response)
 
 server.listen(8917, "127.0.0.1", () => {
   const app = join(directory, "1.0.0", "mac-arm64", "Nyte Update Test.app");
-  console.log(`\nServing Nyte 1.0.1 at http://localhost:8917. Ctrl+C stops the feed.`);
-  console.log(`Open 1.0.0:\nopen ${JSON.stringify(app)}`);
-  console.log("Choose Nyte Update Test › Check for Updates…, then Restart to Update.");
-  console.log("Logs: ~/Library/Application Support/Nyte Update Test/updates.log");
-  console.log(`Remove ${directory} when done.`);
+
+  term.done(
+    "Serving Nyte 1.0.1 update feed",
+    [
+      ["Feed", "http://localhost:8917"],
+      ["Logs", "~/Library/Application Support/Nyte Update Test/updates.log"],
+      ["Work dir", directory],
+      ["Steps", "Choose Nyte Update Test › Check for Updates…, then Restart to Update."],
+    ],
+    [
+      { label: "Open 1.0.0", command: `open ${JSON.stringify(app)}` },
+      { label: "Clean up when done", command: `rm -rf ${JSON.stringify(directory)}` },
+    ],
+  );
 });
 
 async function serve(request, response) {
@@ -87,8 +104,9 @@ async function serve(request, response) {
 
   const path = join(feed, name);
   const { size } = await stat(path);
+
   response.writeHead(200, { "Content-Type": type, "Content-Length": size });
-  console.log(`${request.method} ${name}`);
+  term.note(`${request.method} ${name}`);
 
   if (request.method === "HEAD") response.end();
   else await pipeline(createReadStream(path), response).catch(() => response.destroy());

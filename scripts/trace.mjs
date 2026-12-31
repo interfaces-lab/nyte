@@ -1,15 +1,19 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+
+import { createTerminal, formatDuration } from "./terminal.mjs";
+
+const term = createTerminal();
 
 const root = resolve(import.meta.dirname, "..");
 
 const [target, project = "."] = process.argv.slice(2);
 
 if (target === undefined) {
-  process.stderr.write("Usage: pnpm trace <package directory> [tsconfig]\n");
+  term.fail("Usage: pnpm trace <package directory> [tsconfig]");
   process.exit(2);
 }
 
@@ -24,13 +28,34 @@ const tsc = join(
 
 rmSync(output, { recursive: true, force: true });
 
-try {
-  execFileSync(process.execPath, [tsc, "--noEmit", "-p", project, "--generateTrace", output], {
-    cwd: directory,
-    stdio: "inherit",
+const spin = term.spinner(`Tracing TypeScript in ${relative(root, directory) || "."}`);
+
+const tscResult = await new Promise((resolveRun) => {
+  const child = spawn(
+    process.execPath,
+    [tsc, "--noEmit", "-p", project, "--generateTrace", output],
+    { cwd: directory, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let captured = "";
+  const collect = (chunk) => {
+    captured += chunk.toString();
+  };
+
+  child.stdout?.on("data", collect);
+  child.stderr?.on("data", collect);
+  child.on("error", (error) => resolveRun({ code: 1, output: `${captured}${error.message}\n` }));
+  child.on("close", (code) => resolveRun({ code: code ?? 1, output: captured }));
+});
+
+const elapsed = spin.stop();
+
+if (tscResult.code === 0) {
+  term.done(`Generated trace (${formatDuration(elapsed)})`, [["Trace", output]]);
+} else {
+  term.warn(`tsc reported errors (${formatDuration(elapsed)}); the trace still covers the run`, {
+    rows: [["Trace", output]],
   });
-} catch {
-  process.stderr.write("tsc reported errors; the trace still covers the run.\n");
+  if (tscResult.output.trim() !== "") process.stderr.write(`${tscResult.output.trimEnd()}\n`);
 }
 
 function readSpans(file) {

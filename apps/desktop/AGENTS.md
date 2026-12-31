@@ -11,7 +11,7 @@ The macOS app: Electron, React and StyleX. The root [AGENTS.md](../../AGENTS.md)
 
 - Chats, files, git and processes belong to the server. The app draws them through `@nyte-ai/sdk` and never decides them again.
 - Put rules in plain modules without Electron or React, where a unit test reaches them.
-- Load the skill for what you touch: `nyte-design` and `nyte-styles` for UI, `integrated-browser` for the browser, `verify-chat-orderings` for drafts and transcript batching.
+- Load `nyte-design` for UI and StyleX, `integrated-browser` for the browser and `verify-chat-orderings` for drafts and transcript batching.
 
 ## Tests
 
@@ -32,5 +32,5 @@ Pick the first kind that can show the behaviour:
 
 - Test: `pnpm --dir apps/desktop test <files>`
 - Typecheck: `pnpm --dir apps/desktop typecheck`
-- Run it: `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:desktop` from the repository root. It builds the server and reloads on save. If a development window is already open, look at that one instead of starting a second.
+- Run it: start a server with `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:server`, then `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:desktop` from the repository root. `dev:desktop` connects to the server at `NYTE_HOME` without building or restarting it. If a development window is already open, look at that one instead of starting a second.
 - Measure, only when asked: read `bench/window/README.md` first.

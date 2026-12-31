@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import process from "node:process";
 
+import { createTerminal } from "./terminal.mjs";
+
 const root = join(import.meta.dirname, "..");
 
 /**
@@ -102,18 +104,22 @@ export function selectIcons(env = process.env) {
 }
 
 if (process.argv[1] === import.meta.filename) {
+  const term = createTerminal();
+
   try {
     const results = selectIcons();
     const sets = new Set(results.map((result) => result.set));
+    const changed = results.some((result) => result.changed);
 
     const summary =
       sets.size === 1
         ? `icons: ${[...sets][0]}`
         : `icons: ${results.map((result) => `${result.name} ${result.set}`).join(", ")}`;
 
-    process.stderr.write(`${summary}\n`);
+    if (changed) term.done(summary);
+    else term.note(summary);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    term.fail(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }

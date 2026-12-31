@@ -1,0 +1,1883 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Nyte for iPhone on NitroUI</title>
+    <style>
+      @font-face {
+        font-family: "Inter Variable";
+        font-weight: 100 900;
+        font-display: swap;
+        src:
+          local("Inter Variable"),
+          url("../packages/ui/fonts/InterVariable.woff2") format("woff2");
+      }
+      :root {
+        color-scheme: light dark;
+        --page: light-dark(#f1f1ef, #141414);
+        --card: light-dark(#fff, #1f1f1e);
+        --well: light-dark(#f7f7f5, #181818);
+        --ink: light-dark(#2c2c2b, #f0efed);
+        --ink-2: light-dark(#5b5a57, #bcbab6);
+        --line: light-dark(#2b1c001a, #ffffff1a);
+        --fill: light-dark(#2b1c000d, #ffffff12);
+        --blue: light-dark(#0b62c4, #7db8ff);
+        --blue-fill: #0a6fe0;
+        --keep: light-dark(#1b6b3c, #7fd6a0);
+        --adapt: light-dark(#0b62c4, #7db8ff);
+        --take: light-dark(#6a4bb8, #bda6ff);
+        --build: light-dark(#a34a00, #ffb067);
+        --blocker: light-dark(#b3261e, #ff9b92);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 72px;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          15px/1.55 "Inter Variable",
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--blue);
+        text-underline-offset: 2px;
+      }
+      code {
+        font:
+          0.88em/1.4 ui-monospace,
+          Menlo,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 8px max(16px, calc((100vw - 1120px) / 2));
+        background: color-mix(in srgb, var(--page) 88%, transparent);
+        backdrop-filter: blur(16px);
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+      }
+      .bar a {
+        padding: 8px 12px;
+        border-radius: 8px;
+        color: var(--ink-2);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .bar a:hover {
+        background: var(--fill);
+        color: var(--ink);
+      }
+      .bar span {
+        flex: 1;
+      }
+      main {
+        max-width: 1152px;
+        margin: 0 auto;
+        padding: 48px 16px 96px;
+      }
+      section {
+        margin-top: 72px;
+      }
+      h1 {
+        margin: 0;
+        max-width: 20ch;
+        font-size: clamp(30px, 5vw, 44px);
+        line-height: 1.1;
+        letter-spacing: -0.025em;
+        font-weight: 620;
+        text-wrap: balance;
+      }
+      h2 {
+        margin: 0 0 6px;
+        font-size: 25px;
+        line-height: 1.2;
+        letter-spacing: -0.015em;
+        font-weight: 620;
+      }
+      h3 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.35;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        max-width: 68ch;
+        text-wrap: pretty;
+      }
+      .lead {
+        margin-top: 16px;
+        font-size: 18px;
+        color: var(--ink-2);
+      }
+      .sub {
+        color: var(--ink-2);
+      }
+      .btn {
+        min-height: 36px;
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--fill);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        background: var(--line);
+      }
+      .btn[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--card);
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+
+      /* Stages */
+      .stages {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 10px;
+        margin-top: 32px;
+      }
+      .stage {
+        padding: 16px;
+        text-align: left;
+        cursor: pointer;
+      }
+      .stage:hover {
+        border-color: var(--ink-2);
+      }
+      .stage p {
+        margin-top: 4px;
+        font-size: 13.5px;
+        color: var(--ink-2);
+      }
+      .meter {
+        height: 4px;
+        margin-top: 14px;
+        border-radius: 4px;
+        background: var(--fill);
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        width: 100%;
+        transform-origin: left;
+        background: var(--keep);
+        transition: transform 0.25s ease-out;
+      }
+      .stage small {
+        display: block;
+        margin-top: 6px;
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .blockers {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-top: 20px;
+      }
+      .blockers article {
+        padding: 18px;
+      }
+      .blockers p {
+        margin-top: 4px;
+        color: var(--ink-2);
+      }
+
+      /* Work */
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 20px 0 8px;
+      }
+      .tools input[type="search"] {
+        min-height: 36px;
+        width: 220px;
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--card);
+      }
+      .group {
+        margin-top: 24px;
+      }
+      .group > h3 {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        margin-bottom: 8px;
+      }
+      .group > h3 small {
+        font-weight: 400;
+        color: var(--ink-2);
+      }
+      .rows {
+        overflow: hidden;
+      }
+      .item {
+        display: grid;
+        grid-template-columns: 48px 1fr;
+        border-top: 1px solid var(--line);
+      }
+      .item:first-child {
+        border-top: 0;
+      }
+      .check {
+        display: grid;
+        place-items: center;
+        height: 52px;
+        cursor: pointer;
+      }
+      .check input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--blue-fill);
+      }
+      .item summary {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 16px;
+        align-items: center;
+        min-height: 52px;
+        padding: 8px 16px 8px 0;
+        cursor: pointer;
+        list-style: none;
+      }
+      .item summary::-webkit-details-marker {
+        display: none;
+      }
+      .item summary b {
+        font-weight: 550;
+      }
+      .item summary:hover b {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .item[data-done] summary b {
+        color: var(--ink-2);
+      }
+      .size {
+        color: var(--ink-2);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .kind {
+        width: 64px;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: right;
+      }
+      .kind[data-k="keep"] {
+        color: var(--keep);
+      }
+      .kind[data-k="adapt"] {
+        color: var(--adapt);
+      }
+      .kind[data-k="take"] {
+        color: var(--take);
+      }
+      .kind[data-k="build"] {
+        color: var(--build);
+      }
+      .flag {
+        margin-left: 8px;
+        color: var(--blocker);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .detail {
+        display: grid;
+        grid-template-columns: 90px minmax(0, 1fr);
+        gap: 8px 16px;
+        margin: 0;
+        padding: 4px 16px 20px 0;
+      }
+      .detail dt {
+        color: var(--ink-2);
+      }
+      .detail dd {
+        margin: 0;
+        max-width: 72ch;
+      }
+      .none {
+        padding: 32px;
+        color: var(--ink-2);
+      }
+
+      /* Motion lab */
+      .lab {
+        display: grid;
+        grid-template-columns: 340px minmax(0, 1fr);
+        gap: 48px;
+        align-items: start;
+        margin-top: 24px;
+      }
+      .phone {
+        --p-paper: #f1f1ef;
+        --p-card: #fff;
+        --p-ink: #2c2c2b;
+        --p-ink2: #6b6966;
+        --p-glass: #f5f5f794;
+        --p-rim: #ffffffb0;
+        --p-line: #00000014;
+        --p-solid: #fff;
+        position: relative;
+        width: 340px;
+        height: 610px;
+        border: 9px solid light-dark(#0c0c0d, #3a3a3c);
+        border-radius: 54px;
+        overflow: hidden;
+        background: var(--p-paper);
+        color: var(--p-ink);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .phone[data-dark] {
+        --p-paper: #141414;
+        --p-card: #242423;
+        --p-ink: #f0efed;
+        --p-ink2: #a3a19d;
+        --p-glass: #1c1c1e88;
+        --p-rim: #ffffff2e;
+        --p-line: #ffffff14;
+        --p-solid: #2b2b2a;
+      }
+      .phone button {
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+      }
+      .screen {
+        position: absolute;
+        inset: 0;
+        padding: 52px 16px 0;
+      }
+      .screen h4,
+      .side h4,
+      .sheet h4 {
+        margin: 0 0 12px;
+        font-size: 20px;
+        line-height: 26px;
+        font-weight: 600;
+      }
+      .chat {
+        display: grid;
+        grid-template-columns: 30px 1fr;
+        gap: 12px;
+        align-items: center;
+        height: 62px;
+        padding: 0 14px;
+        margin-bottom: 8px;
+        border-radius: 18px;
+        background: var(--p-card);
+        font-size: 14px;
+        line-height: 18px;
+      }
+      .chat i {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+      }
+      .chat small {
+        display: block;
+        color: var(--p-ink2);
+        font-size: 12px;
+      }
+      .glass {
+        background: var(--p-glass);
+        backdrop-filter: blur(14px) saturate(1.7);
+        box-shadow:
+          inset 0 0 0 0.75px var(--p-rim),
+          0 6px 20px #0000001c;
+      }
+      .phone[data-opaque] .glass {
+        background: var(--p-solid);
+        backdrop-filter: none;
+      }
+      .home {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 24px;
+        height: 48px;
+      }
+      .home > * {
+        position: absolute;
+        bottom: 0;
+      }
+      .disc {
+        display: grid !important;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+      }
+      .trio {
+        right: 60px;
+        display: flex;
+        padding: 0 8px;
+        border-radius: 24px;
+      }
+      .trio button {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 48px;
+      }
+      .phone svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .cap {
+        right: 0;
+        overflow: hidden;
+        transform-origin: bottom right;
+      }
+      .cap .pen {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        color: #fff;
+        background: var(--blue-fill);
+      }
+      .cap .field {
+        position: absolute;
+        left: 18px;
+        top: 14px;
+        color: var(--p-ink2);
+        white-space: nowrap;
+      }
+      .cap .send {
+        position: absolute;
+        right: 8px;
+        bottom: 6px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: var(--blue-fill);
+        color: #fff;
+        display: grid;
+        place-items: center;
+      }
+      .veil {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .side {
+        position: absolute;
+        inset: 0;
+        padding: 52px 20px;
+        transform: translateX(-100%);
+      }
+      .side p {
+        height: 44px;
+        line-height: 44px;
+        font-size: 16px;
+        border-bottom: 0.5px solid var(--p-line);
+      }
+      .sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 560px;
+        padding: 22px 20px;
+        border-radius: 34px 34px 0 0;
+        background: var(--p-card);
+        box-shadow: 0 -8px 40px #0002;
+        cursor: grab;
+      }
+      .sheet::before {
+        content: "";
+        position: absolute;
+        top: 7px;
+        left: 50%;
+        width: 36px;
+        height: 4px;
+        margin-left: -18px;
+        border-radius: 4px;
+        background: var(--p-ink2);
+        opacity: 0.4;
+      }
+      .sheet p {
+        color: var(--p-ink2);
+        font-size: 14px;
+      }
+      .control {
+        margin-top: 18px;
+      }
+      .control label {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .control output {
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-2);
+      }
+      .control input {
+        width: 100%;
+        height: 28px;
+        accent-color: var(--blue-fill);
+      }
+      .pick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .rules {
+        margin: 24px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .rules li {
+        padding: 10px 0;
+        border-top: 1px solid var(--line);
+      }
+      .note {
+        margin-top: 12px;
+        font-size: 13.5px;
+        color: var(--ink-2);
+      }
+
+      /* Decisions and tables */
+      .decision {
+        padding: 20px;
+        margin-top: 10px;
+        border-radius: 14px;
+      }
+      fieldset {
+        min-width: 0;
+        margin: 0;
+      }
+      legend {
+        float: left;
+        width: 100%;
+        font-weight: 600;
+      }
+      .decision p {
+        clear: both;
+        color: var(--ink-2);
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .choices label {
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        gap: 10px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .choices label:has(:checked) {
+        border-color: var(--blue);
+        background: var(--well);
+      }
+      .choices input {
+        margin: 3px 0 0;
+        width: 16px;
+        height: 16px;
+        accent-color: var(--blue-fill);
+      }
+      .choices small {
+        display: block;
+        font-size: 13.5px;
+        color: var(--ink-2);
+      }
+      .scroll {
+        margin-top: 20px;
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        min-width: 640px;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        padding: 13px 16px;
+        text-align: left;
+        vertical-align: top;
+        border-top: 1px solid var(--line);
+      }
+      thead th {
+        border-top: 0;
+        font-weight: 500;
+        color: var(--ink-2);
+      }
+      tbody th {
+        font-weight: 550;
+      }
+
+      @media (max-width: 900px) {
+        .stages,
+        .blockers,
+        .choices {
+          grid-template-columns: 1fr;
+        }
+        .lab {
+          grid-template-columns: 1fr;
+          gap: 28px;
+        }
+        .phone {
+          margin: 0 auto;
+        }
+        .size {
+          display: none;
+        }
+        .item summary {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .detail {
+          grid-template-columns: 1fr;
+          gap: 2px;
+        }
+        .detail dd {
+          margin-bottom: 10px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .meter i {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="bar" aria-label="Sections">
+      <a href="#plan">Plan</a><a href="#work">Work</a><a href="#motion">Glass and motion</a
+      ><a href="#decisions">Decisions</a><a href="#gate">Gate</a><span></span>
+      <button class="btn" id="theme" type="button">Theme</button>
+      <button class="btn" id="copy" type="button">Copy as Markdown</button>
+    </nav>
+    <main>
+      <header id="plan">
+        <h1>Nyte for iPhone on NitroUI</h1>
+        <p class="lead">
+          Build a second app beside <code>apps/ios</code>. It shares the SDK and most Swift, and
+          replaces it only after passing the gate on a real iPhone.
+        </p>
+        <div class="stages" id="stages"></div>
+      </header>
+
+      <section aria-labelledby="blockers-title">
+        <h2 id="blockers-title">Solve these first</h2>
+        <p class="sub">
+          NitroUI 0.8.0 has no documented answer for these, and our app depends on them.
+        </p>
+        <div class="blockers">
+          <article class="card">
+            <h3>Accessibility</h3>
+            <p>
+              110 of our files set labels, roles or states. NitroUI has no accessibility props yet
+              (<a href="https://github.com/margelo/nitro-ui/issues/838">#838</a>).
+            </p>
+          </article>
+          <article class="card">
+            <h3>Text size</h3>
+            <p>
+              Our type follows the system text size. NitroUI text on iOS does not (<a
+                href="https://github.com/margelo/nitro-ui/issues/893"
+                >#893</a
+              >).
+            </p>
+          </article>
+          <article class="card">
+            <h3>Encrypted storage</h3>
+            <p>
+              Saved chats use AES-256 with a key in the Keychain. <code>nitro-mmkv</code> stores
+              data unencrypted.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Finger-driven motion</h3>
+            <p>
+              52 files use Reanimated. NitroUI has pans and springs, but no shared values, pinch or
+              documented release velocity.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="work">
+        <h2>Work</h2>
+        <p class="sub">
+          <b>Keep</b> runs as it is. <b>Adapt</b> keeps the logic behind a new binding.
+          <b>Take</b> starts from T3 Code. <b>Build</b> is ours to write.
+        </p>
+        <div class="tools">
+          <div id="kinds" role="group" aria-label="Kind"></div>
+          <input type="search" id="search" placeholder="Search work" aria-label="Search work" />
+          <button class="btn" id="expand" type="button">Expand all</button>
+        </div>
+        <div id="list"></div>
+      </section>
+
+      <section id="motion">
+        <h2>Glass and motion</h2>
+        <p class="sub">
+          The home bar and sidebar use the spring values in our code today. Grab the sidebar or
+          sheet mid-flight: it must follow the finger and keep its speed.
+        </p>
+        <div class="lab">
+          <div class="phone" id="phone">
+            <div class="screen" id="home">
+              <h4>Chats</h4>
+              <div id="chats"></div>
+            </div>
+            <div class="home" id="dock">
+              <button class="disc glass" type="button" id="open-sheet" aria-label="Open sheet">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="3" />
+                  <path
+                    d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2"
+                  />
+                </svg>
+              </button>
+              <div class="trio glass" id="trio">
+                <button type="button" id="open-side" aria-label="Open sidebar">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="5" width="18" height="14" rx="3" />
+                    <path d="M9 5v14" />
+                  </svg>
+                </button>
+              </div>
+              <div class="cap glass" id="cap">
+                <span class="field" id="field">Ask for anything</span>
+                <button class="send" id="send" type="button" aria-label="Close composer">
+                  <svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+                </button>
+                <button class="disc pen" id="pen" type="button" aria-label="New chat">
+                  <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="veil" id="veil"></div>
+            <div class="side" id="side">
+              <h4>Folders</h4>
+              <p>nyte</p>
+              <p>website</p>
+              <p>notes</p>
+            </div>
+            <div class="sheet" id="sheet">
+              <h4>Connect to your Mac</h4>
+              <p>Drag between 40% and full height, or down to close.</p>
+            </div>
+          </div>
+          <div>
+            <div class="pick" id="moves" role="group" aria-label="Interaction"></div>
+            <div class="control">
+              <label for="duration">Spring duration <output id="duration-out"></output></label>
+              <input id="duration" type="range" min="150" max="900" step="10" />
+            </div>
+            <div class="control">
+              <label for="damping">Damping <output id="damping-out"></output></label>
+              <input id="damping" type="range" min="0.5" max="1" step="0.01" />
+            </div>
+            <div class="pick">
+              <button class="btn" type="button" id="play">Play</button>
+              <button class="btn" type="button" id="slow" aria-pressed="false">Slow motion</button>
+              <button class="btn" type="button" id="reduced" aria-pressed="false">
+                Reduce Motion
+              </button>
+              <button class="btn" type="button" id="opaque" aria-pressed="false">
+                Reduce Transparency
+              </button>
+              <button class="btn" type="button" id="dark" aria-pressed="false">Dark</button>
+            </div>
+            <p class="note" id="source"></p>
+            <ul class="rules">
+              <li>
+                Glass belongs on floating controls and navigation. Bubbles, cards and code stay
+                solid.
+              </li>
+              <li>
+                Never fade a parent of glass. Remove the glass effect, and fade the content inside
+                it.
+              </li>
+              <li>The system draws glass for header buttons. Do not wrap them in ours.</li>
+              <li>Reduce Transparency makes every surface solid. Reduce Motion removes springs.</li>
+              <li>The composer moves with the keyboard, including while the user drags it down.</li>
+            </ul>
+            <p class="note">
+              The glass here is a browser blur. Judge the real material on an iPhone.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="decisions">
+        <h2>Decisions</h2>
+        <p class="sub">
+          The first option in each is my recommendation. Your choices are included in the Markdown.
+        </p>
+        <form id="choices"></form>
+      </section>
+
+      <section id="gate">
+        <h2>Gate after the first slice</h2>
+        <p class="sub">
+          Release builds of both apps, on the same iPhone, server and chats, with chats of a normal
+          size. Median and worst of 20 runs.
+        </p>
+        <div class="scroll card">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Check</th>
+                <th scope="col">How</th>
+                <th scope="col">Pass</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">First paint</th>
+                <td>Tap the icon to the first frame, then to saved chats on screen</td>
+                <td>Faster than the Expo app</td>
+              </tr>
+              <tr>
+                <th scope="row">Paint to connected</th>
+                <td>First frame to the Tailscale socket being open</td>
+                <td>Faster than the Expo app, on good and bad links</td>
+              </tr>
+              <tr>
+                <th scope="row">Connected to up to date</th>
+                <td>Socket open to the current inbox, then to the open chat</td>
+                <td>No extra round trip between them</td>
+              </tr>
+              <tr>
+                <th scope="row">Coming back</th>
+                <td>Return after 10 s, 1 min and 10 min, and after a network change</td>
+                <td>Faster than the Expo app, with nothing missing</td>
+              </tr>
+              <tr>
+                <th scope="row">Live updates</th>
+                <td>A server change to pixels: inbox status, and a word in a streaming reply</td>
+                <td>Next frame after it arrives, no task over 8 ms</td>
+              </tr>
+              <tr>
+                <th scope="row">Touch</th>
+                <td>Key to letter, Send to bubble, and chat tap to saved content</td>
+                <td>Key and Send within one frame; chat no slower than the Expo app</td>
+              </tr>
+              <tr>
+                <th scope="row">Updates over the air</th>
+                <td>Size, download, and when a one-line change is on screen</td>
+                <td>No slower than EAS, and nothing added to launch</td>
+              </tr>
+              <tr>
+                <th scope="row">Compile times</th>
+                <td>Save to screen, a Swift change, and a full build</td>
+                <td>Save to screen no slower than the Expo app</td>
+              </tr>
+              <tr>
+                <th scope="row">Accessibility</th>
+                <td>Finish the slice with VoiceOver, then at the largest text size</td>
+                <td>Every control is reachable and no text is cut off</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">
+          If a check fails and the cause is NitroUI itself, stop and keep the Expo app. The Swift
+          and shared logic from Foundation still help.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      const T3 =
+        "https://github.com/pingdotgg/t3code/blob/60c5cdd4010c1a1eb3feaed8f24d4d9ab9482f22/apps/mobile-nitro/";
+      const NITRO = "https://nitro-ui.com/docs/";
+
+      const STAGES = [
+        ["foundation", "Foundation", "The app starts, connects and meets our basics."],
+        ["slice", "First slice", "Pair, inbox, open a chat, stream a reply. Then the gate."],
+        ["glass", "Glass and motion", "The interactions that make it feel like Nyte."],
+        ["screens", "Every screen", "The rest of the app, one flow at a time."],
+        ["ship", "Ship", "System features, updates and the in-place upgrade."],
+      ];
+      const KINDS = { keep: "Keep", adapt: "Adapt", take: "Take", build: "Build" };
+
+      // id, stage, kind, title, size, today, plan, done, [link label, url], blocker
+      const WORK = [
+        [
+          "app",
+          "foundation",
+          "build",
+          "App shell and build",
+          "New app",
+          "Expo with EAS builds and three variants.",
+          "Create <code>apps/ios-nitro</code> on NitroUI 0.8.0 with exact versions and a checked-in Xcode project. Needs Bun and Xcode 27. Use a separate bundle ID until launch.",
+          "One command builds and opens it on an iPhone from this repository.",
+          ["NitroUI installation", NITRO + "installation"],
+        ],
+        [
+          "sdk",
+          "foundation",
+          "keep",
+          "SDK, state and React hooks",
+          "~7,000 lines",
+          "<code>packages/sdk</code> has no React Native imports. About half of our <code>.ts</code> lines have no React, React Native or Expo imports.",
+          "Import them directly. Replace <code>expo-crypto</code> in <code>runtime/polyfills.ts</code>.",
+          "The existing logic tests pass from the new app without copied files.",
+        ],
+        [
+          "tailscale",
+          "foundation",
+          "adapt",
+          "Tailscale connection",
+          "1,387 Swift, 1,247 Go",
+          "<code>nyte-tailscale</code> carries all host traffic: sockets, uploads, downloads, sign-in and wake.",
+          "Keep the Go core and Swift logic. Replace the Expo classes with Nitro objects, and pass bytes as <code>ArrayBuffer</code>.",
+          "Pairs, streams, uploads and reconnects after sleep. Nothing sends traffic outside the tailnet.",
+          ["T3 native WebSocket", T3 + "Modules/T3Platform/ios/HybridT3WebSocket.swift"],
+        ],
+        [
+          "storage",
+          "foundation",
+          "build",
+          "Encrypted storage and Keychain",
+          "8 MMKV files",
+          "Each server has an AES-256 MMKV store. The key is in the Keychain through <code>expo-secure-store</code>.",
+          "Write a small module over MMKV that accepts our key, plus Keychain access. <code>nitro-mmkv</code> has no encryption.",
+          "Opens stores and reads the key written by the current app. Plain-text chats never reach disk.",
+          null,
+          "No encryption",
+        ],
+        [
+          "access",
+          "foundation",
+          "build",
+          "Accessibility",
+          "110 files",
+          "Labels, hints, roles, states, actions, modal focus and hidden elements.",
+          "Patch NitroUI's native view with one typed <code>accessibility</code> prop, and offer it upstream. Every shared control requires a label.",
+          "VoiceOver can finish pairing and send a message.",
+          ["NitroUI issue #838", "https://github.com/margelo/nitro-ui/issues/838"],
+          "Not in NitroUI",
+        ],
+        [
+          "type",
+          "foundation",
+          "build",
+          "Theme and text styles",
+          "81 strict-dom files",
+          "Tokens in <code>theme.ts</code>, drawn through React Strict DOM. Text follows the system size.",
+          "Keep the token values. Write <code>Text</code>, <code>Row</code>, <code>Card</code> and <code>Inset</code> on NitroUI, with scaled fonts and mixed styles in a line.",
+          "Light, dark and the largest text size match the current app on the same screens.",
+          ["NitroUI issue #893", "https://github.com/margelo/nitro-ui/issues/893"],
+          "No system text size",
+        ],
+        [
+          "nav",
+          "foundation",
+          "take",
+          "Navigation and sheets",
+          "27 route files",
+          "Expo Router with form sheets at 33%, 40% and full height, plus full-screen covers.",
+          "Declare the screens in one typed route list. Use T3's modal screen, which supports sheet heights. Keep one parser for links.",
+          "Every route opens from a tap and from a link. Swiping a sheet closed updates the route.",
+          ["T3 modal screen", T3 + "Modules/T3UIKit/ios/HybridModalScreen.swift"],
+        ],
+        [
+          "header",
+          "foundation",
+          "take",
+          "Header buttons and menus",
+          "24 toolbars, 50 menu actions",
+          "<code>Stack.Toolbar</code> with system glass.",
+          "Start from T3's bar items. Remove their branding and Duo code, and add our title view.",
+          "System glass, menus, search and the back button all work, including while a push is in progress.",
+          ["T3 navigation bar", T3 + "Modules/T3UIKit/ios/HybridNavigationBarItems.swift"],
+        ],
+        [
+          "motion",
+          "foundation",
+          "build",
+          "Motion values",
+          "52 files",
+          "Reanimated shared values and worklets, with 12 gesture files.",
+          "Write one small layer: a value, a spring that accepts velocity, and direct updates to native views without a React render.",
+          "The three interactions below can be caught and reversed at any point on a 120 Hz iPhone.",
+          ["NitroUI animations", NITRO + "animations"],
+          "No shared values",
+        ],
+        [
+          "device",
+          "foundation",
+          "adapt",
+          "Haptics, key commands and network",
+          "~660 Swift",
+          "<code>nyte-native</code> and <code>nyte-network</code>, plus Reduce Motion and Reduce Transparency.",
+          "Rebind both modules. Add the two accessibility settings to <code>nyte-native</code>.",
+          "Settings change live, and a network switch triggers a reconnect.",
+        ],
+
+        [
+          "pair",
+          "slice",
+          "adapt",
+          "Welcome, pairing and scanning",
+          "1,547 TSX in Computers",
+          "Pairing over Tailscale by code or QR camera.",
+          "Port the screens onto the new controls. Start the camera from T3's scanner.",
+          "A new phone pairs by code and by QR, and can recover from a wrong code.",
+          ["T3 QR scanner", T3 + "Modules/T3UIKit/ios/HybridQrScannerView.swift"],
+        ],
+        [
+          "inbox",
+          "slice",
+          "adapt",
+          "Inbox list",
+          "3,911 TSX in Inbox",
+          "Folders, live rows, pinned chats and swipe actions on LegendList.",
+          "Use NitroUI's native list with one cell type per row kind. Swipes come from T3.",
+          "Live updates never move the row under the finger. Pin and archive work by swipe and by VoiceOver.",
+          ["T3 swipe actions", T3 + "Modules/T3UIKit/ios/HybridSwipeActionsView.swift"],
+        ],
+        [
+          "transcript",
+          "slice",
+          "build",
+          "Transcript scrolling",
+          "195-line scroller",
+          "Opens at the end, follows new text, holds position when older messages load, and remembers row heights.",
+          "Use the native list with T3's keyboard view, which can stay at the end. Keep our scroll state logic. NitroUI's list has no scroll-to-end.",
+          "No jump when older messages load, an image arrives, the keyboard moves or a reply grows.",
+          ["T3 keyboard view", T3 + "Modules/T3UIKit/ios/HybridKeyboardInsetView.swift"],
+          "Highest risk",
+        ],
+        [
+          "markdown",
+          "slice",
+          "take",
+          "Markdown and code",
+          "4 files",
+          "<code>react-native-enriched-markdown</code> with our link, image and code styles.",
+          "Use T3's wrapper around the same renderer. Check our styles against their fork, and update the view in place as text streams.",
+          "A long reply streams without rebuilding finished blocks. Selection, tables and links work.",
+          [
+            "T3 Markdown module",
+            "https://github.com/pingdotgg/t3code/tree/60c5cdd4010c1a1eb3feaed8f24d4d9ab9482f22/apps/mobile-nitro/Modules/T3Markdown",
+          ],
+        ],
+        [
+          "send",
+          "slice",
+          "adapt",
+          "Basic composer",
+          "3,230 TS in Composer",
+          "Drafts, send, stop, queue and suggestions. The rules live in our TypeScript and the SDK.",
+          "Connect those rules to a native text field. The full glass capsule comes next.",
+          "Drafts survive a relaunch, and a message sent offline goes out once.",
+          ["T3 composer field", T3 + "Modules/T3UIKit/ios/HybridComposerEditorView.swift"],
+        ],
+
+        [
+          "glass",
+          "glass",
+          "adapt",
+          "Glass surfaces",
+          "345 lines, used in 19 files",
+          "<code>GlassSurface</code>, <code>GlassDisc</code> and <code>GlassButton</code>, with a 160 ms appearance.",
+          "Build the same three on <code>nitro-ui-glass</code>. Keep tint, press response, merged shapes and the solid fallback.",
+          "Matches the current app over light, dark and busy content on iOS 26 and 27.",
+          [
+            "nitro-ui-glass",
+            "https://github.com/margelo/nitro-ui/tree/main/packages/nitro-ui-glass",
+          ],
+        ],
+        [
+          "homebar",
+          "glass",
+          "build",
+          "Home bar to composer",
+          "278 lines",
+          "New chat grows into the composer: 340 ms, 0.86 damping.",
+          "One glass view changes shape. The other buttons sit in the same glass container.",
+          "No flash, double glass or text stretch. Opening the keyboard halfway does not restart it.",
+        ],
+        [
+          "capsule",
+          "glass",
+          "build",
+          "Composer capsule",
+          "578 lines",
+          "Text, attachments, dictation and send share one capsule: 320 ms, 0.9 damping.",
+          "Drive its height from the motion layer and its position from the keyboard's layout guide.",
+          "Grows to six lines and rides the keyboard down with the finger.",
+        ],
+        [
+          "drawer",
+          "glass",
+          "build",
+          "Sidebar",
+          "365 lines",
+          "Swipe from the chat list. A material fades in with the drag: 300 ms, 0.8 damping, no overshoot.",
+          "Keep <code>SidebarBackdropView</code>. Move the drag and release into the motion layer.",
+          "Never fights a row swipe, and the page behind is hidden from VoiceOver while it is open.",
+        ],
+        [
+          "tray",
+          "glass",
+          "build",
+          "Attachment tray and camera",
+          "~1,500 TSX",
+          "Hold the plus button to open tiles, recent photos and the camera inside glass.",
+          "Port the geometry as it is and rebuild the staged opening on the motion layer.",
+          "Hold, slide to a tile and release works in one touch.",
+        ],
+        [
+          "edges",
+          "glass",
+          "adapt",
+          "Scroll edges",
+          "One Swift view",
+          "<code>ScrollEdgeView</code> softens content under floating bars.",
+          "Rebind it to NitroUI's list and scroll view.",
+          "Text stays readable under the title and composer, without a visible band.",
+        ],
+        [
+          "palette",
+          "glass",
+          "adapt",
+          "Command panel, notices and toasts",
+          "~1,030 lines",
+          "Glass panel with search, plus notice cards that swipe away.",
+          "Keep ranking and commands. Rebuild the surfaces with the shared glass and motion parts.",
+          "Search responds on every key, and a notice never covers the composer.",
+        ],
+        [
+          "model",
+          "glass",
+          "adapt",
+          "Model picker and effort slider",
+          "920 lines",
+          "A sheet with one chosen surface and a dragged effort control.",
+          "Keep model rules in the SDK. Rebuild the list and slider.",
+          "The slider clicks at each step and can be adjusted by VoiceOver.",
+        ],
+
+        [
+          "blocks",
+          "screens",
+          "adapt",
+          "Tools, agents and tasks",
+          "Part of 6,094 TSX in Chat",
+          "Work lines, agent groups, run sheet, task list and tool output.",
+          "Port after the transcript is stable. Give each block its own cell type.",
+          "Matches the current app for every block in our test transcripts.",
+        ],
+        [
+          "answers",
+          "screens",
+          "adapt",
+          "Questions, approvals and secrets",
+          "849 TSX",
+          "Cards that answer the server.",
+          "Port the cards, and use T3's secure field for secrets.",
+          "Answers send once, and secrets are never logged or saved.",
+          ["T3 secure field", T3 + "Modules/T3UIKit/ios/HybridSecureTextFieldView.swift"],
+        ],
+        [
+          "changes",
+          "screens",
+          "adapt",
+          "Changed files and diffs",
+          "917 TSX, 1,352 TS",
+          "Our diff rows and sections, with file actions.",
+          "Keep the diff logic. Start with our rows on the native list, and try T3's diff view if large files are slow.",
+          "A 5,000-line diff scrolls smoothly and jumps to a file.",
+          ["T3 diff view", T3 + "Modules/T3ReviewDiff/ios/T3ReviewDiffView.swift"],
+        ],
+        [
+          "terminal",
+          "screens",
+          "adapt",
+          "Terminal and localhost",
+          "1,919 + 268 Swift",
+          "Our Ghostty view, key bar, snapshots and port forwarding.",
+          "Keep the drawing and input code. Wrap both in Nitro objects.",
+          "Full-screen programs, paste, selection and snapshot recovery all work.",
+          ["T3 terminal", T3 + "Modules/T3Terminal/ios/HybridT3TerminalView.swift"],
+        ],
+        [
+          "canvas",
+          "screens",
+          "adapt",
+          "Canvas",
+          "452 TSX",
+          "A web view with our checked message protocol.",
+          "Keep <code>packages/canvas</code>. Start from T3's web view and add our navigation and message rules.",
+          "Canvas tests pass, and a page cannot open a link without a tap.",
+          ["T3 web view", T3 + "Modules/T3UIKit/ios/HybridWebView.swift"],
+        ],
+        [
+          "photos",
+          "screens",
+          "take",
+          "Photo viewer",
+          "794 lines",
+          "Opens from its thumbnail, with pinch, paging and drag to close.",
+          "Start from T3's native viewer and match our timing. NitroUI has no pinch gesture.",
+          "Pinch, page and close can interrupt each other.",
+          ["T3 image viewer", T3 + "Modules/T3UIKit/ios/ImageViewer.swift"],
+        ],
+        [
+          "attach",
+          "screens",
+          "adapt",
+          "Files, photos and paste",
+          "1,134 Swift",
+          "<code>nyte-attach</code>, <code>nyte-photo-access</code> and <code>nyte-quick-look</code>.",
+          "Keep the Swift and rebind it.",
+          "Paste, drop, video export, limited photo access and preview all work.",
+        ],
+        [
+          "annotate",
+          "screens",
+          "build",
+          "Image markup",
+          "792 TSX",
+          "Pen drawing over an image with SVG and a view capture.",
+          "Move drawing into PencilKit or a small Swift canvas.",
+          "Marks stay sharp and export at the image's full size.",
+        ],
+        [
+          "dictate",
+          "screens",
+          "take",
+          "Dictation",
+          "1 file",
+          "<code>expo-speech-recognition</code> with a live waveform.",
+          "Start from T3's voice module, and add live text and audio levels if it lacks them.",
+          "Text appears while speaking, and an interruption keeps it.",
+          ["T3 voice module", T3 + "Modules/T3Voice/ios/HybridT3Voice.swift"],
+        ],
+        [
+          "settings",
+          "screens",
+          "adapt",
+          "Settings and usage",
+          "1,302 TSX",
+          "SwiftUI forms through <code>@expo/ui</code>, used in 28 files across the app.",
+          "Build one grouped list with rows, switches, pickers and fields. Use it for every form.",
+          "Looks and behaves like system Settings, including at large text sizes.",
+          ["T3 grouped list", T3 + "src/ui/Grouped.tsx"],
+        ],
+
+        [
+          "activity",
+          "ship",
+          "build",
+          "Live Activity",
+          "430 TSX, 472 TS",
+          "Voltra draws it from TSX. The app updates it locally, without push.",
+          "Keep the story and timing rules in TypeScript. Draw it in SwiftUI and start it through ActivityKit.",
+          "Needs you, working, stale and ended look the same on the Lock Screen and in the Dynamic Island.",
+        ],
+        [
+          "intents",
+          "ship",
+          "keep",
+          "Siri and Shortcuts",
+          "240 Swift",
+          "<code>NyteAppIntents.swift</code>.",
+          "Add the file to the Xcode project, and keep its data in the same App Group.",
+          "Existing shortcuts still run after the upgrade.",
+        ],
+        [
+          "updates",
+          "ship",
+          "build",
+          "Updates and releases",
+          "EAS scripts",
+          "EAS builds and updates, with preview and production channels.",
+          "Set up <code>nitro-ota</code> with signed updates, and an Xcode archive for the App Store.",
+          "An update installs, and a broken one rolls back.",
+          ["nitro-ota", "https://github.com/margelo/nitro-ui/tree/main/packages/nitro-ota"],
+        ],
+        [
+          "upgrade",
+          "ship",
+          "build",
+          "Upgrade in place",
+          "One release",
+          "Paired users have Tailscale keys, chats, drafts and unsent messages on the phone.",
+          "Switch to <code>dev.nyte.ios</code> with the same team, Keychain access and file locations.",
+          "Installing over the current app keeps pairing, drafts, settings and the unsent queue.",
+        ],
+        [
+          "tests",
+          "ship",
+          "adapt",
+          "Tests",
+          "~40 files",
+          "Logic tests in Node with React Native stubs.",
+          "Share the logic tests. Add device tests for the socket, storage, transcript and upgrade.",
+          "Both apps run the same logic tests until the Expo app is removed.",
+        ],
+      ].map(([id, stage, kind, title, size, today, plan, done, link, flag]) => ({
+        id,
+        stage,
+        kind,
+        title,
+        size,
+        today,
+        plan,
+        done,
+        link,
+        flag,
+      }));
+
+      const DECISIONS = [
+        [
+          "motion",
+          "How should finger-driven motion run?",
+          "The sidebar, home bar, composer and tray depend on this.",
+          [
+            [
+              "Swift springs, called from TypeScript",
+              "Release motion stays smooth when JavaScript is busy.",
+            ],
+            [
+              "Springs in TypeScript",
+              "Less native code, but streaming work can cause dropped frames.",
+            ],
+          ],
+        ],
+        [
+          "access",
+          "Where should accessibility and text size live?",
+          "Both affect every screen.",
+          [
+            [
+              "Patch NitroUI and offer it upstream",
+              "One fix for every view. We carry the patch until it is merged.",
+            ],
+            [
+              "Wrap our own controls",
+              "No NitroUI patch, but plain views and list rows can be missed.",
+            ],
+          ],
+        ],
+        [
+          "t3",
+          "How should we use T3 Code's Swift?",
+          "It is MIT licensed, and we would credit it in THIRD-PARTY-NOTICES.md.",
+          [
+            [
+              "Copy only the views we need",
+              "We own and trim them. Their fixes are merged by hand.",
+            ],
+            ["Copy all of T3UIKit", "Faster to start, with about 12,000 lines to maintain."],
+          ],
+        ],
+        [
+          "expo",
+          "What happens to the Expo app during the port?",
+          "The iOS app had 121 commits in the last 60 days.",
+          [
+            [
+              "Freeze large features after the gate",
+              "Fixes still ship, and shared logic goes into the SDK.",
+            ],
+            ["Build every change twice", "No pause, but the port takes longer."],
+          ],
+        ],
+      ];
+
+      const SPRINGS = {
+        fold: {
+          label: "Home bar",
+          duration: 340,
+          damping: 0.86,
+          source: "apps/ios/src/inbox/composer-fold.tsx",
+        },
+        side: {
+          label: "Sidebar",
+          duration: 300,
+          damping: 0.8,
+          clamp: true,
+          source: "apps/ios/src/ui/drawer.tsx",
+        },
+        sheet: {
+          label: "Sheet",
+          duration: 420,
+          damping: 0.95,
+          source: "The system owns this spring. These values only stand in for it.",
+        },
+      };
+
+      const KEY = "nyte-ios-nitro";
+      const saved = readSaved();
+      const $ = (id) => document.getElementById(id);
+      let kind = "all";
+
+      function readSaved() {
+        const empty = { done: [], choices: {}, theme: "" };
+        try {
+          return { ...empty, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+        } catch {
+          return empty;
+        }
+      }
+      function save() {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(saved));
+        } catch {
+          return;
+        }
+      }
+      const isDone = (id) => saved.done.includes(id);
+
+      function drawStages() {
+        $("stages").innerHTML = STAGES.map(([id, title, text]) => {
+          const items = WORK.filter((item) => item.stage === id);
+          const done = items.filter((item) => isDone(item.id)).length;
+          return `<button type="button" class="stage card" data-stage="${id}"><h3>${title}</h3><p>${text}</p><div class="meter"><i style="transform:scaleX(${done / items.length})"></i></div><small>${done} of ${items.length} done</small></button>`;
+        }).join("");
+      }
+
+      function row(item) {
+        const link = item.link
+          ? `<dt>Start from</dt><dd><a href="${item.link[1]}">${item.link[0]}</a></dd>`
+          : "";
+        const flag = item.flag ? `<span class="flag">${item.flag}</span>` : "";
+        return `<div class="item" data-id="${item.id}" ${isDone(item.id) ? "data-done" : ""}>
+          <label class="check"><input type="checkbox" aria-label="${item.title} done" ${isDone(item.id) ? "checked" : ""}></label>
+          <details><summary><span><b>${item.title}</b>${flag}</span><span class="size">${item.size}</span><span class="kind" data-k="${item.kind}">${KINDS[item.kind]}</span></summary>
+          <dl class="detail"><dt>Today</dt><dd>${item.today}</dd><dt>Plan</dt><dd>${item.plan}</dd><dt>Done when</dt><dd>${item.done}</dd>${link}</dl></details></div>`;
+      }
+
+      function drawList() {
+        const query = $("search").value.trim().toLowerCase();
+        const shown = WORK.filter(
+          (item) =>
+            (kind === "all" || item.kind === kind) &&
+            [item.title, item.today, item.plan, item.done, item.flag ?? ""]
+              .join(" ")
+              .toLowerCase()
+              .includes(query),
+        );
+        $("list").innerHTML =
+          STAGES.map(([id, title]) => {
+            const items = shown.filter((item) => item.stage === id);
+            return items.length === 0
+              ? ""
+              : `<div class="group" id="stage-${id}"><h3>${title} <small>${items.length}</small></h3><div class="rows card">${items.map(row).join("")}</div></div>`;
+          }).join("") || '<p class="none">No work matches.</p>';
+        $("expand").textContent = "Expand all";
+      }
+
+      function drawKinds() {
+        $("kinds").innerHTML = [["all", "All"], ...Object.entries(KINDS)]
+          .map(([id, label]) => {
+            const count =
+              id === "all" ? WORK.length : WORK.filter((item) => item.kind === id).length;
+            return `<button type="button" class="btn" data-kind="${id}" aria-pressed="${kind === id}">${label} ${count}</button>`;
+          })
+          .join(" ");
+      }
+
+      $("kinds").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-kind]");
+        if (!button) return;
+        kind = button.dataset.kind;
+        for (const each of $("kinds").children)
+          each.setAttribute("aria-pressed", String(each === button));
+        drawList();
+      });
+      $("search").addEventListener("input", drawList);
+      $("expand").addEventListener("click", () => {
+        const all = [...$("list").querySelectorAll("details")];
+        const open = all.some((each) => !each.open);
+        for (const each of all) each.open = open;
+        $("expand").textContent = open ? "Collapse all" : "Expand all";
+      });
+      $("list").addEventListener("change", (event) => {
+        const item = event.target.closest(".item");
+        const id = item.dataset.id;
+        saved.done = event.target.checked
+          ? [...saved.done, id]
+          : saved.done.filter((each) => each !== id);
+        item.toggleAttribute("data-done", event.target.checked);
+        save();
+        drawStages();
+      });
+      $("stages").addEventListener("click", (event) => {
+        const stage = event.target.closest("[data-stage]")?.dataset.stage;
+        if (!stage) return;
+        kind = "all";
+        $("search").value = "";
+        drawKinds();
+        drawList();
+        $(`stage-${stage}`).scrollIntoView();
+      });
+
+      $("choices").innerHTML = DECISIONS.map(
+        ([id, title, why, options]) =>
+          `<fieldset class="decision card"><legend>${title}</legend><p>${why}</p><div class="choices">${options
+            .map(
+              ([label, text], index) =>
+                `<label><input type="radio" name="${id}" value="${index}" ${(saved.choices[id] ?? 0) === index ? "checked" : ""}><span>${label}<small>${text}</small></span></label>`,
+            )
+            .join("")}</div></fieldset>`,
+      ).join("");
+      $("choices").addEventListener("change", (event) => {
+        saved.choices[event.target.name] = Number(event.target.value);
+        save();
+      });
+
+      function plain(html) {
+        const holder = document.createElement("div");
+        holder.innerHTML = html;
+        return holder.textContent;
+      }
+      function markdown() {
+        const work = STAGES.map(
+          ([id, title]) =>
+            `## ${title}\n\n${WORK.filter((item) => item.stage === id)
+              .map(
+                (item) =>
+                  `- [${isDone(item.id) ? "x" : " "}] **${item.title}** (${KINDS[item.kind]}): ${plain(item.plan)} Done when: ${plain(item.done)}`,
+              )
+              .join("\n")}`,
+        );
+        const choices = DECISIONS.map(
+          ([id, title, , options]) => `- ${title} ${options[saved.choices[id] ?? 0][0]}.`,
+        );
+        return [
+          "# Nyte for iPhone on NitroUI",
+          ...work,
+          `## Decisions\n\n${choices.join("\n")}`,
+        ].join("\n\n");
+      }
+      $("copy").addEventListener("click", async () => {
+        let label = "Copied";
+        try {
+          await navigator.clipboard.writeText(markdown());
+        } catch {
+          label = "Copy failed";
+        }
+        $("copy").textContent = label;
+        setTimeout(() => ($("copy").textContent = "Copy as Markdown"), 1600);
+      });
+
+      const themes = ["", "light", "dark"];
+      function applyTheme() {
+        if (saved.theme) document.documentElement.dataset.theme = saved.theme;
+        else delete document.documentElement.dataset.theme;
+        $("theme").textContent = `Theme: ${saved.theme || "system"}`;
+      }
+      $("theme").addEventListener("click", () => {
+        saved.theme = themes[(themes.indexOf(saved.theme) + 1) % themes.length];
+        save();
+        applyTheme();
+      });
+
+      // Each value keeps its position and speed, so a new touch or target continues from where it is.
+      const W = 322;
+      const H = 592;
+      const SHEET = { closed: H, half: H * 0.6, full: H - 560 };
+      const values = {
+        fold: { x: 0, v: 0, to: 0 },
+        side: { x: 0, v: 0, to: 0 },
+        sheet: { x: SHEET.closed, v: 0, to: SHEET.closed },
+      };
+      let move = "fold";
+      let slow = false;
+      let frame = 0;
+      let last = 0;
+      let held;
+      const clamp = (n, low = 0, high = 1) => Math.min(high, Math.max(low, n));
+      const reducedMotion = () => $("reduced").getAttribute("aria-pressed") === "true";
+
+      function paint() {
+        const f = values.fold.x;
+        const open = clamp(f);
+        const cap = $("cap");
+        cap.style.width = `${48 + f * (W - 24 - 48)}px`;
+        cap.style.height = `${48 + f * 50}px`;
+        cap.style.borderRadius = `${24 + open * 4}px`;
+        $("pen").style.opacity = 1 - clamp(open * 2.5);
+        $("pen").style.visibility = open > 0.4 ? "hidden" : "visible";
+        $("field").style.opacity = $("send").style.opacity = clamp((open - 0.35) / 0.65);
+        $("send").style.visibility = open > 0.35 ? "visible" : "hidden";
+        for (const id of ["trio", "open-sheet"]) {
+          $(id).style.transform = `translateY(${open * 90}px)`;
+          $(id).style.visibility = open > 0.98 ? "hidden" : "visible";
+        }
+        const s = values.side.x;
+        const opaque = $("phone").hasAttribute("data-opaque");
+        $("side").style.transform = `translateX(${(s - 1) * 100}%)`;
+        $("side").style.visibility = s > 0.001 ? "visible" : "hidden";
+        const y = values.sheet.x;
+        $("sheet").style.transform = `translateY(${y}px)`;
+        $("sheet").style.visibility = y < SHEET.closed - 1 ? "visible" : "hidden";
+        const veil = $("veil").style;
+        veil.backdropFilter = s > 0.001 && !opaque ? `blur(${s * 28}px)` : "none";
+        veil.background = `color-mix(in srgb, var(--p-paper) ${(opaque ? Number(s > 0) : clamp((s - 0.5) * 2)) * 100}%, transparent)`;
+      }
+
+      function tick(now) {
+        const dt = Math.min(0.032, (now - last) / 1000) / (slow ? 5 : 1);
+        last = now;
+        let moving = false;
+        for (const [id, value] of Object.entries(values)) {
+          if (held?.id === id && held.dragging) continue;
+          const { duration, damping, clamp: stops } = SPRINGS[id];
+          const w = (2 * Math.PI) / (duration / 1000);
+          for (let step = 0; step < 8; step += 1) {
+            const before = value.x - value.to;
+            value.v += (-w * w * before - 2 * damping * w * value.v) * (dt / 8);
+            value.x += value.v * (dt / 8);
+            if (stops && before !== 0 && before * (value.x - value.to) < 0) {
+              value.x = value.to;
+              value.v = 0;
+            }
+          }
+          const unit = id === "sheet" ? W : 1;
+          if (Math.abs(value.x - value.to) < 0.0005 * unit && Math.abs(value.v) < 0.005 * unit) {
+            value.x = value.to;
+            value.v = 0;
+          } else moving = true;
+        }
+        paint();
+        frame = moving ? requestAnimationFrame(tick) : 0;
+      }
+      function go(id, to, velocity) {
+        const value = values[id];
+        value.to = to;
+        if (velocity !== undefined) value.v = velocity;
+        if (reducedMotion()) {
+          value.x = to;
+          value.v = 0;
+          paint();
+          return;
+        }
+        if (!frame) {
+          last = performance.now();
+          frame = requestAnimationFrame(tick);
+        }
+      }
+      const toggle = (id) =>
+        id === "sheet"
+          ? go(id, values.sheet.to === SHEET.closed ? SHEET.half : SHEET.closed)
+          : go(id, values[id].to === 0 ? 1 : 0);
+
+      function choose(id) {
+        move = id;
+        for (const each of $("moves").children)
+          each.setAttribute("aria-pressed", String(each.dataset.move === id));
+        $("duration").value = SPRINGS[id].duration;
+        $("damping").value = SPRINGS[id].damping;
+        $("duration-out").textContent = `${SPRINGS[id].duration} ms`;
+        $("damping-out").textContent = SPRINGS[id].damping.toFixed(2);
+        $("source").textContent = SPRINGS[id].source;
+      }
+      $("moves").innerHTML = Object.entries(SPRINGS)
+        .map(
+          ([id, spring]) =>
+            `<button type="button" class="btn" data-move="${id}">${spring.label}</button>`,
+        )
+        .join("");
+      $("moves").addEventListener("click", (event) => {
+        const id = event.target.dataset.move;
+        if (id) choose(id);
+      });
+      $("duration").addEventListener("input", (event) => {
+        SPRINGS[move].duration = Number(event.target.value);
+        choose(move);
+      });
+      $("damping").addEventListener("input", (event) => {
+        SPRINGS[move].damping = Number(event.target.value);
+        choose(move);
+      });
+      $("play").addEventListener("click", () => toggle(move));
+      function press(id, run) {
+        $(id).addEventListener("click", () => {
+          const on = $(id).getAttribute("aria-pressed") !== "true";
+          $(id).setAttribute("aria-pressed", String(on));
+          run(on);
+          paint();
+        });
+      }
+      press("slow", (on) => (slow = on));
+      press("reduced", () => undefined);
+      press("opaque", (on) => $("phone").toggleAttribute("data-opaque", on));
+      press("dark", (on) => $("phone").toggleAttribute("data-dark", on));
+
+      const phone = $("phone");
+      let dragged = false;
+      phone.addEventListener("pointerdown", (event) => {
+        dragged = false;
+        const onSheet = event.target.closest(".sheet") !== null;
+        const id = onSheet ? "sheet" : "side";
+        held = {
+          id,
+          dragging: false,
+          x: event.clientX,
+          y: event.clientY,
+          from: values[id].x,
+          at: event.timeStamp,
+          speed: 0,
+          pointer: event.pointerId,
+        };
+      });
+      phone.addEventListener("pointermove", (event) => {
+        if (!held || held.pointer !== event.pointerId) return;
+        const dx = event.clientX - held.x;
+        const dy = event.clientY - held.y;
+        const along = held.id === "sheet" ? dy : dx;
+        const across = held.id === "sheet" ? dx : dy;
+        if (!held.dragging) {
+          if (Math.abs(along) < 8 || Math.abs(across) > Math.abs(along)) return;
+          if (values.fold.to === 1 && held.id === "side") return;
+          held.dragging = true;
+          held.from = values[held.id].x;
+          held.x = event.clientX;
+          held.y = event.clientY;
+          held.at = event.timeStamp;
+          held.before = held.from;
+          dragged = true;
+          phone.setPointerCapture(event.pointerId);
+          choose(held.id);
+          return;
+        }
+        const next =
+          held.id === "sheet"
+            ? clamp(held.from + dy, SHEET.full, SHEET.closed)
+            : clamp(held.from + dx / W);
+        const dt = Math.max(1, event.timeStamp - held.at) / 1000;
+        held.speed = 0.6 * ((next - held.before) / dt) + 0.4 * held.speed;
+        held.before = next;
+        held.at = event.timeStamp;
+        values[held.id].x = next;
+        values[held.id].v = 0;
+        paint();
+      });
+      function release(event) {
+        if (!held || held.pointer !== event.pointerId) return;
+        const { id, dragging, at } = held;
+        const speed = event.timeStamp - at > 80 ? 0 : held.speed;
+        held = undefined;
+        setTimeout(() => (dragged = false));
+        if (!dragging) return;
+        if (event.type === "pointercancel") {
+          go(id, values[id].to, 0);
+          return;
+        }
+        if (id === "sheet") {
+          const aim = values.sheet.x + speed * 0.15;
+          const stops = [SHEET.full, SHEET.half, SHEET.closed];
+          go(
+            id,
+            stops.reduce((best, stop) =>
+              Math.abs(stop - aim) < Math.abs(best - aim) ? stop : best,
+            ),
+            speed,
+          );
+          return;
+        }
+        const fast = Math.abs(speed * W) > 500;
+        go(id, (fast ? speed > 0 : values.side.x > 0.5) ? 1 : 0, speed);
+      }
+      phone.addEventListener("pointerup", release);
+      phone.addEventListener("pointercancel", release);
+      for (const [id, target] of [
+        ["pen", "fold"],
+        ["send", "fold"],
+        ["open-side", "side"],
+        ["open-sheet", "sheet"],
+      ]) {
+        $(id).addEventListener("click", () => {
+          if (dragged) return;
+          choose(target);
+          toggle(target);
+        });
+      }
+
+      $("chats").innerHTML = [
+        ["#d97757", "Fix the pairing timeout", "Working"],
+        ["#0a6fe0", "Usage by plan", "Needs an answer"],
+        ["#d97757", "Terminal paste", "Finished"],
+        ["#7a7a7a", "Release notes", "Yesterday"],
+        ["#d97757", "Rename chats", "Yesterday"],
+        ["#0a6fe0", "Faster cold start", "Monday"],
+      ]
+        .map(
+          ([color, title, state]) =>
+            `<div class="chat"><i style="background:${color}"></i><span>${title}<small>${state}</small></span></div>`,
+        )
+        .join("");
+
+      applyTheme();
+      drawStages();
+      drawKinds();
+      drawList();
+      choose("fold");
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) $("reduced").click();
+      paint();
+    </script>
+  </body>
+</html>

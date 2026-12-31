@@ -408,6 +408,9 @@ SOFTWARE.
   `CursorAgentSdk.ts`). Changing `@cursor/sdk` 1.7.0 so that it calls a function
   on `globalThis` (`grok-build-sdk-edits.ts`) follows
   `patches/@cursor__sdk@1.7.0.patch` at commit `bebf9ae4`.
+- Alternating two builds, the bootstrap interval of their medians and the noise floors in
+  `scripts/mobile-bench/app/` are adapted from `scripts/metrics/core/report.ts` and
+  `scripts/metrics/core/run.ts` at commit `51b2c7be433ead0014c42d11a77d7b1bb735c2b7`.
 - The delayed, rate-limited reload of a crashed window in
   `apps/desktop/src/main/renderer-recovery.ts` is adapted from
   `DesktopWindow.ts`.

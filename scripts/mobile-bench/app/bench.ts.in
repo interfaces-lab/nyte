@@ -1,0 +1,14 @@
+import { useLayoutEffect } from "react";
+import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
+
+const host: string = nyteTailscale.benchSetting("HOST");
+
+export const stored = host === "" ? null : JSON.stringify({ v: 3, active: JSON.parse(host).id, hosts: [JSON.parse(host)] });
+
+export const markStep = (name: string): void => nyteTailscale.benchMark(name);
+
+export function useDrew(name: string, shown: boolean): void {
+  useLayoutEffect(() => {
+    if (shown) nyteTailscale.benchDrew(name);
+  });
+}

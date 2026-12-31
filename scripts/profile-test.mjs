@@ -1,8 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import process from "node:process";
+
+import { createTerminal, formatDuration } from "./terminal.mjs";
+
+const term = createTerminal();
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -47,16 +51,36 @@ if (command === null) {
 }
 spawnSync("mkdir", ["-p", home]);
 const started = performance.now();
+const spin = term.spinner(`Profiling ${name} tests`);
 
-const result = spawnSync(command[0], command[1], {
-  cwd: directory,
-  env: { ...process.env, HOME: home, FORCE_COLOR: "0" },
-  stdio: ["ignore", "ignore", "inherit"],
+const result = await new Promise((resolveRun) => {
+  const child = spawn(command[0], command[1], {
+    cwd: directory,
+    env: { ...process.env, HOME: home, FORCE_COLOR: "0" },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+
+  child.stderr?.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  child.on("error", (error) => resolveRun({ status: 1, stderr: `${stderr}${error.message}\n` }));
+  child.on("close", (code) => resolveRun({ status: code ?? 1, stderr }));
 });
 
 const wall = (performance.now() - started) / 1000;
 
-if (!existsSync(report)) throw new Error(`The test run wrote no report (exit ${result.status}).`);
+if (!existsSync(report)) {
+  spin.stop();
+  term.fail(`The test run wrote no report (exit ${result.status})`);
+  if (result.stderr.trim() !== "") process.stderr.write(`${result.stderr.trimEnd()}\n`);
+  rmSync(scratch, { recursive: true, force: true });
+  process.exit(result.status || 1);
+}
+const elapsed = spin.stop();
+
+if (result.status === 0) term.done(`Profiled ${name} (${formatDuration(elapsed)})`);
+else term.warn(`Profiled ${name} with failures (${formatDuration(elapsed)})`);
 const text = readFileSync(report, "utf8");
 
 const readVitest = () => {

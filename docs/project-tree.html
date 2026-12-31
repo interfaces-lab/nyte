@@ -1,0 +1,2119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How agents navigate Nyte · Project structure</title>
+    <style>
+      @font-face {
+        font-family: Geist;
+        font-weight: 400;
+        font-display: swap;
+        src: url("../design/brand/fonts/Geist-Regular.otf");
+      }
+
+      @font-face {
+        font-family: Geist;
+        font-weight: 500;
+        font-display: swap;
+        src: url("../design/brand/fonts/Geist-Medium.otf");
+      }
+
+      @font-face {
+        font-family: Geist;
+        font-weight: 600;
+        font-display: swap;
+        src: url("../design/brand/fonts/Geist-SemiBold.otf");
+      }
+
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#fff, #1b1b1b);
+        --ink: light-dark(#2c2c2b, #f0efed);
+        --muted: light-dark(#66635e, #bcbab6);
+        --wash: light-dark(#f9f8f7, #252525);
+        --edge: light-dark(#1b12001c, #fffff022);
+        --stem: light-dark(#c5c3bf, #64625f);
+        --blue: light-dark(#2561ad, #91c4ff);
+        --violet: light-dark(#6752b5, #bbaaff);
+        --green: light-dark(#23734b, #8bd5a8);
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          13px/20px Geist,
+          system-ui,
+          sans-serif;
+      }
+
+      main {
+        max-width: 1160px;
+        margin: auto;
+        padding: 40px 32px;
+      }
+
+      header,
+      .root,
+      h2,
+      .more summary,
+      header a {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      header {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 600;
+        line-height: 34px;
+        letter-spacing: -0.035em;
+      }
+
+      p {
+        margin: 6px 0 0;
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+
+      header a {
+        min-height: 44px;
+        font-weight: 500;
+      }
+
+      header nav,
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 20px;
+      }
+
+      header nav {
+        margin-inline-start: auto;
+      }
+
+      .guide {
+        display: grid;
+        grid-template-columns: 232px minmax(0, 1fr);
+        column-gap: 40px;
+        margin-block: 24px 32px;
+        border-block: 1px solid var(--edge);
+        padding-block: 24px;
+        grid-template-rows: repeat(9, auto) 1fr;
+        align-items: start;
+      }
+
+      .guide label {
+        grid-column: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+        padding: 10px 12px;
+        min-height: 44px;
+        border-radius: 8px;
+        font-size: 14px;
+        color: var(--muted);
+        position: relative;
+      }
+
+      .guide input {
+        position: absolute;
+        opacity: 0;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .guide label:has(:focus-visible) {
+        outline: 2px solid var(--blue);
+      }
+
+      .guide label:has(:checked) {
+        background: var(--ink);
+        color: var(--paper);
+        font-weight: 500;
+      }
+
+      .guide label:has(:checked)::after {
+        flex: none;
+        content: "";
+        width: 6px;
+        height: 6px;
+        border: solid currentColor;
+        border-width: 1px 1px 0 0;
+        transform: rotate(45deg);
+        margin-inline-end: 4px;
+      }
+
+      .guide article {
+        display: none;
+        grid-column: 2;
+        grid-row: 1 / -1;
+        padding-block: 6px;
+      }
+
+      .guide label:has(:checked) + article {
+        display: block;
+      }
+
+      h3,
+      .heading {
+        margin: 0;
+        font:
+          600 19px/24px Geist,
+          system-ui,
+          sans-serif;
+        letter-spacing: -0.025em;
+      }
+
+      .heading {
+        color: var(--ink);
+        background: none;
+        padding: 0;
+      }
+
+      article > p,
+      .intro {
+        max-width: 72ch;
+        font-size: 15px;
+        line-height: 22px;
+        color: var(--muted);
+      }
+
+      article > ul {
+        margin-block-start: 20px;
+      }
+
+      article > ul > li {
+        display: grid;
+        grid-template-columns: 152px minmax(0, 1fr);
+        position: relative;
+        padding-inline-start: 24px;
+      }
+
+      article > ul > li::before {
+        content: "";
+        position: absolute;
+        inset: 6px auto auto 0;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        border: 1px solid var(--ink);
+      }
+
+      article > ul > li:first-child::before {
+        background: var(--ink);
+      }
+
+      article > ul > li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        inset: 15px auto -6px 4px;
+        border-inline-start: 1px solid var(--stem);
+      }
+
+      article strong {
+        font-weight: 600;
+        font-size: 14px;
+      }
+
+      article ul ul {
+        display: grid;
+        gap: 8px;
+        padding-block-end: 20px;
+        color: var(--muted);
+      }
+
+      article a,
+      .tree li a,
+      .more li a {
+        font: 500 13px/20px var(--mono);
+        overflow-wrap: anywhere;
+      }
+
+      article a {
+        display: block;
+        width: fit-content;
+      }
+
+      article a::after {
+        content: "\2197";
+        margin-inline-start: 6px;
+      }
+
+      article > pre,
+      article > code {
+        display: block;
+        margin: 0;
+        font: 500 13px/20px var(--mono);
+        overflow-wrap: anywhere;
+        padding: 10px 12px;
+        background: var(--wash);
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        white-space: pre-wrap;
+      }
+
+      .lookup {
+        margin-block-end: 32px;
+        border-block-end: 1px solid var(--edge);
+        padding-block-end: 24px;
+        scroll-margin-top: 24px;
+      }
+
+      .skills-tree {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 396px), 1fr));
+        gap: 24px;
+        margin-block: 24px 8px;
+        color: var(--muted);
+      }
+
+      .skills-tree > div > code {
+        font-size: 15px;
+      }
+      .skills-tree ul {
+        margin-inline-start: 6px;
+      }
+      .skills-tree li {
+        position: relative;
+        padding: 12px 0 0;
+        padding-inline-start: 24px;
+      }
+      .skills-tree li::before {
+        position: absolute;
+        content: "";
+        inset: 0 auto auto 0;
+        height: 22px;
+        width: 16px;
+        border: solid var(--stem);
+        border-width: 0 0 1px 1px;
+        border-end-start-radius: 6px;
+      }
+      .skills-tree li:not(:last-child)::after {
+        position: absolute;
+        content: "";
+        inset: 0 auto 0 0;
+        border-inline-start: 1px solid var(--stem);
+      }
+      .skills-tree li > code:first-child,
+      .skills-tree li > a {
+        font: 500 13px/20px var(--mono);
+        display: block;
+        width: fit-content;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        text-decoration: none;
+      }
+
+      .lookup table {
+        width: 100%;
+        table-layout: fixed;
+        text-align: start;
+        border-collapse: collapse;
+        margin-block: 16px 8px;
+      }
+
+      th,
+      td {
+        text-align: start;
+        vertical-align: top;
+        padding: 10px 12px 10px 0;
+        overflow-wrap: anywhere;
+        border-block-start: 1px solid var(--edge);
+      }
+
+      th {
+        font-weight: 600;
+      }
+      td {
+        color: var(--muted);
+      }
+      .lookup summary {
+        display: flex;
+        align-items: center;
+        width: fit-content;
+        min-height: 44px;
+        font-weight: 500;
+      }
+      .lookup p {
+        max-width: 86ch;
+      }
+      .lookup a,
+      footer a {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      #repository {
+        scroll-margin-top: 24px;
+      }
+      footer {
+        margin-top: 24px;
+        border-top: 1px solid var(--edge);
+        padding-top: 16px;
+        color: var(--muted);
+      }
+
+      @media (hover: hover) {
+        .guide label:hover:not(:has(:checked)) {
+          background: var(--wash);
+        }
+      }
+
+      @media (max-width: 980px) {
+        .guide {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-rows: auto;
+          gap: 4px;
+          padding-block: 12px;
+        }
+        .guide label {
+          grid-column: auto;
+          padding: 8px;
+          text-wrap: balance;
+        }
+        .guide article {
+          grid-column: 1 / -1;
+          grid-row: 6;
+          padding: 16px 8px;
+        }
+        article > ul > li {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 8px;
+        }
+        .guide label:has(:checked)::after {
+          transform: rotate(135deg);
+        }
+        header nav {
+          margin-inline-start: 0;
+        }
+        .lookup thead {
+          position: absolute;
+          clip-path: inset(50%);
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+        }
+        .lookup tbody,
+        .lookup tr,
+        .lookup td,
+        .lookup th {
+          display: block;
+        }
+        .lookup tr {
+          padding-block: 12px;
+          border-top: 1px solid var(--edge);
+        }
+        .lookup th,
+        .lookup td {
+          border: 0;
+          padding: 2px 0;
+        }
+        .lookup td::before {
+          content: attr(data-label) ": ";
+          font-weight: 500;
+          color: var(--ink);
+        }
+      }
+
+      code {
+        color: var(--ink);
+        font: 600 13px/20px var(--mono);
+        overflow-wrap: anywhere;
+      }
+
+      .root {
+        width: fit-content;
+        margin: 32px auto 0;
+        padding: 12px 20px;
+        background: var(--ink);
+        color: var(--paper);
+        border-radius: 12px;
+        font: 600 19px/24px var(--mono);
+        gap: 12px;
+      }
+
+      .tree {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .tree::before,
+      .tree::after {
+        content: "";
+        position: absolute;
+        inset: 24px calc(100% / 6) auto;
+        height: 24px;
+        border: 1px solid var(--stem);
+        border-bottom: 0;
+        border-radius: 12px 12px 0 0;
+      }
+
+      .tree::after {
+        inset: 0 50% auto;
+        height: 48px;
+        border-width: 0 0 0 1px;
+        border-radius: 0;
+      }
+
+      section {
+        position: relative;
+        padding: 48px 12px 0;
+        --line: color-mix(in srgb, var(--branch) 40%, var(--paper));
+      }
+
+      .apps {
+        --branch: var(--blue);
+      }
+
+      .packages {
+        --branch: var(--violet);
+      }
+
+      .server {
+        --branch: var(--green);
+      }
+
+      h2 {
+        margin: 0;
+        padding: 12px 16px;
+        color: var(--branch);
+        background: color-mix(in srgb, var(--branch) 8%, var(--paper));
+        border-radius: 8px;
+        font: 600 15px/24px var(--mono);
+      }
+
+      h2 span {
+        margin-inline-start: auto;
+        font:
+          500 13px/18px Geist,
+          system-ui,
+          sans-serif;
+      }
+
+      h2 svg {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        fill: color-mix(in srgb, currentColor 16%, transparent);
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linejoin: round;
+      }
+
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      section > ul {
+        margin-inline-start: 26px;
+        padding-block-start: 6px;
+      }
+
+      section > ul > li {
+        position: relative;
+        padding-block: 2px;
+        padding-inline-start: 20px;
+        color: var(--muted);
+        --joint: 24px;
+      }
+
+      section > ul > li::before,
+      section > ul > li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        inset-inline-start: 0;
+        inset-block-start: -6px;
+        border-inline-start: 1px solid var(--line);
+        width: 16px;
+        height: calc(var(--joint) + 6px);
+        border-block-end: 1px solid var(--line);
+        border-end-start-radius: 8px;
+      }
+
+      section > ul > li:not(:last-child)::after {
+        height: 100%;
+        border-block-end: none;
+        border-radius: 0;
+      }
+
+      summary {
+        cursor: pointer;
+        list-style: none;
+        border-radius: 8px;
+      }
+
+      summary::-webkit-details-marker {
+        display: none;
+      }
+
+      summary::after {
+        content: "";
+        width: 7px;
+        height: 7px;
+        margin-inline: 8px 4px;
+        border-block-end: 1.5px solid var(--muted);
+        border-inline-end: 1.5px solid var(--muted);
+        transform: rotate(-45deg);
+      }
+
+      details[open] > summary::after {
+        transform: rotate(45deg);
+      }
+
+      section summary {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        padding: 12px 8px;
+      }
+
+      section summary::after {
+        grid-column: 2;
+        grid-row: 1;
+      }
+
+      .server > ul > li {
+        --joint: 14px;
+      }
+      .server > ul > li:not(:has(details)),
+      .server summary {
+        display: grid;
+        grid-template-columns: 13ch minmax(0, 1fr) auto;
+        align-items: baseline;
+      }
+
+      .server > ul > li:not(:has(details)) {
+        padding-block: 4px;
+        padding-inline-start: 28px;
+      }
+
+      .server summary {
+        padding-block: 2px;
+      }
+
+      .server summary::after {
+        grid-column: 3;
+        align-self: center;
+      }
+
+      section details ul {
+        margin-block: 4px 8px;
+        margin-inline-start: 8px;
+        padding-inline-start: 12px;
+        border-inline-start: 1px solid var(--line);
+      }
+
+      section details li {
+        padding-block: 4px;
+        text-wrap: pretty;
+      }
+
+      .more {
+        margin-block-start: 32px;
+        border-block-start: 1px solid var(--edge);
+      }
+
+      .more summary {
+        padding: 12px;
+        margin-block-start: 8px;
+        font-weight: 600;
+      }
+
+      .more summary::after {
+        margin-inline-start: auto;
+      }
+
+      .more ul {
+        display: grid;
+        padding: 12px;
+        gap: 12px 24px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+        color: var(--muted);
+      }
+
+      .more code {
+        display: block;
+      }
+
+      @media (pointer: coarse), (max-width: 980px) {
+        .server summary {
+          min-height: 44px;
+          align-items: center;
+        }
+
+        .server > ul > li:has(details) {
+          --joint: 24px;
+        }
+      }
+
+      @media (hover: hover) {
+        a:hover,
+        .skills-tree li > a:hover {
+          text-decoration: underline;
+        }
+
+        summary:hover {
+          background: var(--wash);
+        }
+      }
+
+      @media (max-width: 980px) {
+        main {
+          max-width: 620px;
+          padding: 24px 16px;
+        }
+
+        .root {
+          margin: 24px 0 0;
+        }
+
+        .tree::before,
+        .tree::after {
+          display: none;
+        }
+
+        .tree {
+          display: block;
+          margin-inline-start: 16px;
+        }
+
+        section {
+          padding: 16px 0 0;
+          padding-inline-start: 16px;
+        }
+
+        section::before,
+        section:not(:last-child)::after {
+          content: "";
+          position: absolute;
+          inset-block-start: 0;
+          inset-inline-start: 0;
+          border-inline-start: 1px solid var(--stem);
+          height: 100%;
+        }
+
+        section::before {
+          height: 40px;
+          width: 16px;
+          border-block-end: 1px solid var(--stem);
+          border-end-start-radius: 8px;
+        }
+
+        section > ul {
+          margin-inline-start: 16px;
+        }
+
+        section summary {
+          padding-block: 8px;
+        }
+
+        section > ul > li {
+          --joint: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="folder" viewBox="0 0 24 24">
+        <path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z" />
+      </symbol>
+    </svg>
+    <main>
+      <header>
+        <div>
+          <h1>How agents navigate Nyte</h1>
+          <p class="intro">Follow a task from project instructions to source files and tests.</p>
+        </div>
+        <nav aria-label="Page sections">
+          <a href="#skills">Skill tree</a><a href="#discovery">What loads</a
+          ><a href="#repository">Project tree</a
+          ><a href="architecture.html">
+            How Nyte works
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M3 8h10m-5-5 5 5-5 5"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </a>
+        </nav>
+      </header>
+      <div class="guide" role="radiogroup" aria-label="Task">
+        <label><input type="radio" name="task" checked />Remove a folder</label>
+        <article>
+          <h3>Review the “Remove Folder” confirmation</h3>
+          <p>
+            Removing a folder takes it out of the sidebar. Its chats move to Home and its files stay
+            on disk. The agent needs the product behavior before it can judge the wording.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/AGENTS.md">AGENTS.md</a
+                  >Start with repository rules, test commands and ownership boundaries.
+                </li>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/AGENTS.md"
+                    >apps/desktop/AGENTS.md</a
+                  >Keep shared state on the server. Test UI behavior beside the renderer code.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Choose the dialog</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/SKILL.md"
+                    >packages/ui/skills/nds/SKILL.md</a
+                  >Read the Nyte Design System (NDS) first for hierarchy, copy and interaction.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/nyte-design/SKILL.md"
+                    >.agents/skills/nyte-design/SKILL.md</a
+                  >Use Nyte’s rules for this surface, then inspect the result in a running window.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/components/alert-dialog.md"
+                    >packages/ui/skills/nds/components/alert-dialog.md</a
+                  >Allow “Don’t ask again” only for a recoverable action. Start focus on Cancel.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Trace the action</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/lists.tsx"
+                    >apps/desktop/src/renderer/sidebar/lists.tsx</a
+                  >The menu adds an ellipsis when a confirmation will follow.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/chats-section.tsx"
+                    >apps/desktop/src/renderer/sidebar/chats-section.tsx</a
+                  >Check the description, pending state, busy error and focus target.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/delete-chat.tsx"
+                    >apps/desktop/src/renderer/sidebar/delete-chat.tsx</a
+                  >Compare with permanent deletion: the user cannot undo it or skip confirmation.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Verify the result</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/scripts/oxlint/copy/rules/specific-confirm-label.js"
+                    >scripts/oxlint/copy/rules/specific-confirm-label.js</a
+                  >Lint catches vague literal button labels. It cannot check what happens to chats
+                  or files.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/remove-folder.test.tsx"
+                    >apps/desktop/src/renderer/sidebar/remove-folder.test.tsx</a
+                  >Check Cancel, the saved preference, a busy folder and the move to Home.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <code>pnpm --dir apps/desktop test src/renderer/sidebar/remove-folder.test.tsx</code>
+        </article>
+        <label><input type="radio" name="task" />Document a button</label>
+        <article>
+          <h3>Document an icon-only button</h3>
+          <p>
+            The component owns its API and guidance. The design site shows a live example. The skill
+            is generated from those sources, so editing its output would lose the change.
+          </p>
+          <ul>
+            <li>
+              <strong>Find the owner</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/AGENTS.md"
+                    >apps/web/AGENTS.md</a
+                  >Put usage, accessibility and prop definitions in the UI package, not the MDX
+                  page.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/SKILL.md"
+                    >packages/ui/skills/nds/SKILL.md</a
+                  >Read the Nyte Design System (NDS) first for hierarchy, copy and interaction.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Check the contract</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/button.types.ts"
+                    >packages/ui/src/button.types.ts</a
+                  >An icon-only button requires an accessible name.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/button.tsx"
+                    >packages/ui/src/button.tsx</a
+                  >Check how the name reaches the rendered control.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/button.doc.ts"
+                    >packages/ui/src/button.doc.ts</a
+                  >Edit the public component documentation here.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Show the behavior</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/content/design/components/button.mdx"
+                    >apps/web/content/design/components/button.mdx</a
+                  >The page selects examples by name.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/src/components/components/examples/button/icon-only.tsx"
+                    >apps/web/src/components/components/examples/button/icon-only.tsx</a
+                  >The plus icon has the accessible name “Add”.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Regenerate</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/scripts/skill.mjs"
+                    >packages/ui/scripts/skill.mjs</a
+                  >Build the skill from the component docs, foundation data and template.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/components/button.md"
+                    >packages/ui/skills/nds/components/button.md</a
+                  >Review the generated reference, then check the web examples.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <pre>
+pnpm --dir packages/ui sync:skill
+pnpm --dir packages/ui typecheck
+pnpm --dir apps/web test</pre>
+        </article>
+        <label><input type="radio" name="task" />Change iPhone settings</label>
+        <article>
+          <h3>Show the notification state on iPhone</h3>
+          <p>
+            A row can say “Off” when no notifications are selected. Find the source of that value
+            before changing the row or its label.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/AGENTS.md"
+                    >apps/ios/AGENTS.md</a
+                  >The server owns the setting. The iPhone renders its current value.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/ios-ui/SKILL.md"
+                    >.agents/skills/ios-ui/SKILL.md</a
+                  >Read Apple’s guidance for the control. Use native navigation and Dynamic Type.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/SKILL.md"
+                    >packages/ui/skills/nds/SKILL.md</a
+                  >Read the Nyte Design System (NDS) first for hierarchy, copy and interaction.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Compare the design</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/design/mobile/ios/screens/settings.elyx"
+                    >design/mobile/ios/screens/settings.elyx</a
+                  >This board describes the redesign. The app source shows what ships.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/app/settings.tsx"
+                    >apps/ios/src/app/settings.tsx</a
+                  >The route opens SettingsScreen.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Follow the value</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/settings/settings-screen.tsx"
+                    >apps/ios/src/settings/settings-screen.tsx</a
+                  >Find the server section and the value it shows beside each page.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/settings/server-settings.ts"
+                    >apps/ios/src/settings/server-settings.ts</a
+                  >pageSummary maps the notification choices to On or Off.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Verify both layers</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/test/server-settings.test.ts"
+                    >apps/ios/test/server-settings.test.ts</a
+                  >Test the summary with a selection and an empty list. Check the rendered row
+                  separately on iOS 26 and 27, in light and dark.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <code>pnpm --dir apps/ios test test/server-settings.test.ts</code>
+        </article>
+        <label><input type="radio" name="task" />Fix browser focus</label>
+        <article>
+          <h3>Keep keyboard focus when an agent uses a page</h3>
+          <p>
+            An agent can operate a page while the user types elsewhere. The renderer positions the
+            page, but the main process owns the browser and must preserve the user’s focus.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/AGENTS.md"
+                    >apps/desktop/AGENTS.md</a
+                  >Keep shared state on the server. Test UI behavior beside the renderer code.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/integrated-browser/SKILL.md"
+                    >.agents/skills/integrated-browser/SKILL.md</a
+                  >Use for changes to the embedded browser, not for navigating a website.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Find the page</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/main/browser/agent-pages.ts"
+                    >apps/desktop/src/main/browser/agent-pages.ts</a
+                  >AgentSurfaces manages the pages available to agents.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/shared/browser-contract.ts"
+                    >apps/desktop/src/shared/browser-contract.ts</a
+                  >BrowserBridge defines what can cross between processes.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/browser/browser-guests.tsx"
+                    >apps/desktop/src/renderer/browser/browser-guests.tsx</a
+                  >Keep the webview mounted. Moving it to a new parent reloads it.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Follow input</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/main/browser/browser-runtime.ts"
+                    >apps/desktop/src/main/browser/browser-runtime.ts</a
+                  >Check keepingKeyboard around agent input.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/main/browser/page-driver.ts"
+                    >apps/desktop/src/main/browser/page-driver.ts</a
+                  >Look up the accessibility node the agent acts on.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Verify focus</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/main/browser/agent-pages.test.ts"
+                    >apps/desktop/src/main/browser/agent-pages.test.ts</a
+                  >Test page operations. Then check focus and placement manually: the automated
+                  fixtures do not mount real webviews.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <code>pnpm --dir apps/desktop test src/main/browser/agent-pages.test.ts</code>
+        </article>
+        <label><input type="radio" name="task" />Trace a draft</label>
+        <article>
+          <h3>Keep one sidebar row when a draft becomes a chat</h3>
+          <p>
+            A new chat can reach the sidebar while its draft is still visible. Check the ordering of
+            those events, not just the appearance of the row.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/AGENTS.md"
+                    >apps/desktop/AGENTS.md</a
+                  >Keep shared state on the server. Test UI behavior beside the renderer code.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/verify-chat-orderings/SKILL.md"
+                    >.agents/skills/verify-chat-orderings/SKILL.md</a
+                  >Use for draft promotion, sidebar list merging and transcript batching.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Trace the handoff</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/composer/drafts.ts"
+                    >apps/desktop/src/renderer/composer/drafts.ts</a
+                  >Find when a draft acquires a chat identity.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/lists.tsx"
+                    >apps/desktop/src/renderer/sidebar/lists.tsx</a
+                  >Check how draft rows and server rows combine.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Compare the model</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/verify-chat-orderings/DraftRows.tla"
+                    >.agents/skills/verify-chat-orderings/DraftRows.tla</a
+                  >The specification checks the single-row invariant. It does not execute the
+                  TypeScript.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/verify-chat-orderings/check.mjs"
+                    >.agents/skills/verify-chat-orderings/check.mjs</a
+                  >Run the model and the negative cases that disable its guards.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Test the code</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/sidebar/draft-handoff.test.tsx"
+                    >apps/desktop/src/renderer/sidebar/draft-handoff.test.tsx</a
+                  >Exercise the handoff when another chat opens in the meantime.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <pre>
+node .agents/skills/verify-chat-orderings/check.mjs
+pnpm --dir apps/desktop test src/renderer/sidebar/draft-handoff.test.tsx</pre>
+        </article>
+        <label><input type="radio" name="task" />Bind a terminal key</label>
+        <article>
+          <h3>Add a keyboard shortcut to the terminal client</h3>
+          <p>
+            One key sends one message. The state reducer decides what happens. The CLI skill covers
+            printed output, not interactive key bindings.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/AGENTS.md">AGENTS.md</a
+                  >Start with repository rules, test commands and ownership boundaries.
+                </li>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/AGENTS.md"
+                    >apps/tui/AGENTS.md</a
+                  >Separate interactive input from print mode and server state.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Follow the key</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/app/keys.ts"
+                    >apps/tui/src/app/keys.ts</a
+                  >Bind the key in the relevant input layer, never in a component.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/model/reduce.ts"
+                    >apps/tui/src/model/reduce.ts</a
+                  >Resolve the message against the current state.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/effects/runner.ts"
+                    >apps/tui/src/effects/runner.ts</a
+                  >Run external actions through the effect runner.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Check boundaries</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/test/boundaries.test.ts"
+                    >apps/tui/test/boundaries.test.ts</a
+                  >Check import boundaries independently of the interaction.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/e2e/interactions.ts"
+                    >apps/tui/e2e/interactions.ts</a
+                  >Use the core flows as examples. Test the changed behavior with a scripted server.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <code>cd apps/tui &amp;&amp; bun test ./test/boundaries.test.ts ./e2e</code>
+        </article>
+        <label><input type="radio" name="task" />Change CLI output</label>
+        <article>
+          <h3>Follow a command from Go to print mode</h3>
+          <p>
+            A named subcommand runs in Go. An invocation starting with an option, such as nyte -p,
+            goes to the terminal client. Both share output and error conventions.
+          </p>
+          <ul>
+            <li>
+              <strong>Read the rules</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/server/AGENTS.md"
+                    >server/AGENTS.md</a
+                  >Keep Go feature code in its module and test through the server socket.
+                </li>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/AGENTS.md"
+                    >apps/tui/AGENTS.md</a
+                  >Separate interactive input from print mode and server state.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/cli-design/SKILL.md"
+                    >.agents/skills/cli-design/SKILL.md</a
+                  >Keep requested data on stdout and diagnostics on stderr. Check TTY and redirected
+                  output.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Go commands</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/server/cmd/nyte/main.go"
+                    >server/cmd/nyte/main.go</a
+                  >Enter through cli.Main.
+                </li>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/server/cli/cli.go"
+                    >server/cli/cli.go</a
+                  >Find dispatch, shared errors and help formatting.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Print mode</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/print.ts"
+                    >apps/tui/src/print.ts</a
+                  >Follow the noninteractive response.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/cli/errors.ts"
+                    >apps/tui/src/cli/errors.ts</a
+                  >Compare error names, JSON structure and exit codes with Go.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Check both paths</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/server/cli/commands_test.go"
+                    >server/cli/commands_test.go</a
+                  >Check command grammar, help width and examples.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/test/print.test.ts"
+                    >apps/tui/test/print.test.ts</a
+                  >Verify the printed result against the test server.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <pre>
+(cd server &amp;&amp; sh scripts/vt.sh go test ./cli/ -run 'TestEveryCommand')
+(cd apps/tui &amp;&amp; bun test ./test/print.test.ts)</pre>
+        </article>
+        <label><input type="radio" name="task" />Trace the prompt</label>
+        <article>
+          <h3>How instructions reach Nyte’s agent</h3>
+          <p>
+            The chat folder determines the files Nyte finds. A run gets the context text and a skill
+            index. The agent reads matching skills, not every guide in the repository.
+          </p>
+          <ul>
+            <li>
+              <strong>Discover files</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/resources/scan.go"
+                    >server/modules/resources/scan.go</a
+                  >contextFiles walks down to the chat folder. scanSkillsRoot checks skill
+                  directories at a specific root and follows skill links.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/resources/resources.go"
+                    >server/modules/resources/resources.go</a
+                  >Instructions adds project-context at order 10 and skills at 90. Project skill
+                  descriptions are limited to 250 bytes.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Claim the run</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/server/chats/runs.go"
+                    >server/chats/runs.go</a
+                  >serveClaim asks for instructions using the run’s folder.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/turn.ts"
+                    >packages/agent/src/turn.ts</a
+                  >Pass the claimed instructions to the worker.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Build the prompt</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/api/engine.ts"
+                    >packages/agent/src/api/engine.ts</a
+                  >systemPrompt orders the sections. SYSTEM.md replaces the default body;
+                  APPEND_SYSTEM.md adds text at the end.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/api/loop.ts"
+                    >packages/agent/src/api/loop.ts</a
+                  >Follow model responses and tool calls in Nyte’s own agent loop.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Verify discovery</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/resources/resources_test.go"
+                    >server/modules/resources/resources_test.go</a
+                  >Check order, trust, duplicate paths, nested skills and symlinks.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/test/api-engine.test.ts"
+                    >packages/agent/test/api-engine.test.ts</a
+                  >Verify the resulting prompt and full replacement behavior.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <pre>
+(cd server &amp;&amp; sh scripts/vt.sh go test ./modules/resources/ -run 'TestAClaimCarries')
+pnpm --dir packages/agent test test/api-engine.test.ts</pre>
+        </article>
+        <label><input type="radio" name="task" />Update guidance</label>
+        <article>
+          <h3>Where a new design decision belongs</h3>
+          <p>
+            A repeated review comment can become guidance, a lint rule or a test. The right file
+            depends on what evidence an agent or a program needs to decide.
+          </p>
+          <ul>
+            <li>
+              <strong>Product judgment</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/nyte-design/SKILL.md"
+                    >.agents/skills/nyte-design/SKILL.md</a
+                  >Use Nyte’s rules for this surface, then inspect the result in a running window.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/alert-dialog.doc.ts"
+                    >packages/ui/src/alert-dialog.doc.ts</a
+                  >Record component-specific decisions, such as when a confirmation can be skipped.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/scripts/skill/skill.md"
+                    >packages/ui/scripts/skill/skill.md</a
+                  >Edit the source template for general NDS guidance, not the generated SKILL.md.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Mechanical rule</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/nyte-styles/SKILL.md"
+                    >.agents/skills/nyte-styles/SKILL.md</a
+                  >For StyleX changes, use existing tokens and check both Glass and Classic.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/scripts/oxlint/design/rules/spacing-scale.js"
+                    >scripts/oxlint/design/rules/spacing-scale.js</a
+                  >A raw spacing value can be detected in source and replaced with a named token.
+                </li>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/oxlint.config.ts"
+                    >oxlint.config.ts</a
+                  >Check which files the rule covers and whether it reports an error.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Test the rule</strong>
+              <ul>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/scripts/oxlint/design/design-scale.test.mjs"
+                    >scripts/oxlint/design/design-scale.test.mjs</a
+                  >Exercise valid and invalid uses of the design scale.
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Test the agent</strong>
+              <ul>
+                <li>
+                  <a href="https://github.com/interfaces-lab/nyte/blob/main/evals/agent/README.md"
+                    >evals/agent/README.md</a
+                  >The agent evaluation harness replays failures. These cases are separate from lint
+                  checks.
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/interfaces-lab/nyte/blob/main/evals/agent/cases/g-theme-tokens/case.json"
+                    >evals/agent/cases/g-theme-tokens/case.json</a
+                  >This case checks whether a follow-up removes only newly added tokens. It does not
+                  test visual design.
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <pre>
+node --test scripts/oxlint/design/design-scale.test.mjs
+pnpm --dir packages/ui check:skill</pre>
+        </article>
+      </div>
+      <div id="skills" class="lookup">
+        <h2 class="heading">Which skill fits the task?</h2>
+        <p>
+          Start with
+          <a href="https://github.com/interfaces-lab/nyte/blob/main/AGENTS.md">AGENTS.md</a> and the
+          guide for the app or server. Open the matching skills below. For desktop UI, read NDS
+          first, then Nyte’s design rules. Add the StyleX guide when changing styles.
+        </p>
+        <div class="skills-tree">
+          <div>
+            <code>.agents/skills/</code>
+            <ul>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/SKILL.md"
+                  >nds/SKILL.md</a
+                >Symlink to <code>packages/ui/skills/nds/</code>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/nyte-design/SKILL.md"
+                  >nyte-design/SKILL.md</a
+                >Desktop surfaces, settings, copy and review
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/nyte-styles/SKILL.md"
+                  >nyte-styles/SKILL.md</a
+                >StyleX, themes, materials and tokens
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/ios-ui/SKILL.md"
+                  >ios-ui/SKILL.md</a
+                >iPhone screens, controls and sheets
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/integrated-browser/SKILL.md"
+                  >integrated-browser/SKILL.md</a
+                >Desktop browser views, page lifetime and focus
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/verify-chat-orderings/SKILL.md"
+                  >verify-chat-orderings/SKILL.md</a
+                >Draft promotion and transcript rendering
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/.agents/skills/cli-design/SKILL.md"
+                  >cli-design/SKILL.md</a
+                >Go commands and terminal print mode
+              </li>
+            </ul>
+          </div>
+          <div>
+            <code>packages/ui/</code>
+            <ul>
+              <li>
+                <code>skills/nds/</code>Read the generated guidance
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/SKILL.md"
+                      >SKILL.md</a
+                    >Choose the surface and check the result
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/foundations/spacing.md"
+                      >foundations/spacing.md</a
+                    >Look up a spacing token
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/skills/nds/components/alert-dialog.md"
+                      >components/alert-dialog.md</a
+                    >Decide when to confirm and where focus lands
+                  </li>
+                </ul>
+              </li>
+              <li>
+                <code>src/</code>Check what the component actually does
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/alert-dialog.doc.ts"
+                      >alert-dialog.doc.ts</a
+                    >Edit the component’s guidance here
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/alert-dialog.tsx"
+                      >alert-dialog.tsx</a
+                    >Check Cancel, pending state and focus
+                  </li>
+                </ul>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/scripts/skill.mjs"
+                  >scripts/skill.mjs</a
+                >Regenerate with <code>pnpm --dir packages/ui sync:skill</code>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div id="discovery" class="lookup">
+        <h2 class="heading">What loads on each run?</h2>
+        <p>
+          Nyte checks the chat folder on each run. Context files follow the folder hierarchy.
+          Project skills come from the chat folder itself, not its parents.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Chat folder</th>
+              <th>Repository instructions in the prompt</th>
+              <th>Project skills in the index</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>nyte/</code></th>
+              <td data-label="Instructions">
+                Root <code>AGENTS.md</code> only. Open the relevant app or server guide before
+                editing.
+              </td>
+              <td data-label="Skills">
+                All seven skills under <code>.agents/skills/</code>, including the link to
+                <code>packages/ui/skills/nds/</code>.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>nyte/apps/desktop/</code></th>
+              <td data-label="Instructions">
+                Root <code>AGENTS.md</code>, then <code>apps/desktop/AGENTS.md</code>.
+              </td>
+              <td data-label="Skills">
+                No root skills. Follow the desktop guide’s references back to the repository.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>nyte/packages/ui/</code></th>
+              <td data-label="Instructions">
+                Root <code>AGENTS.md</code>. This package has no separate guide.
+              </td>
+              <td data-label="Skills">
+                No root skills. The package’s <code>skills/nds/</code> is outside the default search
+                paths.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Untrusted folder</th>
+              <td data-label="Instructions">No project or ancestor instructions.</td>
+              <td data-label="Skills">
+                The catalog can show project skills, but the run does not receive them.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Examples use Nyte’s default prompt and trusted folders unless noted. They exclude personal
+          instructions, home skills and extensions. Other agent tools can also read project files
+          independently.
+        </p>
+        <details>
+          <summary>Lookup order and overrides</summary>
+          <p>
+            Nyte reads one context file per directory: first in <code>~/.nyte</code>, then from the
+            filesystem root down to the trusted chat folder. Later instructions are more specific.
+            The first readable match wins: <code>AGENTS.override.md</code>, <code>AGENTS.md</code>,
+            <code>AGENTS.MD</code>, <code>CLAUDE.md</code>, then <code>CLAUDE.MD</code>.
+          </p>
+          <p>
+            Nyte checks <code>.nyte/skills</code>, <code>.agents/skills</code> and
+            <code>.gemini/skills</code> in the trusted chat folder and the user’s home. A project
+            skill wins a name collision. A star means the user must name the skill. The agent opens
+            the matching <code>SKILL.md</code> on demand.
+          </p>
+          <p>
+            Read the
+            <a
+              href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/content/docs/configure/context-files.mdx"
+              >apps/web/content/docs/configure/context-files.mdx</a
+            >
+            and
+            <a
+              href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/content/docs/configure/skills.mdx"
+              >apps/web/content/docs/configure/skills.mdx</a
+            >
+            guides for prompt overrides and skill setup.
+          </p>
+        </details>
+      </div>
+      <h2 class="heading" id="repository">Nyte project structure</h2>
+      <p>
+        Selected files and folders. The macOS, terminal and iPhone clients share one local Go
+        server.
+      </p>
+      <div class="root">
+        <svg
+          width="24"
+          height="24"
+          viewBox="129.244 129.244 765.513 765.513"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            d="M337.582 469.626A134.447 134.447 0 1 1 449.341 357.866A83.093 83.093 0 1 0 337.582 469.626ZM501.965 327.015A171.019 171.019 0 1 1 644.125 469.176A105.696 105.696 0 1 0 501.965 327.015ZM644.125 554.824A171.019 171.019 0 1 1 501.965 696.985A105.696 105.696 0 1 0 644.125 554.824ZM449.341 666.134A134.447 134.447 0 1 1 337.582 554.374A83.093 83.093 0 1 0 449.341 666.134Z"
+          />
+        </svg>
+        nyte/
+      </div>
+      <div class="tree">
+        <section class="apps">
+          <h2>
+            <svg aria-hidden="true"><use href="#folder" /></svg>apps/<span>Clients and sites</span>
+          </h2>
+          <ul>
+            <li>
+              <details>
+                <summary><code>desktop/</code>macOS app built with Electron</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/main/index.ts"
+                      >src/main/index.ts</a
+                    ><br />App and window lifecycle
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/preload/index.ts"
+                      >src/preload/index.ts</a
+                    ><br />Bridge to the main process
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/renderer/app.tsx"
+                      >src/renderer/app.tsx</a
+                    ><br />React workbench
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/desktop/src/shared/bridge-contract.ts"
+                      >src/shared/bridge-contract.ts</a
+                    ><br />Code shared across processes
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>tui/</code>Terminal UI and print mode</summary>
+                <ul>
+                  <li>
+                    <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/index.ts"
+                      >src/index.ts</a
+                    ><br />Terminal entry point
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/app/keys.ts"
+                      >src/app/keys.ts</a
+                    ><br />App state and key bindings
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/ui/screen.tsx"
+                      >src/ui/screen.tsx</a
+                    ><br />Terminal components
+                  </li>
+                  <li>
+                    <a href="https://github.com/interfaces-lab/nyte/blob/main/apps/tui/src/print.ts"
+                      >src/print.ts</a
+                    ><br />Noninteractive output
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>ios/</code>iPhone app built with React Native</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/app/_layout.tsx"
+                      >src/app/_layout.tsx</a
+                    ><br />Screens and navigation
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/chat/chat-screen.tsx"
+                      >src/chat/chat-screen.tsx</a
+                    ><br />Chat and transcript views
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/src/computers/host-context.tsx"
+                      >src/computers/host-context.tsx</a
+                    ><br />Connections to Macs
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/ios/modules/nyte-tailscale/ios/TailnetIdentity.swift"
+                      >modules/nyte-tailscale/ios/TailnetIdentity.swift</a
+                    ><br />Native iOS integrations
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>web/</code>Docs and design system sites</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/content/docs/agents.mdx"
+                      >content/docs/agents.mdx</a
+                    ><br />Product guides
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/content/design/components/button.mdx"
+                      >content/design/components/button.mdx</a
+                    ><br />Design reference
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/apps/web/src/routes/__root.tsx"
+                      >src/routes/__root.tsx</a
+                    ><br />Site pages and endpoints
+                  </li>
+                </ul>
+              </details>
+            </li>
+          </ul>
+        </section>
+        <section class="packages">
+          <h2>
+            <svg aria-hidden="true"><use href="#folder" /></svg>packages/<span>TypeScript</span>
+          </h2>
+          <ul>
+            <li>
+              <details>
+                <summary><code>agent/</code>Nyte harness and agent adapters</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/main.ts"
+                      >src/main.ts</a
+                    ><br />Agent worker entry point
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/api/loop.ts"
+                      >src/api/loop.ts</a
+                    ><br />Nyte’s agent loop
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/harness/engine.ts"
+                      >src/harness/engine.ts</a
+                    ><br />Claude Code and Codex adapters
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/acp/harness.ts"
+                      >src/acp/harness.ts</a
+                    ><br />Agent Client Protocol
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/agent/src/providers/registry.ts"
+                      >src/providers/registry.ts</a
+                    ><br />Provider registry
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>ai/</code>Model and provider catalog</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ai/models.json"
+                      >models.json</a
+                    ><br />Catalog data
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ai/src/catalog.ts"
+                      >src/catalog.ts</a
+                    ><br />Models and providers
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ai/worker/generate.ts"
+                      >worker/generate.ts</a
+                    ><br />Catalog builder
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>sdk/</code>Client for the Go server API</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/sdk/src/connect/connection.ts"
+                      >src/connect/connection.ts</a
+                    ><br />Connection lifecycle
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/sdk/src/server/client.ts"
+                      >src/server/client.ts</a
+                    ><br />Typed API client
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/sdk/src/react/use-feed.ts"
+                      >src/react/use-feed.ts</a
+                    ><br />React hooks
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/sdk/src/view/session-view.ts"
+                      >src/view/session-view.ts</a
+                    ><br />Shared presentation logic
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>canvas/</code>In-chat diagrams and charts</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/canvas/src/kit/index.ts"
+                      >src/kit/index.ts</a
+                    ><br />Canvas components
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/canvas/src/protocol/canvas-protocol.ts"
+                      >src/protocol/canvas-protocol.ts</a
+                    ><br />Messages between canvas and host
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/canvas/src/shell/main.tsx"
+                      >src/shell/main.tsx</a
+                    ><br />Canvas runtime
+                  </li>
+                </ul>
+              </details>
+            </li>
+            <li>
+              <details>
+                <summary><code>ui/</code>Components and design tokens</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/button.tsx"
+                      >src/button.tsx</a
+                    ><br />Nyte Design System components
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/src/styles/tokens.stylex.ts"
+                      >src/styles/tokens.stylex.ts</a
+                    ><br />Tokens, themes and typography
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/packages/ui/fonts/inter.css"
+                      >fonts/inter.css</a
+                    ><br />Inter font files
+                  </li>
+                </ul>
+              </details>
+            </li>
+          </ul>
+        </section>
+        <section class="server">
+          <h2>
+            <svg aria-hidden="true"><use href="#folder" /></svg>server/<span
+              >Go server and CLI</span
+            >
+          </h2>
+          <ul>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/cmd/nyte/main.go"
+                >cmd/nyte/</a
+              >Binary entry point
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/cli/cli.go">cli/</a
+              >Command handling
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/client/client.go"
+                >client/</a
+              >Go API client
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/app/app.go">app/</a
+              >Server lifecycle
+            </li>
+            <li>
+              <a
+                href="https://github.com/interfaces-lab/nyte/blob/main/server/connections/connections.go"
+                >connections/</a
+              >Client connections
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/api/serve.go">api/</a
+              >Calls and streams
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/chats/runs.go"
+                >chats/</a
+              >Chat history
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/broker/broker.go"
+                >broker/</a
+              >Agents and tools
+            </li>
+            <li>
+              <a
+                href="https://github.com/interfaces-lab/nyte/blob/main/server/workspace/workspace.go"
+                >workspace/</a
+              >Files and Git
+            </li>
+            <li>
+              <a href="https://github.com/interfaces-lab/nyte/blob/main/server/store/store.go"
+                >store/</a
+              >SQLite persistence
+            </li>
+            <li>
+              <a
+                href="https://github.com/interfaces-lab/nyte/blob/main/server/internal/trust/trust.go"
+                >internal/</a
+              >Shared Go utilities
+            </li>
+            <li>
+              <details>
+                <summary><code>modules/</code>Features</summary>
+                <ul>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/code/code.go"
+                      >code/code.go</a
+                    ><br />Code intelligence
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/desks/layout.go"
+                      >desks/layout.go</a
+                    ><br />Tabs and pane layouts
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/review/review.go"
+                      >review/review.go</a
+                    ><br />Change review
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/terminals/terminals.go"
+                      >terminals/terminals.go</a
+                    ><br />Terminal sessions
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/tailscale/tailscale.go"
+                      >tailscale/tailscale.go</a
+                    ><br />Remote access
+                  </li>
+                  <li>
+                    <a
+                      href="https://github.com/interfaces-lab/nyte/blob/main/server/modules/resources/scan.go"
+                      >resources/scan.go</a
+                    ><br />Context and skill discovery
+                  </li>
+                </ul>
+              </details>
+            </li>
+          </ul>
+        </section>
+      </div>
+      <details class="more" open>
+        <summary>Also at the root</summary>
+        <ul>
+          <li><code>design/</code>Brand assets and prototypes</li>
+          <li><code>docs/</code>Architecture and project diagrams</li>
+          <li><code>evals/</code>Agent evaluation cases and tools</li>
+          <li><code>scripts/</code>Build, test and release tools</li>
+          <li><code>patches/</code>Dependency patches</li>
+          <li><code>.github/</code>CI and release workflows</li>
+          <li><code>.agents/</code>Project-specific agent skills</li>
+          <li><code>.nyte/</code>Code checks and test runners</li>
+        </ul>
+      </details>
+      <footer>
+        Design references <a href="https://vercel.com/design.md">Vercel design guidelines</a
+        ><a href="https://vercel.com/blog/teaching-agents-product-design-at-vercel"
+          >Teaching agents product design at Vercel</a
+        ><a href="#top">Back to tasks</a>
+      </footer>
+    </main>
+  </body>
+</html>

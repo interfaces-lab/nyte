@@ -4,6 +4,10 @@ import { cp, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from "no
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- repo build scripts share scripts/terminal.mjs without making root a package dependency
+import { createTerminal } from "../../../scripts/terminal.mjs";
+
+const term = createTerminal();
 
 const root = await realpath(fileURLToPath(new URL("../../../", import.meta.url)));
 
@@ -143,7 +147,10 @@ async function buildDesktopAssets(directory) {
       2,
     )}\n`,
   );
-  process.stdout.write(`Desktop assets for ${identity.commit}: ${destination}\n`);
+  term.done(`Exported desktop assets for ${identity.commit.slice(0, 10)}`, [
+    ["Commit", identity.commit],
+    ["Output", destination],
+  ]);
 }
 
 export async function restoreDesktopAssets(directory) {
@@ -176,13 +183,11 @@ if (import.meta.main) {
       "Usage: node apps/desktop/scripts/assets.mjs build <new-directory-outside-checkout>\n",
     );
   } else if (command !== "build" || directory === undefined || extra.length > 0) {
-    process.stderr.write(
-      "Usage: node apps/desktop/scripts/assets.mjs build <new-directory-outside-checkout>\n",
-    );
+    term.fail("Usage: node apps/desktop/scripts/assets.mjs build <new-directory-outside-checkout>");
     process.exitCode = 2;
   } else {
     await buildDesktopAssets(directory).catch((error) => {
-      process.stderr.write(`${error.message}\n`);
+      term.fail(error.message);
       process.exitCode = 1;
     });
   }

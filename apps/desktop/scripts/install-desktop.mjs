@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -15,6 +15,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- repo build scripts share scripts/terminal.mjs without making root a package dependency
+import { createTerminal, formatDuration } from "../../../scripts/terminal.mjs";
 import {
   installMode,
   migrationRefusal,
@@ -28,6 +30,8 @@ import {
 } from "./install-plan.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+const term = createTerminal();
 
 const application = "/Applications/Nyte.app";
 
@@ -69,8 +73,6 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 
 const started = performance.now();
 
-const seconds = () => Math.round((performance.now() - started) / 1000);
-
 let kept;
 
 try {
@@ -82,11 +84,11 @@ try {
     );
   }
   const status = serverStatus();
-  const tree = options.head ? prepareHead() : root;
+  const tree = options.head ? await prepareHead() : root;
 
   if (options.server) refuseMismatchedDatabase(tree, status?.home ?? home);
 
-  const hashes = options.server ? sourceHashes(dryRun(tree)) : undefined;
+  const hashes = options.server ? await dryRun(tree) : undefined;
   const recorded = JSON.parse(readOptional(sourcesJson) ?? "{}");
   const plan = versionPlan({
     server: options.server,
@@ -114,7 +116,8 @@ try {
     ? ["@nyte-ai/desktop"]
     : ["server", "@nyte-ai/agent", "@nyte-ai/desktop", "@nyte-ai/tui"];
 
-  step(
+  term.heading(
+    "1/2",
     plan.keep
       ? `Building the app around the ${baseline.staged ? "staged" : "installed"} server, engine and TUI ${version}${options.server ? ", whose sources haven't changed" : ""}`
       : `Building Nyte ${version}`,
@@ -155,14 +158,15 @@ try {
 
   if (mode === "direct") {
     await installDirect(built);
-    process.stderr.write(
-      `\nInstalled Nyte ${version} in ${seconds()}s. Nothing was running, so it went straight to ${application}.\n`,
-    );
+    term.done(`Installed Nyte ${version} (${formatDuration(performance.now() - started)})`, [
+      ["App", application],
+      ["Mode", "direct (nothing was running)"],
+    ]);
   } else {
-    stage(built, { version, tree, parts: plan.parts });
+    await stage(built, { version, tree, parts: plan.parts });
   }
 } catch (error) {
-  process.stderr.write(`\n✗ ${error instanceof Error ? error.message : String(error)}\n`);
+  term.fail(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 } finally {
   if (kept !== undefined) rmSync(kept, { recursive: true, force: true });
@@ -214,49 +218,65 @@ function refuseMismatchedDatabase(tree, nyteHome) {
   );
 }
 
-function dryRun(tree) {
+async function dryRun(tree) {
+  const spin = term.spinner("Checking server, engine, and TUI inputs");
   const { NYTE_RELEASE_VERSION: _version, ...env } = process.env;
-  const printed = execFileSync(
-    "pnpm",
-    [
-      "exec",
-      "turbo",
-      "build",
-      "--filter=server",
-      "--filter=@nyte-ai/agent",
-      "--filter=@nyte-ai/tui",
-      "--dry=json",
-    ],
-    { cwd: tree, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  );
 
-  return JSON.parse(printed);
+  try {
+    const printed = await execAsync(
+      "pnpm",
+      [
+        "exec",
+        "turbo",
+        "build",
+        "--filter=server",
+        "--filter=@nyte-ai/agent",
+        "--filter=@nyte-ai/tui",
+        "--dry=json",
+      ],
+      { cwd: tree, env },
+    );
+
+    return sourceHashes(JSON.parse(printed));
+  } finally {
+    spin.stop();
+  }
 }
 
-function prepareHead() {
+async function prepareHead() {
   const commit = git(root, "rev-parse", "HEAD");
-  step(`Checking out ${commit.slice(0, 10)} in ${headTree}`);
+  const spin = term.spinner(`Checking out ${commit.slice(0, 10)} in ${headTree}`);
 
-  if (existsSync(join(headTree, ".git"))) {
-    git(headTree, "checkout", "--quiet", "--force", "--detach", commit);
-    git(headTree, "clean", "-fdq");
-  } else {
-    git(root, "worktree", "prune");
-    mkdirSync(dirname(headTree), { recursive: true });
-    git(root, "worktree", "add", "--quiet", "--detach", headTree, commit);
-  }
-  run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: headTree });
-
-  for (const path of SEEDED) {
-    const from = join(root, path);
-    const to = join(headTree, path);
-
-    if (existsSync(from) && readOptional(to, null)?.equals(readFileSync(from)) !== true) {
-      cpSync(from, to, { preserveTimestamps: true });
+  try {
+    if (existsSync(join(headTree, ".git"))) {
+      git(headTree, "checkout", "--quiet", "--force", "--detach", commit);
+      git(headTree, "clean", "-fdq");
+    } else {
+      git(root, "worktree", "prune");
+      mkdirSync(dirname(headTree), { recursive: true });
+      git(root, "worktree", "add", "--quiet", "--detach", headTree, commit);
     }
-  }
 
-  return headTree;
+    spin.update(`Installing dependencies in ${headTree}`);
+    await execAsync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], {
+      cwd: headTree,
+    });
+
+    for (const path of SEEDED) {
+      const from = join(root, path);
+      const to = join(headTree, path);
+
+      if (existsSync(from) && readOptional(to, null)?.equals(readFileSync(from)) !== true) {
+        cpSync(from, to, { preserveTimestamps: true });
+      }
+    }
+
+    term.done(`Prepared ${commit.slice(0, 10)} (${formatDuration(spin.stop())})`);
+
+    return headTree;
+  } finally {
+    spin.stop();
+  }
 }
 
 function nightlyVersion(tree) {
@@ -271,38 +291,50 @@ function nightlyVersion(tree) {
     .replace(/^version=/u, "");
 }
 
-function stage(built, { version, tree, parts }) {
+async function stage(built, { version, tree, parts }) {
   const builtAt = new Date();
   const folder = join(updates, stagedFolder(version, builtAt));
   const app = join(folder, "Nyte.app");
-  step(`Staging ${app}`);
-  mkdirSync(updates, { recursive: true });
-  const incoming = mkdtempSync(join(updates, ".incoming-"));
-  chmodSync(incoming, 0o755);
-  run("ditto", [built, join(incoming, "Nyte.app")]);
-  renameSync(incoming, folder);
+  const spin = term.spinner(`Staging ${app}`);
 
-  const manifest = {
-    version,
-    app,
-    built_at: builtAt.toISOString(),
-    source: {
-      commit: git(tree, "rev-parse", "HEAD"),
-      dirty: git(tree, "status", "--porcelain") !== "",
-    },
-    parts,
-  };
-  const updatesServer = parts.some((part) => part !== "app");
-  if (updatesServer) writeAtomically(restartServer, version);
-  writeAtomically(stagedJson, `${JSON.stringify(manifest, null, 2)}\n`);
-  removeStaged(basename(folder));
+  try {
+    mkdirSync(updates, { recursive: true });
+    const incoming = mkdtempSync(join(updates, ".incoming-"));
 
-  const server = updatesServer
-    ? "The server updates too if it can restart without losing work."
-    : `The server stays on ${version}.`;
-  process.stderr.write(
-    `\nStaged Nyte ${version} (${parts.join(", ")}) in ${seconds()}s.\n  ${app}\nClick Restart Nyte. ${server}\n`,
-  );
+    chmodSync(incoming, 0o755);
+    await execAsync("ditto", [built, join(incoming, "Nyte.app")]);
+    renameSync(incoming, folder);
+
+    const manifest = {
+      version,
+      app,
+      built_at: builtAt.toISOString(),
+      source: {
+        commit: git(tree, "rev-parse", "HEAD"),
+        dirty: git(tree, "status", "--porcelain") !== "",
+      },
+      parts,
+    };
+    const updatesServer = parts.some((part) => part !== "app");
+
+    if (updatesServer) writeAtomically(restartServer, version);
+    writeAtomically(stagedJson, `${JSON.stringify(manifest, null, 2)}\n`);
+    removeStaged(basename(folder));
+    spin.stop();
+
+    const serverNote = updatesServer
+      ? "updates if it can restart without losing work"
+      : `stays on ${version}`;
+
+    term.done(`Staged Nyte ${version} (${formatDuration(performance.now() - started)})`, [
+      ["App", app],
+      ["Parts", parts.join(", ")],
+      ["Server", serverNote],
+      ["Next", "Click Restart Nyte"],
+    ]);
+  } finally {
+    spin.stop();
+  }
 }
 
 function removeStaged(keep) {
@@ -314,14 +346,20 @@ function removeStaged(keep) {
 }
 
 async function installDirect(built) {
-  step(`Installing ${application}`);
-  rmSync(application, { recursive: true, force: true });
-  run("ditto", [built, application]);
-  rmSync(stagedJson, { force: true });
-  rmSync(restartServer, { force: true });
-  removeStaged(undefined);
-  run("open", ["-a", application]);
-  await engineConnected();
+  const spin = term.spinner(`Installing ${application}`);
+
+  try {
+    rmSync(application, { recursive: true, force: true });
+    await execAsync("ditto", [built, application]);
+    rmSync(stagedJson, { force: true });
+    rmSync(restartServer, { force: true });
+    removeStaged(undefined);
+    await execAsync("open", ["-a", application]);
+    spin.update("Waiting for engine to connect");
+    await engineConnected();
+  } finally {
+    spin.stop();
+  }
 }
 
 async function engineConnected() {
@@ -332,6 +370,7 @@ async function engineConnected() {
     const printed = spawnSync(applicationNyte, ["server", "status", "--json"], {
       encoding: "utf8",
     });
+
     status = printed.status === 0 ? JSON.parse(printed.stdout) : undefined;
 
     if (status?.engine === "connected") return;
@@ -345,6 +384,7 @@ async function engineConnected() {
 
 function writeAtomically(file, text) {
   const temporary = `${file}.${process.pid}.tmp`;
+
   writeFileSync(temporary, text);
   renameSync(temporary, file);
 }
@@ -371,11 +411,34 @@ function run(command, args, options = {}) {
   }
 }
 
-function step(label) {
-  process.stderr.write(`\n▸ ${label}\n`);
+function execAsync(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...options,
+    });
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout?.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve(stdout);
+      else {
+        if (stderr.trim() !== "") process.stderr.write(`${stderr.trimEnd()}\n`);
+        reject(new Error(`${[command, ...args].join(" ")} exited with code ${code ?? 1}.`));
+      }
+    });
+  });
 }
 
 function fail(message, code = 1) {
-  process.stderr.write(`\n✗ ${message}\n`);
+  term.fail(message);
   process.exit(code);
 }

@@ -1,24 +1,15 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { restoreDesktopAssets } from "./assets.mjs";
+// oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- repo build scripts share scripts/terminal.mjs without making root a package dependency
+import { createTerminal, formatBytes, formatDuration } from "../../../scripts/terminal.mjs";
 import packageMetadata from "../package.json" with { type: "json" };
 import { artifacts } from "./artifacts.mjs";
-import {
-  bold,
-  dim,
-  failure,
-  formatDuration,
-  formatBytes,
-  green,
-  heading,
-  lineLog,
-  livePanel,
-  success,
-  table,
-} from "./terminal.mjs";
+import { restoreDesktopAssets } from "./assets.mjs";
 
 const desktopRoot = join(import.meta.dirname, "..");
+
+const term = createTerminal();
 
 const args = process.argv.slice(2);
 
@@ -56,19 +47,19 @@ if (assetsIndex !== -1) {
     assets.startsWith("-") ||
     assetsIndex + 1 >= packageIndex
   ) {
-    failure("Use --assets <directory> before --package.");
+    term.fail("Use --assets <directory> before --package.");
     process.exit(2);
   }
 
   await restoreDesktopAssets(assets).catch((error) => {
-    failure(error.message);
+    term.fail(error.message);
     process.exit(1);
   });
 }
 
 const turboStream = process.env.TURBO_HASH !== undefined && process.env.TURBO_IS_TUI === undefined;
 
-const live = process.stdout.isTTY && !turboStream;
+const live = term.rich && !turboStream;
 
 const githubActions = process.env.GITHUB_ACTIONS === "true";
 
@@ -154,7 +145,9 @@ const missing = [
 ].find(([path]) => compiled && !existsSync(path));
 
 if (missing !== undefined) {
-  failure(`${relative(process.cwd(), missing[0])} is missing. Run \`${missing[1]}\` first.`);
+  term.fail(`${relative(process.cwd(), missing[0])} is missing`, {
+    next: [{ label: "Build it first", command: missing[1] }],
+  });
   process.exit(1);
 }
 
@@ -170,8 +163,8 @@ if (shouldPackage) {
 
 const outputDir = join(desktopRoot, shouldPackage ? "dist" : "out");
 
-process.stdout.write(
-  `${bold(`${packageMetadata.name} ${packageMetadata.version}`)} ${dim(`→ ${relative(process.cwd(), outputDir) || "."}`)}\n`,
+process.stderr.write(
+  `${term.bold(`${packageMetadata.name} ${packageMetadata.version}`)} → ${relative(process.cwd(), outputDir) || "."}\n`,
 );
 
 const started = performance.now();
@@ -181,48 +174,61 @@ const packageStartedAt = Date.now();
 for (const [index, stage] of stages.entries()) {
   const step = `${index + 1}/${stages.length}`;
 
-  if (githubActions) process.stdout.write(`::group::${step} ${stage.title}\n`);
-  else heading(step, stage.title);
+  if (githubActions) process.stderr.write(`::group::${step} ${stage.title}\n`);
+  else term.heading(step, stage.title);
   const stageStarted = performance.now();
   const { code, output } = await runStage(stage);
   const elapsed = formatDuration(performance.now() - stageStarted);
 
-  if (githubActions) process.stdout.write("::endgroup::\n");
+  if (githubActions) process.stderr.write("::endgroup::\n");
 
   if (code !== 0) {
-    if (output !== undefined) process.stdout.write(output);
-    failure(`${stage.title} failed ${dim(`(exit ${code}, ${elapsed})`)}`);
+    if (output !== undefined && output.trim() !== "") process.stderr.write(output);
+    term.fail(`${stage.title} failed (exit ${code}, ${elapsed})`);
     process.exit(code);
   }
 
-  success(`${stage.title} ${dim(elapsed)}`);
+  term.done(`${stage.title} (${elapsed})`);
 }
 
-process.stdout.write(`\n${green("Done")} ${dim(formatDuration(performance.now() - started))}\n`);
-
-process.stdout.write(`${outputDir}\n`);
+term.done(`Done (${formatDuration(performance.now() - started)})`, [["Output", outputDir]]);
 
 if (shouldPackage) {
   const rows = artifacts(outputDir, packageStartedAt).map(({ name, size }) => [
     name,
-    size === undefined ? "" : dim(formatBytes(size)),
+    size === undefined ? "" : formatBytes(size),
   ]);
+  const nameWidth = Math.max(0, ...rows.map(([name]) => name.length));
+  const sizeWidth = Math.max(0, ...rows.map(([, size]) => size.length));
 
-  process.stdout.write(table(rows, { align: ["left", "right"] }));
+  for (const [name, size] of rows) {
+    process.stderr.write(`  ${name.padEnd(nameWidth)}  ${size.padStart(sizeWidth)}\n`);
+  }
 }
 
 async function runStage(stage, attempt = 1) {
-  panel =
-    stage.tail === true ? (live ? livePanel() : turboStream ? lineLog() : undefined) : undefined;
+  const usePanel = stage.tail === true;
+  const spin = !usePanel && live ? term.spinner(stage.title) : undefined;
+
+  panel = usePanel
+    ? live
+      ? term.livePanel({ label: stage.title })
+      : turboStream
+        ? term.lineLog()
+        : undefined
+    : undefined;
+
   const result = await stage.run();
+
+  spin?.stop();
   const attempts = stage.attempts ?? 1;
 
   if (result.code === 0 || attempt === attempts) return result;
 
-  if (result.output !== undefined) process.stdout.write(result.output);
-  process.stdout.write(
-    `${dim(`${stage.title} failed (attempt ${attempt} of ${attempts}). Trying again.`)}\n`,
-  );
+  if (result.output !== undefined && result.output.trim() !== "") {
+    process.stderr.write(result.output);
+  }
+  term.note(`${stage.title} failed (attempt ${attempt} of ${attempts}). Trying again.`);
 
   return runStage(stage, attempt + 1);
 }
@@ -235,7 +241,7 @@ function hostDesktopFlags() {
   );
 
   if (result.status !== 0) {
-    failure(result.stderr.trim());
+    term.fail(result.stderr.trim());
     process.exit(2);
   }
 
@@ -252,14 +258,22 @@ function pnpm(...rest) {
 
 function run(command, commandArgs, options) {
   return new Promise((resolve) => {
+    const capture = panel !== undefined || live;
     const child = spawn(command, commandArgs, {
       cwd: desktopRoot,
-      stdio: panel === undefined ? "inherit" : ["inherit", "pipe", "pipe"],
+      stdio: capture ? ["inherit", "pipe", "pipe"] : "inherit",
       env: { ...process.env, FORCE_COLOR: live ? "1" : process.env.FORCE_COLOR },
       ...options,
     });
+    let buffered = "";
 
-    const push = (chunk) => panel?.push(chunk.toString());
+    const push = (chunk) => {
+      const text = chunk.toString();
+
+      if (panel !== undefined) panel.push(text);
+      else buffered += text;
+    };
+
     child.stdout?.on("data", push);
     child.stderr?.on("data", push);
     const interrupt = () => child.kill("SIGINT");
@@ -267,7 +281,8 @@ function run(command, commandArgs, options) {
 
     const finish = (code, signal) => {
       process.removeListener("SIGINT", interrupt);
-      const output = panel?.stop();
+      const output = panel !== undefined ? panel.stop() : capture ? buffered : undefined;
+
       panel = undefined;
 
       if (signal !== null) process.kill(process.pid, signal);
@@ -275,7 +290,7 @@ function run(command, commandArgs, options) {
     };
 
     child.on("error", (error) => {
-      failure(error.message);
+      term.fail(error.message);
       finish(1, null);
     });
     child.on("close", (code, signal) => finish(code ?? 1, signal));

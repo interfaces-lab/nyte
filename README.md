@@ -126,10 +126,11 @@ Requires `git` and, on macOS, Xcode Command Line Tools. Install the remaining to
 ```sh
 mise install
 pnpm install
+pnpm dev:server
 pnpm dev:desktop
 ```
 
-`pnpm dev:desktop` builds the server, runs it against `~/.nyte-dev` (isolated from an installed Nyte instance), and launches the desktop app. `pnpm dev:tui` runs the terminal client the same way. Without `CENTRAL_LICENSE_KEY`, the apps fall back to Lucide icons instead of Central Icons.
+`pnpm dev:server` builds the server and starts it against `~/.nyte-dev` (isolated from an installed Nyte instance). `pnpm dev:desktop` launches the desktop app against that server without restarting it. `pnpm dev:tui` runs the terminal client and reloads the server on Go changes. Without `CENTRAL_LICENSE_KEY`, the apps fall back to Lucide icons instead of Central Icons.
 
 | Directory | Contents |
 | --- | --- |
