@@ -44,7 +44,7 @@ func (c *Chats) Answer(ctx context.Context, chat id.Chat, question, text string)
 
 // ReportJob tells a chat that a job it started has ended, which starts a run
 // when none is going. A chat the owner stopped is told with their next
-// message, and an idle subagent, whose own report has gone out, isn't told.
+// message.
 func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, text string) error {
 	end := store.EndCompleted
 	switch {
@@ -54,30 +54,27 @@ func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, 
 		end = store.EndFailed
 	}
 	_, err := c.write(ctx, func(tx *store.Tx) error {
-		saved, err := requireChat(ctx, tx, chat)
-		if err != nil {
+		if _, err := requireChat(ctx, tx, chat); err != nil {
 			return err
 		}
-		latest, _, err := store.LatestRun(ctx, tx, chat)
-		if err != nil || saved.Parent != nil && !latest.Status.Live() {
-			return err
-		}
-		if err := store.Enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, Job: &job, End: end}); err != nil {
-			return err
-		}
-		if latest.Status == store.RunStopped {
-			return holdQueue(ctx, tx, chat)
-		}
-		return goOn(ctx, tx, chat)
+		return tell(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, Job: &job, End: end})
 	})
 	return err
 }
 
 // tell gives a chat the report of what its agent left working, which starts a
-// run when none is going, unless the owner's Stop holds the chat.
+// run when none is going. A chat the owner stopped is told with their next
+// message.
 func tell(ctx context.Context, tx *store.Tx, chat id.Chat, report store.Item) error {
+	latest, _, err := store.LatestRun(ctx, tx, chat)
+	if err != nil {
+		return err
+	}
 	if err := store.Enqueue(ctx, tx, chat, report); err != nil {
 		return err
+	}
+	if latest.Status == store.RunStopped {
+		return holdQueue(ctx, tx, chat)
 	}
 	return goOn(ctx, tx, chat)
 }
@@ -195,6 +192,9 @@ func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.I
 		return err
 	}
 	if len(waiting) == 0 {
+		if err := reportUnasked(ctx, tx, chat, []store.Item{message}); err != nil {
+			return err
+		}
 		run := id.NewRun()
 		input, err := appendItem(ctx, tx, chat.ID, chat.Head, run, message)
 		if err != nil {
@@ -218,6 +218,9 @@ func dispatchFree(ctx context.Context, tx *store.Tx, chat store.Chat, free []sto
 	next := steers(free)
 	if len(next) == 0 {
 		next = free[:1]
+	}
+	if err := reportUnasked(ctx, tx, chat, next); err != nil {
+		return err
 	}
 	return startRun(ctx, tx, chat.ID, chat.Head, next)
 }

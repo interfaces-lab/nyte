@@ -57,12 +57,6 @@ func TestAnArchivedChatLeavesTheListUntilItComesBack(t *testing.T) {
 		t.Errorf("a list watch opened after archiving starts with %q, want only %s", got, kept)
 	}
 
-	s.send(shelved, "still there?", "steer")
-
-	if read := s.read(shelved); !read.Chat.Archived || len(read.Runs) != 1 {
-		t.Errorf("a message to an archived chat left it archived %t with %d runs, want it archived with the run the message started", read.Chat.Archived, len(read.Runs))
-	}
-
 	s.Owner().Call("chats.archive", params{"chat": shelved, "archived": false}).AssertOK()
 
 	if got := watching.Until(listing(shelved)).Decode[[]row]("chats"); !slices.Equal(ids(got), []string{shelved, kept}) {
@@ -76,6 +70,32 @@ func TestAnArchivedChatLeavesTheListUntilItComesBack(t *testing.T) {
 	if got := s.listed(params{"archived": true}); len(got) != 0 {
 		t.Errorf("after bringing it back chats.list with archived lists %q, want none", ids(got))
 	}
+}
+
+func TestSendingANewMessageBringsAnArchivedChatBackToWork(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	first := s.say("first", "steer")
+	s.claims()
+	s.held.Finish()
+	s.Owner().Call("chats.archive", params{"chat": s.chat, "archived": true}).AssertOK()
+	watching := s.Owner().Watch("chats.watch", params{})
+	watching.Next()
+
+	s.Owner().Call("chats.send", params{"chat": s.chat, "id": first, "text": "first"}).AssertOK()
+	if !s.read(s.chat).Chat.Archived {
+		t.Fatal("replaying a previous send restored the chat")
+	}
+
+	s.say("continue", "steer")
+	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Missing("chat.archived").Count("runs", 2)
+	s.claims()
+	watching.Until(func(j *nytetest.JSON) bool {
+		rows := j.Decode[[]row]("chats")
+		return len(rows) == 1 && rows[0].ID == s.chat && rows[0].Status == "running"
+	})
+	s.Owner().Call("chats.list", params{"archived": true}).JSON().Count("chats", 0)
 }
 
 func TestAnArchivedChatComesBackWhenItFailsOrAsks(t *testing.T) {

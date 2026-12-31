@@ -16,13 +16,13 @@ type readChatParams struct {
 	api.Object
 	Chat      id.Chat `json:"chat"`
 	FullInbox bool    `json:"full_inbox,omitzero"`
-	Brief     bool    `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and live as work.watch does with brief"`
+	Brief     bool    `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all, and live as work.watch does with brief"`
 }
 
 type watchChatParams struct {
 	api.Object
 	Chat  id.Chat        `json:"chat"`
-	Brief bool           `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and live as work.watch does with brief"`
+	Brief bool           `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all, and live as work.watch does with brief"`
 	After store.Sequence `json:"after,omitzero" jsonschema:"the chat sequence the caller already holds; when the chat hasn't moved and has no run going, the watch waits without resending the opening snapshot"`
 }
 
@@ -101,8 +101,8 @@ type viewKey struct {
 	detail stepDetail
 }
 
-func (c *Chats) viewOf(chat id.Chat, brief bool) (v *view, start *id.Entry, leave func()) {
-	key := viewKey{chat: chat, detail: detailOf(brief)}
+func (c *Chats) viewOf(chat id.Chat, detail stepDetail) (v *view, start *id.Entry, leave func()) {
+	key := viewKey{chat: chat, detail: detail}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if v = c.views[key]; v == nil {
@@ -169,7 +169,7 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap 
 		}
 	}
 
-	v, start, leave := c.viewOf(p.Chat, p.Brief)
+	v, start, leave := c.viewOf(p.Chat, detailOf(p.Brief))
 	defer leave()
 	for {
 		change, err := v.from(ctx, start)

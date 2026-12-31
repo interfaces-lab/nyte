@@ -153,6 +153,38 @@ func TestAJobThatEndsReportsToItsChatAndStartsARun(t *testing.T) {
 	}
 }
 
+func TestAJobThatEndsAfterItsSubagentsTurnStartsARunThatReports(t *testing.T) {
+	t.Parallel()
+
+	hold := mkfifo(t)
+	r := connect(t)
+	parent := r.start("go", nil)
+	_, child := parent.delegates("build it")
+	child.backgrounds("read go < " + hold + "; echo built")
+	child.Reply("the build is running")
+	child.Finish()
+	parent.Finish()
+	told := r.next()
+	told.Reply("waiting for the build")
+	told.Finish()
+
+	release(t, hold)
+
+	again := r.next()
+	if again.Chat != child.Chat {
+		t.Fatalf("the engine claimed a run of %s, want one of the subagent %s, whose job ended", again.Chat, child.Chat)
+	}
+	again.Reply("the build passed")
+	again.Finish()
+
+	if got := reports(parent.read(), child.Chat); got != 2 {
+		t.Errorf("the parent holds %d reports from the subagent, want 2: the one of its first run and the one after its job ended", got)
+	}
+	if woke := r.next(); woke.Chat != parent.Chat {
+		t.Errorf("the report started a run in %s, want the parent %s", woke.Chat, parent.Chat)
+	}
+}
+
 func TestAJobsReportWaitsInAChatTheOwnerStoppedAndAStoppedJobSendsNone(t *testing.T) {
 	t.Parallel()
 

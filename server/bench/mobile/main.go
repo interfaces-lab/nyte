@@ -107,18 +107,23 @@ func seed(ctx context.Context, path string) error {
 	defer func() { _ = st.Close() }()
 
 	for i := range 30 {
-		if _, err := seedChat(ctx, st, fmt.Sprintf("Background chat %d", i+1), 2, i*100); err != nil {
+		if _, err := seedChat(ctx, st, fmt.Sprintf("Background chat %d", i+1), 2, 3, i*100, prose); err != nil {
 			return err
 		}
 	}
 	seeded := map[int]id.Chat{}
 	for _, turns := range []int{20, 200, 2000} {
-		chat, err := seedChat(ctx, st, fmt.Sprintf("Bench %d turns", turns), turns, turns*1000)
+		chat, err := seedChat(ctx, st, fmt.Sprintf("Bench %d turns", turns), turns, 3, turns*1000, prose)
 		if err != nil {
 			return err
 		}
 		seeded[turns] = chat
 	}
+	heavy, err := seedChat(ctx, st, "Bench 40 turns", 40, 60, 40_000, words)
+	if err != nil {
+		return err
+	}
+	seeded[40] = heavy
 	raw, err := json.Marshal(seeded)
 	if err != nil {
 		return err
@@ -168,7 +173,20 @@ func prose(seed, size int) string {
 	return s
 }
 
-func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBase int) (id.Chat, error) {
+// words is text that packs about as well as real writing does, where prose repeats its lines.
+func words(seed, size int) string {
+	from := strings.Fields(prose(0, 4000))
+	at := seed
+	var b strings.Builder
+	for b.Len() < size {
+		at = (at*1103515245 + 12345) & 0x7fffffff
+		b.WriteString(from[(at>>16)%len(from)])
+		b.WriteByte(' ')
+	}
+	return b.String()
+}
+
+func seedChat(ctx context.Context, st *store.Store, title string, turns, steps, seedBase int, text func(seed, size int) string) (id.Chat, error) {
 	chatID := id.NewChat()
 	now := time.Now().UTC()
 	if err := st.Write(ctx, func(tx *store.Tx) error {
@@ -194,7 +212,7 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 
 				userMsg := chats.Message{
 					Role:  chats.RoleUser,
-					Parts: []chats.Part{{Type: chats.PartText, Text: prose(seedBase+t, 300)}},
+					Parts: []chats.Part{{Type: chats.PartText, Text: text(seedBase+t, 300)}},
 				}
 				if _, err := store.Append(ctx, tx, chatID, userID, head, runID, userMsg); err != nil {
 					return err
@@ -204,8 +222,8 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 				}
 				parent := userID
 
-				for step := range 3 {
-					idx := t*10 + step
+				for step := range steps {
+					idx := t*max(10, steps) + step
 					callID := fmt.Sprintf("call_%d_%d", t, step)
 					var name string
 					var input api.JSONObject
@@ -225,8 +243,8 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 					asstMsg := chats.Message{
 						Role: chats.RoleAssistant,
 						Parts: []chats.Part{
-							{Type: chats.PartThinking, Text: prose(seedBase+idx+1, 160)},
-							{Type: chats.PartText, Text: prose(seedBase+idx, 200)},
+							{Type: chats.PartThinking, Text: text(seedBase+idx+1, 160)},
+							{Type: chats.PartText, Text: text(seedBase+idx, 200)},
 							{Type: chats.PartToolCall, ID: callID, Name: name, Input: input},
 						},
 						Usage: &store.Usage{Input: 12000 + int64(t*20), Output: 180, CacheRead: 10000, Cost: 0.002},
@@ -242,7 +260,7 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 						Call:    callID,
 						Name:    name,
 						Outcome: chats.OutcomeOK,
-						Parts:   []chats.Part{{Type: chats.PartText, Text: prose(seedBase+idx+7, 4000)}},
+						Parts:   []chats.Part{{Type: chats.PartText, Text: text(seedBase+idx+7, 4000)}},
 					}
 					if step%3 == 2 {
 						toolMsg.Edits = []chats.Edit{{
@@ -261,7 +279,7 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 				replyID := id.NewEntry()
 				replyMsg := chats.Message{
 					Role:  chats.RoleAssistant,
-					Parts: []chats.Part{{Type: chats.PartText, Text: prose(seedBase+t+50, 1500)}},
+					Parts: []chats.Part{{Type: chats.PartText, Text: text(seedBase+t+50, 1500)}},
 					Usage: &store.Usage{Input: 14000 + int64(t*20), Output: 450, CacheRead: 11000, Cost: 0.005},
 				}
 				if _, err := store.Append(ctx, tx, chatID, replyID, &parent, runID, replyMsg); err != nil {

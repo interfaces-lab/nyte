@@ -1096,6 +1096,14 @@ func (c *Chats) landSteers(ctx context.Context, work *working) error {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			work.head = landed
+			// An external agent can take the steer before its tool reads the inbox.
+			if len(work.waits) > 0 && slices.ContainsFunc(steering, ownSteer) {
+				for _, waiting := range work.waits {
+					if waiting.state == waitActive {
+						waiting.state = waitSteered
+					}
+				}
+			}
 		})
 		return err
 	})

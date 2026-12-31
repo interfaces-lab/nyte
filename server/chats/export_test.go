@@ -34,7 +34,10 @@ func hold(at *sync.Map, key any) (held <-chan struct{}, release func()) {
 	})
 }
 
-var heldEnds, heldScans sync.Map
+var heldEnds, heldScans, heldWaits sync.Map
+
+// HoldWait pauses a wait between registering it and reading the parent's inbox.
+func HoldWait(run id.Run) (held <-chan struct{}, release func()) { return hold(&heldWaits, run) }
 
 // HoldEnd holds the run once it is saved as ended and before its claim is
 // dropped.
@@ -45,6 +48,7 @@ func HoldEnd(run id.Run) (held <-chan struct{}, release func()) { return hold(&h
 func HoldScan(tag string) (held <-chan struct{}, release func()) { return hold(&heldScans, tag) }
 
 func init() {
+	waitStarted = func(run id.Run) { pass(&heldWaits, run) }
 	pathRead = func(chat id.Chat) {
 		pass(&heldPaths, chat)
 	}

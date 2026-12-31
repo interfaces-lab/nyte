@@ -61,6 +61,7 @@ func TestAStoppingRunStartsNoAgentsTheStopMisses(t *testing.T) {
 	var to id.Chat
 	parsed(t, &to, idle)
 	sendErr := c.SendTo(call.Context, call, to, "look again")
+	_, awaitErr := c.AwaitSubagent(call.Context, call, to, 0)
 	release()
 	s.ends(tool, stopped)
 
@@ -69,10 +70,49 @@ func TestAStoppingRunStartsNoAgentsTheStopMisses(t *testing.T) {
 			t.Errorf("subagent %s's run is %s once runs.stop answered, want it ended", child.ID, child.Status)
 		}
 	}
-	for tool, err := range map[string]error{"Delegate": delegateErr, "SendTo": sendErr} {
+	for tool, err := range map[string]error{"Delegate": delegateErr, "SendTo": sendErr, "AwaitSubagent": awaitErr} {
 		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeEnded {
 			t.Errorf("%s while the run was stopping answered %v, want it refused as ended", tool, err)
 		}
+	}
+}
+
+func TestStopStillReachesASubagentAfterOneOfTwoWaitsIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	for canceled, waiting := range map[string]string{"first": "second", "second": "first"} {
+		t.Run(canceled, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			child := s.delegating()
+			s.claims()
+			turn := s.say("wait", "")
+			s.claims()
+			s.held.Append(
+				enginetest.ToolCall("first", "await", params{"chat": child}),
+				enginetest.ToolCall("second", "await", params{"chat": child}),
+			).AssertOK()
+			seen := s.Owner().Watch("turns.watch", params{"chat": child})
+			calls := map[string]*nytetest.Stream{}
+			for _, call := range []string{"first", "second"} {
+				calls[call] = s.held.Watch("tools.call", params{"call": call})
+				seen.Until(func(j *nytetest.JSON) bool { return j.String("chat.parent.call") == call })
+			}
+			calls[canceled].Cancel()
+			steps := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
+			steps.Until(func(j *nytetest.JSON) bool {
+				return slices.ContainsFunc(j.Decode[workChange]("").Steps, func(shown step) bool {
+					return shown.Key == "call:"+canceled && shown.Result != ""
+				})
+			})
+
+			s.stop()
+			calls[waiting].End().JSON().Equals("entry.message.outcome", "stopped")
+			if status := s.read(child).Runs[0].Status; status != "stopped" {
+				t.Errorf("Stop left the child %s while the %s call awaited it", status, waiting)
+			}
+		})
 	}
 }
 
@@ -118,15 +158,23 @@ func TestStoppingAReplyEndsOnlyTheSubagentsItWaitsOn(t *testing.T) {
 			s.Owner().Call("runs.stop", params{"chat": behind.Chat, "run": behind.ID, "force": force}).AssertOK()
 			inside.Reply("found it")
 			inside.Finish()
+			if seen := s.read(behind.Chat); !seen.Chat.Held || len(seen.Inbox) != 1 || len(seen.Runs) != 1 {
+				t.Fatalf("the stopped subagent is held %t with inbox %+v and runs %+v, want its own subagent's report held", seen.Chat.Held, seen.Inbox, seen.Runs)
+			}
+			s.send(behind.Chat, "go on", "steer")
 			woken := s.engine.Claim()
 			woken.Equals("chat.id", behind.Chat)
 			woken.Reply("all done")
 			woken.Finish()
 
+			if seen := s.read(s.chat); !seen.Chat.Held || len(seen.Inbox) != 1 || len(seen.Runs) != 2 {
+				t.Fatalf("the stopped parent is held %t with inbox %+v and runs %+v, want the subagent's report held", seen.Chat.Held, seen.Inbox, seen.Runs)
+			}
+			s.say("and now?", "steer")
 			told := s.engine.Claim()
 			told.Equals("chat.id", s.chat)
-			if got := history(told); got[len(got)-1] != "user: all done" {
-				t.Errorf("the parent's history is %q, want it to end with the report", got)
+			if got := history(told); !slices.Contains(got, "user: all done") {
+				t.Errorf("the parent's history is %q, want the report in it", got)
 			}
 			told.Finish()
 			if seen := s.read(s.chat); len(seen.Runs) != 3 || len(seen.Inbox) != 0 || seen.Chat.Held {

@@ -246,18 +246,35 @@ func (t *ToolCall) delegatedTo(child id.Chat) {
 	t.chats.store.Wake(t.work.chat)
 }
 
-func (t *ToolCall) waitOn(child id.Chat) func() {
-	waiting := &wait{call: t.ID, chat: child}
+var waitStarted = func(id.Run) {}
+
+func (t *ToolCall) waitOn(child id.Chat) (*wait, func()) {
+	waiting := &wait{call: t.ID, chat: child, state: waitActive}
 	t.chats.mu.Lock()
 	t.work.waits = append(t.work.waits, waiting)
 	t.chats.mu.Unlock()
 	t.chats.store.Wake(t.work.chat)
-	return func() {
+	waitStarted(t.work.run)
+	return waiting, func() {
 		t.chats.mu.Lock()
 		t.work.waits = slices.DeleteFunc(t.work.waits, func(held *wait) bool { return held == waiting })
 		t.chats.mu.Unlock()
 		t.chats.store.Wake(t.work.chat)
 	}
+}
+
+// A call stays visible until its write commits. A second call leaving in the
+// same batch must already know it cannot hand the wait back to this one.
+func (t *ToolCall) nextWait(leaving *wait) *wait {
+	t.chats.mu.Lock()
+	defer t.chats.mu.Unlock()
+	leaving.state = waitLeaving
+	for _, other := range t.work.waits {
+		if other.chat == leaving.chat && other.state != waitLeaving {
+			return other
+		}
+	}
+	return nil
 }
 
 func (t *ToolCall) Chat() id.Chat { return t.work.chat }

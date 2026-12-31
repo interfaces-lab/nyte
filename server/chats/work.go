@@ -78,7 +78,7 @@ type turnsParams struct {
 	api.Object
 	Chat   id.Chat  `json:"chat"`
 	Before id.Entry `json:"before"`
-	Brief  bool     `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief"`
+	Brief  bool     `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all"`
 }
 
 type Turns struct {
@@ -488,7 +488,7 @@ func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange
 func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *api.Snapshotter[WorkChange]) (api.None, error) {
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
-	v, _, leave := c.viewOf(p.Chat, p.Brief)
+	v, _, leave := c.viewOf(p.Chat, detailOf(p.Brief))
 	defer leave()
 
 	var read store.Sequence

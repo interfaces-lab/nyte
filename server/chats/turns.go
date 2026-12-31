@@ -606,10 +606,23 @@ func (c *Chats) page(ctx context.Context, from store.Reader, chat id.Chat, r pat
 	if at > 0 || r.truncated {
 		result.earlier = &result.turns[0].ID
 	}
+	var foldable folding
+	if r.detail == stepBrief {
+		if foldable, err = foldingOf(ctx, from, result); err != nil {
+			return pageResult{}, err
+		}
+	}
 	for i := range result.turns {
 		if turn := &result.turns[i]; at+i < len(all)-1 || result.latest == nil {
-			if turn.Steps, turn.Earlier, err = c.turnSteps(bodies, all[at+i], nil, "", r.detail, stepBytes); err != nil {
+			folds, budget := foldable.folds(turn, result.pages[i]), stepBytes
+			if folds {
+				budget = foldedRead
+			}
+			if turn.Steps, turn.Earlier, err = c.turnSteps(bodies, all[at+i], nil, "", r.detail, budget); err != nil {
 				return pageResult{}, err
+			}
+			if folds {
+				turn.Steps = fold(turn.Steps, turn.Answer.ID, foldable[turn.Run])
 			}
 		}
 	}

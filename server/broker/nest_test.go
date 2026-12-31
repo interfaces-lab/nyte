@@ -190,6 +190,25 @@ func TestStoppingARunEndsAScriptsNestedCalls(t *testing.T) {
 		Equals("entry.message.calls.0.outcome", "stopped")
 }
 
+func TestEndingAScriptStopsItsWaitButLeavesItsSubagentWorking(t *testing.T) {
+	t.Parallel()
+
+	s := runScript(t, "")
+	waited := s.run.Watch("tools.nest", params{"parent": "c1", "name": "delegate", "input": params{"task": "look around"}})
+	child := enginetest.New(s.app).Claim()
+	s.app.Owner().Watch("turns.watch", params{"chat": s.run.Chat}).Until(func(j *nytetest.JSON) bool {
+		return strings.HasPrefix(waitingOn(j, s.run.ID), child.Chat+" ")
+	})
+	s.script.Answer(params{"output": "done"})
+	waited.End().JSON().Equals("outcome", "stopped")
+	s.called.End().JSON().Equals("entry.message.calls.0.outcome", "stopped")
+
+	child.Reply("found it")
+	child.Finish()
+	s.app.Owner().Call("chats.read", params{"chat": s.run.Chat}).JSON().
+		Count("inbox", 1).Equals("inbox.0.from", child.Chat).Equals("inbox.0.text", "found it")
+}
+
 func TestAnEditInsideAScriptIsTheScripts(t *testing.T) {
 	t.Parallel()
 	folder := realTempDir(t)

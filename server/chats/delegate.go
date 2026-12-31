@@ -3,12 +3,10 @@ package chats
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -36,7 +34,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		return delegated, err
 	}
 	if task.Worktree {
-		if err := c.requireGoing(call); err != nil {
+		if err := c.going(call.work); err != nil {
 			return delegated, err
 		}
 		parent, err := requireChat(ctx, c.store, call.work.chat)
@@ -49,7 +47,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		}
 	}
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		if err := c.requireGoing(call); err != nil {
+		if err := c.going(call.work); err != nil {
 			return err
 		}
 		parent, err := requireChat(ctx, tx, call.work.chat)
@@ -89,92 +87,55 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 	return delegated, err
 }
 
-func (c *Chats) requireGoing(call *ToolCall) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if call.work.ending {
-		return ended(call.work.run, "ending")
-	}
-	return nil
-}
-
+// Await waits for the run started by a blocking delegate call.
 func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run, wait time.Duration) (Awaited, error) {
-	changed, forget := c.store.WatchChat(delegated.Chat)
-	defer forget()
-	sent, forgetSent := c.store.WatchChat(call.work.chat)
-	defer forgetSent()
-	defer call.waitOn(delegated.Chat)()
-
-	var expired <-chan time.Time
-	if wait > 0 {
-		expired = time.After(wait)
-	}
-	settle := context.WithoutCancel(ctx)
-	for {
-		run, err := requireRun(settle, c.store, delegated.ID)
-		if err != nil {
-			return Awaited{}, err
-		}
-		if !run.Status.Live() {
-			var awaited Awaited
-			awaited.Report, awaited.Outcome, err = report(settle, c.store, run)
-			return awaited, err
-		}
-		owner, err := steered(settle, c.store, call.work.chat)
-		if err != nil {
-			return Awaited{}, err
-		}
-		if owner {
-			return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
-		}
-		select {
-		case <-changed:
-		case <-sent:
-		case <-expired:
-			return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
-		case <-ctx.Done():
-			// WARNING: An external agent gives up on a slow call and goes on with its turn, and a run the server cuts off goes on after a restart, so the subagent has to outlive the call and report later.
-			if errors.Is(context.Cause(ctx), api.ErrStopping) || (call.direct && c.requireGoing(call) == nil) {
-				return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
-			}
-			if _, err := c.stop(settle, run, stopOnTheWay); err != nil {
-				return Awaited{}, err
-			}
-		}
-	}
+	return c.await(ctx, call, delegated.Chat, wait, func(ctx context.Context) (store.Run, error) {
+		return requireRun(ctx, c.store, delegated.ID)
+	})
 }
 
-func report(ctx context.Context, from store.Reader, run store.Run) (string, Outcome, error) {
+func report(ctx context.Context, from store.Reader, run store.Run) (Awaited, error) {
 	written, err := store.RunEntries[Message](ctx, from, run.ID)
 	if err != nil {
-		return "", OutcomeUnknown, err
+		return Awaited{}, err
 	}
 
-	said := ""
+	var text strings.Builder
 	for _, node := range slices.Backward(written) {
 		if node.Body.Role != RoleAssistant {
 			continue
 		}
-		var text strings.Builder
 		for _, part := range node.Body.Parts {
 			if part.Type == PartText {
 				text.WriteString(part.Text)
 			}
 		}
 		if text.Len() > 0 {
-			said = text.String()
 			break
 		}
 	}
 
+	said := text.String()
 	switch run.Status {
 	case store.RunCompleted:
-		return said, OutcomeOK, nil
+		return Awaited{Report: said, Outcome: OutcomeOK}, nil
 	case store.RunStopped:
-		return strings.TrimSpace(said + "\nStopped before it finished."), OutcomeStopped, nil
+		return Awaited{Report: strings.TrimSpace(said + "\nStopped before it finished."), Outcome: OutcomeStopped}, nil
 	default:
-		return strings.TrimSpace(said + "\nFailed: " + run.Error), OutcomeError, nil
+		return Awaited{Report: strings.TrimSpace(said + "\nFailed: " + run.Error), Outcome: OutcomeError}, nil
 	}
+}
+
+// reportUnasked has a subagent's run that its parent didn't start report as a
+// message: no call of the parent's waits for a run that an answer, the owner's
+// message, a job or the subagent's own subagent began.
+func reportUnasked(ctx context.Context, tx *store.Tx, chat store.Chat, starting []store.Item) error {
+	if chat.Parent == nil || slices.ContainsFunc(starting, func(item store.Item) bool { return item.SentBy != nil }) {
+		return nil
+	}
+	parent := *chat.Parent
+	parent.Background, parent.Reported = true, false
+	return store.SetParent(ctx, tx, chat.ID, parent)
 }
 
 func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) error {
@@ -186,7 +147,7 @@ func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run stor
 	if parent, _, err := store.LatestRun(ctx, tx, chat.Parent.Chat); err != nil || parent.Inner {
 		return err
 	}
-	text, _, err := report(ctx, tx, run)
+	result, err := report(ctx, tx, run)
 	if err != nil {
 		return err
 	}
@@ -197,5 +158,5 @@ func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run stor
 	if run.Status == store.RunCompleted {
 		ended = store.EndCompleted
 	}
-	return tell(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID, End: ended})
+	return tell(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: result.Report, From: &chat.ID, End: ended})
 }

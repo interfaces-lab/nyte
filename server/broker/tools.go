@@ -39,11 +39,8 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 	}
 
 	awaited, err := b.chats.Await(ctx, call, delegated.Run, time.Duration(input.Timeout)*time.Second)
-	switch {
-	case err != nil:
+	if err != nil {
 		return "Couldn't read the other agent's report: " + err.Error(), chats.OutcomeError
-	case awaited.Working:
-		return delegated.Chat.String() + " is still working. Its report will arrive as a message." + place, chats.OutcomeOK
 	}
 	return awaited.Report + place, awaited.Outcome
 }
@@ -202,9 +199,6 @@ func (b *Broker) await(ctx context.Context, call *chats.ToolCall, input awaitInp
 	awaited, err := b.chats.AwaitSubagent(ctx, call, chat, time.Duration(input.Timeout)*time.Second)
 	if err != nil {
 		return "Couldn't wait for it: " + err.Error(), chats.OutcomeError
-	}
-	if awaited.Working {
-		return fmt.Sprintf("%s is still working. Its report will arrive as a message.", chat), chats.OutcomeOK
 	}
 	return awaited.Report, awaited.Outcome
 }

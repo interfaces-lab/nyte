@@ -120,7 +120,7 @@ func TestASubagentGivenMoreToDoReportsAgain(t *testing.T) {
 
 	again := s.engine.Watch("runs.continue", params{"chat": child.Chat, "after": head, "background": true})
 	run := again.Next().String("run.id")
-	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).AssertOK()
+	s.held.Finish()
 	s.engine.Call("runs.append", params{"run": run, "id": newID("entry"), "parts": []params{enginetest.Text("two is done")}}).AssertOK()
 	s.engine.Call("runs.finish", params{"run": run}).AssertOK()
 
@@ -281,7 +281,7 @@ func TestASubagentHearsFromTheBackgroundSubagentsOfItsAgent(t *testing.T) {
 	}
 }
 
-func TestACommandAnAgentLeftRunningStartsARunAfterAStop(t *testing.T) {
+func TestACommandThatEndsAfterAStopWaitsForTheOwnersNextMessage(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
@@ -293,17 +293,21 @@ func TestACommandAnAgentLeftRunningStartsARunAfterAStop(t *testing.T) {
 	printed := "compiling\n" + strings.Repeat("a line of output\n", 60_000) + "built"
 	s.engine.Call("runs.report", params{"chat": s.chat, "command": "make", "text": printed}).AssertOK()
 
-	if s.read(s.chat).Chat.Held {
-		t.Error("the command's report holds the chat")
+	if seen := s.read(s.chat); !seen.Chat.Held || len(seen.Inbox) != 1 || len(seen.Runs) != 1 {
+		t.Fatalf("after the command's report the chat is held %t with inbox %+v and runs %+v, want the report held behind the owner's Stop", seen.Chat.Held, seen.Inbox, seen.Runs)
 	}
+	s.say("and now?", "steer")
 	told := history(s.engine.Claim())
-	last := told[len(told)-1]
-	if !strings.Contains(last, "$ make\ncompiling\n") || !strings.HasSuffix(last, "\nbuilt") || len(last) > 5<<10 {
-		t.Errorf("the run starts from %d bytes, %.60q to %q, want the first and last of what the command printed", len(last), last, last[max(0, len(last)-20):])
+	at := slices.IndexFunc(told, func(line string) bool { return strings.Contains(line, "$ make\ncompiling\n") })
+	if at < 0 {
+		t.Fatalf("the run starts from %q, want the command's report with the owner's message", told[max(0, len(told)-2):])
+	}
+	if report := told[at]; !strings.HasSuffix(report, "\nbuilt") || len(report) > 5<<10 {
+		t.Errorf("the report is %d bytes, %.60q to %q, want the first and last of what the command printed", len(report), report, report[max(0, len(report)-20):])
 	}
 }
 
-func TestAReportHeldByAStopGoesWithTheNextOne(t *testing.T) {
+func TestReportsThatReachAStoppedChatGoWithTheOwnersNextMessage(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
@@ -319,8 +323,19 @@ func TestAReportHeldByAStopGoesWithTheNextOne(t *testing.T) {
 	}
 	second.Reply("two is done")
 	second.Finish()
-	if seen := s.read(s.chat); seen.Chat.Held || len(seen.Inbox) != 0 || len(seen.Runs) != 2 {
-		t.Errorf("the chat is held %t with inbox %+v and runs %+v, want a run with both reports", seen.Chat.Held, seen.Inbox, seen.Runs)
+	if seen := s.read(s.chat); !seen.Chat.Held || len(seen.Inbox) != 2 || len(seen.Runs) != 1 {
+		t.Fatalf("the chat is held %t with inbox %+v and runs %+v, want both reports held and no run: the owner stopped it", seen.Chat.Held, seen.Inbox, seen.Runs)
+	}
+
+	s.say("and now?", "steer")
+	told := history(s.engine.Claim())
+	for _, report := range []string{"user: one is done", "user: two is done"} {
+		if !slices.Contains(told, report) {
+			t.Errorf("the run after the owner's message starts from %q, want %q in it", told, report)
+		}
+	}
+	if seen := s.read(s.chat); seen.Chat.Held || len(seen.Inbox) != 0 {
+		t.Errorf("after the owner's message the chat is held %t with inbox %+v, want nothing left waiting", seen.Chat.Held, seen.Inbox)
 	}
 }
 
@@ -337,7 +352,7 @@ func TestAJobThatEndsAfterAStopBlocksNoOtherWork(t *testing.T) {
 		goesOn  func(s *scene, inner *enginetest.Run)
 		started bool
 	}{
-		{name: "a subagent's report starts a run", goesOn: reported, started: true},
+		{name: "a subagent's report waits with it", goesOn: reported},
 		{name: "its agent goes on by itself", goesOn: func(s *scene, _ *enginetest.Run) {
 			s.engine.Watch("runs.continue", params{"chat": s.chat}).Next()
 		}, started: true},

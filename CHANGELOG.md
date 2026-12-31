@@ -95,6 +95,7 @@
 - When you come back to Nyte, a chat is no longer marked read, and its timers no longer run, until your Mac has answered. Before, what was on screen counted as live while the connection was still being checked.
 - Settings lists a plan's limits once when two providers read the same plan, such as Claude Code and Anthropic signed in to one account.
 - `/rename` and a title renames the chat. Without a title it asks for one.
+- A chat with long tool work opens and catches up with far less data: the steps of ended turns that the chat doesn't draw are read when you open them in Activity. It needs a Mac on this version or later.
 
 ### Server
 
@@ -118,6 +119,9 @@
 - `runs.read` is gone, and so are the engine callbacks `models.offered`, `models.probe` and `models.add_provider`, which the server never called. A turn in `turns.watch`, `turns.list` and `chats.read` no longer carries `branch` or `work.compacted`.
 - `nyte code relocate <PATH> <NEW_PATH>` and `code.relocate` move a file or a folder and update the imports that refer to it. When a language server can't start or answer, nothing changes and the answer names what it could not update and why; `--partial` moves it anyway. `--plan` prints the move as a diff that `git apply` takes.
 - `language.move` is gone; `code.relocate` moves a file or a folder and updates what refers to it.
+- You can steer the main agent while it waits for a subagent. The subagent keeps working and reports back later, even if the tool call is canceled. **Stop** still ends the runs the chat is waiting for.
+- A subagent that works again after its report went out reports again, which restarts the chat that started it: when you answer its question late, send it a message, or a job it left running ends. A job's end now starts a run in an idle subagent. A subagent you stop still sends nothing.
+- After you stop a chat, the reports of its background subagents and of commands its agent left running wait in the queue and go with your next message. They no longer start a run in the chat you stopped.
 
 ### TUI
 

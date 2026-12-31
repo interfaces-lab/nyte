@@ -184,6 +184,11 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 		if unread != nil {
 			return unread
 		}
+		if chat.Archived {
+			if err := store.SetArchived(ctx, tx, chat.ID, false); err != nil {
+				return err
+			}
+		}
 		if chat.Title == "" {
 			title := p.Text
 			if title == "" {

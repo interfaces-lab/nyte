@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
@@ -161,4 +163,37 @@ func TestARunWaitsOnTheOwnerWhileSomethingItAskedIsOpen(t *testing.T) {
 	s.Owner().Call("activity.act", params{"id": "q1", "action": "yes"}).AssertOK()
 	asked.Next().Equals("action", "yes")
 	following.Until(func(j *nytetest.JSON) bool { return runOf(j, s.held.ID).Waiting == nil })
+}
+
+func TestAnExternalAgentTakingTheSteerStillEndsItsWait(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	child := s.delegating()
+	busy := s.engine.Claim()
+	s.say("wait for it", "")
+	s.claims()
+	var run id.Run
+	parsed(t, &run, s.held.ID)
+	waiting, release := chats.HoldWait(run)
+	defer release()
+	waited := s.held.Watch("tools.run", params{"call": "w", "name": "await", "input": params{"chat": child}})
+	select {
+	case <-waiting:
+	case <-time.After(nytetest.Patience):
+		t.Fatal("await never started waiting for the subagent")
+	}
+
+	s.say("what have you found so far?", "steer")
+	if got := s.takes(); !slices.Equal(got, []string{"what have you found so far?"}) {
+		t.Fatalf("the agent took %q, want the owner's question", got)
+	}
+	release()
+	waited.End().JSON().Equals("outcome", "ok").Equals("output", child+" is still working. Its report will arrive as a message.")
+	s.held.Reply("I'm checking")
+	busy.Reply("three files")
+	busy.Finish()
+	if got := texts(s.read(s.chat).Inbox); !slices.Equal(got, []string{"three files"}) {
+		t.Errorf("the inbox holds %q, want one report", got)
+	}
 }

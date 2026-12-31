@@ -435,7 +435,7 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 	}
 }
 
-func TestADelegatedChatReportsOnce(t *testing.T) {
+func TestARunTheOwnerStartsInADelegatedChatReportsToo(t *testing.T) {
 	t.Parallel()
 
 	parent, called, child := delegating(t, nil, params{"task": "go on alone", "background": true})
@@ -451,8 +451,56 @@ func TestADelegatedChatReportsOnce(t *testing.T) {
 	again.Reply("second")
 	again.Finish()
 
-	if count := reports(parent.read(), child.Chat); count != 1 {
-		t.Errorf("after the delegated chat's second run the parent holds %d reports from it, want 1", count)
+	if count := reports(parent.read(), child.Chat); count != 2 {
+		t.Errorf("after the delegated chat's second run the parent holds %d reports from it, want 2: no call waits for a run the owner started", count)
+	}
+}
+
+func (c *turn) asksLate(question string) {
+	c.t.Helper()
+	worker := c.app.Engine().Dial()
+	held := worker.Watch("activity.notify", params{"id": question, "app": "agent", "state": "blocked", "kind": "question", "title": "Ask", "chat": c.Chat, "run": c.ID, "questions": []params{{"question": "Which?"}}})
+	c.owner.Watch("activity.watch", params{}).Until(func(seen *nytetest.JSON) bool { return strings.Contains(string(seen.Raw("")), question) })
+	worker.Call("activity.leave", params{"id": question}).AssertOK()
+	held.End()
+}
+
+func TestALateAnswerToASubagentsQuestionReachesTheParent(t *testing.T) {
+	t.Parallel()
+
+	for name, background := range map[string]bool{"a background delegate": true, "a blocking delegate": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			parent, called, child := delegating(t, nil, params{"task": "pick one", "background": background})
+			child.asksLate("ask/" + child.Chat)
+			child.Reply("assumed A")
+			child.Finish()
+			called.End().AssertOK()
+			parent.Reply("done, based on A")
+			parent.Finish()
+			if background {
+				told := parent.next()
+				told.Reply("done, based on A")
+				told.Finish()
+			}
+			before := reports(parent.read(), child.Chat)
+
+			child.owner.Call("activity.act", params{"id": "ask/" + child.Chat, "text": "B"}).AssertOK()
+			again := parent.next()
+			if again.Chat != child.Chat {
+				t.Fatalf("the answer started a run in %s, want the subagent %s", again.Chat, child.Chat)
+			}
+			again.Reply("redone with B")
+			again.Finish()
+
+			if got := reports(parent.read(), child.Chat); got != before+1 {
+				t.Errorf("the parent holds %d reports from the subagent, want %d: the run the owner's answer started has no call waiting for it", got, before+1)
+			}
+			if woke := parent.next(); woke.Chat != parent.Chat {
+				t.Errorf("the report started a run in %s, want the parent %s", woke.Chat, parent.Chat)
+			}
+		})
 	}
 }
 

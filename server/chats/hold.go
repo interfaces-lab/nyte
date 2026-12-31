@@ -15,8 +15,9 @@ import (
 // Again, a compaction or an agent's message, and it leaves the owner's messages
 // where they are. With none of them left there is nothing to hold, which goOn
 // sees to: all that takes a message out of the inbox, or ends a run, ends there.
-// Only a stop that takes none of them leaves what waits alone, and a job that
-// ends in a stopped chat waits for the owner too.
+// Only a stop that takes none of them leaves what waits alone, and the report
+// of a subagent, a job or a command that reaches a stopped chat waits for the
+// owner too.
 
 func holdQueue(ctx context.Context, tx *store.Tx, chat id.Chat) error {
 	return store.SetHeld(ctx, tx, chat, true)

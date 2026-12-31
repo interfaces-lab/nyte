@@ -42,6 +42,21 @@ jobs:
         with:
           go-lint: "true"
       - run: pnpm exec turbo run format lint --filter=server --continue
+      - name: Check chat orderings and queue traces
+        run: node .agents/skills/verify-chat-orderings/check.mjs
+
+  queue-proofs:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Prove the queue rules in a temporary Go module
+        run: sh .agents/skills/verify-chat-orderings/prove.sh
 
   binary:
     runs-on: ubuntu-latest
