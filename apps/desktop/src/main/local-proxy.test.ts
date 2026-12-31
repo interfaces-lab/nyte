@@ -331,6 +331,38 @@ describe("startLocalProxy", () => {
     await stalled.letGo;
   });
 
+  it("offers native recovery when a custom server stalls and keeps the bundled UI available", async () => {
+    const upstream = await startMockUpstream();
+    const stalled = await stallingRenderer();
+    const bundled = { kind: "bundle", folder: upstream.dir } as const;
+
+    writeFileSync(join(upstream.dir, "settings.html"), "Settings");
+    const proxy = await startLocalProxy({
+      socketPath: upstream.socketPath,
+      renderers: { bundled, custom: stalled.renderers.bundled },
+      pageWaitMs: 50,
+    });
+
+    cleanups.push(() => proxy.close());
+    const headers = { "x-nyte-shell-token": proxy.customToken };
+    const page = await fetch(`${proxy.origin}/`, {
+      headers: { ...headers, "sec-fetch-dest": "document" },
+      signal: AbortSignal.timeout(2000),
+    });
+
+    expect(page.status).toBe(503);
+    expect(await page.text()).toContain("Restore Default Frontend");
+    await stalled.letGo;
+    const settings = await fetch(`${proxy.origin}/settings.html`, {
+      headers: { "x-nyte-shell-token": proxy.token },
+    });
+
+    expect(await settings.text()).toBe("Settings");
+    expect(await (await fetch(`${proxy.origin}/api/help`, { headers })).text()).toBe(
+      "ok:/api/help",
+    );
+  });
+
   it("lets go of a request when the page stops asking", async () => {
     const stalled = await stallingRenderer();
     const proxy = await startLocalProxy({

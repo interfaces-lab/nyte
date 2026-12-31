@@ -1,4 +1,7 @@
+import { once } from "node:events";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserWindow, dialog } from "electron";
@@ -93,6 +96,75 @@ test("a trusted folder replaces the chat window on its host and persists until r
 
   await restored.start();
   expect(restored.custom).toBeUndefined();
+});
+
+async function serve(answer: RequestListener) {
+  const server = createServer(answer);
+
+  server.listen(0, "127.0.0.1");
+  cleanups.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+
+  if (address === null || typeof address === "string") throw new Error("Expected a TCP server");
+
+  return { url: `http://127.0.0.1:${String(address.port)}`, port: address.port };
+}
+
+test("a development server must serve HTML on loopback and be trusted on each launch", async () => {
+  const { start, folder, trust, failed } = setup();
+  const frontend = start();
+  const { url, port } = await serve((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<main>Dev</main>");
+  });
+
+  await frontend.choose({ kind: "build", folder });
+  const first = frontend.session;
+
+  await frontend.choose({ kind: "server", url: `${url}/` });
+  expect(frontend.session).not.toBe(first);
+  expect(frontend.current).toEqual({ kind: "server", url });
+  expect(frontend.custom).toMatchObject({ kind: "server", port });
+  expect(trust).toHaveBeenCalledTimes(2);
+  frontend.stop();
+  const again = start();
+
+  trust.mockResolvedValueOnce({ response: 1 });
+  await again.start();
+  expect(trust).toHaveBeenCalledTimes(3);
+  expect(again.current).toEqual({ kind: "default" });
+  expect(failed).not.toHaveBeenCalled();
+});
+
+test("invalid addresses and non-HTML responses leave the current frontend in place", async () => {
+  const { start, folder, trust } = setup();
+  const frontend = start();
+  let redirect = false;
+  const { url } = await serve((_request, response) => {
+    if (redirect) response.writeHead(302, { Location: "/" }).end();
+    else response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+  });
+
+  await frontend.choose({ kind: "build", folder });
+  for (const invalid of [
+    "file:///tmp",
+    "http://example.com",
+    "http://localhost:0",
+    "http://user@localhost",
+    `${url}/path`,
+    `${url}?q`,
+    `${url}#hash`,
+  ]) {
+    await expect(frontend.choose({ kind: "server", url: invalid })).rejects.toThrow("local HTTP");
+  }
+  await expect(frontend.choose({ kind: "server", url })).rejects.toThrow("HTML");
+  redirect = true;
+  await expect(frontend.choose({ kind: "server", url })).rejects.toThrow("HTML");
+  expect(trust).toHaveBeenCalledOnce();
+  expect(frontend.current).toEqual({ kind: "build", folder });
 });
 
 test("declining trust or keeping unsaved changes leaves the running and saved frontend alone", async () => {

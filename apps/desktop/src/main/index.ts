@@ -174,7 +174,10 @@ const frontend = desktopFrontend({
   open: (origin, bounds) => createWindow(undefined, origin, undefined, bounds),
   keep: (act) =>
     unsaved.keepWhile((question) => mayLoseText("Switch Frontends", question), act, appWindows),
-  changed: () => menus?.refresh(),
+  changed: (source) => {
+    menus?.refresh();
+    findSettingsWindow()?.webContents.send(SHELL_CHANNELS.onFrontendChange, source);
+  },
 });
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
@@ -210,12 +213,8 @@ function openExternalLink(url: string): void {
   void Promise.try(() => shell.openExternal(safeExternalUrl(url))).catch(() => undefined);
 }
 
-function rendererUrl(): string | undefined {
-  return process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin;
-}
-
 const servers = hostWindows({
-  here: rendererUrl,
+  here: () => process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin,
   openExternalLink,
   customSession: () => frontend.session,
   appWindows,
@@ -396,8 +395,12 @@ function openStartWindow(): void {
   else createWindow();
 }
 
+function findSettingsWindow(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows().find((each) => settingsWindow?.has(each) === true);
+}
+
 function openSettings(page?: string, from?: BrowserWindow): void {
-  const window = BrowserWindow.getAllWindows().find((each) => settingsWindow?.has(each) === true);
+  const window = findSettingsWindow();
 
   if (servers.turnSettings(from, window) && window !== undefined) settingsWindow?.lost(window);
   settingsWindow?.open(page);
@@ -784,12 +787,9 @@ if (stagedCli !== undefined) {
   );
 }
 
-const frontendReady = app.whenReady().then(async () => {
-  if (firstCopy && process.env["NYTE_RENDERER_URL"] === undefined) await frontend.start();
-});
-
-void Promise.all([frontendReady, earlyProxy]).then(([, startedProxy]) => {
+void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) => {
   localProxy = startedProxy;
+  if (startedProxy !== undefined) await frontend.start();
   nativeTheme.themeSource = theme.kept;
 
   followDockIcon(general);
@@ -821,6 +821,8 @@ void Promise.all([frontendReady, earlyProxy]).then(([, startedProxy]) => {
   });
   unsaved.handOut();
   unregisterSettingsVerbs = registerSettingsVerbs({
+    frontend: (window) =>
+      localProxy !== undefined && settingsWindow?.has(window) ? frontend : undefined,
     general,
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
     updates: settingsUpdates,

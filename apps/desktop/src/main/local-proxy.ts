@@ -27,7 +27,9 @@ export type ServerPlace = { readonly socketPath: string } | { readonly address: 
 
 export type LocalProxyOptions = ServerPlace & LocalProxySettings;
 
-export type Renderer = UiFolder | { readonly kind: "server"; readonly port: number };
+export type Renderer =
+  | UiFolder
+  | { readonly kind: "server"; readonly port: number; readonly host?: "127.0.0.1" | "::1" };
 
 export interface Renderers {
   readonly bundled: Renderer;
@@ -250,7 +252,10 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     };
     const upstream = ((): ClientRequest => {
       if (!api && renderer.kind === "server") {
-        return httpRequest({ ...sent, host: "127.0.0.1", port: renderer.port }, answer);
+        return httpRequest(
+          { ...sent, host: renderer.host ?? "127.0.0.1", port: renderer.port },
+          answer,
+        );
       }
       if ("socketPath" in options) {
         return httpRequest({ ...sent, socketPath: options.socketPath }, answer);
@@ -287,7 +292,11 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         });
-        res.end(STARTING_PAGE);
+        if (!api && renderer === options.renderers.custom) {
+          res.end(
+            "<!doctype html><meta charset=utf-8><title>Frontend unavailable</title><p>Start the frontend development server and reload, or choose Help › Frontend › Restore Default Frontend.</p>",
+          );
+        } else res.end(STARTING_PAGE);
       } else {
         res.statusCode = 502;
         res.end("Nyte server unavailable");
@@ -325,7 +334,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       } = api || renderer.kind !== "server"
         ? dialServer(options)
         : {
-            socket: connectNet(renderer.port, "127.0.0.1"),
+            socket: connectNet(renderer.port, renderer.host ?? "127.0.0.1"),
             ready: "connect" as const,
             host: undefined,
           };

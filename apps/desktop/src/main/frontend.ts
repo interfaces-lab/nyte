@@ -6,6 +6,7 @@ import type { BrowserWindow, Rectangle, Session } from "electron";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import type { ShellFrontend } from "../shared/bridge-contract.ts";
 import { errorMessage } from "../shared/error-message.ts";
 import { serial } from "../shared/serial.ts";
 import { guardAppSession } from "./app-permissions.ts";
@@ -15,9 +16,15 @@ import type { StandardMenuOptions } from "./standard-menus.ts";
 import { buildFile } from "./ui-files.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
-const Build = Type.Object({ kind: Type.Literal("build"), folder: Type.String() });
+const Source = Type.Union([
+  Type.Object({ kind: Type.Literal("build"), folder: Type.String() }),
+  Type.Object({ kind: Type.Literal("server"), url: Type.String() }),
+]);
 
-type Build = Static<typeof Build>;
+type Source = Static<typeof Source>;
+
+/** A frontend choice sent by the local Settings window. */
+export const FrontendChange = Type.Union([Source, Type.Object({ kind: Type.Literal("default") })]);
 
 interface FrontendPorts {
   readonly path: string;
@@ -26,20 +33,21 @@ interface FrontendPorts {
   readonly origin: (window: BrowserWindow) => string | undefined;
   readonly open: (origin?: string, bounds?: Rectangle) => BrowserWindow;
   readonly keep: (act: () => Promise<boolean>) => Promise<boolean>;
-  readonly changed: () => void;
+  readonly changed: (current: ShellFrontend) => void;
 }
 
 export interface DesktopFrontend extends Renderers {
-  readonly custom: Build | undefined;
+  readonly current: ShellFrontend;
   readonly session: Session | undefined;
   start(): Promise<void>;
-  choose(build: Build): Promise<void>;
+  choose(source: Source): Promise<void>;
   restore(): Promise<void>;
   stop(): void;
 }
 
 interface Active {
-  readonly source: Build;
+  readonly source: Source;
+  readonly renderer: Renderer;
   readonly session: Session;
 }
 
@@ -56,7 +64,7 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
     active = undefined;
   };
 
-  const switchTo = async (next: Build | undefined): Promise<void> => {
+  const switchTo = async (next: Source | undefined): Promise<void> => {
     await ports.keep(async () => {
       if (next === undefined) await forget(ports.path);
       else await writeAtomically(ports.path, JSON.stringify(next));
@@ -70,7 +78,7 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
         window.destroy();
       }
       if (windows.length === 0) ports.open();
-      ports.changed();
+      ports.changed(next ?? { kind: "default" });
 
       return true;
     });
@@ -78,8 +86,11 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
 
   return {
     bundled: bundledFrontend(),
+    get current() {
+      return active?.source ?? { kind: "default" as const };
+    },
     get custom() {
-      return active?.source;
+      return active?.renderer;
     },
     get session() {
       return active?.session;
@@ -96,11 +107,15 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
         if (text === undefined) return;
         const saved: unknown = JSON.parse(text);
 
-        if (!Value.Check(Build, saved)) throw new Error("The saved frontend is invalid.");
+        if (!Value.Check(Source, saved)) throw new Error("The saved frontend is invalid.");
         const source = await validate(saved);
 
-        if (source.folder !== saved.folder) {
+        if (source.kind === "build" && saved.kind === "build" && source.folder !== saved.folder) {
           throw new Error("The build folder now points elsewhere.");
+        }
+        if (source.kind === "server" && !(await trust(source))) {
+          await forget(ports.path);
+          return;
         }
         active = activate(source, ports);
       } catch (cause) {
@@ -108,11 +123,18 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
         dialog.showErrorBox("Nyte opened the default frontend", errorMessage(cause));
       }
     },
-    choose: (build) =>
+    choose: (candidate) =>
       changes.run(async () => {
-        const source = await validate(build);
+        const source = await validate(candidate);
 
-        if (active?.source.folder === source.folder || !(await trust(source))) return;
+        const current = active?.source;
+        const same =
+          source.kind === "build"
+            ? current?.kind === "build" && current.folder === source.folder
+            : current?.kind === "server" && current.url === source.url;
+
+        if (same) return;
+        if (!(await trust(source))) return;
         await switchTo(source);
       }),
     restore: () =>
@@ -147,8 +169,10 @@ async function forget(path: string): Promise<void> {
   }
 }
 
-function activate(source: Build, ports: FrontendPorts): Active {
-  const id = createHash("sha256").update(source.folder).digest("hex");
+function activate(source: Source, ports: FrontendPorts): Active {
+  const id = createHash("sha256")
+    .update(source.kind === "build" ? source.folder : source.url)
+    .digest("hex");
   const isolated = session.fromPartition(`persist:frontend-${id}`);
 
   guardAppSession(isolated);
@@ -156,10 +180,19 @@ function activate(source: Build, ports: FrontendPorts): Active {
     ports.proxies().map(({ origin, customToken }) => ({ origin, token: customToken })),
   );
 
-  return { source, session: isolated };
+  if (source.kind === "build") return { source, renderer: source, session: isolated };
+  const url = new URL(source.url);
+  const renderer: Renderer = {
+    kind: "server",
+    host: url.hostname === "[::1]" ? "::1" : "127.0.0.1",
+    port: Number(url.port || 80),
+  };
+
+  return { source, renderer, session: isolated };
 }
 
-async function validate(source: Build): Promise<Build> {
+async function validate(source: Source): Promise<Source> {
+  if (source.kind === "server") return developmentServer(source.url);
   const folder = isAbsolute(source.folder)
     ? await realpath(source.folder).catch(() => undefined)
     : undefined;
@@ -171,11 +204,50 @@ async function validate(source: Build): Promise<Build> {
   return { kind: "build", folder };
 }
 
-async function trust(source: Build): Promise<boolean> {
+async function developmentServer(input: string): Promise<Source> {
+  const text = input.trim();
+  const url = URL.parse(text);
+
+  if (
+    url === null ||
+    url.port === "0" ||
+    !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/?$/iu.test(text)
+  ) {
+    throw new Error("Enter a local HTTP address such as http://localhost:5173.");
+  }
+  const hosts = url.hostname === "localhost" ? ["127.0.0.1", "[::1]"] : [url.hostname];
+  const signal = AbortSignal.timeout(3000);
+
+  for (const host of hosts) {
+    url.hostname = host;
+    const page = await fetch(url, {
+      signal,
+      redirect: "manual",
+      headers: { Accept: "text/html" },
+    }).catch(() => undefined);
+
+    if (page === undefined) continue;
+    await page.body?.cancel();
+    if (!page.ok || !/^text\/html(?:;|$)/iu.test(page.headers.get("content-type") ?? "")) {
+      throw new Error("The development server must return HTML at its root without redirecting.");
+    }
+
+    return { kind: "server", url: url.origin };
+  }
+
+  throw new Error(`Couldn't reach ${text}. Check that the development server is running.`);
+}
+
+async function trust(source: Source): Promise<boolean> {
+  const location = source.kind === "build" ? source.folder : source.url;
+  const persistence =
+    source.kind === "build"
+      ? "Nyte will use this folder on future launches."
+      : "Nyte will ask again on launch because another app can use this port.";
   const { response } = await dialog.showMessageBox({
     type: "warning",
     message: "Trust this frontend?",
-    detail: `${source.folder}\n\nCode in this folder can read your chats, change files and run commands on connected computers. Nyte will reopen its chat windows and use this folder on future launches.`,
+    detail: `${location}\n\nThis frontend can read chats, change files and run commands on connected computers. Nyte will reopen its chat windows. ${persistence}`,
     buttons: ["Trust and Open", "Cancel"],
     defaultId: 1,
     cancelId: 1,
@@ -193,7 +265,7 @@ export function frontendMenu(
     const result = await dialog.showOpenDialog({
       title: "Choose Frontend Build Folder",
       properties: ["openDirectory"],
-      defaultPath: frontend.custom?.folder,
+      defaultPath: frontend.current.kind === "build" ? frontend.current.folder : undefined,
     });
     const folder = result.filePaths[0];
 
