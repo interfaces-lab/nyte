@@ -11,7 +11,7 @@ import {
   renderNotification,
   stateNotification,
 } from "@nyte-ai/canvas/protocol";
-import type { CanvasMeasuredHeight, CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
+import type { CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -106,7 +106,6 @@ export interface DrawnCanvas {
   readonly code: string;
   readonly title: string;
   readonly height: number | null;
-  readonly heights?: readonly CanvasMeasuredHeight[];
   readonly saved?: CanvasState;
   readonly draft?: boolean;
 }
@@ -136,28 +135,21 @@ export function CanvasFrame({
   readonly onHeight?: (height: number) => void;
   readonly bare?: boolean;
 }): ReactElement {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number>();
   const [reported, setReported] = useState<{ readonly code: string; readonly height: number }>();
   const [tallestDraft, setTallestDraft] = useState(0);
   const [error, setError] = useState<CanvasError>();
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the box before paint to start the canvas at its height at that width
-  useLayoutEffect(() => {
-    setWidth(boxRef.current?.clientWidth);
-  }, []);
 
   const drafted = tallestDraft > 0;
   const reportedHeight =
     reported?.code === state.code || drafted || state.draft === true ? reported?.height : undefined;
   const tooNew = state.runtime > CANVAS_RUNTIME;
-  const drawnHeight = canvasFrameHeight(state, width, tooNew ? undefined : reportedHeight);
+  const drawnHeight = canvasFrameHeight(state, tooNew ? undefined : reportedHeight);
   const height = state.draft === true ? Math.max(drawnHeight, tallestDraft) : drawnHeight;
   const failure = error?.code === state.code ? error.message : undefined;
 
   return (
     <figure aria-label={state.title} {...props(styles.figure, bare && styles.bare)}>
-      <div ref={boxRef} {...props(styles.box)} style={{ height }}>
+      <div {...props(styles.box)} style={{ height }}>
         {tooNew ? (
           <p {...props(styles.message)}>Update Nyte to see this canvas.</p>
         ) : (
@@ -279,7 +271,6 @@ function CanvasShell({
           case "state":
             hold(effect.state);
             break;
-          case "act":
           case "layout":
             break;
           case "error":

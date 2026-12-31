@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -66,66 +65,6 @@ func startHoldChild(t *testing.T, tag string) (*exec.Cmd, <-chan struct{}) {
 	})
 
 	return child, done
-}
-
-func TestRunsRead(t *testing.T) {
-	t.Parallel()
-
-	s := start(t)
-	folder := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "secret.txt")
-
-	if err := os.WriteFile(outside, []byte("outside\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	diskFile := filepath.Join(folder, "notes.txt")
-	if err := os.WriteFile(diskFile, []byte("line 1\nline 2\nline 3\nline 4\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(folder, "blob.bin"), []byte{0x00, 0x01, 0x02, 0xff}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.Symlink(outside, filepath.Join(folder, "escape.txt")); err != nil {
-		t.Fatal(err)
-	}
-
-	s.chat = newID("chat")
-	s.Owner().Call("chats.create", params{"id": s.chat, "folder": folder}).AssertOK()
-	s.say("read files", "")
-	s.claims()
-
-	reads := func(input params) *nytetest.Result { return s.held.Call("runs.read", input) }
-
-	reads(params{"path": "notes.txt"}).JSON().Equals("text", "line 1\nline 2\nline 3\nline 4\n")
-	reads(params{"path": diskFile, "line": 2, "limit": 2}).JSON().Equals("text", "line 2\nline 3")
-
-	version := s.Owner().Watch("documents.open", params{"folder": folder, "path": "notes.txt"}).Next().Decode[int]("version")
-	s.Owner().Call("documents.change", params{"folder": folder, "path": "notes.txt", "version": version, "changes": []params{{"text": "unsaved"}}}).AssertOK()
-	reads(params{"path": "notes.txt"}).JSON().Equals("text", "line 1\nline 2\nline 3\nline 4\n")
-
-	reads(params{"path": "missing.txt"}).AssertCode(api.CodeNotFound)
-
-	for _, bad := range []params{
-		{"path": "blob.bin"},
-		{"path": "../secret.txt"},
-		{"path": outside},
-		{"path": "escape.txt"},
-	} {
-		if refused := reads(bad).Err(); refused == nil || (refused.Code != api.CodeBadRequest && refused.Code != api.CodeNotFound && refused.Code != api.CodeDenied) {
-			t.Fatalf("bad %v returned %v", bad, refused)
-		}
-	}
-
-	s.Engine().Call("runs.read", params{"run": s.held.ID, "path": "notes.txt"}).AssertCode(api.CodeDenied)
-
-	s.chat = s.create()
-	s.say("no folder", "")
-	s.claims()
-
-	reads(params{"path": "notes.txt"}).AssertCode(api.CodeBadRequest)
 }
 
 func TestRunsHoldStopAndReap(t *testing.T) {

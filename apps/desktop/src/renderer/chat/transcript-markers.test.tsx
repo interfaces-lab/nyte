@@ -41,7 +41,7 @@ test("a compaction is a marker of its own that opens to its summary, under a rep
     run: "run_compact",
     created_at: AT,
     sequence: "3",
-    work: { compacted: true },
+    work: {},
     steps: [],
   };
   const html = renderToStaticMarkup(

@@ -629,10 +629,8 @@ function ChangesPanelView({
   );
 }
 
-export function ChangesPanel(props: ChangesPanelProps & ChatOfChanges): ReactElement | null {
+export function ChangesPanel(props: ChangesPanelProps & ChatOfChanges): ReactElement {
   const browsed = useWorkbenchWorkspace();
-
-  if (browsed.kind !== "ready") return null;
 
   return (
     <ChatChangesPanel {...props} connection={browsed.connection} folder={browsed.workspace.path} />

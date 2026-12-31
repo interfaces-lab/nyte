@@ -27,7 +27,6 @@ interface GitBranchMenuProps {
   readonly folder: string;
   readonly repository: WorkspaceRepository;
   readonly side?: "top" | "bottom";
-  readonly onBranchChanged?: () => void;
 }
 
 function sortBranches(
@@ -47,7 +46,6 @@ export function GitBranchMenu({
   folder,
   repository,
   side = "top",
-  onBranchChanged,
 }: GitBranchMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [branches, setBranches] = useState<readonly WorkspaceBranch[]>([]);
@@ -132,10 +130,8 @@ export function GitBranchMenu({
       if (result === undefined) return;
       showGitResult(folder, undefined);
 
-      if (result.tone === "success") {
-        done?.();
-        onBranchChanged?.();
-      } else if (shown.current) setError(result);
+      if (result.tone === "success") done?.();
+      else if (shown.current) setError(result);
       else toast.add({ type: "error", title: result.text, description: result.detail });
     });
   };

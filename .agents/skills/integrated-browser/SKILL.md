@@ -24,7 +24,7 @@ Lint enforces bans on `sendInputEvent` in main/renderer and `electron` imports i
 
 ## Placement and lifecycle
 
-- Never move or reparent a mounted `<webview>`; doing so reloads the page. Position it only via `placeGuest(surface, slot)` (`rect` in post-scale CSS pixels, `scale`, `clip`, `interactive`), or pass `null` to park it.
+- Never move or reparent a mounted `<webview>`; doing so reloads the page. Position it only via `placeGuest(surface, slot)` (`rect` in post-scale CSS pixels, `scale`), or pass `null` to park it.
 - `placeGuest` reports only visibility (`setShown`), never coordinates. Displaying a page in a different window transfers ownership and increments `generation` (reloading the guest).
 - Park hidden pages off-screen (`PARKED_OFFSET`) at their last layout dimensions. Never detach a guest or apply `display: none` / `visibility: hidden`, which can permanently blank compositing on macOS.
 - While `painting` is active, a parked page stays at the window origin with `opacity: 0` behind all layers so frame capture does not time out. Track new capture or agent operations in `captures` / `operations` to prevent premature reclamation.
@@ -34,9 +34,9 @@ Lint enforces bans on `sendInputEvent` in main/renderer and `electron` imports i
 ## Layering, pointer, and focus
 
 - Visible guests occupy `layer.page`: above `layer.workbench`, below `layer.floatingContent`, `layer.chrome`, and Base UI portals. Floating UI over a guest requires a stacking context above `layer.page`; popups inside panes must portal to `body`.
-- Guests intercept pointer events. Disable pointer events on non-interactive slots and during trusted primary-button drags or HTML drags initiated in the app document (terminated on `contextmenu` or window blur).
+- Guests intercept pointer events. Disable pointer events during trusted primary-button drags or HTML drags initiated in the app document (terminated on `contextmenu` or window blur).
 - Close custom popups on outside `pointerdown` or `click` (replayed by the host via `BROWSER_PAGE_PRESS_CHANNEL` and guest focus), not `mousedown` or window blur. The page preload forwards main-frame presses only; clicks inside a subframe of an already focused guest do not close popups.
-- Page navigation, `autofocus`, and in-page `focus()` must not steal keyboard focus (`focusOnNavigation: false`). Focus guests only via `focusGuest` on a user gesture (ignored on non-interactive slots or while `keyOwner()` holds focus). Calling `focus()` from main has no effect.
+- Page navigation, `autofocus`, and in-page `focus()` must not steal keyboard focus (`focusOnNavigation: false`). Focus guests only via `focusGuest` on a user gesture (ignored on a parked page or while `keyOwner()` holds focus). Calling `focus()` from main has no effect.
 - Check guest focus with `guest.focusedFrame`. `isFocused()` and `webContents.getFocusedWebContents()` reflect window-level focus.
 - Wrap agent input in `keepingKeyboard` (`browser-runtime.ts`) to restore user focus. `PageDriver` (`page-driver.ts`) names nodes from the accessibility tree and keeps the names in main, never in the page.
 

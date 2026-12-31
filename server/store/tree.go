@@ -227,67 +227,6 @@ func ChatOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, er
 	return outlinedFrom(from.queries().ChatOutline(ctx, chat))
 }
 
-// Tips finds the newest entry at or below each of entries, all of one chat, as a
-// snapshot or a write sees them.
-func Tips(ctx context.Context, from Reader, chat id.Chat, entries []Outlined) (map[id.Entry]id.Entry, error) {
-	entries = slices.SortedFunc(slices.Values(entries), func(a, b Outlined) int { return cmp.Compare(a.Number, b.Number) })
-	first := entries[0].Number
-	outlines, _ := from.outlined()
-	held := outlines.get(chat)
-	start := max(first, held.last())
-	rows, err := from.queries().OutlineFrom(ctx, db.OutlineFromParams{Chat: chat, Number: int64(start)})
-	if err == nil && len(rows) == 0 {
-		// The outline was held by a reader that sees entries this one doesn't.
-		start = first
-		rows, err = from.queries().OutlineFrom(ctx, db.OutlineFromParams{Chat: chat, Number: int64(start)})
-	}
-	if err != nil {
-		return nil, err
-	}
-	if start == held.last() && len(rows) == 1 {
-		return held.tips(entries), nil
-	}
-	added := make([]db.OutlineBeforeRow, len(rows))
-	for i, row := range rows {
-		added[i] = db.OutlineBeforeRow(row)
-	}
-	grown, _, err := held.before(start).grow(added)
-	if err != nil {
-		return nil, err
-	}
-	return grown.tips(entries), nil
-}
-
-func UserSiblings(ctx context.Context, from Reader, chat id.Chat, parents []*id.Entry) ([]Outlined, error) {
-	nonNil := make([]id.Entry, 0, len(parents))
-	needRoot := false
-	for _, p := range parents {
-		if p == nil {
-			needRoot = true
-			continue
-		}
-		nonNil = append(nonNil, *p)
-	}
-
-	var out []Outlined
-	if len(nonNil) > 0 {
-		rows, err := outlinedFrom(from.queries().UserSiblings(ctx, db.UserSiblingsParams{Chat: chat, Parents: marshalIDArray(nonNil)}))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rows...)
-	}
-	if needRoot {
-		rows, err := outlinedFrom(from.queries().RootUserSiblings(ctx, chat))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rows...)
-	}
-	slices.SortFunc(out, func(a, b Outlined) int { return cmp.Compare(a.Number, b.Number) })
-	return out, nil
-}
-
 func AttachedFile(ctx context.Context, from Reader, chat id.Chat, path string) (File, bool, error) {
 	row, err := from.queries().AttachedFile(ctx, db.AttachedFileParams{Chat: chat, Path: path})
 	if errors.Is(err, sql.ErrNoRows) {

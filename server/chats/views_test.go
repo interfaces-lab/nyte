@@ -17,89 +17,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-type branched struct {
-	ID     string `json:"id"`
-	Branch *struct {
-		Prev  string `json:"prev"`
-		Next  string `json:"next"`
-		Index int    `json:"index"`
-		Count int    `json:"count"`
-	} `json:"branch"`
-}
-
-func TestABranchNamesTheTipChatsMoveTakesItUpAt(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	s.say("A", "steer")
-	s.claims()
-	s.held.Append(called("c1", "read")).AssertOK()
-	s.held.Respond("c1", "found")
-	s.held.Reply("done A")
-	s.held.Finish()
-	s.say("B", "steer")
-	s.claims()
-	tip := s.held.Reply("done B")
-	s.held.Finish()
-
-	s.edit("A", "A again")
-	s.claims()
-	again := s.held.Reply("done A again")
-	s.held.Finish()
-
-	branch := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]branched]("turns")[0].Branch
-
-	if branch == nil || branch.Index != 2 || branch.Count != 2 || branch.Prev != tip || branch.Next != "" {
-		t.Fatalf("the edited turn has branch %+v, want 2 of 2 with prev %s, the newest entry of the branch it was edited from", branch, tip)
-	}
-
-	s.Owner().Call("chats.move", params{"chat": s.chat, "entry": branch.Prev}).AssertOK()
-
-	if read := s.read(s.chat); read.Head != tip || len(read.Turns) != 2 {
-		t.Errorf("after moving to prev the head is %s with %d turns, want %s, the old branch whole with its 2 turns", read.Head, len(read.Turns), tip)
-	}
-
-	back := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]branched]("turns")[0].Branch
-
-	if back == nil || back.Index != 1 || back.Next != again || back.Prev != "" {
-		t.Errorf("the first turn has branch %+v, want 1 of 2 with next %s, the edited branch's newest entry", back, again)
-	}
-}
-
-func TestABranchNamesTheNewestTipOfTheEditsInsideIt(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	answers := func(text string) string {
-		s.claims()
-		tip := s.held.Reply(text)
-		s.held.Finish()
-		return tip
-	}
-	s.say("A", "")
-	answers("done A")
-	s.say("B", "")
-	b := answers("done B")
-	s.edit("B", "B again")
-	bAgain := answers("done B again")
-	s.edit("A", "A again")
-	aAgain := answers("done A again")
-
-	branches := func() (named [][2]string) {
-		for _, turn := range s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]branched]("turns") {
-			named = append(named, [2]string{turn.Branch.Prev, turn.Branch.Next})
-		}
-		return named
-	}
-	if got, want := branches(), [][2]string{{bAgain, ""}}; !slices.Equal(got, want) {
-		t.Errorf("after A was edited its turn leads to %q, want %q", got, want)
-	}
-	s.Owner().Call("chats.move", params{"chat": s.chat, "entry": b}).AssertOK()
-	if got, want := branches(), [][2]string{{"", aAgain}, {"", bAgain}}; !slices.Equal(got, want) {
-		t.Errorf("back on the first branch its turns lead to %q, want %q", got, want)
-	}
-}
-
 func TestPagesBeforeAWatchStayJoinedAsTheChatGoesOn(t *testing.T) {
 	t.Parallel()
 
@@ -445,12 +362,9 @@ func TestAChatsChangesHoldEveryFileItsRunsWrote(t *testing.T) {
 }
 
 type marked struct {
-	ID   string `json:"id"`
-	Run  string `json:"run"`
-	Text string `json:"text"`
-	Work struct {
-		Compacted bool `json:"compacted"`
-	} `json:"work"`
+	ID     string `json:"id"`
+	Run    string `json:"run"`
+	Text   string `json:"text"`
 	Answer *struct {
 		ID string `json:"id"`
 	} `json:"answer"`
@@ -491,12 +405,12 @@ func TestACompactionTheOwnerAskedForIsATurnOfItsOwn(t *testing.T) {
 	holds := func(turns []marked) {
 		t.Helper()
 
-		if before := turns[0]; before.ID != first || before.Run != answered || before.Answer == nil || before.Answer.ID != answer || before.Work.Compacted {
+		if before := turns[0]; before.ID != first || before.Run != answered || before.Answer == nil || before.Answer.ID != answer {
 			t.Errorf("the turn before the compaction is %+v, want it as it was: %s of run %s with answer %s", before, first, answered, answer)
 		}
 
-		if marker := turns[1]; marker.ID != summary || marker.Run != summarized || marker.Text != "" || marker.Answer != nil || !marker.Work.Compacted {
-			t.Errorf("the compaction's turn is %+v, want %s of run %s with no text or answer, compacted", marker, summary, summarized)
+		if marker := turns[1]; marker.ID != summary || marker.Run != summarized || marker.Text != "" || marker.Answer != nil {
+			t.Errorf("the compaction's turn is %+v, want %s of run %s with no text or answer", marker, summary, summarized)
 		}
 	}
 	holds(landed.Decode[[]marked]("turns"))
@@ -554,8 +468,8 @@ func TestACompactionInTheMiddleOfARunStaysInItsTurn(t *testing.T) {
 	s.held.Finish()
 
 	turns := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]marked]("turns")
-	if len(turns) != 1 || turns[0].ID != message || !turns[0].Work.Compacted || turns[0].Answer == nil || turns[0].Answer.ID != answer {
-		t.Fatalf("the chat has turns %+v, want the one message's turn, compacted, with the answer written after the compaction", turns)
+	if len(turns) != 1 || turns[0].ID != message || turns[0].Answer == nil || turns[0].Answer.ID != answer {
+		t.Fatalf("the chat has turns %+v, want the one message's turn, with the answer written after the compaction", turns)
 	}
 
 	var kinds []string

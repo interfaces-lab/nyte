@@ -73,7 +73,6 @@ const SITUATION: KeySituation = {
   canStop: false,
   canRecall: false,
   recalling: false,
-  canCycleMode: false,
 };
 
 const KEY = {
@@ -125,18 +124,6 @@ test.each<{
     situation: { steerQueued: true },
     key: {},
     action: { kind: "submit", action: "submit" },
-  },
-  {
-    name: "Shift+Tab steps to the next mode",
-    situation: { canCycleMode: true },
-    key: { key: "Tab", shiftKey: true, keyCode: 9 },
-    action: { kind: "cycle-mode" },
-  },
-  {
-    name: "a held Shift+Tab steps once",
-    situation: { canCycleMode: true },
-    key: { key: "Tab", shiftKey: true, keyCode: 9, repeat: true },
-    action: { kind: "swallow" },
   },
   {
     name: "Enter on an empty draft while disabled submits, which does nothing",

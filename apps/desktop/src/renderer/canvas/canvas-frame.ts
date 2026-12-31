@@ -2,7 +2,6 @@ import {
   canvasStartHeight,
   clampCanvasHeight,
   initializeResult,
-  partStateNotification,
   renderNotification,
 } from "@nyte-ai/canvas/protocol";
 import type {
@@ -10,10 +9,8 @@ import type {
   CanvasHostInfo,
   CanvasLayoutFinding,
   CanvasLibrary,
-  CanvasMeasuredHeight,
   CanvasModule,
   CanvasState as SavedState,
-  Json,
   JsonRpcId,
   ShellMessage,
 } from "@nyte-ai/canvas/protocol";
@@ -22,7 +19,6 @@ export type CanvasPost = ReturnType<typeof renderNotification>;
 
 interface CanvasState {
   readonly height: number | null;
-  readonly heights?: readonly CanvasMeasuredHeight[];
 }
 
 type CanvasFrameEffect =
@@ -33,15 +29,10 @@ type CanvasFrameEffect =
   | { readonly kind: "library"; readonly name: CanvasLibrary }
   | { readonly kind: "state"; readonly state: SavedState }
   | { readonly kind: "layout"; readonly findings: readonly CanvasLayoutFinding[] }
-  | { readonly kind: "act"; readonly id: JsonRpcId; readonly action: string; readonly input: Json }
   | { readonly kind: "error"; readonly phase: "load" | "render"; readonly message: string };
 
-export function canvasFrameHeight(
-  canvas: Pick<CanvasState, "height" | "heights">,
-  width: number | undefined,
-  reported: number | undefined,
-): number {
-  return reported === undefined ? canvasStartHeight(canvas, width) : clampCanvasHeight(reported);
+export function canvasFrameHeight(canvas: CanvasState, reported: number | undefined): number {
+  return reported === undefined ? canvasStartHeight(canvas) : clampCanvasHeight(reported);
 }
 
 export function canvasFrameEffects(
@@ -50,7 +41,6 @@ export function canvasFrameEffects(
     readonly hostInfo: CanvasHostInfo;
     readonly hostContext: CanvasHostContext;
     readonly module: CanvasModule;
-    readonly part?: Json;
   },
 ): readonly CanvasFrameEffect[] {
   switch (message.kind) {
@@ -62,13 +52,7 @@ export function canvasFrameEffects(
         },
       ];
     case "initialized":
-      return [
-        { kind: "post", message: renderNotification(frame.module) },
-        ...(frame.part === undefined
-          ? []
-          : [{ kind: "post" as const, message: partStateNotification(frame.part) }]),
-        { kind: "rendered" },
-      ];
+      return [{ kind: "post", message: renderNotification(frame.module) }, { kind: "rendered" }];
     case "size":
       return [{ kind: "height", height: clampCanvasHeight(message.height) }];
     case "open-link":
@@ -79,8 +63,6 @@ export function canvasFrameEffects(
       return [{ kind: "state", state: message.state }];
     case "layout":
       return [{ kind: "layout", findings: message.findings }];
-    case "act":
-      return [{ kind: "act", id: message.id, action: message.action, input: message.input }];
     case "error":
       return [{ kind: "error", phase: message.phase, message: message.message }];
   }

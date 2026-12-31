@@ -191,16 +191,7 @@ function usePagePlacement(
       const rect = element.getBoundingClientRect();
       const shown = visible && rect.width > 0 && rect.height > 0;
 
-      placeGuest(
-        surface,
-        shown
-          ? {
-              ...placePage(rect, device),
-              clip: null,
-              interactive: true,
-            }
-          : null,
-      );
+      placeGuest(surface, shown ? placePage(rect, device) : null);
 
       if (!shown || !pageFocus.current) return;
       pageFocus.current = false;

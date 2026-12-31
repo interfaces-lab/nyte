@@ -7,7 +7,8 @@ import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.t
 import type { Connection, Upload } from "../src/connect/index.ts";
 import { first, ServerError } from "../src/server/client.ts";
 import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
-import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
+import { memoryOutbox } from "../src/connect/outbox.ts";
+import { dial, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
 import { fakeHost, INFO } from "./fake-host.ts";
@@ -224,25 +225,25 @@ test(
   SERVER_START_MS,
 );
 
-test("a message kept in a file outbox is sent by the next connection that opens it", async () => {
-  const path = join(scratch, "outbox.json");
+test("a message kept in a saved outbox is sent by the next connection that opens it", async () => {
+  const kept = memoryOutbox();
   const chat = newChat();
   const offline = open(
     () => {
       throw new Error("no network");
     },
-    { outbox: fileOutbox(path) },
+    { outbox: kept },
   );
 
-  const id = offline.outbox.send({ chat, text: "kept on disk", create: {} });
+  const id = offline.outbox.send({ chat, text: "kept while offline", create: {} });
 
   offline.close();
 
-  const online = open(localSocket(rig.socket), { outbox: fileOutbox(path) });
+  const online = open(localSocket(rig.socket), { outbox: kept });
 
   expect(online.outbox.get()).toMatchObject([{ id, state: "sending" }]);
   await expect.poll(() => online.outbox.get()[0]?.state, POLL).toBe("sent");
-  expect(fileOutbox(path).load()).toEqual([]);
+  expect(kept.load()).toEqual([]);
   const chatView = record(online, chat);
 
   await chatView.next((event) => shows(event, id));
@@ -282,7 +283,7 @@ function socketUpload(socketPath: string, uploads: string[]): Upload {
 }
 
 test("a message with a file written offline uploads the file once it connects, then sends naming it", async () => {
-  const path = join(scratch, "outbox-files.json");
+  const kept = memoryOutbox();
   const note = join(scratch, "note.txt");
   const chat = newChat();
   const uploads: string[] = [];
@@ -291,7 +292,7 @@ test("a message with a file written offline uploads the file once it connects, t
     () => {
       throw new Error("no network");
     },
-    { outbox: fileOutbox(path), upload: socketUpload(rig.socket, uploads) },
+    { outbox: kept, upload: socketUpload(rig.socket, uploads) },
   );
 
   const id = offline.outbox.send({
@@ -308,7 +309,7 @@ test("a message with a file written offline uploads the file once it connects, t
   expect(uploads).toEqual([]);
 
   const online = open(localSocket(rig.socket), {
-    outbox: fileOutbox(path),
+    outbox: kept,
     upload: socketUpload(rig.socket, uploads),
   });
 
@@ -317,7 +318,7 @@ test("a message with a file written offline uploads the file once it connects, t
   expect(online.outbox.get()[0]?.files).toMatchObject([
     { kind: "uploaded", file: { name: "note.txt", mime: expect.stringMatching(/^text\/plain/u) } },
   ]);
-  expect(fileOutbox(path).load()).toEqual([]);
+  expect(kept.load()).toEqual([]);
   const chatView = record(online, chat);
   const shown = await chatView.next((event) => shows(event, id));
 
@@ -329,14 +330,14 @@ test("a message with a file written offline uploads the file once it connects, t
 });
 
 test("an upload that lands is saved, so the next connection sends without uploading it again", async () => {
-  const path = join(scratch, "outbox-landed.json");
+  const kept = memoryOutbox();
   const note = join(scratch, "landed.txt");
   const chat = newChat();
   const uploads: string[] = [];
   writeFileSync(note, "landed");
   const fake = holdingServer();
   const first = open(fake.dial, {
-    outbox: fileOutbox(path),
+    outbox: kept,
     upload: socketUpload(rig.socket, uploads),
   });
 
@@ -346,11 +347,11 @@ test("an upload that lands is saved, so the next connection sends without upload
     create: {},
     files: [{ kind: "local", name: "landed.txt", uri: note }],
   });
-  await expect.poll(() => fileOutbox(path).load()[0]?.files?.[0]?.kind, POLL).toBe("uploaded");
+  await expect.poll(() => kept.load()[0]?.files?.[0]?.kind, POLL).toBe("uploaded");
   first.close();
 
   const second = open(localSocket(rig.socket), {
-    outbox: fileOutbox(path),
+    outbox: kept,
     upload: socketUpload(rig.socket, uploads),
   });
 

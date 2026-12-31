@@ -29,24 +29,7 @@ const CacheSchema = Type.Union([
   Type.Object({ ttl: Type.Optional(Type.Array(Type.String())) }),
 ]);
 
-const ApiSchema = Type.Object({
-  base_url: Type.Optional(Type.String()),
-  capabilities: Type.Optional(
-    Type.Object({
-      system_updates: Type.Optional(Type.Boolean()),
-      tools: Type.Optional(
-        Type.Object({
-          strict: Type.Optional(Type.Boolean()),
-          search: Type.Optional(Type.Boolean()),
-          freeform: Type.Optional(Type.Array(Type.String())),
-          updates: Type.Optional(Type.Array(Type.String())),
-        }),
-      ),
-    }),
-  ),
-});
-
-type ModelsDevApi = Static<typeof ApiSchema>;
+const ApiSchema = Type.Object({ base_url: Type.Optional(Type.String()) });
 
 const ModelSchema = Type.Object({
   id: Type.String(),
@@ -65,8 +48,6 @@ const ModelSchema = Type.Object({
         budget: Type.Optional(Type.Unknown()),
       }),
     ),
-    temperature: Type.Optional(Type.Boolean()),
-    system_updates: Type.Optional(Type.Boolean()),
     cache: Type.Optional(
       Type.Union([
         Type.Literal(false),
@@ -134,7 +115,7 @@ export function readProvider(value: unknown): ModelsDevProvider | string {
 export interface CatalogFormat {
   readonly api: Api;
   readonly catalogApi: string;
-  compat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"];
+  compat?(entry: ModelsDevModel): Model["compat"];
 }
 
 function cacheTtl(
@@ -151,42 +132,16 @@ function cacheTtl(
       : (value.ttl ?? []);
 }
 
-function systemUpdates(entry: ModelsDevModel, api: ModelsDevApi): boolean {
-  return api.capabilities?.system_updates ?? entry.capabilities.system_updates ?? false;
-}
-
-function anthropicCompat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"] {
-  const tools = api.capabilities?.tools;
+function anthropicCompat(entry: ModelsDevModel): Model["compat"] {
   const reasoning = entry.capabilities.reasoning;
 
   return {
-    supportsMidConvoSystemMessages: systemUpdates(entry, api),
-    supportsMidConvoToolChanges: (tools?.updates ?? []).length > 0,
-    supportsStrictTools: tools?.strict === true,
-    supportsTemperature: entry.capabilities.temperature !== false,
-    supportsLongCacheRetention: cacheTtl(entry, "explicit")?.includes("1h") === true,
     forceAdaptiveThinking: (reasoning?.effort ?? []).length > 0 && reasoning?.budget === undefined,
   };
 }
 
-function responsesCompat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"] {
-  const tools = api.capabilities?.tools;
-  const explicit = cacheTtl(entry, "explicit");
-
-  return {
-    supportsMidConvoSystemMessages: systemUpdates(entry, api),
-    supportsStrictMode: tools?.strict === true,
-    supportsOpenAIGrammarTools: (tools?.freeform ?? []).some((format) => format !== "text"),
-    supportsAdditionalTools: tools?.updates?.includes("add") === true,
-    supportsToolSearch: tools?.search === true,
-    supportsExplicitPromptCacheMode: explicit !== undefined,
-    supportsLongCacheRetention:
-      explicit !== undefined || cacheTtl(entry, "implicit")?.includes("24h") === true,
-  };
-}
-
 export const CATALOG_FORMATS: readonly CatalogFormat[] = [
-  { api: "openai-responses", catalogApi: "responses", compat: responsesCompat },
+  { api: "openai-responses", catalogApi: "responses" },
   { api: "anthropic-messages", catalogApi: "messages", compat: anthropicCompat },
 ];
 
@@ -222,7 +177,7 @@ export function readModel(
     cost,
     contextWindow: entry.limit.context,
     maxTokens: entry.limit.output,
-    compat: format.compat(entry, served),
+    ...(format.compat === undefined ? {} : { compat: format.compat(entry) }),
     ...(entry.family === undefined ? {} : { family: entry.family }),
     ...(status === "alpha" || status === "beta" || status === "deprecated" ? { status } : {}),
     ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),

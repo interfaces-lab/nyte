@@ -24,7 +24,6 @@ export interface KeySituation {
   readonly canStop: boolean;
   readonly canRecall: boolean;
   readonly recalling: boolean;
-  readonly canCycleMode: boolean;
 }
 
 type KeyState = EnterKeyState & Pick<KeyboardEvent, "altKey" | "repeat" | "defaultPrevented">;
@@ -37,7 +36,6 @@ export type KeyAction =
   | { readonly kind: "cancel-edit" }
   | { readonly kind: "swallow" }
   | { readonly kind: "stop-answering" }
-  | { readonly kind: "cycle-mode" }
   | { readonly kind: "stop" };
 
 const PASS: KeyAction = { kind: "pass" };
@@ -83,18 +81,6 @@ export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
       !situation.editing
       ? { kind: "steer-queued" }
       : { kind: "submit", action: enter };
-  }
-
-  if (
-    key.key === "Tab" &&
-    key.shiftKey &&
-    !key.ctrlKey &&
-    !key.metaKey &&
-    !key.altKey &&
-    situation.canCycleMode &&
-    !situation.menuOpen
-  ) {
-    return key.repeat ? { kind: "swallow" } : { kind: "cycle-mode" };
   }
 
   if (key.key !== "Escape" || situation.menuOpen || situation.disabled) return PASS;

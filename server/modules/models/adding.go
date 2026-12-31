@@ -5,51 +5,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/google/jsonschema-go/jsonschema"
-
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-type Wire string
-
-func (Wire) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{"openai-completions", "openai-responses", "anthropic-messages"}}
-}
-
 type (
-	offeredParams struct {
-		api.Object
-		Provider string `json:"provider"`
-	}
-	offeredResult struct {
-		api.Object
-		Models []Model `json:"models"`
-	}
-	probeParams struct {
-		api.Object
-		Provider string `json:"provider,omitzero"`
-		Address  string `json:"address,omitzero"`
-		API      Wire   `json:"api,omitzero"`
-		Key      string `json:"key,omitzero"`
-	}
-	probeResult struct {
-		api.Object
-		Models []string `json:"models"`
-	}
-	addProviderParams struct {
-		api.Object
-		Name    string   `json:"name"`
-		Address string   `json:"address"`
-		API     Wire     `json:"api"`
-		Key     string   `json:"key,omitzero"`
-		Models  []string `json:"models"`
-	}
-	addProviderResult struct {
-		api.Object
-		Provider string `json:"provider"`
-		File     string `json:"file"`
-	}
 	updateAgentParams struct {
 		api.Object
 		Provider string `json:"provider"`

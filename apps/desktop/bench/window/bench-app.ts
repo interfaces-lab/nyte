@@ -129,7 +129,6 @@ export async function launchApp(options: LaunchOptions): Promise<BenchApp> {
   const {
     ELECTRON_RUN_AS_NODE: _node,
     NYTE_RENDERER_PORT: _port,
-    NYTE_RENDERER_URL: _url,
     ...env
   } = options.env ?? process.env;
   const token = randomBytes(16).toString("hex");

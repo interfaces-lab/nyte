@@ -1,6 +1,6 @@
 import { platformRamps } from "@nyte-ai/ui/platform-ramps";
 import { describe, expect, test } from "vitest";
-import { composite, contrastRatio, difference, parseHex } from "./color.ts";
+import { composite, contrastRatio, parseHex } from "./color.ts";
 import type { Oklch } from "./color.ts";
 import {
   BASE_LIMITS,
@@ -10,12 +10,11 @@ import {
   STEPS,
   THEME_VARIABLES,
   generateTheme,
-  textContrast,
   themeOverrides,
   tintBase,
   toneBase,
 } from "./generate-theme.ts";
-import type { Step, ThemeInputs, ThemeMode } from "./generate-theme.ts";
+import type { GeneratedTheme, Step, TextLevel, ThemeInputs, ThemeMode } from "./generate-theme.ts";
 import { THEME_PRESETS } from "./theme-presets.ts";
 
 const MODES: readonly ThemeMode[] = ["light", "dark"];
@@ -27,6 +26,27 @@ const hex = (value: string): Oklch => {
 
   return parsed;
 };
+
+function difference(a: Oklch, b: Oklch): number {
+  const lab = (color: Oklch): readonly [number, number, number] => [
+    color.l,
+    color.c * Math.cos((color.h * Math.PI) / 180),
+    color.c * Math.sin((color.h * Math.PI) / 180),
+  ];
+  const [l1, a1, b1] = lab(a);
+  const [l2, a2, b2] = lab(b);
+
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+function textContrast(theme: GeneratedTheme): Record<TextLevel, number> {
+  return {
+    primary: contrastRatio(theme.text.primary, theme.base),
+    secondary: contrastRatio(theme.text.secondary, theme.base),
+    tertiary: contrastRatio(theme.text.tertiary, theme.base),
+    quaternary: contrastRatio(theme.text.quaternary, theme.base),
+  };
+}
 
 const presetInputs = (mode: ThemeMode): readonly [string, ThemeInputs][] =>
   THEME_PRESETS.map((preset) => [preset.name, preset.colors[mode]]);

@@ -39,9 +39,7 @@ export interface TerminalSurface {
 }
 
 interface SurfaceOptions {
-  readonly grid: "element" | "program";
-  readonly cursor: "shell" | "none" | "always";
-  readonly newlineMode: boolean;
+  readonly cursor: "shell" | "none";
   readonly reply: (bytes: Uint8Array) => void;
   readonly title: (title: string) => void;
   readonly painted: (cursor: Cursor | null) => void;
@@ -98,7 +96,6 @@ export async function openTerminalSurface(
     scrollback: PREFERENCES.scrollback,
     palette: appearance.palette,
     cursor: PREFERENCES.cursor,
-    newlineMode: options.newlineMode,
     effects: { reply: options.reply, title: options.title, colorScheme },
   });
 
@@ -179,8 +176,6 @@ export async function openTerminalSurface(
 
     if (sameGrid(next, fitted)) return;
     fitted = next;
-
-    if (options.grid === "element") resizeGrid(next);
     options.resized();
   };
 
@@ -196,14 +191,12 @@ export async function openTerminalSurface(
     const next = terminal.frame(repaint === "full");
     repaint = "none";
 
-    const active = focused || options.cursor === "always";
-
     const shownCursor =
       options.cursor === "none" ||
       next.cursor === null ||
-      (active && next.cursor.blinking && !blinkOn)
+      (focused && next.cursor.blinking && !blinkOn)
         ? "hidden"
-        : active
+        : focused
           ? "focused"
           : "unfocused";
 
@@ -212,7 +205,7 @@ export async function openTerminalSurface(
       selection: appearance.selection,
       link,
     });
-    const blinks = active && options.cursor !== "none" && next.cursor?.blinking === true;
+    const blinks = focused && options.cursor !== "none" && next.cursor?.blinking === true;
 
     if (blinks !== (blinkTimer !== undefined)) {
       if (blinks) startBlink();

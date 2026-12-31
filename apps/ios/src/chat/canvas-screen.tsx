@@ -148,9 +148,8 @@ function FullCanvas({
 }) {
   const theme = useTheme();
   const [room, setRoom] = useState<number>();
-  const [width, setWidth] = useState<number>();
   const [fit, setFit] = useState<CanvasFit>();
-  const natural = fit?.height ?? canvasStartHeight({ height: module.height ?? null }, width);
+  const natural = fit?.height ?? canvasStartHeight({ height: module.height ?? null });
   const height = room === undefined ? natural : Math.min(natural, room);
 
   return (
@@ -160,7 +159,6 @@ function FullCanvas({
     >
       <Inset>
         <View
-          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           style={{
             height,
             borderRadius: radii.code,

@@ -72,26 +72,17 @@ type Turn struct {
 	SentBy    *Sender        `json:"sent_by,omitzero" jsonschema:"on what an agent sent its subagent, the task or a later message: the agent; absent on any other message"`
 	Text      string         `json:"text,omitzero"`
 	Clipped   int            `json:"clipped,omitzero"`
-	Branch    *Branch        `json:"branch,omitzero"`
 	Work      Work           `json:"work"`
 	Answer    *Reply         `json:"answer,omitzero"`
 	Steps     []*Step        `json:"steps" jsonschema:"the turn's latest steps as work.list sends them, brief when the call asked for it"`
 	Earlier   string         `json:"earlier_steps,omitzero" jsonschema:"with steps, the first step's key when older ones are left, to pass to work.list as before"`
 }
 
-type Branch struct {
-	Prev  *id.Entry `json:"prev,omitzero"`
-	Next  *id.Entry `json:"next,omitzero"`
-	Index int       `json:"index"`
-	Count int       `json:"count"`
-}
-
 type Work struct {
-	Steps     int    `json:"steps,omitzero"`
-	Calls     int    `json:"calls,omitzero"`
-	Failed    int    `json:"failed,omitzero"`
-	Last      string `json:"last,omitzero"`
-	Compacted bool   `json:"compacted,omitzero"`
+	Steps  int    `json:"steps,omitzero"`
+	Calls  int    `json:"calls,omitzero"`
+	Failed int    `json:"failed,omitzero"`
+	Last   string `json:"last,omitzero"`
 }
 
 type Reply struct {
@@ -283,9 +274,6 @@ func turnJSONSize(t *Turn) int {
 		if t.SentBy.Model != nil {
 			size += 32 + jsonSize(t.SentBy.Model.Provider) + jsonSize(t.SentBy.Model.ID)
 		}
-	}
-	if t.Branch != nil {
-		size += 130
 	}
 	if t.Work.Last != "" {
 		size += 10 + jsonSize(t.Work.Last)
@@ -563,12 +551,9 @@ func (c *Chats) page(ctx context.Context, from store.Reader, chat id.Chat, r pat
 		keep += len(all) - len(newest)
 		start, most, bytes = min(start, keep), 2*pageTurns, 2*turnBytes
 	}
-	branches, err := branchesOf(ctx, from, chat, all[start:])
-	if err != nil {
-		return pageResult{}, err
-	}
 
 	var result pageResult
+	var err error
 	if r.end == len(r.path) {
 		result.latest = all[len(all)-1]
 	}
@@ -599,7 +584,6 @@ func (c *Chats) page(ctx context.Context, from store.Reader, chat id.Chat, r pat
 			maps.Copy(outcomes, ended)
 		}
 		turn, page := turnFrom(all[at-1], bodies.held, outcomes)
-		turn.Branch = branches[turn.ID]
 		if at < len(all) || result.latest == nil {
 			turn.Work.Last = ""
 		}
@@ -664,8 +648,6 @@ func turnFrom(entries []store.Outlined, held map[id.Entry]*store.Node[Message], 
 			if outcome != "" && outcome != OutcomeOK {
 				turn.Work.Failed++
 			}
-		case RoleCompaction:
-			turn.Work.Compacted = true
 		}
 	}
 	if response != nil {
@@ -676,58 +658,6 @@ func turnFrom(entries []store.Outlined, held map[id.Entry]*store.Node[Message], 
 		}
 	}
 	return turn, page
-}
-
-// branchesOf finds the messages an edit made beside the ones that start turns.
-func branchesOf(ctx context.Context, from store.Reader, chat id.Chat, turns [][]store.Outlined) (map[id.Entry]*Branch, error) {
-	var parents []*id.Entry
-	for _, turn := range turns {
-		if Role(turn[0].Role) == RoleUser {
-			parents = append(parents, turn[0].Parent)
-		}
-	}
-	users, err := store.UserSiblings(ctx, from, chat, parents)
-	if err != nil {
-		return nil, err
-	}
-	beside := make(map[id.Entry][]store.Outlined, len(users))
-	for _, user := range users {
-		var parent id.Entry
-		if user.Parent != nil {
-			parent = *user.Parent
-		}
-		beside[parent] = append(beside[parent], user)
-	}
-	var edited []store.Outlined
-	for _, group := range beside {
-		if len(group) > 1 {
-			edited = append(edited, group...)
-		}
-	}
-	if len(edited) == 0 {
-		return nil, nil
-	}
-	tips, err := store.Tips(ctx, from, chat, edited)
-	if err != nil {
-		return nil, err
-	}
-	branches := make(map[id.Entry]*Branch, len(edited))
-	for _, group := range beside {
-		if len(group) < 2 {
-			continue
-		}
-		for i, message := range group {
-			branch := &Branch{Index: i + 1, Count: len(group)}
-			if i > 0 {
-				branch.Prev = new(tips[group[i-1].ID])
-			}
-			if i+1 < len(group) {
-				branch.Next = new(tips[group[i+1].ID])
-			}
-			branches[message.ID] = branch
-		}
-	}
-	return branches, nil
 }
 
 func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {

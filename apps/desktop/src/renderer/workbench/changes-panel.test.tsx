@@ -105,9 +105,7 @@ async function open(
         <TooltipProvider>
           <WorkbenchWorkspaceContext
             value={{
-              kind: "ready",
               workspace: { path: "/r", name: "r" },
-              isChatFolder: true,
               connection,
             }}
           >

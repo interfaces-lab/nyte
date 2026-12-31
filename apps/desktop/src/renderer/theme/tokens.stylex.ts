@@ -4,16 +4,10 @@ import "@nyte-ai/ui/styles/tokens.stylex";
 export const windowInput = defineVars({ "--nyte-window-zoom": "1" });
 
 export const sidebarMotion = defineVars({
-  "--nyte-sidebar-slide-duration": {
-    default: "80ms",
-    "@media (prefers-reduced-motion: reduce)": "0s",
-  },
-  "--nyte-sidebar-slide-offset": "-100%",
   "--nyte-sidebar-resize-duration": {
     default: "400ms",
     "@media (prefers-reduced-motion: reduce)": "0s",
   },
-  "--nyte-sidebar-resize-delay": "0s",
   "--nyte-sidebar-resize-easing":
     "linear(0, 0.0271 2%, 0.092 4%, 0.2222 7%, 0.3607 10%, 0.5284 14%, 0.6638 18%, 0.7869 23%, 0.8685 28%, 0.9281 34%, 0.9615 40%, 0.9837 48%, 0.9932 56%, 0.9978 66%, 0.9994 78%, 0.9999 90%, 1)",
 });
@@ -41,7 +35,6 @@ export const layout = defineVars({
   "--nyte-shell-edge-light": "1",
   "--nyte-shell-pane-dim": { default: "0.92", "@media (prefers-color-scheme: dark)": "0.8" },
   "--nyte-tab-min-width": "72px",
-  "--nyte-tab-width": "200px",
   "--nyte-sidebar-width": "240px",
   "--nyte-sidebar-handle-width": "8px",
   "--nyte-sidebar-row-height": "max(30px, var(--nyte-row-height-md))",
@@ -66,7 +59,6 @@ export const layout = defineVars({
   "--nyte-settings-control-max-width": "160px",
   "--nyte-reading-measure": "720px",
   "--nyte-conversation-measure": "var(--nyte-reading-measure)",
-  "--nyte-prose-paragraph-gap": "16px",
   "--nyte-conversation-gutter": "16px",
   "--nyte-conversation-turn-gap": "14px",
   "--nyte-conversation-row-gap": "8px",

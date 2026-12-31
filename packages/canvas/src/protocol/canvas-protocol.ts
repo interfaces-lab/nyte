@@ -122,12 +122,6 @@ export type ShellMessage =
   | { readonly kind: "state"; readonly state: CanvasState }
   | { readonly kind: "layout"; readonly findings: readonly CanvasLayoutFinding[] }
   | {
-      readonly kind: "act";
-      readonly id: JsonRpcId;
-      readonly action: string;
-      readonly input: Json;
-    }
-  | {
       readonly kind: "error";
       readonly phase: "load" | "render";
       readonly message: string;
@@ -146,9 +140,7 @@ export type HostMessage =
   | { readonly kind: "context-changed"; readonly context: Partial<CanvasHostContext> }
   | { readonly kind: "open-link-result"; readonly id: JsonRpcId; readonly isError: boolean }
   | { readonly kind: "library-result"; readonly name: CanvasLibrary; readonly source: string }
-  | { readonly kind: "part-state"; readonly state: Json }
-  | { readonly kind: "state"; readonly state: CanvasState }
-  | { readonly kind: "act-result"; readonly id: JsonRpcId; readonly outcome: Json };
+  | { readonly kind: "state"; readonly state: CanvasState };
 
 const INITIALIZE = "ui/initialize";
 
@@ -166,15 +158,11 @@ const HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed";
 
 const RENDER = "nyte/notifications/render";
 
-const PART_STATE = "nyte/notifications/part-state";
-
 const STATE = "nyte/notifications/state";
 
 const CHECK_LAYOUT = "nyte/notifications/check-layout";
 
 const LAYOUT = "nyte/notifications/layout";
-
-const ACT = "nyte/act";
 
 export type Json =
   | null
@@ -277,14 +265,6 @@ export function stateNotification(state: CanvasState): Json {
   return { jsonrpc: "2.0", method: STATE, params: { state } };
 }
 
-export function partStateNotification(state: Json): Json {
-  return { jsonrpc: "2.0", method: PART_STATE, params: { state } };
-}
-
-export function actRequest(id: JsonRpcId, action: string, input: Json): Json {
-  return { jsonrpc: "2.0", id, method: ACT, params: { action, input } };
-}
-
 export function hostContextChangedNotification(context: Partial<CanvasHostContext>): Json {
   return { jsonrpc: "2.0", method: HOST_CONTEXT_CHANGED, params: contextJson(context) };
 }
@@ -352,15 +332,6 @@ export function readShellMessage(data: unknown): ShellMessage | undefined {
       : undefined;
   }
 
-  if (method === ACT && id !== undefined) {
-    const action = params?.["action"];
-    const input = readJson(params?.["input"]);
-
-    return typeof action === "string" && action !== "" && input !== undefined
-      ? { kind: "act", id, action, input }
-      : undefined;
-  }
-
   if (method === LOG_MESSAGE) {
     const payload = record(params?.["data"]);
     const phase = payload?.["phase"];
@@ -388,12 +359,6 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
   const { id, method, params, result } = message;
 
   if (method === undefined && id !== undefined && result !== undefined) {
-    if ("outcome" in result) {
-      const outcome = readJson(result["outcome"]);
-
-      return outcome === undefined ? undefined : { kind: "act-result", id, outcome };
-    }
-
     if ("source" in result) {
       const source = result["source"];
       const name = readCanvasLibrary(id);
@@ -466,12 +431,6 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     return state === undefined ? undefined : { kind: "state", state };
   }
 
-  if (method === PART_STATE) {
-    const state = readJson(params?.["state"]);
-
-    return state === undefined ? undefined : { kind: "part-state", state };
-  }
-
   return undefined;
 }
 
@@ -479,28 +438,8 @@ export function clampCanvasHeight(height: number): number {
   return Math.min(CANVAS_MAX_HEIGHT, Math.max(CANVAS_MIN_HEIGHT, Math.round(height)));
 }
 
-export interface CanvasMeasuredHeight {
-  readonly width: number;
-  readonly height: number;
-}
-
-export function canvasStartHeight(
-  canvas: {
-    readonly height: number | null;
-    readonly heights?: readonly CanvasMeasuredHeight[];
-  },
-  width: number | undefined,
-): number {
-  const fallback = clampCanvasHeight(canvas.height ?? CANVAS_DEFAULT_HEIGHT);
-
-  if (width === undefined || canvas.heights === undefined) return fallback;
-  const measured = canvas.heights.toSorted((left, right) => left.width - right.width);
-  const narrower = measured.findLast((point) => point.width <= width);
-  const wider = measured.find((point) => point.width >= width);
-
-  const height = Math.max(narrower?.height ?? 0, wider?.height ?? 0);
-
-  return height > 0 ? clampCanvasHeight(height) : fallback;
+export function canvasStartHeight(canvas: { readonly height: number | null }): number {
+  return clampCanvasHeight(canvas.height ?? CANVAS_DEFAULT_HEIGHT);
 }
 
 export function sanitizeCanvasVariables(

@@ -2,13 +2,11 @@ export const PACKAGED_BUILDS = {
   production: {
     name: "Nyte",
     appId: "ai.nyte.desktop",
-    scheme: "nyte-desktop",
     homeInUserData: false,
   },
   updateTest: {
     name: "Nyte Update Test",
     appId: "ai.nyte.desktop.update-test",
-    scheme: "nyte-desktop-test",
     homeInUserData: true,
   },
 } as const;

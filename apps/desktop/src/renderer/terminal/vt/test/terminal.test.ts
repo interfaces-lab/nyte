@@ -124,13 +124,6 @@ describe("terminal", () => {
     expect([...session.terminal.screen.wrapped]).toEqual([1, 1, 0, 0]);
   });
 
-  test("newline mode returns the carriage on line feed", async () => {
-    const session = await openTerminal({ cols: 20, rows: 3, newlineMode: true });
-
-    session.write("a\nb");
-    expect(frameText(session.terminal).slice(0, 2)).toEqual(["a", "b"]);
-  });
-
   test("rewrites only dirty rows and keeps the rest of the screen", async () => {
     const session = await openTerminal({ cols: 20, rows: 4 });
 

@@ -55,7 +55,6 @@ interface StatusBarProps {
   readonly onToggleTerminal: () => void;
   readonly onGoToLine: () => void;
   readonly onOpenFile: (path: string) => void;
-  readonly onBranchChanged?: () => void;
 }
 
 function TestsToggle({
@@ -180,7 +179,6 @@ export function StatusBar({
   onToggleTerminal,
   onGoToLine,
   onOpenFile,
-  onBranchChanged,
 }: StatusBarProps): ReactElement {
   const cursor = useCursor(cursorSlot);
 
@@ -193,7 +191,6 @@ export function StatusBar({
             folder={folder}
             repository={repository}
             side="top"
-            onBranchChanged={onBranchChanged}
           />
         )}
         <Toggle

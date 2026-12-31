@@ -7,18 +7,22 @@ export interface SelectedWorkspace {
   readonly name: string;
 }
 
-export type WorkbenchWorkspace =
-  | { readonly kind: "none" }
-  | {
-      readonly kind: "ready";
-      readonly workspace: SelectedWorkspace;
-      readonly isChatFolder: boolean;
-      readonly connection: Connection;
-    };
+/** The folder a workbench shows and the connection that reads it. */
+export interface WorkbenchWorkspace {
+  readonly workspace: SelectedWorkspace;
+  readonly connection: Connection;
+}
 
-export const WorkbenchWorkspaceContext: Context<WorkbenchWorkspace> =
-  createContext<WorkbenchWorkspace>({ kind: "none" });
+/** Set by WorkbenchPanel around every workbench view. */
+export const WorkbenchWorkspaceContext: Context<WorkbenchWorkspace | undefined> = createContext<
+  WorkbenchWorkspace | undefined
+>(undefined);
 
+/** The workbench's folder; throws outside WorkbenchPanel. */
 export function useWorkbenchWorkspace(): WorkbenchWorkspace {
-  return use(WorkbenchWorkspaceContext);
+  const browsed = use(WorkbenchWorkspaceContext);
+
+  if (browsed === undefined) throw new Error("A workbench view renders inside WorkbenchPanel.");
+
+  return browsed;
 }

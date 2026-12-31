@@ -137,3 +137,28 @@ test("the debugger's commands are there with something to act on", () => {
     "Toggle Debug",
   ]);
 });
+
+test("a file outside the folder is read-only: a stopped program steps on, and has no command at its cursor", () => {
+  const debug = buildCommandSpecs({
+    hasHost: true,
+    hasWindows: true,
+    currentTab: { kind: "file", path: "/usr/local/go/src/fmt/print.go" },
+    changedPaths: new Set(),
+    paneCount: 1,
+    zoomed: false,
+    sidebarOpen: true,
+    chatOpen: false,
+    debug: { state: "stopped", ran: true },
+  })
+    .filter((spec) => spec.group === "Debug")
+    .map((spec) => spec.label);
+
+  expect(debug).toEqual([
+    "Debug Last Again",
+    "Continue",
+    "Step Over",
+    "Step Into",
+    "Step Out",
+    "End Program",
+  ]);
+});

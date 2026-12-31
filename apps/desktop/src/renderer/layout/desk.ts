@@ -186,7 +186,7 @@ export function rebase(confirmed: Desk, pending: readonly (readonly DeskOp[])[])
   return desk;
 }
 
-export function benchSlot(tab: BenchTab): BenchSlot {
+function benchSlot(tab: BenchTab): BenchSlot {
   return tab.slot ?? tab.id;
 }
 
@@ -254,7 +254,7 @@ function validSize(size: PaneSize): boolean {
   return Number.isFinite(length) && length >= 0;
 }
 
-export function nodeIds<C>(node: LayoutNode<C>): readonly string[] {
+function nodeIds<C>(node: LayoutNode<C>): readonly string[] {
   if (node.kind === "pane") return [node.id];
 
   if (node.kind === "stack") return [node.id, ...node.panes.map((pane) => pane.id)];
@@ -262,7 +262,7 @@ export function nodeIds<C>(node: LayoutNode<C>): readonly string[] {
   return [node.id, ...node.children.flatMap((child) => nodeIds(child.node))];
 }
 
-export function usedIds(desk: Desk): Set<string> {
+function usedIds(desk: Desk): Set<string> {
   return new Set([
     ...desk.tabs.flatMap((tab) => [tab.id, ...nodeIds(tab.layout.root)]),
     ...desk.benches.flatMap((bench) => [

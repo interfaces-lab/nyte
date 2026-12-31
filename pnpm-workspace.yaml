@@ -15,7 +15,6 @@ supportedArchitectures:
     - musl
 allowBuilds:
   "@central-icons-react/round-filled-radius-2-stroke-1.5": true
-  "@central-icons-react/round-outlined-radius-1-stroke-1.5": true
   "@central-icons-react/round-outlined-radius-2-stroke-1.5": true
   core-js: false
   electron-winstaller: true
@@ -46,8 +45,6 @@ patchedDependencies:
   react-native-view-shot@6.1.1: patches/react-native-view-shot@6.1.1.patch
 permissions:
   "@central-icons-react/round-filled-radius-2-stroke-1.5":
-    skills: false
-  "@central-icons-react/round-outlined-radius-1-stroke-1.5":
     skills: false
   "@central-icons-react/round-outlined-radius-2-stroke-1.5":
     skills: false

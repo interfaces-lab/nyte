@@ -44,14 +44,6 @@ export function createProviders(options: ProvidersOptions): Providers {
   const findOwner = (providerId: string): ProviderEngine | undefined =>
     engines.find((engine) => engine.owns(providerId));
 
-  const requireApiEngine = (): ProviderEngine => {
-    const engine = engines.find((candidate) => candidate.kind === "api");
-
-    if (engine === undefined) throw new Error("No engine runs API providers.");
-
-    return engine;
-  };
-
   const requireOwner = (providerId: string): ProviderEngine => {
     const engine = findOwner(providerId);
 
@@ -253,38 +245,6 @@ export function createProviders(options: ProvidersOptions): Providers {
             },
           }),
         ),
-
-      "models.offered": ({ provider }) => {
-        const engine = requireOwner(provider);
-
-        if (engine.offered === undefined) {
-          throw new Error(
-            `${provider} lists its models itself once it is installed and signed in.`,
-          );
-        }
-
-        return Promise.resolve({ models: [...engine.offered(provider)] });
-      },
-
-      async "models.probe"(request, { signal }) {
-        const engine =
-          request.provider === undefined ? requireApiEngine() : requireOwner(request.provider);
-
-        if (engine.probe === undefined) {
-          throw new Error(`${engine.name} has no list of models to scan.`);
-        }
-
-        return { models: [...(await engine.probe(request, signal))] };
-      },
-
-      async "models.add_provider"(request, { server, signal }) {
-        const added = await requireApiEngine().addProvider?.(request, signal);
-
-        if (added === undefined) throw new Error("No engine adds providers.");
-        await publishCatalog(server, signal);
-
-        return added;
-      },
 
       async "accounts.answer"({ id, value }) {
         const resolveAnswer = pendingSignInAnswers.get(id);

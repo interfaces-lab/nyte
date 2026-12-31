@@ -28,7 +28,6 @@ export const TerminalOption = {
 export const TerminalData = {
   COLS: 1,
   ROWS: 2,
-  CURSOR_Y: 4,
   ACTIVE_SCREEN: 6,
   SCROLLBAR: 9,
   MOUSE_TRACKING: 11,
@@ -36,8 +35,6 @@ export const TerminalData = {
   SELECTION: 31,
   MODE: 37,
 } as const;
-
-export const TerminalScreen = { ALTERNATE: 1 } as const;
 
 export const CursorStyle = { BAR: 0, BLOCK: 1, UNDERLINE: 2, BLOCK_HOLLOW: 3 } as const;
 
@@ -99,7 +96,7 @@ export const MouseButton = {
 
 export const MouseEncoderOption = { SIZE: 3, ANY_BUTTON_PRESSED: 4, TRACK_LAST_CELL: 5 } as const;
 
-export const PointTag = { ACTIVE: 0, VIEWPORT: 1, SCREEN: 2 } as const;
+export const PointTag = { VIEWPORT: 1 } as const;
 
 export const FormatterOption = { UNWRAP: 2, SELECTION: 4 } as const;
 
@@ -127,7 +124,6 @@ export const manifestEnums = {
   GhosttyResult: Result,
   GhosttyTerminalOption: TerminalOption,
   GhosttyTerminalData: TerminalData,
-  GhosttyTerminalScreen: TerminalScreen,
   GhosttyCursorStyle: CursorStyle,
   GhosttyTerminalScrollViewportTag: ScrollViewportTag,
   GhosttyRenderStateData: RenderStateData,
@@ -156,7 +152,6 @@ export const manifestEnums = {
 } as const;
 
 export const Mode = {
-  LINEFEED: 20 | 0x80_00,
   FOCUS_EVENT: 1004,
   ALT_SCROLL: 1007,
   SYNC_OUTPUT: 2026,

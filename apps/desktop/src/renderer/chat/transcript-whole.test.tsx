@@ -79,7 +79,7 @@ test("a reply, a thought and a summary the server cut short are read whole, and 
       run: "run_2",
       created_at: AT,
       sequence: "4",
-      work: { compacted: true },
+      work: {},
       steps: [],
     },
   ];

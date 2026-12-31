@@ -78,7 +78,6 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 		{"terminals.watch", nil},
 		{"mcp.watch", nil},
 		{"ports.watch", nil},
-		{"ports.forwards", nil},
 		{"server.tailscale.watch", nil},
 		{"server.pairing.watch", nil},
 		{"turns.watch", params{"chat": chat}},

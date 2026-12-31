@@ -363,15 +363,6 @@ export function generateTheme(mode: ThemeMode, inputs: ThemeInputs): GeneratedTh
   };
 }
 
-export function textContrast(theme: GeneratedTheme): Record<TextLevel, number> {
-  return {
-    primary: contrastRatio(theme.text.primary, theme.base),
-    secondary: contrastRatio(theme.text.secondary, theme.base),
-    tertiary: contrastRatio(theme.text.tertiary, theme.base),
-    quaternary: contrastRatio(theme.text.quaternary, theme.base),
-  };
-}
-
 export function translucentCss({ ink, alpha }: TranslucentStep): string {
   const [r, g, b] = oklchToRgb(ink).map((channel) => Math.round(channel * 255));
 

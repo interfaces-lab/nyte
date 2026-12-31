@@ -89,18 +89,13 @@ test("Nyte at contrast 30 writes no theme variables, so the built-in tokens draw
   expect(written()).toEqual([]);
 });
 
-test("a window with nothing stored is untinted, 13px, at the default chat width and uses arrow cursors", async () => {
-  const { preferences } = await boot({});
-  const arrow = [...root.classList];
+test("a window with nothing stored is untinted, 13px and at the default chat width", async () => {
+  await boot({});
 
   expect(written()).toEqual([]);
   expect(variable("--nyte-font-size-base")).toBe("13px");
   expect(variable("--nyte-conversation-measure")).toBe("");
   expect(variable("--nyte-shell-flush")).toBe("");
-
-  preferences.pointerCursors.set(true);
-
-  expect([...root.classList]).toEqual(arrow);
 });
 
 test("one unreadable value falls back alone and the rest still apply", async () => {

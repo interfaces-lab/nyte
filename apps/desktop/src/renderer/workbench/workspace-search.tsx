@@ -330,15 +330,14 @@ export function WorkspaceSearch({ onOpen, active = true }: WorkspaceSearchProps)
   const waiting = JSON.stringify(input) !== JSON.stringify(debouncedInput);
 
   const browsed = useWorkbenchWorkspace();
-  const workspace = browsed.kind === "ready" ? browsed.workspace : undefined;
+  const root = browsed.workspace.path;
 
   const search = useWorkspaceSearch(
-    browsed.kind === "ready" ? browsed.connection : undefined,
-    workspace?.path,
+    browsed.connection,
+    root,
     !active || query === "" || waiting ? undefined : debouncedInput,
   );
 
-  const root = workspace?.path ?? "";
   const searched = search?.searched;
 
   const state: SearchState =

@@ -147,7 +147,6 @@ export async function drawCanvasOutOfSight(
           checked.resolve(effect.findings);
           break;
         case "open-link":
-        case "act":
         case "state":
           break;
       }

@@ -399,9 +399,7 @@ function mountTerminalSession(input: {
     };
 
     const surface = await openTerminalSurface(engine, stage, {
-      grid: "program",
       cursor: "shell",
-      newlineMode: false,
       reply: sendToRunning,
       title: (raw) => {
         const clean = Array.from(raw)

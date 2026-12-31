@@ -50,13 +50,11 @@ type Forward struct {
 type Ports struct {
 	data     *data.Server
 	watching *poll.Group[struct{}, Listening]
-	forwards *forwards
 }
 
 func New(data *data.Server) *Ports {
 	return &Ports{
-		data:     data,
-		forwards: &forwards{held: map[holder]*Forwarded{}, changed: make(chan struct{})},
+		data: data,
 		watching: poll.New(
 			func(context.Context, struct{}) (Listening, error) { return look() },
 			func(changed bool, last time.Duration) time.Duration {
@@ -74,8 +72,7 @@ func (p *Ports) Methods() []api.Method {
 
 	return []api.Method{
 		api.Stream("ports.watch", "Follow the TCP ports the owner's processes on the server's machine listen on. The first event is the list as it is, and each later one replaces it whole, sent when it changes. The server looks every quarter second at first, and less often while nothing changes, up to every 4 seconds. "+listed+" Cancel the request to stop.", p.watch, api.Repeatable),
-		api.Define("ports.forward", "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame. 0x04 carries up to 64 KiB of data. 0x03 carries a little-endian 64-bit count of the data bytes read so far. 0x05 alone says no more data follows, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port. ports.forwards lists the forward from the first ticket this connection asks for a host and port until the connection closes.", p.forward, api.Repeatable),
-		api.Stream("ports.forwards", "Follow the forwards clients hold to TCP ports through the server. A forward starts when a connection first asks ports.forward for a host and port, and ends when that connection closes. Each one has the port and host the server connects to, the name of the paired device that asked, and how many connections it carries now. The first event is the list as it is, and each later one replaces it whole, sent when a forward starts or ends or its connections change. Cancel the request to stop.", p.watchForwards, api.Repeatable),
+		api.Define("ports.forward", "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame. 0x04 carries up to 64 KiB of data. 0x03 carries a little-endian 64-bit count of the data bytes read so far. 0x05 alone says no more data follows, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port.", p.forward, api.Repeatable),
 		api.Define("ports.check", "Say whether the server can connect to a TCP port on its own machine, or on host when the owner names one. The server connects, sends nothing and closes at once. open is false when it couldn't connect within 3 seconds. Ask before showing a page from the port, to tell a port nothing listens on from a page that fails to load.", p.check, api.Repeatable),
 	}
 }
@@ -96,15 +93,12 @@ func look() (Listening, error) {
 	return found, nil
 }
 
-func (p *Ports) forward(ctx context.Context, owner api.Owner, params forwardParams) (Forward, error) {
+func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) (Forward, error) {
 	if params.Port == 0 {
 		return Forward{}, &api.Error{Code: api.CodeBadRequest, Message: "ports.forward: give a port from 1 to 65535"}
 	}
-	held := holder{connection: api.Connection(ctx), host: cmp.Or(params.Host, "localhost"), port: int(params.Port)}
-	p.forwards.hold(held, owner.Device)
-
-	target := net.JoinHostPort(held.host, strconv.Itoa(held.port))
-	ticket, expires := p.data.Issue(held.connection, func(ctx context.Context, stream *data.Stream) {
+	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(int(params.Port)))
+	ticket, expires := p.data.Issue(api.Connection(ctx), func(ctx context.Context, stream *data.Stream) {
 		conn, err := (&net.Dialer{Timeout: dialLimit}).DialContext(ctx, "tcp", target)
 		if err != nil {
 			stream.Reset(err.Error())
@@ -116,8 +110,6 @@ func (p *Ports) forward(ctx context.Context, owner api.Owner, params forwardPara
 			stream.Reset("dialed non-TCP connection")
 			return
 		}
-		p.forwards.carry(held, 1)
-		defer p.forwards.carry(held, -1)
 		_ = Relay(tcpConn, stream)
 	})
 	return Forward{Ticket: ticket.String(), Expires: expires}, nil

@@ -9,7 +9,7 @@ on:
         options: [linux, macos]
         default: linux
       filter:
-        description: Turbo filters, such as --filter=@nyte-ai/core
+        description: Turbo filters, such as --filter=@nyte-ai/sdk
         type: string
         required: true
 

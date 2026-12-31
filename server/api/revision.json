@@ -1,5 +1,5 @@
 {
-  "revision": 41,
+  "revision": 42,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -164,7 +164,6 @@
     "moves.pack": 26,
     "moves.remote": 26,
     "ports.check": 31,
-    "ports.forwards": 31,
     "problems.watch": 25,
     "profile.capture": 11,
     "profile.lines": 11,

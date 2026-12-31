@@ -240,7 +240,7 @@ interface RunOptions {
 
 interface CommitRun {
   readonly connection: Connection;
-  readonly folder: string | undefined;
+  readonly folder: string;
   readonly branch: string | undefined;
   /** The remote a pull request goes into. */
   readonly remote: string | undefined;
@@ -255,7 +255,7 @@ interface CommitRun {
 }
 
 export async function runCommitAction(run: CommitRun): Promise<GitActionResult> {
-  const { options, connection } = run;
+  const { options, connection, folder } = run;
   const plan = commitActionPlan(run.action);
   const reported: string[] = [];
 
@@ -263,10 +263,6 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
     reported.length === 0 ? outcome : { ...outcome, text: `${reported.join(" ")} ${outcome.text}` };
 
   try {
-    const folder = run.folder;
-
-    if (folder === undefined) throw new Error("Open a folder to read its repository");
-
     if (plan.pullRequest && run.branch === undefined) {
       return { tone: "error", text: "HEAD is detached, so there is no branch to push." };
     }
@@ -360,21 +356,14 @@ export async function runCommitAction(run: CommitRun): Promise<GitActionResult> 
   } catch (cause) {
     return settle(actionFailureMessage(cause));
   } finally {
-    refreshVcs(run.folder);
+    refreshVcs(folder);
   }
 }
 
-function primaryLabel(
-  action: CommitAction,
-  what: string,
-  folder: string | undefined,
-  keepEllipsis: boolean,
-): string {
+function primaryLabel(action: CommitAction, what: string, keepEllipsis: boolean): string {
   const label = commitActionLabel(action, what);
-  const bare = label.replace(/…$/u, "");
-  const named = folder === undefined ? bare : `${bare} in ${folder}`;
 
-  return keepEllipsis && label !== bare ? `${named}…` : named;
+  return keepEllipsis ? label : label.replace(/…$/u, "");
 }
 
 interface ChangesCommitBarProps {
@@ -385,8 +374,6 @@ interface ChangesCommitBarProps {
   readonly onOpenLink?: (url: string) => void;
 }
 
-const NO_SUBSCRIBE = (): (() => void) => () => undefined;
-
 export function ChangesCommitBar({
   scope,
   branch,
@@ -395,8 +382,8 @@ export function ChangesCommitBar({
   onOpenLink = openExternal,
 }: ChangesCommitBarProps): ReactElement {
   const browsed = useWorkbenchWorkspace();
-  const folder = browsed.kind === "ready" ? browsed.workspace.path : undefined;
-  const connection = browsed.kind === "ready" ? browsed.connection : undefined;
+  const folder = browsed.workspace.path;
+  const connection = browsed.connection;
 
   const github = useGitHubStatus(connection, folder, JSON.stringify(branch ?? null));
   const remote = github.data?.repository?.remote;
@@ -407,9 +394,8 @@ export function ChangesCommitBar({
     remote,
   );
 
-  const commitsWithStage = useSyncExternalStore(
-    connection === undefined ? NO_SUBSCRIBE : connection.state.subscribe,
-    () => connection === undefined || connection.supports("git.commit", "stage"),
+  const commitsWithStage = useSyncExternalStore(connection.state.subscribe, () =>
+    connection.supports("git.commit", "stage"),
   );
   const actions = commitActions(github.data !== undefined);
   const { message, running: runningAction, result, trustAndRun } = useGitWork(folder);
@@ -452,7 +438,6 @@ export function ChangesCommitBar({
     commitActionDisabled(action, state) || (branchPrompt !== undefined && branchName.trim() === "");
 
   const run = async (chosen: CommitAction, options: RunOptions = {}): Promise<void> => {
-    if (connection === undefined || folder === undefined) return;
     const plan = commitActionPlan(chosen);
     const action = plan.commit ? "commit" : plan.push ? "push" : "create";
     let created = false;
@@ -482,7 +467,7 @@ export function ChangesCommitBar({
     if (running || commitActionDisabled(chosen, state)) return;
     setAction(chosen);
     storedCommitAction.set(chosen);
-    if (folder !== undefined) showGitResult(folder, undefined);
+    showGitResult(folder, undefined);
 
     if (commitActionPlan(chosen).branch) {
       setBranchPrompt(chosen);
@@ -531,9 +516,7 @@ export function ChangesCommitBar({
         spellCheck
         value={message}
         readOnly={running}
-        onChange={(event) => {
-          if (folder !== undefined) setCommitMessage(folder, event.currentTarget.value);
-        }}
+        onChange={(event) => setCommitMessage(folder, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
           event.preventDefault();
@@ -572,12 +555,7 @@ export function ChangesCommitBar({
           loading={running}
           xstyle={styles.primary}
         >
-          {primaryLabel(
-            action,
-            what,
-            browsed.kind === "ready" && !browsed.isChatFolder ? browsed.workspace.name : undefined,
-            branchPrompt === undefined,
-          )}
+          {primaryLabel(action, what, branchPrompt === undefined)}
         </SplitButton.Main>
         <Menu>
           <MenuTrigger
@@ -620,7 +598,7 @@ export function ChangesCommitBar({
       {pullRequest !== undefined && (
         <ChangesPullRequest pullRequest={pullRequest} onOpenLink={onOpenLink} />
       )}
-      {showResult && folder !== undefined && (
+      {showResult && (
         <GitResult
           result={result}
           onDismiss={() => showGitResult(folder, undefined)}

@@ -133,11 +133,6 @@ const styles = create({
     borderRadius: radius.indicator,
     backgroundColor: role.bgMutedTranslucent,
   },
-  folderBadge: {
-    borderRadius: radius.pill,
-    backgroundColor: role.fillTertiary,
-    color: role.contentPrimary,
-  },
   branchCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
   spacer: { flex: 1, minWidth: 0 },
 });
@@ -205,8 +200,8 @@ function useRecordedTotals(comparison: GitComparison | undefined, enabled: boole
   const browsed = useWorkbenchWorkspace();
 
   const recorded = useVcsChanges(
-    browsed.kind === "ready" ? browsed.connection : undefined,
-    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    browsed.connection,
+    browsed.workspace.path,
     comparison,
     false,
     undefined,
@@ -269,8 +264,8 @@ function CommitScopeItems({
   const browsed = useWorkbenchWorkspace();
 
   const log = useVcsLog(
-    browsed.kind === "ready" ? browsed.connection : undefined,
-    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    browsed.connection,
+    browsed.workspace.path,
     { limit: COMMIT_PAGE_SIZE, skip: cursor ?? 0 },
     head,
     repository !== undefined,
@@ -332,29 +327,13 @@ function branchDescription(branch: BranchReadout): string {
   }
 }
 
-function BranchReadoutChip({
-  branch,
-  folder,
-}: {
-  readonly branch: BranchReadout;
-  readonly folder: string | undefined;
-}): ReactElement {
-  const description =
-    folder === undefined ? branchDescription(branch) : `In ${folder}: ${branchDescription(branch)}`;
+function BranchReadoutChip({ branch }: { readonly branch: BranchReadout }): ReactElement {
+  const description = branchDescription(branch);
 
   return (
-    <span
-      aria-label={description}
-      title={description}
-      {...props(text.sm, styles.branch, folder !== undefined && styles.folderBadge)}
-    >
-      <Icon
-        name={folder !== undefined ? "folder" : branch.kind === "detached" ? "git" : "git-branch"}
-        size="xs"
-      />
-      <span {...props(truncate, styles.shrink)}>
-        {folder === undefined ? branch.label : `${folder} · ${branch.label}`}
-      </span>
+    <span aria-label={description} title={description} {...props(text.sm, styles.branch)}>
+      <Icon name={branch.kind === "detached" ? "git" : "git-branch"} size="xs" />
+      <span {...props(truncate, styles.shrink)}>{branch.label}</span>
       {branch.kind === "detached" && <span {...props(text.xs, styles.branchTag)}>detached</span>}
       {branch.kind === "unborn" && <span {...props(text.xs, styles.branchTag)}>no commits</span>}
       {branch.kind === "attached" && branch.ahead > 0 && (
@@ -428,8 +407,8 @@ export function ChangesToolbar({
 
   const checkedOut = snapshot?.repository?.branch;
   const defaultBranch = useDefaultBranch(
-    browsed.kind === "ready" ? browsed.connection : undefined,
-    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    browsed.connection,
+    browsed.workspace.path,
     checkedOut,
     snapshot?.repository?.head !== undefined,
   );
@@ -536,14 +515,7 @@ export function ChangesToolbar({
             </MenuRadioGroup>
           </MenuContent>
         </Menu>
-        {branch !== undefined && (
-          <BranchReadoutChip
-            branch={branch}
-            folder={
-              browsed.kind === "ready" && !browsed.isChatFolder ? browsed.workspace.name : undefined
-            }
-          />
-        )}
+        {branch !== undefined && <BranchReadoutChip branch={branch} />}
         <span {...props(styles.spacer)} />
         <Button
           iconOnly

@@ -93,7 +93,6 @@
 
 ### Server
 
-- `ports.forwards` lists the forwards that clients hold to ports through the server: the port and host, the device that asked, and how many connections each carries.
 - `ports.check` says whether the server can connect to a port.
 - `git.stage`, `git.unstage` and `git.discard` take `hunk`, to stage, unstage or throw away one hunk of a file's changes, or some of its lines. A file that changed since its patch was read is a conflict that changes nothing.
 - An agent can replace a whole file with its edit tool, so the change shows in the chat as an edit. It was refused before, and agents wrote the file from a shell command instead.
@@ -110,6 +109,7 @@
 - Nyte releases idle Codex and Claude Code sessions it can resume after two minutes, or up to eight minutes while the chat is open. Background work keeps its session open.
 - With **Keep Mac awake** set to **While agents work**, Nyte lets the Mac sleep one minute after the last agent finishes and the last remote device disconnects. It used to wait ten minutes.
 - Claude Code and Codex chats get a title about what they are for, in place of the first message's first line. Claude Code's is the one it writes itself. Codex's comes from a small model on the same account, when Codex offers one. A title you gave a chat stays.
+- `runs.read` is gone, and so are the engine callbacks `models.offered`, `models.probe` and `models.add_provider`, which the server never called. A turn in `turns.watch`, `turns.list` and `chats.read` no longer carries `branch` or `work.compacted`.
 
 ### TUI
 

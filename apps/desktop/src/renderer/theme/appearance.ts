@@ -21,8 +21,8 @@ export function withoutTransitions(change: () => void): void {
   requestAnimationFrame(() => style.remove());
 }
 
-export function applyPointerCursors(enabled: boolean): void {
-  toggle(arrow, !enabled);
+export function applyArrowCursors(): void {
+  toggle(arrow, true);
 }
 
 export function applyTransparency(opacity: number): void {

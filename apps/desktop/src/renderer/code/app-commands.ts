@@ -241,7 +241,7 @@ const NOT_READING: ReadonlySet<string> = new Set([
   "debug-file",
   "toggle-breakpoint",
   "edit-breakpoint",
-  "run-to-cursor",
+  "debug-run-to-cursor",
 ]);
 
 export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpec[] {

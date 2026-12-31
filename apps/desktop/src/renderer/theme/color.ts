@@ -133,18 +133,6 @@ export function composite(ink: Oklch, alpha: number, base: Oklch): Oklch {
   return rgbToOklch([mix(0), mix(1), mix(2)]);
 }
 
-export function difference(a: Oklch, b: Oklch): number {
-  const lab = (color: Oklch): readonly [number, number, number] => [
-    color.l,
-    color.c * Math.cos((color.h * Math.PI) / 180),
-    color.c * Math.sin((color.h * Math.PI) / 180),
-  ];
-  const [l1, a1, b1] = lab(a);
-  const [l2, a2, b2] = lab(b);
-
-  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
-}
-
 export function solveLightness(
   color: Oklch,
   background: Oklch,

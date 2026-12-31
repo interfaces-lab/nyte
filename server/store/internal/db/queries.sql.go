@@ -2066,60 +2066,6 @@ func (q *Queries) OutlineBefore(ctx context.Context, arg OutlineBeforeParams) ([
 	return items, nil
 }
 
-const outlineFrom = `-- name: OutlineFrom :many
-SELECT
-	CAST(entry_outlines.id AS TEXT) AS id,
-	CAST(coalesce(entry_outlines.parent, '') AS TEXT) AS parent,
-	CAST(entry_outlines.run AS TEXT) AS run,
-	entry_outlines.number,
-	CAST(entry_outlines.role AS TEXT) AS role
-FROM entry_outlines
-WHERE entry_outlines.chat = ?1 AND entry_outlines.number >= ?2
-ORDER BY entry_outlines.number DESC
-`
-
-type OutlineFromParams struct {
-	Chat   id.Chat
-	Number int64
-}
-
-type OutlineFromRow struct {
-	ID     string
-	Parent string
-	Run    string
-	Number int64
-	Role   string
-}
-
-func (q *Queries) OutlineFrom(ctx context.Context, arg OutlineFromParams) ([]OutlineFromRow, error) {
-	rows, err := q.db.QueryContext(ctx, outlineFrom, arg.Chat, arg.Number)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []OutlineFromRow
-	for rows.Next() {
-		var i OutlineFromRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const path = `-- name: Path :many
 WITH RECURSIVE path (id, parent, depth) AS (
 	SELECT entries.id, entries.parent, 0
@@ -2665,41 +2611,6 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, 
 			&i.RunCreatedAt,
 			&i.Error,
 			&i.Failure,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const rootUserSiblings = `-- name: RootUserSiblings :many
-SELECT id, chat, parent, run, number, role FROM entry_outlines
-WHERE chat = ?1 AND role = 'user' AND parent IS NULL
-`
-
-func (q *Queries) RootUserSiblings(ctx context.Context, chat id.Chat) ([]EntryOutline, error) {
-	rows, err := q.db.QueryContext(ctx, rootUserSiblings, chat)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EntryOutline
-	for rows.Next() {
-		var i EntryOutline
-		if err := rows.Scan(
-			&i.ID,
-			&i.Chat,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -3622,47 +3533,6 @@ func (q *Queries) Unreleased(ctx context.Context) ([]Withdrawn, error) {
 			&i.Text,
 			&i.Files,
 			&i.Run,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const userSiblings = `-- name: UserSiblings :many
-SELECT entry_outlines.id, entry_outlines.chat, entry_outlines.parent, entry_outlines.run, entry_outlines.number, entry_outlines.role
-FROM json_each(CAST(?1 AS TEXT)) AS wanted
-CROSS JOIN entry_outlines ON entry_outlines.parent = wanted.value AND +entry_outlines.chat = ?2 AND entry_outlines.role = 'user'
-`
-
-type UserSiblingsParams struct {
-	Parents string
-	Chat    id.Chat
-}
-
-func (q *Queries) UserSiblings(ctx context.Context, arg UserSiblingsParams) ([]EntryOutline, error) {
-	rows, err := q.db.QueryContext(ctx, userSiblings, arg.Parents, arg.Chat)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EntryOutline
-	for rows.Next() {
-		var i EntryOutline
-		if err := rows.Scan(
-			&i.ID,
-			&i.Chat,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
 		); err != nil {
 			return nil, err
 		}

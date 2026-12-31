@@ -14,10 +14,7 @@ export const PANE_ACTIONS = [
 
 export type PaneActionName = (typeof PANE_ACTIONS)[number];
 
-export type TreeChange = Extract<
-  LayoutAction<never>,
-  { readonly kind: "focus" | "zoom" | "collapse" }
->;
+type TreeChange = Extract<LayoutAction<never>, { readonly kind: "focus" | "zoom" | "collapse" }>;
 
 export interface PaneLimits {
   readonly splits: boolean;
@@ -25,7 +22,7 @@ export interface PaneLimits {
   readonly fits?: (target: string, edge: Edge) => boolean;
 }
 
-export type PaneOutcome =
+type PaneOutcome =
   | { readonly kind: "focus"; readonly pane: string }
   | { readonly kind: "tree"; readonly changes: readonly TreeChange[] }
   | { readonly kind: "split"; readonly pane: string; readonly edge: Edge }

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { serial } from "../../shared/serial.ts";
 import { updateLabel } from "../../shared/update-label.ts";
 import type { ServerActivity, UpdateChannel, UpdateState } from "../../shared/update-state.ts";
-import { followChannel, localFeedUrl } from "./update-channel.ts";
+import { followChannel } from "./update-channel.ts";
 import { createUpdateController, firstLine } from "./update-controller.ts";
 import type { UpdateLogDetails } from "./update-controller.ts";
 import { UpdateSettingsStore } from "./update-settings.ts";
@@ -116,9 +116,6 @@ export async function registerUpdates({
 
   applyChannel();
 
-  const localFeed = localFeedUrl(process.env["NYTE_UPDATE_FEED_PORT"]);
-
-  if (localFeed !== undefined) autoUpdater.setFeedURL({ provider: "generic", url: localFeed });
   autoUpdater.logger = { info: () => undefined, warn: logError, error: () => undefined };
   autoUpdater.on("error", (error: Error) => {
     logError(error.message);
@@ -159,7 +156,7 @@ export async function registerUpdates({
   });
 
   autoUpdater.signals.progress((info) => updates.progress(info.percent));
-  log("app-started", { version: app.getVersion(), feed: localFeed ?? "github" });
+  log("app-started", { version: app.getVersion() });
 
   const check = (): Promise<void> => operations.run(() => updates.check());
   const click = (): Promise<void> => operations.run(() => updates.click());
@@ -168,9 +165,7 @@ export async function registerUpdates({
 
   label(updates.state());
 
-  const checksItself =
-    process.env["NYTE_SKIP_VERSION_CHECK"] === undefined &&
-    (localFeed !== undefined || existsSync(join(process.resourcesPath, "app-update.yml")));
+  const checksItself = existsSync(join(process.resourcesPath, "app-update.yml"));
 
   let periodic: NodeJS.Timeout | undefined;
 

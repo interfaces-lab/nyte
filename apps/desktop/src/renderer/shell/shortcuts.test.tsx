@@ -225,7 +225,6 @@ async function terminalPlace(window: "nyte" | "code"): Promise<Element> {
     scrollback: 0,
     palette: { foreground: 0xdd_dd_dd, background: 0x10_10_10, cursor: 0xff_ff_ff, ansi: [] },
     cursor: { style: "block", blink: false },
-    newlineMode: false,
     effects: { reply: nothing, title: nothing, colorScheme: () => "dark" },
   });
   const element = document.createElement("div");

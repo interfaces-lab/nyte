@@ -59,7 +59,6 @@
       "env": ["NYTE_RELEASE_VERSION", "NYTE_TUI_JIT"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/web/content/docs/**",
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
@@ -95,8 +94,7 @@
         "!**/*.test.*",
         "!**/*.browser-test.*",
         "!**/test/**",
-        "!**/e2e/**",
-        "!parity/**"
+        "!**/e2e/**"
       ],
       "outputs": ["out/main/**", "out/preload/**", "out/renderer/**"]
     },

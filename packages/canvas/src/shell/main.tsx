@@ -15,7 +15,6 @@ import {
   CANVAS_GLOBAL,
   CANVAS_RUNTIME,
   CANVAS_STARTUP_CONTEXT,
-  actRequest,
   errorNotification,
   initializeRequest,
   initializedNotification,
@@ -32,7 +31,6 @@ import type {
   CanvasHostContext,
   CanvasLibrary,
   CanvasModule,
-  Json,
 } from "../protocol/canvas-protocol.ts";
 import { kit } from "../kit/index.ts";
 import { SchemeContext } from "../kit/scheme.ts";
@@ -49,15 +47,10 @@ interface Failure {
   readonly message: string;
 }
 
-interface ViewProps {
-  readonly state?: Json;
-  readonly act?: (action: string, input?: Json) => Promise<Json>;
-}
-
 interface Loaded {
   readonly id: number;
   readonly title: string;
-  readonly Canvas: ComponentType<ViewProps>;
+  readonly Canvas: ComponentType;
   readonly draft: boolean;
 }
 
@@ -65,7 +58,6 @@ interface State {
   readonly scheme: "light" | "dark";
   readonly loaded: Loaded | null;
   readonly failure: Failure | null;
-  readonly part: Json | undefined;
 }
 
 const styles = create({
@@ -147,25 +139,11 @@ const container =
 
 const root = createRoot(container);
 
-let state: State = { scheme: "light", loaded: null, failure: null, part: undefined };
+let state: State = { scheme: "light", loaded: null, failure: null };
 
 let reportedHeight = 0;
 
 let links = 0;
-
-let acts = 0;
-
-const pending = new Map<string, (outcome: Json) => void>();
-
-function act(action: string, input: Json = {}): Promise<Json> {
-  acts += 1;
-  const id = `act-${String(acts)}`;
-  const answered = Promise.withResolvers<Json>();
-  pending.set(id, answered.resolve);
-  post(actRequest(id, action, input));
-
-  return answered.promise;
-}
 
 let stateQueued = false;
 
@@ -272,7 +250,7 @@ function FailureNote({ failure }: { readonly failure: Failure }): ReactElement {
   );
 }
 
-function Shell({ scheme, loaded, failure, part }: State): ReactElement {
+function Shell({ scheme, loaded, failure }: State): ReactElement {
   return (
     <StrictMode>
       <SchemeContext.Provider value={scheme}>
@@ -296,7 +274,7 @@ function Shell({ scheme, loaded, failure, part }: State): ReactElement {
                 );
               }}
             >
-              {part === undefined ? <loaded.Canvas /> : <loaded.Canvas state={part} act={act} />}
+              <loaded.Canvas />
               <Rendered loaded={loaded} />
             </Boundary>
           ) : null}
@@ -310,7 +288,7 @@ function paint(): void {
   root.render(<Shell {...state} />);
 }
 
-function exportsComponent(value: unknown): value is ComponentType<ViewProps> {
+function exportsComponent(value: unknown): value is ComponentType {
   return typeof value === "function";
 }
 
@@ -412,18 +390,8 @@ function receive(data: unknown): void {
       libraries.get(message.name)?.receive(message.source);
 
       return;
-    case "part-state":
-      state = { ...state, part: message.state };
-      paint();
-
-      return;
     case "state":
       followCanvasState(message.state);
-
-      return;
-    case "act-result":
-      pending.get(String(message.id))?.(message.outcome);
-      pending.delete(String(message.id));
   }
 }
 

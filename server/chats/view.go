@@ -538,8 +538,6 @@ func (t *Turn) goOn(node *store.Node[Message]) {
 		if node.Body.Outcome != "" && node.Body.Outcome != OutcomeOK {
 			t.Work.Failed++
 		}
-	case RoleCompaction:
-		t.Work.Compacted = true
 	}
 }
 

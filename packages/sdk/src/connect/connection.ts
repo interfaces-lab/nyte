@@ -127,7 +127,6 @@ const WAITING: ReadonlySet<Method> = new Set<Method>([
   "language.request",
   "language.status",
   "language.tokens",
-  "runs.read",
   "secrets.list",
   "server.memory",
   "server.version",

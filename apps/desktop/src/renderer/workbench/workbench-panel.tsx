@@ -47,8 +47,6 @@ import { primaryGroup, WORKBENCH_METRICS } from "./workbench-layout.ts";
 import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
 import { WorkbenchPanelActions } from "./workbench-toggle.tsx";
 
-type ReadyWorkspace = Extract<WorkbenchWorkspace, { readonly kind: "ready" }>;
-
 const STEP = 0.02;
 
 const LARGE_STEP = 0.1;
@@ -129,7 +127,7 @@ function WorkbenchSlot({
   readonly viewKey: WorkbenchViewKey;
   readonly chat: IdChat | undefined;
   readonly runs: readonly ChatsRunView[] | undefined;
-  readonly workspace: ReadyWorkspace;
+  readonly workspace: WorkbenchWorkspace;
 }): ReactElement | null {
   const pane = usePane();
   const view = useWorkbenchViewState(viewKey);
@@ -194,9 +192,7 @@ export function WorkbenchPanel({
   useMountEffect(() => holdTabs(viewKey, connection));
 
   const workspace = {
-    kind: "ready",
     workspace: { path: folder, name: basename(folder) },
-    isChatFolder: true,
     connection,
   } satisfies WorkbenchWorkspace;
 

@@ -195,7 +195,7 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 	}
 }
 
-func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
+func TestOutlineTailAndChatSequence(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dbPath := storetest.Database(t)
@@ -342,14 +342,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		}) {
 			t.Errorf("OutlineTail(%d) mismatch:\ngot  %d entries starting at %v\nwant %d entries starting at %v", tc.maxTurns, len(tail), tail[0].ID, len(want), want[0].ID)
 		}
-	}
-
-	sibs, err := store.UserSiblings(ctx, s, chat, []*id.Entry{&standaloneCompaction, nil})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sibs) != 4 {
-		t.Fatalf("UserSiblings returned %d rows, want 4 (2 root + 2 under compaction)", len(sibs))
 	}
 
 	gotRuns, err := store.GetRuns(ctx, s, []id.Run{runs[2], runs[0], runs[2], runs[1]})

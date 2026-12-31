@@ -144,14 +144,8 @@ export function readLayout(manifest: Manifest) {
       x: coordinateOffset + coordinate.field("x", 2),
       y: coordinateOffset + coordinate.field("y", 4),
     },
-    coordinate: { size: coordinate.size, x: coordinate.field("x", 2), y: coordinate.field("y", 4) },
     gridRef: { size: gridRef.size },
-    selection: {
-      size: selection.size,
-      start: selection.field("start", gridRef.size),
-      end: selection.field("end", gridRef.size),
-      rectangle: selection.field("rectangle", 1),
-    },
+    selection: { size: selection.size },
     surfacePosition: {
       size: surfacePosition.size,
       x: surfacePosition.field("x", 8),

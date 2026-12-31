@@ -33,8 +33,6 @@ interface GuestRect {
 export interface GuestSlot {
   readonly rect: GuestRect;
   readonly scale: number;
-  readonly clip: GuestRect | null;
-  readonly interactive: boolean;
 }
 
 interface GuestPlace {
@@ -104,25 +102,15 @@ export function applyBrowserGuests(event: Extract<BrowserEvent, { kind: "browser
   setGuests(event.guests);
 }
 
-function sameRect(left: GuestRect | null, right: GuestRect | null): boolean {
-  if (left === null || right === null) return left === right;
-
-  return (
-    left.x === right.x &&
-    left.y === right.y &&
-    left.width === right.width &&
-    left.height === right.height
-  );
-}
-
 function sameSlot(left: GuestSlot | null, right: GuestSlot | null): boolean {
   if (left === null || right === null) return left === right;
 
   return (
     left.scale === right.scale &&
-    left.interactive === right.interactive &&
-    sameRect(left.rect, right.rect) &&
-    sameRect(left.clip, right.clip)
+    left.rect.x === right.rect.x &&
+    left.rect.y === right.rect.y &&
+    left.rect.width === right.rect.width &&
+    left.rect.height === right.rect.height
   );
 }
 
@@ -149,7 +137,7 @@ export function placeGuest(surface: string, slot: GuestSlot | null): void {
 
   places = new Map(places).set(surface, next);
 
-  if (slot === null || !slot.interactive) releaseKeyboard(surface);
+  if (slot === null) releaseKeyboard(surface);
 
   if ((previous.slot === null) !== (slot === null)) {
     browserBridge()?.setShown({ surface, visible: slot !== null });
@@ -159,7 +147,7 @@ export function placeGuest(surface: string, slot: GuestSlot | null): void {
 }
 
 export function focusGuest(surface: string): void {
-  if (places.get(surface)?.slot?.interactive !== true || keyOwner() !== undefined) return;
+  if ((places.get(surface) ?? UNPLACED).slot === null || keyOwner() !== undefined) return;
   const element = elements.get(surface);
 
   if (element === undefined || !attached.has(element)) {
@@ -241,19 +229,6 @@ function scaleTransform(scale: number, fullDetail: boolean): string {
   const depth = Math.sqrt(1 - scale * scale);
 
   return `matrix3d(${String(scale)}, 0, ${String(depth)}, 0, 0, ${String(scale)}, ${String(depth)}, 0, 0, 0, 1, 0, 0, 0, 0, 1)`;
-}
-
-function clipRect(rect: GuestRect, clip: GuestRect | null): GuestRect {
-  if (clip === null) return rect;
-  const x = Math.max(rect.x, clip.x);
-  const y = Math.max(rect.y, clip.y);
-
-  return {
-    x,
-    y,
-    width: Math.max(0, Math.min(rect.x + rect.width, clip.x + clip.width) - x),
-    height: Math.max(0, Math.min(rect.y + rect.height, clip.y + clip.height) - y),
-  };
 }
 
 function HostedGuest({
@@ -384,23 +359,18 @@ function guestLook(input: {
     };
   }
 
-  const box = clipRect(slot.rect, slot.clip);
   const fullDetail = input.painting && slot.scale < 1;
 
   return {
     parked: false,
     box: [
       styles.box,
-      styles.at(box.x, box.y),
-      styles.size(box.width, box.height),
+      styles.at(slot.rect.x, slot.rect.y),
+      styles.size(slot.rect.width, slot.rect.height),
       styles.shown,
-      slot.interactive && !input.gesture && styles.input,
+      !input.gesture && styles.input,
     ],
-    frame: [
-      styles.frame,
-      styles.at(slot.rect.x - box.x, slot.rect.y - box.y),
-      fullDetail && styles.fullDetail,
-    ],
+    frame: [styles.frame, styles.at(0, 0), fullDetail && styles.fullDetail],
     page: [
       styles.size(place.width, place.height),
       slot.scale !== 1 && styles.scaled(scaleTransform(slot.scale, fullDetail)),

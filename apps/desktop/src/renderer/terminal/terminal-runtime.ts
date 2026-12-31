@@ -124,9 +124,7 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   };
 
   const surface = await openTerminalSurface(engine, stage, {
-    grid: "program",
     cursor: shell ? "shell" : "none",
-    newlineMode: false,
     reply: sendToRunning,
     title: (title) => terminalActions.title(id, title),
     painted(cursor) {

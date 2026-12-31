@@ -218,12 +218,6 @@ export type ChatsActivityKind = "thinking" | "writing" | "tool";
 export interface ChatsAttachment {
   path: string;
 }
-export interface ChatsBranch {
-  prev?: IdEntry;
-  next?: IdEntry;
-  index: number;
-  count: number;
-}
 export interface ChatsCallView {
   id: string;
   name: string;
@@ -526,7 +520,6 @@ export interface ChatsTurn {
   sent_by?: StoreSender;
   text?: string;
   clipped?: number;
-  branch?: ChatsBranch;
   work: ChatsWork;
   answer?: ChatsReply;
   steps: ChatsStep[];
@@ -571,7 +564,6 @@ export interface ChatsWork {
   calls?: number;
   failed?: number;
   last?: string;
-  compacted?: boolean;
 }
 export interface ChatsWorkChange {
   head?: IdEntry;
@@ -1240,22 +1232,12 @@ export interface ModelsWindow {
   resets_at?: number;
   window_minutes?: number;
 }
-export type ModelsWire = "openai-completions" | "openai-responses" | "anthropic-messages";
 export interface PortsChecked {
   open: boolean;
 }
 export interface PortsForward {
   ticket: string;
   expires: string;
-}
-export interface PortsForwarded {
-  port: number;
-  host: string;
-  device?: string;
-  connections: number;
-}
-export interface PortsForwards {
-  forwards: PortsForwarded[];
 }
 export interface PortsListening {
   ports: PortsPort[];
@@ -3872,11 +3854,6 @@ export interface Methods {
     };
     result: PortsForward;
   };
-  "ports.forwards": {
-    params: {};
-    events: PortsForwards;
-    result: {};
-  };
   "ports.watch": {
     params: {};
     events: PortsListening;
@@ -4180,17 +4157,6 @@ export interface Methods {
       until?: string;
     };
     result: {};
-  };
-  "runs.read": {
-    params: {
-      run: IdRun;
-      path: string;
-      line?: number;
-      limit?: number;
-    };
-    result: {
-      text: string;
-    };
   };
   "runs.report": {
     params: {
@@ -4893,38 +4859,6 @@ export interface Services {
       };
       result: {};
     };
-    "models.offered": {
-      params: {
-        provider: string;
-      };
-      result: {
-        models: ModelsModel[];
-      };
-    };
-    "models.probe": {
-      params: {
-        provider?: string;
-        address?: string;
-        api?: ModelsWire;
-        key?: string;
-      };
-      result: {
-        models: string[];
-      };
-    };
-    "models.add_provider": {
-      params: {
-        name: string;
-        address: string;
-        api: ModelsWire;
-        key?: string;
-        models: string[];
-      };
-      result: {
-        provider: string;
-        file: string;
-      };
-    };
   };
 }
 
@@ -5539,11 +5473,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "ports.forward": {
     "repeatable": true
   },
-  "ports.forwards": {
-    "since": 31,
-    "repeatable": true,
-    "stream": true
-  },
   "ports.watch": {
     "repeatable": true,
     "stream": true
@@ -5611,9 +5540,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "runs.progress": {},
-  "runs.read": {
-    "repeatable": true
-  },
   "runs.report": {},
   "runs.result": {},
   "runs.retry": {
@@ -5785,4 +5711,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":41,"oldestServer":0} as const;
+export const api = {"revision":42,"oldestServer":0} as const;

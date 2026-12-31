@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { canvasStartHeight } from "@nyte-ai/canvas/protocol";
 import type { CanvasModule } from "@nyte-ai/canvas/protocol";
@@ -30,8 +30,6 @@ export function ReplyIsland({
   const read = useDrawnCanvas(canvases, view?.error === undefined ? view : undefined);
   const drawn = read.kind === "drawn" ? read.drawn : undefined;
   const save = useSaveCanvasState(canvases, drawn);
-  const windowWidth = useWindowDimensions().width;
-  const [width, setWidth] = useState<number>();
   const [fit, setFit] = useState<CanvasFit>();
   const [tallestDraft, setTallestDraft] = useState(0);
   const [failed, setFailed] = useState<string>();
@@ -40,7 +38,7 @@ export function ReplyIsland({
   const module: CanvasModule | undefined = drafting
     ? draftModule(shownDraft)
     : { ...drawnModule(drawn), title: "" };
-  const startHeight = canvasStartHeight({ height: view?.height ?? null }, width ?? windowWidth);
+  const startHeight = canvasStartHeight({ height: view?.height ?? null });
   const height = drafting
     ? Math.max(fit?.height ?? startHeight, tallestDraft)
     : (fit?.height ?? startHeight);
@@ -60,7 +58,7 @@ export function ReplyIsland({
   }
 
   return (
-    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View>
       <CanvasWebView
         canvas={module}
         onSave={save}

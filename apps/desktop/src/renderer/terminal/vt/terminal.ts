@@ -141,10 +141,7 @@ function wrap(opened: Terminal): Terminal {
       cols = nextCols;
       rows = nextRows;
     },
-    reset: () => live().reset(),
     setPalette: (palette) => live().setPalette(palette),
-    setScrollback: (lines) => live().setScrollback(lines),
-    setCursor: (cursor) => live().setCursor(cursor),
     colorSchemeChanged: (scheme) => live().colorSchemeChanged(scheme),
     frame: (full) => live().frame(full),
     scrollbar: () => live().scrollbar(),
@@ -160,9 +157,7 @@ function wrap(opened: Terminal): Terminal {
     clearSelection: () => live().clearSelection(),
     hasSelection: () => live().hasSelection(),
     selectionText: () => live().selectionText(),
-    selectionTop: () => live().selectionTop(),
     hyperlink: (col, row) => live().hyperlink(col, row),
-    markCursorLine: () => live().markCursorLine(),
     snapshot: () => live().snapshot(),
     dispose: () => {
       session?.dispose();
@@ -308,7 +303,6 @@ async function openSession(
     set(option, modeConfig, what);
   };
 
-  setMode(TerminalOption.MODE_DEFAULT, Mode.LINEFEED, options.newlineMode, "newline mode");
   setMode(TerminalOption.MODE_DEFAULT, Mode.GRAPHEME_CLUSTER, true, "grapheme clustering");
 
   const frames = createFrames(context);
@@ -345,13 +339,7 @@ async function openSession(
       resize(cols, rows, cell);
       effects.flush();
     },
-    reset: () => {
-      native.ghostty_terminal_reset(terminal);
-      effects.flush();
-    },
     setPalette,
-    setScrollback,
-    setCursor,
     colorSchemeChanged: (scheme) => {
       effects.scheme(scheme);
       const report = input.colorSchemeReport(scheme);
@@ -399,9 +387,7 @@ async function openSession(
     },
     hasSelection: selection.active,
     selectionText: selection.text,
-    selectionTop: selection.top,
     hyperlink: frames.hyperlink,
-    markCursorLine: selection.markCursorLine,
     snapshot: () => encode(native, memory, terminal),
     dispose: () => {
       backfill.dispose();

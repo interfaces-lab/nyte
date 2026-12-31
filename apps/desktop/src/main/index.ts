@@ -177,14 +177,13 @@ function rendererSource(): LocalProxyOptions["renderer"] {
       };
 }
 
-const earlyProxy: Promise<LocalProxyHandle | undefined> =
-  firstCopy && process.env["NYTE_RENDERER_URL"] === undefined
-    ? startLocalProxy({
-        socketPath,
-        renderer: rendererSource(),
-        portFile: join(app.getPath("userData"), "window-port"),
-      })
-    : Promise.resolve(undefined);
+const earlyProxy: Promise<LocalProxyHandle | undefined> = firstCopy
+  ? startLocalProxy({
+      socketPath,
+      renderer: rendererSource(),
+      portFile: join(app.getPath("userData"), "window-port"),
+    })
+  : Promise.resolve(undefined);
 
 function placeWindowButtons(window: BrowserWindow): void {
   if (process.platform !== "darwin" || window.isDestroyed()) return;
@@ -211,7 +210,7 @@ function openExternalLink(url: string): void {
 }
 
 function rendererUrl(): string | undefined {
-  return process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin;
+  return localProxy?.origin;
 }
 
 const servers = hostWindows({
@@ -855,15 +854,11 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     create: (start) => createWindow(undefined, undefined, start),
   });
   browserHost = startBrowserHost(localProxy);
-  browserPages =
-    process.env["NYTE_DISABLE_BROWSER_SERVICE"] === "1"
-      ? undefined
-      : agentBrowserPages({ nyteHome, surfaces: browserHost.surfaces, folder: chatFolder });
+  const pages = agentBrowserPages({ nyteHome, surfaces: browserHost.surfaces, folder: chatFolder });
 
-  const link = followServer(
-    socketPath,
-    browserPages === undefined ? {} : { browser: { "browser.act": browserPages.act } },
-  );
+  browserPages = pages;
+
+  const link = followServer(socketPath, { browser: { "browser.act": pages.act } });
 
   serverLink = link;
   followSnapshot(link);

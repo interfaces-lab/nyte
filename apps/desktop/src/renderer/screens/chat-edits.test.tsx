@@ -94,10 +94,7 @@ test("a changed edit of a sent message is there after leaving the chat, and Esca
 });
 
 test("an edited message reads as the one message of its turn, with nothing to move to an earlier version", async () => {
-  const turn = {
-    ...turnFor("Fix it.", "1"),
-    branch: { prev: "entry_before", index: 2, count: 2 },
-  } satisfies ChatsChange["turns"][number];
+  const turn = turnFor("Fix it.", "1") satisfies ChatsChange["turns"][number];
   const fake = fakeConnection({ snapshot: snapshot([], [turn]) });
   const host = await render(fake);
   const message = host.querySelector("[data-sticky-user-message]");

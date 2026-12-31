@@ -394,7 +394,6 @@ export function Composer({
       canStop: running && onStop !== undefined && !stopping,
       canRecall: onRecall !== undefined,
       recalling: isRecalling?.() === true,
-      canCycleMode: false,
     };
   };
 

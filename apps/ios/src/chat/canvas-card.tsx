@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Keyboard, View, useWindowDimensions } from "react-native";
+import { Keyboard, View } from "react-native";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { CANVAS_RUNTIME, canvasStartHeight, readState } from "@nyte-ai/canvas/protocol";
@@ -51,16 +51,13 @@ function LiveCanvasCard({
   const save = useSaveCanvasState(canvases, read.kind === "drawn" ? read.drawn : undefined);
   const focused = useIsFocused();
   const [expanded, setExpanded] = useState(false);
-  const windowWidth = useWindowDimensions().width;
-  const [width, setWidth] = useState<number>();
   const [fit, setFit] = useState<CanvasFit>();
   const [tallestDraft, setTallestDraft] = useState(0);
   const drawn = read.kind === "drawn" ? read.drawn : undefined;
   const drafting = drawn === undefined && shownDraft !== undefined;
-  const startHeight = canvasStartHeight(
-    { height: (drafting ? shownDraft.height : view?.height) ?? null },
-    width ?? windowWidth,
-  );
+  const startHeight = canvasStartHeight({
+    height: (drafting ? shownDraft.height : view?.height) ?? null,
+  });
   const height = drafting
     ? Math.max(fit?.height ?? startHeight, tallestDraft)
     : (fit?.height ?? startHeight);
@@ -103,7 +100,7 @@ function LiveCanvasCard({
             </html.button>
           )}
         </html.div>
-        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+        <View>
           {read.kind === "failed" ? (
             <Text size="base" tone="secondary" tabular style={styles.missing}>
               This canvas couldn’t be loaded.

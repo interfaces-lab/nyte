@@ -41,7 +41,6 @@ export interface PaneState {
   readonly focused: boolean;
   readonly shown: boolean;
   readonly zoomed: boolean;
-  readonly groups: number;
   readonly tabs: readonly string[];
   readonly activeTab: string;
   readonly topEdge: boolean;
@@ -49,7 +48,7 @@ export interface PaneState {
   readonly actions: readonly PaneActionName[];
 }
 
-export interface PaneLayoutApi {
+interface PaneLayoutApi {
   readonly dispatch: (action: PaneActionName, target: string) => void;
 }
 
@@ -339,7 +338,6 @@ export function PaneLayout<C>({
               shown={shownGroups.has(group.id) && shownPane(group).id === pane.id}
               focused={layout.focus[0] === pane.id}
               zoomed={zoomed}
-              groups={shownGroups.size}
               topEdge={top.includes(group.id)}
               topStart={top[0] === group.id}
               actions={availablePaneActions(layout, pane.id, limits).join(" ")}
@@ -393,7 +391,6 @@ interface PaneSlotProps<C> {
   readonly shown: boolean;
   readonly focused: boolean;
   readonly zoomed: boolean;
-  readonly groups: number;
   readonly topEdge: boolean;
   readonly topStart: boolean;
   readonly actions: string;
@@ -414,7 +411,6 @@ function PaneSlot<C>({
   shown,
   focused,
   zoomed,
-  groups,
   topEdge,
   topStart,
   actions,
@@ -434,7 +430,6 @@ function PaneSlot<C>({
     focused,
     shown,
     zoomed,
-    groups,
     tabs: tabsKey.split("\n"),
     activeTab,
     topEdge,

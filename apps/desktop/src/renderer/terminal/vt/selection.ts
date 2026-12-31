@@ -7,20 +7,17 @@ import {
   Result,
   TerminalData,
   TerminalOption,
-  TerminalScreen,
 } from "./constants.ts";
 import { check } from "./memory.ts";
 
 import type { Context, Geometry } from "./context.ts";
-import type { Mark, SelectionInput } from "./index.ts";
+import type { SelectionInput } from "./index.ts";
 
 interface Selection {
   readonly select: (input: SelectionInput) => void;
   readonly clear: () => void;
   readonly active: () => boolean;
   readonly text: () => string;
-  readonly top: () => number | null;
-  readonly markCursorLine: () => Mark | null;
   readonly dispose: () => void;
 }
 
@@ -60,10 +57,8 @@ export function createSelection(context: Context): Selection {
   const position = memory.allocate(layout.surfacePosition.size);
   const geometry = memory.allocate(layout.geometry.size);
   const value = memory.allocate(8);
-  const coordinate = memory.allocate(layout.coordinate.size);
   const written = memory.allocate(8);
   const output = memory.growable(256);
-  const marks = new Set<() => void>();
 
   const setOption = (target: number, option: number, pointer: number) =>
     check(
@@ -102,8 +97,8 @@ export function createSelection(context: Context): Selection {
   const setFormat = (option: number, pointer: number) =>
     check(native.ghostty_formatter_set(formatter, option, pointer), "formatter option");
 
-  const format = (unwrap: boolean) => {
-    memory.view().setUint8(value, unwrap ? 1 : 0);
+  const format = () => {
+    memory.view().setUint8(value, 1);
     setFormat(FormatterOption.UNWRAP, value);
     setFormat(FormatterOption.SELECTION, selection);
 
@@ -116,22 +111,6 @@ export function createSelection(context: Context): Selection {
     check(first === Result.OUT_OF_SPACE ? run() : first, "selection format");
 
     return memory.text(output.pointer(), memory.view().getUint32(written, true));
-  };
-
-  const screenRow = (target: number) => {
-    check(
-      native.ghostty_terminal_point_from_grid_ref(terminal, target, PointTag.SCREEN, coordinate),
-      "point",
-    );
-
-    return memory.view().getUint32(coordinate + layout.coordinate.y, true);
-  };
-
-  const queryNumber = (data: number) => {
-    memory.view().setUint32(value, 0, true);
-    check(native.ghostty_terminal_get(terminal, data, value), "terminal query");
-
-    return memory.view();
   };
 
   const configurePress = (time: number, size: Geometry) => {
@@ -186,69 +165,8 @@ export function createSelection(context: Context): Selection {
     },
     clear: () => install(0),
     active: readSelection,
-    text: () => (readSelection() ? format(true) : ""),
-    top: () => {
-      if (!readSelection()) return null;
-
-      return Math.min(
-        screenRow(selection + layout.selection.start),
-        screenRow(selection + layout.selection.end),
-      );
-    },
-    markCursorLine: () => {
-      if (
-        queryNumber(TerminalData.ACTIVE_SCREEN).getInt32(value, true) === TerminalScreen.ALTERNATE
-      ) {
-        return null;
-      }
-      const y = queryNumber(TerminalData.CURSOR_Y).getUint16(value, true);
-      const cols = context.geometry().cols;
-
-      check(resolve(PointTag.ACTIVE, 0, y, selection + layout.selection.start), "mark start");
-      check(resolve(PointTag.ACTIVE, cols - 1, y, selection + layout.selection.end), "mark end");
-      memory.view().setUint8(selection + layout.selection.rectangle, 0);
-      const text = format(false).trim();
-
-      if (text === "") return null;
-      writePoint(PointTag.ACTIVE, 0, y);
-
-      const tracked = memory.handle(
-        (slot) => native.ghostty_terminal_grid_ref_track(terminal, point, slot),
-        "mark track",
-      );
-
-      let live = true;
-
-      const release = () => {
-        if (!live) return;
-        live = false;
-        marks.delete(release);
-        native.ghostty_tracked_grid_ref_free(tracked);
-      };
-
-      marks.add(release);
-
-      return {
-        text,
-        row: () => {
-          if (!live) return null;
-
-          const result = native.ghostty_tracked_grid_ref_point(
-            tracked,
-            PointTag.SCREEN,
-            coordinate,
-          );
-
-          if (result === Result.NO_VALUE) return null;
-          check(result, "mark row");
-
-          return memory.view().getUint32(coordinate + layout.coordinate.y, true);
-        },
-        dispose: release,
-      };
-    },
+    text: () => (readSelection() ? format() : ""),
     dispose: () => {
-      [...marks].forEach((release) => release());
       Object.values(events).forEach((target) =>
         native.ghostty_selection_gesture_event_free(target),
       );

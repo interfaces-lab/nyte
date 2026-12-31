@@ -419,17 +419,6 @@ WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number > sqlc.arg(
 ORDER BY entry_outlines.number DESC
 LIMIT sqlc.arg(count);
 
--- name: OutlineFrom :many
-SELECT
-	CAST(entry_outlines.id AS TEXT) AS id,
-	CAST(coalesce(entry_outlines.parent, '') AS TEXT) AS parent,
-	CAST(entry_outlines.run AS TEXT) AS run,
-	entry_outlines.number,
-	CAST(entry_outlines.role AS TEXT) AS role
-FROM entry_outlines
-WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number >= sqlc.arg(number)
-ORDER BY entry_outlines.number DESC;
-
 -- name: EntriesByID :many
 SELECT entries.*
 FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted
@@ -437,15 +426,6 @@ CROSS JOIN entries ON entries.id = wanted.value AND +entries.chat = sqlc.arg(cha
 
 -- name: ChatOutline :many
 SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) ORDER BY number;
-
--- name: UserSiblings :many
-SELECT entry_outlines.*
-FROM json_each(CAST(sqlc.arg(parents) AS TEXT)) AS wanted
-CROSS JOIN entry_outlines ON entry_outlines.parent = wanted.value AND +entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.role = 'user';
-
--- name: RootUserSiblings :many
-SELECT * FROM entry_outlines
-WHERE chat = sqlc.arg(chat) AND role = 'user' AND parent IS NULL;
 
 -- name: AttachedFile :one
 SELECT

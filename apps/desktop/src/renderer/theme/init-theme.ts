@@ -1,7 +1,7 @@
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { setWindowActive } from "../lib/window-active.ts";
-import { applyPointerCursors, applyTransparency, withoutTransitions } from "./appearance.ts";
+import { applyArrowCursors, applyTransparency, withoutTransitions } from "./appearance.ts";
 import { appearance, systemAccent } from "./appearance-store.ts";
 import type { Appearance } from "./appearance-store.ts";
 import { applyGeneratedTheme } from "./apply-theme.ts";
@@ -13,7 +13,7 @@ import { applyVscodeTheme } from "./vscode-theme.ts";
 function apply(shown: Appearance): void {
   const root = document.documentElement;
   applyDisplayMode(shown.dark ? "dark" : "light");
-  applyPointerCursors(shown.pointerCursors);
+  applyArrowCursors();
   applyTransparency(shown.reduceTransparency);
   root.dataset["nyteCodeBlockWordWrap"] = shown.codeBlockWordWrap ? "true" : "false";
   applyGeneratedTheme(shown.dark ? "dark" : "light", shown.themeInputs);
@@ -27,8 +27,6 @@ function apply(shown: Appearance): void {
   );
   root.style.setProperty("--nyte-font-size-base", `${String(shown.uiFontSize)}px`);
   root.style.setProperty("--nyte-font-size-code", `${String(shown.codeFontSize)}px`);
-  root.style.setProperty("--nyte-font-smoothing", shown.antialiased ? "antialiased" : "auto");
-  root.style.setProperty("--nyte-moz-font-smoothing", shown.antialiased ? "grayscale" : "auto");
   root.style.setProperty("--nyte-conversation-measure", shown.fullWidthChat ? "100%" : "");
   root.style.setProperty("--nyte-prose-measure", shown.fullWidthChat ? "100%" : "");
 }

@@ -30,13 +30,11 @@ export const shell = defineConsts({
 
 export const tab = defineConsts({
   minWidth: "var(--nyte-tab-min-width)",
-  width: "var(--nyte-tab-width)",
 });
 
 export const conversation = defineConsts({
   readingMeasure: "var(--nyte-reading-measure)",
   measure: "var(--nyte-conversation-measure)",
-  paragraphGap: "var(--nyte-prose-paragraph-gap)",
   gutter: "var(--nyte-conversation-gutter)",
   turnGap: "var(--nyte-conversation-turn-gap)",
   rowGap: "var(--nyte-conversation-row-gap)",
@@ -74,9 +72,7 @@ export const tray = defineConsts({
 
 export const sidebar = defineConsts({
   handleWidth: "var(--nyte-sidebar-handle-width)",
-  slideOffset: "var(--nyte-sidebar-slide-offset)",
   resizeDuration: "var(--nyte-sidebar-resize-duration)",
-  resizeDelay: "var(--nyte-sidebar-resize-delay)",
   resizeEasing: "var(--nyte-sidebar-resize-easing)",
   rowHeight: "var(--nyte-sidebar-row-height)",
   askRowHeight: "var(--nyte-sidebar-ask-row-height)",

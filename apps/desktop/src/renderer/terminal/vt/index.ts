@@ -29,7 +29,6 @@ export interface TerminalSettings {
   readonly scrollback: number;
   readonly palette: Palette;
   readonly cursor: { readonly style: CursorStyle; readonly blink: boolean };
-  readonly newlineMode: boolean;
   readonly effects: TerminalEffects;
 }
 
@@ -120,12 +119,6 @@ export interface SelectionInput {
   readonly rectangle: boolean;
 }
 
-export interface Mark {
-  readonly text: string;
-  row(): number | null;
-  dispose(): void;
-}
-
 export interface Terminal {
   readonly cols: number;
   readonly rows: number;
@@ -133,10 +126,7 @@ export interface Terminal {
   write(bytes: Uint8Array): void;
   backfill(bytes: Uint8Array): void;
   resize(cols: number, rows: number, cell: CellSize): void;
-  reset(): void;
   setPalette(palette: Palette): void;
-  setScrollback(lines: number): void;
-  setCursor(cursor: { readonly style: CursorStyle; readonly blink: boolean }): void;
   colorSchemeChanged(scheme: ColorScheme): void;
   frame(full: boolean): Frame;
   scrollbar(): Scrollbar;
@@ -152,9 +142,7 @@ export interface Terminal {
   clearSelection(): void;
   hasSelection(): boolean;
   selectionText(): string;
-  selectionTop(): number | null;
   hyperlink(col: number, row: number): string | null;
-  markCursorLine(): Mark | null;
   snapshot(): Uint8Array<ArrayBuffer> | null;
   dispose(): void;
 }

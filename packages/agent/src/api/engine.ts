@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Api, Mode, Model } from "@nyte-ai/ai/model";
@@ -18,15 +18,8 @@ import { writeHistory } from "../harness/handoff.ts";
 import { summaryInstructions } from "../history.ts";
 import type { Link } from "../link.ts";
 import { AGENT_NAMES } from "../providers/provider.ts";
-import type {
-  AddProviderRequest,
-  Listed,
-  Listing,
-  ProbeRequest,
-  ProviderEngine,
-  SignIn,
-} from "../providers/provider.ts";
-import { errorMessage, parseJson, record } from "../read.ts";
+import type { Listed, Listing, ProviderEngine, SignIn } from "../providers/provider.ts";
+import { errorMessage } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import { resolveModes } from "../model-modes.ts";
 import { chatTitler } from "../titles.ts";
@@ -534,84 +527,6 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     );
   };
 
-  const probe = async (request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]> => {
-    const key =
-      request.key === undefined ? undefined : await resolveValue(request.key, env, signal);
-    const target = request.provider === undefined ? undefined : requireProvider(request.provider);
-    const probed =
-      target === undefined
-        ? await probeModels(
-            { address: request.address ?? "", api: request.api ?? "openai-completions", key },
-            fetcher,
-            signal,
-          )
-        : await probeProvider(target, key, signal);
-    const name = target?.name ?? request.address;
-    if (probed.kind === "refused") throw new Error(`${name} refused that key.`);
-    if (probed.kind === "unreadable") {
-      throw new Error(`${name}'s list of models couldn't be read: ${probed.message}.`);
-    }
-    return probed.models;
-  };
-
-  const addProvider = async (
-    request: AddProviderRequest,
-    signal: AbortSignal,
-  ): Promise<{ readonly provider: string; readonly file: string }> => {
-    const name = request.name.trim();
-    const id = name
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]+/gu, "-")
-      .replaceAll(/^-|-$/gu, "");
-    if (id === "") throw new Error("Give the provider a name with a letter or a digit in it.");
-    if (
-      reserved.has(id) ||
-      catalog.some((each) => each.id === id) ||
-      providers.some((each) => each.id === id)
-    ) {
-      throw new Error(`A provider ${id} is already there. Give this one another name.`);
-    }
-    const file = path.join(home, MODELS_JSON);
-    const raw = await readFile(file, "utf8").catch((error: unknown) => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
-      throw error;
-    });
-    const parsed = raw.trim() === "" ? {} : parseJson(raw);
-    if (parsed === undefined) {
-      throw new Error(
-        `${MODELS_JSON} isn't valid JSON, so Nyte won't write to it. Fix it, then add the provider again.`,
-      );
-    }
-    const key = request.key?.trim() ?? "";
-    const isKeyReference = key.startsWith("$") || key.startsWith("!");
-    const entry = {
-      name,
-      baseUrl: request.address.trim(),
-      api: request.api,
-      apiKey: isKeyReference ? key : key === "" ? "none" : undefined,
-      models: request.models.map((model) => ({ id: model })),
-    };
-    const written = { ...parsed, providers: { ...record(parsed["providers"]), [id]: entry } };
-    await mkdir(home, { recursive: true });
-    await writeFile(file, `${JSON.stringify(written, null, 2)}\n`);
-    await reloadModelsConfig(signal);
-    if (!isKeyReference && key !== "") {
-      await changeAccounts(
-        id,
-        () => {
-          const account: Account = {
-            id: randomUUIDv7(),
-            label: "API key",
-            credential: { type: "api_key", key },
-          };
-          return { active: account.id, accounts: [account] };
-        },
-        signal,
-      );
-    }
-    return { provider: id, file };
-  };
-
   return {
     kind: "api",
     name: "api",
@@ -676,9 +591,6 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         request.signal,
       );
     },
-    offered: (id) => requireProvider(id).models.map(toModelsModel),
-    probe,
-    addProvider,
     selectAccount: ({ provider: id, account }, signal) =>
       changeAccounts(
         id,

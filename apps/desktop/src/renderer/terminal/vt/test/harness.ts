@@ -59,7 +59,6 @@ async function record(
     scrollback: 10_000,
     palette: { foreground: 0xdd_dd_dd, background: 0x10_10_10, cursor: 0xff_ff_ff, ansi: [] },
     cursor: { style: "block", blink: false },
-    newlineMode: false,
     ...options,
     effects: {
       reply: (bytes) => {

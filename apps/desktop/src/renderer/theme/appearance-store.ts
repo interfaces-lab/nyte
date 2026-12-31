@@ -173,7 +173,6 @@ export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
 
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
-  pointerCursors: definePreference("pointerCursors", Type.Boolean(), false),
   palette: definePalette(),
   tint: definePreference("tint", TintSchema, { hue: 250, strength: 0 }),
   glass: definePreference("glass", integer(0, 100), 100),
@@ -198,14 +197,12 @@ export type PaneStyle = ReturnType<typeof preferences.paneStyle.get>;
 export interface Appearance {
   readonly theme: ShellTheme;
   readonly dark: boolean;
-  readonly pointerCursors: boolean;
   readonly themeInputs: ThemeInputs;
   readonly vscodeTheme: VscodeTheme | null;
   readonly uiFont: UiFont;
   readonly codeFont: CodeFont;
   readonly uiFontSize: number;
   readonly codeFontSize: number;
-  readonly antialiased: boolean;
   readonly reduceTransparency: number;
   readonly codeBlockWordWrap: boolean;
   readonly fullWidthChat: boolean;
@@ -221,7 +218,6 @@ function readAppearance(system: {
   return {
     theme,
     dark,
-    pointerCursors: false,
     themeInputs: resolveInputs(
       preferences.palette.get()[dark ? "dark" : "light"],
       systemAccent.get(),
@@ -236,7 +232,6 @@ function readAppearance(system: {
     codeFont: preferences.codeFont.get(),
     uiFontSize: preferences.uiFontSize.get(),
     codeFontSize: preferences.codeFontSize.get(),
-    antialiased: true,
     reduceTransparency: system.reducesTransparency ? 1 : 1 - preferences.glass.get() / 100,
     codeBlockWordWrap: editorSettings.wordWrap.get(),
     fullWidthChat: preferences.fullWidthChat.get(),

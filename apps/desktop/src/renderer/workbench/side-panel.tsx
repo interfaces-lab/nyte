@@ -63,32 +63,13 @@ const styles = create({
     width: sidebar.handleWidth,
     "::after": { insetInlineStart: 0 },
   },
-  seatStart: {
-    order: -1,
-    borderInlineStartWidth: 0,
-    borderInlineEndWidth: 1,
-    borderInlineEndStyle: "solid",
-    borderInlineEndColor: role.strokeQuaternary,
-  },
-  sashStart: {
-    insetInlineStart: "auto",
-    insetInlineEnd: 0,
-    "::after": { insetInlineStart: "auto", insetInlineEnd: 0 },
-  },
 });
 
-export function SidePanel({
-  side = "end",
-  children,
-}: {
-  readonly side?: "start" | "end";
-  readonly children: ReactNode;
-}): ReactElement {
+export function SidePanel({ children }: { readonly children: ReactNode }): ReactElement {
   const current = usePersisted(sidePanelWidth);
   const seatRef = useRef<HTMLDivElement>(null);
   const [max, setMax] = useState(WIDTH_MAX);
   const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);
-  const growth = side === "end" ? -1 : 1;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the row before paint and observes its size
   useLayoutEffect(() => {
@@ -112,18 +93,18 @@ export function SidePanel({
         ? WIDTH_MIN
         : input.kind === "end"
           ? max
-          : current + input.direction * growth * (input.large ? WIDTH_STEP * 4 : WIDTH_STEP);
+          : current - input.direction * (input.large ? WIDTH_STEP * 4 : WIDTH_STEP);
 
     setWidth(clampWidth(next, max));
   };
 
   return (
-    <div ref={seatRef} {...props(styles.seat, side === "start" && styles.seatStart)}>
+    <div ref={seatRef} {...props(styles.seat)}>
       <ResizeHandle
         orientation="vertical"
         label="Resize side panel"
         value={{ now: current, min: WIDTH_MIN, max }}
-        xstyle={[styles.sash, side === "start" && styles.sashStart]}
+        xstyle={styles.sash}
         onDragStart={() => {
           drag.current = { from: current, next: current };
         }}
@@ -131,7 +112,7 @@ export function SidePanel({
           const resize = drag.current;
 
           if (resize === undefined) return;
-          resize.next = clampWidth(resize.from + delta * growth, max);
+          resize.next = clampWidth(resize.from - delta, max);
           seatRef.current?.style.setProperty("width", `${String(resize.next)}px`);
         }}
         onDragEnd={(commit) => {

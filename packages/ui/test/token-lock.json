@@ -807,7 +807,6 @@
       "--nyte-image-viewer-dial-min-width",
       "--nyte-image-viewer-footer-height",
       "--nyte-image-viewer-width",
-      "--nyte-prose-paragraph-gap",
       "--nyte-reading-measure",
       "--nyte-settings-card-gap",
       "--nyte-settings-content-gutter",
@@ -839,7 +838,6 @@
       "--nyte-sidebar-trailing-width",
       "--nyte-sidebar-width",
       "--nyte-tab-min-width",
-      "--nyte-tab-width",
       "--nyte-titlebar-inset",
       "--nyte-titlebar-traffic-light-inset",
       "--nyte-tray-gap",
@@ -857,11 +855,8 @@
       "--nyte-settings-section-title-line-height"
     ],
     "desktop/src/renderer/theme/tokens.stylex.ts sidebarMotion": [
-      "--nyte-sidebar-resize-delay",
       "--nyte-sidebar-resize-duration",
-      "--nyte-sidebar-resize-easing",
-      "--nyte-sidebar-slide-duration",
-      "--nyte-sidebar-slide-offset"
+      "--nyte-sidebar-resize-easing"
     ],
     "desktop/src/renderer/theme/tokens.stylex.ts windowInput": ["--nyte-window-zoom"]
   },
@@ -1093,7 +1088,6 @@
       "gutter",
       "letterSpacing",
       "measure",
-      "paragraphGap",
       "readingMeasure",
       "rowGap",
       "rowMinHeight",
@@ -1148,17 +1142,15 @@
       "iconSlot",
       "listGap",
       "metaWidth",
-      "resizeDelay",
       "resizeDuration",
       "resizeEasing",
       "rowGap",
       "rowHeight",
       "rowPaddingInline",
       "sectionGap",
-      "slideOffset",
       "trailingWidth"
     ],
-    "desktop/src/renderer/theme/schema.stylex.ts tab": ["minWidth", "width"],
+    "desktop/src/renderer/theme/schema.stylex.ts tab": ["minWidth"],
     "desktop/src/renderer/theme/schema.stylex.ts tray": [
       "gap",
       "headerHeight",

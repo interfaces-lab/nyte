@@ -145,7 +145,7 @@ export function EditorSidebar({
   const { uiFontSize } = useAppearance();
 
   return (
-    <SidePanel side="end">
+    <SidePanel>
       <aside
         aria-label={sidebar.tab === "search" ? "Search" : "Explorer"}
         {...props(styles.sidebarBody)}

@@ -1,10 +1,4 @@
-import type {
-  ModelsKind,
-  ModelsModel,
-  ModelsProblem,
-  ModelsProvider,
-  ModelsStep,
-} from "@nyte-ai/sdk/server";
+import type { ModelsKind, ModelsProblem, ModelsProvider, ModelsStep } from "@nyte-ai/sdk/server";
 import type { Turn } from "../turn.ts";
 
 export type Kind = ModelsKind;
@@ -31,21 +25,6 @@ interface AccountRef {
   readonly account: string;
 }
 
-export interface ProbeRequest {
-  readonly provider?: string;
-  readonly address?: string;
-  readonly api?: "openai-completions" | "openai-responses" | "anthropic-messages";
-  readonly key?: string;
-}
-
-export interface AddProviderRequest {
-  readonly name: string;
-  readonly address: string;
-  readonly api: "openai-completions" | "openai-responses" | "anthropic-messages";
-  readonly key?: string;
-  readonly models: readonly string[];
-}
-
 export interface ProviderEngine {
   readonly kind: Kind;
   readonly name: string;
@@ -61,12 +40,6 @@ export interface ProviderEngine {
   removeAccount?(account: AccountRef, signal: AbortSignal): Promise<void> | undefined;
   /** Updates the agent on this computer and answers with its version, or nothing when its listing says why not. */
   update?(provider: string): Promise<string | undefined>;
-  offered?(provider: string): readonly ModelsModel[];
-  probe?(request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]>;
-  addProvider?(
-    request: AddProviderRequest,
-    signal: AbortSignal,
-  ): Promise<{ readonly provider: string; readonly file: string }>;
   run(turn: Turn, signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
