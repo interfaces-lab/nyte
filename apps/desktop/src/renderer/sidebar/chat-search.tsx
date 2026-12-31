@@ -35,14 +35,29 @@ const TAB_LABELS = {
   settings: "Settings",
 } as const satisfies Readonly<Record<ChatSearchTab, string>>;
 
-export interface ChatSearchAction {
+interface SearchEntry {
   readonly key: string;
   readonly label: string;
   readonly keywords: string;
   readonly icon: IconName;
   readonly group: "actions" | "settings";
   readonly shortcut: readonly string[];
-  readonly run: () => void;
+}
+
+/** A row that runs and closes search, or one that shows the designs in its place. */
+export type ChatSearchAction =
+  | (SearchEntry & { readonly kind: "run"; readonly run: () => void })
+  | (SearchEntry & { readonly kind: "designs" });
+
+type SearchPage =
+  | { readonly kind: "search" }
+  | { readonly kind: "designs"; readonly query: string };
+
+/** The designs Switch Design lists, the one in use, and what switches to another. A design's stylesheet draws its swatch on `[data-design-swatch]`. */
+export interface SearchDesigns {
+  readonly names: readonly string[];
+  readonly current: string;
+  readonly onSwitch: (name: string) => void;
 }
 
 export interface ChatSearchProps {
@@ -60,6 +75,7 @@ export interface ChatSearchProps {
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
   readonly onRestartOnboarding?: () => void;
+  readonly designs?: SearchDesigns;
 }
 
 function normalizeQuery(value: string): string {
@@ -91,6 +107,7 @@ export function buildSearchActions({
   onOpenSettings,
   onOpenCustomize,
   onRestartOnboarding,
+  designs,
 }: {
   readonly mac: boolean;
   readonly onNewChat: () => void;
@@ -98,9 +115,11 @@ export function buildSearchActions({
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
   readonly onRestartOnboarding?: () => void;
+  readonly designs?: readonly string[];
 }): readonly ChatSearchAction[] {
   const actions: ChatSearchAction[] = [
     {
+      kind: "run",
       key: "new-chat",
       label: "New Chat",
       keywords: "start create conversation session",
@@ -110,6 +129,7 @@ export function buildSearchActions({
       run: onNewChat,
     },
     {
+      kind: "run",
       key: "open-folder",
       label: "Open Folder…",
       keywords: "workspace directory choose",
@@ -122,6 +142,7 @@ export function buildSearchActions({
 
   if (onRestartOnboarding !== undefined) {
     actions.push({
+      kind: "run",
       key: "restart-onboarding",
       label: "Restart Onboarding",
       keywords: "welcome setup first run import chats theme look",
@@ -140,6 +161,7 @@ export function buildSearchActions({
       icon: IconName,
       to: OpenSection,
     ): ChatSearchAction => ({
+      kind: "run",
       key,
       label,
       keywords,
@@ -151,6 +173,7 @@ export function buildSearchActions({
 
     actions.push(
       {
+        kind: "run",
         key: "settings",
         label: "Settings",
         keywords: "preferences configuration",
@@ -186,6 +209,7 @@ export function buildSearchActions({
 
   if (onOpenCustomize !== undefined) {
     actions.push({
+      kind: "run",
       key: "customize-settings",
       label: "Customize",
       keywords: "agents skills rules mcp",
@@ -193,6 +217,18 @@ export function buildSearchActions({
       group: "settings",
       shortcut: [],
       run: onOpenCustomize,
+    });
+  }
+
+  if (designs !== undefined) {
+    actions.push({
+      kind: "designs",
+      key: "switch-design",
+      label: "Switch Design…",
+      keywords: `frontend style theme ${designs.join(" ")}`,
+      icon: "layers",
+      group: "actions",
+      shortcut: [],
     });
   }
 
@@ -294,11 +330,13 @@ function SearchPalette({
   onOpenSettings,
   onOpenCustomize,
   onRestartOnboarding,
+  designs,
 }: Omit<ChatSearchProps, "open" | "onOpenChange"> & {
   readonly onClose: () => void;
 }): ReactElement {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ChatSearchTab>("all");
+  const [page, setPage] = useState<SearchPage>({ kind: "search" });
   const now = useNowMinute();
   const warming = useWarmAtRest(onWarmChat);
 
@@ -330,6 +368,49 @@ function SearchPalette({
     };
   }, [findChats, needle]);
 
+  if (page.kind === "designs" && designs !== undefined) {
+    const names = designs.names.filter((name) => matchesSearchWords([name], page.query));
+
+    return (
+      <Command.Popup
+        title="Switch design"
+        items={names}
+        value={page.query}
+        onValueChange={(next) => setPage({ kind: "designs", query: next })}
+      >
+        <Command.Input
+          aria-label="Switch design"
+          placeholder="Switch to…"
+          onKeyDown={(event) => {
+            if (event.key === "Backspace" && page.query === "") setPage({ kind: "search" });
+          }}
+        />
+        <Command.List aria-label="Designs">
+          <Command.Empty>{`No design matches "${page.query.trim()}".`}</Command.Empty>
+          {names.length > 0 && (
+            <Command.Group heading="Design">
+              {names.map((name) => (
+                <Command.Item
+                  key={name}
+                  value={name}
+                  leading={<span data-design-swatch={name} />}
+                  meta={name === designs.current ? "Current" : undefined}
+                  onClick={() => {
+                    onClose();
+                    designs.onSwitch(name);
+                  }}
+                >
+                  {name}
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
+        </Command.List>
+        <Command.Footer />
+      </Command.Popup>
+    );
+  }
+
   const background = backgroundByParent(chats, blockedChatIds);
 
   const allActions = buildSearchActions({
@@ -339,6 +420,7 @@ function SearchPalette({
     onOpenSettings,
     onOpenCustomize,
     onRestartOnboarding,
+    designs: designs?.names,
   });
   const shownActions = filterSearchActions(allActions, tab, query);
 
@@ -396,7 +478,10 @@ function SearchPalette({
           value={action.key}
           leading={<Icon name={action.icon} size="md" />}
           shortcut={action.shortcut}
-          onClick={() => runAndClose(action.run)}
+          onClick={() => {
+            if (action.kind === "designs") setPage({ kind: "designs", query: "" });
+            else runAndClose(action.run);
+          }}
         >
           {action.label}
         </Command.Item>

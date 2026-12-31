@@ -380,6 +380,24 @@ describe("ChatSearch", () => {
     expect(actions[1]?.shortcut).toEqual(["⌘", "O"]);
   });
 
+  test("Switch Design is an action only where there are designs, and a design's name finds it", () => {
+    const actions = buildSearchActions({
+      mac: true,
+      onNewChat: vi.fn(),
+      onOpenFolder: vi.fn(),
+      designs: ["Matrix", "Tide"],
+    });
+
+    expect(filterSearchActions(actions, "actions", "").map((action) => action.label)).toEqual([
+      "New Chat",
+      "Open Folder…",
+      "Switch Design…",
+    ]);
+    expect(filterSearchActions(actions, "all", "tide").map((action) => action.label)).toEqual([
+      "Switch Design…",
+    ]);
+  });
+
   test("each Settings action opens the Settings window on a page it has", () => {
     const opened: (string | undefined)[] = [];
     const actions = buildSearchActions({
@@ -389,7 +407,9 @@ describe("ChatSearch", () => {
       onOpenSettings: (page) => opened.push(page),
     });
 
-    for (const action of filterSearchActions(actions, "settings", "")) action.run();
+    for (const action of filterSearchActions(actions, "settings", "")) {
+      if (action.kind === "run") action.run();
+    }
 
     expect(opened).toEqual([undefined, "appearance", "providers", "server", "usage"]);
     expect(filterSearchActions(actions, "all", "tailscale").map((action) => action.label)).toEqual([

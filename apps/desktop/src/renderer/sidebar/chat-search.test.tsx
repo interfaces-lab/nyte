@@ -84,3 +84,57 @@ test("a chat the sidebar hasn't loaded is found on the server, and an archived o
   expect(options[2]).toContain("Archived ·");
   await act(async () => root.unmount());
 });
+
+test("Switch Design lists the designs in place of the results, marks the one in use, and switches", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const switched: string[] = [];
+  const closed = vi.fn<(open: boolean) => void>();
+  const options = (): (string | null)[] =>
+    [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  const press = async (label: string): Promise<void> => {
+    const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+      each.textContent.startsWith(label),
+    );
+
+    if (row === undefined) throw new Error(`no row reading ${label}`);
+    await act(async () => row.click());
+  };
+
+  await act(async () =>
+    root.render(
+      <ChatSearch
+        open
+        onOpenChange={closed}
+        chats={[]}
+        mac
+        onSelectChat={() => undefined}
+        onNewChat={() => undefined}
+        onOpenFolder={() => undefined}
+        designs={{
+          names: ["Matrix", "Tide"],
+          current: "Tide",
+          onSwitch: (name) => switched.push(name),
+        }}
+      />,
+    ),
+  );
+
+  expect(options().at(-1)).toBe("Switch Design…");
+  await press("Switch Design…");
+  expect(options()).toEqual(["Matrix", "TideCurrent"]);
+
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Switch design"]');
+
+  if (field === null) throw new Error("no design field");
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+  });
+  expect(options()).toContain("Switch Design…");
+
+  await press("Switch Design…");
+  await press("Matrix");
+  expect(switched).toEqual(["Matrix"]);
+  expect(closed).toHaveBeenCalledWith(false);
+  await act(async () => root.unmount());
+});
