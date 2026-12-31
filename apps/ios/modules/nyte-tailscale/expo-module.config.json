@@ -1,6 +1,7 @@
 {
   "platforms": ["ios"],
   "apple": {
-    "modules": ["NyteTailscaleModule"]
+    "modules": ["NyteTailscaleModule"],
+    "appDelegateSubscribers": ["TailnetLaunchSubscriber"]
   }
 }

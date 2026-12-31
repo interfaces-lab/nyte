@@ -2,31 +2,41 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { parseJson } from "../store/saved.ts";
 
-export type RecoveryReason = "foreground" | "path";
+export type RecoveryReason = "launch" | "foreground" | "path";
 
-export type RecoveryStep = "node" | "dial" | "socket" | "open" | "feed";
+export type RecoveryStep = "node" | "dial" | "socket" | "heard" | "open" | "feed";
+
+export interface ShownStatus {
+  readonly label: string;
+  readonly ms: number;
+}
 
 export interface Recovery {
   readonly at: number;
   readonly reason: RecoveryReason;
   readonly awayMs: number;
   readonly steps: Readonly<Partial<Record<RecoveryStep, number>>>;
+  readonly dials: number;
+  readonly shown: readonly ShownStatus[];
 }
 
 const Recoveries = Type.Array(
   Type.Object({
     at: Type.Number(),
-    reason: Type.Union([Type.Literal("foreground"), Type.Literal("path")]),
+    reason: Type.Union([Type.Literal("launch"), Type.Literal("foreground"), Type.Literal("path")]),
     awayMs: Type.Number(),
     steps: Type.Partial(
       Type.Object({
         node: Type.Number(),
         dial: Type.Number(),
         socket: Type.Number(),
+        heard: Type.Number(),
         open: Type.Number(),
         feed: Type.Number(),
       }),
     ),
+    dials: Type.Number(),
+    shown: Type.Array(Type.Object({ label: Type.String(), ms: Type.Number() })),
   }),
 );
 
@@ -38,6 +48,8 @@ export interface RecoveryStorage {
 export interface RecoveryLog {
   readonly begin: (reason: RecoveryReason, awayMs: number) => void;
   readonly mark: (step: RecoveryStep) => void;
+  readonly dialled: () => void;
+  readonly showed: (label: string) => void;
   readonly get: () => readonly Recovery[];
   readonly subscribe: (listener: () => void) => () => void;
 }
@@ -55,23 +67,32 @@ export function createRecoveryLog(storage: RecoveryStorage): RecoveryLog {
     for (const listener of listeners) listener();
   };
 
+  const change = (next: (last: Recovery, ms: number) => Recovery): void => {
+    const last = recoveries.at(-1);
+    if (!going || last === undefined) return;
+    keep([...recoveries.slice(0, -1), next(last, Date.now() - last.at)]);
+  };
+
+  const mark = (step: RecoveryStep): void => {
+    if (recoveries.at(-1)?.steps[step] !== undefined) return;
+    change((last, ms) => ({ ...last, steps: { ...last.steps, [step]: ms } }));
+    if (step === "feed") going = false;
+  };
+
   return {
     begin(reason, awayMs) {
       going = true;
       keep([
         ...recoveries.slice(1 - RECOVERIES_KEPT),
-        { at: Date.now(), reason, awayMs, steps: {} },
+        { at: Date.now(), reason, awayMs, steps: {}, dials: 0, shown: [] },
       ]);
     },
-    mark(step) {
-      const last = recoveries.at(-1);
-      if (!going || last === undefined || last.steps[step] !== undefined) return;
-      if (step === "feed") going = false;
-      keep([
-        ...recoveries.slice(0, -1),
-        { ...last, steps: { ...last.steps, [step]: Date.now() - last.at } },
-      ]);
+    mark,
+    dialled() {
+      mark("dial");
+      change((last) => ({ ...last, dials: last.dials + 1 }));
     },
+    showed: (label) => change((last, ms) => ({ ...last, shown: [...last.shown, { label, ms }] })),
     get: () => recoveries,
     subscribe(listener) {
       listeners.add(listener);
@@ -80,7 +101,7 @@ export function createRecoveryLog(storage: RecoveryStorage): RecoveryLog {
   };
 }
 
-const STEPS: readonly RecoveryStep[] = ["node", "dial", "socket", "open", "feed"];
+const STEPS: readonly RecoveryStep[] = ["node", "dial", "socket", "heard", "open", "feed"];
 
 export function describeRecovery(recovery: Recovery): string {
   const steps = STEPS.flatMap((step) => {
@@ -90,7 +111,15 @@ export function describeRecovery(recovery: Recovery): string {
   });
   const away = recovery.awayMs > 0 ? ` after ${String(Math.round(recovery.awayMs / 1000))} s` : "";
 
-  return [`${new Date(recovery.at).toISOString()} ${recovery.reason}${away}`, ...steps].join(", ");
+  const dials = recovery.dials > 1 ? [`${String(recovery.dials)} dials`] : [];
+  const shown = recovery.shown.map(({ label, ms }) => `showed ${label} at ${String(ms)} ms`);
+
+  return [
+    `${new Date(recovery.at).toISOString()} ${recovery.reason}${away}`,
+    ...steps,
+    ...dials,
+    ...shown,
+  ].join(", ");
 }
 
 function parseRecoveries(text: string | undefined): readonly Recovery[] {

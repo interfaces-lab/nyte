@@ -14,6 +14,7 @@ import {
 } from "../src/computers/tailnet-gate.ts";
 import type { TailnetGates } from "../src/computers/tailnet-gate.ts";
 import { tailnetSocket } from "../src/computers/tailnet-socket.ts";
+import type { TailnetSocketEvents } from "../src/computers/tailnet-socket.ts";
 
 const STUDIO: SavedHost = {
   id: "server_studio",
@@ -69,17 +70,23 @@ function fakeTailnet(): FakeTailnet {
 
 const connections: Connection[] = [];
 const sockets: string[] = [];
+let events: { readonly [Event in keyof TailnetSocketEvents]: Set<TailnetSocketEvents[Event]> };
 
 function dialTo(host: SavedHost): Dial {
   return webSocketDial(controlUrl(host.address), {
     create: (url) => {
       sockets.push(url);
+      const heard: typeof events = { open: new Set(), message: new Set(), close: new Set() };
+      events = heard;
       return tailnetSocket({
         sendText: () => undefined,
         sendBytes: () => undefined,
         close: () => undefined,
         release: () => undefined,
-        addListener: () => ({ remove: () => undefined }),
+        addListener: (event, listener) => {
+          heard[event].add(listener);
+          return { remove: () => undefined };
+        },
       });
     },
   });
@@ -212,6 +219,40 @@ describe("resume", () => {
     expect(wake).toHaveBeenCalledTimes(1);
   });
 
+  it("starts on the way back in, before the app is active, and only once a return", async () => {
+    const { resume, node, connections } = resumeWith();
+
+    resume.returning();
+    expect(node).not.toHaveBeenCalled();
+
+    resume.appState("background");
+    resume.returning();
+    expect(node).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveBeenCalledTimes(1);
+    expect(resume.foreground()).toBe(false);
+    await flush();
+    resume.appState("active");
+    expect(resume.foreground()).toBe(true);
+    expect(node).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveBeenCalledTimes(1);
+
+    resume.appState("background");
+    resume.appState("active");
+    expect(node).toHaveBeenCalledTimes(2);
+    expect(connections).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts again on the next way in when the app went back without being active", async () => {
+    const { resume, node, connections } = resumeWith();
+
+    resume.appState("background");
+    resume.returning();
+    await flush();
+    resume.returning();
+    expect(node).toHaveBeenCalledTimes(2);
+    expect(connections).toHaveBeenCalledTimes(2);
+  });
+
   it("tells the node how long the app was away, and a change of network that it wasn't", async () => {
     vi.useFakeTimers();
     try {
@@ -282,6 +323,34 @@ describe("the return to the foreground", () => {
     expect(sockets).toHaveLength(1);
 
     tailnet.woke();
+    await flush();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("dials once when the socket closes as the app comes back, however late iOS says it is active", async () => {
+    const tailnet = fakeTailnet();
+    tailnet.set(RUNNING);
+    const connection = openHost(tailnet, STUDIO);
+    await flush();
+    expect(sockets).toHaveLength(1);
+
+    const resume = createResume({
+      backgrounded: false,
+      wakeNode: () => tailnet.wake(),
+      resume: () => connection.resume(),
+      wake: () => connection.wake(),
+    });
+    resume.appState("background");
+    resume.returning();
+    for (const closed of events.close) closed({ code: 1006, reason: "" });
+    await flush();
+    expect(sockets).toHaveLength(1);
+
+    tailnet.woke();
+    await flush();
+    expect(sockets).toHaveLength(2);
+
+    resume.appState("active");
     await flush();
     expect(sockets).toHaveLength(2);
   });

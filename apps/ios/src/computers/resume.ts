@@ -14,6 +14,7 @@ export interface ResumeOptions {
 
 export interface Resume {
   readonly foreground: () => boolean;
+  returning(): void;
   appState(state: AppStateStatus): void;
   path(path: NetworkPath): void;
 }
@@ -21,6 +22,7 @@ export interface Resume {
 export function createResume(options: ResumeOptions): Resume {
   let { backgrounded } = options;
   let last: NetworkPath | undefined;
+  let returned = false;
   let leftAt = Date.now();
   let recovering: Promise<void> | undefined;
   let pending: number | undefined;
@@ -37,7 +39,7 @@ export function createResume(options: ResumeOptions): Resume {
       options.nodeWakeBudgetMs === undefined
         ? undefined
         : setTimeout(() => {
-            if (!backgrounded) options.wake();
+            if (!backgrounded || returned) options.wake();
           }, options.nodeWakeBudgetMs);
 
     return options
@@ -68,16 +70,27 @@ export function createResume(options: ResumeOptions): Resume {
     recovering = run(awayMs);
   };
 
+  const comeBack = (): void => {
+    recover("foreground", Date.now() - leftAt);
+    options.resume();
+  };
+
   return {
     foreground: () => !backgrounded,
+    returning() {
+      if (!backgrounded) return;
+      returned = true;
+      comeBack();
+    },
     appState(state) {
       if (state === "background") {
         if (!backgrounded) leftAt = Date.now();
         backgrounded = true;
+        returned = false;
       } else if (state === "active" && backgrounded) {
         backgrounded = false;
-        recover("foreground", Date.now() - leftAt);
-        options.resume();
+        if (!returned) comeBack();
+        returned = false;
       }
     },
     path(next) {

@@ -58,6 +58,7 @@ export const tailnet = {
     }
   },
   signOut: (): Promise<void> => nyteTailscale.signOut(),
+  forgetLaunch: (): void => nyteTailscale.forgetLaunch(),
   wake(awayMs: number): Promise<void> {
     if (state.route !== "builtIn") return Promise.resolve();
     const run = nyteTailscale.start(CONTROL_URL).then(() => nyteTailscale.wake(awayMs));

@@ -18,6 +18,8 @@ var errNotStarted = errors.New("the tailnet node isn't started")
 
 var errNotRunning = errors.New("the tailnet node isn't running")
 
+var errNotInTime = errors.New("the tailnet node took too long to reconnect")
+
 var rewatchAfter = []time.Duration{
 	250 * time.Millisecond,
 	500 * time.Millisecond,
@@ -29,6 +31,13 @@ var rewatchAfter = []time.Duration{
 const steadyWatch = 30 * time.Second
 
 const relaysStaleAfter = 15 * time.Second
+
+// A WireGuard session lasts 180 seconds and is replaced after 120, so one that was in use
+// can be over this long after the app was left.
+const sessionOverAfter = 60 * time.Second
+
+// Without a network the node doesn't get to run, and whoever waits for the wake has to go on.
+const reconnectWithin = 2 * time.Second
 
 var redialAfter = []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond}
 
@@ -162,17 +171,77 @@ func (n *node) wake(ctx context.Context, away time.Duration) error {
 		return nil
 	}
 
-	if err := client.DebugAction(ctx, "rebind"); err != nil {
+	if away >= sessionOverAfter {
+		return n.reconnect(ctx, client)
+	}
+
+	return debug(ctx, client, repairs(away)...)
+}
+
+// A rebind pings each relay connection and, when no answer comes, closes whichever one the relay has by then.
+// So a connection that is to go has to be gone before the rebind.
+func repairs(away time.Duration) []string {
+	if away >= relaysStaleAfter {
+		return []string{"break-derp-conns", "rebind", "restun"}
+	}
+
+	return []string{"rebind", "restun"}
+}
+
+// The first packets after the app was suspended go out before anyone can wake the node, into connections iOS
+// has closed. If the session with the Mac is over too, a handshake is lost that way, and WireGuard sends none
+// for the next five seconds. Only a peer that starts over forgets that wait. Switching the node off and on
+// starts all of them over, and keeps its login and what it knows of the tailnet.
+func (n *node) reconnect(ctx context.Context, client *local.Client) error {
+	if err := want(ctx, client, false); err != nil {
 		return err
 	}
 
-	if away >= relaysStaleAfter {
-		if err := client.DebugAction(ctx, "break-derp-conns"); err != nil {
+	// The status follows the node a little later, and until it has, the node still passes for running.
+	left := n.await(reconnectWithin, func(now Status) bool { return now.State != stateRunning })
+	rebound := debug(ctx, client, "rebind")
+
+	if err := want(ctx, client, true); err != nil {
+		return err
+	}
+
+	running := n.await(reconnectWithin, func(now Status) bool { return now.State == stateRunning })
+
+	return errors.Join(left, rebound, running)
+}
+
+func (n *node) await(within time.Duration, reached func(Status) bool) error {
+	deadline := time.Now().Add(within)
+	generation, status := n.watch(0, 0)
+
+	for !reached(status) {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return errNotInTime
+		}
+		generation, status = n.watch(generation, left)
+	}
+
+	return nil
+}
+
+func want(ctx context.Context, client *local.Client, running bool) error {
+	_, err := client.EditPrefs(ctx, &ipn.MaskedPrefs{
+		Prefs:          ipn.Prefs{WantRunning: running},
+		WantRunningSet: true,
+	})
+
+	return err
+}
+
+func debug(ctx context.Context, client *local.Client, actions ...string) error {
+	for _, action := range actions {
+		if err := client.DebugAction(ctx, action); err != nil {
 			return err
 		}
 	}
 
-	return client.DebugAction(ctx, "restun")
+	return nil
 }
 
 func (n *node) watch(after uint64, within time.Duration) (uint64, Status) {

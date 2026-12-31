@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import {
+  feedShown,
   useActivityFeed,
   useChatsFeed,
   useModelsFeed,
@@ -53,7 +54,8 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
   const watch = useWatchLimit();
   const chats = useChatsFeed(connection, watch.limit);
   const kept = useKeptChats(chats, watch.limit);
-  const shownChats = chats.status === "ready" ? chats.data : kept;
+  const [beforePaging, setBeforePaging] = useState<WatchedChats>();
+  const shownChats = feedShown(chats) ?? beforePaging ?? kept;
   const activity = useActivityFeed(connection);
   const workspaces = useWorkspacesFeed(connection);
   const models = useModelsFeed(connection);
@@ -82,7 +84,10 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
         workspaces,
         models,
         limit: watch.limit,
-        loadMore: () => watch.loadMore(chats),
+        loadMore: () => {
+          if (chats.status === "ready") setBeforePaging(chats.data);
+          watch.loadMore(chats);
+        },
         warmer,
       }}
     >

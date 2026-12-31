@@ -9,7 +9,7 @@ public final class NyteTailscaleModule: Module {
   public func definition() -> ModuleDefinition {
     Name("NyteTailscale")
 
-    Events("onStatus")
+    Events("onStatus", "onReturn")
 
     OnCreate { [weak self] in
       self?.watcher.start { [weak self] status in
@@ -21,6 +21,11 @@ public final class NyteTailscaleModule: Module {
       self.watcher.cancel()
     }
 
+    // React Native first tells JavaScript of a return once the app is active, about 250 ms later.
+    OnAppEntersForeground {
+      self.sendEvent("onReturn")
+    }
+
     Function("status") {
       TailnetCore.status().payload
     }
@@ -30,6 +35,7 @@ public final class NyteTailscaleModule: Module {
     }.runOnQueue(control)
 
     AsyncFunction("stop") {
+      TailnetLaunch.forget()
       TailnetCore.stop()
     }.runOnQueue(control)
 
@@ -52,8 +58,13 @@ public final class NyteTailscaleModule: Module {
     }.runOnQueue(control)
 
     AsyncFunction("signOut") {
+      TailnetLaunch.forget()
       try TailnetCore.logout()
     }.runOnQueue(control)
+
+    Function("forgetLaunch") {
+      TailnetLaunch.forget()
+    }
 
     AsyncFunction("probe") { (url: URL) async -> Int? in
       await TailnetProbe.status(of: url)

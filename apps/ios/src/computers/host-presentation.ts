@@ -37,6 +37,8 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
   let openedAt: number | undefined;
   let flapped = false;
   let sawLoss = true;
+  let lossShown = true;
+  let everLive = false;
   let shown: HostPresentation = {
     status: { kind: "connecting", shown: false },
     since: lostAt,
@@ -52,12 +54,15 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
   const present = (raw: HostStatus, now: number): HostStatus => {
     if (lostAt === undefined) return raw;
     const lostFor = behind ? 0 : now - clockFrom(lostAt);
+    const gaveUp = shown.status.kind === "away" && shown.status.phase === "unreachable";
     const loss: HostStatus =
       lostFor < STATUS_GRACE_MS
         ? shown.status
-        : raw.kind === "connecting"
-          ? raw
-          : { kind: "away", phase: lostFor < UNREACHABLE_MS ? "reconnecting" : "unreachable" };
+        : lostFor >= UNREACHABLE_MS && (raw.kind !== "connecting" || gaveUp)
+          ? { kind: "away", phase: "unreachable" }
+          : everLive
+            ? { kind: "away", phase: "reconnecting" }
+            : { kind: "connecting", shown: true };
 
     switch (raw.kind) {
       case "live":
@@ -92,6 +97,11 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
         flapped = false;
         sawLoss = false;
       }
+    } else if (lossShown && openedAt !== undefined && shown.status.kind === "live") {
+      openedAt = undefined;
+      lostAt = now;
+      flapped = false;
+      lossShown = false;
     } else {
       flapped ||= openedAt !== undefined && lostAt !== undefined;
       openedAt = undefined;
@@ -99,6 +109,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
     }
 
     const presented = present(raw, now);
+    everLive ||= presented.kind === "live";
     const status: HostStatus =
       unconfirmed && presented.kind === "live" ? { kind: "syncing" } : presented;
     const next: HostPresentation = {
@@ -107,6 +118,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
       server: state.kind === "open" ? state.server.name : shown.server,
     };
     sawLoss ||= statusShown(status);
+    lossShown ||= statusShown(status);
     clearTimeout(timer);
     if (lostAt !== undefined) {
       const due = [clockFrom(lostAt) + STATUS_GRACE_MS, clockFrom(lostAt) + UNREACHABLE_MS];

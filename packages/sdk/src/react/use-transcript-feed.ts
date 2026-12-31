@@ -146,6 +146,10 @@ function setFolded(connection: Connection, chatId: IdChat, brief: boolean, value
   chats.set(key, value);
 }
 
+function callsEnded(steps: readonly ChatsStep[]): boolean {
+  return steps.every((step) => step.kind !== "tool" || step.outcome !== undefined);
+}
+
 function foldSteps(held: Folded | undefined, turn: ChatsTurn): Folded {
   const sent = turn.steps;
   const firstStep = sent[0];
@@ -155,7 +159,7 @@ function foldSteps(held: Folded | undefined, turn: ChatsTurn): Folded {
       ? -1
       : held.everyStepSent.findIndex((step) => step.key === first);
 
-  return at < 0 || held === undefined
+  return at < 0 || held === undefined || !callsEnded(held.everyStepSent.slice(0, at))
     ? { turn: turn.id, sent, everyStepSent: sent, earlier: turn.earlier_steps }
     : {
         turn: turn.id,
@@ -202,6 +206,11 @@ function pagedFeed(
   return state;
 }
 
+interface OlderPage {
+  readonly turn: IdEntry;
+  readonly cursor: string;
+}
+
 interface ScopedOlder {
   readonly connection: Connection;
   readonly chatId: IdChat;
@@ -226,6 +235,8 @@ export function useTurnSteps(
     entries: EMPTY_OLDER,
   }));
   const requested = useRef(new Set<string>());
+  const running = useRef(new Map<string, OlderPage>());
+  const seen = useRef(latest);
   const abortRef = useRef<AbortController | undefined>(undefined);
 
   const older =
@@ -251,8 +262,10 @@ export function useTurnSteps(
   useEffect(() => {
     const controller = new AbortController();
     const activeRequests = requested.current;
+    const runningPages = running.current;
     abortRef.current = controller;
     activeRequests.clear();
+    runningPages.clear();
 
     let wasOpen = connection.state.get().kind === "open";
     const unsub = connection.state.subscribe(() => {
@@ -282,7 +295,7 @@ export function useTurnSteps(
 
   const { work, pending, pendingKey } = useMemo(() => {
     const nextWork = new Map<IdEntry, FeedState<ChatsWorkChange>>();
-    const nextPending: { readonly turn: IdEntry; readonly cursor: string }[] = [];
+    const nextPending: OlderPage[] = [];
 
     for (let i = 0; i < turns.length; i++) {
       const turn = turns[i];
@@ -315,7 +328,11 @@ export function useTurnSteps(
     const key = olderKey(turn, cursor, brief);
     const controller = abortRef.current ?? new AbortController();
     const signal = controller.signal;
+    const asked = seen.current;
 
+    const readAgainLater = (): void => {
+      if (turn === seen.current?.id) running.current.set(key, { turn, cursor });
+    };
     const settle = (state: FeedState<ChatsWorkChange>): void => {
       if (signal.aborted) return;
       setOlderState((current) => {
@@ -323,6 +340,7 @@ export function useTurnSteps(
           current.connection === connection && current.chatId === chatId
             ? current.entries
             : EMPTY_OLDER;
+        if (state.status === "error" && base.get(key)?.status === "ready") return current;
         return { connection, chatId, entries: new Map(base).set(key, state) };
       });
     };
@@ -331,19 +349,22 @@ export function useTurnSteps(
     return readPages(connection, chatId, turn, cursor, brief, signal).then(
       (data) => {
         const page: FeedState<ChatsWorkChange> = { status: "ready", data };
-        const settled = data.steps.every(
-          (step) => step.kind !== "tool" || step.outcome !== undefined,
-        );
-        if (settled && !signal.aborted) {
+        const ended = callsEnded(data.steps);
+        if (ended && !signal.aborted) {
           const kept = keptPages.get(connection) ?? new Map<string, FeedState<ChatsWorkChange>>();
           keptPages.set(connection, kept.set(key, page));
           const [oldest = key] = kept.keys();
           if (kept.size > MAX_KEPT_PAGES) kept.delete(oldest);
         }
         settle(page);
+        if (ended || signal.aborted) return;
+        if (seen.current !== asked) return read(turn, cursor);
+        readAgainLater();
       },
       (cause: unknown) => {
         requested.current.delete(key);
+        if (signal.aborted) return;
+        readAgainLater();
         settle({
           status: "error",
           message: cause instanceof Error ? cause.message : String(cause),
@@ -362,6 +383,15 @@ export function useTurnSteps(
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- pendingKey names every pending read.
   }, [connection, chatId, brief, pendingKey]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- Reads a page again while one of its calls runs, since the turn's own steps no longer say how that call ended.
+  useEffect(() => {
+    seen.current = latest;
+    const pages = [...running.current.values()];
+    running.current.clear();
+    for (const page of pages) void read(page.turn, page.cursor);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- each change of the latest turn asks once.
+  }, [latest]);
 
   const loadEarlier = async (turn: IdEntry): Promise<void> => {
     const shown = work.get(turn);

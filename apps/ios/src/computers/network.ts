@@ -1,4 +1,5 @@
 import { AppState } from "react-native";
+import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import { networkPaths } from "../../modules/nyte-network/src/nyte-network.ts";
 import { recoveries } from "./recoveries.ts";
 import { createResume } from "./resume.ts";
@@ -43,6 +44,8 @@ networkPaths.addListener("onChange", (path) => {
   for (const listener of listeners) listener();
   resume.path(path);
 });
+
+nyteTailscale.addListener("onReturn", () => resume.returning());
 
 AppState.addEventListener("change", (state) => {
   resume.appState(state);

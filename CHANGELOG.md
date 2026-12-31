@@ -96,7 +96,15 @@
 - When you come back to Nyte, a chat is no longer marked read, and its timers no longer run, until your Mac has answered. Before, what was on screen counted as live while the connection was still being checked.
 - Settings lists a plan's limits once when two providers read the same plan, such as Claude Code and Anthropic signed in to one account.
 - `/rename` and a title renames the chat. Without a title it asks for one.
+- With Nyte's own Tailscale, the app connects to your Mac while it is still opening, so the chat list is up to date sooner.
+- A chat no longer shows a tool call as running after it has ended. A call that ended while the phone was away could stay that way until the app was restarted.
+- When the server fails to send the chat list or a chat, the phone keeps what it last showed and asks again after 5 seconds. Before, it went back to the copy saved when the app or the chat was opened, and stayed there until the connection dropped. Loading more chats no longer goes back to that copy either.
+- The status names a lost connection once, instead of going from Connecting to Reconnecting and back, and a short drop right after a reconnect isn't shown.
+- Coming back to Nyte over a slow connection no longer opens a second connection beside one that works.
+- Coming back to Nyte after a while reconnects sooner: the app starts as iOS brings it back, not once it is active, and dials once.
 - A chat with long tool work opens and catches up with far less data: the steps of ended turns that the chat doesn't draw are read when you open them in Activity. It needs a Mac on this version or later.
+- With Nyte's own Tailscale, coming back after a minute or more no longer waits about five seconds for the Mac. The first message to it was often lost, and the next went out five seconds later.
+- The message field says what is wrong with the connection, such as **Can't reach** or **Sign in**. It said **Offline** for all of them, also when the phone was online.
 
 ### Server
 

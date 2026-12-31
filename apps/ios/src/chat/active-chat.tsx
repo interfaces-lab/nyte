@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useState, useSyncExternalStore } from "r
 import type { ReactNode } from "react";
 import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
 import {
+  feedShown,
   useCanvasesFeed,
   useTranscriptTurns,
   useTurnsFeed,
@@ -146,7 +147,9 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
   const waiting = unsent.some(
     (message) => message.create !== undefined && message.state !== "sent",
   );
-  const feed = useTurnsFeed(connection, waiting ? undefined : chat, 0, { brief: true });
+  const feed = useTurnsFeed(connection, waiting ? undefined : chat, 0, {
+    brief: true,
+  });
   const { withdrawn } = feed.status === "ready" ? feed.data : {};
   const records = store.data;
 
@@ -158,7 +161,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
   }, [chat, connection, records, withdrawn]);
 
   const kept = useKeptTranscript(chat, feed);
-  const snapshot = feed.status === "ready" ? feed.data : kept;
+  const snapshot = feedShown(feed) ?? kept;
   const shown = useTranscriptTurns(connection, chat, snapshot, { brief: true });
   const { work } = useTurnSteps(connection, chat, shown.turns, { brief: true });
   const live = snapshot?.live;

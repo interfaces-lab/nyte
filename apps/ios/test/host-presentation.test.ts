@@ -162,7 +162,7 @@ describe("the host's presentation", () => {
     expect(studio.seen).toHaveLength(2);
   });
 
-  it("ends a shown loss the moment the connection opens, and shows the next drop at once", () => {
+  it("ends a shown loss the moment the connection opens, and stays quiet through a short drop after it", () => {
     const studio = settled();
     studio.state.set(away());
     vi.advanceTimersByTime(STATUS_GRACE_MS);
@@ -170,15 +170,40 @@ describe("the host's presentation", () => {
 
     studio.state.set(OPEN);
     expect(studio.status()).toEqual({ kind: "live" });
+    const publishes = studio.publishes();
 
     vi.advanceTimersByTime(200);
-    studio.state.set(away());
-    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
-    studio.state.set(OPEN);
-    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
-    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
-    vi.advanceTimersByTime(1);
+    blip(studio.state);
+    vi.advanceTimersByTime(HELD_MS);
     expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.publishes()).toBe(publishes);
+  });
+
+  it("says one thing through a first connection that takes several dials, then that the host can't be reached", () => {
+    const studio = host();
+    const said: string[] = [];
+    studio.store.subscribe(() => said.push(statusCopy(studio.status(), "Studio").label));
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    studio.state.set(away());
+    studio.gate.set({ kind: "starting" });
+    vi.advanceTimersByTime(500);
+    studio.gate.set({ kind: "ready" });
+    vi.advanceTimersByTime(UNREACHABLE_MS);
+
+    expect(said).toEqual(["Connecting\u2026", "Can\u2019t reach"]);
+  });
+
+  it("keeps one word for a lost host while Tailscale starts again under it", () => {
+    const studio = settled();
+    const said: string[] = [];
+    studio.store.subscribe(() => said.push(statusCopy(studio.status(), "Studio").label));
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    studio.gate.set({ kind: "starting" });
+    vi.advanceTimersByTime(500);
+    studio.gate.set({ kind: "ready" });
+
+    expect(said).toEqual(["Reconnecting\u2026"]);
   });
 
   it("shows refused and unstable at once, and offline only once the connection drops and stays down", () => {

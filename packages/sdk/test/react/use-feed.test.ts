@@ -2,6 +2,7 @@
 // @vitest-environment happy-dom
 import type { Connection, ConnectionState } from "../../src/connect/index.ts";
 import { cell } from "../../src/connect/live.ts";
+import { ServerError } from "../../src/server/client.ts";
 import type { ChatsListChange } from "../../src/server/client.ts";
 import type { Document } from "happy-dom";
 import { Activity, act, createElement } from "react";
@@ -599,6 +600,56 @@ describe("the shared feed pool", () => {
     await act(async () => pool.opened[1]?.stream.push({ chats: [] }));
     expect(seen.at(-1)).toBe("ready");
     await act(async () => root.unmount());
+  });
+
+  it("a feed that failed inside the server keeps what it last showed, and follows again by itself while the connection stays up", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { connection, opened } = poolConnection();
+      const seen: FeedState<ChatsListChange>[] = [];
+      function Probe() {
+        seen.push(useChatsFeed(connection));
+        return null;
+      }
+      const root = createRoot(document.createElement("div"));
+      await act(async () => root.render(createElement(Probe)));
+      await act(async () => opened[0]?.stream.push({ chats: [{ id: "chat_a" }] }));
+      await act(async () =>
+        opened[0]?.stream.fail(new ServerError("internal", "database is locked")),
+      );
+      expect(seen.at(-1)).toMatchObject({
+        status: "error",
+        last: { chats: [{ id: "chat_a" }] },
+      });
+
+      await act(async () => vi.advanceTimersByTime(5000));
+      expect(opened).toHaveLength(2);
+      await act(async () => opened[1]?.stream.push({ chats: [{ id: "chat_b" }] }));
+      expect(seen.at(-1)).toMatchObject({ status: "ready", data: { chats: [{ id: "chat_b" }] } });
+      await act(async () => root.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a feed the server refused for good isn't asked for again on the same connection", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { connection, opened } = poolConnection();
+      function Probe() {
+        useTurnsFeed(connection, "chat_gone");
+        return null;
+      }
+      const root = createRoot(document.createElement("div"));
+      await act(async () => root.render(createElement(Probe)));
+      await act(async () => opened[0]?.stream.fail(new ServerError("not_found", "no such chat")));
+      await act(async () => vi.advanceTimersByTime(60_000));
+
+      expect(opened).toHaveLength(1);
+      await act(async () => root.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a git feed that failed says why, follows again by itself, and shows what it hears", async () => {

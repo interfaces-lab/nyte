@@ -15,14 +15,30 @@ import type {
   WorkspaceChange,
   WorkspacesWorkspaceList,
 } from "../server/client.ts";
+import { ServerError } from "../server/client.ts";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { whenSeen } from "./when-seen.ts";
 
 export type FeedState<T> =
   | { readonly status: "idle" }
-  | { readonly status: "loading" }
+  | { readonly status: "loading"; readonly last?: T }
   | { readonly status: "ready"; readonly data: T }
-  | { readonly status: "error"; readonly message: string };
+  | { readonly status: "error"; readonly message: string; readonly last?: T };
+
+/** What a feed shows: its data, or what it last had while it can't be followed. */
+export function feedShown<T>(feed: FeedState<T>): T | undefined {
+  switch (feed.status) {
+    case "idle":
+      return undefined;
+    case "ready":
+      return feed.data;
+    case "loading":
+    case "error":
+      return feed.last;
+    default:
+      return feed satisfies never;
+  }
+}
 
 interface KeyedFeed<T> {
   readonly key: string | undefined;
@@ -77,10 +93,10 @@ function keepRows<Row extends { readonly id: string }>(
 const IDLE_RETENTION_MS = 5 * 60_000;
 const MAX_RETAINED_IDLE = 16;
 const MAX_KEPT = 128;
-const GIT_RETRY_MS = 5000;
+const FAILED_RETRY_MS = 5000;
 const ENDED_EMPTY = "The watch ended before it sent anything.";
 
-type Retained = Pick<SharedEntry<never>, "listeners" | "dispose" | "restart">;
+type Retained = Pick<SharedEntry<never>, "listeners" | "dispose" | "restart" | "forget">;
 
 interface Retention {
   readonly all: Set<Retained>;
@@ -140,6 +156,7 @@ function retentionFor(connection: Connection): Retention {
         const lost = now.id === served.id ? retention.failed : retention.all;
 
         for (const entry of lost) {
+          if (now.id !== served.id) entry.forget();
           if (entry.listeners.size > 0) entry.restart();
           else entry.dispose();
         }
@@ -170,12 +187,26 @@ interface PoolRules<T> {
   readonly idle?: Idle;
   readonly paint?: Paint;
   readonly sequence?: (data: T) => number;
-  readonly retryMs?: number;
+  readonly retries?: "passing" | "every";
 }
 
 interface Follow<T> {
   readonly update: (data: T) => void;
-  readonly end: (message: string | undefined) => void;
+  readonly end: (failure: FeedFailure | undefined) => void;
+}
+
+interface FeedFailure {
+  readonly message: string;
+  readonly passing: boolean;
+}
+
+function feedFailure(cause: unknown): FeedFailure {
+  return {
+    message: cause instanceof Error ? cause.message : String(cause),
+    passing:
+      cause instanceof ServerError &&
+      (cause.code === "internal" || cause.code === "unknown" || cause.code === "unavailable"),
+  };
 }
 
 function follow<T>(
@@ -195,7 +226,7 @@ function follow<T>(
       if (!controller.signal.aborted) end(undefined);
     } catch (cause: unknown) {
       if (controller.signal.aborted) return;
-      end(cause instanceof Error ? cause.message : String(cause));
+      end(feedFailure(cause));
     }
   })();
   return () => controller.abort();
@@ -210,6 +241,7 @@ interface SharedEntry<T> {
   readonly rest: () => void;
   readonly resume: () => void;
   readonly restart: () => void;
+  readonly forget: () => void;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -224,7 +256,7 @@ interface FeedPool<T> {
 
 function createFeedPool<T>(
   openStream: OpenStream<T>,
-  { idle = "open", paint = "always", sequence = () => 0, retryMs }: PoolRules<T> = {},
+  { idle = "open", paint = "always", sequence = () => 0, retries = "passing" }: PoolRules<T> = {},
 ): FeedPool<T> {
   const byConnection = new WeakMap<Connection, Map<string, SharedEntry<T>>>();
 
@@ -245,19 +277,24 @@ function createFeedPool<T>(
     };
     const held = (): T | undefined =>
       entry.state.status === "ready" ? entry.state.data : undefined;
+    const keeping = (): { readonly last?: T } => {
+      const last = feedShown(entry.state);
+
+      return last === undefined ? {} : { last };
+    };
     const start = (): void => {
       stop();
       clearTimeout(retry);
       entry.stream = "open";
       stop = follow((signal) => openStream(connection, target, signal, held()), held, {
         update: (data) => entry.write(data, "watch"),
-        end: (message) => {
+        end: (failure) => {
           entry.stream = "ended";
-          if (message !== undefined) {
+          if (failure !== undefined) {
             retention.failed.add(entry);
-            set({ status: "error", message });
-            if (retryMs !== undefined && entry.listeners.size > 0) {
-              retry = setTimeout(start, retryMs);
+            set({ status: "error", message: failure.message, ...keeping() });
+            if ((failure.passing || retries === "every") && entry.listeners.size > 0) {
+              retry = setTimeout(start, FAILED_RETRY_MS);
               unref(retry);
             }
           } else if (entry.state.status === "loading") {
@@ -313,8 +350,12 @@ function createFeedPool<T>(
       },
       restart: () => {
         retention.failed.delete(entry);
-        set(LOADING);
+        const kept = keeping();
+        set(kept.last === undefined ? LOADING : { status: "loading", ...kept });
         start();
+      },
+      forget: () => {
+        entry.state = LOADING;
       },
     };
     entries.set(target, entry);
@@ -437,7 +478,7 @@ const workspacesPool = createFeedPool<WorkspacesWorkspaceList>((connection, _, s
 );
 const gitPool = createFeedPool<WorkspaceChange>(
   (connection, folder, signal) => connection.watch("git.watch", { folder }, { signal }),
-  { retryMs: GIT_RETRY_MS },
+  { retries: "every" },
 );
 
 export function subscribeSnapshot<T>(
@@ -451,8 +492,8 @@ export function subscribeSnapshot<T>(
       last = data;
       onUpdate({ status: "ready", data });
     },
-    end: (message) => {
-      if (message !== undefined) onUpdate({ status: "error", message });
+    end: (failure) => {
+      if (failure !== undefined) onUpdate({ status: "error", message: failure.message });
     },
   });
 }

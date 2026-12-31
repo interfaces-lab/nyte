@@ -598,6 +598,24 @@ test("a wake waits two round trips of this link before it dials a replacement, s
   connection.close();
 });
 
+test("a server that says hello as it connects doesn't make a slow link look instant to a wake", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    if (host.sockets.length === 1 && asked(socket, "server.version") === 1) {
+      socket.answer("0", INFO);
+    }
+    setTimeout(() => socket.answer(request.id, INFO), 160);
+  };
+  const connection = open(host.dial);
+  await tick(2000);
+  expect(connection.state.get().kind).toBe("open");
+
+  connection.wake();
+  await tick(5000);
+  expect(states(host.sockets)).toEqual([1]);
+  connection.close();
+});
+
 test("a resume gives up a dial from before the suspension and dials again at once, however young it is", async () => {
   const host = fakeHost();
   host.opens = false;

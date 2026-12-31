@@ -51,6 +51,23 @@ it("times each step from the return, keeps the first of each, and stops at the f
   );
 });
 
+it("counts the dials, and says which words were on screen until the feed", () => {
+  const log = createRecoveryLog(memory());
+  log.begin("launch", 0);
+  log.dialled();
+  vi.advanceTimersByTime(3000);
+  log.showed("Connecting\u2026");
+  log.dialled();
+  log.mark("feed");
+  log.showed("Offline");
+  log.dialled();
+
+  const kept = log.get().at(0);
+  expect(kept && describeRecovery(kept)).toBe(
+    "2026-12-21T10:00:00.000Z launch, dial 0 ms, feed 3000 ms, 2 dials, showed Connecting\u2026 at 3000 ms",
+  );
+});
+
 it("keeps the latest 50, and starts empty from text it can't read", () => {
   const log = createRecoveryLog(memory("{not json"));
   expect(log.get()).toEqual([]);

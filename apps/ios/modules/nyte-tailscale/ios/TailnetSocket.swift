@@ -7,12 +7,22 @@ final class TailnetSocket: SharedObject {
   private var draining = false
   private var buffered: [TailnetWebSocket.Event] = []
   private var socket: TailnetWebSocket?
+  private var early: TailnetEarlySocket?
 
   init(url: URL, subprotocol: String?, inflates: Bool) {
     super.init()
 
-    socket = TailnetWebSocket(url: url, subprotocol: subprotocol, inflates: inflates) { [weak self] event in
+    let handler: TailnetEarlySocket.Handler = { [weak self] event in
+      if inflates, case .opened = event {
+        TailnetLaunch.remember(url)
+      }
       self?.enqueueOrEmit(event)
+    }
+    if inflates, let early = TailnetLaunch.shared.claim(url) {
+      self.early = early
+      socket = early.hand(to: handler)
+    } else {
+      socket = TailnetWebSocket(url: url, subprotocol: subprotocol, inflates: inflates, handler: handler)
     }
   }
 

@@ -60,6 +60,7 @@ export declare class TailnetTransfer extends SharedObject<{
 
 declare class NyteTailscaleModule extends NativeModule<{
   onStatus(status: TailnetStatus): void;
+  onReturn(): void;
 }> {
   readonly TailnetSocket: typeof TailnetSocket;
   readonly TailnetTransfer: typeof TailnetTransfer;
@@ -69,6 +70,7 @@ declare class NyteTailscaleModule extends NativeModule<{
   wake(awayMs: number): Promise<void>;
   signIn(controlURL: string): Promise<"signedIn" | "cancelled">;
   signOut(): Promise<void>;
+  forgetLaunch(): void;
   probe(url: string): Promise<number | null>;
 }
 

@@ -256,6 +256,50 @@ test("the latest turn keeps the steps its snapshots moved past, without reading 
   shown.close();
 });
 
+function call(key: string, outcome?: "ok"): ChatsStep {
+  return { key, entry: key, created_at: AT, kind: "tool", ...(outcome && { outcome }) };
+}
+
+test("a call last seen running, which the window moved past while the phone was away, is read again and not kept as running", async () => {
+  const held = { turn_1: [step("s1"), call("c1"), call("c2")] };
+  const server = serving(held);
+  const outcomes = (shown: Awaited<ReturnType<typeof following>>) => {
+    const work = shown.seen.at(-1)?.work.get("turn_1");
+
+    return work?.status === "ready" ? work.data.steps.map((one) => one.outcome) : work?.status;
+  };
+  const before = await following(server.connection, [server.turn("turn_1")]);
+  expect(outcomes(before)).toEqual([undefined, undefined, undefined]);
+  before.close();
+
+  held.turn_1 = [step("s1"), call("c1", "ok"), call("c2", "ok"), step("s4")];
+  const after = await following(server.connection, [server.turn("turn_1")]);
+
+  expect(after.keys("turn_1")).toEqual(["s1", "c1", "c2", "s4"]);
+  expect(outcomes(after)).toEqual([undefined, "ok", "ok", undefined]);
+  after.close();
+});
+
+test("an older page with a call still running is read again when the turn moves on, keeps what it showed if that fails, and is left alone once the call ended", async () => {
+  const held = { turn_1: [call("c1"), step("s2"), step("s3")] };
+  const server = serving(held);
+  const shown = await following(server.connection, [server.turn("turn_1")]);
+  expect(server.befores()).toEqual(["work.list s2"]);
+
+  held.turn_1 = [call("c1", "ok"), step("s2"), step("s3")];
+  server.failing.add("s2");
+  await shown.show([server.turn("turn_1")]);
+  expect(shown.keys("turn_1")).toEqual(["c1", "s2", "s3"]);
+
+  await shown.show([server.turn("turn_1")]);
+  const work = shown.seen.at(-1)?.work.get("turn_1");
+  expect(work?.status === "ready" && work.data.steps[0]?.outcome).toBe("ok");
+
+  await shown.show([server.turn("turn_1")]);
+  expect(server.befores()).toEqual(["work.list s2", "work.list s2", "work.list s2"]);
+  shown.close();
+});
+
 test("a chat opened again shows the older pages it read in its first render, and reads none of them again", async () => {
   const server = serving({ turn_1: steps(7), turn_2: steps(5) });
   const turns = [server.turn("turn_1"), server.turn("turn_2")];

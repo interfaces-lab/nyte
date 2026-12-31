@@ -5,6 +5,7 @@ import { deleteItemAsync, getItem, setItemAsync } from "expo-secure-store";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import type { Connection, Dial, SavedHost } from "@nyte-ai/sdk/connect";
 import { connect } from "@nyte-ai/sdk/server";
+import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 import { attachmentUpload } from "../media/attachment-upload.ts";
 import { discardAttachment } from "../media/files-picker.ts";
 import { copyHostStore, openHostStore, wipeHostStore } from "../store/host-store.ts";
@@ -17,7 +18,7 @@ import type { Forwards } from "./forwards.ts";
 import { hostUpload, serverUrl } from "./host-http.ts";
 import { presentHost, selectLive } from "./host-presentation.ts";
 import type { HostPresentation, HostPresentationStore } from "./host-presentation.ts";
-import { hostUnavailableReason, statusCopy } from "./host-status.ts";
+import { hostUnavailableReason, statusCopy, statusShown } from "./host-status.ts";
 import type { HostStatus, StatusCopy } from "./host-status.ts";
 import { network } from "./network.ts";
 import { recoveries } from "./recoveries.ts";
@@ -70,15 +71,20 @@ AppState.addEventListener("change", (next) => {
 });
 network.onWake(() => running?.runtime.connection.wake());
 tailnet.subscribe(() => {
+  markNode();
   if (route === tailnet.snapshot().route) return;
   route = tailnet.snapshot().route;
   follow();
 });
 
+function markNode(): void {
+  if (tailnet.snapshot().status.state === "running") recoveries.mark("node");
+}
+
 export function controlDial(address: string): Dial {
   return webSocketDial(controlUrl(address), {
     create: (url) => {
-      recoveries.mark("dial");
+      recoveries.dialled();
       const socket = controlSocket(url);
       socket.addEventListener("open", () => recoveries.mark("socket"));
 
@@ -147,6 +153,7 @@ function follow(): void {
 
   if (hosts.kind !== "saved") {
     tailnet.settle(() => false);
+    tailnet.forgetLaunch();
     stopRunning();
     publish({ kind: "pairing", notice: hosts.kind === "none" ? undefined : UNREADABLE_NOTICE });
     return;
@@ -184,7 +191,10 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
   const dial = controlDial(host.address);
   const heardDial: Dial = (serve) => {
     const socket = dial(serve);
-    socket.addEventListener("message", () => presentation.heard());
+    socket.addEventListener("message", () => {
+      presentation.heard();
+      recoveries.mark("heard");
+    });
 
     return socket;
   };
@@ -193,6 +203,8 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
     ready: dialReady(tailnet, host.address),
     outbox: store.outbox,
     upload: attachmentUpload({
+      host: host.id,
+      remember: (uri, cacheKey, name, size) => nyteNative.rememberUpload(uri, cacheKey, name, size),
       url: (path) => serverUrl(host.address, path),
       put: hostUpload,
       discard: discardAttachment,
@@ -208,6 +220,10 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
 
   connection.state.subscribe(() => {
     if (connection.state.get().kind === "open") recoveries.mark("open");
+  });
+  presentation.subscribe(() => {
+    const { status } = presentation.get();
+    if (statusShown(status)) recoveries.showed(statusCopy(status, host.name).label);
   });
 
   const following = new AbortController();
@@ -285,6 +301,11 @@ const activeHost = {
     return () => listeners.delete(listener);
   },
 };
+
+if (network.foreground()) {
+  recoveries.begin("launch", 0);
+  markNode();
+}
 
 // WARNING: starting this from an effect draws an empty screen before the saved host's.
 void retryHostRestore();

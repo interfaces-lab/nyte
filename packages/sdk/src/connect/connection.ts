@@ -146,6 +146,7 @@ interface Dialed {
   readonly socket: ServerSocket;
   readonly server: Server;
   openedAt: number;
+  roundTripMs?: number;
   ended?: string;
 }
 
@@ -234,7 +235,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let openedAt = 0;
   let heardAt = -Infinity;
   let actionsWaitUntil = Date.now() + ACTION_WAIT_MS;
-  let roundTripMs = 0;
+  let currentLink: Dialed | undefined;
   let activeProbe: Probe | undefined;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   let gated = false;
@@ -311,16 +312,20 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     return link;
   };
 
-  const hello = (server: Server, signal: AbortSignal): Promise<ServerInfo> =>
-    Promise.race([server.hello, server.call("server.version", {}, { signal })]).catch(
-      (cause: unknown) => {
-        if (cause instanceof ServerError && cause.code === "denied" && !closed) {
-          state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
-          throw stopped();
-        }
-        throw cause;
-      },
-    );
+  const hello = (link: Dialed, signal: AbortSignal): Promise<ServerInfo> => {
+    const answered = link.server.call("server.version", {}, { signal }).then((info) => {
+      link.roundTripMs = Date.now() - link.openedAt;
+      return info;
+    });
+
+    return Promise.race([link.server.hello, answered]).catch((cause: unknown) => {
+      if (cause instanceof ServerError && cause.code === "denied" && !closed) {
+        state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
+        throw stopped();
+      }
+      throw cause;
+    });
+  };
 
   const refuseOther = (info: ServerInfo): void => {
     if (options.server === undefined || info.id === options.server) return;
@@ -332,10 +337,11 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     throw stopped();
   };
 
-  const adopt = ({ server, openedAt: linkOpenedAt }: Dialed, info: ServerInfo): void => {
+  const adopt = (link: Dialed, info: ServerInfo): void => {
+    const { server } = link;
     current = server;
+    currentLink = link;
     openedAt = Date.now();
-    roundTripMs = openedAt - linkOpenedAt;
     heardAt = -Infinity;
     clearTimeout(heartbeat);
     const beat = (): void => {
@@ -358,7 +364,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     );
     dialing = { started: Date.now(), quit, server };
     try {
-      const handshake = hello(server, quit.signal);
+      const handshake = hello(link, quit.signal);
       for (const waiter of dialWaiters) waiter.resolve(server);
       const info = await handshake;
       if (quit.signal.aborted) throw quit.signal.reason;
@@ -588,7 +594,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         const link = dialServer();
         next = link.server;
         replacement = next;
-        const info = await hello(next, quit.signal);
+        const info = await hello(link, quit.signal);
         if (!racing() || link.socket.readyState !== OPEN) {
           next.close();
           return;
@@ -618,6 +624,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         asked = Date.now();
         due = Infinity;
         answerBy(asked + (quietFor() >= WAKE_STALE_QUIET_MS ? WAKE_STALE_PROBE_MS : WAKE_PROBE_MS));
+        const roundTripMs = currentLink?.roundTripMs ?? WAKE_LONGEST_RACE_MS;
         const wait = Math.min(Math.max(WAKE_RACE_MS, 2 * roundTripMs), WAKE_LONGEST_RACE_MS);
         raceTimer = setTimeout(() => void race(), wait);
       },
