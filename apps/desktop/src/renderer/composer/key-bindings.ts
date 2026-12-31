@@ -19,7 +19,6 @@ export interface KeySituation {
   readonly editing: boolean;
   readonly empty: boolean;
   readonly steerQueued: boolean;
-  readonly answering: boolean;
   readonly menuOpen: boolean;
   readonly canStop: boolean;
   readonly canRecall: boolean;
@@ -35,7 +34,6 @@ export type KeyAction =
   | { readonly kind: "recall"; readonly direction: RecallDirection }
   | { readonly kind: "cancel-edit" }
   | { readonly kind: "swallow" }
-  | { readonly kind: "stop-answering" }
   | { readonly kind: "stop" };
 
 const PASS: KeyAction = { kind: "pass" };
@@ -91,8 +89,6 @@ export function composerKey(situation: KeySituation, key: KeyState): KeyAction {
 
   if (key.repeat) return { kind: "swallow" };
 
-  if (situation.answering) return { kind: "stop-answering" };
-
   return situation.canStop ? { kind: "stop" } : PASS;
 }
 
@@ -132,7 +128,6 @@ export function runningPreference(
 type ComposerSituation =
   | { readonly kind: "idle" }
   | { readonly kind: "running"; readonly preference: RunningMessagePreference }
-  | { readonly kind: "answering" }
   | { readonly kind: "editing-queued"; readonly delivery: Delivery }
   | { readonly kind: "editing-message" };
 
@@ -163,13 +158,6 @@ export function enterBehavior(situation: ComposerSituation, mac: boolean): Enter
             title: `Steer (Enter) · Queue (${modifier}Enter)`,
             placeholder: "Steer without stopping",
           };
-    case "answering":
-      return {
-        ...send,
-        label: "Send Answer",
-        title: "Send Answer (Enter)",
-        placeholder: "Answer in your own words",
-      };
     case "editing-queued":
       return {
         ...send,

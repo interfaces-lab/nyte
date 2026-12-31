@@ -17,7 +17,6 @@ import {
   settle,
   snapshot,
   submit,
-  turnFor,
   typeInComposer,
 } from "./chat-screen-kit.tsx";
 import type { Fake } from "./chat-screen-kit.tsx";
@@ -61,13 +60,89 @@ function question(multiple: boolean): ChatScreenProps["activityRecords"][number]
   };
 }
 
-async function choose(host: HTMLElement, label: string): Promise<void> {
+function choice(host: HTMLElement, label: string): HTMLInputElement {
   const input = [...host.querySelectorAll<HTMLLabelElement>("label")]
     .find((candidate) => candidate.textContent?.startsWith(label))
     ?.querySelector("input");
 
   if (input === undefined || input === null) throw new Error(`no choice ${label}`);
+
+  return input;
+}
+
+async function choose(host: HTMLElement, label: string): Promise<void> {
+  const input = choice(host, label);
   await act(async () => input.click());
+}
+
+function typedField(host: HTMLElement): HTMLInputElement {
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Type your answer"]');
+
+  if (field === null) throw new Error("no Type your answer field");
+
+  return field;
+}
+
+function typedMark(host: HTMLElement): HTMLInputElement {
+  const mark = host.querySelector<HTMLInputElement>('input[aria-label="Your answer"]');
+
+  if (mark === null) throw new Error("no mark on Type your answer");
+
+  return mark;
+}
+
+async function typeOwn(host: HTMLElement, text: string): Promise<void> {
+  const field = typedField(host);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
+
+async function focus(element: HTMLElement): Promise<void> {
+  await act(async () => element.focus());
+  await settle();
+}
+
+async function key(init: KeyboardEventInit): Promise<void> {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+    );
+  });
+  await settle();
+}
+
+function pointed(): string | undefined {
+  const active = document.activeElement;
+
+  if (active?.getAttribute("placeholder") === "Type your answer") return "typed";
+
+  return (
+    active?.closest("label")?.querySelector('[data-slot="questionnaire-choice-label"] > span')
+      ?.textContent ?? undefined
+  );
+}
+
+function questionText(host: HTMLElement): string | null | undefined {
+  return host.querySelector('[data-part="ask/question"] h2')?.textContent;
+}
+
+function twoQuestions(
+  first: { readonly multiple?: boolean } = {},
+): ChatScreenProps["activityRecords"][number] {
+  return {
+    ...question(false),
+    questions: [
+      {
+        question: "Which database?",
+        options: [{ label: "Postgres" }, { label: "SQLite" }],
+        ...first,
+      },
+      { question: "Which region?", options: [{ label: "East" }, { label: "West" }] },
+    ],
+  };
 }
 
 function submitButton(host: HTMLElement): HTMLButtonElement {
@@ -84,33 +159,20 @@ function acted(fake: Fake): unknown[] {
 
 const ORDINARY = "Add a follow-up";
 
-async function typeAnswer(host: HTMLElement, text: string): Promise<void> {
-  await press(buttonNamed(host, "Type Answer"));
-  await typeInComposer(host, text);
-}
-
-async function escape(host: HTMLElement): Promise<void> {
-  await act(async () => {
-    composerField(host).dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-  });
-  await settle();
-}
-
 function sent(fake: Fake): unknown[] {
   return fake.calls
     .filter((call) => call.method === "chats.send")
     .map((call) => call.params["text"]);
 }
 
-test("without Type Answer every message is an ordinary one, and the question stays open", async () => {
+test("while a question is open the composer stays the follow-up composer, and every message is an ordinary one", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
   const host = await render(fake);
   await typeInComposer(host, "Then write the");
   await rerender(host, fake, { activityRecords: [question(false)] });
 
   expect(composerField(host).textContent).toBe("Then write the");
+  expect(() => buttonNamed(host, "Type Answer")).toThrow();
   for (const message of ["Then write the release notes.", "Postgres 17 on the old box"]) {
     await typeInComposer(host, message);
     expect(buttonNamed(host, "Send Message")).toBeDefined();
@@ -121,60 +183,66 @@ test("without Type Answer every message is an ordinary one, and the question sta
   expect(acted(fake)).toEqual([]);
   expect(host.querySelector('[data-testid="activity-card"]')).not.toBeNull();
   expect(composerField(host).dataset["placeholder"]).toBe(ORDINARY);
+  expect(mainComposer(host).textContent).not.toContain("Answering");
 });
 
-test("Type Answer makes the composer say it answers, and once the answer is sent it is for messages again", async () => {
+test("Type your answer is the last choice: typing picks it, and Submit sends it without touching the message", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
   const host = await render(fake);
   await typeInComposer(host, "Then write the");
   await rerender(host, fake, { activityRecords: [question(false)] });
 
-  await press(buttonNamed(host, "Type Answer"));
-  expect(composerField(host).textContent).toBe("");
-  expect(composerField(host).dataset["placeholder"]).toBe("Answer in your own words");
-  await typeInComposer(host, "  DuckDB  ");
-  expect(mainComposer(host).textContent).toContain("Answering the question");
-  expect(buttonNamed(host, "Send Answer")).toBeDefined();
-  await submit(mainComposer(host));
+  const choices = host.querySelector('[data-slot="questionnaire-choices"]');
+  expect(choices?.lastElementChild?.contains(typedField(host))).toBe(true);
+  expect(typedMark(host).checked).toBe(false);
+
+  await typeOwn(host, "  DuckDB  ");
+  expect(typedMark(host).checked).toBe(true);
+  await press(submitButton(host));
 
   expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["DuckDB"]] }]);
   expect(sent(fake)).toEqual([]);
   expect(composerField(host).textContent).toBe("Then write the");
-  expect(mainComposer(host).textContent).not.toContain("Answering the question");
-
-  await rerender(host, fake, { activityRecords: [{ ...question(false), id: "run_1/question_2" }] });
-  await typeInComposer(host, "Then write the release notes.");
-  await submit(mainComposer(host));
-  expect(sent(fake)).toEqual(["Then write the release notes."]);
-  expect(acted(fake)).toHaveLength(1);
 });
 
-test("Escape turns an answer being typed into an ordinary message, after the one set aside", async () => {
+test("a typed answer replaces a single choice, a choice replaces it, and going back to the typed answer picks it again", async () => {
+  const typedLast = fakeConnection({ snapshot: snapshot() });
+  const typedHost = await render(typedLast, { activityRecords: [question(false)] });
+  await choose(typedHost, "SQLite");
+  await typeOwn(typedHost, "DuckDB");
+  expect(choice(typedHost, "SQLite").checked).toBe(false);
+  await press(submitButton(typedHost));
+
+  const chosenLast = fakeConnection({ snapshot: snapshot() });
+  const chosenHost = await render(chosenLast, { activityRecords: [question(false)] });
+  await typeOwn(chosenHost, "DuckDB");
+  await choose(chosenHost, "SQLite");
+  expect(typedField(chosenHost).value).toBe("DuckDB");
+  expect(typedMark(chosenHost).checked).toBe(false);
+  await focus(typedField(chosenHost));
+  expect(typedMark(chosenHost).checked).toBe(true);
+  expect(choice(chosenHost, "SQLite").checked).toBe(false);
+  await choose(chosenHost, "SQLite");
+  await press(submitButton(chosenHost));
+
+  expect(acted(typedLast)).toEqual([{ id: QUESTION, answers: [["DuckDB"]] }]);
+  expect(acted(chosenLast)).toEqual([{ id: QUESTION, answers: [["SQLite"]] }]);
+});
+
+test("a typed answer joins the choices of a multiple-choice question", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
-  const host = await render(fake);
-  await typeInComposer(host, "Then write the notes.");
-  await rerender(host, fake, { activityRecords: [question(false)] });
-  await typeAnswer(host, "And bump the version.");
-  await escape(host);
+  const host = await render(fake, { activityRecords: [question(true)] });
 
-  expect(acted(fake)).toEqual([]);
-  expect(host.querySelector('[data-testid="activity-card"]')).not.toBeNull();
-  expect(composerField(host).textContent).toContain("Then write the notes.");
-  expect(composerField(host).textContent).toContain("And bump the version.");
-  expect(submitButton(host).getAttribute("aria-disabled") ?? submitButton(host).disabled).not.toBe(
-    false,
-  );
-  await submit(mainComposer(host));
-  expect(sent(fake)).toEqual(["Then write the notes.\n\nAnd bump the version."]);
-  expect(acted(fake)).toEqual([]);
+  await choose(host, "Postgres");
+  await typeOwn(host, "DuckDB");
+  expect(typedMark(host).type).toBe("checkbox");
+  expect(typedMark(host).checked).toBe(true);
+  await press(submitButton(host));
 
-  await press(buttonNamed(host, "Type Answer"));
-  expect(composerField(host).textContent).toBe("");
-  await press(buttonNamed(host, "Stop Answering"));
-  expect(composerField(host).dataset["placeholder"]).toBe(ORDINARY);
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres", "DuckDB"]] }]);
 });
 
-test("the composer goes on answering through a questionnaire, one question after the other", async () => {
+test("each question keeps its own typed answer", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
   const host = await render(fake, {
     activityRecords: [
@@ -185,96 +253,155 @@ test("the composer goes on answering through a questionnaire, one question after
     ],
   });
 
-  await typeInComposer(host, "orders");
-  await submit(mainComposer(host));
-  expect(mainComposer(host).textContent).toContain("Answering the question");
-  await typeInComposer(host, "East");
-  await submit(mainComposer(host));
+  await typeOwn(host, "orders");
+  await press(buttonNamed(host, "Next"));
+  expect(typedField(host).value).toBe("");
+  await typeOwn(host, "East");
+  await press(buttonNamed(host, "Back"));
+  expect(typedField(host).value).toBe("orders");
+  await press(buttonNamed(host, "Next"));
+  await press(submitButton(host));
 
   expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["orders"], ["East"]] }]);
-  expect(sent(fake)).toEqual([]);
 });
 
-test("while the agent waits for an answer, the composer says a message waits too", async () => {
-  const ran = snapshot([], [turnFor("Set up the database.", "a")]);
-  const waiting = (on?: "owner" | "subagent"): Fake =>
-    fakeConnection({
-      snapshot: {
-        ...ran,
-        runs: ran.runs.map((run) => ({
-          ...run,
-          status: "running" as const,
-          ...(on === undefined ? {} : { waiting: { on } }),
-        })),
-      },
-    });
-  const says = async (fake: Fake, record: ReturnType<typeof question>): Promise<boolean> => {
-    const host = await render(fake, { chats: [agent], activityRecords: [record] });
-    await press(buttonNamed(host, "Stop Answering"));
-
-    return mainComposer(host).textContent.includes(
-      "Messages wait while the agent waits for your answer.",
-    );
-  };
-  const asked = question(false);
-
-  expect(await says(waiting("owner"), asked)).toBe(true);
-  expect(await says(waiting(), { ...asked, late: true })).toBe(false);
-  expect(await says(waiting("subagent"), { ...asked, chat: agent.id })).toBe(true);
-  expect(await says(waiting("subagent"), { ...asked, chat: agent.id, late: true })).toBe(false);
-  expect(await says(waiting(), { ...asked, chat: agent.id })).toBe(false);
-});
-
-test("an answer typed in the composer replaces a single choice, and a choice replaces it", async () => {
-  const typedLast = fakeConnection({ snapshot: snapshot() });
-  const typedHost = await render(typedLast, { activityRecords: [question(false)] });
-  await choose(typedHost, "SQLite");
-  await typeAnswer(typedHost, "DuckDB");
-  await submit(mainComposer(typedHost));
-
-  const chosenLast = fakeConnection({ snapshot: snapshot() });
-  const chosenHost = await render(chosenLast, { activityRecords: [question(false)] });
-  await typeInComposer(chosenHost, "DuckDB");
-  await choose(chosenHost, "SQLite");
-  expect(composerField(chosenHost).textContent).toBe("");
-  expect(composerField(chosenHost).dataset["placeholder"]).toBe(ORDINARY);
-  await press(submitButton(chosenHost));
-
-  expect(acted(typedLast)).toEqual([{ id: QUESTION, answers: [["DuckDB"]] }]);
-  expect(acted(chosenLast)).toEqual([{ id: QUESTION, answers: [["SQLite"]] }]);
-});
-
-test("an answer typed in the composer joins the choices of a multiple-choice question", async () => {
+test("Up and Down move the pointer through the choices and Type your answer without picking, and number keys still pick", async () => {
   const fake = fakeConnection({ snapshot: snapshot() });
-  const host = await render(fake, { activityRecords: [question(true)] });
+  const host = await render(fake, { activityRecords: [question(false)] });
+  await focus(choice(host, "Postgres"));
 
-  await choose(host, "Postgres");
-  await typeInComposer(host, "DuckDB");
-  await submit(mainComposer(host));
+  const moves: (string | undefined)[] = [];
+  for (const arrow of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+    await key({ key: arrow });
+    moves.push(pointed());
+  }
 
-  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["Postgres", "DuckDB"]] }]);
+  expect(moves).toEqual(["SQLite", "typed", "Postgres", "typed", "SQLite"]);
+  expect(choice(host, "Postgres").checked).toBe(false);
+  expect(choice(host, "SQLite").checked).toBe(false);
+  expect(typedMark(host).checked).toBe(false);
+
+  await key({ key: "1" });
+  expect(choice(host, "Postgres").checked).toBe(true);
+  expect(acted(fake)).toEqual([]);
 });
 
-test("the composer keeps the keyboard while an answer is sent, and brings back one that failed", async () => {
+test("a pick alone never moves to the next question, by click, number key or Enter", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [twoQuestions()] });
+
+  await choose(host, "SQLite");
+  expect(questionText(host)).toBe("Which database?");
+  expect(choice(host, "SQLite").checked).toBe(true);
+
+  await focus(choice(host, "SQLite"));
+  await key({ key: "1" });
+  expect(questionText(host)).toBe("Which database?");
+  expect(choice(host, "Postgres").checked).toBe(true);
+
+  await key({ key: "ArrowDown" });
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which database?");
+  expect(choice(host, "SQLite").checked).toBe(true);
+  expect(acted(fake)).toEqual([]);
+});
+
+test("Enter on the picked single choice does Next, and on the last question Submit", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [twoQuestions()] });
+  await focus(choice(host, "Postgres"));
+
+  await key({ key: "ArrowDown" });
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which database?");
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which region?");
+  expect(pointed()).toBe("East");
+  expect(acted(fake)).toEqual([]);
+
+  await key({ key: "ArrowDown" });
+  await key({ key: "Enter" });
+  expect(acted(fake)).toEqual([]);
+  await key({ key: "Enter" });
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["SQLite"], ["West"]] }]);
+});
+
+test("Submit by Enter on the last question goes back to the first unanswered one instead", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [twoQuestions()] });
+
+  const second = buttonNamed(host, "Database, question 2");
+  await focus(second);
+  await press(second);
+  expect(questionText(host)).toBe("Which region?");
+  expect(pointed()).toBe("East");
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which region?");
+  await key({ key: "Enter" });
+
+  expect(acted(fake)).toEqual([]);
+  expect(questionText(host)).toBe("Which database?");
+  expect(pointed()).toBe("Postgres");
+  await press(buttonNamed(host, "Database, question 2"));
+  expect(choice(host, "East").checked).toBe(true);
+});
+
+test("Enter in Type your answer works like a choice once it has text", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [twoQuestions()] });
+  await focus(typedField(host));
+
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which database?");
+
+  await typeOwn(host, "DuckDB");
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which region?");
+
+  await focus(typedField(host));
+  await typeOwn(host, "Mars");
+  await key({ key: "Enter" });
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["DuckDB"], ["Mars"]] }]);
+});
+
+test("on a multiple-choice question Enter only toggles, and Cmd+Enter sends what is answered from any question", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { activityRecords: [twoQuestions({ multiple: true })] });
+  await focus(choice(host, "Postgres"));
+
+  await key({ key: "Enter", metaKey: true });
+  expect(acted(fake)).toEqual([]);
+
+  await key({ key: "Enter" });
+  expect(choice(host, "Postgres").checked).toBe(true);
+  await key({ key: "Enter" });
+  expect(choice(host, "Postgres").checked).toBe(false);
+  await key({ key: "ArrowDown" });
+  await key({ key: "Enter" });
+  expect(questionText(host)).toBe("Which database?");
+  expect(choice(host, "SQLite").checked).toBe(true);
+
+  await key({ key: "Enter", metaKey: true });
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["SQLite"], [""]] }]);
+});
+
+test("a typed answer stays in its field after a send that failed", async () => {
   const answered = Promise.withResolvers<object>();
   const fake = fakeConnection({
     snapshot: snapshot(),
     answer: (method) => (method === "activity.act" ? answered.promise : undefined),
   });
   const host = await render(fake, { activityRecords: [question(false)] });
-  await typeInComposer(host, "DuckDB");
-  act(() => composerField(host).focus());
-  await submit(mainComposer(host));
-
-  expect(composerField(host).getAttribute("aria-disabled")).toBe("false");
-  expect(document.activeElement).toBe(composerField(host));
+  await typeOwn(host, "DuckDB");
+  await press(submitButton(host));
 
   answered.reject(new Error("The question is gone."));
   await settle();
   expect(host.querySelector('[data-testid="activity-error"]')?.textContent).toBe(
     "The question is gone.",
   );
-  expect(composerField(host).textContent).toBe("DuckDB");
+  expect(typedField(host).value).toBe("DuckDB");
+  expect(typedMark(host).checked).toBe(true);
 });
 
 test("answering one of several questions turns Dismiss into Submit Answered, and Escape keeps the answer", async () => {
@@ -296,8 +423,11 @@ test("answering one of several questions turns Dismiss into Submit Answered, and
   );
 
   if (leave === undefined) throw new Error("no Dismiss on the question card");
+  expect(leave.getAttribute("aria-keyshortcuts")).toBe("Escape");
   await choose(host, "SQLite");
   expect(leave.textContent).toBe("Submit Answered");
+  expect(leave.getAttribute("aria-keyshortcuts")).toBe("Meta+Enter Control+Enter");
+  expect(submitButton(host).getAttribute("aria-keyshortcuts")).toBe("Enter");
 
   await act(async () => {
     host
@@ -333,6 +463,7 @@ test("a question that only takes its actions leaves the composer as it is and an
   });
 
   expect(composerField(host).dataset["placeholder"]).toBe("Add a follow-up");
+  expect(host.querySelector('input[placeholder="Type your answer"]')).toBeNull();
 
   await choose(host, "Not yet");
   await press(submitButton(host));

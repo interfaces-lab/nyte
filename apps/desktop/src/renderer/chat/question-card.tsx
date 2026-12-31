@@ -1,6 +1,6 @@
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
-import type { ReactElement } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import {
   Questionnaire,
@@ -9,41 +9,115 @@ import {
   QuestionnaireChoices,
   QuestionnaireDescription,
   QuestionnaireItem,
-  QuestionnaireTitle,
+  QuestionnaireSteps,
+  QuestionnaireTypedChoice,
 } from "@nyte-ai/ui/questionnaire";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { AskedBy } from "./ask-origin.tsx";
-import { questionCardStyles as styles } from "./question-card.stylex.ts";
 import type { AskOrigin } from "./ask-origin.tsx";
-import type { QuestionDock } from "@nyte-ai/sdk/react";
+import { questionCardStyles as styles } from "./question-card.stylex.ts";
+import { questionKey } from "./question-keys.ts";
+import { QuestionText } from "./question-text.tsx";
 
+const TYPED = '[data-slot="questionnaire-typed-input"]';
+
+const STOPS = `[data-slot="questionnaire-choice-input"]:not(:disabled), ${TYPED}:not(:disabled)`;
+
+const OWN = "own";
+
+const SEND_KEYS = "Meta+Enter Control+Enter";
+
+/** The open question with its choices and a typed answer, answered from the keyboard or the pointer. */
 export function QuestionCard({
   dock,
   origin,
   disabled = false,
-  onTypeAnswer,
 }: {
   readonly dock: QuestionDock;
   readonly origin?: AskOrigin;
   readonly disabled?: boolean;
-  readonly onTypeAnswer?: (() => void) | undefined;
 }): ReactElement {
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
   const blocked = disabled || dock.pending || dock.settled;
   const multiple = dock.field.multiple;
   const fieldName = `${dock.record.id}:${String(dock.current)}`;
+  const hasChoices = dock.field.options.length > 0 || dock.ownWords;
   const restoreFocus = useRef(false);
   const card = useRef<HTMLDivElement>(null);
+  const sendKey = getShellBridge().platform === "darwin" ? "⌘Enter" : "Ctrl+Enter";
+  const stepKeys = [
+    ...(multiple ? [] : [{ aria: "Enter", shown: "Enter" }]),
+    ...(dock.last && dock.leave !== "send-answered" ? [{ aria: SEND_KEYS, shown: sendKey }] : []),
+  ];
 
-  const carryFocus = (form: HTMLFormElement): (() => void) => {
-    if (restoreFocus.current && !form.contains(document.activeElement)) {
-      form.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+  const carryFocus = (form: HTMLFormElement | null): void => {
+    if (form === null) {
+      restoreFocus.current = card.current?.contains(document.activeElement) === true;
+
+      return;
     }
 
-    return () => {
-      restoreFocus.current = card.current?.contains(document.activeElement) === true;
-    };
+    if (restoreFocus.current && !form.contains(document.activeElement)) {
+      const stops = [...form.querySelectorAll<HTMLInputElement>(STOPS)];
+      const chosen =
+        stops.find((stop) => stop.checked) ?? (dock.ownChosen ? stops.at(-1) : undefined);
+      (chosen ?? stops[0])?.focus({ preventScroll: true });
+    }
+  };
+
+  const pressKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const stops = [...event.currentTarget.querySelectorAll<HTMLInputElement>(STOPS)];
+    const pointed = stops.find((stop) => stop === event.target);
+    const typed = pointed?.matches(TYPED) === true;
+    const action = questionKey(
+      {
+        from: pointed === undefined ? "other" : typed ? "typed" : "choice",
+        blocked,
+        multiple,
+        picked: typed ? dock.ownChosen : pointed?.checked === true,
+      },
+      event.nativeEvent,
+    );
+
+    if (action.kind !== "pass") event.preventDefault();
+
+    switch (action.kind) {
+      case "move":
+        if (pointed !== undefined) {
+          stops.at((stops.indexOf(pointed) + action.step) % stops.length)?.focus();
+        }
+        break;
+      case "pick": {
+        const option = dock.field.options[Number(pointed?.value)];
+
+        if (option !== undefined) dock.select(option.label);
+        break;
+      }
+      case "advance":
+        void dock.advance().then(({ kind }) => {
+          const missing = dock.answered.indexOf(false);
+
+          if (kind === "blocked" && missing !== -1) dock.jump(missing);
+        });
+        break;
+      case "send-answered":
+        void dock.sendAnswered();
+        break;
+      case "dismiss":
+        void dock.dismiss();
+        break;
+      case "pass":
+      case "swallow":
+        break;
+      default: {
+        const exhaustive: never = action;
+
+        return exhaustive;
+      }
+    }
   };
 
   return (
@@ -53,19 +127,7 @@ export function QuestionCard({
         data-part="ask/question"
         data-testid="activity-card"
         data-record-id={dock.record.id}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || blocked || event.repeat || event.nativeEvent.isComposing) {
-            return;
-          }
-
-          if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === "Enter") {
-            event.preventDefault();
-            void dock.advance();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            void dock.dismiss();
-          }
-        }}
+        onKeyDownCapture={pressKey}
       >
         <Questionnaire
           key={fieldName}
@@ -76,18 +138,17 @@ export function QuestionCard({
             {
               name: fieldName,
               required: false,
-              choices: dock.field.options.map((_, index) => ({
-                value: String(index),
-                disabled: blocked,
-              })),
+              choices: [
+                ...dock.field.options.map((_, index) => ({
+                  value: String(index),
+                  disabled: blocked,
+                })),
+                ...(dock.ownWords ? [{ value: OWN, disabled: blocked }] : []),
+              ],
             },
           ]}
           shortcuts={collapsed ? undefined : "numbers"}
-          onSubmit={(event) => {
-            event.preventDefault();
-
-            if (!blocked && !dock.last) void dock.advance();
-          }}
+          onSubmit={(event) => event.preventDefault()}
           xstyle={styles.questionnaire}
         >
           <QuestionnaireItem
@@ -103,26 +164,17 @@ export function QuestionCard({
                   : `${String(dock.current + 1)} of ${String(dock.total)} questions`}
               </QuestionnaireDescription>
               {dock.total > 1 && (
-                <div {...props(styles.progress)}>
-                  {dock.questions.map((field, index) => (
-                    <Button
-                      // oxlint-disable-next-line react/no-array-index-key -- a questionnaire's questions are fixed, and each button is the step at its place
-                      key={index}
-                      size="2xs"
-                      iconOnly
-                      icon={dock.answered[index] ? "checkmark" : undefined}
-                      variant={index === dock.current ? "outline" : "ghost"}
-                      aria-label={`${field.header}, question ${String(index + 1)}`}
-                      aria-current={index === dock.current ? "step" : undefined}
-                      disabled={blocked}
-                      onClick={() => dock.jump(index)}
-                    >
-                      {dock.answered[index] ? undefined : index + 1}
-                    </Button>
-                  ))}
-                </div>
+                <QuestionnaireSteps
+                  steps={dock.questions.map((field, index) => ({
+                    label: `${field.header}, question ${String(index + 1)}`,
+                    answered: dock.answered[index],
+                  }))}
+                  current={dock.current}
+                  disabled={blocked}
+                  onStep={dock.jump}
+                />
               )}
-              {dock.field.options.length > 0 && (
+              {hasChoices && (
                 <Button
                   size="2xs"
                   iconOnly
@@ -134,9 +186,7 @@ export function QuestionCard({
                 />
               )}
             </div>
-            <QuestionnaireTitle render={<h2 />} id={`${id}-title`} aria-live="polite" aria-atomic>
-              {dock.field.question}
-            </QuestionnaireTitle>
+            <QuestionText id={`${id}-title`} text={dock.field.question} />
             {origin !== undefined && (
               <QuestionnaireDescription>
                 <AskedBy origin={origin} />
@@ -148,7 +198,7 @@ export function QuestionCard({
               </QuestionnaireDescription>
             )}
             <QuestionnaireChoices
-              hidden={collapsed || dock.field.options.length === 0}
+              hidden={collapsed || !hasChoices}
               role={multiple ? "group" : "radiogroup"}
               aria-labelledby={`${id}-title`}
               aria-busy={dock.pending}
@@ -170,6 +220,28 @@ export function QuestionCard({
                   )}
                 </QuestionnaireChoice>
               ))}
+              {dock.ownWords && (
+                <QuestionnaireTypedChoice
+                  value={OWN}
+                  label="Your answer"
+                  checked={dock.ownChosen}
+                  disabled={blocked}
+                  input={{
+                    value: dock.document.text,
+                    placeholder: "Type your answer",
+                    "aria-label": "Type your answer",
+                    onChange: (event) => {
+                      const field = event.currentTarget;
+                      dock.changeDocument({
+                        text: field.value,
+                        selectionStart: field.selectionStart ?? field.value.length,
+                        selectionEnd: field.selectionEnd ?? field.value.length,
+                      });
+                    },
+                    onFocus: dock.selectOwn,
+                  }}
+                />
+              )}
             </QuestionnaireChoices>
           </QuestionnaireItem>
         </Questionnaire>
@@ -179,6 +251,8 @@ export function QuestionCard({
               <Button
                 size="sm"
                 disabled={blocked}
+                aria-keyshortcuts={dock.leave === "dismiss" ? "Escape" : SEND_KEYS}
+                title={dock.leave === "dismiss" ? "Dismiss (Esc)" : `Submit Answered (${sendKey})`}
                 onClick={() =>
                   void (dock.leave === "dismiss" ? dock.dismiss() : dock.sendAnswered())
                 }
@@ -198,11 +272,6 @@ export function QuestionCard({
               Back
             </Button>
           )}
-          {onTypeAnswer !== undefined && (
-            <Button size="sm" variant="outline" disabled={blocked} onClick={onTypeAnswer}>
-              Type Answer
-            </Button>
-          )}
           <Button
             size="sm"
             variant={dock.last ? "solid" : "outline"}
@@ -210,7 +279,15 @@ export function QuestionCard({
             onClick={() => void dock.advance()}
             disabled={blocked || dock.sendWaits !== undefined}
             disabledReason={blocked ? undefined : dock.sendWaits}
-            aria-keyshortcuts="Meta+Enter Control+Enter"
+            aria-keyshortcuts={
+              stepKeys.length === 0 ? undefined : stepKeys.map((key) => key.aria).join(" ")
+            }
+            title={
+              dock.sendWaits ??
+              (stepKeys.length === 0
+                ? undefined
+                : `${dock.last ? "Submit" : "Next"} (${stepKeys.map((key) => key.shown).join(", ")})`)
+            }
             data-testid="activity-submit"
           >
             {dock.last ? "Submit" : "Next"}

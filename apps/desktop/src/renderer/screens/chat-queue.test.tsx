@@ -318,7 +318,7 @@ test("Enter in an empty composer steers the first queued message, and the tray p
   expect(queuedTray(host)).not.toContain("Enter to steer");
 });
 
-test("with a question up, Enter in the empty composer steers what is queued, and not once it answers", async () => {
+test("with a question up, Enter in the empty composer still steers what is queued", async () => {
   const activityRecords: ChatScreenProps["activityRecords"] = [
     {
       id: "run_a/question_1",
@@ -333,11 +333,6 @@ test("with a question up, Enter in the empty composer steers what is queued, and
   const host = await render(fake, { activityRecords });
 
   expect(queuedTray(host)).toContain("1 queued message");
-  expect(queuedTray(host)).not.toContain("Enter to steer");
-  await pressEnter(host);
-  expect(called(fake, "inbox.edit")).toEqual([]);
-
-  await press(host, "Stop Answering");
   expect(queuedTray(host)).toContain("Enter to steer");
   await pressEnter(host);
   expect(called(fake, "inbox.edit")).toHaveLength(1);

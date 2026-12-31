@@ -95,7 +95,6 @@ import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty, runningPreference } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { EscapeToStop } from "../composer/type-to-compose.ts";
-import { useAnswerField, waitsForAnswer } from "./use-answer-field.ts";
 import { useTakenBack } from "./use-taken-back.ts";
 import { keepSentText, sentView } from "../composer/sent-views.ts";
 import { showWhileUnsent, useUnsentMessages } from "../composer/unsent-messages.ts";
@@ -387,8 +386,6 @@ function ChatView({
     family.rows.filter((row) => row.parent === chatId),
     (child) => openChild(child.id, chatId, child),
   );
-  const currentApproval = asks.approval;
-  const currentSecret = asks.secret;
 
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
@@ -440,16 +437,8 @@ function ChatView({
   const composerEmpty =
     queuedEdit === undefined &&
     draftEmpty(composerView.document.text, composerView.attachments.length);
-  const answerField = useAnswerField(
-    questions,
-    owner,
-    composerEmpty && intake.reading.length === 0,
-    typeDraft,
-  );
-  const { answering } = answerField;
   const steers = held || runningPreference(modelsView, snapshot?.chat.model) === "steer";
-  const steerQueued =
-    answering === undefined && composerEmpty && steers ? queue.steerNext : undefined;
+  const steerQueued = composerEmpty && steers ? queue.steerNext : undefined;
 
   const addFiles = (
     files: readonly ComposerFile[],
@@ -763,38 +752,30 @@ function ChatView({
         />
       </AgentsScope>
       <div ref={setDock} {...props(chatDockStyles.dock)}>
-        {currentApproval !== undefined && (
+        {asks.approval !== undefined && (
           <ApprovalCard
-            key={currentApproval.id}
-            record={currentApproval}
-            origin={asks.origin(currentApproval)}
+            key={asks.approval.id}
+            record={asks.approval}
+            origin={asks.origin(asks.approval)}
             disabled={disabled}
             onAct={handleAct}
           />
         )}
-        {currentSecret !== undefined && (
+        {asks.secret !== undefined && (
           <SecretCard
-            key={currentSecret.id}
-            record={currentSecret}
-            origin={asks.origin(currentSecret)}
+            key={asks.secret.id}
+            record={asks.secret}
+            origin={asks.origin(asks.secret)}
             disabled={disabled}
             onAct={handleAct}
           />
         )}
-        {answerField.dock !== undefined && (
+        {questions !== undefined && (
           <QuestionCard
-            key={answerField.dock.record.id}
-            dock={answerField.dock}
-            origin={asks.origin(answerField.dock.record)}
+            key={questions.record.id}
+            dock={questions}
+            origin={asks.origin(questions.record)}
             disabled={disabled}
-            onTypeAnswer={
-              answerField.open === undefined
-                ? undefined
-                : () => {
-                    answerField.open?.();
-                    inputRef?.current?.focus({ preventScroll: true });
-                  }
-            }
           />
         )}
         <QueuedTray
@@ -805,9 +786,7 @@ function ChatView({
           held={held}
           heldSince={snapshot === undefined ? undefined : heldSince(snapshot)}
           editingId={queuedEdit?.item.id}
-          editBlock={
-            answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
-          }
+          editBlock={queuedEdit === undefined ? null : "editing"}
           enterSteers={steerQueued !== undefined}
           steers={steers}
           onEdit={editQueued}
@@ -873,54 +852,36 @@ function ChatView({
               mentionFiles={mentionFiles}
               folder={folder}
               inputRef={inputRef}
-              {...(answering === undefined
-                ? {
-                    sendWaits: modelWaits,
-                    notice: waitsForAnswer(activeRun, chatId, [
-                      currentApproval,
-                      currentSecret,
-                      questions?.record,
-                    ])
-                      ? "Messages wait while the agent waits for your answer."
-                      : undefined,
-                    document: composerView.document,
-                    onDocumentChange: typeDraft,
-                    onSubmit: handleSubmit,
-                    onRecall: queuedEdit === undefined ? recallPrompt : undefined,
-                    isRecalling: () => showsRecalled(recall.current, composerDrafts.get(owner)),
-                    attachments: composerView.attachments,
-                    keptFiles: queuedEdit?.kept,
-                    onKeptFileRemove: (file: StoreFile) =>
-                      patchDraft({ kind: "removed-kept", file }),
-                    reading: intake.reading,
-                    attachmentError:
-                      intake.error ??
-                      (activeRun?.status === "unresponsive" ? STILL_STOPPING : undefined),
-                    onFilesSelected: addFiles,
-                    onRemoveAttachment: (id: string) => {
-                      patchDraft({ kind: "detached", id });
-                      notify(undefined);
-                    },
-                    editing:
-                      queuedEdit === undefined
-                        ? undefined
-                        : {
-                            kind: "queued" as const,
-                            delivery: queuedEdit.item.delivery,
-                            onCancel: () => {
-                              patchDraft({ kind: "edit-cancelled" });
-                              notify(undefined);
-                            },
-                          },
-                  }
-                : {
-                    answering: true,
-                    onStopAnswering: answering.stop,
-                    sendWaits: answering.dock.sendWaits,
-                    document: answering.dock.document,
-                    onDocumentChange: answering.dock.changeDocument,
-                    onSubmit: () => void answering.submit(),
-                  })}
+              sendWaits={modelWaits}
+              document={composerView.document}
+              onDocumentChange={typeDraft}
+              onSubmit={handleSubmit}
+              onRecall={queuedEdit === undefined ? recallPrompt : undefined}
+              isRecalling={() => showsRecalled(recall.current, composerDrafts.get(owner))}
+              attachments={composerView.attachments}
+              keptFiles={queuedEdit?.kept}
+              onKeptFileRemove={(file: StoreFile) => patchDraft({ kind: "removed-kept", file })}
+              reading={intake.reading}
+              attachmentError={
+                intake.error ?? (activeRun?.status === "unresponsive" ? STILL_STOPPING : undefined)
+              }
+              onFilesSelected={addFiles}
+              onRemoveAttachment={(id: string) => {
+                patchDraft({ kind: "detached", id });
+                notify(undefined);
+              }}
+              editing={
+                queuedEdit === undefined
+                  ? undefined
+                  : {
+                      kind: "queued",
+                      delivery: queuedEdit.item.delivery,
+                      onCancel: () => {
+                        patchDraft({ kind: "edit-cancelled" });
+                        notify(undefined);
+                      },
+                    }
+              }
             />
             <ComposerFooterBar connection={connection} repository={repository} context={context} />
           </div>
@@ -965,7 +926,6 @@ function ChatView({
         activeRun !== undefined &&
         activeRun.status !== "stopping" &&
         !disabled &&
-        answering === undefined &&
         queuedEdit === undefined && (
           <PaneWhenFocused>
             <EscapeToStop onStop={handleStop} />

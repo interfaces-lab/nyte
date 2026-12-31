@@ -4,7 +4,7 @@ import { nextDraft, textView } from "@nyte-ai/sdk/view";
 import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Spinner } from "@nyte-ai/ui/spinner";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -52,7 +52,12 @@ const styles = create({
   },
   note: { margin: 0, color: role.contentSecondary },
   error: { margin: 0, color: role.contentAccent },
-  starting: { display: "flex", alignItems: "center", gap: space.s2, color: role.contentTertiary },
+  starting: {
+    display: "flex",
+    alignItems: "center",
+    gap: gap.controls,
+    color: role.contentTertiary,
+  },
 });
 
 export function FirstQuestion({
@@ -144,7 +149,7 @@ export function FirstQuestion({
           offline={disabled}
           sendWaits={unanswerable ? "Add a model provider first" : undefined}
           modelsView={
-            modelsView === undefined ? undefined : modelsFor(modelsView, { kind: "chat" })
+            modelsView === undefined ? undefined : modelsFor(modelsView, { kind: "code" })
           }
           model={picked?.model ?? beside?.model}
           thinking={picked === undefined ? beside?.thinking : picked.thinking}

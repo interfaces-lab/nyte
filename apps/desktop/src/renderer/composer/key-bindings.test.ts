@@ -68,7 +68,6 @@ const SITUATION: KeySituation = {
   editing: false,
   empty: false,
   steerQueued: false,
-  answering: false,
   menuOpen: false,
   canStop: false,
   canRecall: false,
@@ -162,19 +161,13 @@ test.each<{
     action: PASS,
   },
   {
-    name: "Escape stops answering before it stops the run",
-    situation: { answering: true, canStop: true },
-    key: { key: "Escape" },
-    action: { kind: "stop-answering" },
-  },
-  {
     name: "Escape held down does nothing more",
     situation: { canStop: true },
     key: { key: "Escape", repeat: true },
     action: { kind: "swallow" },
   },
   {
-    name: "Escape with no question being answered stops the run",
+    name: "Escape stops the run",
     situation: { canStop: true },
     key: { key: "Escape" },
     action: { kind: "stop" },

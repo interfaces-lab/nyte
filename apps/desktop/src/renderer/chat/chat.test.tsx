@@ -687,6 +687,116 @@ describe("QuestionCard", () => {
     expect(html).toContain("First question?");
     expect(html).toContain("Next");
   });
+
+  it("shows one progress segment per question, with the current one marked, and none for a single question", () => {
+    const record: ActivityRecord = {
+      id: "q_steps",
+      app: "nyte",
+      state: "blocked",
+      kind: "question",
+      questions: [
+        { header: "Scope", question: "First?", options: [{ label: "A" }] },
+        { header: "Threshold", question: "Second?", options: [{ label: "B" }] },
+        { header: "Owner", question: "Third?", options: [{ label: "C" }] },
+      ],
+    };
+
+    const html = renderToStaticMarkup(<AskedQuestion record={record} />);
+    const segments = html.match(/<button[^>]*aria-label="[^"]*, question \d"[^>]*>/g) ?? [];
+
+    expect(segments.map((segment) => segment.match(/aria-label="([^"]*)"/)?.[1])).toEqual([
+      "Scope, question 1",
+      "Threshold, question 2",
+      "Owner, question 3",
+    ]);
+    expect(segments.map((segment) => segment.includes('aria-current="step"'))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(segments.join("")).not.toMatch(/>\d</);
+
+    const single = renderToStaticMarkup(
+      <AskedQuestion record={{ ...record, questions: record.questions?.slice(0, 1) }} />,
+    );
+    expect(single).not.toContain('data-slot="questionnaire-steps"');
+  });
+
+  it("ends the choices with Type your answer when the question takes the user's own words", () => {
+    const typed: ActivityRecord = {
+      id: "q_typed",
+      app: "nyte",
+      state: "blocked",
+      kind: "question",
+      questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
+    };
+    const actionsOnly: ActivityRecord = {
+      id: "q_actions",
+      app: "nyte",
+      state: "blocked",
+      kind: "question",
+      msg: "Go ahead?",
+      actions: [{ id: "yes", label: "Yes" }],
+    };
+
+    const html = renderToStaticMarkup(<AskedQuestion record={typed} />);
+
+    expect(html.lastIndexOf('placeholder="Type your answer"')).toBeGreaterThan(
+      html.lastIndexOf(">B<"),
+    );
+    expect(html).not.toContain("Type Answer");
+    expect(renderToStaticMarkup(<AskedQuestion record={actionsOnly} />)).not.toContain(
+      "Type your answer",
+    );
+  });
+
+  it("marks Type your answer as a radio on a single-choice question and a checkbox on a multiple-choice one, as its other choices", () => {
+    const marks = (multiple: boolean): readonly (string | undefined)[] => {
+      const html = renderToStaticMarkup(
+        <AskedQuestion
+          record={{
+            id: `q_marks_${String(multiple)}`,
+            app: "nyte",
+            state: "blocked",
+            kind: "question",
+            questions: [{ question: "Which?", options: [{ label: "A" }], multiple }],
+          }}
+        />,
+      );
+
+      return (
+        html.match(/<input[^>]*data-slot="questionnaire-(?:typed-)?choice-input"[^>]*>/g) ?? []
+      ).map((input) => input.match(/type="([^"]*)"/)?.[1]);
+    };
+
+    expect(marks(false)).toEqual(["radio", "radio"]);
+    expect(marks(true)).toEqual(["checkbox", "checkbox"]);
+  });
+
+  it("names the keys: Enter steps through single choices, Cmd+Enter sends what is answered", () => {
+    const question = (multiple: boolean): ActivityRecord => ({
+      id: `q_keys_${String(multiple)}`,
+      app: "nyte",
+      state: "blocked",
+      kind: "question",
+      questions: [{ question: "Which?", options: [{ label: "A" }], multiple }],
+    });
+    const submitKeys = (record: ActivityRecord): string | undefined =>
+      renderToStaticMarkup(<AskedQuestion record={record} />)
+        .match(/<button[^>]*data-testid="activity-submit"[^>]*>/)?.[0]
+        .match(/aria-keyshortcuts="([^"]*)"/)?.[1];
+    const firstOfTwo: ActivityRecord = {
+      ...question(false),
+      questions: [
+        { question: "First?", options: [{ label: "A" }] },
+        { question: "Second?", options: [{ label: "B" }], multiple: true },
+      ],
+    };
+
+    expect(submitKeys(question(false))).toBe("Enter Meta+Enter Control+Enter");
+    expect(submitKeys(question(true))).toBe("Meta+Enter Control+Enter");
+    expect(submitKeys(firstOfTwo)).toBe("Enter");
+  });
 });
 
 describe("SecretCard", () => {

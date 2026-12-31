@@ -168,7 +168,7 @@ export interface QueuedTrayProps {
   readonly held?: boolean;
   readonly heldSince?: string | undefined;
   readonly editingId?: IdEntry;
-  readonly editBlock?: "asking" | "editing" | null;
+  readonly editBlock?: "editing" | null;
   readonly enterSteers: boolean;
   /** Whether the agent takes a message while it works. */
   readonly steers?: boolean;

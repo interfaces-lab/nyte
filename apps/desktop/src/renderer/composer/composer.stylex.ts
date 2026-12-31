@@ -1,7 +1,9 @@
 import {
   clipboardPreview,
   control,
+  gap,
   glyph,
+  inset,
   media,
   radius,
   space,
@@ -63,7 +65,7 @@ export const composerStyles = create({
   editingIndicator: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     marginInline: `${space.s3} ${space.s2_5}`,
     paddingBlockStart: space.s1_5,
     color: role.contentSecondary,
@@ -102,7 +104,7 @@ export const composerStyles = create({
   attachmentFile: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     maxWidth: 240,
     paddingInline: space.s2,
     paddingBlock: space.s1_5,
@@ -160,8 +162,6 @@ export const composerStyles = create({
     },
     outline: "none",
     color: role.contentPrimary,
-    fontSize: type.fontLg,
-    lineHeight: type.leadingLg,
   },
   editorHost: { position: "relative", flex: 1, minWidth: 64 },
   editorParagraph: { margin: 0 },
@@ -188,7 +188,6 @@ export const composerStyles = create({
     userSelect: "text",
   },
   inputNewChat: {
-    letterSpacing: conversation.letterSpacing,
     minHeight: 64,
     maxHeight: 350,
     paddingBlockStart: space.s2_5,
@@ -216,9 +215,6 @@ export const composerStyles = create({
     columnGap: space.s1,
     width: "100%",
     minWidth: 0,
-    fontSize: type.fontLg,
-    lineHeight: type.leadingLg,
-    letterSpacing: type.letterLg,
   },
   editorCompact: {
     gridArea: "editor",
@@ -243,7 +239,7 @@ export const composerStyles = create({
     alignItems: "baseline",
     verticalAlign: "baseline",
     gap: space.s0_5,
-    paddingInline: space.s1_5,
+    paddingInline: inset.chipInline,
     borderRadius: radius.pill,
     backgroundColor: {
       default: role.fillTertiary,
@@ -257,9 +253,7 @@ export const composerStyles = create({
       default: role.contentSecondary,
       [when.ancestor("[data-composer-selected]")]: "var(--_selection-ink)",
     },
-    fontSize: "inherit",
     fontWeight: type.weightRegular,
-    lineHeight: type.leadingBase,
     whiteSpace: "nowrap",
   },
   mentionChipLabel: {
@@ -396,7 +390,7 @@ export const composerStyles = create({
   suggestionLabel: {
     flex: "0 1 auto",
     color: role.contentPrimary,
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
   },
   suggestionDescription: { flex: 1, color: role.contentTertiary },
   suggestionMatch: { color: role.contentAccent, fontWeight: "inherit" },
@@ -413,7 +407,7 @@ export const composerStyles = create({
     alignItems: "center",
     marginInline: space.s1_5,
     marginBlockEnd: space.s1_5,
-    paddingInline: space.s3,
+    paddingInline: inset.cardInline,
     color: role.contentSecondary,
   },
   suggestionPreview: {

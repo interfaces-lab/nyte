@@ -6,6 +6,7 @@ import type {
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -132,11 +133,7 @@ export interface ComposerProps {
   readonly folder?: string;
   readonly editing?: ComposerEditing;
   readonly inputRef?: Ref<ComposerFocus>;
-  readonly answering?: boolean;
   readonly sendWaits?: string;
-  readonly onStopAnswering?: () => void;
-  /** What happens to a message sent now, when that isn't what it usually is. */
-  readonly notice?: string | undefined;
   readonly receivesExcerpts?: boolean;
   readonly scope?: ReactNode;
 }
@@ -174,10 +171,7 @@ export function Composer({
   folder,
   editing,
   inputRef,
-  answering = false,
   sendWaits: blocked,
-  onStopAnswering,
-  notice,
   receivesExcerpts = false,
   scope,
 }: ComposerProps): ReactElement {
@@ -220,7 +214,7 @@ export function Composer({
 
   const attachmentBusy = reading.length > 0;
   const attached = attachments.length > 0 || keptFiles.length > 0;
-  const commandsEnabled = !answering && editing === undefined && !attached;
+  const commandsEnabled = editing === undefined && !attached;
   const newChat = variant === "new-chat";
   const sideChat = variant === "side-chat";
   const messageEdit = editing?.kind === "message";
@@ -272,20 +266,16 @@ export function Composer({
       attached ||
       attachmentBusy ||
       attachmentError !== undefined ||
-      notice !== undefined ||
-      editing !== undefined ||
-      answering);
+      editing !== undefined);
 
   const send = enterBehavior(
     editing?.kind === "queued"
       ? { kind: "editing-queued", delivery: editing.delivery }
       : messageEdit
         ? { kind: "editing-message" }
-        : answering
-          ? { kind: "answering" }
-          : running
-            ? { kind: "running", preference: runningPreference(modelsView, model) }
-            : { kind: "idle" },
+        : running
+          ? { kind: "running", preference: runningPreference(modelsView, model) }
+          : { kind: "idle" },
     mac,
   );
 
@@ -389,7 +379,6 @@ export function Composer({
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
       steerQueued: onSteerQueued !== undefined,
-      answering,
       menuOpen: suggestionMenu.open,
       canStop: running && onStop !== undefined && !stopping,
       canRecall: onRecall !== undefined,
@@ -397,32 +386,22 @@ export function Composer({
     };
   };
 
-  const mode = answering
-    ? {
-        says: "Answering the question",
-        leaves: "Stop Answering",
-        leave: onStopAnswering,
-      }
-    : editing?.kind === "queued"
-      ? { says: "Editing queued message", leaves: "Cancel Editing", leave: editing.onCancel }
-      : undefined;
-
   const modeIndicator =
-    mode === undefined || collapsed ? undefined : (
+    editing?.kind !== "queued" || collapsed ? undefined : (
       <div {...props(text.sm, composerStyles.editingIndicator)}>
         <Icon name="pencil" size="sm" />
         <span role="status" {...props(truncate, composerStyles.queuedText)}>
-          {mode.says}
+          Editing queued message
         </span>
         <Button
           size="xs"
           iconOnly
           icon="x"
-          aria-label={mode.leaves}
-          title={`${mode.leaves} (Esc)`}
+          aria-label="Cancel Editing"
+          title="Cancel Editing (Esc)"
           disabled={submitting}
           onClick={() => {
-            mode.leave?.();
+            editing.onCancel();
             areaRef.current?.focus({ preventScroll: true });
           }}
         />
@@ -498,251 +477,240 @@ export function Composer({
         dragging && composerStyles.frameDragging,
       )}
     >
-      {receivesExcerpts && <ReceiveExcerpts input={areaRef} />}
-      {dragging === "files" && <span aria-hidden="true" {...props(composerStyles.dropGuard)} />}
-      {canAttach && (
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          disabled={disabled}
-          tabIndex={-1}
-          hidden
-          onChange={(event) => {
-            const picked = Array.from(event.currentTarget.files ?? [], (file) => ({
-              file,
-              kind: "file" as const,
-            }));
+      <ControlScope shape="pill" size="md">
+        {receivesExcerpts && <ReceiveExcerpts input={areaRef} />}
+        {dragging === "files" && <span aria-hidden="true" {...props(composerStyles.dropGuard)} />}
+        {canAttach && (
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            disabled={disabled}
+            tabIndex={-1}
+            hidden
+            onChange={(event) => {
+              const picked = Array.from(event.currentTarget.files ?? [], (file) => ({
+                file,
+                kind: "file" as const,
+              }));
 
-            event.currentTarget.value = "";
+              event.currentTarget.value = "";
 
-            if (picked.length > 0) void takeFiles(picked);
-          }}
-        />
-      )}
-      {modeIndicator}
-      {!collapsed && (attached || attachmentBusy) && (
-        <ul
-          aria-label="Attachments"
-          {...props(
-            composerStyles.attachments,
-            newChat && composerStyles.attachmentsNewChat,
-            messageEdit && composerStyles.attachmentsMessageEdit,
-          )}
-        >
-          {keptFiles.map((file) => (
-            <li key={file.path} {...props(surfaceTheme.gray, composerStyles.attachment)}>
-              {file.mime.startsWith("image/") ? (
-                <BlobImage file={file} compact={!messageEdit} />
-              ) : (
-                <span title={file.name} {...props(text.sm, composerStyles.attachmentFile)}>
-                  <Icon name="file" size="sm" />
-                  <span {...props(truncate)}>{file.name}</span>
-                </span>
-              )}
-              {onKeptFileRemove !== undefined && (
-                <span {...props(composerStyles.attachmentRemove)}>
-                  <Button
-                    size="2xs"
-                    variant="solid"
-                    pill
-                    iconOnly
-                    icon="x"
-                    aria-label={`Remove ${file.name}`}
-                    disabled={disabled}
-                    onClick={() => onKeptFileRemove(file)}
-                  />
-                </span>
-              )}
-            </li>
-          ))}
-          {attachments.map((attachment) => (
-            <li key={attachment.id} {...props(surfaceTheme.gray, composerStyles.attachment)}>
-              {attachment.kind === "image" ? (
-                <ImagePreview
-                  src={attachment.previewUrl}
-                  name={attachment.name}
-                  compact={!messageEdit}
-                  markup={
-                    onFilesSelected === undefined || onRemoveAttachment === undefined
-                      ? undefined
-                      : {
-                          label: "Replace Attachment",
-                          apply: async (file, signal) => {
-                            const error = await onFilesSelected([{ file, kind: "file" }], signal);
-
-                            if (error !== undefined) throw new Error(error);
-                            onRemoveAttachment(attachment.id);
-                            areaRef.current?.focus();
-
-                            return areaRef.current?.readElement() ?? undefined;
-                          },
-                        }
-                  }
-                />
-              ) : attachment.upload.mime.startsWith("image/") ? (
-                <BlobImage file={attachment.upload} compact={!messageEdit} />
-              ) : (
-                <span {...props(text.sm, composerStyles.attachmentFile)}>
-                  <Icon name="file" size="sm" />
-                  <span {...props(truncate)}>{attachment.name}</span>
-                </span>
-              )}
-              {onRemoveAttachment !== undefined && (
-                <span {...props(composerStyles.attachmentRemove)}>
-                  <Button
-                    size="2xs"
-                    variant="solid"
-                    pill
-                    iconOnly
-                    icon="x"
-                    aria-label={`Remove ${attachment.name}`}
-                    disabled={disabled}
-                    onClick={() => onRemoveAttachment(attachment.id)}
-                  />
-                </span>
-              )}
-            </li>
-          ))}
-          {reading.map((image) => (
-            <li
-              key={image.id}
-              aria-busy="true"
-              {...props(surfaceTheme.gray, composerStyles.attachment)}
-            >
-              <ImagePreview src={image.previewUrl} name={image.name} compact={!messageEdit} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {!collapsed && refused !== undefined && refused === sendWaits && !attachmentBusy && (
-        <div role="status" {...props(note)}>
-          {refused}
-        </div>
-      )}
-      {!collapsed && notice !== undefined && (
-        <div role="status" {...props(note)}>
-          {notice}
-        </div>
-      )}
-      {!collapsed && attachmentError !== undefined && (
-        <div role="alert" {...props(note, intent.danger)}>
-          {attachmentError}
-        </div>
-      )}
-      <div
-        {...props(
-          composerStyles.layout,
-          newChat && composerStyles.layoutNewChat,
-          compact && composerStyles.layoutCompact,
-        )}
-      >
-        <div {...props(composerStyles.editor, compact && composerStyles.editorCompact)}>
-          <ComposerEditor
-            ref={areaRef}
-            label={sideChat ? "Side chat message" : "Message"}
-            className={
-              props(
-                composerStyles.input,
-                newChat && composerStyles.inputNewChat,
-                newChat &&
-                  (attachments.length > 0 || attachmentError !== undefined) &&
-                  composerStyles.inputNewChatAttached,
-                compact && composerStyles.inputCompact,
-                collapsed && composerStyles.editorCollapsed,
-                expanded && composerStyles.editorExpanded,
-                messageEdit && composerStyles.editorMessageEdit,
-              ).className
-            }
-            files={suggestionMenu.files}
-            combobox={answering ? undefined : suggestionMenu.combobox}
-            placeholder={
-              dragging === "files" ? "Drop here to attach…" : (send.placeholder ?? placeholder)
-            }
-            document={document}
-            disabled={closed}
-            onReferencesChange={setReferences}
-            onDocumentChange={(next, completion) => {
-              onDocumentChange(next);
-
-              if (next.text.length === 0) setEditorNeedsExpansion(false);
-
-              suggestionMenu.onCompletionChange(answering ? undefined : completion, next);
-            }}
-            onFilesSelected={canAttach ? takeFiles : undefined}
-            onKeyDown={(event) => {
-              if (!answering && suggestionMenu.onKeyDown(event)) return;
-              const action = composerKey(keySituation("editor"), event);
-
-              if (action.kind === "pass") return;
-
-              if (action.kind === "recall") {
-                if (onRecall?.(action.direction) === true) event.preventDefault();
-
-                return;
-              }
-              event.preventDefault();
-
-              if (action.kind === "submit") void submit(action.action);
-              else if (action.kind === "steer-queued") onSteerQueued?.();
-              else if (action.kind === "cancel-edit") editing?.onCancel();
-              else if (action.kind === "stop-answering") onStopAnswering?.();
-              else if (action.kind === "stop") onStop?.();
+              if (picked.length > 0) void takeFiles(picked);
             }}
           />
-        </div>
-        {!answering && suggestionMenu.menu}
+        )}
+        {modeIndicator}
+        {!collapsed && (attached || attachmentBusy) && (
+          <ul
+            aria-label="Attachments"
+            {...props(
+              composerStyles.attachments,
+              newChat && composerStyles.attachmentsNewChat,
+              messageEdit && composerStyles.attachmentsMessageEdit,
+            )}
+          >
+            {keptFiles.map((file) => (
+              <li key={file.path} {...props(surfaceTheme.gray, composerStyles.attachment)}>
+                {file.mime.startsWith("image/") ? (
+                  <BlobImage file={file} compact={!messageEdit} />
+                ) : (
+                  <span title={file.name} {...props(text.sm, composerStyles.attachmentFile)}>
+                    <Icon name="file" size="sm" />
+                    <span {...props(truncate)}>{file.name}</span>
+                  </span>
+                )}
+                {onKeptFileRemove !== undefined && (
+                  <span {...props(composerStyles.attachmentRemove)}>
+                    <Button
+                      size="2xs"
+                      variant="solid"
+                      iconOnly
+                      icon="x"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={disabled}
+                      onClick={() => onKeptFileRemove(file)}
+                    />
+                  </span>
+                )}
+              </li>
+            ))}
+            {attachments.map((attachment) => (
+              <li key={attachment.id} {...props(surfaceTheme.gray, composerStyles.attachment)}>
+                {attachment.kind === "image" ? (
+                  <ImagePreview
+                    src={attachment.previewUrl}
+                    name={attachment.name}
+                    compact={!messageEdit}
+                    markup={
+                      onFilesSelected === undefined || onRemoveAttachment === undefined
+                        ? undefined
+                        : {
+                            label: "Replace Attachment",
+                            apply: async (file, signal) => {
+                              const error = await onFilesSelected([{ file, kind: "file" }], signal);
+
+                              if (error !== undefined) throw new Error(error);
+                              onRemoveAttachment(attachment.id);
+                              areaRef.current?.focus();
+
+                              return areaRef.current?.readElement() ?? undefined;
+                            },
+                          }
+                    }
+                  />
+                ) : attachment.upload.mime.startsWith("image/") ? (
+                  <BlobImage file={attachment.upload} compact={!messageEdit} />
+                ) : (
+                  <span {...props(text.sm, composerStyles.attachmentFile)}>
+                    <Icon name="file" size="sm" />
+                    <span {...props(truncate)}>{attachment.name}</span>
+                  </span>
+                )}
+                {onRemoveAttachment !== undefined && (
+                  <span {...props(composerStyles.attachmentRemove)}>
+                    <Button
+                      size="2xs"
+                      variant="solid"
+                      iconOnly
+                      icon="x"
+                      aria-label={`Remove ${attachment.name}`}
+                      disabled={disabled}
+                      onClick={() => onRemoveAttachment(attachment.id)}
+                    />
+                  </span>
+                )}
+              </li>
+            ))}
+            {reading.map((image) => (
+              <li
+                key={image.id}
+                aria-busy="true"
+                {...props(surfaceTheme.gray, composerStyles.attachment)}
+              >
+                <ImagePreview src={image.previewUrl} name={image.name} compact={!messageEdit} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {!collapsed && refused !== undefined && refused === sendWaits && !attachmentBusy && (
+          <div role="status" {...props(note)}>
+            {refused}
+          </div>
+        )}
+        {!collapsed && attachmentError !== undefined && (
+          <div role="alert" {...props(note, intent.danger)}>
+            {attachmentError}
+          </div>
+        )}
         <div
           {...props(
-            composerStyles.controls,
-            newChat && composerStyles.controlsNewChat,
-            compact && composerStyles.controlsCompact,
-            expanded && composerStyles.controlsExpanded,
+            composerStyles.layout,
+            newChat && composerStyles.layoutNewChat,
+            compact && composerStyles.layoutCompact,
           )}
         >
-          <Menu>
-            <span {...props(composerStyles.addButton, compact && composerStyles.addButtonCompact)}>
-              <MenuTrigger
-                render={
-                  <Button
-                    iconOnly
-                    icon="plus"
-                    aria-label="Add to Message"
-                    disabled={disabled || answering}
-                    pill
-                  />
+          <div {...props(text.lg, composerStyles.editor, compact && composerStyles.editorCompact)}>
+            <ComposerEditor
+              ref={areaRef}
+              label={sideChat ? "Side chat message" : "Message"}
+              className={
+                props(
+                  text.lg,
+                  composerStyles.input,
+                  newChat && composerStyles.inputNewChat,
+                  newChat &&
+                    (attachments.length > 0 || attachmentError !== undefined) &&
+                    composerStyles.inputNewChatAttached,
+                  compact && composerStyles.inputCompact,
+                  collapsed && composerStyles.editorCollapsed,
+                  expanded && composerStyles.editorExpanded,
+                  messageEdit && composerStyles.editorMessageEdit,
+                ).className
+              }
+              files={suggestionMenu.files}
+              combobox={suggestionMenu.combobox}
+              placeholder={
+                dragging === "files" ? "Drop here to attach…" : (send.placeholder ?? placeholder)
+              }
+              document={document}
+              disabled={closed}
+              onReferencesChange={setReferences}
+              onDocumentChange={(next, completion) => {
+                onDocumentChange(next);
+
+                if (next.text.length === 0) setEditorNeedsExpansion(false);
+
+                suggestionMenu.onCompletionChange(completion, next);
+              }}
+              onFilesSelected={canAttach ? takeFiles : undefined}
+              onKeyDown={(event) => {
+                if (suggestionMenu.onKeyDown(event)) return;
+                const action = composerKey(keySituation("editor"), event);
+
+                if (action.kind === "pass") return;
+
+                if (action.kind === "recall") {
+                  if (onRecall?.(action.direction) === true) event.preventDefault();
+
+                  return;
                 }
-              />
-            </span>
-            <MenuContent
-              side={newChat || messageEdit ? "bottom" : "top"}
-              xstyle={composerStyles.addMenu}
-              finalFocus={() => areaRef.current?.readElement()}
-            >
-              <MenuItem
-                icon={commandsEnabled ? "command" : "skills"}
-                meta="/"
-                onClick={() => suggestionMenu.insertTrigger("/")}
+                event.preventDefault();
+
+                if (action.kind === "submit") void submit(action.action);
+                else if (action.kind === "steer-queued") onSteerQueued?.();
+                else if (action.kind === "cancel-edit") editing?.onCancel();
+                else if (action.kind === "stop") onStop?.();
+              }}
+            />
+          </div>
+          {suggestionMenu.menu}
+          <div
+            {...props(
+              composerStyles.controls,
+              newChat && composerStyles.controlsNewChat,
+              compact && composerStyles.controlsCompact,
+              expanded && composerStyles.controlsExpanded,
+            )}
+          >
+            <Menu>
+              <span
+                {...props(composerStyles.addButton, compact && composerStyles.addButtonCompact)}
               >
-                {commandsEnabled ? "Commands and Skills" : "Skills"}
-              </MenuItem>
-              <MenuItem icon="at" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
-                Mention Context
-              </MenuItem>
-              {canAttach && (
-                <>
-                  <MenuSeparator />
-                  <MenuItem icon="paperclip" onClick={() => fileInputRef.current?.click()}>
-                    Attach Files…
-                  </MenuItem>
-                </>
-              )}
-            </MenuContent>
-          </Menu>
-          {scope}
-          <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
-            <ComposerPicker value={messageEdit ? undefined : picker}>
-              {!answering && (
+                <MenuTrigger
+                  render={
+                    <Button iconOnly icon="plus" aria-label="Add to Message" disabled={disabled} />
+                  }
+                />
+              </span>
+              <MenuContent
+                side={newChat || messageEdit ? "bottom" : "top"}
+                xstyle={composerStyles.addMenu}
+                finalFocus={() => areaRef.current?.readElement()}
+              >
+                <MenuItem
+                  icon={commandsEnabled ? "command" : "skills"}
+                  meta="/"
+                  onClick={() => suggestionMenu.insertTrigger("/")}
+                >
+                  {commandsEnabled ? "Commands and Skills" : "Skills"}
+                </MenuItem>
+                <MenuItem icon="at" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
+                  Mention Context
+                </MenuItem>
+                {canAttach && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem icon="paperclip" onClick={() => fileInputRef.current?.click()}>
+                      Attach Files…
+                    </MenuItem>
+                  </>
+                )}
+              </MenuContent>
+            </Menu>
+            {scope}
+            <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
+              <ComposerPicker value={messageEdit ? undefined : picker}>
                 <ChatModelChip
                   modelsView={modelsView}
                   model={model}
@@ -751,49 +719,47 @@ export function Composer({
                   onSelect={onSelectModel}
                   onStar={onStarModel}
                 />
+              </ComposerPicker>
+            </span>
+            <span {...props(composerStyles.sendActions, compact && composerStyles.sendCompact)}>
+              {running && (
+                <Button
+                  iconOnly
+                  icon="square"
+                  aria-label={unresponsive ? "Force Stop" : "Stop Response"}
+                  title={
+                    unresponsive ? "Force Stop: ends the agent’s processes" : "Stop Response (Esc)"
+                  }
+                  data-testid="stop-button"
+                  variant="solid"
+                  tone="primary"
+                  disabled={disabled || onStop === undefined}
+                  loading={stopping}
+                  onClick={() => {
+                    onStop?.();
+                    areaRef.current?.focus();
+                  }}
+                />
               )}
-            </ComposerPicker>
-          </span>
-          <span {...props(composerStyles.sendActions, compact && composerStyles.sendCompact)}>
-            {running && (
-              <Button
-                iconOnly
-                icon="square"
-                aria-label={unresponsive ? "Force Stop" : "Stop Response"}
-                title={
-                  unresponsive ? "Force Stop: ends the agent’s processes" : "Stop Response (Esc)"
-                }
-                data-testid="stop-button"
-                variant="solid"
-                tone="primary"
-                pill
-                disabled={disabled || onStop === undefined}
-                loading={stopping}
-                onClick={() => {
-                  onStop?.();
-                  areaRef.current?.focus();
-                }}
-              />
-            )}
-            {(!running || hasSubmission || submitting) && (
-              <Button
-                iconOnly
-                icon="arrow-up"
-                aria-label={send.label}
-                title={sendWaits ?? send.title}
-                data-testid="send-button"
-                type="submit"
-                variant="solid"
-                tone="primary"
-                pill
-                disabled={disabled || sendWaits !== undefined}
-                disabledReason={sendWaits}
-                loading={submitting}
-              />
-            )}
-          </span>
+              {(!running || hasSubmission || submitting) && (
+                <Button
+                  iconOnly
+                  icon="arrow-up"
+                  aria-label={send.label}
+                  title={sendWaits ?? send.title}
+                  data-testid="send-button"
+                  type="submit"
+                  variant="solid"
+                  tone="primary"
+                  disabled={disabled || sendWaits !== undefined}
+                  disabledReason={sendWaits}
+                  loading={submitting}
+                />
+              )}
+            </span>
+          </div>
         </div>
-      </div>
+      </ControlScope>
     </form>
   );
 }
