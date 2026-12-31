@@ -236,6 +236,13 @@ describe("startLocalProxy", () => {
         "x-nyte-shell-token": proxy.customToken,
       }),
     ).toBe(101);
+    rmSync(join(folder, "index.html"));
+    const missing = await read("/");
+
+    expect(missing.status).toBe(503);
+    expect(await missing.text()).toContain("Restore Default Frontend");
+    writeFileSync(join(folder, "index.html"), "Rebuilt");
+    expect(await (await read("/")).text()).toBe("Rebuilt");
     selected = undefined;
     expect((await read("/api/help")).status).toBe(403);
     expect(await (await read("/", proxy.token)).text()).toBe("Nyte");

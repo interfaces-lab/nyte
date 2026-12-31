@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { RequestListener } from "node:http";
 import { tmpdir } from "node:os";
@@ -114,6 +115,26 @@ async function serve(answer: RequestListener) {
   return { url: `http://127.0.0.1:${String(address.port)}`, port: address.port };
 }
 
+test("a replacement index reloads the active build in place after keeping unsaved text", async () => {
+  const { start, folder, path, index, original, keep, open } = setup();
+  const frontend = start();
+  const reloaded = Promise.withResolvers<void>();
+  const reloadIgnoringCache = vi.fn(() => reloaded.resolve());
+
+  Object.assign(original.webContents, { reloadIgnoringCache });
+  writeFileSync(path, JSON.stringify({ kind: "build", folder }));
+  await frontend.start();
+  const next = join(folder, "next.html");
+
+  await writeFile(next, "The new version");
+  await rename(next, index);
+  await reloaded.promise;
+  expect(keep).toHaveBeenCalledOnce();
+  expect(reloadIgnoringCache).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  expect(original.isDestroyed()).toBe(false);
+});
+
 test("a development server must serve HTML on loopback and be trusted on each launch", async () => {
   const { start, folder, trust, failed } = setup();
   const frontend = start();
@@ -186,6 +207,8 @@ test("a build must contain its entry point, including when Nyte reopens it", asy
   const { start, folder, path, index, failed, trust } = setup();
   const frontend = start();
 
+  writeFileSync(index, "");
+  await expect(frontend.choose({ kind: "build", folder })).rejects.toThrow("index.html");
   rmSync(index);
   symlinkSync(import.meta.filename, index);
   await expect(frontend.choose({ kind: "build", folder })).rejects.toThrow("index.html");

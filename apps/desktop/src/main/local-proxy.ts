@@ -8,7 +8,7 @@ import { pipeline } from "node:stream";
 import type { Duplex } from "node:stream";
 import { connect as connectTls } from "node:tls";
 import { startingPage } from "../shared/splash.ts";
-import { sendUi } from "./ui-files.ts";
+import { frontendUnavailable, sendUi } from "./ui-files.ts";
 import type { UiFolder } from "./ui-files.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
@@ -288,15 +288,15 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       clearTimeout(pageWait);
       if (res.destroyed || res.headersSent) return;
       if (page) {
+        if (!api && renderer === options.renderers.custom) {
+          frontendUnavailable(res, "server");
+          return;
+        }
         res.writeHead(503, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         });
-        if (!api && renderer === options.renderers.custom) {
-          res.end(
-            "<!doctype html><meta charset=utf-8><title>Frontend unavailable</title><p>Start the frontend development server and reload, or choose Help › Frontend › Restore Default Frontend.</p>",
-          );
-        } else res.end(STARTING_PAGE);
+        res.end(STARTING_PAGE);
       } else {
         res.statusCode = 502;
         res.end("Nyte server unavailable");

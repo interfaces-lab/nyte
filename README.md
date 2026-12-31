@@ -62,7 +62,7 @@ window.addEventListener("pagehide", () => connection.close());
 const server = await connection.call("server.version", {});
 ```
 
-If the frontend fails to load, choose **Help › Frontend › Restore Default Frontend** from the menu bar.
+Rebuilding a folder reloads the chat windows when `index.html` changes. A development server can use its own live reload socket outside `/api`. If the frontend fails to load, choose **Help › Frontend › Restore Default Frontend** from the menu bar.
 
 ## Remote access (iOS)
 

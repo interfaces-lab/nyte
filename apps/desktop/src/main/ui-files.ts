@@ -15,7 +15,11 @@ export async function buildFile(folder: string, name: string): Promise<string | 
 
     if (isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) return undefined;
 
-    return (await stat(file)).isFile() ? file : undefined;
+    const info = await stat(file);
+
+    if (!info.isFile() || (name === "index.html" && info.size === 0)) return undefined;
+
+    return file;
   } catch {
     return undefined;
   }
@@ -67,7 +71,10 @@ export async function sendUi(
     bytes = await readUi(source, name);
   }
 
-  if (bytes === undefined) return missing(res);
+  if (bytes === undefined) {
+    if (source.kind === "build" && name === "index.html") return frontendUnavailable(res, "build");
+    return missing(res);
+  }
 
   res.writeHead(200, {
     "Content-Type": TYPES[posix.extname(name)] ?? "application/octet-stream",
@@ -94,4 +101,33 @@ async function readUi({ kind, folder }: UiFolder, name: string): Promise<Buffer 
   } catch {
     return undefined;
   }
+}
+
+/** Provides a way back when the chosen frontend stops serving its page. */
+export function frontendUnavailable(res: ServerResponse, source: "build" | "server"): void {
+  const advice =
+    source === "build"
+      ? "Rebuild the selected folder so it contains index.html."
+      : "Start the local development server.";
+
+  res.writeHead(503, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Frontend unavailable</title>
+<style>
+body { margin: 0; display: grid; place-items: center; min-height: 100vh; font: 13px/1.5 system-ui; }
+main { max-width: 48ch; padding: 24px; }
+h1 { font-size: 19px; }
+</style>
+<main>
+<h1>Frontend unavailable</h1>
+<p>${advice} <a href="/">Reload the frontend</a></p>
+<p>To use Nyte’s built-in interface, choose <strong>Help › Frontend › Restore Default Frontend</strong>.</p>
+</main>
+</html>`);
 }

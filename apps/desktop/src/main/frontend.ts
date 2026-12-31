@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { unwatchFile, watchFile } from "node:fs";
+import type { StatsListener } from "node:fs";
 import { readFile, realpath, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { app, dialog, session } from "electron";
@@ -49,6 +51,7 @@ interface Active {
   readonly source: Source;
   readonly renderer: Renderer;
   readonly session: Session;
+  readonly unwatch?: () => void;
 }
 
 /** Keeps the trusted frontend for chat windows. Settings and Code stay on the default session. */
@@ -58,10 +61,48 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
 
   const stop = (): void => {
     if (active === undefined) return;
+    active.unwatch?.();
     active.session.webRequest.onBeforeSendHeaders(null);
     active.session.flushStorageData();
     void active.session.closeAllConnections();
     active = undefined;
+  };
+
+  const reload = async (source: Extract<Source, { kind: "build" }>): Promise<void> => {
+    if (active?.source !== source || ports.windows().length === 0) return;
+    await ports.keep(async () => {
+      const entry = await buildFile(source.folder, "index.html");
+
+      if (active?.source !== source || entry === undefined) return false;
+      for (const window of ports.windows()) window.webContents.reloadIgnoringCache();
+
+      return true;
+    });
+  };
+
+  const activate = (source: Source): void => {
+    const isolated = frontendSession(source, ports);
+
+    if (source.kind === "server") {
+      const url = new URL(source.url);
+      const renderer: Renderer = {
+        kind: "server",
+        host: url.hostname === "[::1]" ? "::1" : "127.0.0.1",
+        port: Number(url.port || 80),
+      };
+
+      active = { source, renderer, session: isolated };
+      return;
+    }
+    const unwatch = watchBuild(source.folder, () => {
+      void changes
+        .run(() => reload(source))
+        .catch((cause: unknown) =>
+          dialog.showErrorBox("Couldn't reload the frontend", errorMessage(cause)),
+        );
+    });
+
+    active = { source, renderer: source, session: isolated, unwatch };
   };
 
   const switchTo = async (next: Source | undefined): Promise<void> => {
@@ -70,7 +111,7 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
       else await writeAtomically(ports.path, JSON.stringify(next));
 
       stop();
-      if (next !== undefined) active = activate(next, ports);
+      if (next !== undefined) activate(next);
       const windows = ports.windows();
 
       for (const window of windows) {
@@ -117,7 +158,7 @@ export function desktopFrontend(ports: FrontendPorts): DesktopFrontend {
           await forget(ports.path);
           return;
         }
-        active = activate(source, ports);
+        activate(source);
       } catch (cause) {
         await forget(ports.path);
         dialog.showErrorBox("Nyte opened the default frontend", errorMessage(cause));
@@ -169,7 +210,7 @@ async function forget(path: string): Promise<void> {
   }
 }
 
-function activate(source: Source, ports: FrontendPorts): Active {
+function frontendSession(source: Source, ports: FrontendPorts): Session {
   const id = createHash("sha256")
     .update(source.kind === "build" ? source.folder : source.url)
     .digest("hex");
@@ -180,15 +221,23 @@ function activate(source: Source, ports: FrontendPorts): Active {
     ports.proxies().map(({ origin, customToken }) => ({ origin, token: customToken })),
   );
 
-  if (source.kind === "build") return { source, renderer: source, session: isolated };
-  const url = new URL(source.url);
-  const renderer: Renderer = {
-    kind: "server",
-    host: url.hostname === "[::1]" ? "::1" : "127.0.0.1",
-    port: Number(url.port || 80),
+  return isolated;
+}
+
+const REBUILD_INTERVAL_MS = 750;
+
+function watchBuild(folder: string, reload: () => void): () => void {
+  const entry = join(folder, "index.html");
+  const changed: StatsListener = (now, before) => {
+    if (!now.isFile() || now.size === 0) return;
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size || now.ino !== before.ino) {
+      reload();
+    }
   };
 
-  return { source, renderer, session: isolated };
+  watchFile(entry, { interval: REBUILD_INTERVAL_MS, persistent: false }, changed);
+
+  return () => unwatchFile(entry, changed);
 }
 
 async function validate(source: Source): Promise<Source> {
