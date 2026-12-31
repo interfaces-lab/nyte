@@ -207,6 +207,85 @@ describe("grokView", () => {
     expect(result?.kind === "result" ? await result.result.child : undefined).toBe("chat_child");
   });
 
+  test("a Task subagent that goes to the background keeps its chat until the run that waits for it finishes", () => {
+    const writer = recordWriter();
+    const { events, ended, child } = recordEvents();
+    const view = grokView({ writer, cwd: "/", events });
+    const task = { type: "task", args: { description: "Scout", prompt: "Look" } };
+    const read = { type: "read", args: { path: "a.txt" } };
+
+    view.hear({ type: "tool-call-started", callId: "k", modelCallId: "m", toolCall: task });
+    view.hear(
+      completed("k", {
+        ...task,
+        result: { status: "success", value: { isBackground: true, agentId: "a" } },
+      }),
+    );
+
+    expect(ended).toEqual([]);
+    expect(writer.written.at(-1)).toMatchObject({
+      id: "k",
+      result: { text: "Working in the background.", outcome: "ok" },
+    });
+
+    view.hear({
+      type: "tool-call-delta",
+      callId: "k",
+      taskUpdate: { type: "tool-call-started", callId: "r", modelCallId: "m", toolCall: read },
+    });
+
+    expect(child).toEqual([{ kind: "tool", id: "r", name: "read", input: { path: "/a.txt" } }]);
+
+    view.settleBackground();
+    view.end("The turn ended.");
+
+    expect(ended).toEqual([{ told: true }]);
+  });
+
+  test("a background Task subagent ends when the SDK says so, named by its call or by its own ID", () => {
+    const { events, ended, child } = recordEvents();
+    const view = grokView({ writer: recordWriter(), cwd: "/", events });
+    const task = { type: "task", args: { description: "Scout", prompt: "Look" } };
+    const value = { isBackground: true, agentId: "agent-b" };
+
+    view.hear({ type: "tool-call-started", callId: "a", modelCallId: "m", toolCall: task });
+    view.hear({ type: "task-ended", callId: "a", agentId: "agent-a" });
+    expect(ended).toEqual([]);
+
+    view.hear(completed("a", { ...task, result: { status: "success", value: {} } }));
+    view.hear({ type: "tool-call-started", callId: "b", modelCallId: "m", toolCall: task });
+    view.hear(completed("b", { ...task, result: { status: "success", value } }));
+    view.hear({
+      type: "tool-call-delta",
+      callId: "an earlier call",
+      agentId: "agent-b",
+      taskUpdate: { type: "thinking-delta", text: "Hm." },
+    });
+    view.hear({ type: "task-ended", agentId: "agent-b", error: "It was stopped." });
+    view.settleBackground();
+
+    expect(child).toEqual([{ kind: "thinking", text: "Hm." }]);
+    expect(ended).toEqual([{ told: true }, { error: "It was stopped.", told: true }]);
+  });
+
+  test("a turn that ends early fails the subagents still working, in the background too", () => {
+    const { events, ended } = recordEvents();
+    const view = grokView({ writer: recordWriter(), cwd: "/", events });
+    const task = { type: "task", args: { description: "Scout", prompt: "Look" } };
+
+    view.hear({ type: "tool-call-started", callId: "f", modelCallId: "m", toolCall: task });
+    view.hear({ type: "tool-call-started", callId: "b", modelCallId: "m", toolCall: task });
+    view.hear(
+      completed("b", { ...task, result: { status: "success", value: { isBackground: true } } }),
+    );
+    view.end("The turn ended.");
+
+    expect(ended).toEqual([
+      { error: "The turn ended.", told: true },
+      { error: "The turn ended.", told: true },
+    ]);
+  });
+
   test("a compaction the agent does by itself shows and leaves its summary", () => {
     const writer = recordWriter();
     const shown: string[] = [];

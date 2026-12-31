@@ -130,6 +130,7 @@
 - You can steer the main agent while it waits for a subagent. The subagent keeps working and reports back later, even if the tool call is canceled. **Stop** still ends the runs the chat is waiting for.
 - A subagent that works again after its report went out reports again, which restarts the chat that started it: when you answer its question late, send it a message, or a job it left running ends. A job's end now starts a run in an idle subagent. A subagent you stop still sends nothing.
 - After you stop a chat, the reports of its background subagents and of commands its agent left running wait in the queue and go with your next message. They no longer start a run in the chat you stopped.
+- A Grok Build subagent's chat shows what the subagent says, thinks and runs while it works. One that works in the background stays open until it is done: it no longer shows as finished the moment it starts, and the main chat no longer gets an empty report from it. Nyte now installs `@cursor/sdk` 1.7.0 exactly, the version this is built on.
 
 ### TUI
 

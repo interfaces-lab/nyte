@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync }
 import path from "node:path";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import { nonEmpty, parseJson, strings, untilAborted } from "../read.ts";
+import { SDK_VERSION } from "./grok-build-sdk-edits.ts";
 import { readFileText } from "./harness.ts";
 import { runTool } from "./installation.ts";
 import type { AgentCopy } from "./updates.ts";
@@ -13,10 +14,9 @@ interface InstalledSdk {
 }
 
 const PACKAGE = "@cursor/sdk";
-const RANGE = "^1.7.0";
 
 /**
- * Installs `@cursor/sdk` in `folder`, one version a folder, and names the one in use in `current`.
+ * Installs the `@cursor/sdk` version Nyte's edits fit in `folder`, one version a folder, and names the one in use in `current`.
  * A worker keeps the folder it started with, so an update never changes files under one.
  */
 export function sdkInstall(folder: string, env: NodeJS.ProcessEnv) {
@@ -45,7 +45,7 @@ export function sdkInstall(folder: string, env: NodeJS.ProcessEnv) {
 
   const copy: AgentCopy = {
     version: () => installed()?.version,
-    command: `npm install ${PACKAGE}@${RANGE}`,
+    command: `npm install ${PACKAGE}@${SDK_VERSION}`,
     latest: (signal) => findLatest(npmEnv, signal),
     install: async (signal) => {
       await install(signal);
@@ -87,7 +87,7 @@ async function installLatest(
         "--ignore-scripts",
         "--omit=dev",
         "--loglevel=error",
-        `${PACKAGE}@${RANGE}`,
+        `${PACKAGE}@${SDK_VERSION}`,
       ],
       npmEnv,
       { timeout: INSTALL_MS },
@@ -128,7 +128,7 @@ async function findLatest(
   if (npm === undefined) return undefined;
   const { stdout, error } = await runTool(
     npm,
-    ["view", `${PACKAGE}@${RANGE}`, "version", "--json"],
+    ["view", `${PACKAGE}@${SDK_VERSION}`, "version", "--json"],
     npmEnv,
     { signal },
   );

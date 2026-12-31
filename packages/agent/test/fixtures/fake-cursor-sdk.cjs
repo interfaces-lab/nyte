@@ -68,6 +68,30 @@ const SCRIPTS = {
     return { status: "finished", result: "steered" };
   },
 
+  background: async (emit, { waitForSteer }) => {
+    const { SubagentHost } = require("./dist/cjs/858.js");
+    const host = new SubagentHost();
+    const toolCall = { type: "task", args: { description: "Scout", prompt: "Look" } };
+    const value = { isBackground: true, agentId: "agent-scout" };
+
+    host.sessions.set("agent-scout", { toolCallId: "task" });
+    emit({ type: "tool-call-started", callId: "task", modelCallId: "m", toolCall });
+    emit({
+      type: "tool-call-completed",
+      callId: "task",
+      modelCallId: "m",
+      toolCall: { ...toolCall, result: { status: "success", value } },
+    });
+    await host.executeSubagentOnce({}, "agent-scout", { says: "Looking." }, { toolCallId: "task" });
+    emit({ type: "text-delta", text: "Working." });
+    await waitForSteer();
+    await host.registerBackgroundRun("agent-scout", Promise.resolve({ status: "completed" }));
+    emit({ type: "text-delta", text: " Told." });
+    await waitForSteer();
+
+    return { status: "finished", result: "" };
+  },
+
   transport: async (emit) => {
     emit({ type: "text-delta", text: "Error: ConnectError: [unavailable] upstream went away" });
 

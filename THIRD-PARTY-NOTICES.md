@@ -405,7 +405,9 @@ SOFTWARE.
   Max Mode (`sdkModel.ts`), the sign-in's failure messages (`auth.ts`), telling
   a transport failure from an answer (`transportFailure.ts`), and the setting
   sources, usage-limit codes and blocked MCP servers (`adapter.ts`,
-  `CursorAgentSdk.ts`).
+  `CursorAgentSdk.ts`). Changing `@cursor/sdk` 1.7.0 so that it calls a function
+  on `globalThis` (`grok-build-sdk-edits.ts`) follows
+  `patches/@cursor__sdk@1.7.0.patch` at commit `bebf9ae4`.
 - The delayed, rate-limited reload of a crashed window in
   `apps/desktop/src/main/renderer-recovery.ts` is adapted from
   `DesktopWindow.ts`.

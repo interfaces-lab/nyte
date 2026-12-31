@@ -92,9 +92,9 @@ describe("grokBuild in the engine", () => {
       expect(second.run.status).toBe("completed");
       expect(machine.npmCalls()).toHaveLength(1);
       expect(harness.copy?.version()).toBe("1.7.0");
-      expect(machine.sdkCalls("resume")).toMatchObject([
-        { agentId: expect.stringMatching(/^agent-/u) },
-      ]);
+      const resumed = machine.sdkCalls("resume");
+      expect(resumed).toHaveLength(1);
+      expect(resumed).toHaveProperty("[0].agentId", expect.stringMatching(/^agent-/u));
       expect(machine.sdkCalls("create")[0]).toMatchObject({
         apiKey: "grok_stored",
         model: { id: "grok-5", params: [{ id: "effort", value: "medium" }, {}, {}] },
@@ -109,8 +109,9 @@ describe("grokBuild", () => {
     const { machine, harness, env, authFile, detect } = await setUp();
 
     expect(await detect()).toEqual({
-      unavailableReason: expect.stringContaining("isn't signed in"),
-      signedOut: true,
+      unavailableReason:
+        "Grok Build isn't signed in. Choose Sign in with Grok Build in the models settings, or set CURSOR_API_KEY, then refresh the models.",
+      kind: "signed_out",
     });
     expect(harness.signInMethods).toEqual([
       { method: "agent", name: "Sign in with Grok Build" },
@@ -129,17 +130,18 @@ describe("grokBuild", () => {
 
     writeAuth(authFile, { apiKeyExpiresAtMs: 1 });
     expect(await detect()).toEqual({
-      unavailableReason: expect.stringContaining("expired"),
-      signedOut: true,
+      unavailableReason: "Grok Build's sign-in has expired. Sign in again in the models settings.",
+      kind: "signed_out",
     });
     writeAuth(authFile, { version: 2 });
-    expect(await detect()).toMatchObject({ signedOut: true });
+    expect(await detect()).toMatchObject({ kind: "signed_out" });
   });
 
   test("with CURSOR_API_KEY it lists models, owner and usage, and tolerates hidden identity or usage", async () => {
     const { machine, backend, detect } = await setUp({ CURSOR_API_KEY: "grok_env" });
 
     expect(await detect()).toMatchObject({
+      kind: "ready",
       models: [
         { id: "grok-5", thinking: ["low", "medium", "high"], modes: ["fast"] },
         { id: "composer-2" },
@@ -155,6 +157,7 @@ describe("grokBuild", () => {
     backend.answer("/v1/me", 403, { message: "Hidden by your team." });
     backend.answer("/auth/exchange_user_api_key", 401, {});
     expect(await detect()).toMatchObject({
+      kind: "ready",
       models: [{ id: "grok-5" }, { id: "composer-2" }],
       accounts: [{ label: "API key" }],
       limits: undefined,
@@ -178,25 +181,26 @@ describe("grokBuild", () => {
 
     withKey.backend.answer("/v1/models", 401, { message: "Bad key." });
     expect(await withKey.detect()).toMatchObject({
-      reportAsProblem: true,
-      unavailableReason: expect.stringContaining("refused CURSOR_API_KEY"),
+      kind: "problem",
+      unavailableReason:
+        "Grok Build refused CURSOR_API_KEY. Check the key, then refresh the models.",
     });
     const signedIn = await setUp();
 
     writeAuth(signedIn.authFile);
     signedIn.backend.answer("/v1/models", 401, { message: "Bad key." });
-    expect(await signedIn.detect()).toMatchObject({ signedOut: true });
+    expect(await signedIn.detect()).toMatchObject({ kind: "signed_out" });
     signedIn.backend.answer("/v1/models", 403, {
       error: { code: "plan_required", message: "Pay" },
     });
     expect(await signedIn.detect()).toMatchObject({
-      signedOut: true,
-      reportAsProblem: true,
-      unavailableReason: expect.stringContaining("paid plan"),
+      kind: "plan_required",
+      unavailableReason:
+        "Grok Build needs a paid plan to run in Nyte. Upgrade the account, or sign in with another one.",
     });
     signedIn.backend.answer("/v1/models", 502, {});
     expect(await signedIn.detect()).toMatchObject({
-      reportAsProblem: true,
+      kind: "problem",
       unavailableReason: "Grok Build's models couldn't be read: /v1/models answered 502.",
     });
 
@@ -205,7 +209,7 @@ describe("grokBuild", () => {
       CURSOR_BACKEND_URL: "http://127.0.0.1:1",
     });
 
-    expect(await unreachable.detect()).toMatchObject({ reportAsProblem: true });
+    expect(await unreachable.detect()).toMatchObject({ kind: "problem" });
   });
 
   test("signing in installs the SDK first, shows Grok Build's page, and keeps the key it made", async () => {

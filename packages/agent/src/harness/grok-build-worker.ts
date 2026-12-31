@@ -7,6 +7,7 @@ import path from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { list, nonEmpty, num, parseJson, record, str, strings } from "../read.ts";
+import { hearSubagents } from "./grok-build-sdk-edits.ts";
 import type {
   GrokMessage,
   GrokSteerOutcome,
@@ -108,13 +109,23 @@ process.stderr.on("error", () => undefined);
 delete process.env["ELECTRON_RUN_AS_NODE"];
 process.on("unhandledRejection", heedRejection);
 
+const sessions = new Map<number, Session>();
+
+hearSubagents(
+  (update) => {
+    for (const session of sessions.keys()) {
+      writeJson({ method: "update", params: { session, update } });
+    }
+  },
+  (line) => void process.stderr.write(`${line}\n`),
+);
+
 const load = createRequire(path.join(sdkFolder, "package.json"));
 // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the module Nyte installed, whose API this file names.
 const sdk = load("@cursor/sdk") as CursorSdk;
 
 if (readsHttp1(process.env)) sdk.Cursor.configure({ local: { useHttp1ForAgent: true } });
 
-const sessions = new Map<number, Session>();
 const stores = new Map<string, StoreLease>();
 const logins = new Map<number, AbortController>();
 let nextSession = 0;

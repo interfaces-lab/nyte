@@ -16,6 +16,8 @@ export interface GrokView {
   transportFailure(): string | undefined;
   /** Whether the agent said anything of its own. */
   readonly said: boolean;
+  /** Ends the background subagents no `task-ended` told of, which a run that finished has waited for and told the agent of. */
+  settleBackground(): void;
   /** Ends the subagents still going, as their turn ended without them. */
   end(error: string): void;
 }
@@ -30,6 +32,8 @@ interface Target {
 interface Subagent {
   readonly chat: SubagentChat | undefined;
   readonly view: GrokView | undefined;
+  background: boolean;
+  sdkAgentId: string | undefined;
 }
 
 type ToolUpdateType = "tool-call-started" | "partial-tool-call" | "tool-call-completed";
@@ -63,22 +67,42 @@ export function grokView(target: Target): GrokView {
       });
 
       writer.tool({ id, name: "delegate", input: { title, task } });
-      subagent = { chat, view: chat && grokView({ writer: chat.writer, cwd }) };
+      subagent = {
+        chat,
+        view: chat && grokView({ writer: chat.writer, cwd }),
+        background: false,
+        sdkAgentId: undefined,
+      };
       subagents.set(id, subagent);
     }
-    if (type !== "tool-call-completed") return;
-    subagents.delete(id);
+    if (type !== "tool-call-completed" || subagent.background) return;
     const result = record(toolCall["result"]);
     const value = record(result?.["value"]);
     const error = result?.["status"] === "error" ? describeError(result["error"]) : undefined;
-    const background = value?.["isBackground"] === true;
 
-    subagent.chat?.end({ ...(error === undefined ? {} : { error }), told: !background });
+    subagent.background = error === undefined && value?.["isBackground"] === true;
+    subagent.sdkAgentId = nonEmpty(value?.["agentId"]);
+    if (!subagent.background) {
+      subagents.delete(id);
+      subagent.chat?.end({ ...(error === undefined ? {} : { error }), told: true });
+    }
     writer.toolResult(id, {
-      text: error ?? (background ? "Working in the background." : readTaskReport(value)),
+      text: error ?? (subagent.background ? "Working in the background." : readTaskReport(value)),
       outcome: error === undefined ? "ok" : "error",
       child: subagent.chat?.opened,
     });
+  };
+
+  const findTask = (update: Json): [string, Subagent] | undefined => {
+    const call = str(update["callId"]) ?? "";
+    const known = subagents.get(call);
+
+    if (known !== undefined) return [call, known];
+    const agent = nonEmpty(update["agentId"]);
+
+    return agent === undefined
+      ? undefined
+      : subagents.entries().find(([, each]) => each.sdkAgentId === agent);
   };
 
   const heardTool = (type: ToolUpdateType, update: Json): void => {
@@ -137,10 +161,17 @@ export function grokView(target: Target): GrokView {
           heardTool(type, update);
           break;
         case "tool-call-delta":
-          subagents
-            .get(str(update["callId"]) ?? "")
-            ?.view?.hear(record(update["taskUpdate"]) ?? {});
+          findTask(update)?.[1].view?.hear(record(update["taskUpdate"]) ?? {});
           break;
+        case "task-ended": {
+          const [id, subagent] = findTask(update) ?? [];
+          const error = nonEmpty(update["error"]);
+
+          if (id === undefined || subagent?.background !== true) break;
+          subagents.delete(id);
+          subagent.chat?.end({ ...(error === undefined ? {} : { error }), told: true });
+          break;
+        }
         case "shell-tool-call-delta": {
           const id = nonEmpty(update["callId"]);
 
@@ -180,6 +211,14 @@ export function grokView(target: Target): GrokView {
     },
 
     transportFailure: () => watch.failure(),
+
+    settleBackground() {
+      for (const [id, { chat, background }] of subagents) {
+        if (!background) continue;
+        subagents.delete(id);
+        chat?.end({ told: true });
+      }
+    },
 
     end(error) {
       for (const { chat } of subagents.values()) chat?.end({ error, told: true });

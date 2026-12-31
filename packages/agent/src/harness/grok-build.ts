@@ -124,8 +124,8 @@ export function grokBuild(options: GrokBuildOptions): Harness {
     async detect({ env: running, signal }): Promise<HarnessDetectionResult> {
       const credential = readCredential(running, authFile);
 
-      if (credential.kind === "none") return { unavailableReason: SIGNED_OUT, signedOut: true };
-      if (credential.kind === "expired") return { unavailableReason: EXPIRED, signedOut: true };
+      if (credential.kind === "none") return { kind: "signed_out", unavailableReason: SIGNED_OUT };
+      if (credential.kind === "expired") return { kind: "signed_out", unavailableReason: EXPIRED };
       const read = await readCatalog(credential.key, running, signal);
 
       switch (read.kind) {
@@ -134,19 +134,19 @@ export function grokBuild(options: GrokBuildOptions): Harness {
             ? {
                 unavailableReason:
                   "Grok Build refused CURSOR_API_KEY. Check the key, then refresh the models.",
-                reportAsProblem: true,
+                kind: "problem",
               }
             : {
                 unavailableReason:
                   "Grok Build refused the sign-in. Sign in again in the models settings.",
-                signedOut: true,
+                kind: "signed_out",
               };
         case "plan":
-          return { unavailableReason: PLAN_REQUIRED, signedOut: true, reportAsProblem: true };
+          return { kind: "plan_required", unavailableReason: PLAN_REQUIRED };
         case "failed":
           return {
             unavailableReason: `Grok Build's models couldn't be read: ${read.message}`,
-            reportAsProblem: true,
+            kind: "problem",
           };
         case "read": {
           const offered = read.models.flatMap((raw): (readonly [ModelsModel, Json])[] => {
@@ -158,12 +158,13 @@ export function grokBuild(options: GrokBuildOptions): Harness {
           if (offered.length === 0) {
             return {
               unavailableReason: "Grok Build lists no models for this account.",
-              reportAsProblem: true,
+              kind: "problem",
             };
           }
           catalog = new Map(offered.map(([model, raw]) => [model.id, raw]));
 
           return {
+            kind: "ready",
             models: offered.map(([model]) => model),
             accounts: [account(credential, read.user)],
             limits: await readLimits(credential.key, running, signal),

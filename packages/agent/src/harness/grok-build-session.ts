@@ -107,7 +107,11 @@ export async function openGrokSession(options: GrokSessionOptions): Promise<Harn
 
     active = turn;
     try {
-      return settle(turn, record(await call()) ?? {});
+      const finished = settle(turn, record(await call()) ?? {});
+
+      if (finished) turn.view.settleBackground();
+
+      return finished;
     } catch (error) {
       if (turn.interrupted) return false;
       throw workerFailure(error);

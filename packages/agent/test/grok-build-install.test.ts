@@ -18,14 +18,14 @@ describe("sdkInstall", () => {
     expect(second).toEqual(first);
     expect(machine.npmCalls()).toHaveLength(1);
     expect(machine.npmCalls()[0]).toEqual(
-      expect.arrayContaining(["install", "--ignore-scripts", "@cursor/sdk@^1.7.0"]),
+      expect.arrayContaining(["install", "--ignore-scripts", "@cursor/sdk@1.7.0"]),
     );
     expect(readFileSync(path.join(folder, "current"), "utf8")).toBe("1.7.0");
     expect(install.copy.version()).toBe("1.7.0");
     expect(readdirSync(folder).filter((name) => name.startsWith(".staging"))).toEqual([]);
   });
 
-  test("an update installs the newest 1.x beside the copy in use and drops older ones", async () => {
+  test("an update installs what npm gives beside the copy in use and drops older ones", async () => {
     const machine = cursorMachine();
     const folder = path.join(machine.folder, "sdk");
     const offering = (versions: string) =>

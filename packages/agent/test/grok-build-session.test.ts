@@ -5,7 +5,13 @@ import { sdkInstall } from "../src/harness/grok-build-install.ts";
 import { openGrokSession } from "../src/harness/grok-build-session.ts";
 import { grokWorkers } from "../src/harness/grok-build-workers.ts";
 import type { GrokWorker } from "../src/harness/grok-build-workers.ts";
-import type { HarnessSession, SessionOptions, TurnSink } from "../src/harness/harness.ts";
+import type {
+  HarnessSession,
+  SessionEvents,
+  SessionOptions,
+  SubagentEnd,
+  TurnSink,
+} from "../src/harness/harness.ts";
 import { RunFailure } from "../src/run-failure.ts";
 import { tempFolder } from "./agents.ts";
 import { CATALOG_MODELS, cursorMachine } from "./fake-cursor.ts";
@@ -192,6 +198,46 @@ describe("openGrokSession", () => {
     await session.interrupt();
     await expect(turn).resolves.toBeUndefined();
     expect(machine.sdkCalls("cancel")).toHaveLength(1);
+  });
+
+  test("a background Task subagent shows what it writes and ends when it does, or fails with a run that was stopped", async () => {
+    const ended: SubagentEnd[] = [];
+    const scout = recordSink();
+    const events: SessionEvents = {
+      subagent: () => ({
+        writer: scout.sink.writer,
+        opened: Promise.resolve(undefined),
+        end: (end) => void ended.push(end),
+      }),
+      background: () => undefined,
+      commandEnded: () => undefined,
+      limits: () => undefined,
+      woke: () => undefined,
+    };
+    const { session } = await open({ events });
+    const finishing = recordSink();
+    const finished = session.prompt(prompt("background"), finishing.sink);
+
+    await finishing.saying("Working.");
+    expect(scout.said()).toBe("Looking.");
+    expect(ended).toEqual([]);
+    await session.steer(prompt("go on"));
+    await finishing.saying(" Told.");
+    expect(ended).toEqual([{ told: true }]);
+    await session.steer(prompt("go on"));
+    await finished;
+    expect(ended).toEqual([{ told: true }]);
+
+    const stopping = recordSink();
+    const stopped = session.prompt(prompt("background"), stopping.sink);
+
+    await stopping.saying("Working.");
+    await session.interrupt();
+    await stopped;
+    expect(ended.at(-1)).toEqual({
+      error: "The turn ended before this subagent finished.",
+      told: true,
+    });
   });
 
   test("a failed run is told as the failure it is", async () => {
