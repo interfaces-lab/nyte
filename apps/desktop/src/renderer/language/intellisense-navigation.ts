@@ -228,11 +228,7 @@ export function createNavigation(input: NavigationInput) {
         const [title, empty] =
           mode === "references" ? named("References", "to") : named("Usages", "of");
 
-        const everywhere =
-          input.connection.supports("language.uses") ||
-          input.connection.supports("code.references");
-
-        if (input.through !== undefined || !everywhere) {
+        if (input.through !== undefined || !input.connection.supports("code.references")) {
           return goOrPick(
             place,
             uses,

@@ -11,13 +11,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
-	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
 func scriptedProject(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := workspaceDir(t, files)
-	scriptedServer(t, dir, "tsc", []string{"js/ts", "typescript", "javascript", "editor", "nothing.here"}, "**/*.ts")
+	scriptedServer(t, dir, "tsc", []string{"js/ts", "typescript", "javascript", "editor", "nothing.here"})
 	return dir
 }
 
@@ -57,7 +56,7 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 	t.Parallel()
 	ts := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n"})
 	golang := workspaceDir(t, map[string]string{"go.mod": "module example.com/m\n", "main.go": "package main\n"})
-	scriptedServer(t, golang, "gopls", []string{"gopls"}, "")
+	scriptedServer(t, golang, "gopls", []string{"gopls"})
 	owner := nytetest.Trusting(t)
 
 	started := command(owner, ts, "a.ts", "started")
@@ -291,81 +290,6 @@ func TestStatusShowsTheWorkAServerReportsOn(t *testing.T) {
 
 	command(owner, dir, "a.ts", "progress", params{"token": "load", "value": params{"kind": "end", "message": "Loaded"}})
 	progress().Equals("servers.0.progress", params{"title": "Loading", "message": "Loaded", "percentage": 60, "done": true})
-}
-
-func TestMovingAFileUpdatesWhatRefersToIt(t *testing.T) {
-	t.Parallel()
-	dir := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n", "b.ts": "import { a } from \"./a\";\n", "notes.txt": "a.ts\n"})
-	owner := nytetest.Trusting(t)
-	command(owner, dir, "b.ts", "moving", params{"documentChanges": []params{
-		{"textDocument": params{"uri": fileURL(dir, "b.ts"), "version": nil}, "edits": []params{{"range": span(0, 19, 0, 22), "newText": "./lib/sum"}}},
-		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": nil}, "edits": []params{{"range": span(0, 0, 0, 0), "newText": "// moved\n"}}},
-	}})
-
-	at := params{"folder": dir, "path": "a.ts"}
-	opened := owner.Watch("documents.open", at)
-	owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": opened.Next().Decode[int]("version"), "changes": []params{{"text": "export const a = 2;\n"}}}).AssertOK()
-	owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/sum.ts"}).AssertCode(api.CodeConflict)
-	if a := readFile(t, dir, "a.ts"); a != "export const a = 1;\n" {
-		t.Errorf("a.ts is %q, want it left where it was while it has unsaved changes", a)
-	}
-	owner.Call("documents.reload", at).AssertOK()
-
-	owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/sum.ts"}).AssertOK()
-	if b := readFile(t, dir, "b.ts"); b != "import { a } from \"./lib/sum\";\n" {
-		t.Errorf("b.ts is %q, want its import of a.ts to follow it", b)
-	}
-	if moved := readFile(t, dir, "lib/sum.ts"); moved != "// moved\nexport const a = 1;\n" {
-		t.Errorf("lib/sum.ts is %q, want a.ts's text with the edit the server made for it", moved)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "a.ts")); !os.IsNotExist(err) {
-		t.Errorf("a.ts is still there (%v)", err)
-	}
-	command(owner, dir, "b.ts", "moved").Count("result", 1).
-		Equals("result.0.files", []params{{"oldUri": fileURL(dir, "a.ts"), "newUri": fileURL(dir, "lib/sum.ts")}})
-
-	owner.Call("language.move", params{"folder": dir, "from": "notes.txt", "to": "docs/notes.txt"}).AssertOK()
-	if notes := readFile(t, dir, "docs/notes.txt"); notes != "a.ts\n" {
-		t.Errorf("docs/notes.txt is %q, want notes.txt moved there", notes)
-	}
-	command(owner, dir, "b.ts", "moved").Count("result", 1)
-}
-
-func TestAServerThatFailsToSayWhatAMoveChangesFailsTheMove(t *testing.T) {
-	t.Parallel()
-	dir := scriptedProject(t, map[string]string{"a.ts": "export const a = 1;\n"})
-	owner := nytetest.Trusting(t)
-	command(owner, dir, "a.ts", "refuse", "the project is still loading")
-
-	refused := owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/sum.ts"}).AssertCode(api.CodeInternal).Err()
-	if refused == nil || !strings.Contains(refused.Message, "nothing was moved") || !strings.Contains(refused.Message, "the project is still loading") {
-		t.Errorf("language.move was refused with %v, want it to say nothing was moved and why", refused)
-	}
-	if a := readFile(t, dir, "a.ts"); a != "export const a = 1;\n" {
-		t.Errorf("a.ts is %q, want it left where it was", a)
-	}
-}
-
-func TestAFileIsNotMovedWhileItsServerFailsToStart(t *testing.T) {
-	t.Parallel()
-	dir := workspaceDir(t, map[string]string{"a.ts": "export const a = 1;\n", "node_modules/.bin/typescript-language-server": "#!/bin/sh\necho no runtime here >&2\nexit 3\n"})
-	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "typescript-language-server"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	owner := nytetest.Trusting(t)
-	refused := owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "lib/a.ts"}).AssertCode(api.CodeInternal).Err()
-	if refused == nil || !strings.Contains(refused.Message, "nothing was moved") || !strings.Contains(refused.Message, "no runtime here") {
-		t.Errorf("language.move was refused with %v, want it to say nothing was moved and why", refused)
-	}
-	if a := readFile(t, dir, "a.ts"); a != "export const a = 1;\n" {
-		t.Errorf("a.ts is %q, want it left where it was", a)
-	}
-	// A window finds out with these before it asks whether to move it as files.move does.
-	owner.Call("language.tokens", params{"folder": dir, "path": "a.ts"}).AssertCode(api.CodeInternal)
-	status := owner.Call("language.status", params{"folder": dir, "path": "a.ts"}).Decode[[]language.Status]("servers")
-	if len(status) == 0 || status[0].State != language.StateFailed || !strings.Contains(status[0].Message, "no runtime here") {
-		t.Errorf("language.status says %+v, want the server failed and why", status)
-	}
 }
 
 func TestAnEditAnsweredForAnOlderTextIsRefused(t *testing.T) {

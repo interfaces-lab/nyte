@@ -37,6 +37,8 @@ type tree struct {
 	// unsettled says a file was written here whose write the watch was not
 	// waited for.
 	unsettled atomic.Bool
+	// writes is the workspace's count of writes, which the watch adds to.
+	writes *atomic.Uint64
 }
 
 type listing struct {
@@ -70,7 +72,7 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
 	}
-	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
+	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}, writes: &w.writes}
 	exclude := []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}
 	for dir := range systemDirs(folder) {
 		exclude = append(exclude, joinRoot(folder, strings.TrimSuffix(dir, "/")))
@@ -118,7 +120,7 @@ func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-ch
 func (t *tree) changed(events []fsevents.Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	wakeListing, wakeDisk := false, false
+	wakeListing, wakeDisk, wrote := false, false, false
 	for _, event := range events {
 		changed, ok := relPath(t.root, event.Path)
 		if !ok {
@@ -126,17 +128,22 @@ func (t *tree) changed(events []fsevents.Event) {
 		}
 		isIgnore := changed == ".gitignore" || strings.HasSuffix(changed, "/.gitignore")
 		switch {
-		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", isIgnore:
+		case event.Rescan, changed == ".", isIgnore:
+			t.full, wakeListing, wakeDisk, wrote = true, true, true, true
+		case changed == ".git", changed == ".git/index", changed == ".git/info/exclude":
 			t.full, wakeListing, wakeDisk = true, true, true
 		case strings.Contains("/"+changed+"/", "/.git/"):
 		case t.listing != nil && ancestorMatches(changed, func(dir string) bool { return hasSorted(t.listing.ignored, dir) }):
 			wakeDisk = true
 		case len(t.pending) >= pendingLimit:
-			t.full, wakeListing, wakeDisk = true, true, true
+			t.full, wakeListing, wakeDisk, wrote = true, true, true, true
 		default:
 			t.pending[changed] = struct{}{}
-			wakeListing, wakeDisk = true, true
+			wakeListing, wakeDisk, wrote = true, true, true
 		}
+	}
+	if wrote {
+		t.writes.Add(1)
 	}
 	if wakeListing {
 		wakeChan(&t.listed)

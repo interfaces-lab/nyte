@@ -32,11 +32,7 @@ type scripted struct {
 	pushed     jsontext.Value
 	changes    []fileEvent
 	arrived    chan struct{}
-	moving     jsontext.Value
-	refusal    string
-	moved      []jsontext.Value
 	sections   []string
-	willRename jsontext.Value
 	diagnosis  string
 	configured chan struct{}
 }
@@ -58,18 +54,15 @@ type (
 	}
 )
 
-func scriptedServer(t *testing.T, dir, command string, sections []string, willRename string) {
+func scriptedServer(t *testing.T, dir, command string, sections []string) {
 	t.Helper()
-	lsptest.Install(t, dir, command, "NYTE_TEST_LANGUAGE_SERVER=scripted", "NYTE_TEST_SECTIONS='"+strings.Join(sections, ",")+"'", "NYTE_TEST_WILL_RENAME='"+willRename+"'")
+	lsptest.Install(t, dir, command, "NYTE_TEST_LANGUAGE_SERVER=scripted", "NYTE_TEST_SECTIONS='"+strings.Join(sections, ",")+"'")
 }
 
 func serveScripted(in io.Reader, out io.Writer) {
 	s := &scripted{out: out, waiting: map[string]chan jsontext.Value{}, texts: map[string]heldText{}, arrived: make(chan struct{}), configured: make(chan struct{})}
 	if sections := os.Getenv("NYTE_TEST_SECTIONS"); sections != "" {
 		s.sections = strings.Split(sections, ",")
-	}
-	if glob := os.Getenv("NYTE_TEST_WILL_RENAME"); glob != "" {
-		s.willRename, _ = json.Marshal(map[string]any{"filters": []any{map[string]any{"scheme": "file", "pattern": map[string]any{"glob": glob}}}})
 	}
 	reader := bufio.NewReader(in)
 	for {
@@ -194,8 +187,6 @@ func (s *scripted) notified(m rpc) {
 		s.changes = append(s.changes, p.Changes...)
 		close(s.arrived)
 		s.arrived = make(chan struct{})
-	case "workspace/didRenameFiles":
-		s.moved = append(s.moved, m.Params)
 	}
 }
 
@@ -207,19 +198,7 @@ func (s *scripted) request(m rpc) {
 		s.started = m.Params
 		s.mu.Unlock()
 		capabilities := map[string]any{"textDocumentSync": map[string]any{"openClose": true, "change": 2}, "executeCommandProvider": map[string]any{}, "diagnosticProvider": map[string]any{}}
-		if s.willRename != nil {
-			capabilities["workspace"] = map[string]any{"fileOperations": map[string]any{"willRename": s.willRename, "didRename": s.willRename}}
-		}
 		result = map[string]any{"capabilities": capabilities}
-	case "workspace/willRenameFiles":
-		s.mu.Lock()
-		result = s.moving
-		refusal := s.refusal
-		s.mu.Unlock()
-		if refusal != "" {
-			s.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": refusal}})
-			return
-		}
 	case "textDocument/diagnostic":
 		var p struct {
 			TextDocument struct {
@@ -310,20 +289,6 @@ func (s *scripted) command(name string, arguments []jsontext.Value) any {
 			return held
 		}
 		return nil
-	case "moving":
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.moving = argument
-		return nil
-	case "refuse":
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		_ = json.Unmarshal(argument, &s.refusal)
-		return nil
-	case "moved":
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.moved
 	case "diagnose":
 		s.mu.Lock()
 		_ = json.Unmarshal(argument, &s.diagnosis)

@@ -50,7 +50,8 @@ function inWords(why: string): string {
   );
 }
 
-function gapsNamed({ unchecked = [] }: Answer): string {
+/** What an answer left unchecked, the first few with why, in a line. */
+export function gapsNamed({ unchecked = [] }: Answer): string {
   const named = unchecked
     .slice(0, UNCHECKED_NAMED)
     .map((gap) => `${gap.what} (${inWords(gap.why)})`)
@@ -88,14 +89,10 @@ function cursor(input: LspPositionRequest) {
   };
 }
 
-function partialNote(why: string | undefined): string {
-  return why === undefined ? "Partial." : `Partial. Not checked: ${why}.`;
-}
-
 /**
- * Every use of the symbol under the cursor, in every package, which its language server may have
- * to be shown first. `language.uses` lists the declaration among them. `note` is what a partial
- * answer left unchecked, and `unavailable` why an answer has nothing.
+ * Every use of the symbol under the cursor, in every package, as `code.references` finds them: its
+ * language server may have to be shown the files first. `note` is what a partial answer left
+ * unchecked, and `unavailable` why an answer has nothing.
  */
 export async function findEveryUse(
   input: LspPositionRequest & { readonly includeDeclaration: boolean },
@@ -105,19 +102,6 @@ export async function findEveryUse(
   readonly unavailable: string | undefined;
 }> {
   await input.flushed?.();
-  if (input.connection.supports("language.uses")) {
-    const { uses, state, why } = await input.connection.call(
-      "language.uses",
-      cursor(input),
-      callOptions(input),
-    );
-
-    return {
-      uses: uses.map(({ text, ...target }) => ({ target, snippet: text })),
-      note: state === "partial" ? partialNote(why) : undefined,
-      unavailable: state === "unavailable" ? inWords(why ?? UNANSWERED) : undefined,
-    };
-  }
   const { references, answer } = await input.connection.call(
     "code.references",
     cursor(input),

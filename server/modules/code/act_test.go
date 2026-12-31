@@ -183,7 +183,7 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 	owner := nytetest.Trusting(t)
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "rename", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "rename", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"relocate", "extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
 		t.Errorf("the status is %+v, want actions and the fixes offered, and the refactorings, generate and the dependencies lacked", status.Providers)
 	}
 	why := "it declares 5 kinds of code action (refactor.extract.function, refactor.extract.variable, refactor.inline.call, refactor.move.moveDeclaration, refactor.rewrite.implementInterface) and 4 commands, and none is known to do it"

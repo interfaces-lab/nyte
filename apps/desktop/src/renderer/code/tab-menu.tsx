@@ -2,7 +2,7 @@ import { ContextMenuItem, ContextMenuSeparator } from "@nyte-ai/ui/context-menu"
 import { toast } from "@nyte-ai/ui/toast";
 import type { ReactElement } from "react";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
-import { addPathToChat, joinAbsolutePath } from "./explorer-actions.tsx";
+import { addPathToChat, joinAbsolutePath } from "./explorer-actions.ts";
 import { tabKey } from "./split-layout.ts";
 import type { Tab } from "./split-layout.ts";
 

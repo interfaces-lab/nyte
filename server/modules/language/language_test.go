@@ -131,7 +131,7 @@ func TestMain(m *testing.M) {
 func TestDiagnosticsFollowUnsavedTextAnEditorSharesAfterTheyBegan(t *testing.T) {
 	t.Parallel()
 	dir := workspaceDir(t, map[string]string{"app/go.mod": "module example.com/app\n", "app/main.go": "package main\n"})
-	scriptedServer(t, dir, "gopls", nil, "")
+	scriptedServer(t, dir, "gopls", nil)
 
 	type said struct {
 		Diagnostics []struct {
@@ -247,7 +247,7 @@ func TestAMalformedLanguageServerFailsPromptly(t *testing.T) {
 	status := owner.Call("language.status", params{"folder": dir, "path": "main.go"}).Decode[struct {
 		Servers []language.Status `json:"servers"`
 	}]("")
-	if len(status.Servers) != 1 || status.Servers[0].State != language.StateFailed {
-		t.Fatalf("language.status answered %+v, want failed", status.Servers)
+	if len(status.Servers) != 1 || status.Servers[0].State != language.StateFailed || !strings.Contains(status.Servers[0].Message, "not a header") {
+		t.Fatalf("language.status answered %+v, want failed, and why", status.Servers)
 	}
 }

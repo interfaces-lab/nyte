@@ -74,8 +74,8 @@ export const doc: ComponentDoc<typeof import("./alert-dialog.tsx")> = {
         },
         children: {
           description:
-            "With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`.",
-          type: "(payload: Payload) => { title, description, confirmLabel, onConfirm }",
+            "With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`, and optionally `rescue` and `onDontAskAgain`.",
+          type: "(payload: Payload) => { title, description, confirmLabel, onConfirm, rescue?, onDontAskAgain? }",
         },
         pending: {
           description:
@@ -88,7 +88,7 @@ export const doc: ComponentDoc<typeof import("./alert-dialog.tsx")> = {
         },
         onDontAskAgain: {
           description:
-            'Shows a "Don\'t ask again" checkbox. Called just before `onConfirm` when the box is checked. Save the choice here and skip the dialog next time. Cancelling discards it.',
+            'Shows a "Don\'t ask again" checkbox. Called just before `onConfirm`, or before `rescue.onClick`, when the box is checked. Save the choice here and skip the dialog next time. Cancelling discards it. With `handle`, `children` can return it instead, for a dialog that offers the box for some payloads only.',
           type: "() => void",
         },
         tint: {

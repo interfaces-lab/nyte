@@ -5,6 +5,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import type { ComponentProps, ReactElement } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { confirmations } from "../lib/confirmations.ts";
+import { barePath } from "../workbench/tree-paths.ts";
 import { unsavedUnder } from "./unsaved-under.ts";
 
 export interface DeleteTarget {
@@ -14,17 +15,13 @@ export interface DeleteTarget {
   readonly unsaved?: readonly string[];
 }
 
-function bare(path: string): string {
-  return path.replace(/\/+$/u, "");
-}
-
 async function deleteEntry(
   connection: Connection,
   folder: string,
   target: DeleteTarget,
   onDeleted: (path: string) => void,
 ): Promise<void> {
-  const paths = target.paths.map(bare);
+  const paths = target.paths.map(barePath);
 
   try {
     await connection.call("files.remove", { folder, paths });
@@ -99,7 +96,7 @@ function deleteQuestion(target: DeleteTarget): string {
 }
 
 function trashQuestion(target: DeleteTarget): string {
-  const [first = "", ...others] = target.paths.map(bare);
+  const [first = "", ...others] = target.paths.map(barePath);
   const isFolder = target.paths.some((path) => path.endsWith("/"));
 
   if (others.length === 0) {
@@ -131,7 +128,7 @@ export function DeleteDialog({
       onDontAskAgain={() => confirmations.deleteFile.set(false)}
     >
       {(target) => ({
-        title: `Delete ${deletedName(target.paths.map(bare))}?`,
+        title: `Delete ${deletedName(target.paths.map(barePath))}?`,
         description: deleteQuestion(target),
         confirmLabel: "Delete",
         onConfirm: () => {

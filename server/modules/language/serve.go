@@ -152,6 +152,47 @@ func (in *instance) flush() {
 	}
 }
 
+// Running answers with every ready server running for a project that has file
+// in it, but one held already and one a folder declares for what it finds,
+// each told of every change made on disk before the call and held until
+// Release.
+func (l *Language) Running(ctx context.Context, folder, file string, held []*Server) ([]*Server, error) {
+	type kept struct {
+		in      *instance
+		release func()
+	}
+	l.mu.Lock()
+	var waiting []kept
+	for k, in := range l.running {
+		rel, ok := in.within(file)
+		if !ok || in.server.starts.diagnoser || slices.ContainsFunc(held, func(s *Server) bool { return s.in == in }) {
+			continue
+		}
+		waiting = append(waiting, kept{in, l.keep(k, in, rel)})
+	}
+	l.mu.Unlock()
+
+	var ready []*Server
+	for _, each := range waiting {
+		select {
+		case <-each.in.ready:
+		case <-ctx.Done():
+			for _, all := range waiting {
+				all.release()
+			}
+			return nil, ctx.Err()
+		}
+		if state, _ := each.in.status(); state != StateReady {
+			each.release()
+			continue
+		}
+		began := time.Now()
+		each.in.flush()
+		ready = append(ready, l.server(each.in, folder, began, each.release))
+	}
+	return ready, nil
+}
+
 func (l *Language) server(in *instance, folder string, began time.Time, release func()) *Server {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
@@ -317,6 +358,17 @@ func (s *Server) Request(ctx context.Context, method string, params any) (jsonte
 	return s.in.call(ctx, method, params)
 }
 
+// Notify sends one LSP notification.
+func (s *Server) Notify(method string, params any) error { return s.in.notify(method, params) }
+
+// Renames says whether the server is to be asked what a move of what is at
+// file changes, with workspace/willRenameFiles, and told of it after, with
+// workspace/didRenameFiles, as the filters it gave for each take the path
+// there. kind is file or folder.
+func (s *Server) Renames(file, kind string) (will, did bool) {
+	return s.in.renames.will.match(file, kind), s.in.renames.did.match(file, kind)
+}
+
 // Release lets go of the server and closes, in it, the files it was shown
 // that nothing else holds and no editor has open.
 func (s *Server) Release() {
@@ -331,6 +383,36 @@ func (s *Server) Release() {
 	s.in.syncing.Lock()
 	defer s.in.syncing.Unlock()
 	_ = s.in.tidy()
+}
+
+// shownFor is how long the files a kept question had the server shown stay
+// shown, at most.
+const shownFor = 2 * time.Minute
+
+// Keep is Release, later: the files the server was shown for a question stay
+// shown, and the question asked again is answered from what the server has
+// loaded, until the next question's server is kept, or for shownFor. Such a
+// file that changes on disk is shown again as it is then, by changedOnDisk, so
+// a server whose folder isn't watched is released now. So is one that loads
+// its root, which a file it is shown can bring to take another view of the
+// code.
+func (s *Server) Keep() {
+	if s.LoadsRoot() {
+		s.Release()
+		return
+	}
+	s.in.mu.Lock()
+	last, watched := s.in.kept, s.in.watch != nil
+	s.in.kept = s
+	s.in.mu.Unlock()
+	if watched {
+		time.AfterFunc(shownFor, s.Release)
+	} else {
+		s.Release()
+	}
+	if last != nil {
+		last.Release()
+	}
 }
 
 // URI is the file:// URI of an absolute path, as LSP names a file.

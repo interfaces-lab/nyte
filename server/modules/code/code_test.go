@@ -2,6 +2,7 @@ package code_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,6 +165,68 @@ func TestAUseTheServerLeftOutIsFoundByAskingWhereTheNameLeads(t *testing.T) {
 	}
 	if got.Answer.State != code.Complete || got.Answer.Checked != "5 files mention host; asked about 5 mentions it did not list" {
 		t.Errorf("the answer ends %+v, want it complete, with the use in app added by asking", got.Answer)
+	}
+}
+
+func TestANameThatBeginsWithADollarIsFoundFromJustBeforeIt(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"package.json": "{}\n", "lib.ts": "def $host\n", "app.ts": "import ./lib.ts\nuse $host\n"})
+	lsptest.Install(t, dir, "typescript-language-server")
+
+	got := nytetest.Trusting(t).Call("code.references", params{"folder": dir, "path": "lib.ts", "line": 1, "column": 5}).Decode[referenced]("")
+	if want := []string{"app.ts:2:5 use $host", "lib.ts:1:5 def $host (declaration)"}; !slices.Equal(rows(got.References), want) || !same(got.Answer, code.Answer{State: code.Complete, Provider: "typescript", Checked: "2 files mention $host"}) {
+		t.Errorf("the references are %q, %+v, want %q, complete", rows(got.References), got.Answer, want)
+	}
+}
+
+func TestANameInMoreFilesThanACallTakesUpIsPartial(t *testing.T) {
+	t.Parallel()
+	many := maps.Clone(packages)
+	for i := range 1000 {
+		many[fmt.Sprintf("more/%04d.ts", i)] = "the host\n"
+	}
+	// The files are taken up in path order, and this use is past the last.
+	many["past/package.json"], many["past/use.ts"] = "{}\n", "import ../lib/host.ts\nuse host\n"
+	dir := tree(t, many)
+	lsptest.Install(t, dir, "typescript-language-server")
+
+	got := nytetest.Trusting(t).Call("code.references", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[referenced]("")
+	what, why := "more/0995.ts and 5 more", "over the 1000 files a call takes up with typescript"
+	if gaps := got.Answer.Unchecked; len(got.References) != 4 || got.Answer.State != code.Partial || len(gaps) != 1 || gaps[0].What != what || gaps[0].Why != why || len(gaps[0].Files) != 6 {
+		t.Errorf("the answer has %d references and ends %+v, want the 4 in the first 1000 files, partial without %s (%s)", len(got.References), got.Answer, what, why)
+	}
+}
+
+func TestTheFilesShownForReferencesStayShownAndFollowTheDisk(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, packages)
+	log := filepath.Join(t.TempDir(), "opened")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles", "NYTE_TEST_OPENED="+log)
+	owner := nytetest.Trusting(t)
+	opened := func() string {
+		t.Helper()
+		said, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(said)
+	}
+	at := params{"folder": dir, "path": "lib/host.ts", "line": 1, "column": 5}
+
+	first := owner.Call("code.references", at).Decode[referenced]("")
+	shown := opened()
+	if again := owner.Call("code.references", at).Decode[referenced](""); !slices.Equal(rows(again.References), rows(first.References)) || opened() != shown {
+		t.Errorf("asked again, the server was shown\n%swant only what it was shown at first,\n%s", opened(), shown)
+	}
+
+	// A file that stays shown is the server's to answer from, so a change to
+	// it on disk is shown too, though the file no longer has the name.
+	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte("nothing is used here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed := owner.Call("code.references", at).Decode[referenced]("")
+	if want := []string{"lib/host.ts:1:5 def host (declaration)", "lib/host.ts:5:5 use host", "lib/index.ts:2:7 alias host"}; !slices.Equal(rows(changed.References), want) {
+		t.Errorf("after app/main.ts changed on disk the references are %q, want %q", rows(changed.References), want)
 	}
 }
 

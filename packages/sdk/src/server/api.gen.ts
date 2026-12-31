@@ -604,6 +604,7 @@ export interface CodeCall {
 export interface CodeChange {
   path: string;
   edits: number;
+  from?: string;
   operation?: string;
   diff?: string;
 }
@@ -1103,7 +1104,6 @@ export interface ImportsSession {
   updated_at: number;
   continuable: boolean;
 }
-export type LanguageCoverage = "complete" | "partial" | "unavailable";
 export type LanguageKind = "server" | "linter" | "formatter";
 export interface LanguageOff {
   why: string;
@@ -1126,12 +1126,6 @@ export interface LanguageStatus {
   progress?: LanguageProgress;
   declared?: string;
   config?: string;
-}
-export interface LanguageUse {
-  path: string;
-  line: number;
-  column: number;
-  text: string;
 }
 export interface ModelsAccount {
   id: string;
@@ -2544,6 +2538,22 @@ export interface Methods {
       answer: CodeAnswer;
     };
   };
+  "code.relocate": {
+    params: {
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      folder: AbsPath;
+      path: string;
+      to: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      answer: CodeAnswer;
+    };
+  };
   "code.rename": {
     params: {
       folder: string;
@@ -3578,14 +3588,6 @@ export interface Methods {
     };
     result: {};
   };
-  "language.move": {
-    params: {
-      folder: AbsPath;
-      from: string;
-      to: string;
-    };
-    result: {};
-  };
   "language.refreshes": {
     params: {
       folder: AbsPath;
@@ -3630,21 +3632,6 @@ export interface Methods {
       types: string[];
       modifiers: string[];
       data: number[];
-    };
-  };
-  "language.uses": {
-    params: {
-      folder: AbsPath;
-      path: string;
-      line: number;
-      column: number;
-    };
-    result: {
-      uses: LanguageUse[];
-      others: string[];
-      unchecked?: string[];
-      state: LanguageCoverage;
-      why?: string;
     };
   };
   "mcp.add": {
@@ -5038,6 +5025,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 11,
     "repeatable": true
   },
+  "code.relocate": {
+    "since": 43
+  },
   "code.rename": {
     "since": 11
   },
@@ -5390,7 +5380,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "language.move": {},
   "language.refreshes": {
     "since": 38,
     "repeatable": true,
@@ -5404,10 +5393,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "language.tokens": {
-    "repeatable": true
-  },
-  "language.uses": {
-    "since": 16,
     "repeatable": true
   },
   "mcp.add": {},
@@ -5711,4 +5696,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":42,"oldestServer":0} as const;
+export const api = {"revision":43,"oldestServer":0} as const;

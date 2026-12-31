@@ -25,7 +25,9 @@ import type {
 } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { copyPath } from "../editing/copy-path.ts";
-import { createDragHold, saveDrop } from "../editing/tree-drop.ts";
+import { createDragHold } from "../editing/tree-drop.ts";
+import { RelocateDialog } from "../language/relocate-entries.tsx";
+import { useTreeEdits } from "../language/tree-edits.ts";
 import { createTreeFeed } from "./tree-feed.ts";
 import type { TreeFeed } from "./tree-feed.ts";
 import { confirmations } from "../lib/confirmations.ts";
@@ -39,16 +41,11 @@ import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
   addPathToChat,
-  ExplorerActionBar,
   joinAbsolutePath,
   parentDirectory,
   stripTrailingSlash,
-  warnMoved,
-} from "./explorer-actions.tsx";
-import type { ExplorerPrompt, ExplorerPromptOutcome } from "./explorer-actions.tsx";
+} from "./explorer-actions.ts";
 import { baseName } from "./format.ts";
-import { moveEntry } from "./move-entry.ts";
-import { createMoveQuestion, MoveDialog } from "./move-question.tsx";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
 const ROW_HEIGHT = 24;
@@ -268,14 +265,25 @@ export function Explorer({
   const treeStatusTheme = useTreeStatusTheme();
 
   const [drag] = useState(createDragHold);
-  const [moveQuestion] = useState(createMoveQuestion);
   const treeFeed = useRef<TreeFeed | null>(null);
 
-  const moved = (from: string, to: string): void => {
-    treeFeed.current?.changed(from);
-    treeFeed.current?.changed(to);
-    onRenamed(from, to);
-  };
+  const edits = useTreeEdits({
+    connection,
+    folder: () => folder,
+    tree: () => model,
+    onCreated: (kind, path) => {
+      treeFeed.current?.changed(path);
+      if (kind === "file") onOpen(path, { inSplit: false, preview: false });
+      else showRow(model, `${path}/`);
+    },
+    onMoved: (moves) => {
+      for (const move of moves) {
+        treeFeed.current?.changed(move.from);
+        treeFeed.current?.changed(move.to);
+        onRenamed(move.from, move.to);
+      }
+    },
+  });
 
   const deleted = (path: string): void => {
     treeFeed.current?.changed(path);
@@ -295,35 +303,14 @@ export function Explorer({
         : null,
     onExpandedChange: (path, expanded) => treeFeed.current?.expanded(path, expanded),
     search: false,
+    renaming: edits.renaming,
     dragAndDrop: {
       canDrag: () => {
         drag.hold();
 
         return true;
       },
-      onDropComplete: (event) => {
-        let plain: ReadonlySet<string> | undefined;
-
-        void saveDrop(
-          model,
-          event,
-          async (move, entryKind) => {
-            const updateImports = plain?.has(move.from) !== true;
-
-            warnMoved(
-              move.from,
-              await moveEntry(connection, folder, { ...move, entryKind }, updateImports),
-            );
-          },
-          async (moves) => {
-            plain = await moveQuestion.ask(connection, folder, moves);
-
-            return plain !== undefined;
-          },
-        ).then((moves) => {
-          for (const move of moves) moved(move.from, move.to);
-        });
-      },
+      onDropComplete: edits.onDropComplete,
       onDropError: (message) => toast.add({ type: "error", title: message }),
     },
   });
@@ -365,19 +352,12 @@ export function Explorer({
   const [menuTarget, setMenuTarget] = useState<ExplorerMenuTarget>({ kind: "root" });
   const confirmDelete = usePersisted(confirmations.deleteFile);
   const [deleteDialog] = useState(() => createConfirmHandle<DeleteTarget>());
-  const [promptState, setPromptState] = useState<{
-    readonly signalSeq: number;
-    readonly prompt: ExplorerPrompt | null;
-  }>({ signalSeq: 0, prompt: null });
 
-  const nextPromptId = useRef(1);
-  const root = useRef<HTMLDivElement>(null);
   const skipMenuFocusReturn = useRef(false);
   const menuRow = useRef<HTMLElement | undefined>(undefined);
   const [entered, setEntered] = useState(false);
 
   const followed = useRef<string | undefined>(undefined);
-  const madeFolder = useRef<string | undefined>(undefined);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- shows the front file in the imperative tree once it is listed there
   useLayoutEffect(() => {
@@ -386,12 +366,7 @@ export function Explorer({
       followed.current = activePath;
       showRow(model, activePath);
     }
-
-    if (madeFolder.current !== undefined && model.getItem(madeFolder.current) !== null) {
-      showRow(model, madeFolder.current);
-      madeFolder.current = undefined;
-    }
-  }, [model, activePath, snapshot, promptState]);
+  }, [model, activePath, snapshot]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- a hidden tree has no height to scroll in, so it scrolls as it shows
   useLayoutEffect(() => {
@@ -402,79 +377,18 @@ export function Explorer({
     }
   }, [model, shown]);
 
-  const signalActive =
-    createSignal !== undefined &&
-    createSignal.seq > 0 &&
-    createSignal.seq !== promptState.signalSeq;
+  const createOnSignal = useEffectEvent(() => {
+    if (createSignal === undefined) return;
+    const chosen = entered || model.getSelectedPaths().length > 0;
 
-  const activePrompt: ExplorerPrompt | null = signalActive
-    ? {
-        kind: createSignal.kind === "file" ? "create-file" : "create-folder",
-        id: -createSignal.seq,
-        directory: entered || model.getSelectedPaths().length > 0 ? selectedDirectory(model) : "",
-      }
-    : promptState.prompt;
+    edits.startNaming(createSignal.kind, chosen ? selectedDirectory(model) : "");
+  });
+  const createSeq = createSignal?.seq ?? 0;
 
-  const currentSignalSeq = createSignal?.seq ?? promptState.signalSeq;
-
-  const openPrompt = (next: ExplorerPrompt): void => {
-    setPromptState({ signalSeq: currentSignalSeq, prompt: next });
-  };
-
-  const closePrompt = (): void => {
-    setPromptState({ signalSeq: currentSignalSeq, prompt: null });
-  };
-
-  const startCreate = (kind: "file" | "folder", directory: string): void => {
-    const id = nextPromptId.current;
-
-    nextPromptId.current += 1;
-    openPrompt({
-      kind: kind === "file" ? "create-file" : "create-folder",
-      id,
-      directory,
-    });
-  };
-
-  const startRename = (sourcePath: string, entryKind: "file" | "folder"): void => {
-    const id = nextPromptId.current;
-
-    nextPromptId.current += 1;
-    openPrompt({
-      kind: "rename",
-      id,
-      sourcePath,
-      entryKind,
-    });
-  };
-
-  const handlePromptComplete = (outcome: ExplorerPromptOutcome): void => {
-    closePrompt();
-
-    switch (outcome.kind) {
-      case "created-file":
-        expandAncestors(model, outcome.path);
-        treeFeed.current?.changed(outcome.path);
-        onOpen(outcome.path, { inSplit: false, preview: false });
-
-        return;
-      case "created-folder":
-        expandAncestors(model, outcome.path);
-        treeFeed.current?.changed(outcome.path);
-        madeFolder.current = `${outcome.path}/`;
-
-        return;
-      case "renamed":
-        moved(outcome.from, outcome.to);
-
-        return;
-      default: {
-        const exhaustive: never = outcome;
-
-        return exhaustive;
-      }
-    }
-  };
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- names a new row in the imperative tree when the window's command asks for it
+  useLayoutEffect(() => {
+    if (createSeq > 0) createOnSignal();
+  }, [createSeq]);
 
   const duplicate = async (path: string, kind: "file" | "folder"): Promise<void> => {
     const from = stripTrailingSlash(path);
@@ -497,8 +411,10 @@ export function Explorer({
     }
     treeFeed.current?.changed(to);
     if (kind === "file") onOpen(to, { inSplit: false, preview: true, focus: false });
-    else madeFolder.current = `${to}/`;
-    startRename(kind === "file" ? to : `${to}/`, kind);
+    const row = kind === "file" ? to : `${to}/`;
+
+    if (model.getItem(row) === null) model.add(row);
+    model.startRenaming(row);
   };
 
   const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
@@ -540,7 +456,7 @@ export function Explorer({
 
       if (entry !== null) {
         event.preventDefault();
-        startRename(entry.path, entry.kind);
+        model.startRenaming(entry.path);
       }
 
       return;
@@ -591,19 +507,7 @@ export function Explorer({
   };
 
   return (
-    <div ref={root} {...props(styles.root)}>
-      {activePrompt !== null && (
-        <ExplorerActionBar
-          key={activePrompt.id}
-          prompt={activePrompt}
-          connection={connection}
-          folder={folder}
-          question={moveQuestion}
-          onCancel={closePrompt}
-          onComplete={handlePromptComplete}
-        />
-      )}
-
+    <div {...props(styles.root)}>
       {snapshot.failure !== null && (
         <div role="alert" {...props(styles.failure)}>
           {snapshot.failure}
@@ -617,7 +521,7 @@ export function Explorer({
             size="sm"
             variant="outline"
             icon="file-add"
-            onClick={() => startCreate("file", "")}
+            onClick={() => edits.startNaming("file", "")}
           >
             New File
           </Button>
@@ -686,7 +590,7 @@ export function Explorer({
                 icon="file-add"
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
-                  startCreate("file", menuDirectory);
+                  edits.startNaming("file", menuDirectory);
                 }}
               >
                 New File…
@@ -695,7 +599,7 @@ export function Explorer({
                 icon="folder-add"
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
-                  startCreate("folder", menuDirectory);
+                  edits.startNaming("folder", menuDirectory);
                 }}
               >
                 New Folder…
@@ -728,7 +632,7 @@ export function Explorer({
                 meta="F2"
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
-                  startRename(menuTarget.path, menuTarget.kind);
+                  model.startRenaming(menuTarget.path);
                 }}
               >
                 Rename…
@@ -785,10 +689,7 @@ export function Explorer({
         </p>
       )}
 
-      <MoveDialog
-        question={moveQuestion}
-        finalFocus={() => root.current?.querySelector("input") ?? focusedRow(model) ?? true}
-      />
+      <RelocateDialog question={edits.question} finalFocus={() => focusedRow(model) ?? true} />
       <DeleteDialog
         handle={deleteDialog}
         connection={connection}

@@ -164,6 +164,7 @@ type codeRow struct {
 	Checkers    []string    `json:"checkers"`
 	Edits       int         `json:"edits"`
 	Operation   string      `json:"operation"`
+	From        string      `json:"from"`
 	Diff        string      `json:"diff"`
 	Title       string      `json:"title"`
 	Disabled    string      `json:"disabled"`
@@ -291,7 +292,7 @@ func codeCommand(e *env) *cobra.Command {
 			}),
 		e.showCommand(),
 		e.symbolAction("refs", "List every place a symbol is used, and its declaration",
-			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, as after an import that renames\nit, or built from a string, can be missing.",
+			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, or built from a string, can be\nmissing. A TypeScript server is asked again for the uses under the name an\nimport or an export gives the symbol, and for those of a default export.",
 			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure",
 			func(s codeScope) codeQuestion {
 				return codeQuestion{method: "code.references", rows: "references", uses: true, line: s.place, found: s.found("reference", "under "+s.shown(""))}
@@ -320,6 +321,7 @@ func codeCommand(e *env) *cobra.Command {
 		e.extractCommand(),
 		e.inlineCommand(),
 		e.moveCommand(),
+		e.relocateCommand(),
 		e.signatureCommand(),
 		e.actionsCommand(),
 		e.actCommand(),

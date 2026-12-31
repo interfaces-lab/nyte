@@ -21,14 +21,16 @@ const (
 the last character, or <PATH>:<LINE>:<COLUMN>, a place alone. Lines and
 columns count from 1, columns in UTF-16 units, so a tab is one column.`
 
-	editHelp = `The edit is made in every file, and each row is <PATH>: the number of edits
+	editMadeHelp = `The edit is made in every file, and each row is <PATH>: the number of edits
 made there, or created for a file it makes. Nothing is checked afterwards.
 A partial answer changes nothing unless --partial is given, and the last
 line says so. --plan changes nothing and prints the edit as a diff, with an
 ID in the last line: --expect <ID> then makes the edit only if it is still
 that one. The diff's paths are relative to the folder, so git apply takes it
 there, and below the top of a repository the last line names the command
-that does.
+that does.`
+
+	editHelp = editMadeHelp + `
 
 The last line says how much was checked: complete, partial with what was not
 and why, or unavailable with why. An edit is unavailable when the language
@@ -273,17 +275,33 @@ func (e *env) editAction(use, short, long, example string, takes cobra.Positiona
 			switch {
 			case edit.plan:
 				return strings.TrimSuffix(r.Diff, "\n")
+			case r.Operation == "move" && r.Edits == 0:
+				return s.shown(r.From) + ": moved to " + s.shown(r.Path)
+			case r.Operation == "move":
+				return s.shown(r.From) + ": moved to " + s.shown(r.Path) + ", " + counted(r.Edits, "edit")
 			case r.Operation != "":
 				return s.shown(r.Path) + ": " + r.Operation + "d"
 			}
 			return s.shown(r.Path) + ": " + counted(r.Edits, "edit")
 		}
 		q.found = func(r codeResult) string {
-			edits := 0
+			edits, moves, files := 0, 0, 0
 			for _, row := range r.rows {
 				edits += row.Edits
+				if row.Operation == "move" {
+					moves++
+				}
+				if row.Operation != "move" || row.Edits > 0 {
+					files++
+				}
 			}
-			what := counted(edits, "edit") + " in " + counted(len(r.rows), "file")
+			what := counted(edits, "edit") + " in " + counted(files, "file")
+			switch {
+			case moves > 0 && files == 0:
+				what = counted(moves, "move")
+			case moves > 0:
+				what = counted(moves, "move") + " and " + what
+			}
 			// An edit of several files says how many it leaves alone.
 			rest := ""
 			if r.Unchanged > 0 {
@@ -307,6 +325,10 @@ func (e *env) editAction(use, short, long, example string, takes cobra.Positiona
 			}
 			if r.Leaves != "" {
 				what += "; " + printable(r.Leaves)
+			}
+			// A move says what the language servers said of it, which no row does.
+			if moves > 0 && r.Answer.Checked != "" {
+				what += "; " + printable(r.Answer.Checked)
 			}
 			return what
 		}
@@ -384,6 +406,29 @@ func (e *env) moveCommand() *cobra.Command {
 	cmd.Flags().StringVar(&to, "to", "", "the `<FILE>` the declaration goes to")
 	chosen.options(cmd)
 	return cmd
+}
+
+func (e *env) relocateCommand() *cobra.Command {
+	return e.editAction("relocate <PATH> <NEW_PATH>", "Move a file or a folder, and update what refers to it",
+		"<PATH>, a file or a folder, goes to <NEW_PATH>, and the folders on the way\nare made. The language servers that serve what moves say what refers to it,\nsuch as the imports of other files, and that is updated in the same edit. A\nmoved file's row is <PATH>: moved to <NEW_PATH>, and each file updated has a\nrow of its own. The last line says what the language servers said: one that\ndoes not handle such a move, or is not installed, updates nothing, as tsc\n--lsp does for a folder and gopls for anything. One that can't start or\nanswer makes the answer partial. A file open with unsaved changes moves\nwith them, and a <NEW_PATH> that is there is refused. nyte code move moves\na declaration to another file.\n\n"+editMadeHelp+"\n\nThe last line says how much was checked: complete, or partial with what\ncould not be asked and why. A move is never unavailable: a file no language\nserver serves moves with nothing to update. Exit codes: 0 complete,\n4 partial.",
+		"  Move a file into a folder, and update its imports:\n    nyte code relocate src/util.ts src/lib/util.ts\n\n  See the move first, then make exactly that one:\n    nyte code relocate src/lib src/shared --plan\n    nyte code relocate src/lib src/shared --expect 1d8785a544ea4dcb",
+		func(cmd *cobra.Command, args []string) error {
+			if len(args) == 2 && args[0] != "" && args[1] != "" {
+				return nil
+			}
+			return usageFor(cmd, cmd.CommandPath()+" takes a path and where it goes")
+		},
+		func(s codeScope, args []string) (codeQuestion, error) {
+			path, err := s.inside(args[0])
+			if err != nil {
+				return codeQuestion{}, err
+			}
+			to, err := s.inside(args[1])
+			if err != nil {
+				return codeQuestion{}, err
+			}
+			return codeQuestion{method: "code.relocate", params: map[string]any{"path": path, "to": to}}, nil
+		})
 }
 
 func (e *env) signatureCommand() *cobra.Command {

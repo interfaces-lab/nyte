@@ -31,21 +31,18 @@ const row = (path: string, { line, character }: LspPosition, declaration = false
   ...(declaration ? { declaration } : {}),
 });
 
-type Engine = "language.uses" | "code.references" | false;
-
 function serving(
   input: {
     readonly uses?: readonly unknown[];
-    readonly engine?: Engine;
+    readonly engine?: boolean;
     readonly declared?: unknown;
     readonly path?: string;
     readonly through?: string;
   } = {},
-  engine: Engine = input.engine ?? "language.uses",
 ) {
   const calls: string[] = [];
   const requests: unknown[] = [];
-  const { path = PATH, through } = input;
+  const { path = PATH, through, engine = true } = input;
   const went: DefinitionTarget[] = [];
   const searches: {
     readonly signal: AbortSignal | undefined;
@@ -63,10 +60,7 @@ function serving(
     "textDocument/references": input.uses ?? [declared, at(PATH, USED)],
   };
   const stub = {
-    supports: (method: string) =>
-      method === "language.uses"
-        ? engine === method
-        : method !== "code.references" || engine !== false,
+    supports: (method: string) => method !== "code.references" || engine,
     call: (
       method: string,
       params: { readonly method?: string },
@@ -77,7 +71,7 @@ function serving(
         requests.push(params);
         return Promise.resolve({ result: results[params.method ?? ""] });
       }
-      if (method !== engine) return Promise.resolve({ text: "" });
+      if (method !== "code.references") return Promise.resolve({ text: "" });
       const { promise, resolve } = Promise.withResolvers<unknown>();
 
       searches.push({ signal: options?.signal, resolve });
@@ -141,17 +135,7 @@ function serving(
       answer: CodeAnswer = COMPLETE,
       search = searches.at(-1),
     ) => {
-      const [gap] = answer.unchecked ?? [];
-      const why = answer.reason ?? (gap === undefined ? undefined : `${gap.what} (${gap.why})`);
-
-      search?.resolve({
-        references,
-        answer,
-        uses: references,
-        others: [],
-        state: answer.state,
-        why,
-      });
+      search?.resolve({ references, answer });
       await new Promise((resolve) => {
         setTimeout(resolve);
       });
@@ -173,24 +157,22 @@ function serving(
   };
 }
 
-describe.each(["language.uses", "code.references"] as const)("with %s", (engine) => {
-  const editor = (input?: Parameters<typeof serving>[0]) => serving(input, engine);
-
+describe("inside the folder", () => {
   test.each<[LookupMode, LspPosition, readonly string[]]>([
     ["definition", USED, ["textDocument/definition"]],
     ["typeDefinition", USED, ["textDocument/typeDefinition"]],
     ["implementation", USED, ["textDocument/implementation"]],
     ["peek", USED, ["textDocument/definition", "files.read", "textDocument/documentSymbol"]],
-    ["references", USED, ["textDocument/references", "files.read", engine]],
+    ["references", USED, ["textDocument/references", "files.read", "code.references"]],
     [
       "definition",
       DECLARED,
-      ["textDocument/definition", "textDocument/references", "files.read", engine],
+      ["textDocument/definition", "textDocument/references", "files.read", "code.references"],
     ],
   ])(
     "%s at %o asks the language server, and the server only for every use",
     async (mode, from, calls) => {
-      const view = editor();
+      const view = serving();
 
       await view.look(mode, from);
       expect(view.calls).toEqual(calls);
@@ -198,7 +180,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
   );
 
   test("the uses the language server knows are listed at once, and the ones it missed come after them", async () => {
-    const view = editor();
+    const view = serving();
 
     await view.look("references", USED);
     expect(view.shows()).toEqual({
@@ -219,7 +201,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
 
   test("one use is listed while the rest are looked for, and gone to at once on a server that can't look", async () => {
     const uses = [at("app/main.go", USED)];
-    const view = editor({ uses });
+    const view = serving({ uses });
 
     await view.look("definition", DECLARED);
     await view.answer([row("app/main.go", USED), row(PATH, DECLARED, true)]);
@@ -232,7 +214,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
 
     await older.look("definition", DECLARED);
     expect(older.went.map((target) => target.path)).toEqual(["app/main.go"]);
-    expect(older.calls).not.toContain(engine);
+    expect(older.calls).not.toContain("code.references");
     const listed = serving({ engine: false });
 
     await listed.look("references", USED);
@@ -243,7 +225,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
 
   test("a full search that could not be made is said, with or without uses to list", async () => {
     const refused: CodeAnswer = { state: "unavailable", reason: "gopls has no view of it" };
-    const some = editor();
+    const some = serving();
 
     await some.look("references", USED);
     await some.answer([], refused);
@@ -252,7 +234,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
       note: "Lists only what the language server has loaded: gopls has no view of it",
     });
 
-    const none = editor({ uses: [] });
+    const none = serving({ uses: [] });
 
     await none.look("references", USED);
     expect(none.shows()).toEqual({ rows: [], findingMore: true, note: undefined });
@@ -261,7 +243,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
   });
 
   test("closing the list cancels the full search", async () => {
-    const view = editor();
+    const view = serving();
 
     await view.look("references", USED);
     expect(view.searches[0]?.signal?.aborted).toBe(false);
@@ -272,7 +254,7 @@ describe.each(["language.uses", "code.references"] as const)("with %s", (engine)
   });
 
   test("an answer that comes after another lookup has begun is not added to its list", async () => {
-    const view = editor();
+    const view = serving();
 
     await view.look("references", USED);
     await view.look("references", DECLARED);
@@ -303,7 +285,7 @@ describe("outside the folder", () => {
       path: PATH,
       params: { textDocument: { uri: `file://${LIBRARY}` } },
     });
-    expect(view.calls).not.toContain("language.uses");
+    expect(view.calls).not.toContain("code.references");
     expect(view.shows()).toMatchObject({
       note: "Lists only what the language server has loaded: this file is outside the folder",
     });

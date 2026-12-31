@@ -289,21 +289,6 @@ func TestAServerIsNotAskedToRunTheCodeOfAFolderThatIsNotTrusted(t *testing.T) {
 	}
 }
 
-func TestAFileWhoseServerIsOffForWantOfTrustIsNotMovedWithItsImportsLeft(t *testing.T) {
-	t.Parallel()
-	dir := workspaceDir(t, map[string]string{"package.json": "{}\n", "a.ts": "def host\n"})
-	lsptest.Install(t, dir, "tsgo")
-	owner := nytetest.New(t).Owner()
-
-	refused := owner.Call("language.move", params{"folder": dir, "from": "a.ts", "to": "b.ts"}).AssertCode(api.CodeConflict).Err()
-	if refused == nil || !strings.Contains(refused.Message, "nothing was moved") || !strings.Contains(refused.Message, "the folder is not trusted") {
-		t.Errorf("language.move was refused with %v, want it to say nothing was moved and why", refused)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "a.ts")); err != nil {
-		t.Error(err)
-	}
-}
-
 // typescriptAt writes a TypeScript that is told apart by where it is.
 func typescriptAt(t *testing.T, dir string) {
 	t.Helper()

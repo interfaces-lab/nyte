@@ -58,6 +58,7 @@ var (
 		outlines,
 		checks,
 		renames,
+		relocates,
 		implements,
 		opCallers,
 		opCallees,
@@ -144,13 +145,25 @@ func (q *query) hold(server *language.Server) {
 }
 
 func (q *query) done() {
-	q.serversMu.Lock()
-	servers := slices.Clone(q.servers)
-	q.servers = nil
-	q.serversMu.Unlock()
-	for _, server := range servers {
+	for _, server := range q.held() {
 		server.Release()
 	}
+}
+
+// keep is done for a question an editor asks again: its servers keep the
+// files they were shown, as Keep says, and so the projects they loaded.
+func (q *query) keep() {
+	for _, server := range q.held() {
+		server.Keep()
+	}
+}
+
+func (q *query) held() []*language.Server {
+	q.serversMu.Lock()
+	defer q.serversMu.Unlock()
+	servers := q.servers
+	q.servers = nil
+	return servers
 }
 
 func (q *query) providerKey(file string) (language.ProviderKey, error) {
@@ -193,13 +206,15 @@ func singleUnserved(unserved map[language.ProviderKey]Answer) (Answer, bool) {
 // unavailableError ends a lookup with an unavailable answer instead of a
 // result. Handlers turn it into their result with unavailableAnswer; it is
 // never a refusal (see refused). state is the provider's state, for
-// code.status.
+// code.status, and cause the *language.UnservedError it comes of, if one.
 type unavailableError struct {
 	answer Answer
 	state  language.State
+	cause  error
 }
 
 func (e *unavailableError) Error() string { return e.answer.Reason }
+func (e *unavailableError) Unwrap() error { return e.cause }
 
 func unavailableAnswer(err error) (Answer, bool) {
 	if unavail, ok := errors.AsType[*unavailableError](err); ok {
@@ -221,7 +236,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 				return nil, err
 			}
 		}
-		return nil, &unavailableError{answer: q.unservedAnswer(unserved), state: unserved.State}
+		return nil, &unavailableError{answer: q.unservedAnswer(unserved), state: unserved.State, cause: unserved}
 	}
 	if err != nil {
 		return nil, err

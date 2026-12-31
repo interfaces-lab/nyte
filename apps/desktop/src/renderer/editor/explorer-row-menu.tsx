@@ -1,12 +1,13 @@
-import type { ContextMenuItem } from "@nyte-ai/ui/trees";
+import type { ContextMenuItem, FileTree } from "@nyte-ai/ui/trees";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
 import { openPreview, opensInBrowser } from "../browser/browser-kind.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
-import { absolute } from "./explorer-operations.ts";
-import type { Explorer } from "./explorer-operations.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { absolutePath } from "../workbench/paths.ts";
+import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { fileActions } from "./file-store.ts";
 
 export interface RowMenuTarget {
@@ -20,7 +21,9 @@ type RowMenuEntry =
 
 export function ExplorerRowMenu({
   target,
-  explorer,
+  model,
+  viewKey,
+  workspace,
   startNaming,
   duplicate,
   remove,
@@ -29,7 +32,9 @@ export function ExplorerRowMenu({
   onClose,
 }: {
   readonly target: RowMenuTarget | undefined;
-  readonly explorer: Explorer;
+  readonly model: FileTree;
+  readonly viewKey: WorkbenchViewKey;
+  readonly workspace: SelectedWorkspace;
   readonly startNaming: (kind: "file" | "folder", folder: string) => void;
   readonly duplicate: (item: ContextMenuItem) => void;
   readonly remove: (item: ContextMenuItem) => void;
@@ -43,7 +48,7 @@ export function ExplorerRowMenu({
   const item = target.item;
   const bridge = getShellBridge();
   const relative = item.path.replace(/\/$/u, "");
-  const path = absolute(explorer, relative);
+  const path = absolutePath(relative, workspace.path);
 
   const folder =
     item.kind === "directory" ? item.path : item.path.slice(0, item.path.lastIndexOf("/") + 1);
@@ -52,13 +57,13 @@ export function ExplorerRowMenu({
     item.kind === "file" && {
       kind: "item",
       label: "Open File",
-      run: () => fileActions.open(explorer.viewKey, { path }),
+      run: () => fileActions.open(viewKey, { path }),
     },
     item.kind === "file" &&
       opensInBrowser(path) && {
         kind: "item",
         label: "Open in Browser",
-        run: () => openPreview(explorer.viewKey, path),
+        run: () => openPreview(viewKey, path),
       },
     { kind: "item", label: "New File\u2026", run: () => startNaming("file", folder) },
     { kind: "item", label: "New Folder\u2026", run: () => startNaming("folder", folder) },
@@ -73,7 +78,7 @@ export function ExplorerRowMenu({
     { kind: "item", label: "Copy Path", run: () => onCopyPath(path) },
     { kind: "item", label: "Copy Relative Path", run: () => onCopyPath(relative) },
     { kind: "separator", id: "after-copy" },
-    { kind: "item", label: "Rename\u2026", run: () => explorer.model.startRenaming(item.path) },
+    { kind: "item", label: "Rename\u2026", run: () => model.startRenaming(item.path) },
     { kind: "item", label: "Duplicate", run: () => duplicate(item) },
     {
       kind: "item",

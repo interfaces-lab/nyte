@@ -35,8 +35,8 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 		"py/two/y.py":           "y = 2\n",
 		"loose/z.py":            "z = 3\n",
 	})
-	scriptedServer(t, dir, "typescript-language-server", nil, "")
-	scriptedServer(t, dir, "basedpyright-langserver", nil, "")
+	scriptedServer(t, dir, "typescript-language-server", nil)
+	scriptedServer(t, dir, "basedpyright-langserver", nil)
 	// A package's own command loses to the workspace's. This one can't start.
 	broken := filepath.Join(dir, "pkg", "a", "node_modules", ".bin", "typescript-language-server")
 	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
@@ -75,7 +75,7 @@ func TestACommandOnlyAPackageCarriesServesItsFiles(t *testing.T) {
 		"pkg/a/package.json": "{}\n",
 		"pkg/a/src/a.ts":     "export const a = 1;\n",
 	})
-	scriptedServer(t, filepath.Join(dir, "pkg", "a"), "typescript-language-server", nil, "")
+	scriptedServer(t, filepath.Join(dir, "pkg", "a"), "typescript-language-server", nil)
 	owner := nytetest.Trusting(t)
 
 	if got := served(t, owner, dir, "pkg/a/src/a.ts"); got.Root != dir || got.State != language.StateReady {

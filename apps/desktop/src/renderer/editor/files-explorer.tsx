@@ -1,4 +1,5 @@
 import { control, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import type { ContextMenuItem } from "@nyte-ai/ui/trees";
 import { FileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useState } from "react";
@@ -17,13 +18,14 @@ import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { absolutePath, workspaceFile } from "../workbench/paths.ts";
-import { fileRow } from "../workbench/tree-paths.ts";
+import { barePath, fileRow } from "../workbench/tree-paths.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { askToDelete, DeleteDialog } from "../editing/delete-entries.tsx";
 import type { DeleteTarget } from "../editing/delete-entries.tsx";
-import { createEntry, drop, duplicate, rename } from "./explorer-operations.ts";
+import { duplicateEntry } from "../editing/copy-path.ts";
+import { RelocateDialog } from "../language/relocate-entries.tsx";
 import { treePaths, useShownPaths } from "./explorer-paths.ts";
 import type { Scope } from "./explorer-paths.ts";
 import { ExplorerRowMenu } from "./explorer-row-menu.tsx";
@@ -78,12 +80,25 @@ export function FilesExplorer({
   const scope = listing.scope;
   const filter = listing.filter;
 
-  const { model, latest, startNaming } = useExplorerTree(
-    { paths: files.paths, workspace },
+  const { model, latest, startNaming, question } = useExplorerTree(
+    { paths: files.paths, workspace, connection },
     {
-      onCreate: (kind, path) => void createEntry(explorer, kind, path),
-      onRename: (event) => void rename(explorer, event),
-      onDrop: (event) => void drop(explorer, event),
+      onCreated: (kind, path) => {
+        if (kind === "file") {
+          fileActions.open(viewKey, { path: absolutePath(path, latest.current.workspace.path) });
+        }
+      },
+      onMoved: (moves) => {
+        const folder = latest.current.workspace.path;
+
+        fileActions.moved(
+          viewKey,
+          moves.map((move) => ({
+            from: absolutePath(move.from, folder),
+            to: absolutePath(move.to, folder),
+          })),
+        );
+      },
       onRowMenu: (item, context) => {
         context.close({ restoreFocus: false });
         const at = context.anchorRect;
@@ -92,8 +107,6 @@ export function FilesExplorer({
       },
     },
   );
-
-  const explorer = { model, viewKey, latest, connection };
 
   const selectedFolder = (): string => {
     const path = model.getSelectedPaths().at(-1) ?? model.getFocusedPath();
@@ -124,6 +137,22 @@ export function FilesExplorer({
 
     if (path !== undefined) {
       fileActions.open(viewKey, { path: absolutePath(path, workspace.path), preview });
+    }
+  };
+
+  const duplicate = async (item: ContextMenuItem): Promise<void> => {
+    const taken = new Set(latest.current.paths?.map(barePath));
+    const path = barePath(item.path);
+    const kind = item.kind === "file" ? "file" : "folder";
+    const copy = await duplicateEntry(connection, workspace.path, path, kind, (at) =>
+      taken.has(at),
+    );
+
+    if (copy === undefined) return;
+    renameWhenShown(`${copy}${kind === "folder" ? "/" : ""}`);
+    setSelection({ revision: tabs.revealRevision, scope: "all", filter: "" });
+    if (kind === "file") {
+      fileActions.open(viewKey, { path: absolutePath(copy, workspace.path), preview: true });
     }
   };
 
@@ -278,14 +307,11 @@ export function FilesExplorer({
       <FileOutline viewKey={viewKey} file={outline.file} document={outline.document} />
       <ExplorerRowMenu
         target={rowMenu}
-        explorer={explorer}
+        model={model}
+        viewKey={viewKey}
+        workspace={workspace}
         startNaming={startNaming}
-        duplicate={(entry) =>
-          void duplicate(explorer, entry, (path) => {
-            renameWhenShown(path);
-            setSelection({ revision: tabs.revealRevision, scope: "all", filter: "" });
-          })
-        }
+        duplicate={(entry) => void duplicate(entry)}
         remove={(entry) =>
           void askToDelete(
             trashDialog,
@@ -304,6 +330,7 @@ export function FilesExplorer({
         folder={workspace.path}
         onDeleted={trashed}
       />
+      <RelocateDialog question={question} />
     </div>
   );
 }

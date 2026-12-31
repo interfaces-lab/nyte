@@ -126,6 +126,37 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 	}
 }
 
+func TestRelocateMovesAFileAndUpdatesWhatRefersToIt(t *testing.T) {
+	t.Parallel()
+
+	// The server refuses to say what a move of refused.ts changes.
+	tree := maps.Clone(hosts)
+	tree["lib/refused.ts"] = "refuse\n"
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, tree)
+	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_MOVES=file")
+	home := serveTrusting(t)
+
+	want := "main.ts: 1 edit\n../lib/host.ts: moved to ../lib/server/host.ts\ncomplete: 1 move and 1 edit in 1 file made; typescript said what refers to lib/host.ts\n"
+	if stdout, stderr, code := runIn(t, filepath.Join(repo, "app"), home, "code", "relocate", "../lib/host.ts", "../lib/server/host.ts"); stdout != want || stderr != "" || code != 0 {
+		t.Errorf("nyte code relocate = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", code, stderr, stdout, want)
+	}
+	if got := read(t, repo, map[string]string{"app/main.ts": "", "lib/server/host.ts": ""}); got["app/main.ts"] != "import ../lib/server/host.ts\nuse host\nuse Box.open\n" || got["lib/server/host.ts"] != hosts["lib/host.ts"] {
+		t.Errorf("after nyte code relocate the files are %q, want the file moved and its import followed", got)
+	}
+	if _, stderr, code := runIn(t, repo, home, "code", "relocate", "lib/server/host.ts"); code != 2 || !strings.Contains(stderr, "nyte code relocate takes a path and where it goes") {
+		t.Errorf("nyte code relocate with one path = exit %d, stderr %q; want exit 2 and what it takes", code, stderr)
+	}
+
+	stdout, stderr, code := runIn(t, repo, home, "code", "relocate", "lib/refused.ts", "lib/server/refused.ts")
+	if want := "partial: nothing changed; --partial makes the 1 move; not checked: what refers to lib/refused.ts (typescript couldn't say what moving lib/refused.ts changes: typescript: the project is still loading)\n"; code != 4 || stderr != "" || stdout != want {
+		t.Errorf("nyte code relocate whose server can't answer = exit %d, stderr %q, stdout\n%s\nwant exit 4 and\n%s", code, stderr, stdout, want)
+	}
+	if got := read(t, repo, map[string]string{"lib/refused.ts": ""}); got["lib/refused.ts"] != tree["lib/refused.ts"] {
+		t.Errorf("after a partial move lib/refused.ts is %q, want it where it was", got)
+	}
+}
+
 func TestARenameWhoseAnswerIsLostPointsAtWhatChanged(t *testing.T) {
 	t.Parallel()
 

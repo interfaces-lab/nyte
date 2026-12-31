@@ -220,7 +220,7 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
-	at := map[string]string{}
+	at, read := map[string]string{}, map[string]workspace.Shared{}
 	var held []func()
 	defer func() {
 		for _, release := range held {
@@ -233,42 +233,45 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 		}
 		held = append(held, in.files.Hold(in.place(step.path)))
 		if shared, err := in.text(step.path); err == nil {
-			at[step.path] = shared.Version
+			at[step.path], read[step.path] = shared.Version, shared
 		}
 	}
 	for _, p := range planned {
-		shared, err := in.text(p.File)
+		shared, ok := read[p.File]
+		var err error
+		if !ok {
+			shared, err = in.text(p.File)
+		}
 		if err != nil || shared.Text != p.Before || (shared.Version == workspace.Absent) != p.Made {
 			return applied{FailureReason: p.File + " changed since the edit was planned"}
 		}
 	}
 	touched := map[string]bool{}
 	defer in.reshow(touched)
-	type made struct {
-		path string
-		undo func() error
-	}
-	var before []made
-	for i, step := range steps {
-		touched[step.path] = true
-		if step.to != "" {
-			touched[step.to] = true
+	var before []undoing
+	for i, n := 0, 0; i < len(steps); i += n {
+		var err error
+		failed := i
+		if n = in.textRun(steps[i:]); n > 0 {
+			var made []undoing
+			made, err = in.rewrite(ctx, steps[i:i+n], at, read)
+			before, failed = append(before, made...), i+len(made)
+		} else {
+			var back func() error
+			if back, err = in.step(ctx, steps[i], at); back != nil {
+				before = append(before, undoing{steps[i].path, back})
+			}
+			n = 1
 		}
-		back, err := in.step(ctx, step, at)
-		if back != nil {
-			before = append(before, made{step.path, back})
-		}
-		if err == nil {
-			continue
-		}
-		done := applied{FailureReason: err.Error(), FailedChange: &i}
-		for _, each := range slices.Backward(before) {
-			if !slices.Contains(done.left, each.path) && each.undo() != nil {
-				done.left = append(done.left, each.path)
+		for _, step := range steps[i : i+n] {
+			touched[step.path] = true
+			if step.to != "" {
+				touched[step.to] = true
 			}
 		}
-		slices.Sort(done.left)
-		return done
+		if err != nil {
+			return applied{FailureReason: err.Error(), FailedChange: &failed, left: revert(before)}
+		}
 	}
 	// The writes under the root did not each wait for the folder's watch to
 	// see them, which takes longer than the write. It is waited for once.
@@ -280,9 +283,82 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 
 var errKept = errors.New("this can't be undone")
 
-// step makes one change, and answers with what undoes it: nil when it changed
-// nothing. at has the version each file is at, as the steps and what undid them
-// left it.
+// An undoing is what undoes a step made in a file.
+type undoing struct {
+	path string
+	undo func() error
+}
+
+// revert undoes steps, the last first, and answers with the files where one
+// could not be undone, sorted.
+func revert(made []undoing) (left []string) {
+	for _, each := range slices.Backward(made) {
+		if !slices.Contains(left, each.path) && each.undo() != nil {
+			left = append(left, each.path)
+		}
+	}
+	slices.Sort(left)
+	return left
+}
+
+// textRun counts the steps, from the first, that edit texts in one folder,
+// each in a file of its own: none when the first doesn't edit a text.
+func (in *instance) textRun(steps []change) int {
+	folder, _ := in.place(steps[0].path)
+	seen := map[string]bool{}
+	for n, step := range steps {
+		if dir, _ := in.place(step.path); step.kind != editText || dir != folder || seen[step.path] {
+			return n
+		}
+		seen[step.path] = true
+	}
+	return len(steps)
+}
+
+// rewrite makes a run of steps that textRun counts, in one go, and answers
+// with what undoes each it made: put back the text the file had, if nobody
+// has changed it since. read has each file's text as the apply first read
+// it, still the file's while at has its version. The steps before one whose
+// text can't be read are made, and not that one.
+func (in *instance) rewrite(ctx context.Context, run []change, at map[string]string, read map[string]workspace.Shared) ([]undoing, error) {
+	folder, _ := in.place(run[0].path)
+	if folder == in.root {
+		ctx = workspace.Unsettled(ctx)
+	}
+	var (
+		changes []workspace.FileChange
+		texts   []string
+		unread  error
+	)
+	for _, c := range run {
+		shared, ok := read[c.path]
+		if !ok || shared.Version != at[c.path] {
+			if shared, unread = in.text(c.path); unread != nil {
+				break
+			}
+		}
+		_, path := in.place(c.path)
+		changes, texts = append(changes, workspace.FileChange{Path: path, Version: at[c.path], Edits: ordered(shared.Text, c.edits)}), append(texts, shared.Text)
+	}
+	versions, err := in.files.ChangeAll(ctx, folder, changes, "language")
+	made := make([]undoing, len(versions))
+	for i, version := range versions {
+		file, path, text := run[i].path, changes[i].Path, texts[i]
+		at[file] = version
+		made[i] = undoing{file, func() error {
+			now, err := in.files.Change(ctx, folder, path, at[file], []workspace.Edit{{Text: text}}, "language")
+			if err == nil {
+				at[file] = now
+			}
+			return err
+		}}
+	}
+	return made, cmp.Or(err, unread)
+}
+
+// step makes one change that doesn't edit a text, and answers with what
+// undoes it: nil when it changed nothing. at has the version each file is at,
+// as the steps and what undid them left it.
 func (in *instance) step(ctx context.Context, c change, at map[string]string) (undo func() error, err error) {
 	folder, path := in.place(c.path)
 	if folder == in.root {
@@ -295,29 +371,18 @@ func (in *instance) step(ctx context.Context, c change, at map[string]string) (u
 		}
 		return err
 	}
-	// write puts a text in a file that is at a version, and says how to put
-	// back what it held, if nobody has changed it since.
-	write := func(edits []workspace.Edit) (func() error, error) {
-		before, err := in.text(c.path)
-		if err != nil {
-			return nil, err
-		}
-		if err := change(edits); err != nil {
-			return nil, err
-		}
-		return func() error { return change([]workspace.Edit{{Text: before.Text}}) }, nil
-	}
 	switch c.kind {
-	case editText:
-		shared, err := in.text(c.path)
-		if err != nil {
-			return nil, err
-		}
-		return write(ordered(shared.Text, c.edits))
 	case createFile:
 		if _, err := os.Lstat(c.path); err == nil {
 			if c.options.Overwrite {
-				return write([]workspace.Edit{{}})
+				before, err := in.text(c.path)
+				if err != nil {
+					return nil, err
+				}
+				if err := change([]workspace.Edit{{}}); err != nil {
+					return nil, err
+				}
+				return func() error { return change([]workspace.Edit{{Text: before.Text}}) }, nil
 			}
 			if c.options.IgnoreIfExists {
 				return nil, nil

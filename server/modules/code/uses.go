@@ -43,7 +43,8 @@ type mentionAnswer struct {
 // uses finds every use of a symbol. A use can only be in a file that has the
 // symbol's name in its text, so each of those files is one the provider's
 // answer has a row in, or one the provider had loaded when it answered, or
-// one where it is asked what the name is at each place it is written.
+// one where it is asked what the name is at each place it is written. A file
+// that has the symbol under another name is one followNames has it shown.
 func (q *query) uses(t *target) (used, error) {
 	server := t.server
 	found, err := q.mentions(t)
@@ -62,6 +63,10 @@ func (q *query) uses(t *target) (used, error) {
 	}
 	if t.declared && len(declared) == 0 {
 		declared = []place{t.place}
+	}
+	listed, followed, err := q.followNames(t, listed, declared)
+	if err != nil {
+		return used{}, err
 	}
 	// A root-loading server answers every question from its startup load
 	// while its views stay the ones it started with, whatever files it is shown.
@@ -137,7 +142,7 @@ func (q *query) uses(t *target) (used, error) {
 			own = append(own, item.at)
 		}
 	}
-	checked := q.describeUses(server.Name(), t.name, len(found.files), loaded, len(asked), twins)
+	checked := q.describeUses(server.Name(), t.name, len(found.files), loaded, len(asked), twins) + followed
 	if outside != "" {
 		checked += fmt.Sprintf("; %s here of what is declared outside the folder's own files, which are not searched", count(len(allUses)-len(declared), "use"))
 	}

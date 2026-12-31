@@ -35,6 +35,8 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 		"a file that is made":          {"", "new\ntext\n"},
 		"a file that is made empty":    {"", ""},
 		"a file that is removed":       {"old\ntext\n", ""},
+		"a file that is moved":         {"same\ntext\n", "same\ntext\n"},
+		"a file that is moved, edited": {long, strings.Replace(long, "line 20\n", "line twenty\n", 1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -44,17 +46,21 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 			}
 			file := filepath.Join(dir, "sub", "file.txt")
 			made, gone := strings.Contains(name, "made"), strings.Contains(name, "removed")
-			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			change, was := Change{Path: "sub/file.txt"}, file
+			if strings.HasPrefix(name, "a file that is moved") {
+				change.From, was = "old/file.txt", filepath.Join(dir, "old", "file.txt")
+			}
+			if err := os.MkdirAll(filepath.Dir(was), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			if !made {
-				if err := os.WriteFile(file, []byte(texts[0]), 0o644); err != nil {
+				if err := os.WriteFile(was, []byte(texts[0]), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
 			filePlan := language.Planned{Before: texts[0], After: texts[1], Made: made, Gone: gone}
-			diff := unified("sub/file.txt", filePlan)
-			if again := unified("sub/file.txt", filePlan); again != diff {
+			diff := unified(change, filePlan)
+			if again := unified(change, filePlan); again != diff {
 				t.Errorf("the same texts gave two diffs:\n%s\nand\n%s", diff, again)
 			}
 			apply := exec.CommandContext(t.Context(), "git", "apply", "-")
@@ -69,10 +75,13 @@ func TestADiffAppliedByGitGivesTheTextItWasMadeFor(t *testing.T) {
 			case !gone && (err != nil || string(got) != texts[1]):
 				t.Errorf("git apply gave %q (%v), want %q, from\n%s", got, err, texts[1], diff)
 			}
+			if _, err := os.Stat(was); was != file && !os.IsNotExist(err) {
+				t.Errorf("the file is still where it was moved from (%v) after\n%s", err, diff)
+			}
 		})
 	}
 	want := "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
-	if got := unified("x.go", language.Planned{Before: "a\nb\nc\n", After: "a\nB\nc\n"}); got != want {
+	if got := unified(Change{Path: "x.go"}, language.Planned{Before: "a\nb\nc\n", After: "a\nB\nc\n"}); got != want {
 		t.Errorf("the diff is\n%s\nwant\n%s", got, want)
 	}
 }

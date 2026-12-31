@@ -28,6 +28,7 @@ interface ConfirmContent {
   readonly confirmLabel: string;
   readonly onConfirm: () => void;
   readonly rescue?: { readonly label: string; readonly onClick: () => void };
+  readonly onDontAskAgain?: () => void;
 }
 
 function ConfirmActions({
@@ -76,7 +77,15 @@ function ConfirmActions({
           {confirmLabel}
         </Button>
         {rescue !== undefined && (
-          <Button variant="solid" tone="primary" loading={pending} onClick={rescue.onClick}>
+          <Button
+            variant="solid"
+            tone="primary"
+            loading={pending}
+            onClick={() => {
+              if (dontAskAgain) onDontAskAgain?.();
+              rescue.onClick();
+            }}
+          >
             {rescue.label}
           </Button>
         )}
@@ -146,7 +155,7 @@ export function ConfirmDialog<Payload>(
                 confirmLabel={content.confirmLabel}
                 onConfirm={content.onConfirm}
                 rescue={content.rescue}
-                onDontAskAgain={onDontAskAgain}
+                onDontAskAgain={content.onDontAskAgain ?? onDontAskAgain}
               />
             </Dialog.Popup>
           )

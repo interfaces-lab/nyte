@@ -29,7 +29,10 @@ func files(t *testing.T, dir string) map[string]string {
 	read := map[string]string{}
 	for path := range strings.SplitSeq(strings.TrimSuffix(string(gittest.At(t, dir).Git("ls-files", "--cached", "--others", "--exclude-standard", "-z")), "\x00"), "\x00") {
 		text, err := os.ReadFile(filepath.Join(dir, path))
-		if err != nil {
+		switch {
+		case os.IsNotExist(err):
+			continue
+		case err != nil:
 			t.Fatal(err)
 		}
 		read[path] = string(text)
@@ -300,6 +303,66 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 	} {
 		if got := files(t, dir)[path]; got != want {
 			t.Errorf("the rename left %s as %q, want %q", path, got, want)
+		}
+	}
+}
+
+// Each package is a project of its own, which the server loads once it is
+// shown one of its files. No file of app or web has the name makeHost or Door.
+func TestTypeScriptReferencesFollowARenamedImportAndADefaultExport(t *testing.T) {
+	t.Parallel()
+	config := `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "noEmit": true}, "include": ["src/**/*.ts"]}` + "\n"
+	dir := typescriptProject(t, map[string]string{
+		"package.json":      "{\"private\": true}\n",
+		"lib/package.json":  "{\"name\": \"lib\"}\n",
+		"lib/tsconfig.json": config,
+		"lib/src/host.ts":   "export function makeHost(): number {\n  return 1;\n}\n",
+		"lib/src/index.ts":  "export { makeHost as build } from \"./host.ts\";\n",
+		"lib/src/cast.ts":   "import { makeHost } from \"./host.ts\";\n\nexport type Maker = () => number;\nexport const maker = makeHost as Maker;\n",
+		"lib/src/door.ts":   "class Door {}\nexport default Door;\n",
+		"app/package.json":  "{\"name\": \"app\"}\n",
+		"app/tsconfig.json": config,
+		"app/src/main.ts":   "import { build } from \"../../lib/src/index.ts\";\n\nexport const made = build();\n",
+		"app/src/again.ts":  "export { build as assemble } from \"../../lib/src/index.ts\";\n",
+		"app/src/gate.ts":   "import Gate from \"../../lib/src/door.ts\";\n\nexport const gate = new Gate();\n",
+		"web/package.json":  "{\"name\": \"web\"}\n",
+		"web/tsconfig.json": config,
+		"web/src/page.ts":   "import { assemble } from \"../../app/src/again.ts\";\n\nexport const page = assemble();\n",
+	})
+	owner := nytetest.Trusting(t)
+	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "lib/src/host.ts"}).Decode[served](""))
+
+	for symbol, want := range map[string]struct {
+		checked string
+		rows    []string
+	}{
+		// index.ts names it build, and again.ts names that assemble. Maker is
+		// written after as too, and is a type.
+		"makeHost": {"3 files mention makeHost; followed as build, assemble into 4 files", []string{
+			"app/src/again.ts:1:10 export { build as assemble } from \"../../lib/src/index.ts\";",
+			"app/src/again.ts:1:19 export { build as assemble } from \"../../lib/src/index.ts\";",
+			"app/src/main.ts:1:10 import { build } from \"../../lib/src/index.ts\";",
+			"app/src/main.ts:3:21 export const made = build();",
+			"lib/src/cast.ts:1:10 import { makeHost } from \"./host.ts\";",
+			"lib/src/cast.ts:4:22 export const maker = makeHost as Maker;",
+			"lib/src/host.ts:1:17 export function makeHost(): number { (declaration)",
+			"lib/src/index.ts:1:10 export { makeHost as build } from \"./host.ts\";",
+			"lib/src/index.ts:1:22 export { makeHost as build } from \"./host.ts\";",
+			"web/src/page.ts:1:10 import { assemble } from \"../../app/src/again.ts\";",
+			"web/src/page.ts:3:21 export const page = assemble();",
+		}},
+		// A default export has the name each file that imports its module gives
+		// it, and such a file has the module's name in the import's path.
+		"Door": {"1 file mentions Door; followed as door into 1 file", []string{
+			"app/src/gate.ts:1:8 import Gate from \"../../lib/src/door.ts\";",
+			"app/src/gate.ts:3:25 export const gate = new Gate();",
+			"lib/src/door.ts:1:7 class Door {} (declaration)",
+			"lib/src/door.ts:2:16 export default Door;",
+		}},
+	} {
+		got := owner.Call("code.references", params{"folder": dir, "symbol": symbol}).Decode[referenced]("")
+		if answer := (code.Answer{State: code.Complete, Provider: "typescript", Checked: want.checked}); !slices.Equal(rows(got.References), want.rows) || !same(got.Answer, answer) {
+			t.Errorf("the references to %s are\n%s\n%+v\nwant\n%s\n%+v", symbol, strings.Join(rows(got.References), "\n"), got.Answer, strings.Join(want.rows, "\n"), answer)
 		}
 	}
 }

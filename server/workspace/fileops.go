@@ -219,14 +219,20 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	return w.replace(ctx, t, root, path, expect, spool, sum)
 }
 
-// spooled writes body beside path, for replace to put in its place.
-func spooled(root *os.Root, path string, body io.Reader) (spool, sum string, err error) {
+// spooled writes body beside path, for replace to put in its place, and
+// makes the folders on the way to path.
+func spooled(root *os.Root, path string, body io.Reader) (string, string, error) {
 	if strings.HasSuffix(path, "/") {
 		return "", "", &api.Error{Code: api.CodeBadRequest, Message: path + " names a folder, and a file was to be written"}
 	}
 	if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", "", refusal(err, path)
 	}
+	return writeBeside(root, path, body)
+}
+
+// writeBeside writes body to a new file beside path, in the folder path is in.
+func writeBeside(root *os.Root, path string, body io.Reader) (spool, sum string, err error) {
 	spool = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text()+".nyte")
 	file, err := root.OpenFile(spool, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -351,6 +357,10 @@ func (w *Workspace) mutate(ctx context.Context, folder string, fn func(root *os.
 	if err := fn(root, t.root); err != nil {
 		return written{}, err
 	}
+	if ctx.Value(unsettled{}) != nil {
+		t.unsettled.Store(true)
+		return written{}, nil
+	}
 	cursor, err := t.settle(ctx)
 	return written{Cursor: cursor}, err
 }
@@ -370,15 +380,8 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
-		from, err := root.Lstat(p.From)
-		if err != nil {
-			return refusal(err, p.From)
-		}
-		if filepath.Join(dir, p.From) == filepath.Join(dir, p.To) {
-			return nil
-		}
-		if to, err := root.Lstat(p.To); err == nil && (!os.SameFile(from, to) || hardLinks(from, p.From, p.To)) {
-			return &api.Error{Code: api.CodeConflict, Message: p.To + " is already there"}
+		if _, err := movable(root, p.From, p.To); err != nil || filepath.Join(dir, p.From) == filepath.Join(dir, p.To) {
+			return err
 		}
 		if err := root.MkdirAll(filepath.Dir(p.To), 0o755); err != nil {
 			return refusal(err, p.To)
@@ -391,6 +394,31 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		w.review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
 		return nil
 	})
+}
+
+// Movable says why files.move would refuse to move what is at from in folder
+// to to, and answers with what is at from when it would not.
+func (w *Workspace) Movable(folder, from, to string) (fs.FileInfo, error) {
+	root, err := rooted(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return movable(root, from, to)
+}
+
+func movable(root *os.Root, from, to string) (fs.FileInfo, error) {
+	info, err := root.Lstat(from)
+	if err != nil {
+		return nil, refusal(err, from)
+	}
+	if !filepath.IsLocal(to) {
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: to + " is outside the folder"}
+	}
+	if there, err := root.Lstat(to); err == nil && (!os.SameFile(info, there) || hardLinks(info, from, to)) {
+		return nil, &api.Error{Code: api.CodeConflict, Message: to + " is already there"}
+	}
+	return info, nil
 }
 
 // hardLinks says whether two names of one file are links to it, which a

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -41,6 +42,9 @@ type Workspace struct {
 	unsavedID string
 	// documented is closed when a document opens or closes.
 	documented chan struct{}
+	// writes counts the writes every tree's watch sees and those to the text
+	// of every document, for a Mark.
+	writes atomic.Uint64
 
 	changing sync.RWMutex
 	stopping bool

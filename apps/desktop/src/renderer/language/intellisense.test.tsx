@@ -333,7 +333,7 @@ test("a file that goes behind another closes its popup and stops what it looks u
   await view.run("findReferences");
   await view.answer([{ uri: "file:///repo/src/other.ts", range: NAME }]);
   expect(view.says()).toBe("locations");
-  const search = view.asked.find(({ method }) => method === "language.uses");
+  const search = view.asked.find(({ method }) => method === "code.references");
 
   view.leave();
   expect(view.says()).toBeUndefined();

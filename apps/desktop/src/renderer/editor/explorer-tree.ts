@@ -1,29 +1,17 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { useFileTree } from "@nyte-ai/ui/trees/react";
-import type {
-  ContextMenuItem,
-  ContextMenuOpenContext,
-  FileTreeDropResult,
-  FileTreeRenameEvent,
-} from "@nyte-ai/ui/trees";
+import type { ContextMenuItem, ContextMenuOpenContext } from "@nyte-ai/ui/trees";
 import { useLayoutEffect, useRef, useState } from "react";
-import { toast } from "@nyte-ai/ui/toast";
 import { mentionFile } from "../lib/use-folder-files.ts";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
+import type { Moved } from "../language/relocate-entries.tsx";
+import { useTreeEdits } from "../language/tree-edits.ts";
 import { treeItemHeight } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 
-type Naming =
-  | {
-      readonly kind: "file" | "folder";
-      readonly placeholder: string;
-      readonly workspace: string;
-    }
-  | undefined;
-
 export interface ExplorerLatest {
   readonly paths: readonly string[] | undefined;
-  readonly naming: Naming;
   readonly workspace: SelectedWorkspace;
 }
 
@@ -31,26 +19,34 @@ export function useExplorerTree(
   {
     paths,
     workspace,
+    connection,
   }: {
     readonly paths: readonly string[] | undefined;
     readonly workspace: SelectedWorkspace;
+    readonly connection: Connection;
   },
   events: {
-    readonly onCreate: (kind: "file" | "folder", path: string) => void;
-    readonly onRename: (event: FileTreeRenameEvent) => void;
-    readonly onDrop: (event: FileTreeDropResult) => void;
+    readonly onCreated: (kind: "file" | "folder", path: string) => void;
+    readonly onMoved: (moves: readonly Moved[]) => void;
     readonly onRowMenu:
       | ((item: ContextMenuItem, context: ContextMenuOpenContext) => void)
       | undefined;
   },
 ) {
-  const [naming, setNaming] = useState<Naming>();
   const [itemHeight] = useState(treeItemHeight);
 
-  const latest = useRef<ExplorerLatest>({ paths, naming, workspace });
+  const latest = useRef<ExplorerLatest>({ paths, workspace });
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the tree's callbacks run outside render and read the latest props
   useLayoutEffect(() => {
-    latest.current = { paths, naming, workspace };
+    latest.current = { paths, workspace };
+  });
+
+  const edits = useTreeEdits({
+    connection,
+    folder: () => latest.current.workspace.path,
+    tree: () => model,
+    onCreated: events.onCreated,
+    onMoved: events.onMoved,
   });
 
   const { model } = useFileTree({
@@ -61,27 +57,7 @@ export function useExplorerTree(
     flattenEmptyDirectories: true,
     initialExpansion: 1,
     search: false,
-    renaming: {
-      canRename: (item) => item.path !== "",
-      onRename: (event) => {
-        const pending = latest.current.naming;
-
-        if (
-          pending !== undefined &&
-          event.sourcePath.replace(/\/$/u, "") === pending.placeholder.replace(/\/$/u, "") &&
-          event.isFolder === (pending.kind === "folder") &&
-          pending.workspace === latest.current.workspace.path
-        ) {
-          setNaming(undefined);
-          events.onCreate(pending.kind, event.destinationPath);
-
-          return;
-        }
-
-        events.onRename(event);
-      },
-      onError: (message) => toast.add({ type: "error", title: message }),
-    },
+    renaming: edits.renaming,
     dragAndDrop: {
       canDrag: (dragged) => {
         setWorkbenchDrag(
@@ -95,7 +71,7 @@ export function useExplorerTree(
 
         return true;
       },
-      onDropComplete: (event) => events.onDrop(event),
+      onDropComplete: edits.onDropComplete,
     },
     composition: {
       contextMenu:
@@ -112,18 +88,9 @@ export function useExplorerTree(
 
   const startNaming = (kind: "file" | "folder", folder: string): void => {
     const taken = new Set(latest.current.paths);
-    const base = kind === "file" ? "untitled" : "new-folder";
 
-    const name =
-      [base, ...Array.from({ length: 50 }, (_, index) => `${base}-${String(index + 2)}`)].find(
-        (candidate) => !taken.has(`${folder}${candidate}`) && !taken.has(`${folder}${candidate}/`),
-      ) ?? `${base}-${crypto.randomUUID().slice(0, 8)}`;
-
-    const placeholder = `${folder}${name}${kind === "folder" ? "/" : ""}`;
-    model.add(placeholder);
-    setNaming({ kind, placeholder, workspace: latest.current.workspace.path });
-    requestAnimationFrame(() => model.startRenaming(placeholder, { removeIfCanceled: true }));
+    edits.startNaming(kind, folder, (path) => taken.has(path));
   };
 
-  return { model, latest, startNaming };
+  return { model, latest, startNaming, question: edits.question };
 }

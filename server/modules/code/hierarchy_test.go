@@ -223,7 +223,7 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 		t.Errorf("the subtypes of Shape answer %+v, want %+v", sub, lacking)
 	}
 	status := owner.Call("code.status", params{"folder": dir, "path": "shape.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || !offers(status.Providers[0], "implementations", "callers", "callees") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "actions", "extract", "inline", "move", "signature", "fix", "format", "imports", "implement", "generate", "deps", "upgrade", "tidy"}) {
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "implementations", "callers", "callees") || !slices.Equal(status.Providers[0].Lacks, []string{"relocate", "supertypes", "subtypes", "actions", "extract", "inline", "move", "signature", "fix", "format", "imports", "implement", "generate", "deps", "upgrade", "tidy"}) {
 		t.Errorf("the provider is %+v, want it to offer implementations, callers and callees, and to lack supertypes, subtypes and what changes code", status.Providers)
 	}
 }

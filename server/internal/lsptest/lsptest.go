@@ -44,6 +44,13 @@
 //
 // With NYTE_TEST_ACTS it offers to change code, as acts says.
 //
+// With NYTE_TEST_MOVES, the kinds of path it takes a move of, file and
+// folder with a comma between, each with a colon and the glob of the paths
+// when not all of them, it answers workspace/willRenameFiles as tsc
+// does: with an edit of each import whose path the move changes, in every
+// file under the folder it runs in, a file the move moves among them. It
+// refuses a move of a file with the line refuse.
+//
 // The files with foreign in their name are the server's other build of the
 // code, which it takes a second view for while it is shown one of them, and
 // lists as gopls.views does. In that view every one of them is loaded, and a
@@ -61,8 +68,9 @@
 // request NYTE_TEST_HANGS names is never answered, while the file
 // NYTE_TEST_WHILE names is there when it names one, and the server makes the
 // file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
-// the file the request is about, and the language a file is opened as, to the
-// file NYTE_TEST_ASKED names. It exits when it gets the request NYTE_TEST_DIES
+// the file the request is about, the language a file is opened as, and the
+// URIs before and after of each file a rename names, to the file
+// NYTE_TEST_ASKED names. It exits when it gets the request NYTE_TEST_DIES
 // names, about a file whose path ends in what follows it there after a colon,
 // or, where NYTE_TEST_ONCE names a file, when that is there, which it removes.
 //
@@ -239,6 +247,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				ContentChanges []struct {
 					Text string `json:"text"`
 				} `json:"contentChanges"`
+				Files []struct {
+					OldURI string `json:"oldUri"`
+					NewURI string `json:"newUri"`
+				} `json:"files"`
 				Position point  `json:"position"`
 				NewName  string `json:"newName"`
 				Item     named  `json:"item"`
@@ -259,6 +271,13 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			line := m.Method + " " + file
 			if id := m.Params.TextDocument.LanguageID; id != "" {
 				line += " " + id
+			}
+			var renamed []string
+			for _, moved := range m.Params.Files {
+				renamed = append(renamed, moved.OldURI, moved.NewURI)
+			}
+			if len(renamed) > 0 {
+				line += " " + strings.Join(renamed, " ")
 			}
 			_, _ = fmt.Fprintln(asked, line)
 			_ = asked.Close()
@@ -344,6 +363,15 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				capabilities["documentFormattingProvider"] = true
 				capabilities["experimental"] = map[string]any{"interactiveResolveProvider": map[string]any{"kinds": []string{"command"}}}
 			}
+			if kinds := os.Getenv("NYTE_TEST_MOVES"); kinds != "" {
+				var filters []any
+				for taken := range strings.SplitSeq(kinds, ",") {
+					kind, glob, _ := strings.Cut(taken, ":")
+					filters = append(filters, map[string]any{"scheme": "file", "pattern": map[string]any{"glob": cmp.Or(glob, "**"), "matches": kind}})
+				}
+				moves := map[string]any{"filters": filters}
+				capabilities["workspace"] = map[string]any{"fileOperations": map[string]any{"willRename": moves, "didRename": moves}}
+			}
 			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
 				delete(capabilities, lacked)
 			}
@@ -358,6 +386,13 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 		case "workspace/symbol":
 			result = f.known(body)
+		case "workspace/willRenameFiles":
+			edits, refused := f.moved(body)
+			if refused {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "the project is still loading"}})
+				continue
+			}
+			result = edits
 		case "workspace/executeCommand":
 			if m.Params.Command == "gopls.views" {
 				result = f.views()
@@ -680,6 +715,60 @@ func (f *fake) loaded(file string) []string {
 	}
 	slices.Sort(files)
 	return files
+}
+
+// moved is the edit a move of files and folders makes: each import written
+// in a file under the folder the server runs in whose path from the file
+// the move changes, given the path from where the file is after the move. It
+// says the move is refused when a file it moves has the line refuse.
+func (f *fake) moved(body []byte) (edit map[string]any, refused bool) {
+	var m struct {
+		Params struct {
+			Files []struct {
+				OldURI string `json:"oldUri"`
+				NewURI string `json:"newUri"`
+			} `json:"files"`
+		} `json:"params"`
+	}
+	_ = json.Unmarshal(body, &m)
+	after := func(path string) string {
+		for _, moved := range m.Params.Files {
+			from, _ := url.Parse(moved.OldURI)
+			to, _ := url.Parse(moved.NewURI)
+			if path == from.Path {
+				return to.Path
+			}
+			if rest, ok := strings.CutPrefix(path, from.Path+"/"); ok {
+				return filepath.Join(to.Path, rest)
+			}
+		}
+		return path
+	}
+	root, _ := os.Getwd()
+	edits := map[string][]any{}
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir() && slices.Contains([]string{".git", "node_modules"}, entry.Name()):
+			return filepath.SkipDir
+		case entry.IsDir():
+			return nil
+		}
+		refused = refused || after(path) != path && slices.Contains(strings.Split(f.text(path), "\n"), "refuse")
+		for _, w := range f.words(path) {
+			if w.verb != "import" {
+				continue
+			}
+			written, err := filepath.Rel(filepath.Dir(after(path)), after(filepath.Join(filepath.Dir(path), w.name)))
+			if err == nil && written != w.name {
+				at := located(path, w)
+				edits[at.URI] = append(edits[at.URI], map[string]any{"range": at.Range, "newText": written})
+			}
+		}
+		return nil
+	})
+	return map[string]any{"changes": edits}, refused
 }
 
 func (f *fake) outline(file string) []outlined {

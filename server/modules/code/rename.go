@@ -299,6 +299,82 @@ func (q *query) followAliases(server *language.Server, edit *language.Edit, aske
 	return nil
 }
 
+// followNames takes the uses of a symbol on to the files that have it under
+// another name and never its own, which mentions leaves unshown: the name an
+// import or an export gives it, where that leads to the symbol too, and the
+// name of a module that exports it as its default, which a file that imports
+// the module has in the import's path. The files that have the other name are
+// shown as mentions shows those of a name at that use, and the uses are asked
+// for again, until none brings another name. followed says which names were
+// taken up, and in how many files, as a clause of checked.
+func (q *query) followNames(t *target, listed, declared []place) (uses []place, followed string, err error) {
+	server := t.server
+	tried, names, files := map[string]bool{t.name: true}, []string{}, map[string]bool{}
+	for more := server.Aliased() != ""; more; {
+		more = false
+		for _, at := range listed {
+			other, written := q.otherName(server, at)
+			if other == "" || tried[other] {
+				continue
+			}
+			tried[other] = true
+			// A type is written the same way: value as Type.
+			if written != (place{}) {
+				leads, err := q.definitionAt(server, written)
+				if err != nil && !refused(err) {
+					return nil, "", err
+				}
+				if !leadsTo(leads, declared) {
+					continue
+				}
+			}
+			found, err := q.mentions(&target{place: at, server: server, name: other})
+			if err != nil {
+				return nil, "", err
+			}
+			for _, file := range found.files {
+				files[file] = true
+			}
+			names, more = append(names, other), true
+		}
+		if more {
+			if listed, err = q.referencesAt(server, t.place); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	if len(names) > 0 {
+		followed = fmt.Sprintf("; followed as %s into %s", strings.Join(names, ", "), count(len(files), "file"))
+	}
+	return listed, followed, nil
+}
+
+// otherName is the name a use gives its symbol beside the one written there,
+// as far as the line tells: NEW in OLD as NEW, with where NEW is written, or,
+// where the line exports the module's default, the module's name, which is its
+// file's, or its folder's for an index.
+func (q *query) otherName(server *language.Server, at place) (name string, written place) {
+	lines, err := q.lines(server, at.file)
+	if err != nil || at.at.Line >= len(lines) {
+		return "", place{}
+	}
+	line := lines[at.at.Line]
+	rest := line[byteOffset(line, at.at.Character):]
+	old := wordAt(rest, 0)
+	if as, aliased := strings.CutPrefix(rest[len(old):], server.Aliased()); aliased && old != "" {
+		name = wordAt(as, 0)
+		written = place{at.file, position{Line: at.at.Line, Character: at.at.Character + units(old+server.Aliased())}}
+	}
+	if name != "default" && !strings.Contains(line, "export default ") && !strings.Contains(line, "export { default }") {
+		return name, written
+	}
+	module := strings.TrimSuffix(filepath.Base(at.file), filepath.Ext(at.file))
+	if module == "index" {
+		module = filepath.Base(filepath.Dir(at.file))
+	}
+	return module, place{}
+}
+
 // try shows the server the files as the rename leaves them, and notes what is
 // wrong in them that wasn't before, and each place that then leads to something
 // else of the new name. A file that spells out an object with a member of the old

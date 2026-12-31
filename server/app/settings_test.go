@@ -48,12 +48,19 @@ func TestEveryServerSettingSaysWhichPageItGoesOn(t *testing.T) {
 		t.Errorf("agents.sleep is on page %q section %q, want server / Server", got.Page, got.Section)
 	}
 
-	when := listed["notifications.when"]
-	var choices []string
-	for _, c := range when.Choices {
-		choices = append(choices, c.Value)
+	values := func(s setting) []string {
+		var choices []string
+		for _, c := range s.Choices {
+			choices = append(choices, c.Value)
+		}
+		return choices
 	}
-	if when.Type != "multiple" || string(when.Default) != `["waiting","failed"]` || !slices.Equal(choices, []string{"waiting", "failed", "done"}) {
+	when := listed["notifications.when"]
+	if when.Type != "multiple" || string(when.Default) != `["waiting","failed"]` || !slices.Equal(values(when), []string{"waiting", "failed", "done"}) {
 		t.Errorf("notifications.when is %+v, want a multiple of waiting, failed and done, waiting and failed by default", when)
+	}
+	imports := listed["editor.update_imports"]
+	if imports.Type != "choice" || string(imports.Default) != `"ask"` || !slices.Equal(values(imports), []string{"ask", "always", "never"}) || imports.Page != "server" {
+		t.Errorf("editor.update_imports is %+v, want a choice of ask, always and never on the server page, ask by default", imports)
 	}
 }

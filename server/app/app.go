@@ -627,6 +627,7 @@ var builtIn = []settings.Declaration{
 	{ID: "chats.settle_after", Title: "Settle stopped chats after", Description: "Applies to stopped and failed chats.", Page: settings.PageChats, Section: "Chats", Type: settings.TypeChoice, Default: []byte(`"7"`), Choices: []settings.Choice{{Value: "1", Title: "1 day"}, {Value: "3", Title: "3 days"}, {Value: "7", Title: "7 days"}, {Value: "14", Title: "14 days"}, {Value: "never", Title: "Never"}}},
 	{ID: "agents.sleep", Title: "Keep Mac awake", Description: "Agents pause when your Mac sleeps. The display can still turn off.", Page: settings.PageServer, Section: "Server", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "While agents work"}, {Value: "power_adapter", Title: "Always on power adapter"}, {Value: "pause", Title: "Never"}}},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots", Description: "Days to keep file diffs from past runs.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
+	{ID: "editor.update_imports", Title: "Update Imports on File Move", Description: "Applies when you move or rename a file in the editor, not to agents.", Page: settings.PageServer, Section: "Editor", Type: settings.TypeChoice, Default: []byte(`"ask"`), Choices: []settings.Choice{{Value: "ask", Title: "Ask"}, {Value: "always", Title: "Always"}, {Value: "never", Title: "Never"}}},
 	{ID: "notifications.when", Title: "Notify me when a chat", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
 	{ID: "notifications.subagents", Title: "Include subagent chats", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
@@ -637,4 +638,5 @@ var builtInSections = []settings.Section{
 	{Title: "Server", Icon: "server"},
 	{Title: "Notifications", Icon: "bell"},
 	{Title: "Storage", Icon: "archive"},
+	{Title: "Editor", Icon: "code-brackets"},
 }

@@ -39,10 +39,10 @@ A modal dialog that asks before a destructive action. Control it with `open` and
 - `onConfirm` (`() => void`): Runs when the user presses the confirm button. It doesn't close the dialog, so close it here or once the action finishes.
 - `rescue` (`{ label: string; onClick: () => void }`): A way to lose nothing, such as saving a file before it closes. It becomes the main button, after the confirm button.
 - `handle` (`ConfirmHandle<Payload>`): A handle from `createConfirmHandle`. Call `handle.openWithPayload(item)` to open the dialog for one item, and `handle.close()` to close it.
-- `children` (`(payload: Payload) => { title, description, confirmLabel, onConfirm }`): With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`.
+- `children` (`(payload: Payload) => { title, description, confirmLabel, onConfirm, rescue?, onDontAskAgain? }`): With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`, and optionally `rescue` and `onDontAskAgain`.
 - `pending` (`boolean`, default `false`): Marks the action as running. The confirm button shows a spinner, Cancel is disabled, and Escape no longer closes the dialog. `handle.close()` still does.
 - `error` (`string`): A message shown in red above the buttons when the action failed.
-- `onDontAskAgain` (`() => void`): Shows a "Don't ask again" checkbox. Called just before `onConfirm` when the box is checked. Save the choice here and skip the dialog next time. Cancelling discards it.
+- `onDontAskAgain` (`() => void`): Shows a "Don't ask again" checkbox. Called just before `onConfirm`, or before `rescue.onClick`, when the box is checked. Save the choice here and skip the dialog next time. Cancelling discards it. With `handle`, `children` can return it instead, for a dialog that offers the box for some payloads only.
 - `tint` (`"gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red" | "teal"`): Tints the dialog's background, borders and text with a hue.
   - `"gray"`: Grey.
   - `"brown"`: Brown.

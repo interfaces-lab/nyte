@@ -25,6 +25,8 @@
 - **Search in Folder** replaces. The chevron beside the search field opens a Replace field, each result shows its old text struck through and the new text beside it, and **Replace All** asks first. A match or a file can be replaced or dismissed on its own, and files that changed since the search are left as they were and named. Search finds every match on a line, not only the first.
 - The Changes panel lists **Staged** and **Changes** apart, and each opens its own diff. In that diff a checkbox on each hunk stages or unstages it, and selected line numbers stage, unstage or discard only those lines.
 - TypeScript content mappers run where a project's folder is trusted, so an import of a mapped file, such as `./users.sql`, has its types. Each such import was an error before. `"runExternalCode": false` in the `typescript` provider's `options` in `.nyte/code.json` turns them off.
+- **Find All References** and `nyte code refs` are one search and give the same answer. In the editor it now also lists the uses in files of another build, as Go has for another system, and says what was not checked as `nyte code refs` does. It still follows a TypeScript import that renames the symbol, and a default export. It no longer marks a file that uses a built copy of the symbol's package, such as one in a folder git ignores, as not checked.
+- Rename, **New File** and **New Folder** in the explorer are typed in the row, as in the main window's Editor tab, instead of in a field above the tree. A name can't hold a `/`: drag a file to move it into another folder.
 
 ### Desktop
 
@@ -69,6 +71,8 @@
 - The menus and buttons in Settings share one pill shape. A provider's Connected menu in Settings › Models is a pill like the Models button beside it, without the green dot.
 - The Connected menu in Settings › Models has one **Add Account** item, which opens the ways to sign in when there are several. Grok Build is offered in Add Provider, and has a row once it is installed or signed in.
 - Settings › Models calls the ChatGPT account ChatGPT. It was called Codex, like the Codex app in the same list.
+- Renaming or moving a file in the explorer, in the Editor tab and in Nyte Code, asks first when other files refer to it: **Update Imports** changes them, **Rename Only** or **Move Only** leaves them as they are, and Cancel leaves everything where it was. A move that changes no other file is made without asking. **Don't ask again** keeps the answer in **Update Imports on File Move** in Settings › Nyte Server, which is Ask, Always or Never. When a language server can't be asked, such as one that failed to start, the question names what wasn't checked; with Never the file moves without asking. Agents' moves always update imports.
+- Dragging several files that one file imports, or that import each other, moves them all after one **Update Imports**. The second file stayed where it was, with an error.
 
 ### iPhone
 
@@ -109,7 +113,10 @@
 - Nyte releases idle Codex and Claude Code sessions it can resume after two minutes, or up to eight minutes while the chat is open. Background work keeps its session open.
 - With **Keep Mac awake** set to **While agents work**, Nyte lets the Mac sleep one minute after the last agent finishes and the last remote device disconnects. It used to wait ten minutes.
 - Claude Code and Codex chats get a title about what they are for, in place of the first message's first line. Claude Code's is the one it writes itself. Codex's comes from a small model on the same account, when Codex offers one. A title you gave a chat stays.
+- `nyte code refs` and `code.references` follow a TypeScript import or export that renames the symbol, and a default export, to the files that use it under the other name, and the last line names the names followed. `nyte code show --refs`, `nyte code callers` and `nyte code rename` find uses the same way. `language.uses` is gone: `code.references` answers what it did.
 - `runs.read` is gone, and so are the engine callbacks `models.offered`, `models.probe` and `models.add_provider`, which the server never called. A turn in `turns.watch`, `turns.list` and `chats.read` no longer carries `branch` or `work.compacted`.
+- `nyte code relocate <PATH> <NEW_PATH>` and `code.relocate` move a file or a folder and update the imports that refer to it. When a language server can't start or answer, nothing changes and the answer names what it could not update and why; `--partial` moves it anyway. `--plan` prints the move as a diff that `git apply` takes.
+- `language.move` is gone; `code.relocate` moves a file or a folder and updates what refers to it.
 
 ### TUI
 

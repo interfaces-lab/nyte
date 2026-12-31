@@ -1,5 +1,5 @@
 {
-  "revision": 42,
+  "revision": 43,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -28,6 +28,7 @@
     "chats.edit.params.thinking": 18,
     "chats.settle": 1,
     "code.Answer.untrusted": 27,
+    "code.Change.from": 43,
     "code.Unchecked.files": 12,
     "code.act": 11,
     "code.actions": 11,
@@ -47,6 +48,7 @@
     "code.inline": 11,
     "code.move": 11,
     "code.references": 11,
+    "code.relocate": 43,
     "code.rename": 11,
     "code.show": 15,
     "code.signature": 11,
@@ -151,7 +153,6 @@
     "language.diagnostics.events.off": 27,
     "language.refreshes": 38,
     "language.restart": 30,
-    "language.uses": 16,
     "mcp.logout": 18,
     "models.Provider.update": 27,
     "models.Provider.version": 27,

@@ -12,9 +12,9 @@ disable-model-invocation: true
 
 Do this task with these commands, not with grep, \`cat\` and the test runner. A \`<SYMBOL>\` is \`Evict\`, \`Cache.Evict\` or \`store/cache.go:Evict\`.
 
-1. To read a function or type: \`nyte code show <SYMBOL>...\`, several at once.
-2. Before you change or remove one: \`nyte code show <SYMBOL>... --refs\`. Read every use.
-3. To rename: \`nyte code rename <SYMBOL> <NAME>\`. To move: \`nyte code move <SYMBOL> --to <FILE>\`. To drop a parameter: \`nyte code signature <SYMBOL> --remove <NAME>\`.
+1. To read code: \`nyte code show <SYMBOL>...\`, several at once.
+2. Before you change one: \`nyte code show <SYMBOL>... --refs\`. Read every use.
+3. Rename: \`nyte code rename <SYMBOL> <NAME>\`. Move: \`nyte code move <SYMBOL> --to <FILE>\`, files: \`nyte code relocate <PATH> <TO>\`. Drop a parameter: \`nyte code signature <SYMBOL> --remove <NAME>\`.
 4. After you edit, even if it builds: \`nyte code check <PATH>...\` and \`nyte test <PATH>...\`. Fix what they print.
 5. When a test fails and the code doesn't say why: \`nyte debug test <FOLDER> --run <TEST> --break <FILE>:<LINE> --eval <EXPR>\`.
 

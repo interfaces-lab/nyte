@@ -103,3 +103,8 @@ export function fileRow(event: Event): HTMLElement | undefined {
 
   return row?.dataset.itemType === "file" ? row : undefined;
 }
+
+/** A tree path without the slash a folder's ends in. */
+export function barePath(path: string): string {
+  return path.replace(/\/+$/u, "");
+}

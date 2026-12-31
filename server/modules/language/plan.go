@@ -21,9 +21,10 @@ type Edit struct{ steps []change }
 // Planned is what applying an Edit does to one file, named by its absolute
 // path: its text before and after, whether the edit makes the file or
 // removes it, and the spans of the text before that it changes. A file an
-// edit moves is removed at one path and made at another.
+// edit moves is removed at one path and made at another; a file Moved moves
+// is at its new path, with From its old one.
 type Planned struct {
-	File          string
+	File, From    string
 	Before, After string
 	Made, Gone    bool
 	Spans         []workspace.Span
@@ -156,8 +157,52 @@ func (in *instance) place(file string) (folder, path string) {
 // unsaved text included. An edit that can't be applied to it is a conflict: one
 // to a file that isn't there, one made for a version of a text the server is no
 // longer shown, or one to a file that changed since the question was asked.
-func (s *Server) Plan(e *Edit) ([]Planned, error) {
-	return s.in.plan(nil, e.steps, s.fits)
+// An edit joined from what others answered too fits the text any of them
+// answers from.
+func (s *Server) Plan(e *Edit, others ...*Server) ([]Planned, error) {
+	return s.in.plan(nil, e.steps, func(file string, shared workspace.Shared) bool {
+		return s.fits(file, shared) || slices.ContainsFunc(others, func(other *Server) bool { return other.fits(file, shared) })
+	})
+}
+
+// Moved is an edit planned before what is at from moves to to, and its plan,
+// as they apply after the move: what was at from, or in it, is at to, and a
+// file the plan changes there has From, its path before. The plan gains each
+// file in moved that it doesn't change, at its new path, and is sorted by path.
+func (e *Edit) Moved(planned []Planned, moved []string, from, to string) (*Edit, []Planned) {
+	steps := slices.Clone(e.steps)
+	for i := range steps {
+		if path, ok := relocated(steps[i].path, from, to); ok {
+			steps[i].path, steps[i].version = path, nil
+		}
+		if path, ok := relocated(steps[i].to, from, to); ok {
+			steps[i].to = path
+		}
+	}
+	planned = slices.Clone(planned)
+	for i := range planned {
+		if path, ok := relocated(planned[i].File, from, to); ok {
+			planned[i].File, planned[i].From = path, planned[i].File
+		}
+	}
+	for _, file := range moved {
+		if !slices.ContainsFunc(planned, func(p Planned) bool { return p.From == file }) {
+			path, _ := relocated(file, from, to)
+			planned = append(planned, Planned{File: path, From: file})
+		}
+	}
+	slices.SortFunc(planned, func(a, b Planned) int { return strings.Compare(a.File, b.File) })
+	return &Edit{steps: steps}, planned
+}
+
+func relocated(path, from, to string) (string, bool) {
+	if path == from {
+		return to, true
+	}
+	if rest, ok := strings.CutPrefix(path, from+string(filepath.Separator)); ok {
+		return filepath.Join(to, rest), true
+	}
+	return path, false
 }
 
 // current says whether a text is the one a file had under a version. A server can

@@ -37,6 +37,7 @@ const REFERENCES = [
     line: 1,
     column: 17,
     text: "export function extensionHost(): number {",
+    declaration: true,
   },
   { path: PATH, line: 4, column: 21, text: "export const made = extensionHost();" },
 ];
@@ -46,7 +47,11 @@ const DIRECT = [
   { path: PATH, range: { start: { line: 3, character: 20 }, end: { line: 3, character: 33 } } },
 ].map(({ path, range }) => ({ uri: `file://${FOLDER}/${path}`, range }));
 
-const PARTIAL = { others: [], state: "partial", why: "apps/web/public/twin.js (over 512 KiB)" };
+const PARTIAL = {
+  state: "partial",
+  provider: "typescript",
+  unchecked: [{ what: "apps/web/public/twin.js", why: "over 512 KiB" }],
+};
 
 const RENAME_ID = "3f2a9c0d1b7e4a55";
 
@@ -102,15 +107,13 @@ function answer(
   apply: () => void,
 ): Record<string, unknown> {
   switch (method) {
-    case "language.uses":
+    case "code.references":
       return params["line"] === 4
         ? {
-            uses: [],
-            others: [],
-            state: "unavailable",
-            why: "typescript has no referencesProvider",
+            references: [],
+            answer: { state: "unavailable", reason: "typescript has no referencesProvider" },
           }
-        : { uses: REFERENCES, ...PARTIAL };
+        : { references: REFERENCES, answer: PARTIAL };
     case "code.rename": {
       const confirmed = params["expect"] === RENAME_ID;
 
@@ -186,13 +189,13 @@ function stubConnection(recorded: Recorded): Connection {
     close: () => {},
     supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
-      if (method.startsWith("code.") || method === "language.uses") {
+      if (method.startsWith("code.")) {
         recorded.code.push({ method, params });
         const answered = answer(method, params, applyRename);
 
         return new Promise((resolve) => {
           if (method === "code.check") setTimeout(() => resolve(answered), CHECK_MS);
-          else if (method === "language.uses") {
+          else if (method === "code.references") {
             document.addEventListener(ANSWER_REFERENCES, () => resolve(answered), { once: true });
           } else resolve(answered);
         });
@@ -440,7 +443,7 @@ export async function run(): Promise<string> {
 
     for (let step = 0; step < 3; step += 1) await press("ArrowDown");
     await press("F12", 8);
-    await until(() => asked("language.uses").length === 2, "the full search");
+    await until(() => asked("code.references").length === 2, "the full search");
     document.dispatchEvent(new Event(ANSWER_REFERENCES));
     const refused = await until(
       () =>
@@ -536,7 +539,7 @@ export async function run(): Promise<string> {
       outline,
       engine: [...new Set(recorded.code.map((call) => call.method))],
       references: { below, above },
-      referencesAsked: asked("language.uses"),
+      referencesAsked: asked("code.references"),
       unavailable,
       partial,
       renamed,

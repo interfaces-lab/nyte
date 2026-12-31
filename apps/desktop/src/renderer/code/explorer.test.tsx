@@ -1,11 +1,25 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import { ServerError } from "@nyte-ai/sdk/server";
 import type { CallOptions, Events, Params, Stream } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  choose,
+  drag,
+  key,
+  mouse,
+  questions,
+  relocating,
+  rowField,
+  send,
+  treePaths as paths,
+  treeRow as row,
+  typeInRow,
+  UNCHECKED,
+  updateImports,
+} from "../../../test/file-tree.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { FOLDER, fakeConnection, settle, snapshot } from "../screens/chat-screen-kit.tsx";
 import type { Fake } from "../screens/chat-screen-kit.tsx";
@@ -44,6 +58,7 @@ async function mount(
     readonly answer?: Parameters<typeof fakeConnection>[0]["answer"];
     readonly props?: Partial<ExplorerProps>;
     readonly files?: () => AsyncIterable<unknown>;
+    readonly imports?: Parameters<typeof updateImports>[0];
   } = {},
 ): Promise<{
   readonly fake: Fake;
@@ -54,6 +69,7 @@ async function mount(
     snapshot: snapshot([], []),
     streams: {
       "files.watch": { cursor: "1", root: FOLDER, ...(options.listing ?? LISTING) },
+      "settings.watch": updateImports(options.imports ?? "ask"),
     },
     ...(options.answer === undefined ? {} : { answer: options.answer }),
   });
@@ -102,58 +118,6 @@ async function mount(
   return { fake, opened, render };
 }
 
-function rows(): HTMLElement[] {
-  const tree = document.querySelector("file-tree-container")?.shadowRoot;
-
-  return [...(tree?.querySelectorAll<HTMLElement>('[data-type="item"]') ?? [])];
-}
-
-function paths(marked?: string): (string | undefined)[] {
-  return rows()
-    .filter((row) => marked === undefined || row.matches(marked))
-    .map((row) => row.dataset["itemPath"]);
-}
-
-function row(path: string): HTMLElement {
-  const found = rows().find((candidate) => candidate.dataset["itemPath"] === path);
-
-  if (found === undefined) throw new Error(`No row for ${path}`);
-
-  return found;
-}
-
-function retarget(event: Event, target: HTMLElement): Event {
-  const root = target.getRootNode();
-
-  if (!(root instanceof ShadowRoot)) return event;
-
-  return Object.defineProperty(event, "target", {
-    get: () =>
-      event.currentTarget instanceof Node && event.currentTarget.getRootNode() === root
-        ? target
-        : root.host,
-  });
-}
-
-async function send(target: HTMLElement, ...events: readonly Event[]): Promise<void> {
-  for (const event of events) act(() => void target.dispatchEvent(retarget(event, target)));
-  await settle();
-}
-
-function mouse(type: string, init: MouseEventInit = {}): MouseEvent {
-  return new MouseEvent(type, { bubbles: true, composed: true, cancelable: true, ...init });
-}
-
-function key(name: string, init: KeyboardEventInit = {}): KeyboardEvent {
-  return new KeyboardEvent("keydown", {
-    key: name,
-    bubbles: true,
-    composed: true,
-    cancelable: true,
-    ...init,
-  });
-}
-
 function doubleClick(init: MouseEventInit = {}): Event[] {
   return [
     mouse("click", { ...init, detail: 1 }),
@@ -162,36 +126,16 @@ function doubleClick(init: MouseEventInit = {}): Event[] {
   ];
 }
 
-async function choose(text: string): Promise<void> {
-  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find(
-    (candidate) => candidate.textContent.replace("⌘⌫", "").trim() === text,
-  );
-
-  if (item === undefined) throw new Error(`Nothing reads ${text}`);
-  await send(item, mouse("click", { detail: 1 }));
-}
-
-function field(label: string): HTMLInputElement {
-  const found = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-
-  if (found === null) throw new Error(`No field ${label}`);
-
-  return found;
-}
-
-async function submit(label: string, text: string): Promise<void> {
-  const input = field(label);
-
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await send(input, key("Enter"));
-}
-
 function changes(fake: Fake): Fake["calls"] {
   return fake.calls.filter((call) =>
-    ["files.write", "files.mkdir", "files.remove", "files.copy"].includes(call.method),
+    [
+      "files.write",
+      "files.mkdir",
+      "files.remove",
+      "files.copy",
+      "files.move",
+      "code.relocate",
+    ].includes(call.method),
   );
 }
 
@@ -233,42 +177,80 @@ test("the tree unfolds to the file in front and marks it, and folds nothing else
 
 test("New File starts at the top until a row or a file is chosen", async () => {
   const { render } = await mount();
-  const place = (): string | undefined => document.querySelector("span[title]")?.textContent;
+  const named = async (seq: number): Promise<string | undefined> => {
+    await render({ createSignal: { kind: "file", seq } });
+    const path = paths().find((candidate) => candidate?.endsWith("untitled"));
 
-  await render({ createSignal: { kind: "file", seq: 1 } });
-  expect(place()).toBeUndefined();
+    await send(rowField(), key("Escape"));
 
-  await render({ activePath: "src/a.ts", createSignal: { kind: "file", seq: 2 } });
-  await render({ createSignal: { kind: "file", seq: 3 } });
-  expect(place()).toBe("src/");
+    return path;
+  };
+
+  expect(await named(1)).toBe("untitled");
+
+  await render({ activePath: "src/a.ts" });
+  expect(await named(2)).toBe("src/untitled");
 
   await send(row("docs/"), mouse("click", { detail: 1 }));
-  await render({ createSignal: { kind: "file", seq: 4 } });
-  expect(place()).toBe("docs/");
+  expect(await named(3)).toBe("docs/untitled");
+  expect(paths()).not.toContain("docs/untitled");
 });
 
-test("a typed path is tidied, a slash at its end makes a folder, and one that leads out is refused", async () => {
+test("New File and New Folder are named in the row, which makes them where it is", async () => {
   const { fake, opened, render } = await mount({ props: { activePath: "src/a.ts" } });
 
   await render({ createSignal: { kind: "file", seq: 1 } });
-  await submit("New file path", ".././/date.ts");
-  expect(opened).toHaveBeenLastCalledWith("date.ts", { inSplit: false, preview: false });
+  expect(rowField().value).toBe("untitled");
+  await typeInRow("date.ts");
+  expect(opened).toHaveBeenLastCalledWith("src/date.ts", { inSplit: false, preview: false });
 
-  await render({ createSignal: { kind: "file", seq: 2 } });
-  await submit("New file path", "notes/");
+  await render({ createSignal: { kind: "folder", seq: 2 } });
+  expect(rowField().value).toBe("new-folder");
+  await typeInRow("notes");
 
-  await render({ createSignal: { kind: "file", seq: 3 } });
-  await submit("New file path", "../../out.ts");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Enter a path inside this folder.",
-  );
   expect(changes(fake)).toEqual([
     {
       method: "files.write",
-      params: { folder: FOLDER, path: "date.ts", text: "", expect: "absent" },
+      params: { folder: FOLDER, path: "src/date.ts", text: "", expect: "absent" },
     },
     { method: "files.mkdir", params: { folder: FOLDER, path: "src/notes" } },
   ]);
+  expect(paths()).toEqual(expect.arrayContaining(["src/date.ts", "src/notes/"]));
+});
+
+test("F2 and a drop move rows as Update Imports on File Move says, ask in the explorer, and say what moved", async () => {
+  const onRenamed = vi.fn<ExplorerProps["onRenamed"]>();
+  const { fake } = await mount({
+    answer: relocating(["lib"]),
+    imports: "always",
+    listing: { files: ["a.md", "docs/", "docs/notes.md", "lib/", "lib/x.ts", "z.ts"] },
+    props: { onRenamed },
+  });
+
+  await send(row("z.ts"), mouse("click", { detail: 1 }));
+  await send(row("z.ts"), key("F2"));
+  await typeInRow("y.ts");
+  await drag(["a.md", "lib/"], "docs/");
+  expect(questions()).toEqual([
+    `Move “lib” without checking what refers to it?Not checked: what refers to lib (${UNCHECKED}). Only what was checked is updated.CancelMove Anyway`,
+  ]);
+  await choose("Move Anyway");
+
+  expect(changes(fake)).toEqual([
+    { method: "code.relocate", params: { folder: FOLDER, path: "z.ts", to: "y.ts" } },
+    { method: "code.relocate", params: { folder: FOLDER, path: "a.md", to: "docs/a.md" } },
+    { method: "code.relocate", params: { folder: FOLDER, path: "lib", to: "docs/lib" } },
+    {
+      method: "code.relocate",
+      params: { folder: FOLDER, path: "lib", to: "docs/lib", expect: "plan-lib", partial: true },
+    },
+  ]);
+  expect(onRenamed.mock.calls).toEqual([
+    ["z.ts", "y.ts"],
+    ["a.md", "docs/a.md"],
+    ["lib", "docs/lib"],
+  ]);
+  expect(paths()).toEqual(["docs/", "y.ts"]);
 });
 
 test("the menu on a selected row acts on the selection, and on another row only on that one", async () => {
@@ -305,91 +287,6 @@ test("⌘⌫ asks before it deletes the focused row", async () => {
   ]);
 });
 
-const BROKEN = "exit status 3: no runtime here";
-
-const unstarted = (method: string, params: Record<string, unknown>): unknown => {
-  switch (method) {
-    case "language.status":
-      return {
-        servers: String(params["path"]).endsWith(".ts")
-          ? [{ name: "typescript", root: FOLDER, state: "failed", message: BROKEN }]
-          : [],
-      };
-    case "language.tokens":
-    case "language.move":
-      return new ServerError("internal", `nothing was moved: typescript failed: ${BROKEN}`);
-    default:
-      return undefined;
-  }
-};
-
-function moves(fake: Fake): Fake["calls"] {
-  return fake.calls.filter((call) => ["files.move", "language.move"].includes(call.method));
-}
-
-function question(): string | null | undefined {
-  return document.querySelector('[role="alertdialog"]:not([data-ending-style])')?.textContent;
-}
-
-test("a file whose language server can't start is renamed without its imports once the owner says so", async () => {
-  const onRenamed = vi.fn<ExplorerProps["onRenamed"]>();
-  const { fake } = await mount({ answer: unstarted, props: { onRenamed } });
-
-  await send(row("z.ts"), mouse("click", { detail: 1 }));
-  await send(row("z.ts"), key("F2"));
-  await submit("New name", "y.ts");
-  expect(question()).toContain("Move “z.ts” without updating imports?");
-  expect(question()).toContain(
-    `Imports of “z.ts” can’t be updated, because the language server can’t start. typescript: ${BROKEN}`,
-  );
-  expect(moves(fake)).toEqual([]);
-
-  await choose("Cancel");
-  expect(moves(fake)).toEqual([]);
-  expect(field("New name").value).toBe("y.ts");
-  expect(field("New name").readOnly).toBe(false);
-
-  await submit("New name", "y.ts");
-  await choose("Move Without Updating Imports");
-  expect(moves(fake)).toEqual([
-    { method: "files.move", params: { folder: FOLDER, from: "z.ts", to: "y.ts" } },
-  ]);
-  expect(onRenamed.mock.calls).toEqual([["z.ts", "y.ts"]]);
-});
-
-test("a drag asks before any of its files moves, and puts them all back when it is canceled", async () => {
-  const listing = { files: ["a.md", "docs/", "docs/notes.md", "z.ts"], ignored: [] };
-  const { fake } = await mount({ answer: unstarted, listing });
-  const drop = async (): Promise<void> => {
-    await send(row("a.md"), mouse("click", { detail: 1 }));
-    await send(row("z.ts"), mouse("click", { detail: 1, metaKey: true }));
-    await send(row("z.ts"), mouse("dragstart"));
-    const target = row("docs/");
-    const tree = target.getRootNode();
-
-    Object.assign(tree, { elementFromPoint: () => target });
-    await send(target, mouse("dragover"), mouse("drop"));
-    act(() => void window.dispatchEvent(new Event("dragend")));
-    await settle();
-  };
-
-  await drop();
-  expect(question()).toContain("Move 2 items without updating imports?");
-  expect(question()).toContain("Imports of “z.ts” can’t be updated");
-  expect(moves(fake)).toEqual([]);
-
-  await choose("Cancel");
-  expect(moves(fake)).toEqual([]);
-  expect(paths()).toEqual(expect.arrayContaining(["a.md", "docs/", "z.ts"]));
-
-  await drop();
-  await choose("Move Without Updating Imports");
-  expect(moves(fake)).toEqual([
-    { method: "files.move", params: { folder: FOLDER, from: "a.md", to: "docs/a.md" } },
-    { method: "files.move", params: { folder: FOLDER, from: "z.ts", to: "docs/z.ts" } },
-  ]);
-});
-
 test("the menu reveals a file in Finder, adds it to the chat and duplicates it under a free name", async () => {
   const revealInFolder = vi.fn(() => Promise.resolve());
   const received = vi.fn(() => document.body);
@@ -420,7 +317,7 @@ test("the menu reveals a file in Finder, adds it to the chat and duplicates it u
     preview: true,
     focus: false,
   });
-  expect(field("New name").value).toBe("a copy 2.ts");
+  expect(rowField().value).toBe("a copy 2.ts");
 });
 
 test("a file deleted from an ignored folder leaves the tree", async () => {
@@ -449,7 +346,8 @@ test("an empty folder offers New File, and a listing the server cut says so", as
   await mount({ listing: {} });
   expect(document.body.textContent).toContain("This folder is empty.");
   await choose("New File");
-  expect(document.activeElement).toBe(field("New file path"));
+  expect(document.querySelector("file-tree-container")?.shadowRoot?.activeElement).toBe(rowField());
+  await send(rowField(), key("Escape"));
 
   await mount({ listing: { files: ["a.ts"], truncated: true } });
   expect(document.querySelector('[role="status"]')?.textContent).toContain(

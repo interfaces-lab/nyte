@@ -1,11 +1,10 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import { toast } from "@nyte-ai/ui/toast";
 import { FileTree } from "@nyte-ai/ui/trees";
 import type { FileTreeDropResult } from "@nyte-ai/ui/trees";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createTreeFeed } from "../code/tree-feed.ts";
-import { createDragHold, saveDrop } from "./tree-drop.ts";
+import { createDragHold, droppedRows } from "./tree-drop.ts";
 
 function tree(paths: readonly string[]): FileTree {
   return new FileTree({ paths, initialExpansion: "open" });
@@ -35,92 +34,17 @@ function dropped(
 }
 
 afterEach(() => {
-  toast.close();
   vi.useRealTimers();
 });
 
-describe("saveDrop", () => {
-  test("saves each move without trailing slashes, saying which are folders", async () => {
-    const model = tree(["src/a.ts", "lib/", "docs/b.md"]);
-
-    model.move("src/a.ts", "lib/");
-    model.move("docs/", "lib/");
-    const save = vi.fn<(move: object, entryKind: string) => Promise<undefined>>(
-      async () => undefined,
-    );
-
-    const moves = await saveDrop(model, dropped(["src/a.ts", "docs/"], "lib/"), save);
-
-    expect(moves).toEqual([
-      { from: "src/a.ts", to: "lib/a.ts" },
-      { from: "docs", to: "lib/docs" },
-    ]);
-    expect(save.mock.calls).toEqual([
-      [{ from: "src/a.ts", to: "lib/a.ts" }, "file"],
-      [{ from: "docs", to: "lib/docs" }, "folder"],
-    ]);
-  });
-
-  test("a drop at the root moves entries to the top", async () => {
-    const model = tree(["src/deep/a.ts"]);
-
-    model.move("src/deep/a.ts", "a.ts");
-
-    const moves = await saveDrop(model, dropped(["src/deep/a.ts"], null), async () => undefined);
-
-    expect(moves).toEqual([{ from: "src/deep/a.ts", to: "a.ts" }]);
-  });
-
-  test("a refused move puts back its rows and the ones after it, and keeps the saved ones", async () => {
-    const model = tree(["src/a.ts", "src/b.ts", "docs/c/d.md", "lib/"]);
-
-    model.move("src/a.ts", "lib/");
-    model.move("src/b.ts", "lib/");
-    model.move("docs/c/", "lib/");
-    const add = vi.spyOn(toast, "add");
-
-    const moves = await saveDrop(
-      model,
-      dropped(["src/a.ts", "src/b.ts", "docs/c/"], "lib/"),
-      async (move) => {
-        if (move.from !== "src/a.ts") throw new Error("Permission denied");
-      },
-    );
-
-    expect(moves).toEqual([{ from: "src/a.ts", to: "lib/a.ts" }]);
-    expect(listed(model)).toEqual(listed(tree(["src/b.ts", "docs/c/d.md", "lib/a.ts"])));
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Couldn't move 2 items", description: "Permission denied" }),
-    );
-  });
-});
-
-test("a drop that isn't allowed saves nothing and puts every row back, unless a listing did", async () => {
-  const model = tree(["src/a.ts", "docs/c/d.md", "lib/"]);
-  const save = vi.fn(async () => undefined);
-  const add = vi.spyOn(toast, "add");
-  const event = dropped(["src/a.ts", "docs/c/"], "lib/");
-  const drop = (allow: () => Promise<boolean>) => {
-    model.move("src/a.ts", "lib/");
-    model.move("docs/c/", "lib/");
-
-    return saveDrop(model, event, save, allow);
-  };
-  const before = listed(tree(["src/a.ts", "docs/c/d.md", "lib/"]));
-
-  add.mockClear();
-  expect(await drop(async () => false)).toEqual([]);
-  expect(listed(model)).toEqual(before);
-
-  await drop(async () => {
-    model.resetPaths(["src/a.ts", "docs/c/d.md", "lib/"]);
-
-    return false;
-  });
-  expect(model.getItem("src/a.ts")).not.toBeNull();
-  expect(model.getItem("lib/a.ts")).toBeNull();
-  expect(save).not.toHaveBeenCalled();
-  expect(add).not.toHaveBeenCalled();
+test("a drop moves each row into the folder, or to the top, a folder with its slash, and leaves out one already there", () => {
+  expect(droppedRows(dropped(["src/a.ts", "docs/", "lib/b.ts"], "lib/"))).toEqual([
+    { path: "src/a.ts", to: "lib/a.ts" },
+    { path: "docs/", to: "lib/docs/" },
+  ]);
+  expect(droppedRows(dropped(["src/deep/a.ts"], null))).toEqual([
+    { path: "src/deep/a.ts", to: "a.ts" },
+  ]);
 });
 
 describe("a held tree feed", () => {

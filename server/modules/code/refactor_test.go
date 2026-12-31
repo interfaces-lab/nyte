@@ -332,8 +332,8 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 	}
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "price.go"}).Decode[served]("")
-	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "extract", "inline", "move", "signature") || len(status.Providers[0].Lacks) != 0 {
-		t.Errorf("the status is %+v, want gopls to offer every operation", status.Providers)
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "extract", "inline", "move", "signature") || !slices.Equal(status.Providers[0].Lacks, []string{"relocate"}) {
+		t.Errorf("the status is %+v, want gopls to offer every operation but relocate, as it says nothing of a move", status.Providers)
 	}
 	there := owner.Call("code.actions", params{"folder": dir, "path": "price.go", "line": 8, "column": 2, "end_line": 14, "end_column": 3}).Decode[offered]("")
 	kinds := map[string][]code.Input{}

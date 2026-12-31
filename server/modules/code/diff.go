@@ -2,6 +2,7 @@ package code
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,11 +13,14 @@ import (
 
 const around = 3
 
-func unified(path string, file language.Planned) string {
+func unified(change Change, file language.Planned) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "diff --git a/%s b/%s\n", path, path)
-	from, to := "a/"+path, "b/"+path
+	was := cmp.Or(change.From, change.Path)
+	fmt.Fprintf(&out, "diff --git a/%s b/%s\n", was, change.Path)
+	from, to := "a/"+was, "b/"+change.Path
 	switch {
+	case change.From != "":
+		fmt.Fprintf(&out, "rename from %s\nrename to %s\n", change.From, change.Path)
 	case file.Made:
 		out.WriteString("new file mode 100644\n")
 		from = "/dev/null"

@@ -705,6 +705,7 @@ func (d *document) apply(edits []Edit, origin string) error {
 	}
 	d.text, d.Dirty = text, text != d.base
 	d.version++
+	d.tree.writes.Add(1)
 	d.Origin = origin
 	s := step{version: d.version, origin: origin, edits: applied}
 	for _, edit := range applied {

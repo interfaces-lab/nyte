@@ -11,16 +11,12 @@ interface Call {
 
 function server(input: {
   readonly engine: boolean;
-  readonly language?: boolean;
   readonly answer: (method: string, params: Record<string, unknown>) => unknown;
 }) {
   const calls: Call[] = [];
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls the editor's code questions make, answered by the test
   const connection = {
-    supports: (method: string) =>
-      method === "language.uses"
-        ? input.language === true
-        : input.engine || !method.startsWith("code."),
+    supports: (method: string) => input.engine || !method.startsWith("code."),
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
 
@@ -64,31 +60,38 @@ test("a partial answer and an unavailable one say so in a line", () => {
   );
 });
 
-test("every use is asked of language.uses, and the answer says what it left unchecked", async () => {
+test("every use is asked of code.references, with the declaration only when it is asked for, and the answer says what it left unchecked", async () => {
   const { connection, calls } = server({
     engine: true,
-    language: true,
     answer: () => ({
-      uses: [{ path: "app/main.go", line: 10, column: 3, text: "lib.Serve()" }],
-      others: ["web/built.go"],
-      unchecked: ["web/built.go"],
-      state: "partial",
-      why: "1 files where Serve is read from a copy of its package",
+      references: [
+        { path: "app/main.go", line: 10, column: 3, text: "lib.Serve()" },
+        { path: "lib/lib.go", line: 7, column: 6, text: "func Serve() {", declaration: true },
+      ],
+      answer: {
+        state: "partial",
+        provider: "gopls",
+        unchecked: [{ what: "web/built.go", why: "gopls: no package" }],
+      },
     }),
   });
   const request = { folder: FOLDER, path: "lib/lib.go", line: 6, character: 15, connection };
+  const use = { target: { path: "app/main.go", line: 10, column: 3 }, snippet: "lib.Serve()" };
+  const declaration = {
+    target: { path: "lib/lib.go", line: 7, column: 6 },
+    snippet: "func Serve() {",
+  };
 
   expect(await findEveryUse({ ...request, includeDeclaration: true })).toEqual({
-    uses: [{ target: { path: "app/main.go", line: 10, column: 3 }, snippet: "lib.Serve()" }],
-    note: "Partial. Not checked: 1 files where Serve is read from a copy of its package.",
+    uses: [use, declaration],
+    note: "Partial. Not checked: web/built.go (gopls: no package).",
     unavailable: undefined,
   });
-  expect(calls).toEqual([
-    {
-      method: "language.uses",
-      params: { folder: FOLDER, path: "lib/lib.go", line: 7, column: 16 },
-    },
-  ]);
+  expect((await findEveryUse({ ...request, includeDeclaration: false })).uses).toEqual([use]);
+  expect(calls[0]).toEqual({
+    method: "code.references",
+    params: { folder: FOLDER, path: "lib/lib.go", line: 7, column: 16 },
+  });
 });
 
 describe("rename", () => {

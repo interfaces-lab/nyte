@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,43 +14,85 @@ import (
 
 const Absent = absent
 
+// A FileChange is edits to one file's text, to be made if the text is still
+// at Version, as Text names one.
+type FileChange struct {
+	Path, Version string
+	Edits         []Edit
+}
+
 // Change makes edits to a file's text as its editors share it, or on disk when
 // none has it, if the text is still the version given, as Text names one. It
 // answers with the version the text has then.
 func (w *Workspace) Change(ctx context.Context, folder, path, version string, edits []Edit, origin string) (string, error) {
-	t, root, done, err := w.opened(folder)
+	versions, err := w.ChangeAll(ctx, folder, []FileChange{{Path: path, Version: version, Edits: edits}}, origin)
 	if err != nil {
 		return "", err
+	}
+	return versions[0], nil
+}
+
+// ChangeAll makes changes to files in a folder as Change makes each, in
+// order, with the folder opened once and its writes held meanwhile, so that a
+// text found at its version is written without being read again. It answers
+// with the version each text has then, up to the first change that fails, and
+// with why that one failed.
+func (w *Workspace) ChangeAll(ctx context.Context, folder string, changes []FileChange, origin string) ([]string, error) {
+	t, root, done, err := w.opened(folder)
+	if err != nil {
+		return nil, err
 	}
 	defer done()
 	changed, err := w.startChange()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer changed()
-	if doc := w.held(t.root, path); doc != nil {
+	w.writing.Lock()
+	defer w.writing.Unlock()
+	versions := make([]string, 0, len(changes))
+	for _, c := range changes {
+		version, err := w.changeHeld(ctx, t, root, c, origin)
+		if err != nil {
+			return versions, err
+		}
+		versions = append(versions, version)
+	}
+	return versions, nil
+}
+
+// changeHeld makes one change of ChangeAll. The caller holds w.writing.
+func (w *Workspace) changeHeld(ctx context.Context, t *tree, root *os.Root, c FileChange, origin string) (string, error) {
+	if doc := w.held(t.root, c.Path); doc != nil {
 		defer w.release(doc)
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		if version != "" && version != doc.versionName() && (doc.Dirty || version != doc.Disk) {
-			return "", &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
+		if c.Version != "" && c.Version != doc.versionName() && (doc.Dirty || c.Version != doc.Disk) {
+			return "", &api.Error{Code: api.CodeConflict, Message: c.Path + " changed since the edits were made for it"}
 		}
-		err := doc.apply(edits, origin)
+		err := doc.apply(c.Edits, origin)
 		return doc.versionName(), err
 	}
-	text, ver, _, err := onDisk(root, path)
+	text, ver, _, err := onDisk(root, c.Path)
 	switch {
 	case err != nil:
 		return "", err
 	case ver == absent:
-		return "", &api.Error{Code: api.CodeNotFound, Message: path + " is not there"}
-	case version != "" && version != ver:
-		return "", &api.Error{Code: api.CodeConflict, Message: path + " changed since the edits were made for it"}
+		return "", &api.Error{Code: api.CodeNotFound, Message: c.Path + " is not there"}
+	case c.Version != "" && c.Version != ver:
+		return "", &api.Error{Code: api.CodeConflict, Message: c.Path + " changed since the edits were made for it"}
 	}
-	if text, _, err = splice(path, text, edits); err != nil {
+	if text, _, err = splice(c.Path, text, c.Edits); err != nil {
 		return "", err
 	}
-	saved, err := w.store(ctx, t, root, path, ver, strings.NewReader(text))
+	spool, sum, err := writeBeside(root, c.Path, strings.NewReader(text))
+	if err != nil {
+		return "", err
+	}
+	saved, err := w.replace(ctx, t, root, c.Path, "", spool, sum)
+	if err != nil {
+		_ = root.Remove(spool)
+	}
 	return saved.Version, err
 }
 

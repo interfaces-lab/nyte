@@ -23,7 +23,7 @@ test("the editor asks the language server for the outline and the references it 
 
   expect(output).toEqual({
     outline: ["extensionHost, function, line 1", "made, constant, line 4"],
-    engine: ["language.uses", "code.rename", "code.check"],
+    engine: ["code.references", "code.rename", "code.check"],
     references: { below: REFERENCES, above: REFERENCES },
     referencesAsked: [1, 4, 34].map((line) => ({ folder: FOLDER, path: PATH, line, column: 19 })),
     unavailable: "Couldn’t find referencestypescript can’t list the uses of a name",
