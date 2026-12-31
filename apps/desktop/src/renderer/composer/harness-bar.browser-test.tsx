@@ -35,7 +35,7 @@ const wait = (ms: number): Promise<void> =>
   });
 
 function Row({ agents }: { readonly agents: readonly ModelsProvider[] }): ReactElement {
-  const [answerer, setAnswerer] = useState<Answerer>({ kind: "chat" });
+  const [answerer, setAnswerer] = useState<Answerer>({ kind: "code" });
 
   return (
     <HarnessBar
@@ -88,10 +88,7 @@ export async function run(): Promise<string> {
       agent?.click();
       await wait(200);
 
-      if (
-        agent &&
-        [buttons[0], buttons[1], agent, buttons.at(-1)].every((each) => each && inReach(each))
-      ) {
+      if (agent && [buttons[0], agent, buttons.at(-1)].every((each) => each && inReach(each))) {
         reached[width].push(name);
       }
     }
@@ -100,7 +97,7 @@ export async function run(): Promise<string> {
   const apart = [600, 448, 280, 200].filter((width) => {
     host.style.width = `${String(width)}px`;
 
-    return alone.length === 3 && alone.every((button) => inReach(button));
+    return alone.length === 1 && alone.every((button) => inReach(button));
   });
 
   return JSON.stringify({ reached, apart });

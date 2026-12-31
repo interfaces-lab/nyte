@@ -9,7 +9,6 @@ import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
-import { READING_TOOLS } from "../composer/harness.ts";
 import { lastUsed } from "../composer/last-used.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { NewChatScreen } from "./new-chat-screen.tsx";
@@ -136,7 +135,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   composerDrafts.forget(`tab:${TAB}`);
-  lastUsed.set({ answers: "code", agents: {} });
+  lastUsed.set({ agents: {} });
   document.body.innerHTML = "";
 });
 
@@ -228,7 +227,7 @@ function created(calls: readonly Call[]): Record<string, unknown> | undefined {
   return calls.find((call) => call.method === "chats.create")?.params;
 }
 
-test("Code starts a chat that may use every tool", async () => {
+test("this machine is picked first, and starts a chat that may use every tool", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
 
@@ -244,7 +243,6 @@ test("every harness and agent switched on is in the row, each kind in its own gr
   const host = await render([], undefined, { ...VIEW, disabled: ["codex-cli"] });
 
   expect(row(host).map((entry) => entry.name)).toEqual([
-    "Chat",
     "Workgyver",
     "Claude Code",
     "Antigravity",
@@ -305,7 +303,7 @@ test("an ACP agent picked in the row answers with its own tools", async () => {
   expect(created(calls)).not.toHaveProperty("tools");
 });
 
-test("when the server's default is a switched-off harness's model, Code answers with an API model", async () => {
+test("when the server's default is a switched-off harness's model, this machine answers with an API model", async () => {
   const calls: Call[] = [];
   const host = await render(calls, undefined, {
     ...VIEW,
@@ -321,7 +319,7 @@ test("when the server's default is a switched-off harness's model, Code answers 
   expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
 });
 
-test("when the server's default is an agent's model, it answers until Chat is picked, and Chat sends an API model", async () => {
+test("when the server's default is an agent's model, it answers until this machine is picked, which sends an API model", async () => {
   const calls: Call[] = [];
   const host = await render(calls, undefined, {
     ...VIEW,
@@ -332,17 +330,32 @@ test("when the server's default is an agent's model, it answers until Chat is pi
     { name: "Antigravity", pressed: true },
   ]);
 
-  await press(host, "Chat");
-  expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: "Chat", pressed: true }]);
+  await press(host, "Workgyver");
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Workgyver", pressed: true },
+  ]);
   await send(host, "what does this do?");
 
-  expect(created(calls)).toMatchObject({
-    model: { provider: "anthropic", id: "anthropic-main" },
-    tools: [...READING_TOOLS],
-  });
+  expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
+  expect(created(calls)).not.toHaveProperty("tools");
 });
 
-test("with no model provider added, Code is picked, offers Add Provider and can't send, and the harness answers again once picked", async () => {
+test("with no harness or agent switched on, the row keeps only the plus menu, and this machine answers", async () => {
+  const calls: Call[] = [];
+  const host = await render(calls, undefined, {
+    ...VIEW,
+    disabled: ["claude-code", "codex-cli", "antigravity", "opencode-acp"],
+  });
+
+  expect(host.querySelector('[role="group"][aria-label="Answered By"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Harnesses and Agents"]')).not.toBeNull();
+  await send(host, "make it");
+
+  expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
+  expect(created(calls)).not.toHaveProperty("tools");
+});
+
+test("with no model provider added, this machine is picked, offers Add Provider and can't send, and the harness answers again once picked", async () => {
   const calls: Call[] = [];
   const opened: string[] = [];
   const host = await render(
@@ -404,9 +417,7 @@ test("with nothing to answer, the model menu's place offers Add Provider", async
     () => opened.push("providers"),
   );
 
-  expect(row(host).filter((entry) => entry.pressed)).toEqual([
-    { name: "Workgyver", pressed: true },
-  ]);
+  expect(host.querySelector('[role="group"][aria-label="Answered By"]')).toBeNull();
 
   await press(host, "Add Provider");
 
@@ -461,23 +472,8 @@ test("a chat that couldn't start leaves what the next New Chat starts on alone",
   expect(remembered(calls)).toBeUndefined();
 });
 
-test("New Chat opens in Chat after a chat started in Chat", async () => {
-  const first = await render([]);
-  await press(first, "Chat");
-  await send(first, "what does this do?");
-  mounted.splice(0).forEach((unmount) => unmount());
-
-  const calls: Call[] = [];
-  const next = await render(calls);
-
-  expect(row(next).filter((entry) => entry.pressed)).toEqual([{ name: "Chat", pressed: true }]);
-  await send(next, "and this?");
-  expect(created(calls)).toMatchObject({ tools: [...READING_TOOLS] });
-});
-
-test("New Chat opens on the harness used last, and Code goes back to Nyte's last model", async () => {
+test("New Chat opens on the harness used last, and this machine goes back to Nyte's last model", async () => {
   lastUsed.set({
-    answers: "code",
     nyte: { model: { provider: "openai", id: "openai-main" }, thinking: "low" },
     agents: {},
   });
@@ -521,11 +517,10 @@ test("a model that can't be starred says so", async () => {
 test("a typed draft keeps its model and answerer when another chat uses others", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
-  await press(host, "Chat");
   await type(host, "what does");
 
   expect(composerDrafts.start(`tab:${TAB}`)).toMatchObject({
-    answers: "chat",
+    answers: "code",
     model: { provider: "anthropic", id: "anthropic-main" },
     thinking: "high",
   });

@@ -183,8 +183,8 @@ test("a New Chat tab keeps the model and worktree picked for it, apart from ever
   drafts.update("tab:tab_a", (draft) => nextDraft(draft, typed("first")));
   drafts.update("tab:tab_b", (draft) => nextDraft(draft, typed("second")));
   drafts.choose("tab:tab_a", { model, thinking: "high" });
-  drafts.choose("tab:tab_a", { answers: "chat", worktree: { from: "release" } });
-  const chosen = { model, thinking: "high", answers: "chat", worktree: { from: "release" } };
+  drafts.choose("tab:tab_a", { answers: "code", worktree: { from: "release" } });
+  const chosen = { model, thinking: "high", answers: "code", worktree: { from: "release" } };
 
   expect(drafts.start("tab:tab_a")).toEqual(chosen);
   expect(drafts.start("tab:tab_b")).toEqual({});

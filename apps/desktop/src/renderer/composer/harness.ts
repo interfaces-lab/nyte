@@ -1,27 +1,10 @@
-import type {
-  ChatsToolKind,
-  ModelsProvider,
-  ModelsView,
-  StoreModel,
-  StoreThinking,
-} from "@nyte-ai/sdk/server";
+import type { ModelsProvider, ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
 import { findModel, runsOwnLoop } from "@nyte-ai/sdk/view";
 
 export type Answerer =
-  | { readonly kind: "chat" }
   | { readonly kind: "code" }
   | { readonly kind: "harness"; readonly provider: ModelsProvider }
   | { readonly kind: "acp"; readonly provider: ModelsProvider };
-
-export const READING_TOOLS: readonly ChatsToolKind[] = [
-  "read",
-  "list",
-  "search",
-  "fetch",
-  "render",
-  "delegate",
-  "script",
-];
 
 export interface ModelChoice {
   readonly model: StoreModel;
@@ -93,9 +76,7 @@ export function modelsFor(view: ModelsView, answerer: Answerer): ModelsView {
   return {
     ...view,
     providers: view.providers.filter((provider) =>
-      answerer.kind === "chat" || answerer.kind === "code"
-        ? !runsOwnLoop(provider.kind)
-        : provider.id === answerer.provider.id,
+      answerer.kind === "code" ? !runsOwnLoop(provider.kind) : provider.id === answerer.provider.id,
     ),
   };
 }

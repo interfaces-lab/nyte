@@ -31,9 +31,7 @@ const GROUPS: readonly Group[] = [
 ];
 
 function answererKey(answerer: Answerer): string {
-  return answerer.kind === "chat" || answerer.kind === "code"
-    ? answerer.kind
-    : answerer.provider.id;
+  return answerer.kind === "code" ? answerer.kind : answerer.provider.id;
 }
 
 export interface HarnessBarProps {
@@ -56,16 +54,19 @@ export function HarnessBar({
   disabled = false,
   onSelect,
   onSwitch,
-}: HarnessBarProps): ReactElement {
+}: HarnessBarProps): ReactElement | null {
   const manageProviders = use(ManageProviders);
   const selected = answererKey(answerer);
   const shown = GROUPS.map((group) => ({
     group,
     on: agents.filter((provider) => provider.kind === group.kind && !off.includes(provider.id)),
   })).filter(({ on }) => on.length > 0);
+  const menu = agents.length > 0 || manageProviders !== undefined;
+
+  if (shown.length === 0 && !menu) return null;
 
   const toggle = (next: Answerer, label: string, icon: Parameters<typeof Toggle>[0]["icon"]) => {
-    const own = next.kind === "chat" || next.kind === "code";
+    const own = next.kind === "code";
 
     return (
       <Toggle
@@ -87,34 +88,22 @@ export function HarnessBar({
 
   return (
     <div {...props(styles.row)}>
-      <div role="group" aria-label="Answered By" {...props(styles.group)}>
-        {toggle({ kind: "chat" }, "Chat", "bubble")}
-        {toggle({ kind: "code" }, host, "laptop")}
-        {shown.length > 0 && (
-          <>
-            <span aria-hidden="true" {...props(styles.divider)} />
-            <ScrollStrip>
-              {shown.map(({ group, on }) => (
-                <div
-                  key={group.kind}
-                  role="group"
-                  aria-label={group.label}
-                  {...props(styles.group)}
-                >
-                  {on.map((provider) =>
-                    toggle(
-                      { kind: group.kind, provider },
-                      provider.name,
-                      providerIcon(provider.id),
-                    ),
-                  )}
-                </div>
-              ))}
-            </ScrollStrip>
-          </>
-        )}
-      </div>
-      {(agents.length > 0 || manageProviders !== undefined) && (
+      {shown.length > 0 && (
+        <div role="group" aria-label="Answered By" {...props(styles.group)}>
+          {toggle({ kind: "code" }, host, "laptop")}
+          <span aria-hidden="true" {...props(styles.divider)} />
+          <ScrollStrip>
+            {shown.map(({ group, on }) => (
+              <div key={group.kind} role="group" aria-label={group.label} {...props(styles.group)}>
+                {on.map((provider) =>
+                  toggle({ kind: group.kind, provider }, provider.name, providerIcon(provider.id)),
+                )}
+              </div>
+            ))}
+          </ScrollStrip>
+        </div>
+      )}
+      {menu && (
         <Menu>
           <MenuTrigger
             render={

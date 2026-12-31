@@ -13,12 +13,11 @@ const ChoiceType = Type.Object({
 });
 
 const LastUsedType = Type.Object({
-  answers: Type.Enum(["chat", "code"]),
   nyte: Type.Optional(ChoiceType),
   agents: Type.Record(Type.String(), ChoiceType),
 });
 
-const NOTHING_USED: Static<typeof LastUsedType> = { answers: "code", agents: {} };
+const NOTHING_USED: Static<typeof LastUsedType> = { agents: {} };
 
 export const lastUsed = persisted("nyte:last-used:v1", LastUsedType, NOTHING_USED);
 
@@ -26,13 +25,12 @@ export function recordUse(
   connection: Connection,
   view: ModelsView | undefined,
   choice: ModelChoice,
-  answers: "chat" | "code" = lastUsed.get().answers,
 ): void {
   const last = lastUsed.get();
   lastUsed.set(
     runsOwnModel(view, choice.model)
       ? { ...last, agents: { ...last.agents, [choice.model.provider]: choice } }
-      : { ...last, answers, nyte: choice },
+      : { ...last, nyte: choice },
   );
   void connection.call("models.set_default", choice).catch(() => undefined);
 }

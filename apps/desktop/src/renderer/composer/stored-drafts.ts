@@ -82,7 +82,7 @@ export const storedDraftSchema = Type.Object(
         {
           model: Type.Optional(Type.Object({ provider: Type.String(), id: Type.String() }, strict)),
           thinking: Type.Optional(Type.Enum([...MODEL_THINKING_LEVELS])),
-          answers: Type.Optional(Type.Enum(["chat", "code"])),
+          answers: Type.Optional(Type.Literal("code")),
           worktree: Type.Optional(
             Type.Object(
               {

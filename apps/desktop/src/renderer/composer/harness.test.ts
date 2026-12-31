@@ -109,7 +109,7 @@ test("nyteModel keeps a Nyte default, falls back to an API provider when an agen
   };
 
   expect(nyteModel(scripted)?.model).toEqual({ provider: "scripted", id: "scripted-main" });
-  expect(ids(modelsFor(scripted, { kind: "chat" }).providers)).toEqual(["scripted"]);
+  expect(ids(modelsFor(scripted, { kind: "code" }).providers)).toEqual(["scripted"]);
 });
 
 test("modelsFor narrows to one agent or to Nyte's own providers", () => {
@@ -122,6 +122,5 @@ test("modelsFor narrows to one agent or to Nyte's own providers", () => {
   expect(ids(modelsFor(VIEW, { kind: "acp", provider: antigravity }).providers)).toEqual([
     "antigravity",
   ]);
-  expect(ids(modelsFor(VIEW, { kind: "chat" }).providers)).toEqual(["openai", "anthropic"]);
   expect(ids(modelsFor(VIEW, { kind: "code" }).providers)).toEqual(["openai", "anthropic"]);
 });

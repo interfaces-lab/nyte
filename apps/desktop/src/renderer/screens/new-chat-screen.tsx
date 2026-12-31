@@ -7,9 +7,9 @@ import type {
   WorkspacesWorkspace,
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -40,7 +40,6 @@ import {
   nyteModel,
   providerAnswerer,
   providerModel,
-  READING_TOOLS,
   readyAgents,
   runsOwnModel,
 } from "../composer/harness.ts";
@@ -65,13 +64,13 @@ const styles = create({
   column: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
     width: "min(608px, calc(100% - 40px))",
   },
   failure: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     paddingInlineStart: space.s1,
   },
   error: {
@@ -80,8 +79,6 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   cause: { overflowWrap: "anywhere" },
 });
@@ -149,7 +146,7 @@ export function NewChatScreen({
   const pickModel = (model: StoreModel, thinking: StoreThinking): void =>
     composerDrafts.choose(owner, { model, thinking });
   const external = localPick === undefined ? providerAnswerer(modelsView, chosen) : undefined;
-  const answerer: Answerer = external ?? { kind: localPick ?? last.answers };
+  const answerer: Answerer = external ?? { kind: "code" };
   const localModel = nyteModel(modelsView, last.nyte);
   const sendsLocal = external === undefined && runsOwnModel(modelsView, chosen);
   const sentModel = sendsLocal ? localModel?.model : chosen;
@@ -158,12 +155,12 @@ export function NewChatScreen({
     external === undefined && localModel === undefined ? "Add a model provider first" : undefined;
 
   const handleSelectAnswerer = (next: Answerer): void => {
-    if (next.kind === "chat" || next.kind === "code") {
+    if (next.kind === "code") {
       composerDrafts.choose(
         owner,
         runsOwnModel(modelsView, chosen) && localModel !== undefined
-          ? { answers: next.kind, ...localModel }
-          : { answers: next.kind },
+          ? { answers: "code", ...localModel }
+          : { answers: "code" },
       );
 
       return;
@@ -177,7 +174,7 @@ export function NewChatScreen({
   const keepStart = (): void => {
     if (sentModel === undefined) return;
     composerDrafts.choose(owner, {
-      ...(answerer.kind === "chat" || answerer.kind === "code" ? { answers: answerer.kind } : {}),
+      ...(answerer.kind === "code" ? { answers: "code" } : {}),
       model: sentModel,
       ...(sentThinking === undefined ? {} : { thinking: sentThinking }),
     });
@@ -204,7 +201,6 @@ export function NewChatScreen({
       ...(folder !== undefined ? { folder } : {}),
       ...(sentModel !== undefined ? { model: sentModel } : {}),
       ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
-      ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
       ...(worktree === undefined || worktree.bring !== undefined ? {} : { worktree }),
     };
     const entry = {
@@ -231,12 +227,10 @@ export function NewChatScreen({
         });
       }
       if (sentModel !== undefined) {
-        recordUse(
-          connection,
-          modelsView,
-          { model: sentModel, ...(sentThinking === undefined ? {} : { thinking: sentThinking }) },
-          answerer.kind === "chat" || answerer.kind === "code" ? answerer.kind : undefined,
-        );
+        recordUse(connection, modelsView, {
+          model: sentModel,
+          ...(sentThinking === undefined ? {} : { thinking: sentThinking }),
+        });
       }
       await connection.call("chats.send", entry);
       const typed = typedSince(sent, composerDrafts.get(owner).composer);
@@ -357,7 +351,7 @@ export function NewChatScreen({
         />
         {failure !== undefined && (
           <div {...props(styles.failure)}>
-            <div role="alert" {...props(intent.danger, styles.error)}>
+            <div role="alert" {...props(text.base, intent.danger, styles.error)}>
               <span>Couldn’t start the chat.</span>
               <span {...props(text.sm, styles.cause)}>{failure.cause}</span>
             </div>

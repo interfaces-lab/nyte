@@ -55,7 +55,7 @@ export interface DraftWorktree {
 export interface DraftStart {
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
-  readonly answers?: "chat" | "code" | undefined;
+  readonly answers?: "code" | undefined;
   readonly worktree?: DraftWorktree | undefined;
   readonly folder?: string | null;
 }

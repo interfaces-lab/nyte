@@ -82,6 +82,7 @@
 - Dragging several files that one file imports, or that import each other, moves them all after one **Update Imports**. The second file stayed where it was, with an error.
 - **Open in system browser** in a Browser tab now works for an HTML file opened with **Open in Browser**. It opens the file in the system's app for HTML files, usually the default browser. Before, the button was greyed out.
 - The Editor tab and Nyte Code open, edit and save text files up to 32 MB. The previous limit was 8 MB.
+- New Chat no longer offers Chat, which started a chat that could only read. This Mac is picked first, beside the harnesses and agents. To get an answer without changes, say so in the message. With no harness or agent switched on, the row above the composer keeps only its **+**.
 - A pane casts its shadow on every side. With the comfortable pane style, the shadow of a chat pane and of an editor pane in Nyte Code was cut off at the pane's edge, and showed only in its corners.
 - Every button, menu, toggle and text field in Settings and in the composer is a pill, with a little more room at each end, as are controls that float over a chat, such as Scroll to Bottom. The workbench, toolbars and dialogs keep rounded corners, also a dialog opened from Settings. The pickers on Settings › Usage, such as the range, are toggle groups like Mode in Appearance.
 - In Settings › Usage, a share bar or cache marker without a model's colour is the grey of the swatch beside it, and a plan-limit bar is drawn in the strong colour of other meters. Legend swatches are round.
