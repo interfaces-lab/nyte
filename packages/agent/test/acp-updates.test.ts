@@ -250,6 +250,40 @@ test("a late update to a completed call writes nothing and starts no work", () =
   expect(tracker.hasActiveWork()).toBe(false);
 });
 
+test("a native question that failed after the owner answered keeps the failure", () => {
+  const writes: Written[] = [];
+  const tracker = track(writes);
+  tracker.handleUpdate({
+    type: "tool",
+    call: { id: "ask", name: "ask_question", started: true, status: "in_progress" },
+  });
+  tracker.recordQuestion("ask", [{ question: "Which branch?" }], [["main"]]);
+  tracker.handleUpdate({
+    type: "tool",
+    call: { id: "ask", started: false, status: "failed", rawOutput: "Agent rejected the answer" },
+  });
+  expect(writes.filter((write) => write.type === "result")).toEqual([
+    { type: "result", id: "ask", text: "Agent rejected the answer" },
+  ]);
+  expect(tracker.hasActiveWork()).toBe(false);
+});
+
+test("an answered question without a tool update lands before the next reply", () => {
+  const writes: Written[] = [];
+  const tracker = track(writes);
+  tracker.handleUpdate({
+    type: "tool",
+    call: { id: "ask", name: "ask_question", started: true, status: "in_progress" },
+  });
+  tracker.recordQuestion("ask", [{ question: "Which branch?" }], [["main"]]);
+  tracker.handleUpdate({ type: "text", text: "Done." });
+  expect(writes.slice(-2)).toEqual([
+    { type: "result", id: "ask", text: "Which branch?: main" },
+    { type: "text", text: "Done." },
+  ]);
+  expect(tracker.hasActiveWork()).toBe(false);
+});
+
 test("a full message writes only what its chunks missed, and a superseded one is not repeated", () => {
   const writes: Written[] = [];
   const tracker = track(writes);

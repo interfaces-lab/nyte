@@ -4,8 +4,10 @@ import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts"
 import type { AgentCommand, RpcCallOptions, RpcProcess } from "../agents/rpc-process.ts";
 import type { Listed } from "../providers/provider.ts";
 import { errorMessage, nonEmpty, record, records } from "../read.ts";
+import type { Json } from "../read.ts";
 import { parseThinkingLevel, pickThinking, THINKING_LEVELS } from "../thinking.ts";
 import { VERSION } from "../version.ts";
+import type { FormResponse } from "./elicitation.ts";
 import {
   detectProtocolGeneration,
   parseCapabilities,
@@ -52,6 +54,7 @@ export type PromptBlock =
 interface SessionHandler {
   update(update: SessionUpdate): void;
   permission(request: PermissionRequest): Promise<string | undefined>;
+  elicit(request: Json): Promise<FormResponse>;
 }
 
 export interface AcpSession {
@@ -175,15 +178,15 @@ export async function connectAcp(options: {
       }
     },
     async onRequest(method, params) {
-      if (method === "session/request_permission") {
-        const message = record(params);
-        const sessionId = nonEmpty(message?.["sessionId"]);
+      const message = record(params);
+      const sessionId = nonEmpty(message?.["sessionId"]);
+      const handler = sessionId === undefined ? undefined : sessions.get(sessionId)?.handler;
 
+      if (method === "session/request_permission") {
         if (message === undefined || sessionId === undefined) {
           throw new RpcError(method, INVALID_PARAMS, "Invalid params");
         }
         const request = parsePermissionRequest(message);
-        const handler = sessions.get(sessionId)?.handler;
         const chosenOptionId =
           handler === undefined
             ? findDefaultAllowOptionId(request.options)
@@ -196,7 +199,18 @@ export async function connectAcp(options: {
               : { outcome: "selected", optionId: chosenOptionId },
         };
       }
-      if (method === "elicitation/create") return { action: "decline" };
+      if (
+        method === "elicitation/create" ||
+        method === "session/elicitation" ||
+        method === "_session/elicitation"
+      ) {
+        const response =
+          handler === undefined || message === undefined
+            ? { action: "decline" }
+            : await handler.elicit(message);
+
+        return method === "elicitation/create" ? response : { action: response };
+      }
       throw new RpcError(method, METHOD_NOT_FOUND, `Method not found: ${method}`);
     },
   });
@@ -217,12 +231,17 @@ export async function connectAcp(options: {
 
   try {
     const clientInfo = { name: "nyte", title: "Nyte", version: VERSION };
+    const elicitation = { form: {} };
     const clientCapabilities = {
+      elicitation,
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
       ...(options.terminalAuth === true ? { auth: { terminal: true } } : {}),
     };
-    const v2Capabilities = options.terminalAuth === true ? { auth: { terminal: {} } } : {};
+    const v2Capabilities = {
+      elicitation,
+      ...(options.terminalAuth === true ? { auth: { terminal: {} } } : {}),
+    };
     const answer = await rpc.request(
       "initialize",
       {

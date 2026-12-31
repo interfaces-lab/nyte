@@ -7,20 +7,24 @@ import type { AgentPrompt } from "../agents/prompt.ts";
 import { RpcError } from "../agents/rpc-process.ts";
 import type { AgentCommand } from "../agents/rpc-process.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
+import { askQuestions } from "../harness/harness.ts";
 import type { Harness, HarnessSession, SessionOptions, TurnSink } from "../harness/harness.ts";
 import { runTool } from "../harness/installation.ts";
-import { parseJson } from "../read.ts";
+import { nonEmpty, parseJson } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { AcpAgent, SteeringMode } from "./agents.ts";
 import { authenticateWithAgent, formatAgentError } from "./auth.ts";
 import { AUTH_REQUIRED, connectAcp, findDefaultAllowOptionId } from "./client.ts";
 import type { AcpClient, AcpSession, PromptBlock, PromptResult } from "./client.ts";
+import { parseForm } from "./elicitation.ts";
+import type { FormResponse } from "./elicitation.ts";
 import { createTurnUpdateTracker } from "./updates.ts";
 import type { TurnUpdateTracker } from "./updates.ts";
 
 const SETUP_TIMEOUT_MS = 60_000;
 const LIMITS_EVERY_MS = 60_000;
 
+/** Runs an agent through the Agent Client Protocol. */
 export function acpHarness(agent: AcpAgent): Harness {
   const notInstalled = `${agent.name} isn't installed on this computer, or \`${[agent.command, ...agent.args].join(" ")}\` doesn't start. Install ${agent.name}, then refresh the models.`;
   const signedOut = (): RunFailure =>
@@ -33,9 +37,9 @@ export function acpHarness(agent: AcpAgent): Harness {
     cwd: string,
     find: SessionOptions["find"] = (name) => findCommand(name, env, undefined),
   ): Promise<AgentCommand> => {
-    const [executable, ...before] = (await find(agent.command)) ?? [];
-
-    if (executable === undefined) throw new Error(notInstalled);
+    const resolved = await find(agent.command);
+    if (!resolved?.length) throw new Error(notInstalled);
+    const [executable, ...before] = resolved;
 
     return {
       name: agent.name,
@@ -53,7 +57,7 @@ export function acpHarness(agent: AcpAgent): Harness {
 
     async detect({ env, signal, log }) {
       if (findExecutable(agent.command, env) === undefined) {
-        return { unavailableReason: notInstalled };
+        return { kind: "unavailable", unavailableReason: notInstalled };
       }
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(SETUP_TIMEOUT_MS)]);
       const limits = readLimits(agent, env, log, signal);
@@ -84,6 +88,7 @@ export function acpHarness(agent: AcpAgent): Harness {
           }
 
           return {
+            kind: "ready",
             models,
             accounts: await client.readAccounts({ timeoutMs: SETUP_TIMEOUT_MS, signal: deadline }),
             limits: await limits,
@@ -94,8 +99,8 @@ export function acpHarness(agent: AcpAgent): Harness {
       } catch (error) {
         if (client !== undefined && requiresSignIn(error)) {
           return {
+            kind: "signed_out",
             unavailableReason: signedOut().message,
-            signedOut: true,
             accounts: await client.readAccounts({
               timeoutMs: SETUP_TIMEOUT_MS,
               signal: deadline,
@@ -104,11 +109,11 @@ export function acpHarness(agent: AcpAgent): Harness {
         }
 
         return {
+          kind: "problem",
           unavailableReason:
             client === undefined
               ? `${agent.name} is installed, but \`${[agent.command, ...agent.args].join(" ")}\` doesn't start: ${formatAgentError(error)}`
               : `${agent.name} started, but its models couldn't be read: ${formatAgentError(error)}`,
-          reportAsProblem: true,
         };
       } finally {
         await client?.close();
@@ -271,6 +276,17 @@ function openSession(
         () => void client.close(),
       );
 
+      const waitForOwner = async <T>(ask: () => Promise<T>): Promise<T> => {
+        asking += 1;
+        try {
+          await sink.writer.flush();
+          return await ask();
+        } finally {
+          asking -= 1;
+          watchdog.touch();
+        }
+      };
+
       touch = watchdog.touch;
       state.billed ??= session.cost;
       const unsubscribe = session.subscribe({
@@ -284,14 +300,25 @@ function openSession(
           if (agent.shouldPromptUser?.(request) !== true) {
             return Promise.resolve(findDefaultAllowOptionId(request.options));
           }
-          asking += 1;
-
-          return askOwner(sink, request.title ?? "Choose an option.", request.options).finally(
-            () => {
-              asking -= 1;
-              watchdog.touch();
-            },
+          return waitForOwner(() =>
+            askOwner(sink, request.title ?? "Choose an option.", request.options),
           );
+        },
+        async elicit(request): Promise<FormResponse> {
+          watchdog.touch();
+          const form = parseForm(request, agent.questions);
+
+          if (form === undefined) return { action: "decline" };
+          const answers = await waitForOwner(() => askQuestions(sink, form.questions));
+          const response: FormResponse =
+            answers === undefined ? { action: "cancel" } : form.respond(answers);
+
+          tracker.recordQuestion(
+            nonEmpty(request["toolCallId"]),
+            form.questions,
+            response.action === "accept" ? answers : undefined,
+          );
+          return response;
         },
       });
 
@@ -306,6 +333,7 @@ function openSession(
       } finally {
         watchdog.stop();
         unsubscribe();
+        tracker.flushAnswers();
         touch = () => undefined;
         if (Date.now() - limitsReadAt >= LIMITS_EVERY_MS) {
           limitsReadAt = Date.now();

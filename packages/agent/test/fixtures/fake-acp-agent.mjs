@@ -267,6 +267,28 @@ async function prompt(id, params) {
     return finish("end_turn");
   }
 
+  if (command.startsWith("form ")) {
+    const { method, request, call } = JSON.parse(command.slice(5));
+    said(session, "Caching is already compiled in.");
+    if (call) update(session.id, { sessionUpdate: "tool_call", status: "in_progress", ...call });
+    if (!method) return finish("end_turn");
+    if (isV2) update(session.id, { sessionUpdate: "state_update", state: "requires_action" });
+    const answer = await Promise.race([
+      ask(method, { sessionId: session.id, ...request }),
+      done.promise,
+    ]);
+    if (answer === "cancelled") return finish("cancelled");
+    if (call) {
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: call.toolCallId,
+        status: "completed",
+      });
+    }
+    said(session, `received ${JSON.stringify(answer.result ?? answer.error)}`);
+    return finish("end_turn");
+  }
+
   switch (command) {
     case "hang":
       said(session, "waiting");

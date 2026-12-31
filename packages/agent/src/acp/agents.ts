@@ -17,6 +17,7 @@ export interface AcpAgent {
   extractToolName?(call: ToolCall): string | undefined;
   unwrapTool?(name: string, input: ApiJSONObject): AgentCall | undefined;
   shouldPromptUser?(request: PermissionRequest): boolean;
+  readonly questions?: "antigravity" | "opencode";
   readonly limits?: { readonly args: readonly string[]; read(output: Json): ModelsLimits };
   readonly terminalCodeAuthMethodIds?: readonly string[];
   readonly idleTimeoutMs?: number;
@@ -40,6 +41,7 @@ export const ANTIGRAVITY: AcpAgent = {
   extractToolName: (call) =>
     /^(?:Run|Running)\s+([A-Za-z_][\w.-]*)\??$/u.exec(call.title ?? "")?.[1],
   shouldPromptUser: (request) => request.toolCallId.startsWith("interaction_"),
+  questions: "antigravity",
   limits: { args: ["usage", "--json"], read: readAntigravityLimits },
   terminalCodeAuthMethodIds: ["terminal-login"],
   unwrapTool(name, input) {
@@ -59,6 +61,7 @@ export const OPENCODE: AcpAgent = {
   name: "OpenCode",
   command: "opencode",
   args: ["acp"],
+  questions: "opencode",
   resolveSteeringMode: (capabilities) =>
     record(capabilities.meta["steering"])?.["supported"] === true ? "steering_rpc" : undefined,
   extractToolName: (call) =>

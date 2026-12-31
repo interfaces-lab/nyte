@@ -1,25 +1,42 @@
 import { randomUUID } from "node:crypto";
-import type { ApiJSONObject, ChatsWrite } from "@nyte-ai/sdk/server";
-import type { AgentCall, AgentWriter } from "../agents/writer.ts";
+import { isDeepStrictEqual } from "node:util";
+import type {
+  ActivityQuestion,
+  ApiJSONObject,
+  ChatsOutcome,
+  ChatsWrite,
+} from "@nyte-ai/sdk/server";
+import type { AgentCall, AgentToolResult, AgentWriter } from "../agents/writer.ts";
 import type { TurnSink } from "../harness/harness.ts";
-import { nonEmpty } from "../read.ts";
+import { nonEmpty, records } from "../read.ts";
 import type { AcpAgent } from "./agents.ts";
 import type {
-  CompactionUpdate,
   PlanEntry,
-  SessionMessageUpdate,
   SessionUpdate,
   SubagentUpdate,
-  TerminalUpdate,
+  TerminalExit,
   ToolCall,
   ToolContent,
 } from "./protocol.ts";
 
+/** The maximum number of characters carried into a terminal result. */
 export const TERMINAL_OUTPUT_LIMIT = 2 << 20;
+
+/** Applies one turn's updates and holds answered questions until the agent confirms them. */
+export interface TurnUpdateTracker {
+  handleUpdate(update: SessionUpdate): void;
+  recordQuestion(
+    toolCallId: string | undefined,
+    questions: readonly ActivityQuestion[],
+    answers: readonly (readonly string[])[] | undefined,
+  ): void;
+  flushAnswers(): void;
+  hasActiveWork(): boolean;
+}
 
 interface ActiveToolCall {
   readonly name: string;
-  kind: string | undefined;
+  kind?: string;
   input: ApiJSONObject;
   locations: readonly string[];
   content: readonly ToolContent[];
@@ -27,425 +44,218 @@ interface ActiveToolCall {
   streamedOutput: string;
 }
 
-interface ActiveTerminal {
-  readonly callId: string;
+interface Terminal {
+  state: "running" | "exited" | "released";
+  standalone?: string;
   command: string;
   output: string;
   printed: number;
   streamed: number;
-  settled: boolean;
-  standaloneEmitted: boolean;
-  released: boolean;
 }
 
-interface ActiveCompaction {
-  summary: string;
-  liveShown: boolean;
-}
+type Subagent = { kind: "running"; id: string; title: string } | { kind: "ended" };
 
-interface ActiveSubagent {
-  readonly callId: string;
-  title: string;
-  settled: boolean;
-}
+type Update<Kind extends SessionUpdate["type"]> = Extract<SessionUpdate, { type: Kind }>;
 
-export interface TurnUpdateTracker {
-  handleUpdate(update: SessionUpdate): void;
-  hasActiveWork(): boolean;
-}
+const outcomes = new Map<string, ChatsOutcome>([
+  ["completed", "ok"],
+  ["failed", "error"],
+  ["cancelled", "stopped"],
+]);
 
-export function createMessageStream(
-  writer: Pick<AgentWriter, "text" | "thinking">,
-): (update: SessionUpdate) => void {
-  const live = new Map<"text" | "thinking", { readonly id: string; text: string }>();
-  const superseded = new Set<string>();
-
-  const trackMessage = (
-    kind: "text" | "thinking",
-    id: string,
-  ): { readonly id: string; text: string } | undefined => {
-    if (superseded.has(`${kind}:${id}`)) return undefined;
-    const current = live.get(kind);
-
-    if (current?.id === id) return current;
-    if (current !== undefined) superseded.add(`${kind}:${current.id}`);
-    const next = { id, text: "" };
-
-    live.set(kind, next);
-
-    return next;
-  };
-
-  return (update) => {
-    if (update.type === "text" || update.type === "thinking") {
-      if (update.messageId !== undefined) {
-        const stream = trackMessage(update.type, update.messageId);
-
-        if (stream !== undefined) stream.text += update.text;
-      }
-      if (update.type === "text") writer.text(update.text);
-      else writer.thinking(update.text);
-
-      return;
-    }
-
-    if (update.type !== "message" || update.text === "") return;
-    const stream = trackMessage(
-      update.role === "assistant" ? "text" : "thinking",
-      update.messageId,
-    );
-
-    if (stream === undefined) return;
-    const already = stream.text;
-
-    if (update.text === already || !update.text.startsWith(already)) return;
-    stream.text = update.text;
-    const delta = update.text.slice(already.length);
-
-    if (update.role === "assistant") writer.text(delta);
-    else writer.thinking(delta);
-  };
-}
-
+/** Tracks ACP calls, messages and terminal output until a turn completes. */
 export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUpdateTracker {
   const { writer } = sink;
-  const writeMessage = createMessageStream(writer);
+  const writeMessage = messageStream(writer);
   const activeCalls = new Map<string, ActiveToolCall>();
+  const pendingAnswers = new Map<string, AgentToolResult>();
   const completedCalls = new Set<string>();
-  const terminalLinks = new Map<string, string>();
-  const lastPlans = new Map<string, string>();
-  const terminals = new Map<string, ActiveTerminal>();
-  const compactions = new Map<string, ActiveCompaction>();
-  const subagents = new Map<string, ActiveSubagent>();
+  const terminals = new Map<string, Terminal>();
+  const links = new Map<string, string>();
+  const plans = new Map<string, readonly PlanEntry[]>();
+  const compactions = new Map<string, string>();
+  const subagents = new Map<string, Subagent>();
 
-  const hasActiveTools = (): boolean => activeCalls.size > 0;
+  function finish(id: string, result: AgentToolResult) {
+    pendingAnswers.delete(id);
+    activeCalls.delete(id);
+    completedCalls.add(id);
+    writer.toolResult(id, result);
+  }
 
-  const releaseTerminal = (terminalId: string): void => {
-    const active = terminals.get(terminalId);
-    const link = terminalLinks.get(terminalId);
+  function flushAnswers() {
+    for (const [id, result] of pendingAnswers) finish(id, result);
+  }
 
-    if (active === undefined || !active.settled || (link !== undefined && activeCalls.has(link))) {
-      return;
-    }
-    active.output = "";
-    active.released = true;
-  };
-
-  const registerTerminalLinks = (toolCallId: string, content: readonly ToolContent[]): void => {
-    for (const item of content) {
-      if (item.type !== "terminal" || terminalLinks.get(item.terminalId) === toolCallId) continue;
-      terminalLinks.set(item.terminalId, toolCallId);
-      const existing = terminals.get(item.terminalId);
-
-      if (existing !== undefined && !existing.standaloneEmitted && existing.output !== "") {
-        writer.toolOutput(toolCallId, terminalTail(existing.output));
-        existing.streamed = existing.printed;
+  function handleTool(call: ToolCall) {
+    const { id, status } = call;
+    if (completedCalls.has(id)) return;
+    const outcome = outcomes.get(status ?? "");
+    const answer = pendingAnswers.get(id);
+    if (answer && !outcome) return;
+    if (answer && outcome === "ok") return finish(id, answer);
+    const active: ActiveToolCall = activeCalls.get(id) ?? {
+      name: call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool",
+      input: {},
+      locations: [],
+      content: [],
+      streamedOutput: "",
+    };
+    active.kind = call.kind ?? active.kind;
+    active.input = call.rawInput ?? active.input;
+    active.content = call.content ?? active.content;
+    active.locations = call.locations ?? active.locations;
+    if (call.rawOutput !== undefined) active.rawOutput = call.rawOutput;
+    activeCalls.set(id, active);
+    writer.tool({ id, ...nyteCall(agent, active) });
+    const text = streamContent(id, active, call.content);
+    if (!outcome) return;
+    const edits: ChatsWrite[] = [];
+    const output: string[] = [];
+    for (const item of active.content) {
+      if (item.type === "diff") {
+        edits.push({ path: item.path, old_text: item.oldText, new_text: item.newText });
+      }
+      if (item.type === "terminal" && !text) {
+        const value = terminals.get(item.terminalId)?.output;
+        if (value) output.push(terminalTail(value));
       }
     }
-  };
-
-  const streamToolText = (toolCallId: string, active: ActiveToolCall): string => {
-    const textOutput = active.content
-      .flatMap((item) => (item.type === "text" ? [item.text] : []))
-      .join("\n");
-
-    if (textOutput.startsWith(active.streamedOutput) && textOutput !== active.streamedOutput) {
-      writer.toolOutput(toolCallId, textOutput.slice(active.streamedOutput.length));
-      active.streamedOutput = textOutput;
-    }
-
-    return textOutput;
-  };
-
-  const handleToolCall = (call: ToolCall): void => {
-    if (completedCalls.has(call.id)) return;
-    let active = activeCalls.get(call.id);
-
-    if (active === undefined) {
-      active = {
-        name: call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool",
-        kind: call.kind,
-        input: {},
-        locations: [],
-        content: [],
-        streamedOutput: "",
-      };
-      activeCalls.set(call.id, active);
-    }
-
-    active.kind = call.kind ?? active.kind;
-    if (call.rawInput !== undefined) active.input = call.rawInput;
-    if (call.locations !== undefined) active.locations = call.locations;
-    if (call.content !== undefined) active.content = call.content;
-    if (call.rawOutput !== undefined) active.rawOutput = call.rawOutput;
-    writer.tool({ id: call.id, ...nyteCall(agent, active) });
-    if (call.content !== undefined) registerTerminalLinks(call.id, call.content);
-
-    const textOutput = streamToolText(call.id, active);
-
-    if (call.status !== "completed" && call.status !== "failed" && call.status !== "cancelled") {
-      return;
-    }
-    activeCalls.delete(call.id);
-    completedCalls.add(call.id);
-
-    const edits: ChatsWrite[] = active.content.flatMap((item) =>
-      item.type === "diff"
-        ? [{ path: item.path, old_text: item.oldText, new_text: item.newText }]
-        : [],
-    );
-    const linkedOutput =
-      textOutput !== ""
-        ? textOutput
-        : active.content
-            .flatMap((item) => {
-              const output =
-                item.type === "terminal" ? terminals.get(item.terminalId)?.output : undefined;
-
-              return output === undefined || output === "" ? [] : [terminalTail(output)];
-            })
-            .join("\n");
-
-    writer.toolResult(call.id, {
-      text: formatToolResultText(linkedOutput, active.rawOutput, edits),
-      outcome: call.status === "failed" ? "error" : call.status === "cancelled" ? "stopped" : "ok",
+    finish(id, {
+      text: formatToolResultText(text || output.join("\n"), active.rawOutput, edits),
+      outcome,
       edits,
     });
     for (const item of active.content) {
       if (item.type === "terminal") releaseTerminal(item.terminalId);
     }
-  };
+  }
 
-  const handleToolChunk = (id: string, content: readonly ToolContent[]): void => {
-    const active = activeCalls.get(id);
-
-    if (active === undefined) return;
-    active.content = appendToolContent(active.content, content);
-    registerTerminalLinks(id, content);
-    streamToolText(id, active);
-  };
-
-  const handlePlan = (planId: string | undefined, entries: readonly PlanEntry[]): void => {
-    if (entries.length === 0) return;
-    const key = planId ?? "default";
-    const signature = JSON.stringify(entries);
-
-    if (lastPlans.get(key) === signature) return;
-    lastPlans.set(key, signature);
-
-    const callId = `plan_${randomUUID()}`;
-    const plan = entries.map((entry) => ({ step: entry.content, status: entry.status }));
-
-    writer.tool({ id: callId, name: "update_plan", input: { plan } });
-    writer.toolResult(callId, { text: formatPlanText(entries), outcome: "ok" });
-  };
-
-  const ensureTerminal = (terminalId: string, command?: string): ActiveTerminal => {
-    let active = terminals.get(terminalId);
-
-    if (active === undefined) {
-      active = {
-        callId: `terminal_${terminalId}`,
-        command: command ?? terminalId,
-        output: "",
-        printed: 0,
-        streamed: 0,
-        settled: false,
-        standaloneEmitted: false,
-        released: false,
-      };
-      terminals.set(terminalId, active);
-    } else if (command !== undefined) {
-      active.command = command;
-    }
-
-    return active;
-  };
-
-  const emitStandaloneTerminal = (active: ActiveTerminal, force: boolean): boolean => {
-    if (active.standaloneEmitted || active.settled) return false;
-    if (!force && hasActiveTools()) return false;
-    active.standaloneEmitted = true;
-    writer.tool({ id: active.callId, name: "shell", input: { command: active.command } });
-    if (active.output !== "" && active.streamed === 0) {
-      writer.toolOutput(active.callId, terminalTail(active.output));
-      active.streamed = active.printed;
-    }
-
-    return true;
-  };
-
-  const handleTerminal = (terminal: TerminalUpdate): void => {
-    const active = ensureTerminal(terminal.terminalId, terminal.command);
-
-    if (!terminalLinks.has(terminal.terminalId)) {
-      const emitted = emitStandaloneTerminal(active, terminal.exit !== undefined);
-
-      if (
-        !emitted &&
-        active.standaloneEmitted &&
-        !active.settled &&
-        terminal.command !== undefined
-      ) {
-        writer.tool({ id: active.callId, name: "shell", input: { command: active.command } });
+  function streamContent(
+    id: string,
+    active: ActiveToolCall,
+    changes: readonly ToolContent[] = [],
+  ): string {
+    for (const item of changes) {
+      if (item.type !== "terminal" || links.get(item.terminalId) === id) continue;
+      links.set(item.terminalId, id);
+      const terminal = terminals.get(item.terminalId);
+      if (terminal?.output && !terminal.standalone) {
+        writer.toolOutput(id, terminalTail(terminal.output));
+        terminal.streamed = terminal.printed;
       }
     }
-
-    if (terminal.output !== undefined && !active.released) {
-      const snapshot = terminal.output;
-      const targetId = active.standaloneEmitted
-        ? active.callId
-        : terminalLinks.get(terminal.terminalId);
-
-      if (targetId !== undefined && !active.settled && extendsStreamed(active, snapshot)) {
-        writer.toolOutput(targetId, snapshot.slice(active.streamed));
-        active.streamed = snapshot.length;
-      }
-      active.output = terminalTail(snapshot);
-      active.printed = snapshot.length;
+    const text = active.content
+      .flatMap((item) => (item.type === "text" ? [item.text] : []))
+      .join("\n");
+    if (text !== active.streamedOutput && text.startsWith(active.streamedOutput)) {
+      writer.toolOutput(id, text.slice(active.streamedOutput.length));
+      active.streamedOutput = text;
     }
+    return text;
+  }
 
-    if (terminal.exit === undefined) {
-      sink.reportJob(terminal.terminalId, {
-        state: "working",
-        title: active.command,
-        msg: "Running in agent terminal.",
-      });
+  function releaseTerminal(id: string) {
+    const terminal = terminals.get(id);
+    const link = links.get(id);
+    if (terminal?.state !== "exited" || (link !== undefined && activeCalls.has(link))) return;
+    terminal.state = "released";
+    terminal.output = "";
+  }
 
+  function handleTerminal(update: Update<"terminal" | "terminal_output">) {
+    if (update.type === "terminal_output" && !update.data) return;
+    const snapshot = update.type === "terminal" ? update.terminal : undefined;
+    const id = update.type === "terminal" ? update.terminal.terminalId : update.terminalId;
+    const current: Terminal = terminals.get(id) ?? {
+      state: "running",
+      command: id,
+      output: "",
+      printed: 0,
+      streamed: 0,
+    };
+    terminals.set(id, current);
+    current.command = snapshot?.command ?? current.command;
+    const link = links.get(id);
+    const running = current.state === "running";
+    const show = !!snapshot?.exit || activeCalls.size === pendingAnswers.size;
+    if (!link && running && (current.standalone ? snapshot?.command !== undefined : show)) {
+      current.standalone = `terminal_${id}`;
+      writer.tool({ id: current.standalone, name: "shell", input: { command: current.command } });
+      if (current.output && !current.streamed) {
+        writer.toolOutput(current.standalone, terminalTail(current.output));
+        current.streamed = current.printed;
+      }
+    }
+    const target = running ? (current.standalone ?? link) : undefined;
+    if (update.type === "terminal_output") {
+      if (current.state === "released") return;
+      current.output += update.data;
+      current.printed += update.data.length;
+      if (current.output.length > 2 * TERMINAL_OUTPUT_LIMIT) {
+        current.output = terminalTail(current.output);
+      }
+      if (target) {
+        writer.toolOutput(target, update.data);
+        current.streamed = current.printed;
+      }
       return;
     }
-
-    const failed =
-      (terminal.exit.code !== undefined && terminal.exit.code !== 0) ||
-      terminal.exit.signal !== undefined;
-    const exitSummary = formatTerminalExit(terminal.exit.code, terminal.exit.signal);
-
-    sink.reportJob(terminal.terminalId, {
-      state: failed ? "error" : "done",
-      title: active.command,
-      msg: exitSummary,
+    const { output, exit } = update.terminal;
+    if (output !== undefined && current.state !== "released") {
+      if (target && extendsStreamed(current, output)) {
+        writer.toolOutput(target, output.slice(current.streamed));
+        current.streamed = output.length;
+      }
+      current.output = terminalTail(output);
+      current.printed = output.length;
+    }
+    const failed = exit && ((exit.code ?? 0) !== 0 || exit.signal !== undefined);
+    const msg = exit ? formatTerminalExit(exit) : "Running in agent terminal.";
+    sink.reportJob(id, {
+      title: current.command,
+      state: !exit ? "working" : failed ? "error" : "done",
+      msg,
     });
-
-    if (active.settled) return;
-    active.settled = true;
-
-    if (active.standaloneEmitted) {
-      writer.toolResult(active.callId, {
-        text: active.output === "" ? exitSummary : terminalTail(active.output),
+    if (!exit || !running) return;
+    current.state = "exited";
+    if (current.standalone) {
+      writer.toolResult(current.standalone, {
+        text: terminalTail(current.output) || msg,
         outcome: failed ? "error" : "ok",
       });
     }
-    releaseTerminal(terminal.terminalId);
-  };
+    releaseTerminal(id);
+  }
 
-  const handleTerminalOutput = (terminalId: string, data: string): void => {
-    if (data === "") return;
-    const active = ensureTerminal(terminalId);
+  function handlePlan({ planId = "default", entries }: Update<"plan">) {
+    if (!entries.length || isDeepStrictEqual(plans.get(planId), entries)) return;
+    plans.set(planId, entries);
+    const id = `plan_${randomUUID()}`;
+    const plan = entries.map(({ content: step, status }) => ({ step, status }));
+    writer.tool({ id, name: "update_plan", input: { plan } });
+    writer.toolResult(id, { text: formatPlanText(entries), outcome: "ok" });
+  }
 
-    if (active.released) return;
-    if (!terminalLinks.has(terminalId)) emitStandaloneTerminal(active, false);
-    active.output += data;
-    active.printed += data.length;
-    if (active.output.length > 2 * TERMINAL_OUTPUT_LIMIT) {
-      active.output = active.output.slice(-TERMINAL_OUTPUT_LIMIT);
+  function compact(id: string, summary: string) {
+    if (!compactions.has(id)) sink.progress(`compaction_${id}`, "compaction", "");
+    compactions.set(id, summary);
+  }
+
+  function subagent({ sessionId, title, description, status, error }: SubagentUpdate) {
+    const previous = subagents.get(sessionId);
+    if (previous?.kind === "ended") return;
+    const name = title ?? description ?? previous?.title ?? "Subagent";
+    const id = previous?.id ?? `subagent_${sessionId}`;
+    if (name !== previous?.title) {
+      subagents.set(sessionId, { kind: "running", id, title: name });
+      writer.tool({ id, name: "delegate", input: { title: name } });
     }
-    const targetId = active.standaloneEmitted ? active.callId : terminalLinks.get(terminalId);
-
-    if (targetId !== undefined && !active.settled) {
-      writer.toolOutput(targetId, data);
-      active.streamed = active.printed;
-    }
-  };
-
-  const handleCompaction = (compaction: CompactionUpdate): void => {
-    let active = compactions.get(compaction.compactionId);
-
-    if (active === undefined) {
-      active = { summary: "", liveShown: false };
-      compactions.set(compaction.compactionId, active);
-    }
-
-    if (compaction.summary !== undefined && compaction.summary !== "") {
-      active.summary = compaction.summary;
-    }
-
-    switch (compaction.status) {
-      case "in_progress":
-        if (!active.liveShown) {
-          active.liveShown = true;
-          sink.progress(`compaction_${compaction.compactionId}`, "compaction", "");
-        }
-        return;
-      case "completed":
-        compactions.delete(compaction.compactionId);
-        if (active.summary.trim() !== "") writer.compact(active.summary);
-        return;
-      case "failed":
-      case "cancelled":
-        compactions.delete(compaction.compactionId);
-        return;
-      default: {
-        const _exhaustive: never = compaction.status;
-
-        return _exhaustive;
-      }
-    }
-  };
-
-  const handleCompactionChunk = (compactionId: string, text: string): void => {
-    let active = compactions.get(compactionId);
-
-    if (active === undefined) {
-      active = { summary: "", liveShown: true };
-      compactions.set(compactionId, active);
-      sink.progress(`compaction_${compactionId}`, "compaction", "");
-    }
-    active.summary += text;
-  };
-
-  const handleSubagent = (subagent: SubagentUpdate): void => {
-    let active = subagents.get(subagent.sessionId);
-    const nextTitle = subagent.title ?? subagent.description ?? active?.title ?? "Subagent";
-
-    if (active === undefined) {
-      active = { callId: `subagent_${subagent.sessionId}`, title: nextTitle, settled: false };
-      subagents.set(subagent.sessionId, active);
-      writer.tool({ id: active.callId, name: "delegate", input: { title: active.title } });
-    } else if (!active.settled && nextTitle !== active.title) {
-      active.title = nextTitle;
-      writer.tool({ id: active.callId, name: "delegate", input: { title: active.title } });
-    }
-
-    if (active.settled || subagent.status === undefined || subagent.status === "running") return;
-    active.settled = true;
-    writer.toolResult(active.callId, {
-      text: subagent.error ?? "",
-      outcome:
-        subagent.status === "failed" ? "error" : subagent.status === "cancelled" ? "stopped" : "ok",
-    });
-  };
-
-  const handleSessionMessage = (message: SessionMessageUpdate): void => {
-    if (
-      message.senderSessionId === message.sessionId ||
-      (message.recipientSessionId !== undefined && message.recipientSessionId !== message.sessionId)
-    ) {
-      return;
-    }
-
-    const firstLine = message.text.trim().split("\n")[0]?.trim() ?? "";
-
-    if (firstLine === "" || subagents.has(message.sessionId)) return;
-    const title = firstLine.slice(0, 60);
-    const active: ActiveSubagent = {
-      callId: `subagent_${message.sessionId}`,
-      title,
-      settled: false,
-    };
-
-    subagents.set(message.sessionId, active);
-    writer.tool({ id: active.callId, name: "delegate", input: { title } });
-  };
+    const outcome = outcomes.get(status ?? "");
+    if (!outcome) return;
+    subagents.set(sessionId, { kind: "ended" });
+    writer.toolResult(id, { text: error ?? "", outcome });
+  }
 
   return {
     handleUpdate(update) {
@@ -453,64 +263,142 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
         case "text":
         case "thinking":
         case "message":
-          writeMessage(update);
-          return;
+          flushAnswers();
+          return writeMessage(update);
         case "tool":
-          handleToolCall(update.call);
+          return handleTool(update.call);
+        case "tool_chunk": {
+          const active = activeCalls.get(update.id);
+          if (!active) return;
+          active.content = appendToolContent(active.content, update.content);
+          streamContent(update.id, active, update.content);
           return;
-        case "tool_chunk":
-          handleToolChunk(update.id, update.content);
-          return;
+        }
         case "plan":
-          handlePlan(update.planId, update.entries);
-          return;
+          return handlePlan(update);
         case "plan_removed":
-          lastPlans.delete(update.planId);
+          plans.delete(update.planId);
           return;
         case "terminal":
-          handleTerminal(update.terminal);
-          return;
         case "terminal_output":
-          handleTerminalOutput(update.terminalId, update.data);
-          return;
-        case "compaction":
-          handleCompaction(update.compaction);
-          return;
+          return handleTerminal(update);
         case "compaction_chunk":
-          handleCompactionChunk(update.compactionId, update.text);
+          return compact(
+            update.compactionId,
+            (compactions.get(update.compactionId) ?? "") + update.text,
+          );
+        case "compaction": {
+          const { compactionId: id, status, summary } = update.compaction;
+          const text = summary || compactions.get(id) || "";
+          if (status === "in_progress") return compact(id, text);
+          compactions.delete(id);
+          if (status === "completed" && text.trim()) writer.compact(text);
           return;
+        }
         case "subagent":
-          handleSubagent(update.subagent);
-          return;
-        case "session_message":
-          handleSessionMessage(update.message);
+          return subagent(update.subagent);
+        case "session_message": {
+          const { sessionId, senderSessionId, recipientSessionId, text } = update.message;
+          if (senderSessionId === sessionId || subagents.has(sessionId)) return;
+          if (recipientSessionId !== undefined && recipientSessionId !== sessionId) return;
+          const title = text.trim().split("\n", 1)[0].trim().slice(0, 60);
+          if (title) subagent({ sessionId, title });
           break;
+        }
         case "state":
         case "usage":
         case "config":
         case "heartbeat":
           break;
-        default: {
-          const _exhaustive: never = update;
-
-          return _exhaustive;
-        }
       }
     },
 
+    recordQuestion(toolCallId, questions, answers) {
+      const native = questionCall(activeCalls, pendingAnswers, toolCallId, questions);
+      const id = native ?? `question_${randomUUID()}`;
+      const result: AgentToolResult = {
+        text:
+          answers === undefined
+            ? "The user did not answer."
+            : questions
+                .map(({ question }, i) => `${question}: ${answers[i]?.join(", ") || "Unanswered"}`)
+                .join("\n"),
+        outcome: answers === undefined ? "stopped" : "ok",
+      };
+
+      writer.tool({ id, name: "question", input: { questions } });
+      if (native === undefined) writer.toolResult(id, result);
+      else pendingAnswers.set(id, result);
+    },
+
+    flushAnswers,
+
     hasActiveWork: () =>
-      hasActiveTools() ||
+      activeCalls.size > pendingAnswers.size ||
       compactions.size > 0 ||
-      [...terminals.values()].some((terminal) => !terminal.settled) ||
-      [...subagents.values()].some((subagent) => !subagent.settled),
+      terminals.values().some((terminal) => terminal.state === "running") ||
+      subagents.values().some((agent) => agent.kind === "running"),
   };
 }
 
-function terminalTail(output: string): string {
-  return output.length > TERMINAL_OUTPUT_LIMIT ? output.slice(-TERMINAL_OUTPUT_LIMIT) : output;
+function messageStream(writer: AgentWriter) {
+  const channel = () => ({ id: "", text: "", seen: new Set<string>() });
+  const streams = { text: channel(), thinking: channel() };
+  return (update: Update<"text" | "thinking" | "message">) => {
+    const { text, messageId } = update;
+    const full = update.type === "message";
+    if (full && !text) return;
+    const kind = full ? (update.role === "assistant" ? "text" : "thinking") : update.type;
+    if (!full) writer[kind](text);
+    if (messageId === undefined) return;
+    const stream = streams[kind];
+    if (stream.id !== messageId) {
+      if (stream.seen.has(messageId)) return;
+      stream.seen.add(messageId);
+      stream.id = messageId;
+      stream.text = "";
+    }
+    if (!full) stream.text += text;
+    else if (text !== stream.text && text.startsWith(stream.text)) {
+      const delta = text.slice(stream.text.length);
+      stream.text = text;
+      writer[kind](delta);
+    }
+  };
 }
 
-function extendsStreamed(active: ActiveTerminal, snapshot: string): boolean {
+function questionCall(
+  calls: ReadonlyMap<string, ActiveToolCall>,
+  pending: ReadonlyMap<string, AgentToolResult>,
+  toolCallId: string | undefined,
+  questions: readonly ActivityQuestion[],
+): string | undefined {
+  let match: string | undefined;
+
+  for (const [id, call] of calls) {
+    if (pending.has(id) || (call.name !== "ask_question" && call.name !== "question")) continue;
+    if (toolCallId !== undefined) {
+      if (id === toolCallId) return id;
+      continue;
+    }
+    const asked = records(call.input["questions"]);
+
+    if (
+      asked.length === questions.length &&
+      asked.every((item, i) => item["question"] === questions[i]?.question)
+    ) {
+      if (match !== undefined) return undefined;
+      match = id;
+    }
+  }
+  return match;
+}
+
+function terminalTail(output: string): string {
+  return output.slice(-TERMINAL_OUTPUT_LIMIT);
+}
+
+function extendsStreamed(active: Terminal, snapshot: string): boolean {
   if (snapshot.length <= active.streamed) return false;
   const start = active.printed - active.output.length;
 
@@ -525,37 +413,24 @@ function appendToolContent(
   incoming: readonly ToolContent[],
 ): ToolContent[] {
   const next = [...existing];
-
   for (const item of incoming) {
-    if (item.type === "text") {
-      if (item.text === "") continue;
-      const tail = next.at(-1);
-
-      if (tail?.type === "text") {
-        next[next.length - 1] = { type: "text", text: tail.text + item.text };
-      } else {
-        next.push(item);
-      }
-    } else {
-      next.push(item);
-    }
+    if (item.type === "text" && !item.text) continue;
+    const tail = next.at(-1);
+    if (item.type === "text" && tail?.type === "text") {
+      next[next.length - 1] = { type: "text", text: tail.text + item.text };
+    } else next.push(item);
   }
-
   return next;
 }
 
-function formatTerminalExit(exitCode: number | undefined, signal: string | undefined): string {
+function formatTerminalExit({ code, signal }: TerminalExit): string {
   if (signal !== undefined) return `Exited with signal ${signal}.`;
-  if (exitCode !== undefined) return `Exited with code ${String(exitCode)}.`;
-
-  return "Exited.";
+  return code === undefined ? "Exited." : `Exited with code ${code}.`;
 }
 
-function formatPlanText(
-  entries: readonly { readonly content: string; readonly status: string }[],
-): string {
-  const marks: Record<string, string> = { completed: "[x]", in_progress: "[~]" };
+const marks: Partial<Record<string, string>> = { completed: "[x]", in_progress: "[~]" };
 
+function formatPlanText(entries: readonly PlanEntry[]): string {
   return `Plan:\n${entries.map((entry) => `${marks[entry.status] ?? "[ ]"} ${entry.content}`).join("\n")}\n`;
 }
 
@@ -577,31 +452,30 @@ function nyteCall(
   { name, kind, input, locations, content }: ActiveToolCall,
 ): AgentCall {
   const unwrapped = agent.unwrapTool?.(name, input);
-
-  if (unwrapped !== undefined) return unwrapped;
-  const diff = content.find((item) => item.type === "diff");
-  const file = diff?.path ?? locations[0] ?? nonEmpty(input["path"]);
-
+  if (unwrapped) return unwrapped;
   switch (kind) {
-    case "execute":
-      return typeof input["command"] === "string" ? { name: "shell", input } : { name, input };
     case "read":
-      return file === undefined
-        ? { name, input }
-        : { name: "read", input: { ...input, path: file } };
     case "edit":
     case "delete":
-    case "move":
-      return file === undefined
-        ? { name, input }
-        : { name: "edit", input: { ...input, path: file } };
+    case "move": {
+      const diff = content.find((item) => item.type === "diff");
+      const path = diff?.path ?? locations.at(0) ?? nonEmpty(input["path"]);
+      if (path !== undefined) {
+        return { name: kind === "read" ? "read" : "edit", input: { ...input, path } };
+      }
+      break;
+    }
+    case "execute":
+      if (typeof input["command"] === "string") name = "shell";
+      break;
     case "search":
-      return nonEmpty(input["pattern"] ?? input["query"]) === undefined
-        ? { name, input }
-        : { name: "search", input };
+      if (nonEmpty(input["pattern"] ?? input["query"])) name = "search";
+      break;
     case "fetch":
-      return nonEmpty(input["url"]) === undefined ? { name, input } : { name: "web_fetch", input };
+      if (nonEmpty(input["url"])) name = "web_fetch";
+      break;
     default:
-      return { name, input };
+      break;
   }
+  return { name, input };
 }

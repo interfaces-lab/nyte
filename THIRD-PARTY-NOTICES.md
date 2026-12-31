@@ -373,6 +373,12 @@ SOFTWARE.
   `packages/effect-acp/src/client.ts` and
   `packages/provider-acp-registry/src/server/subagentSessions.ts` at commit
   `61c3e166525f6d44925d2d70c70dc5afe07cd90a`.
+- ACP question forms and method mapping for Antigravity and OpenCode are
+  adapted from `packages/effect-acp/src/client.ts`,
+  `packages/provider-acp/src/server/elicitationForm.ts`,
+  `apps/server/src/provider/acp/AntigravityProtocol.ts` and
+  `packages/provider-acp-registry/src/server/opencodeAcp.ts` at commit
+  `f0dd50ac8703322c307a5b428dba84cca2b0061d`.
 - The order in which `packages/agent/src/harness/handoff.ts` picks what a session
   is told of a chat, and telling a resumed session only what it missed, are
   adapted from `packages/provider-core/src/server/handoffBudget.ts` and
