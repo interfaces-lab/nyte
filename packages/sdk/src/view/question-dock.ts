@@ -69,7 +69,7 @@ interface DockView {
   readonly field: QuestionInfo;
   readonly selected: FieldDraft;
   readonly document: ComposerDocumentState;
-  readonly customVisible: boolean;
+  readonly ownChosen: boolean;
   readonly chosen: readonly string[];
   readonly last: boolean;
   readonly pending: boolean;
@@ -86,9 +86,10 @@ export type DockLeave = "dismiss" | "send-answered" | "none";
 
 export type DockEvent =
   | { readonly kind: "select"; readonly label: string }
+  | { readonly kind: "select-own" }
   | { readonly kind: "document"; readonly document: ComposerDocumentState }
   | { readonly kind: "jump"; readonly index: number }
-  | { readonly kind: "advance"; readonly document: ComposerDocumentState | undefined }
+  | { readonly kind: "advance" }
   | { readonly kind: "send-answered" }
   | { readonly kind: "dismiss" };
 
@@ -140,7 +141,6 @@ export function dockView(
   const settled = reply.kind === "sent" && reply.id === ask.id;
 
   const pending = reply.kind === "pending";
-  const customVisible = selected.kind === "multiple" || selected.selection.kind === "custom";
   const last = draft.current === draft.fields.length - 1;
   const answered = draft.fields.map((value) => fieldAnswers(value).length > 0);
 
@@ -151,8 +151,11 @@ export function dockView(
     draft,
     field,
     selected,
-    document: customVisible ? selected.document : EMPTY_DOCUMENT,
-    customVisible,
+    document: selected.document,
+    ownChosen:
+      selected.kind === "multiple"
+        ? selected.document.text.trim() !== ""
+        : selected.selection.kind === "custom",
     chosen: chosenLabels(selected),
     last,
     pending,
@@ -205,42 +208,40 @@ export function stepDock(
             : { ...selected, selection: { kind: "option", label: event.label } },
         ),
       );
+    case "select-own":
+      return selected.kind === "multiple" || view.ownChosen || selected.document.text.trim() === ""
+        ? none(drafts)
+        : keep(view, drafts, withField(draft, { ...selected, selection: { kind: "custom" } }));
     case "document":
       if (sameComposerDocument(event.document, view.document)) return none(drafts);
-
-      if (!view.customVisible && event.document.text === view.document.text) return none(drafts);
 
       return keep(view, drafts, withField(draft, customDraft(selected, event.document)));
     case "jump":
       return draft.fields[event.index] === undefined
         ? none(drafts)
         : keep(view, drafts, { ...draft, current: event.index });
-    case "advance": {
-      const typed = event.document;
-
-      const fields =
-        typed === undefined || typed.text === view.document.text
-          ? draft.fields
-          : withField(draft, customDraft(selected, typed)).fields;
-
+    case "advance":
       if (!view.last) {
         return {
-          drafts: saveDraft(view, drafts, { ...draft, fields, current: draft.current + 1 }),
+          drafts: saveDraft(view, drafts, { ...draft, current: draft.current + 1 }),
           outcome: { kind: "next" },
         };
       }
 
       return {
-        drafts: saveDraft(view, drafts, { ...draft, fields }),
+        drafts,
         outcome:
-          answersWait(fields) === undefined
-            ? { kind: "send", answers: fields.map(fieldAnswers) }
+          answersWait(draft.fields) === undefined
+            ? { kind: "send", answers: draft.fields.map(fieldAnswers) }
             : { kind: "blocked" },
       };
-    }
-
     case "send-answered":
-      return { drafts, outcome: { kind: "send", answers: draft.fields.map(fieldAnswers) } };
+      return {
+        drafts,
+        outcome: view.answered.includes(true)
+          ? { kind: "send", answers: draft.fields.map(fieldAnswers) }
+          : { kind: "blocked" },
+      };
     case "dismiss":
       return {
         drafts,

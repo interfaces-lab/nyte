@@ -13,7 +13,7 @@ import type { LayoutChangeEvent, ViewInstance } from "react-native";
 import type { SFSymbol } from "expo-symbols";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OverKeyboardView } from "react-native-keyboard-controller";
-import Animated from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
@@ -32,6 +32,9 @@ import {
   useSurfaceMorph,
 } from "./attachment-morph.ts";
 import type { PanelEdges } from "./attachment-morph.ts";
+import type { FlyingAttachment } from "./attachment-flight.ts";
+import { flightTransform, landingFrame } from "./attachment-flight-geometry.ts";
+import { STRIP, slotOrigin } from "./composer-geometry.ts";
 import { AttachmentPhotoGrid } from "./attachment-photo-grid.tsx";
 import { busyHandoff } from "./attachment-surface-state.ts";
 import type { Handoff } from "./attachment-surface-state.ts";
@@ -56,6 +59,7 @@ const CHOICES: readonly Choice[] = [
 
 const PASTE: Choice = { label: "Paste", symbol: "doc.on.clipboard", handoff: "paste" };
 
+/** Presents the attachment choices and the selected panel above the keyboard. */
 export function AttachmentSurface() {
   const opaque = useReduceTransparency();
   const { attachments, card } = useComposerContext();
@@ -190,7 +194,7 @@ export function AttachmentSurface() {
               style={[frame.layer, { width: panel.width }, morph.panelStyle]}
             >
               <PanelBody model={model} width={panel.width} />
-              <PanelControls model={model} done={done} panel={panel} />
+              <PanelControls model={model} done={done} panel={panel} onDoneLayout={landOnDone} />
             </Animated.View>
           )}
         </GlassSurface>
@@ -212,7 +216,7 @@ export function AttachmentSurface() {
             { transform: [{ translateX: -rootOrigin.x }, { translateY: -rootOrigin.y }] },
           ]}
         >
-          <FlyingPhoto />
+          <FlyingPhoto origin={rootOrigin} />
         </View>
       </GestureHandlerRootView>
     </OverKeyboardView>
@@ -285,7 +289,9 @@ function PanelControls({
   model,
   done,
   panel,
+  onDoneLayout,
 }: {
+  onDoneLayout: () => void;
   model: AttachmentSurfaceModel;
   done: RefObject<ViewInstance | null>;
   panel: PanelEdges;
@@ -331,6 +337,7 @@ function PanelControls({
         ) : null}
         <View
           ref={done}
+          onLayout={onDoneLayout}
           collapsable={false}
           accessible
           accessibilityRole="button"
@@ -381,22 +388,65 @@ function ChoiceRow({
   );
 }
 
-export function FlyingPhoto() {
-  const theme = useTheme();
-  const flight = useComposerContext().attachments.flight;
+/** Draws every selection in flight over the currently visible attachment surface. */
+export function FlyingPhoto({ origin }: { origin?: { x: number; y: number } }) {
+  const { thumbs, flight } = useComposerContext().attachments;
+  return flight.photos.map((photo) => {
+    const index = thumbs.findIndex((thumb) => thumb.key === photo.key);
+    return index < 0 ? null : (
+      <FlyingThumb key={photo.key} photo={photo} index={index} origin={origin} />
+    );
+  });
+}
 
-  if (flight.photo === undefined) return null;
+function FlyingThumb({
+  photo,
+  index,
+  origin,
+}: {
+  photo: FlyingAttachment;
+  index: number;
+  origin: { x: number; y: number } | undefined;
+}) {
+  const theme = useTheme();
+  const reduced = useReducedMotion();
+  const { attachments, card } = useComposerContext();
+  const { cover } = attachments.flight;
+  const { extend } = attachments.surface;
+  const { from, progress } = photo;
+  const style = useAnimatedStyle(() => {
+    const slot = {
+      ...slotOrigin(card, index),
+      width: STRIP.thumb,
+      height: STRIP.thumb,
+      radius: STRIP.radius,
+    };
+    const to = landingFrame(slot, cover.get(), extend.get(), origin);
+    const amount = progress.get();
+    return {
+      ...flightTransform(from, to, reduced ? 1 : amount),
+      opacity: reduced ? amount : 1,
+    };
+  });
 
   return (
     <Animated.View
       pointerEvents="none"
+      accessibilityElementsHidden
       style={[
         frame.flying,
-        { backgroundColor: theme.opaqueCard, boxShadow: theme.elevatedShadow },
-        flight.overlayStyle,
+        {
+          left: from.x,
+          top: from.y,
+          width: from.width,
+          height: from.height,
+          backgroundColor: theme.opaqueCard,
+          boxShadow: theme.elevatedShadow,
+        },
+        style,
       ]}
     >
-      <Image source={{ uri: flight.photo.uri }} resizeMode="cover" style={frame.image} />
+      <Image source={{ uri: photo.uri }} resizeMode="cover" style={frame.image} />
     </Animated.View>
   );
 }

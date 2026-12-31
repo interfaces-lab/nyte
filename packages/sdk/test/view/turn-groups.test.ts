@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ChatsCallView, ChatsStep } from "../../src/server/client.ts";
 import { stepGroupFacts } from "../../src/view/group-headline.ts";
-import { turnGroups } from "../../src/view/turn-groups.ts";
+import { startsWithQuestion, turnGroups } from "../../src/view/turn-groups.ts";
 import { turnParts } from "../../src/view/step-parts.ts";
 
 function tool(id: string, name: string, extra: Partial<ChatsStep>): ChatsStep {
@@ -49,6 +49,26 @@ test("a question is its own part between the step groups around it, and no group
     { verb: "Explored", detail: "a.ts" },
     { verb: "Ran", detail: "1 tool" },
   ]);
+});
+
+test("a question can start a step group or stand alone, but a secret request is not a question", () => {
+  const groups = turnGroups(
+    turnParts({
+      steps: [
+        tool("c1", "ask_question", { outcome: "unknown" }),
+        tool("c2", "question", { tool: { kind: "ask" } }),
+        tool("c3", "AskUserQuestion", {}),
+        tool("c4", "question", {}),
+        tool("c5", "request_secret", { tool: { kind: "ask" } }),
+        tool("c6", "ask_question", {}),
+      ],
+      live: [],
+      answer: undefined,
+      run: "completed",
+    }),
+  );
+
+  expect(groups.map(startsWithQuestion)).toEqual([true, true, true, true, false]);
 });
 
 test("the agents a script starts follow it out of its step group, and its other calls stay in it", () => {

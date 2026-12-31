@@ -35,6 +35,17 @@ export const VIEWER = {
   enterScale: 0.92,
 } as const;
 
+/** Keeps the selected page and the neighbors reachable in one drag. */
+export function viewerPages<T>(photos: readonly T[], current: number) {
+  const pages: { at: number; photo: T }[] = [];
+  for (let at = Math.max(0, current - 1); at <= Math.min(photos.length - 1, current + 1); at++) {
+    const photo = photos[at];
+    if (photo !== undefined) pages.push({ at, photo });
+  }
+  return pages;
+}
+
+/** Centers the entire photo in the viewer, using a square until the image loads. */
 export function fitFrame(aspect: number, screen: Size): Frame {
   "worklet";
 
@@ -62,35 +73,41 @@ export function fitFrame(aspect: number, screen: Size): Frame {
   };
 }
 
-export function scaleFrame(frame: Frame, scale: number): Frame {
+const NO_CROP = {
+  x: 0,
+  y: 0,
+  widthScale: 1,
+  heightScale: 1,
+  imageX: 1,
+  imageY: 1,
+  radius: 0,
+};
+
+/** Scales the clip to the thumbnail and counter-scales the image to preserve its aspect ratio. */
+export function photoCrop(fit: Frame, thumbnail: Frame | null, progress: number) {
   "worklet";
 
-  const width = frame.width * scale;
-  const height = frame.height * scale;
-
+  if (progress >= 1 || fit.width === 0 || fit.height === 0) return NO_CROP;
+  const remaining = 1 - Math.max(0, progress);
+  if (thumbnail === null) {
+    const scale = 1 - remaining * (1 - VIEWER.enterScale);
+    return { ...NO_CROP, widthScale: scale, heightScale: scale };
+  }
+  const widthScale = (fit.width + remaining * (thumbnail.width - fit.width)) / fit.width;
+  const heightScale = (fit.height + remaining * (thumbnail.height - fit.height)) / fit.height;
+  const cover = Math.max(widthScale, heightScale);
   return {
-    x: frame.x + (frame.width - width) / 2,
-    y: frame.y + (frame.height - height) / 2,
-    width,
-    height,
-    radius: frame.radius * scale,
+    x: remaining * (thumbnail.x - fit.x + (thumbnail.width - fit.width) / 2),
+    y: remaining * (thumbnail.y - fit.y + (thumbnail.height - fit.height) / 2),
+    widthScale,
+    heightScale,
+    imageX: cover / widthScale,
+    imageY: cover / heightScale,
+    radius: (remaining * thumbnail.radius) / cover,
   };
 }
 
-export function lerpFrame(from: Frame, to: Frame, progress: number): Frame {
-  "worklet";
-
-  const mix = (a: number, b: number) => a + (b - a) * progress;
-
-  return {
-    x: mix(from.x, to.x),
-    y: mix(from.y, to.y),
-    width: mix(from.width, to.width),
-    height: mix(from.height, to.height),
-    radius: mix(from.radius, to.radius),
-  };
-}
-
+/** Finds the largest zoomed offset that keeps the viewport covered on each axis. */
 export function panLimit(fitted: Size, scale: number, screen: Size): Point {
   "worklet";
 
@@ -108,6 +125,7 @@ function rubberBand(overshoot: number, dimension: number): number {
   return (1 - 1 / ((overshoot * VIEWER.rubberBand) / dimension + 1)) * dimension;
 }
 
+/** Adds resistance to a pan beyond the edge of a photo. */
 export function clampElastic(value: number, limit: number, dimension: number): number {
   "worklet";
 
@@ -118,12 +136,26 @@ export function clampElastic(value: number, limit: number, dimension: number): n
   return Math.sign(value) * (limit + rubberBand(past, dimension));
 }
 
+/** Restricts an offset to the same limit on either side of center. */
 export function clampTo(value: number, limit: number): number {
   "worklet";
 
   return Math.min(limit, Math.max(-limit, value));
 }
 
+/** Keeps the same image point centered after a resize unless that would expose empty space. */
+export function resizeZoom(aspect: number, before: Size, after: Size, zoom: Zoom): Zoom {
+  "worklet";
+
+  const old = fitFrame(aspect, before);
+  const fit = fitFrame(aspect, after);
+  const scale = Math.max(1, Math.min(zoom.scale, VIEWER.maxScale));
+  const limit = panLimit(fit, scale, after);
+  const ratio = old.width > 0 ? (scale * fit.width) / (zoom.scale * old.width) : 0;
+  return { scale, x: clampTo(zoom.x * ratio, limit.x), y: clampTo(zoom.y * ratio, limit.y) };
+}
+
+/** Resists pinch gestures past the zoom limits. */
 export function pinchScale(raw: number): number {
   "worklet";
 
@@ -136,6 +168,7 @@ export function pinchScale(raw: number): number {
   return raw;
 }
 
+/** Keeps the image point under the fingers as their center and scale change. */
 export function zoomAbout(
   start: Zoom,
   focalStart: Point,
@@ -151,6 +184,7 @@ export function zoomAbout(
   return { x: focal.x - center.x - scale * photoX, y: focal.y - center.y - scale * photoY };
 }
 
+/** Zooms toward a tapped point without leaving gaps beyond the photo. */
 export function doubleTapZoom(point: Point, fitted: Frame, screen: Size): Zoom {
   "worklet";
 
@@ -166,6 +200,7 @@ export function doubleTapZoom(point: Point, fitted: Frame, screen: Size): Zoom {
   };
 }
 
+/** Locks a drag to one gesture from its initial direction, zoom and touch count. */
 export function dragMode(
   scale: number,
   translation: Point,
@@ -179,6 +214,7 @@ export function dragMode(
   return pages > 1 && Math.abs(translation.x) > Math.abs(translation.y) ? "page" : "dismiss";
 }
 
+/** Returns the fraction of the screen height dragged downward. */
 export function dismissProgress(translationY: number, height: number): number {
   "worklet";
 
@@ -187,6 +223,7 @@ export function dismissProgress(translationY: number, height: number): number {
   return Math.min(1, Math.max(0, translationY / height));
 }
 
+/** Dismisses after a downward fling or a sustained pull without a reversal. */
 export function dismisses(translationY: number, velocityY: number): boolean {
   "worklet";
 
@@ -195,6 +232,7 @@ export function dismisses(translationY: number, velocityY: number): boolean {
   return translationY > VIEWER.dismissDistance && velocityY > -VIEWER.keepVelocity;
 }
 
+/** Resolves a swipe to the nearest page or its immediate neighbor. */
 export function settlePage(
   index: number,
   offset: number,
@@ -212,6 +250,7 @@ export function settlePage(
   return Math.min(count - 1, Math.max(0, next));
 }
 
+/** Limits travel to a single page and resists dragging beyond either end. */
 export function pageOffset(
   translation: number,
   index: number,
@@ -224,5 +263,5 @@ export function pageOffset(
 
   if (index === count - 1 && translation < 0) return -rubberBand(-translation, width);
 
-  return translation;
+  return clampTo(translation, width + VIEWER.pageGap);
 }

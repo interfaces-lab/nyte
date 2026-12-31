@@ -105,6 +105,16 @@
 - A chat with long tool work opens and catches up with far less data: the steps of ended turns that the chat doesn't draw are read when you open them in Activity. It needs a Mac on this version or later.
 - With Nyte's own Tailscale, coming back after a minute or more no longer waits about five seconds for the Mac. The first message to it was often lost, and the next went out five seconds later.
 - The message field says what is wrong with the connection, such as **Can't reach** or **Sign in**. It said **Offline** for all of them, also when the phone was online.
+- The chat keeps the agent's explanation before a question instead of showing "Finished without a reply".
+- Photos stay in the order you pick them, even when a later photo finishes first. The iPhone prepares transparent images as PNGs.
+- A single photo keeps its shape in chat. Several photos appear in a grid. Tap one to open it, swipe between photos or drag down to return to its thumbnail.
+- Open a downloaded photo to mark up a copy in your reply. Pinch to zoom and move around with two fingers while drawing. On supported iPhones, **Live Text** lets you select and copy text in the photo.
+- The middle controls on Home tuck away as you scroll down the chat list. Scroll up to bring them back. When you read earlier messages, tap the current task above the message field to open Activity.
+- Tap the + beside your photos to add more. Drag the photos down or tap the chevron to fold the draft into one line. Tap the stack to reopen it or send it folded.
+- Photos appear in chat as soon as you send. If a message fails, **Edit Message** restores the attachments and **Retry** skips files the Mac already received.
+- A question with several parts shows a bar beside its count, such as 2 of 3, with a segment for each part. A long question shows its first lines and fades out under **Show More**.
+- **Type your answer** is the last choice of a question that takes your own words. Typing there picks it, and with several choices allowed it is sent with the others. The message field no longer turns into the answer field while a question is open.
+- Each choice shows a round mark when a question takes one answer and a square one when it takes several, filled when chosen. Picking a choice never moves on: **Next** does.
 
 ### Server
 

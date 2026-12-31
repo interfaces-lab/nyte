@@ -1,4 +1,5 @@
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
+import type { StoreFile } from "@nyte-ai/sdk/server";
 import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { hostHead } from "../computers/host-http.ts";
@@ -70,6 +71,15 @@ export async function loadHostImage({
   const key = hostFileKey([host.id, folder, place.path, version]);
 
   return drawable(await keepServerFile(url, key, fileName(place.path)));
+}
+
+/** Returns the uploaded image or the local preview kept while a resized copy arrives. */
+export function cachedAttachment(host: string, chat: string, file: StoreFile): string | null {
+  const key = hostFileKey([host, chat, file.path]);
+  return (
+    nyteNative.cachedHostFile(key, file.name) ??
+    nyteNative.cachedHostFile(key, `${file.name}.preview`)
+  );
 }
 
 export async function loadAttachment({

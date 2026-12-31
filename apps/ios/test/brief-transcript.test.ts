@@ -405,6 +405,50 @@ describe("the transcript drawn from brief steps", () => {
   });
 });
 
+describe("the transcript drawn from the steps a brief chat keeps of an ended turn", () => {
+  const standIn = ({ key, entry, created_at, sequence }: ChatsStep, kind: "text" | "thinking") => ({
+    key,
+    entry,
+    created_at,
+    sequence,
+    kind,
+  });
+
+  it("has the rows of the whole turn under the same ids, so none moves when it folds on screen", () => {
+    const answered = "entry_answer";
+    const whole = busySteps(answered).map(brief);
+    const drawnInChat = new Set([
+      "call:script1",
+      "call:task1",
+      "call:bg1",
+      "call:canvas1",
+      "entry_compaction",
+    ]);
+    const standingIn = new Set(["call:edit1", "call:fail1"]);
+    const folded = whole.flatMap((step) => {
+      if (drawnInChat.has(step.key)) return [step];
+      if (step.entry === answered) return [standIn(step, "text")];
+
+      return standingIn.has(step.key) ? [standIn(step, "thinking")] : [];
+    });
+    const turns = [
+      turn("entry_turn_1", "run_1", 1, {
+        answer: { id: answered, text: "The page holds the turn now.", created_at: at(31) },
+      }),
+      turn("entry_turn_2", "run_2", 40),
+    ];
+    const runs = [run("run_1", "completed"), run("run_2", "running")];
+    const drawRows = (steps: readonly ChatsStep[]) =>
+      drawn(turns, runs, new Map([["entry_turn_1", steps]]), undefined).rows;
+
+    expect(folded).toHaveLength(8);
+    expect(drawRows(folded)).toEqual(drawRows(whole));
+    expect(drawRows(folded).find((row) => row.kind === "answer")).toMatchObject({
+      activity: "entry_turn_1",
+    });
+  });
+});
+
 describe("the transcript shows what the agent writes between its tools until the run finishes", () => {
   const working = [turn("entry_turn_1", "run_1", 1)];
   const going = [run("run_1", "running")];

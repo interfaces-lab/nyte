@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 enum AttachmentFolder {
@@ -41,6 +42,37 @@ enum AttachmentFolder {
     }
 
     return ReceivedFile(file: file, type: nil)
+  }
+
+  /// Write the oriented upload directly into its draft folder, or defer unsupported input to Expo.
+  static func prepareImage(_ file: URL, maxPixels: Int, quality: Double) throws -> URL? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+    ]
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+      CGImageSourceGetCount(source) > 0,
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+
+    let alpha = ![CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+    let type = alpha ? UTType.png : .jpeg
+    let folder = try make()
+    let output = folder.appendingPathComponent(alpha ? "Photo.png" : "Photo.jpg")
+    guard let destination = CGImageDestinationCreateWithURL(
+      output as CFURL, type.identifier as CFString, 1, nil)
+    else {
+      remove(folder)
+      throw CocoaError(.fileWriteUnknown)
+    }
+    let properties: [CFString: Any] = alpha ? [:] : [kCGImageDestinationLossyCompressionQuality: quality]
+    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else {
+      remove(folder)
+      throw CocoaError(.fileWriteUnknown)
+    }
+    return output
   }
 
   static func remove(_ folder: URL) {

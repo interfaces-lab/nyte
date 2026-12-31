@@ -18,16 +18,6 @@ export interface ChatTarget {
   readonly inbox: readonly StoreItem[] | undefined;
   readonly onSent: () => void;
   readonly onStop: () => void;
-  readonly answering: Answering | undefined;
-}
-
-export interface Answering {
-  readonly text: string;
-  readonly last: boolean;
-  readonly blocked: boolean;
-  readonly waits: string | undefined;
-  readonly change: (text: string) => void;
-  readonly submit: () => void;
 }
 
 export type ComposerTarget = NewTarget | ChatTarget;

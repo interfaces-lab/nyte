@@ -53,6 +53,7 @@ type QuestionOutcome =
   | { readonly kind: "sent" }
   | { readonly kind: "failed" };
 
+/** One ask's questions, a step at a time, with each question's choices and typed answer. */
 export interface QuestionDock {
   readonly record: ActivityRecord;
   readonly questions: readonly QuestionInfo[];
@@ -62,6 +63,7 @@ export interface QuestionDock {
   readonly total: number;
   readonly last: boolean;
   readonly document: ComposerDocumentState;
+  readonly ownChosen: boolean;
   readonly pending: boolean;
   readonly settled: boolean;
   readonly error: string | undefined;
@@ -70,9 +72,10 @@ export interface QuestionDock {
   readonly leave: DockLeave;
   readonly isSelected: (label: string) => boolean;
   readonly select: (label: string) => void;
+  readonly selectOwn: () => void;
   readonly changeDocument: (document: ComposerDocumentState) => void;
   readonly jump: (index: number) => void;
-  readonly advance: (document?: ComposerDocumentState) => Promise<QuestionOutcome>;
+  readonly advance: () => Promise<QuestionOutcome>;
   readonly sendAnswered: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
   readonly dismiss: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
 }
@@ -142,6 +145,7 @@ export function useQuestionDock(
     total: view.draft.fields.length,
     last: view.last,
     document: view.document,
+    ownChosen: view.ownChosen,
     pending: view.pending,
     settled: view.settled,
     error: view.error,
@@ -152,16 +156,19 @@ export function useQuestionDock(
     select: (label) => {
       if (!submitting.current) step({ kind: "select", label });
     },
+    selectOwn: () => {
+      if (!submitting.current) step({ kind: "select-own" });
+    },
     changeDocument: (document) => {
       step({ kind: "document", document });
     },
     jump: (index) => {
       if (!submitting.current) step({ kind: "jump", index });
     },
-    advance: async (document) => {
+    advance: async () => {
       if (submitting.current) return BLOCKED;
 
-      const outcome = step({ kind: "advance", document });
+      const outcome = step({ kind: "advance" });
 
       return outcome.kind === "next" ? { kind: "next" } : sendReply(outcome);
     },

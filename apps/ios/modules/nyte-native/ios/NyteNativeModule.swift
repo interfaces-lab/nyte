@@ -51,7 +51,7 @@ public final class NyteNativeModule: Module {
       }
     }
 
-    OnCreate {
+    OnCreate { [self] in
       self.appContext?.constants = LaunchConstants()
       self.observer = NotificationCenter.default.addObserver(
         forName: keyCommandPressed, object: nil, queue: .main
@@ -70,7 +70,7 @@ public final class NyteNativeModule: Module {
       }
     }
 
-    OnDestroy {
+    OnDestroy { [self] in
       let observer = self.observer
       let windowObserver = self.windowObserver
       self.observer = nil
@@ -91,6 +91,10 @@ public final class NyteNativeModule: Module {
 
     Function("cachedHostFile") { (key: String, name: String) -> String? in
       HostFileCache.kept(key: key, name: name)?.absoluteString
+    }
+
+    Function("rememberUpload") { (source: URL, key: String, name: String, size: Int) in
+      HostFileCache.rememberUpload(source, key: key, name: name, size: size)
     }
 
     Function("startHostFile") { (key: String, name: String) throws -> String in
@@ -119,7 +123,7 @@ public final class NyteNativeModule: Module {
       }
     }
 
-    Function("setKeyCommands") { (events: [String]) in
+    Function("setKeyCommands") { [self] (events: [String]) in
       DispatchQueue.main.async { [weak self] in
         self?.install(events)
       }

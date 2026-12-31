@@ -2,12 +2,14 @@ import { useId } from "react";
 import { css, html } from "react-strict-dom";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { Button } from "../ui/button.tsx";
-import { space, textStyles } from "../ui/theme.ts";
+import { questionProgress, space, tokens } from "../ui/theme.ts";
 import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
 import { answerFelt } from "./chat-asks.tsx";
 import { QuestionChoices } from "./question-choices.tsx";
+import { QuestionTitle } from "./question-title.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
+/** One question of an open ask: its topic and progress, title, choices with a typed answer, and the step buttons. */
 export function QuestionCard({
   dock,
   origin,
@@ -25,19 +27,40 @@ export function QuestionCard({
   return (
     <AskCard labelledBy={titleId}>
       <html.div style={askStyles.heading}>
-        <html.div style={styles.asker}>
+        <html.div style={styles.topic}>
           <Text size="base" tone="secondary" tabular style={styles.header}>
             {origin === undefined ? field.header : `${origin} asks`}
           </Text>
           {steps > 1 ? (
-            <Text size="base" tone="tertiary" tabular>
-              {`${String(dock.current + 1)} of ${String(steps)}`}
-            </Text>
+            <>
+              <Text
+                size="base"
+                tone="tertiary"
+                tabular
+                aria-label={`Question ${String(dock.current + 1)} of ${String(steps)}`}
+              >
+                {`${String(dock.current + 1)} of ${String(steps)}`}
+              </Text>
+              <html.div aria-hidden style={styles.progress}>
+                {dock.answered.map((answered, question) => (
+                  <html.div
+                    // oxlint-disable-next-line react/no-array-index-key -- an ask's questions are fixed, and each segment is the question at its place
+                    key={question}
+                    style={[
+                      styles.segment,
+                      question === dock.current
+                        ? segmentTones.current
+                        : answered
+                          ? segmentTones.answered
+                          : segmentTones.rest,
+                    ]}
+                  />
+                ))}
+              </html.div>
+            </>
           ) : null}
         </html.div>
-        <html.h2 id={titleId} style={[textStyles.title, askStyles.flush]}>
-          {field.question}
-        </html.h2>
+        <QuestionTitle key={dock.current} id={titleId} text={field.question} />
         {field.multiple ? (
           <Text size="base" tone="secondary" tabular style={askStyles.flush}>
             Choose any that apply.
@@ -102,6 +125,23 @@ export function QuestionCard({
 }
 
 const styles = css.create({
-  asker: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
+  topic: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
   header: { flexGrow: 1, flexShrink: 1, minWidth: 0, fontWeight: 500 },
+  progress: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: questionProgress.gap,
+  },
+  segment: {
+    width: questionProgress.segment,
+    height: questionProgress.thickness,
+    borderRadius: questionProgress.thickness / 2,
+  },
+});
+
+const segmentTones = css.create({
+  answered: { backgroundColor: tokens.tertiaryLabel },
+  current: { backgroundColor: tokens.label },
+  rest: { backgroundColor: tokens.divider },
 });

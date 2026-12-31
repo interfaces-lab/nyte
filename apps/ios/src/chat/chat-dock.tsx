@@ -1,25 +1,29 @@
-import { View } from "react-native";
+import { useSyncExternalStore } from "react";
+import { Pressable, View } from "react-native";
 import { useIsFocused } from "expo-router";
-import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { useAsking } from "../answers/ask-cards.tsx";
-import { answerFelt, useChatAsks } from "../answers/chat-asks.tsx";
 import { Composer } from "../composer/composer.tsx";
-import type { Answering } from "../composer/composer-target.ts";
+import { GlassSurface } from "../ui/glass.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
 import { Bar, DockColumn, OverlayDockSurface, useScreenInsets } from "../ui/layout.tsx";
-import { space } from "../ui/theme.ts";
+import { sizes, space } from "../ui/theme.ts";
 import { useChatStructure } from "./active-chat.tsx";
+import { useActivityLabel } from "./activity-timing.ts";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
 import { tasksGoing, useChatTasks, useStopRun } from "./chat-tasks.tsx";
 import { useScrollerContext } from "./message-scroller.tsx";
+import { openActivity } from "./open-activity.ts";
 import { TerminalsPill } from "./terminals-pill.tsx";
+import type { WorkRow } from "./transcript-items.ts";
+import { WorkLineBody } from "./work-line.tsx";
 
 const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
 
 const spacer = { flexGrow: 1 } as const;
 
+/** Keeps the composer, active tasks and reading controls above the keyboard. */
 export function ChatDock() {
   const focused = useIsFocused();
   const insets = useScreenInsets();
@@ -37,11 +41,7 @@ export function ChatDock() {
 
   return (
     <KeyboardDock style={DOCK} bottomInset={insets.bottom} enabled={focused}>
-      {!pills && away ? (
-        <View pointerEvents="box-none" style={{ alignItems: "center", marginBottom: space.tight }}>
-          <JumpToLatest />
-        </View>
-      ) : null}
+      {away ? <ReadingControls pills={pills} /> : null}
       <OverlayDockSurface ref={dockRef} onLayout={onDockLayout}>
         <DockColumn>
           {controls}
@@ -49,6 +49,51 @@ export function ChatDock() {
         </DockColumn>
       </OverlayDockSurface>
     </KeyboardDock>
+  );
+}
+
+function ReadingControls({ pills }: { pills: boolean }) {
+  const { dockWork } = useScrollerContext();
+  const work = useSyncExternalStore(dockWork.subscribe, dockWork.read);
+  const asking = useAsking();
+  if (work === undefined || asking) {
+    return pills ? null : (
+      <View pointerEvents="box-none" style={{ alignItems: "center", marginBottom: space.tight }}>
+        <JumpToLatest />
+      </View>
+    );
+  }
+
+  return (
+    <DockColumn>
+      <Bar justify="between" style={{ flexWrap: "nowrap" }}>
+        <WorkPill key={work.id} row={work} />
+        {pills ? null : <JumpToLatest />}
+      </Bar>
+    </DockColumn>
+  );
+}
+
+function WorkPill({ row }: { row: WorkRow }) {
+  const { id } = useChatStructure();
+  const lead = useActivityLabel(row.words.lead);
+  const words = { tone: row.words.tone, lead, detail: undefined, note: undefined };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={lead}
+      accessibilityHint="View activity"
+      onPress={() => openActivity(id, row.turn)}
+      style={{ flexShrink: 1, maxWidth: sizes.chipMaxWidth }}
+    >
+      {({ pressed }) => (
+        <GlassSurface variant="compact">
+          <View style={{ paddingHorizontal: sizes.chipPadding }}>
+            <WorkLineBody words={words} pressed={pressed} opens />
+          </View>
+        </GlassSurface>
+      )}
+    </Pressable>
   );
 }
 
@@ -73,13 +118,10 @@ function ChatComposer() {
   const active = useChatStructure();
   const scroller = useScrollerContext();
   const stop = useStopRun();
-  const asks = useChatAsks();
   const run = active.activeRun;
   const latest = active.latestRun;
   const failed = run === undefined && latest?.status === "failed";
-  const detached = active.host.copy.shown && active.host.copy.glyph !== undefined;
-  const connecting = detached && active.host.copy.glyph === "progress";
-  const answering = answeringFrom(asks.dock, asks.away);
+  const { copy } = active.host;
 
   return (
     <Composer
@@ -97,50 +139,24 @@ function ChatComposer() {
         onStop: () => {
           if (run !== undefined) stop.stop(active.id, run);
         },
-        answering,
       }}
       placeholder={composerPlaceholder({
-        answering: answering !== undefined,
         failed,
-        detached,
-        connecting,
+        connection: copy.shown ? copy.label : undefined,
       })}
-      options={answering === undefined ? <ChatModelChip /> : undefined}
+      options={<ChatModelChip />}
     />
   );
 }
 
-function answeringFrom(
-  dock: QuestionDock | undefined,
-  away: string | undefined,
-): Answering | undefined {
-  if (dock?.ownWords !== true) return undefined;
-
-  return {
-    text: dock.document.text,
-    last: dock.last,
-    blocked: dock.pending || dock.settled || away !== undefined,
-    waits: dock.sendWaits,
-    change: (text) =>
-      dock.changeDocument({ text, selectionStart: text.length, selectionEnd: text.length }),
-    submit: () => answerFelt(dock.advance()),
-  };
-}
-
 function composerPlaceholder({
-  answering,
   failed,
-  detached,
-  connecting,
+  connection,
 }: {
-  answering: boolean;
   failed: boolean;
-  detached: boolean;
-  connecting: boolean;
+  connection: string | undefined;
 }): string {
-  if (connecting) return "Connecting\u2026";
-  if (detached) return "Offline";
-  if (answering) return "Answer in your own words";
+  if (connection !== undefined) return connection;
   if (failed) return "Reply to retry";
 
   return "Reply to agent\u2026";

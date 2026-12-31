@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
@@ -35,10 +35,10 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { useAttachmentFlight } from "./attachment-flight.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
 import {
+  attachmentStrip,
   selectionRoom,
   sourceMark,
-  sourceOrder,
-  stripFiles,
+  stagePhoto,
   toggleSource,
 } from "./attachment-selection.ts";
 import type {
@@ -50,8 +50,9 @@ import type {
 import type { ComposerAction } from "./composer-state.ts";
 import { SURFACE_SPRINGS } from "./attachment-morph.ts";
 import type { PanelMode } from "./attachment-surface-state.ts";
-import type { CardGeometry } from "./composer-geometry.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
+import { createPhotoQueue } from "./photo-queue.ts";
+import type { PhotoInput } from "./photo-queue.ts";
 import { useHoldTray } from "./use-hold-tray.ts";
 
 const RECENT_PHOTOS = 24;
@@ -60,6 +61,8 @@ const CLOSE_FALLBACK_MS = 450;
 
 type SurfacePhase = "closed" | "open" | "closing";
 
+type PhotoOrigin = AttachmentFrame | Promise<AttachmentFrame | undefined>;
+
 interface VideoPick {
   readonly source: string | undefined;
   readonly uri: string;
@@ -67,6 +70,7 @@ interface VideoPick {
   readonly poster: string | undefined;
 }
 
+/** Owns attachment selection and preparation for one composer. */
 export function useAttachments({
   sessionId,
   photos,
@@ -75,7 +79,6 @@ export function useAttachments({
   updateFiles,
   idle,
   dispatch,
-  card,
 }: {
   sessionId: IdChat | undefined;
   photos: readonly StagedPhoto[];
@@ -84,12 +87,12 @@ export function useAttachments({
   updateFiles: (next: FilesUpdate) => void;
   idle: boolean;
   dispatch: (action: ComposerAction) => void;
-  card: CardGeometry;
 }) {
   const reduced = useReducedMotion();
   const [phase, setPhase] = useState<SurfacePhase>("closed");
   const [initialMode, setInitialMode] = useState<PanelMode>();
   const [recent, setRecent] = useState<PhotoAccess>();
+  const [queue] = useState(() => createPhotoQueue(discardAttachment));
   const [pending, setPending] = useState<readonly PendingPhoto[]>([]);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState<readonly ExportingVideo[]>([]);
@@ -102,7 +105,7 @@ export function useAttachments({
   const afterClose = useRef<() => void>(undefined);
   const dropped = useRef(new Set<string>());
   const activeExports = useRef(new Set<string>());
-  const counts = useRef({ photos: photos.length, files: files.length });
+  const latest = useRef({ photos, files, exporting });
 
   const clearCloseFallback = () => {
     if (closeFallback.current !== undefined) {
@@ -111,15 +114,16 @@ export function useAttachments({
     }
   };
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps latest attachment counts readable inside async preparation callbacks
-  useEffect(() => {
-    counts.current = { photos: photos.length, files: files.length };
-  }, [photos.length, files.length]);
-  const flight = useAttachmentFlight(card);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a file picker or paste can return after earlier photos have been saved
+  useLayoutEffect(() => {
+    latest.current = { photos, files, exporting };
+  }, [photos, files, exporting]);
+  const currentSelection = () => ({ ...latest.current, pending: queue.pending() });
+  const flight = useAttachmentFlight();
   const tray = useHoldTray();
   const selection: Selection = { photos, pending, files, exporting };
   const remaining = selectionRoom(selection);
-  const order = sourceOrder(selection);
+  const strip = attachmentStrip(selection);
   const disabled = !idle || remaining <= 0;
 
   const loadRecent = () =>
@@ -151,42 +155,40 @@ export function useAttachments({
   const fail = (cause: unknown, fallback: string) =>
     dispatch({ kind: "fail", text: errorText(cause, fallback) });
 
-  const addPhoto = (
-    photo: { source: string | undefined; uri: string },
-    prepared: () => Promise<PreparedImage>,
-    from?: AttachmentFrame,
-    slotIndex?: number,
-  ) => {
-    if (!idle || remaining <= 0) return;
+  const addPhoto = (photo: PhotoInput, from?: PhotoOrigin) => {
+    const current = currentSelection();
+    if (!idle || selectionRoom(current) === 0) {
+      if (photo.kind !== "library") discardAttachment(photo.uri);
+      return;
+    }
     const key = randomUUID();
-    const targetSlot = slotIndex ?? photos.length + pending.length;
-    setPending((current) => [...current, { key, source: photo.source, uri: photo.uri }]);
-
-    if (from !== undefined) flight.run(key, photo.uri, from, targetSlot);
-
-    void prepared().then(
-      (original) => {
-        setPending((current) => current.filter((item) => item.key !== key));
-
-        if (dropped.current.delete(key)) {
-          discardAttachment(original.uri);
-
-          return;
+    const prepared = queue.add(key, current.photos, photo);
+    setPending(queue.pending());
+    if (from !== undefined) {
+      void Promise.resolve(from).then((frame) => {
+        if (frame === undefined) return;
+        if (queue.has(key) || latest.current.photos.some((saved) => saved.id === key)) {
+          flight.run(key, photo.uri, frame);
         }
+      });
+    }
 
-        updatePhotos((current) => {
-          const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.files);
-
-          return [...current, { id: key, source: photo.source, original }].slice(0, cap);
-        });
-      },
-      (cause: unknown) => {
-        setPending((current) => current.filter((item) => item.key !== key));
-
-        if (dropped.current.delete(key)) return;
-        fail(cause, "Couldn't attach the photo.");
-      },
-    );
+    void prepared.then((result) => {
+      setPending(queue.pending());
+      if (result.kind === "canceled") return;
+      if (result.kind === "failed") {
+        flight.cancel(key);
+        fail(result.cause, "Couldn't attach the photo.");
+        return;
+      }
+      updatePhotos((current) => {
+        if (current.length + latest.current.files.length >= MAX_ATTACHMENTS) {
+          discardAttachment(result.original.uri);
+          return current;
+        }
+        return stagePhoto(current, result.pick, result.original);
+      });
+    });
   };
 
   const leaveExport = (id: string) =>
@@ -218,7 +220,7 @@ export function useAttachments({
           }
 
           updateFiles((current) => {
-            const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.photos);
+            const cap = Math.max(0, MAX_ATTACHMENTS - latest.current.photos.length);
 
             return [
               ...current,
@@ -263,17 +265,9 @@ export function useAttachments({
     const taken = picked.slice(0, remaining);
     for (const file of picked.slice(remaining)) discardAttachment(file.uri);
     const kept: StagedFile[] = [];
-    let nextSlot = photos.length + pending.length;
-
     for (const file of taken) {
       if (file.mime.startsWith("image/")) {
-        addPhoto(
-          { source: undefined, uri: file.uri },
-          () => prepareImage(file.uri).finally(() => discardAttachment(file.uri)),
-          undefined,
-          nextSlot,
-        );
-        nextSlot += 1;
+        addPhoto({ kind: "file", uri: file.uri, prepare: () => prepareImage(file.uri) });
         continue;
       }
 
@@ -295,7 +289,7 @@ export function useAttachments({
 
     if (kept.length > 0) {
       updateFiles((current) => {
-        const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.photos);
+        const cap = Math.max(0, MAX_ATTACHMENTS - latest.current.photos.length);
 
         return [...current, ...kept].slice(0, cap);
       });
@@ -371,9 +365,9 @@ export function useAttachments({
   };
 
   const removePhoto = (id: string) => {
-    if (pending.some((item) => item.key === id)) {
-      dropped.current.add(id);
-      setPending((current) => current.filter((item) => item.key !== id));
+    flight.cancel(id);
+    if (queue.cancel(id)) {
+      setPending(queue.pending());
 
       return;
     }
@@ -396,7 +390,7 @@ export function useAttachments({
 
   return {
     photos,
-    files: stripFiles(files, exporting),
+    ...strip,
     pending,
     exporting,
     preparing: pending.length > 0 || exporting.length > 0,
@@ -438,9 +432,8 @@ export function useAttachments({
       await loadRecent();
     },
     mark: (photo: RecentPhoto): SourceMark => sourceMark(photo.id, selection),
-    order,
-    toggleRecent: (photo: RecentPhoto, from?: AttachmentFrame) => {
-      const toggle = toggleSource(photo.id, selection);
+    toggleRecent: (photo: RecentPhoto, from?: PhotoOrigin) => {
+      const toggle = toggleSource(photo.id, currentSelection());
 
       if (toggle.kind === "remove") {
         if (toggle.from === "photos") removePhoto(toggle.id);
@@ -458,13 +451,15 @@ export function useAttachments({
       }
 
       addPhoto(
-        { source: photo.id, uri: photo.id },
-        async () => prepareImage(await new Asset(photo.id).getUri()),
+        {
+          kind: "library",
+          uri: photo.id,
+          prepare: async () => prepareImage(await new Asset(photo.id).getUri()),
+        },
         from,
       );
     },
-    addPrepared: (prepared: PreparedImage) =>
-      addPhoto({ source: undefined, uri: prepared.uri }, () => Promise.resolve(prepared)),
+    addPrepared: (prepared: PreparedImage) => addPhoto({ kind: "prepared", uri: prepared.uri }),
     attachFiles: (picked: readonly PickedFile[]) => attachFiles(picked),
     pasteOffered,
     checkPasteboard,
@@ -509,8 +504,10 @@ export function useAttachments({
   };
 }
 
+/** The controls and state shared by the picker, tray and strip. */
 export type Attachments = ReturnType<typeof useAttachments>;
 
+/** Displays the native picker error when one is available. */
 export function errorText(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
 }

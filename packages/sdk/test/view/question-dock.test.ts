@@ -37,7 +37,12 @@ function requireView(drafts: readonly RequestDraft[]) {
   return view;
 }
 
-const advance: DockEvent = { kind: "advance", document: undefined };
+const advance: DockEvent = { kind: "advance" };
+
+const typed = (text: string): DockEvent => ({
+  kind: "document",
+  document: { text, selectionStart: text.length, selectionEnd: text.length },
+});
 
 test("Send waits on the last step until every question has an answer", () => {
   const first = play([{ kind: "select", label: "A" }]);
@@ -58,12 +63,7 @@ test("sending with a question unanswered is blocked, not sent empty", () => {
 });
 
 test("Send goes once every question has a choice or a typed answer", () => {
-  const typed = { text: "three", selectionStart: 5, selectionEnd: 5 };
-  const sent = play([
-    { kind: "select", label: "A" },
-    advance,
-    { kind: "document", document: typed },
-  ]);
+  const sent = play([{ kind: "select", label: "A" }, advance, typed("three")]);
 
   expect(sent.view.sendWaits).toBeUndefined();
   expect(stepDock(sent.view, [], advance).outcome).toEqual({
@@ -77,12 +77,48 @@ test("Send goes once every question has a choice or a typed answer", () => {
   ).toEqual({ kind: "send", answers: [["A"], ["Two"]] });
 });
 
-test("a typed answer passed with the send counts", () => {
-  const typed = { text: "ten", selectionStart: 3, selectionEnd: 3 };
+test("typing picks the typed answer, and a choice picked after it keeps the text", () => {
+  const own = play([typed("C")]);
 
-  expect(
-    play([{ kind: "select", label: "A" }, advance, { kind: "advance", document: typed }]).outcome,
-  ).toEqual({ kind: "send", answers: [["A"], ["ten"]] });
+  expect(own.view.ownChosen).toBe(true);
+  expect(own.view.answered).toEqual([true, false]);
+
+  const switched = play([typed("C"), { kind: "select", label: "A" }]);
+
+  expect(switched.view.ownChosen).toBe(false);
+  expect(switched.view.document.text).toBe("C");
+  expect(switched.view.chosen).toEqual(["A"]);
+
+  const back = play([typed("C"), { kind: "select", label: "A" }, { kind: "select-own" }]);
+
+  expect(back.view.ownChosen).toBe(true);
+  expect(back.view.chosen).toEqual([]);
+
+  const empty = play([{ kind: "select", label: "A" }, { kind: "select-own" }]);
+
+  expect(empty.view.ownChosen).toBe(false);
+  expect(empty.view.chosen).toEqual(["A"]);
+});
+
+test("a typed answer adds to the choices of a question that takes several", () => {
+  const several = play([
+    { kind: "select", label: "A" },
+    advance,
+    { kind: "select", label: "One" },
+    typed("Six"),
+    advance,
+  ]);
+
+  expect(several.view.ownChosen).toBe(true);
+  expect(several.outcome).toEqual({ kind: "send", answers: [["A"], ["One", "Six"]] });
+});
+
+test("sending what is answered leaves the rest empty, and needs one answer", () => {
+  expect(play([{ kind: "send-answered" }]).outcome).toEqual({ kind: "blocked" });
+  expect(play([{ kind: "select", label: "B" }, { kind: "send-answered" }]).outcome).toEqual({
+    kind: "send",
+    answers: [["B"], []],
+  });
 });
 
 test("dismissing needs no answer", () => {

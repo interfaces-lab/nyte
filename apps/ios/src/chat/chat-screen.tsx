@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { ChatAsksProvider } from "../answers/chat-asks.tsx";
+import { createPhotoReply, PhotoReply } from "../composer/photo-reply.ts";
 import { awaitingHost } from "../computers/host-status.ts";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
 import { useReduceTransparency } from "../ui/glass.tsx";
@@ -20,6 +22,7 @@ import { ChatTasksProvider } from "./chat-tasks.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
 
+/** Keeps each open chat and its draft scoped to its route. */
 export function ChatScreen({ chat }: { chat: IdChat }) {
   const focused = useIsFocused();
   const canGoBack = focused && router.canGoBack();
@@ -77,6 +80,7 @@ function ChatBody() {
 
 function ChatContent({ loading = false }: { loading?: boolean }) {
   const scroller = useMessageScroller();
+  const [reply] = useState(createPhotoReply);
   const { top } = useScreenInsets();
   const { paper } = useTheme();
   const opaque = useReduceTransparency();
@@ -84,38 +88,40 @@ function ChatContent({ loading = false }: { loading?: boolean }) {
 
   return (
     <html.div style={styles.screen}>
-      <MessageScrollerContext value={scroller}>
-        <ReadingColumn>
-          {loading ? <LateLoader label="Loading chat" /> : <Transcript />}
-        </ReadingColumn>
-        {opaque ? (
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: top,
-              backgroundColor: paper,
-            }}
-          />
-        ) : (
-          <ScrollEdgeView
-            edge="top"
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: headerHeight,
-              backgroundImage: `linear-gradient(180deg, ${paper}E6 0%, ${paper}BA 56%, ${paper}4D 80%, ${paper}00 100%)`,
-            }}
-          />
-        )}
-        <ChatDock />
-      </MessageScrollerContext>
+      <PhotoReply value={reply}>
+        <MessageScrollerContext value={scroller}>
+          <ReadingColumn>
+            {loading ? <LateLoader label="Loading chat" /> : <Transcript />}
+          </ReadingColumn>
+          {opaque ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: top,
+                backgroundColor: paper,
+              }}
+            />
+          ) : (
+            <ScrollEdgeView
+              edge="top"
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: headerHeight,
+                backgroundImage: `linear-gradient(180deg, ${paper}E6 0%, ${paper}BA 56%, ${paper}4D 80%, ${paper}00 100%)`,
+              }}
+            />
+          )}
+          <ChatDock />
+        </MessageScrollerContext>
+      </PhotoReply>
     </html.div>
   );
 }

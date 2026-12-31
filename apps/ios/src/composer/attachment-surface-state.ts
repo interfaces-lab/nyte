@@ -57,3 +57,10 @@ export function surfaceReducer(state: SurfaceState, action: SurfaceAction): Surf
 export function busyHandoff(task: SurfaceTask | undefined): Handoff | undefined {
   return task?.kind === "asking" ? task.handoff : undefined;
 }
+
+/** Measures the grid in the open panel, independent of the menu's animated scale. */
+export function photoGrid(width: number, gap: number) {
+  const numColumns = 3;
+  const cellSize = (width - gap * (numColumns - 1)) / numColumns;
+  return { numColumns, cellSize, getFixedItemSize: () => cellSize };
+}

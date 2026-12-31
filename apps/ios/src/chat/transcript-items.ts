@@ -1,4 +1,4 @@
-import type { Unsent } from "@nyte-ai/sdk/connect";
+import type { OutboxFile, Unsent } from "@nyte-ai/sdk/connect";
 import type {
   CanvasDraftView,
   CanvasView,
@@ -18,15 +18,18 @@ import {
   earlierQueued,
   failureLine,
   failureNotice,
+  firstQuestionText,
   heldSince,
   holdsSteers,
   jobLine,
   mayHoldIslands,
   parseTimestampMs,
   PLANNING_LABEL,
+  questionCall,
   replySegments,
   runFailure,
   runIsActive,
+  startsWithQuestion,
   stepGroupLine,
   toolStatus,
   turnGroupKey,
@@ -76,6 +79,8 @@ export type TranscriptRow =
       readonly text: string;
       readonly clipped: number | undefined;
       readonly files: readonly StoreFile[];
+      readonly outboxFiles?: readonly OutboxFile[];
+      readonly arriving?: true;
       readonly delivery: UserDelivery;
       readonly waiting?: Waiting;
       readonly queuedBefore?: IdEntry;
@@ -260,13 +265,18 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
       view.run?.error,
     );
   }
-  if (!view.lastOfRun) return replied ? undefined : steeredWords(view);
+  if (replied) return undefined;
+  if (view.run?.status === "completed") {
+    const question = questionCall(view.parts.at(-1));
+    if (question !== undefined) {
+      return words("done", "Asked a question", firstQuestionText(question.args));
+    }
+  }
+  if (!view.lastOfRun) return steeredWords(view);
   const worked =
     view.groups.some((group) => group.kind === "step" || group.kind === "agents") ||
     (view.turn.work.calls ?? 0) > 0;
-  return !replied && worked && view.run !== undefined
-    ? words("done", "Finished without a reply")
-    : undefined;
+  return worked && view.run !== undefined ? words("done", "Finished without a reply") : undefined;
 }
 
 const EARLIER_ROW: TranscriptRow = { kind: "earlier", id: "earlier" };
@@ -412,16 +422,23 @@ function turnRows(
 } {
   const rows: TranscriptRow[] = [];
   const shown = replyGroup(view);
-  const replies = view.state === "completed" ? runReplies(view, runs) : undefined;
+  const earlierReplies = view.state === "completed" ? runReplies(view, runs) : undefined;
+  let replied = false;
   for (let i = 0; i < view.groups.length; i += 1) {
     const group = view.groups[i];
     if (group === undefined) continue;
+    const isReply =
+      group === shown ||
+      (view.state === "completed" &&
+        group.kind === "response" &&
+        startsWithQuestion(view.groups[i + 1]));
+    replied ||= isReply;
     for (const row of groupRows(group)) {
       if (
-        replies === undefined ||
-        group === shown ||
+        earlierReplies === undefined ||
+        isReply ||
         row.kind !== "answer" ||
-        replies.has(row.entry)
+        earlierReplies.has(row.entry)
       ) {
         rows.push(row);
       }
@@ -452,8 +469,7 @@ function turnRows(
     lead = working.words;
     stepGroup = working.stepGroup;
   } else {
-    const replied = shown !== undefined || /\S/u.test(answer?.text ?? "");
-    lead = endedWords(view, replied);
+    lead = endedWords(view, replied || /\S/u.test(answer?.text ?? ""));
   }
   if (lead !== undefined) {
     const work: WorkRow = {
@@ -503,7 +519,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
           : SENDING_DELIVERY;
     rows.push({
       kind: "user",
-      id: `inbox:${item.id}`,
+      id: item.files?.length ? `prompt:${item.id}` : `inbox:${item.id}`,
       entry: item.id,
       text: item.text,
       clipped: item.clipped,
@@ -529,11 +545,12 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
       if (message === undefined || landed.has(message.id)) continue;
       rows.push({
         kind: "user",
-        id: `outbox:${message.id}`,
+        id: message.files?.length ? `prompt:${message.id}` : `outbox:${message.id}`,
         entry: message.id,
         text: message.text,
         clipped: undefined,
         files: EMPTY_FILES,
+        outboxFiles: message.files,
         delivery:
           message.state === "refused"
             ? { kind: "refused", reason: message.error.message }
@@ -654,6 +671,8 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
         a.clipped === b.clipped &&
         a.waiting === b.waiting &&
         a.queuedBefore === b.queuedBefore &&
+        a.outboxFiles === b.outboxFiles &&
+        a.arriving === b.arriving &&
         sameDelivery(a.delivery, b.delivery) &&
         sameFiles(a.files, b.files)
       );
@@ -751,7 +770,17 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
       ) {
         return old;
       }
-      const next: TranscriptItem = { messageId: row.id, row, afterWork };
+      const arriving =
+        old === undefined &&
+        gen > 1 &&
+        row.kind === "user" &&
+        row.delivery.kind === "sending" &&
+        row.outboxFiles?.length;
+      const next: TranscriptItem = {
+        messageId: row.id,
+        row: arriving ? { ...row, arriving: true } : row,
+        afterWork,
+      };
       previous.set(row.id, next);
       return next;
     };

@@ -10,9 +10,13 @@ import type {
 import { cell } from "./live.ts";
 import type { Live } from "./live.ts";
 
+/** The queued or steering delivery requested by the sender. */
 export type Delivery = NonNullable<Params<"chats.send">["delivery"]>;
+
+/** The settings to apply when a message starts a chat. */
 export type CreateParams = Omit<Params<"chats.create">, "id">;
 
+/** A local copy and the same upload ID across retries. */
 export interface LocalFile {
   readonly kind: "local";
   readonly id: string;
@@ -20,13 +24,16 @@ export interface LocalFile {
   readonly uri: string;
 }
 
+/** An attachment already on the server. */
 export interface UploadedFile {
   readonly kind: "uploaded";
   readonly file: StoreFile;
 }
 
+/** An attachment at its current stage of delivery. */
 export type OutboxFile = LocalFile | UploadedFile;
 
+/** The caller supplies a local copy or a finished upload. */
 export type NewFile = Omit<LocalFile, "id"> | UploadedFile;
 
 interface Base {
@@ -36,27 +43,35 @@ interface Base {
   readonly files?: readonly OutboxFile[];
 }
 
+/** A persisted request to send or edit a message. */
 export type Saved =
   | (Base & { readonly kind: "send"; readonly delivery?: Delivery; readonly create?: CreateParams })
   | (Base & { readonly kind: "edit"; readonly entry: IdEntry });
 
+/** Persists each request until it lands or the owner discards it. */
 export interface OutboxStore {
   load(): readonly Saved[];
   save(saved: Saved): void;
   remove(id: IdEntry): void;
 }
 
-export type Upload = (request: {
-  readonly chat: IdChat;
-  readonly file: LocalFile;
-  readonly signal: AbortSignal;
-}) => Promise<StoreFile>;
+/** Transfers a local file, then releases it once the server reference is saved. */
+export interface Upload {
+  (request: {
+    readonly chat: IdChat;
+    readonly file: LocalFile;
+    readonly signal: AbortSignal;
+  }): Promise<StoreFile>;
+  stored?(file: LocalFile): void;
+}
 
+/** A message shown locally until the chat acknowledges it. */
 export type Unsent = Base & { readonly create?: CreateParams } & (
     | { readonly state: "sending" | "sent" }
     | { readonly state: "refused"; readonly error: ServerError }
   );
 
+/** Queues messages and exposes their current delivery state. */
 export interface Outbox extends Live<readonly Unsent[]> {
   send(
     input: Omit<Extract<Saved, { readonly kind: "send" }>, "kind" | "id" | "files"> & {
@@ -68,9 +83,12 @@ export interface Outbox extends Live<readonly Unsent[]> {
       readonly files?: readonly NewFile[];
     },
   ): IdEntry;
+  /** Requeues a refused request with its original ID and completed uploads. */
+  retry(id: IdEntry): void;
   discard(id: IdEntry): void;
 }
 
+/** Connects the outbox to the server, storage and file transfers. */
 export interface OutboxOptions {
   readonly call: Server["call"];
   readonly ready: () => Promise<unknown>;
@@ -82,6 +100,7 @@ export interface OutboxOptions {
 const FIRST_UPLOAD_RETRY_MS = 250;
 const LONGEST_UPLOAD_RETRY_MS = 5000;
 
+/** Retains queued requests for the lifetime of this store. */
 export function memoryOutbox(): OutboxStore {
   const kept = new Map<IdEntry, Saved>();
   return {
@@ -113,6 +132,7 @@ function waitMs(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Persists requests and each completed upload before continuing delivery. */
 export function createOutbox(options: OutboxOptions): Outbox {
   const { call, ready, signal, store = memoryOutbox(), upload } = options;
   const unsent = (saved: Saved): Unsent => ({
@@ -171,6 +191,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
       store.save(saved);
       next.saved = saved;
       next.unsent = unsent(saved);
+      upload?.stored?.(local);
       sync();
     }
   };
@@ -251,6 +272,13 @@ export function createOutbox(options: OutboxOptions): Outbox {
       add({ kind: "send", id: `entry_${crypto.randomUUID()}`, ...input, ...files(given) }),
     edit: ({ files: given, ...input }) =>
       add({ kind: "edit", id: `entry_${crypto.randomUUID()}`, ...input, ...files(given) }),
+    retry(id) {
+      const next = queue.get(id);
+      if (next?.unsent.state !== "refused") return;
+      next.unsent = unsent(next.saved);
+      sync();
+      void pump();
+    },
     discard(id) {
       store.remove(id);
       queue.delete(id);

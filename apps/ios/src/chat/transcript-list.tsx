@@ -18,6 +18,7 @@ import { createTranscriptItems } from "./transcript-items.ts";
 
 const NO_REPORTS: ReadonlySet<IdRun> = new Set();
 
+/** Renders the ordered transcript and follows read state while this chat is visible. */
 export function Transcript() {
   const insets = useScreenInsets();
   const active = useActiveChat();
@@ -28,6 +29,7 @@ export function Transcript() {
   const reading = useRef(false);
   const unread = useUnreadRow(active, looking);
   const reports = endedJobRuns(useChatTasks().jobs);
+  const latest = active.turns.at(-1);
   const items = select({
     turns: active.turns,
     runs: active.runs,
@@ -49,6 +51,7 @@ export function Transcript() {
   return (
     <MessageScroller
       chat={active.id}
+      workingTurn={active.fresh && latest?.working ? latest.turn.id : undefined}
       onAtEndChange={setAtEnd}
       data={items}
       getItemType={(item) => item.row.kind}

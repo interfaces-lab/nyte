@@ -32,6 +32,7 @@ import { InboxEmpty } from "./inbox-empty.tsx";
 import { chatNeed, NEED_TITLES } from "./needs.ts";
 import type { NeedItem } from "./needs.ts";
 import { PullSearchField, usePullSearch } from "./pull-search.tsx";
+import type { HomeListControls } from "./pull-search.tsx";
 import { useSessionActions } from "./session-actions.ts";
 import { SessionRow, sessionRowHeight } from "./session-row.tsx";
 import { sessionDetail } from "./sessions.ts";
@@ -41,23 +42,24 @@ const CHATS = "Chats";
 
 const SESSION_TEXT_START = space.gutter + providerTile.list.size + space.slot;
 
+/** Shows chats by folder or need, with pull-to-search on the home screen. */
 export function InboxList({
   inbox,
   actions,
   header,
   folds,
   grouping = "folders",
-  onPull,
+  home,
 }: {
   inbox: Inbox;
   actions: InboxActions;
   header?: ReactNode;
   folds?: { readonly folded: ReadonlySet<string>; readonly toggle: (key: string) => void };
   grouping?: "folders" | "chats";
-  onPull?: () => void;
+  home?: HomeListControls | undefined;
 }) {
   const scrollLayout = useScrollLayout({ extraBottom: space.turn });
-  const pull = usePullSearch(onPull);
+  const pull = usePullSearch(home);
   const { content, paging, filter, marks } = inbox;
   const sessionActions = useSessionActions(inbox.status);
   const lost =
@@ -87,6 +89,7 @@ export function InboxList({
       <AnimatedLegendList
         ref={list}
         key={JSON.stringify([filter.show, filter.project])}
+        onReady={home?.bar.reset}
         data={items}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.kind}

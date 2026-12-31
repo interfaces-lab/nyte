@@ -1,4 +1,13 @@
-import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import {
+  use,
+  useEffect,
+  useLayoutEffect,
+  useEffectEvent,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import type { StoreDelivery } from "@nyte-ai/sdk/server";
 import { EDIT_ENDED_NOTICES, textEditLost } from "@nyte-ai/sdk/view";
@@ -7,7 +16,7 @@ import { queuedSendCopy } from "../computers/host-status.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { stayingPhotos } from "./attachment-selection.ts";
+import { photosToSend } from "./attachment-selection.ts";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
 import type { Suggestion } from "./completions.ts";
 import {
@@ -29,19 +38,19 @@ import {
   useStagedPhotos,
   useTextEdit,
 } from "./drafts.ts";
+import { PhotoReply } from "./photo-reply.ts";
 import { useAttachments, errorText } from "./use-attachments.ts";
 
+/** Connects the active draft, attachments and commands to the composer controls. */
 export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
   const { connection, host, store } = useHost();
   const drawer = useDrawer();
   const chat = targetChat(target);
-  const answering = target.kind === "chat" ? target.answering : undefined;
   const [savedDraft, setDraft] = useChatDraft(chat);
   const [edit, setEdit] = useTextEdit(chat);
-  const draft = answering?.text ?? edit?.text ?? savedDraft;
+  const draft = edit?.text ?? savedDraft;
   const setText = (text: string) => {
-    if (answering !== undefined) answering.change(text);
-    else if (edit === undefined) setDraft(text);
+    if (edit === undefined) setDraft(text);
     else setEdit({ ...edit, text });
   };
   const staged = useStagedPhotos(chat);
@@ -68,7 +77,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     { folder: completionFolder(target) },
     draft,
     caret,
-    activeFocus && screenFocused && answering === undefined,
+    activeFocus && screenFocused,
   );
 
   const dictation = useDictation({
@@ -90,12 +99,31 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     files,
     updatePhotos: staged.update,
     updateFiles: stagedFiles.update,
-    idle: phase.kind === "idle" && answering === undefined,
+    idle: phase.kind === "idle",
     dispatch,
-    card,
   });
 
-  const staying = stayingPhotos(photos, attachments.leaving);
+  const reply = use(PhotoReply);
+  const canReply =
+    screenFocused &&
+    edit === undefined &&
+    !attachments.disabled &&
+    !attachments.preparing &&
+    attachments.leaving.size === 0;
+  const { update } = staged;
+  const { markUp } = attachments;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the viewer can only offer markup while this composer accepts a new attachment
+  useLayoutEffect(() => {
+    if (!canReply || reply === undefined) return;
+    return reply.registerAddCopy((original) => {
+      const id = randomUUID();
+      update((current) => [...current, { id, original }]);
+      markUp(id);
+    });
+  }, [canReply, reply, update, markUp]);
+
+  const outgoingPhotos = photosToSend(photos, attachments.leaving);
 
   const lost =
     chat !== undefined &&
@@ -128,7 +156,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const send = useSubmit({
     target,
     draft,
-    photos: staying,
+    photos: outgoingPhotos,
     files,
     edit,
     commands,
@@ -143,42 +171,25 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
   const submit = (how?: StoreDelivery) => {
     attachments.dismiss();
-
-    if (answering === undefined) {
-      attachments.finishRemovals();
-      send(how);
-    } else if (!answering.blocked && answering.waits === undefined) answering.submit();
+    attachments.finishRemovals();
+    send(how);
   };
 
-  const attached = staying.length + files.length;
+  const attached = outgoingPhotos.length + files.length;
   const preparing = attachments.preparing;
-  const hasContent =
-    answering === undefined
-      ? draft.trim() !== "" || attached > 0 || preparing || edit !== undefined
-      : draft.trim() !== "";
+  const hasContent = draft.trim() !== "" || attached > 0 || preparing || edit !== undefined;
   const blocked =
     hasContent && target.kind === "new" ? projectBlock(target.projects, host.name) : undefined;
-  const queued =
-    hasContent &&
-    blocked === undefined &&
-    away !== undefined &&
-    edit === undefined &&
-    answering === undefined;
-  const answerWaits = hasContent ? answering?.waits : undefined;
+  const queued = hasContent && blocked === undefined && away !== undefined && edit === undefined;
   const trailing = trailingAction({
     phase,
     hasContent,
     preparing,
-    blocked:
-      blocked !== undefined ||
-      edit?.saving === true ||
-      answering?.blocked === true ||
-      answerWaits !== undefined,
+    blocked: blocked !== undefined || edit?.saving === true,
     running,
     stop: stopControl,
     delivery,
-    editing: edit !== undefined && answering === undefined,
-    ...(answering === undefined ? {} : { answer: { last: answering.last } }),
+    editing: edit !== undefined,
   });
 
   const stop = () => {
@@ -204,15 +215,15 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     stopControl,
     status: composerStatus({
       state,
-      blocked: blocked ?? answerWaits,
+      blocked,
       queued: queued ? queuedSendCopy(host.name) : undefined,
       atLimit: attachments.remaining <= 0,
     }),
-    edit: answering === undefined ? edit : undefined,
+    edit,
     cancelEdit: () => {
       if (chat !== undefined) closeTextEdit(store.records, chat);
     },
-    chooses: running && edit === undefined && answering === undefined,
+    chooses: running && edit === undefined,
     expanded: activeFocus || hasContent || phase.kind !== "idle",
     field: {
       value: draft,
@@ -273,6 +284,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   };
 }
 
+/** Shared state of one composer. */
 export type ComposerModel = ReturnType<typeof useComposer>;
 
 function completionFolder(target: ComposerTarget): string | undefined {

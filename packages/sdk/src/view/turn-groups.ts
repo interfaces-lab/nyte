@@ -1,4 +1,4 @@
-import { QUESTION_TOOL } from "./ask-calls.ts";
+import { QUESTION_TOOL, questionCall } from "./ask-calls.ts";
 import type { TextPart, ThinkingPart, ToolPart, TurnPart } from "./step-parts.ts";
 
 export type StepPart = ThinkingPart | ToolPart;
@@ -39,6 +39,12 @@ export function transcriptSlot(part: TurnPart): TranscriptSlot {
     case "canvas":
       return { kind: "part", part };
   }
+}
+
+/** Checks for a question at the start of a step group or in a standalone part. */
+export function startsWithQuestion(group: TurnGroup | undefined): boolean {
+  const first = group?.kind === "part" ? group.part : group?.parts[0];
+  return questionCall(first) !== undefined;
 }
 
 type OpenGroup =

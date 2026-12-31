@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { setStringAsync } from "expo-clipboard";
 import type { SFSymbol } from "expo-symbols";
-import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
+import type { Connection, Outbox } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
 import {
   EDIT_ENDED_NOTICES,
@@ -12,8 +12,8 @@ import {
   wholeQueued,
   wholeSent,
 } from "@nyte-ai/sdk/view";
-import { takeBack } from "../composer/draft-records.ts";
-import { openTextEdit, returnToDraft } from "../composer/drafts.ts";
+import { moveRefusedToDraft, takeBack } from "../composer/draft-records.ts";
+import { openTextEdit } from "../composer/drafts.ts";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { discardAttachment } from "../media/files-picker.ts";
@@ -22,12 +22,14 @@ import type { KeyValue } from "../store/saved.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 import { useChatPresentation, useChatStructure } from "./active-chat.tsx";
+import { cachedAttachment } from "./reply-images.ts";
 import type { TranscriptRow } from "./transcript-items.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
 const STALE_INBOX = "This chat is still updating.";
 
+/** An action shared by a message's menu and accessibility controls. */
 export interface MessageChoice {
   readonly name: string;
   readonly label: string;
@@ -36,9 +38,10 @@ export interface MessageChoice {
   readonly run: () => void;
 }
 
+/** Returns the actions available at the message's current delivery stage. */
 export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
-  const { store } = useHost();
+  const { host, store } = useHost();
   const { connection } = chat;
   const { activeRun } = useChatStructure();
 
@@ -118,7 +121,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
         copy,
       );
     case "outbox":
-      return outboxChoices(row, chat.chat, connection, store.records, copy);
+      return outboxChoices(row, host.id, connection.outbox, store.records, copy);
     default: {
       const exhaustive: never = row.waiting;
 
@@ -199,19 +202,24 @@ function inboxChoices(
 
 function outboxChoices(
   row: UserRow,
-  chat: IdChat,
-  connection: Connection,
+  host: string,
+  outbox: Outbox,
   records: KeyValue,
   copy: readonly MessageChoice[],
 ): readonly MessageChoice[] {
-  const discard = (): Unsent | undefined => {
-    const unsent = connection.outbox.get().find((message) => message.id === row.entry);
+  const remove = () => {
+    const unsent = outbox.get().find((message) => message.id === row.entry);
+    if (unsent === undefined || unsent.state === "sent") return;
+    outbox.discard(row.entry);
+    for (const uri of localCopies(unsent.files)) discardAttachment(uri);
+    if (unsent.create !== undefined) router.back();
+  };
 
-    connection.outbox.discard(row.entry);
-    for (const uri of localCopies(unsent?.files)) discardAttachment(uri);
-    if (unsent?.create !== undefined) router.back();
-
-    return unsent;
+  const edit = () => {
+    const target = moveRefusedToDraft(records, outbox, row.entry, (chat, file) =>
+      cachedAttachment(host, chat, file),
+    );
+    if (target === "new") router.back();
   };
 
   return [
@@ -221,15 +229,13 @@ function outboxChoices(
             name: "edit",
             label: "Edit Message",
             systemImage: "pencil" as const,
-            run: () => {
-              const unsent = discard();
-              returnToDraft(records, unsent?.create === undefined ? chat : undefined, {
-                text: row.text,
-                files: (unsent?.files ?? []).flatMap((file) =>
-                  file.kind === "uploaded" ? [file.file] : [],
-                ),
-              });
-            },
+            run: edit,
+          },
+          {
+            name: "retry",
+            label: "Retry",
+            systemImage: "arrow.clockwise" as const,
+            run: () => outbox.retry(row.entry),
           },
         ]
       : []),
@@ -239,11 +245,12 @@ function outboxChoices(
       label: "Remove",
       systemImage: "trash" as const,
       destructive: true as const,
-      run: () => void discard(),
+      run: remove,
     },
   ];
 }
 
+/** Forks from a selected entry or from the latest turn. */
 export function useFork(): (entry?: IdEntry) => void {
   const chat = useChatPresentation();
 

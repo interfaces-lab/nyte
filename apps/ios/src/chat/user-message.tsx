@@ -3,6 +3,7 @@ import { css, html } from "react-strict-dom";
 import { shownText } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { queuedSendCopy } from "../computers/host-status.ts";
+import { Button } from "../ui/button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
@@ -10,24 +11,33 @@ import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.t
 import { useChatPresentation } from "./active-chat.tsx";
 import { HumanBubble } from "./bubble.tsx";
 import { useMessageChoices } from "./chat-actions.ts";
+import type { MessageChoice } from "./chat-actions.ts";
 import { MessageContextMenu } from "./message-context-menu.tsx";
+import { refusedUploadLabel } from "./message-photo-layout.ts";
 import { MessagePhotos } from "./message-photos.tsx";
 import type { TranscriptRow, UserDelivery } from "./transcript-items.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
+/** Shows the user's message, its attachments and recovery actions throughout delivery. */
 export function UserMessage({ row }: { row: UserRow }) {
   const presentation = useChatPresentation();
-  const label = deliveryLabel(row.delivery);
+  const label = deliveryLabel(row);
   const choices = useMessageChoices(row);
   const text = shownText(row.text);
 
   return (
     <Inset start="text" end="composer" align="end">
       <html.div style={styles.message}>
-        {row.files.length === 0 ? null : (
-          <MessagePhotos chat={presentation.chat} files={row.files} choices={choices} />
+        {row.files.length === 0 && !row.outboxFiles?.length ? null : (
+          <MessagePhotos
+            chat={presentation.chat}
+            files={row.files}
+            outboxFiles={row.outboxFiles}
+            arriving={row.arriving}
+            choices={choices}
+          />
         )}
         {row.text === "" ? null : (
           <MessageContextMenu choices={choices}>
@@ -53,19 +63,27 @@ export function UserMessage({ row }: { row: UserRow }) {
             </View>
           </MessageContextMenu>
         )}
-        {label === undefined ? null : <Delivery delivery={row.delivery} label={label} />}
+        {label === undefined ? null : (
+          <Delivery delivery={row.delivery} label={label} choices={choices} />
+        )}
       </html.div>
     </Inset>
   );
 }
 
-function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }) {
+function Delivery({
+  delivery,
+  label,
+  choices,
+}: {
+  delivery: UserDelivery;
+  label: string;
+  choices: readonly MessageChoice[];
+}) {
   const theme = useTheme();
   const hostName = useHost().host.name;
   const away = useChatPresentation().away;
-  const unsent = delivery.kind === "sending" || delivery.kind === "refused";
-
-  if (unsent && away !== undefined) {
+  if (delivery.kind === "sending" && away !== undefined) {
     return (
       <html.div style={styles.delivery}>
         <Glyph name="clock" size="chevron" tone="secondaryLabel" />
@@ -77,12 +95,18 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }
   }
 
   if (delivery.kind === "refused") {
+    const edit = choices.find((choice) => choice.name === "edit");
+    const retry = choices.find((choice) => choice.name === "retry");
     return (
-      <html.div role="alert" style={styles.delivery}>
-        <Glyph name="exclamationmark.circle.fill" size="chip" tone="errorInk" />
-        <Text size="base" tone="danger" tabular style={styles.deliveryText}>
-          {label}
-        </Text>
+      <html.div style={styles.refused}>
+        <html.div role="alert" style={styles.delivery}>
+          <Glyph name="exclamationmark.circle.fill" size="chip" tone="errorInk" />
+          <Text size="base" tone="danger" tabular style={styles.deliveryText}>
+            {label}
+          </Text>
+        </html.div>
+        {edit === undefined ? null : <Button onClick={edit.run}>{edit.label}</Button>}
+        {retry === undefined ? null : <Button onClick={retry.run}>{retry.label}</Button>}
       </html.div>
     );
   }
@@ -101,14 +125,14 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }
   );
 }
 
-function deliveryLabel(delivery: UserDelivery): string | undefined {
+function deliveryLabel({ delivery, outboxFiles }: UserRow): string | undefined {
   switch (delivery.kind) {
     case "sent":
       return undefined;
     case "sending":
       return "Sending…";
     case "refused":
-      return `Couldn't send · ${delivery.reason}`;
+      return `${refusedUploadLabel(outboxFiles) ?? "Couldn't send"} · ${delivery.reason}`;
     case "queued":
       return "Queued after this run";
     case "held":
@@ -136,6 +160,14 @@ const styles = css.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space.glyphLabel,
+  },
+  refused: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    maxWidth: "100%",
   },
   deliveryText: { flexShrink: 1, textAlign: "end" },
 });

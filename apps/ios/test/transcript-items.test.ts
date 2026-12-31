@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type {
   CanvasView,
   ChatsCard,
@@ -91,6 +92,72 @@ function buildWork(
 }
 
 describe("createTranscriptItems incremental derivation", () => {
+  it("keeps attachments in place through upload, refusal, retry, queueing and delivery", () => {
+    const select = createTranscriptItems();
+    const base: TranscriptSource = {
+      held: false,
+      unsent: [],
+      inbox: [],
+      turns: [],
+      runs: [],
+      parent: undefined,
+      earlier: false,
+      unread: undefined,
+      compacting: false,
+      fresh: true,
+    };
+    const id = "entry_photos";
+    const a = { kind: "local", id: "a", name: "a.jpg", uri: "file:///a.jpg" } as const;
+    const b = { kind: "local", id: "b", name: "b.jpg", uri: "file:///b.jpg" } as const;
+    const uploaded = {
+      kind: "uploaded",
+      file: { name: "a.jpg", path: "/chat/a.jpg", mime: "image/jpeg", size: 20 },
+    } as const;
+    const sending = { id, chat: "chat_1", text: "", state: "sending", files: [a, b] } as const;
+    select(base);
+    const first = select({ ...base, unsent: [sending] })[0];
+    expect(first?.row).toMatchObject({ waiting: "outbox", outboxFiles: [a, b], arriving: true });
+    const partial = { ...sending, files: [uploaded, b] };
+    const second = select({ ...base, unsent: [partial] })[0];
+    expect(second?.row).toMatchObject({ outboxFiles: [uploaded, b] });
+    expect(second?.messageId).toBe(first?.messageId);
+    expect(select({ ...base, unsent: [partial] })[0]).toBe(second);
+    const refused = {
+      ...partial,
+      state: "refused",
+      error: new ServerError("bad_request", "Too large"),
+    } as const;
+    expect(select({ ...base, unsent: [refused] })[0]?.row).toMatchObject({
+      delivery: { kind: "refused", reason: "Too large" },
+      outboxFiles: [uploaded, b],
+    });
+    expect(select({ ...base, unsent: [partial] })[0]?.messageId).toBe(first?.messageId);
+    const files = [uploaded.file, { ...uploaded.file, name: "b.jpg", path: "/chat/b.jpg" }];
+    const sent = {
+      ...sending,
+      state: "sent",
+      files: files.map((file) => ({ kind: "uploaded" as const, file })),
+    } as const;
+    expect(select({ ...base, unsent: [sent] })[0]?.row).toMatchObject({ outboxFiles: sent.files });
+    const inbox: StoreItem[] = [{ id, delivery: "queue", text: "", files }];
+    expect(select({ ...base, unsent: [sent], inbox })).toMatchObject([
+      { messageId: first?.messageId, row: { waiting: "inbox", files } },
+    ]);
+    const turns = [makeTurn(0, { id, text: "", files })];
+    const runs = [makeRun(0)];
+    const landed = select({
+      ...base,
+      unsent: [sent],
+      runs,
+      turns: transcriptTurns({ turns, runs, work: buildWork(turns, new Map()), live: undefined }),
+    });
+    expect(landed.filter((item) => item.row.kind === "user")).toMatchObject([
+      { messageId: first?.messageId, row: { files, delivery: { kind: "sent" } } },
+    ]);
+    const restored = createTranscriptItems()({ ...base, unsent: [sending] })[0]?.row;
+    expect(restored?.kind === "user" && restored.arriving).toBeFalsy();
+  });
+
   it("reuses exact TranscriptItem references for unchanged turns and rows while the latest turn streams", () => {
     const select = createTranscriptItems();
     const turns = Array.from({ length: 20 }, (_, i) =>
@@ -417,6 +484,80 @@ describe("what waits, and what an agent says by itself", () => {
       { text: "report", cut: { entry: "entry_report", part: 0 } },
       { text: "second", cut: undefined },
       { text: "done" },
+    ]);
+  });
+
+  const nativeQuestion = makeStep("call:ask", 3, {
+    name: "ask_question",
+    label: "ask_question",
+    tool: undefined,
+    input: {
+      questions: [{ question: "Which branch?", options: ["main", "dev"], is_multi_select: false }],
+    },
+    result: "entry_result",
+    outcome: "unknown",
+  });
+
+  it("shows a finished question without a reply as asked, even when its input is missing", () => {
+    const turns = [makeTurn(0, { answer: undefined })];
+    const asked = { tone: "done", lead: "Asked a question" };
+    expect(rows({ turns, steps: [nativeQuestion] }).slice(2)).toMatchObject([
+      { kind: "work", words: { ...asked, detail: "· Which branch?" } },
+    ]);
+    const clipped = { ...nativeQuestion, input: undefined };
+    expect(rows({ turns, steps: [clipped] }).slice(2)).toMatchObject([
+      { kind: "work", words: { ...asked, detail: undefined } },
+    ]);
+  });
+
+  it("keeps the explanation instead of an empty reply status when a native question has no known result", () => {
+    const shown = rows({
+      turns: [makeTurn(0, { answer: undefined })],
+      steps: [said("why", 2, { text: "Both branches contain the fix." }), nativeQuestion],
+    });
+
+    expect(shown.slice(2)).toMatchObject([
+      {
+        kind: "answer",
+        text: "Both branches contain the fix.",
+        activity: turn.id,
+        streaming: false,
+      },
+    ]);
+  });
+
+  it("keeps the explanation before an answered question and the final reply, not ordinary updates", () => {
+    const shown = rows({
+      steps: [
+        said("looking", 2),
+        makeStep("read", 3),
+        said("why", 5, { text: "Both branches contain the fix." }),
+        makeStep("call:ask", 6, {
+          name: "question",
+          label: "question",
+          tool: { kind: "ask", title: "Ask" },
+          input: { questions: [{ header: "Branch", question: "Which branch?" }] },
+          result: "entry_result",
+          text: "Which branch?: main",
+        }),
+        said("answer_0", 10, { text: "Answer 0" }),
+      ],
+    });
+
+    expect(shown.slice(2)).toMatchObject([
+      { kind: "answer", text: "Both branches contain the fix." },
+      { kind: "answer", text: "Answer 0", activity: turn.id, fork: "entry_answer_0" },
+    ]);
+  });
+
+  it("still reports a completed run with only an update and an ordinary tool as having no reply", () => {
+    const shown = rows({
+      turns: [makeTurn(0, { answer: undefined })],
+      steps: [said("looking", 2), makeStep("read", 3, { outcome: "unknown" })],
+    });
+
+    expect(shown.slice(2)).toMatchObject([
+      { kind: "work", words: { lead: "Finished without a reply" } },
     ]);
   });
 

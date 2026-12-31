@@ -67,7 +67,6 @@ interface TrailingInput {
   stop: StopControl;
   delivery: Delivery;
   editing: boolean;
-  answer?: { readonly last: boolean };
 }
 
 export function trailingAction(input: TrailingInput): Trailing {
@@ -77,11 +76,7 @@ export function trailingAction(input: TrailingInput): Trailing {
 }
 
 function mainAction(input: TrailingInput): MainAction {
-  const label = input.editing
-    ? "Save message"
-    : input.answer !== undefined
-      ? answerLabel(input.answer.last)
-      : sendLabel(input.running, input.delivery);
+  const label = input.editing ? "Save message" : sendLabel(input.running, input.delivery);
 
   switch (input.phase.kind) {
     case "dictating":
@@ -102,10 +97,6 @@ function mainAction(input: TrailingInput): MainAction {
   }
 
   return { kind: "dictate", disabled: input.preparing };
-}
-
-function answerLabel(last: boolean): string {
-  return last ? "Send answer" : "Next question";
 }
 
 function sendLabel(running: boolean, delivery: Delivery): string {

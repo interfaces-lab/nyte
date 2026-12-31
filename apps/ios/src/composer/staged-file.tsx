@@ -21,6 +21,7 @@ const POSTER = STRIP.thumb - space.control * 2;
 
 const PREPARING_OPACITY = 0.55;
 
+/** Shows an attachment and the progress of a video export. */
 export function StagedFileChip({
   file,
   disabled,
@@ -113,7 +114,7 @@ function describe(file: StripFile): { label: string; meta: string } {
     return { label: `${file.name}, preparing`, meta: `Preparing · ${percent}` };
   }
 
-  const size = formatBytes(file.size);
+  const size = file.size === undefined ? "On this iPhone" : formatBytes(file.size);
 
   if (!needsVideoExport(file.mime)) {
     return { label: `Attached file ${file.name}, ${size}`, meta: size };

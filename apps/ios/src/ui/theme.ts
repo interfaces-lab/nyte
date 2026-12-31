@@ -286,6 +286,8 @@ export const cards = {
   questionInset: 10,
 } as const;
 
+export const questionProgress = { segment: 20, thickness: 4, gap: 3 } as const;
+
 export const commandPanel = {
   height: 456,
   maxWidth: 560,

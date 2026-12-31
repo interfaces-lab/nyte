@@ -18,6 +18,7 @@ import { haptic } from "../ui/haptics.ts";
 import { useTheme, sizes, radii, textTones } from "../ui/theme.ts";
 import { ATTACHMENT_SURFACE } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
+import { photoGrid } from "./attachment-surface-state.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { VideoBadge } from "./video-badge.tsx";
 import { Text } from "@nyte-ai/ui/text";
@@ -165,6 +166,7 @@ function measureCell(cell: ViewInstance | undefined): Promise<AttachmentFrame | 
   });
 }
 
+/** Records a selection immediately while its thumbnail is being measured. */
 export function AttachmentPhotoGrid({
   photos,
   width,
@@ -176,23 +178,23 @@ export function AttachmentPhotoGrid({
   const cells = useRef(new Map<string, ViewInstance>());
   const order = attachments.order;
   const full = attachments.disabled;
-  const cellSize = (width - GAP * 2) / 3;
+  const { cellSize, numColumns, getFixedItemSize } = photoGrid(width, GAP);
 
   const register = (id: string, cell: ViewInstance | null) => {
     if (cell === null) cells.current.delete(id);
     else cells.current.set(id, cell);
   };
 
-  const toggle = async (photo: RecentPhoto) => {
+  const toggle = (photo: RecentPhoto) => {
     haptic("selection");
 
-    if (order.has(photo.id)) {
+    if (order.has(photo.id) || photo.kind === "video") {
       attachments.toggleRecent(photo);
 
       return;
     }
 
-    attachments.toggleRecent(photo, await measureCell(cells.current.get(photo.id)));
+    attachments.toggleRecent(photo, measureCell(cells.current.get(photo.id)));
   };
 
   return (
@@ -200,8 +202,9 @@ export function AttachmentPhotoGrid({
       data={photos}
       extraData={order}
       keyExtractor={(photo) => photo.id}
-      numColumns={3}
-      estimatedItemSize={cellSize + GAP}
+      numColumns={numColumns}
+      estimatedItemSize={cellSize}
+      getFixedItemSize={getFixedItemSize}
       recycleItems
       drawDistance={600}
       style={frame.grid}
@@ -216,7 +219,7 @@ export function AttachmentPhotoGrid({
           selected={order.has(item.id)}
           order={order.get(item.id) ?? 0}
           disabled={full && !order.has(item.id)}
-          onToggle={(photo) => void toggle(photo)}
+          onToggle={toggle}
           onRegister={register}
         />
       )}

@@ -1,72 +1,126 @@
 import { useId, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
 import type { ViewInstance } from "react-native";
+import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
 import { useQueries } from "@tanstack/react-query";
+import type { OutboxFile } from "@nyte-ai/sdk/connect";
 import type { StoreFile } from "@nyte-ai/sdk/server";
 import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { opacities, radii, space, textStyles, tokens } from "../ui/theme.ts";
+import { useReadingColumn, useScreenInsets } from "../ui/layout.tsx";
+import { opacities, radii, sizes, space, textStyles, tokens } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import type { MessageChoice } from "./chat-actions.ts";
 import { MessageContextMenu } from "./message-context-menu.tsx";
+import { attachmentGroups, photoLayout, shownAsPhoto } from "./message-photo-layout.ts";
 import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
-import { ImageRemoved, attachmentQueryKey, loadAttachment } from "./reply-images.ts";
+import {
+  ImageRemoved,
+  attachmentQueryKey,
+  cachedAttachment,
+  loadAttachment,
+} from "./reply-images.ts";
 import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-const THUMB = 180;
+const MAX_GRID_WIDTH = 320;
 
 const FILE_CHIP = { height: 52, tile: 36 } as const;
 
+const sentFromComposer = FadeInDown.duration(240).reduceMotion(ReduceMotion.System);
+
+/** Shows each attachment in message order and keeps viewer positions stable as downloads finish. */
 export function MessagePhotos({
   chat,
-  files,
+  files: received,
+  outboxFiles,
+  arriving,
   choices,
 }: {
   chat: string;
   files: readonly StoreFile[];
+  outboxFiles?: readonly OutboxFile[] | undefined;
+  arriving?: true | undefined;
   choices: readonly MessageChoice[];
 }) {
   const { host } = useHost();
   const owner = useId();
   const thumbs = useRef(new Map<number, ViewInstance>());
-  const [viewing, setViewing] = useState<{ start: number; thumbnails: ThumbnailFrames }>();
+  const [viewing, setViewing] = useState<{
+    start: number;
+    thumbnails: ThumbnailFrames;
+    indexes: readonly number[];
+  }>();
   const [standIn, setStandIn] = useState<number>();
   const corner = radii.bubble;
+  const { width, margin } = useReadingColumn();
+  const { left, right } = useScreenInsets();
+  const available =
+    width -
+    sizes.textColumn -
+    space.turn -
+    Math.max(0, left - margin) -
+    Math.max(0, right - margin);
+  const gridWidth = Math.min(MAX_GRID_WIDTH, available);
+  const files = outboxFiles ?? received.map((file) => ({ kind: "uploaded" as const, file }));
+  const [startedHere] = useState(outboxFiles !== undefined);
+  const [measuredAspects, setMeasuredAspects] = useState<ReadonlyMap<number, number>>();
+  const photoPreviews = startedHere
+    ? files.map((entry) => {
+        if (!shownAsPhoto(entry)) return undefined;
+        if (entry.kind === "local") return entry.uri;
+        return cachedAttachment(host.id, chat, entry.file) ?? undefined;
+      })
+    : [];
 
   const loads = useQueries({
-    queries: files.map((file) => ({
+    queries: received.map((file) => ({
       queryKey: attachmentQueryKey(host.id, chat, file.path),
-      enabled: shownAsPhoto(file),
+      enabled: file.mime.startsWith("image/"),
       staleTime: Number.POSITIVE_INFINITY,
       retry: false,
       queryFn: () => loadAttachment({ host, chat, path: file.path, name: file.name }),
     })),
   });
 
-  const images = files.flatMap((file, at) =>
-    shownAsPhoto(file) && !loads[at].isError ? [at] : [],
-  );
-  const photos: ViewerPhoto[] = images.map((at) => ({
-    key: `${String(at)}:${files[at]?.path ?? ""}`,
-    uri: loads[at].data?.full,
-    name: files[at]?.name,
+  const aspectAt = (at: number) => {
+    const image = loads[at]?.data;
+    return image === undefined ? measuredAspects?.get(at) : image.width / image.height;
+  };
+
+  const photoIndexes =
+    viewing?.indexes ??
+    files.flatMap((file, at) => (shownAsPhoto(file) && !loads[at]?.isError ? [at] : []));
+  const photos: ViewerPhoto[] = photoIndexes.map((at) => ({
+    key: String(at),
+    uri: loads[at]?.data?.full ?? photoPreviews[at],
+    preview: loads[at]?.data?.display ?? photoPreviews[at],
+    aspect: aspectAt(at),
+    failed: loads[at]?.isError,
+    name: files[at]?.kind === "local" ? files[at].name : files[at]?.file.name,
     label: "Photo",
   }));
 
-  const measure = () =>
-    Promise.all(images.map((at) => measureFrame(thumbs.current.get(at), corner)));
+  const measureThumbnailFrames = () =>
+    Promise.all(photoIndexes.map((at) => measureFrame(thumbs.current.get(at), corner)));
 
-  const open = (order: number) => {
+  const openPhotoViewer = (order: number) => {
     if (viewing !== undefined || photos[order]?.uri === undefined) return;
-    void measure().then((thumbnails) => setViewing({ start: order, thumbnails }));
+    const fileIndex = photoIndexes[order];
+    void measureFrame(thumbs.current.get(fileIndex), corner).then((frame) =>
+      setViewing({
+        start: order,
+        indexes: photoIndexes,
+        thumbnails: photoIndexes.map((at) => (at === fileIndex ? frame : undefined)),
+      }),
+    );
   };
 
-  const preview = (file: StoreFile) =>
+  const previewFile = (file: StoreFile) =>
     void quickLookServerFile({
       url: attachmentFileUrl(host, chat, file.path),
       name: file.name,
@@ -88,23 +142,135 @@ export function MessagePhotos({
       choices.find((choice) => choice.name === nativeEvent.actionName)?.run();
     },
   };
-  const box = styles.box;
+
+  const photoTile = (at: number, w: number, h: number, count: number) => {
+    const entry = files[at];
+    const file = entry.kind === "local" ? entry : entry.file;
+    const load = loads[at];
+    const order = photoIndexes.indexOf(at);
+    const box = styles.box(w, h);
+    if (load?.error instanceof ImageRemoved) {
+      return (
+        <MessageContextMenu choices={choices}>
+          <Pressable
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={`${file.name} was removed to save space`}
+            {...actions}
+          >
+            <html.div style={[styles.tile, box]}>
+              <Text size="base" tone="secondary" tabular style={styles.name}>
+                Image removed to save space
+              </Text>
+            </html.div>
+          </Pressable>
+        </MessageContextMenu>
+      );
+    }
+
+    if (load?.isError) {
+      return (
+        <MessageContextMenu choices={choices}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${file.name} didn\u2019t load`}
+            accessibilityHint="Tries to load it again"
+            onPress={() => void load.refetch()}
+            {...actions}
+          >
+            {({ pressed }) => (
+              <html.div style={[styles.tile, pressed && styles.pressed, box]}>
+                <Glyph name="exclamationmark.triangle" size="row" />
+              </html.div>
+            )}
+          </Pressable>
+        </MessageContextMenu>
+      );
+    }
+
+    const display = load?.data?.display ?? photoPreviews[at];
+    if (display === undefined) {
+      return (
+        <View accessible accessibilityRole="image" accessibilityLabel={`${file.name}, loading`}>
+          <html.div style={[styles.tile, box]} />
+        </View>
+      );
+    }
+
+    return (
+      <MessageContextMenu choices={choices}>
+        <Pressable
+          ref={(view) => {
+            if (view !== null) thumbs.current.set(at, view);
+
+            return () => {
+              thumbs.current.delete(at);
+            };
+          }}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={
+            photoIndexes.length > 1
+              ? `Photo ${String(order + 1)} of ${String(photoIndexes.length)}`
+              : "Photo"
+          }
+          accessibilityHint="Opens it full screen"
+          onPress={() => openPhotoViewer(order)}
+          style={{
+            minWidth: sizes.target,
+            minHeight: sizes.target,
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+          {...actions}
+        >
+          <Image
+            accessibilityLabel={file.name}
+            source={{ uri: display }}
+            resizeMode="cover"
+            style={{
+              width: w,
+              height: h,
+              borderRadius: corner,
+              opacity: standIn === order ? 0 : 1,
+            }}
+            onLoad={
+              count === 1 && load?.data === undefined && !measuredAspects?.has(at)
+                ? ({ nativeEvent: { source } }) => {
+                    if (source.width > 0 && source.height > 0) {
+                      setMeasuredAspects((saved) =>
+                        new Map(saved).set(at, source.width / source.height),
+                      );
+                    }
+                  }
+                : undefined
+            }
+          />
+        </Pressable>
+      </MessageContextMenu>
+    );
+  };
 
   return (
-    <html.div style={styles.message}>
-      {files.map((file, at) => {
-        const load = loads[at];
-        const order = images.indexOf(at);
-
-        if (!shownAsPhoto(file)) {
+    <Animated.View
+      entering={arriving ? sentFromComposer : undefined}
+      style={{ alignItems: "flex-end", gap: space.tight }}
+    >
+      {attachmentGroups(files).map((group) => {
+        const at = group.start;
+        if (group.kind === "file") {
+          const entry = files[at];
+          const file = entry.kind === "local" ? entry : entry.file;
+          const onPress =
+            entry.kind === "uploaded" && outboxFiles === undefined
+              ? () => previewFile(entry.file)
+              : undefined;
           return (
-            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
             <MessageContextMenu key={at} choices={choices}>
               <Pressable
-                accessibilityRole="button"
+                accessibilityRole={onPress === undefined ? "text" : "button"}
                 accessibilityLabel={file.name}
-                accessibilityHint="Opens it in Quick Look"
-                onPress={() => preview(file)}
+                accessibilityHint={onPress === undefined ? undefined : "Opens it in Quick Look"}
+                onPress={onPress}
                 {...actions}
               >
                 {({ pressed }) => (
@@ -121,90 +287,31 @@ export function MessagePhotos({
             </MessageContextMenu>
           );
         }
-
-        if (load.error instanceof ImageRemoved) {
-          return (
-            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
-            <MessageContextMenu key={at} choices={choices}>
-              <Pressable
-                accessible
-                accessibilityRole="image"
-                accessibilityLabel={`${file.name} was removed to save space`}
-                {...actions}
-              >
-                <html.div style={[styles.tile, box]}>
-                  <Text size="base" tone="secondary" tabular style={styles.name}>
-                    Image removed to save space
-                  </Text>
-                </html.div>
-              </Pressable>
-            </MessageContextMenu>
-          );
-        }
-
-        if (load.isError) {
-          return (
-            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
-            <MessageContextMenu key={at} choices={choices}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${file.name} didn\u2019t load`}
-                accessibilityHint="Tries to load it again"
-                onPress={() => void load.refetch()}
-                {...actions}
-              >
-                {({ pressed }) => (
-                  <html.div style={[styles.tile, pressed && styles.pressed, box]}>
-                    <Glyph name="exclamationmark.triangle" size="row" />
-                  </html.div>
-                )}
-              </Pressable>
-            </MessageContextMenu>
-          );
-        }
-
-        if (load.data === undefined) {
-          return (
-            <View
-              // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
-              key={at}
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel={`${file.name}, loading`}
-            >
-              <html.div style={[styles.tile, styles.box]} />
-            </View>
-          );
-        }
-
+        const layout = photoLayout(group.count, gridWidth, space.tight, aspectAt(at));
         return (
-          // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
-          <MessageContextMenu key={at} choices={choices}>
-            <Pressable
-              ref={(view) => {
-                if (view !== null) thumbs.current.set(at, view);
-
-                return () => {
-                  thumbs.current.delete(at);
-                };
-              }}
-              accessibilityRole="imagebutton"
-              accessibilityLabel={
-                images.length > 1
-                  ? `Photo ${String(order + 1)} of ${String(images.length)}`
-                  : "Photo"
-              }
-              accessibilityHint="Opens it full screen"
-              onPress={() => open(order)}
-              {...actions}
-            >
-              <html.img
-                alt={file.name}
-                src={load.data.display}
-                style={[styles.photo, box, standIn === order && styles.standIn]}
-              />
-            </Pressable>
-          </MessageContextMenu>
+          <View
+            key={at}
+            style={{
+              width: Math.max(sizes.target, layout.width),
+              height: Math.max(sizes.target, layout.height),
+            }}
+          >
+            {layout.tiles.map((tile, index) => (
+              <View
+                // oxlint-disable-next-line react/no-array-index-key -- a sent message keeps its file order and may repeat the same file
+                key={at + index}
+                style={{
+                  position: "absolute",
+                  left: tile.x,
+                  top: tile.y,
+                  width: Math.max(sizes.target, tile.width),
+                  height: Math.max(sizes.target, tile.height),
+                }}
+              >
+                {photoTile(at + index, tile.width, tile.height, group.count)}
+              </View>
+            ))}
+          </View>
         );
       })}
       {viewing === undefined ? null : (
@@ -212,7 +319,7 @@ export function MessagePhotos({
           photos={photos}
           start={viewing.start}
           thumbnails={viewing.thumbnails}
-          measure={measure}
+          measure={measureThumbnailFrames}
           onStandIn={setStandIn}
           onClosed={() => {
             setViewing(undefined);
@@ -220,23 +327,12 @@ export function MessagePhotos({
           }}
         />
       )}
-    </html.div>
+    </Animated.View>
   );
 }
 
-function shownAsPhoto(file: StoreFile): boolean {
-  return file.mime.startsWith("image/");
-}
-
 const styles = css.create({
-  message: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    gap: space.tight,
-  },
-  box: { width: THUMB, height: THUMB, borderRadius: radii.bubble },
-  photo: { objectFit: "cover" },
+  box: (width: number, height: number) => ({ width, height, borderRadius: radii.bubble }),
   tile: {
     display: "flex",
     flexDirection: "column",
@@ -274,5 +370,4 @@ const styles = css.create({
   chipName: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   name: { textAlign: "center", lineClamp: 3 },
   pressed: { opacity: opacities.pressed },
-  standIn: { opacity: 0 },
 });

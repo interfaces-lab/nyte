@@ -15,6 +15,7 @@ import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { ComposerFoldProvider } from "./composer-fold.tsx";
 import { NO_FOLDER_KEY } from "./folder-groups.ts";
 import { HomeBar, homeBarReserve } from "./home-bar.tsx";
+import { createHomeBarScroll } from "./home-bar-scroll.ts";
 import { useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
@@ -23,6 +24,7 @@ import { InboxToolbar } from "./inbox-toolbar.tsx";
 
 const FOLDED_KEY = "home.folded";
 
+/** Shows the inbox or archive, keeping the home controls scoped to this screen. */
 export function InboxScreen({ show, composer = false }: { show: InboxShow; composer?: boolean }) {
   const shown = useIsFocused();
   const theme = useTheme();
@@ -32,6 +34,7 @@ export function InboxScreen({ show, composer = false }: { show: InboxShow; compo
   const [stored, saveFolded] = useMMKVString(FOLDED_KEY, useHost().store.data);
   const folded = new Set(stored?.split("\n"));
   const [project, setProject] = useState<IdWorkspace>();
+  const [bar] = useState(createHomeBarScroll);
   const inbox = useInbox({ search: "", project, show, seekMatches: shown });
 
   const actions = useInboxActions({
@@ -62,7 +65,7 @@ export function InboxScreen({ show, composer = false }: { show: InboxShow; compo
             }
           : undefined
       }
-      onPull={composer ? palette.show : undefined}
+      home={composer ? { search: palette.show, bar } : undefined}
     />
   );
   const page = (
@@ -95,6 +98,7 @@ export function InboxScreen({ show, composer = false }: { show: InboxShow; compo
       <ComposerFoldProvider>
         <ComposerTab>{page}</ComposerTab>
         <HomeBar
+          scroll={bar}
           width={width}
           folders={inbox.named}
           folder={project}

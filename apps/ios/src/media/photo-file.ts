@@ -12,6 +12,12 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 
 const DATA_URI = /^data:([^;,]+)(;[^,]*)?,(.*)$/su;
 
+/** Live Text analyzes only photos the viewer has already downloaded. */
+export function canReadPhotoText(uri: string | undefined, supported: boolean): boolean {
+  return supported && uri?.startsWith("file://") === true;
+}
+
+/** Gives a shared image a file name with the extension of its content type. */
 export function photoFileName(name: string | undefined, mime: string): string {
   const extension = EXTENSIONS[mime.toLowerCase()] ?? "jpg";
   const stem = (name ?? "")
@@ -22,6 +28,7 @@ export function photoFileName(name: string | undefined, mime: string): string {
   return `${stem === "" ? "Photo" : stem}.${extension}`;
 }
 
+/** Decodes a base64 image for export. */
 export function dataUriBytes(uri: string): { mime: string; bytes: Uint8Array } | undefined {
   const match = DATA_URI.exec(uri);
 

@@ -13,6 +13,24 @@ enum HostFileCache {
     return FileManager.default.fileExists(atPath: file.path) ? file : nil
   }
 
+  /// Keep the outbox image after its source folder is removed, without copying its bytes.
+  static func rememberUpload(_ source: URL, key: String, name: String, size: Int) {
+    let manager = FileManager.default
+    let folder = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("NyteAttachments", isDirectory: true)
+    guard source.isFileURL,
+      source.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/"),
+      let bytes = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    else { return }
+
+    // Only our 1568px preparations under the server's FitImage limit can bypass a download.
+    let prepared = source.lastPathComponent == "Photo.jpg" || source.lastPathComponent == "Photo.png"
+    let unchanged = prepared && bytes == size && bytes <= 3456 * 1024
+    guard let destination = try? entry(key: key, name: unchanged ? name : name + ".preview") else { return }
+    try? manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? manager.linkItem(at: source, to: destination)
+  }
+
   static func start(key: String, name: String) throws -> URL {
     let folder = try entry(key: key, name: name).deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

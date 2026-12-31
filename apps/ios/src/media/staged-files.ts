@@ -6,21 +6,24 @@ const about = {
   id: Type.String(),
   name: Type.String(),
   mime: Type.String(),
-  size: Type.Number(),
   source: Type.Optional(Type.String()),
   poster: Type.Optional(Type.String()),
   seconds: Type.Optional(Type.Number()),
+  uploadChat: Type.Optional(Type.String()),
 };
 
 const StagedFileSchema = Type.Union([
-  Type.Object({ ...about, uri: Type.String() }),
-  Type.Object({ ...about, path: Type.String() }),
+  Type.Object({ ...about, uri: Type.String(), size: Type.Optional(Type.Number()) }),
+  Type.Object({ ...about, path: Type.String(), size: Type.Number() }),
 ]);
 
+/** A draft file can still be local or already on the Mac. */
 export type StagedFile = Static<typeof StagedFileSchema>;
 
+/** Reads the saved attachment strip in display order. */
 export const parseStagedFiles = listParser(StagedFileSchema);
 
+/** Selects a file glyph when the composer has no preview. */
 export function fileSymbol(
   mime: string,
 ):

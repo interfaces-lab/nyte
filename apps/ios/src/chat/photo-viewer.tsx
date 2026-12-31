@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { use, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Image, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import {
@@ -11,7 +11,9 @@ import {
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDecay,
@@ -21,6 +23,11 @@ import Animated, {
 import type { SharedValue } from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
+import { photoAccess } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
+import { PhotoReply } from "../composer/photo-reply.ts";
+import { prepareImage } from "../media/attachments.ts";
+import { discardAttachment } from "../media/files-picker.ts";
+import { canReadPhotoText } from "../media/photo-file.ts";
 import { savePhoto, sharePhoto } from "../media/photo-export.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -40,25 +47,32 @@ import {
   doubleTapZoom,
   dragMode,
   fitFrame,
-  lerpFrame,
   pageOffset,
   panLimit,
+  photoCrop,
   pinchScale,
-  scaleFrame,
+  resizeZoom,
   settlePage,
+  viewerPages,
   zoomAbout,
 } from "./photo-viewer-geometry.ts";
 import type { DragMode, Frame, Point, Size, Zoom } from "./photo-viewer-geometry.ts";
 
+/** One gallery entry with optional cached dimensions and a smaller opening image. */
 export interface ViewerPhoto {
   readonly key: string;
   readonly uri: string | undefined;
+  readonly preview?: string | undefined;
+  readonly aspect?: number | undefined;
+  readonly failed?: boolean | undefined;
   readonly name: string | undefined;
   readonly label: string;
 }
 
+/** Thumbnails in viewer order, with missing frames for offscreen photos. */
 export type ThumbnailFrames = readonly (Frame | undefined)[];
 
+/** Measures the thumbnail in window coordinates when it is still mounted. */
 export function measureFrame(
   view: ViewInstance | null | undefined,
   radius: number,
@@ -109,25 +123,29 @@ interface ViewerMotion {
   readonly closing: SharedValue<boolean>;
 }
 
-export function PhotoViewer(props: {
+interface ViewerProps {
   photos: readonly ViewerPhoto[];
   start: number;
   thumbnails: ThumbnailFrames;
   measure: () => Promise<ThumbnailFrames>;
   onStandIn: (index: number | undefined) => void;
   onClosed: () => void;
-}) {
+}
+
+/** Presents a paged, zoomable photo viewer above its source thumbnails. */
+export function PhotoViewer(props: ViewerProps) {
   const [visible, setVisible] = useState(true);
-  const dismiss = () => setVisible(false);
-  const complete = () => {
+  const afterDismiss = useRef<() => void>(undefined);
+  const onDismiss = () => {
     props.onStandIn(undefined);
     props.onClosed();
+    afterDismiss.current?.();
   };
 
   return (
     <Modal
       visible={visible}
-      onDismiss={complete}
+      onDismiss={onDismiss}
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
@@ -139,7 +157,13 @@ export function PhotoViewer(props: {
             <DarkScheme>
               <WholeWindow>
                 <View pointerEvents={visible ? "auto" : "none"} style={StyleSheet.absoluteFill}>
-                  <ViewerBody {...props} onClosed={dismiss} />
+                  <ViewerBody
+                    {...props}
+                    onClosed={() => setVisible(false)}
+                    runAfterDismiss={(run) => {
+                      afterDismiss.current = run;
+                    }}
+                  />
                 </View>
               </WholeWindow>
             </DarkScheme>
@@ -157,20 +181,18 @@ function ViewerBody({
   measure,
   onStandIn,
   onClosed,
-}: {
-  photos: readonly ViewerPhoto[];
-  start: number;
-  thumbnails: ThumbnailFrames;
-  measure: () => Promise<ThumbnailFrames>;
-  onStandIn: (index: number | undefined) => void;
-  onClosed: () => void;
-}) {
+  runAfterDismiss,
+}: ViewerProps & { runAfterDismiss: (run: () => void) => void }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const root = useRef<ViewInstance>(null);
   const origin = useRef<Point>({ x: 0, y: 0 });
-  const opening = useRef({ placed: false, sized: photos[start]?.uri === undefined, begun: false });
+  const opening = useRef({
+    placed: false,
+    sized: photos[start]?.uri === undefined || thumbnails[start] === undefined,
+    begun: false,
+  });
   const [index, setIndex] = useState(start);
   const [interactive, setInteractive] = useState(false);
   const [chromeShown, setChromeShown] = useState(true);
@@ -178,7 +200,7 @@ function ViewerBody({
 
   const screen = useSharedValue<Size>({ width: 0, height: 0 });
   const frames = useSharedValue<Placed | null>(null);
-  const aspects = useSharedValue<readonly number[]>(photos.map(() => 0));
+  const aspects = useSharedValue<readonly number[]>(() => photos.map((photo) => photo.aspect ?? 0));
   const open = useSharedValue(0);
   const current = useSharedValue(start);
   const pager = useSharedValue(0);
@@ -215,7 +237,7 @@ function ViewerBody({
     Keyboard.dismiss();
   });
 
-  const placeFrames = (measured: ThumbnailFrames) => {
+  const setThumbnailFrames = (measured: ThumbnailFrames) => {
     frames.set(
       measured.map((frame) =>
         frame === undefined
@@ -225,16 +247,21 @@ function ViewerBody({
     );
   };
 
-  const remeasure = () => {
-    void measure().then(placeFrames, () => undefined);
+  const remeasureThumbnails = () => {
+    void measure().then(setThumbnailFrames, () => undefined);
   };
 
-  const opened = () => {
+  const onOpened = () => {
     setInteractive(true);
-    remeasure();
+    remeasureThumbnails();
   };
 
-  const begin = () => {
+  const onOpenAnimationEnd = (finished?: boolean) => {
+    "worklet";
+    if (finished === true) scheduleOnRN(onOpened);
+  };
+
+  const openWhenReady = () => {
     const state = opening.current;
 
     if (state.begun || !state.placed || !state.sized) return;
@@ -242,60 +269,75 @@ function ViewerBody({
 
     if (reduced) {
       open.set(1);
-      fade.set(
-        withTiming(1, crossfadeTiming, (finished) => {
-          "worklet";
-
-          if (finished === true) scheduleOnRN(opened);
-        }),
-      );
+      fade.set(withTiming(1, crossfadeTiming, onOpenAnimationEnd));
 
       return;
     }
 
     onStandIn(start);
-    open.set(
-      withSpring(1, MOTION.open, (finished) => {
-        "worklet";
-
-        if (finished === true) scheduleOnRN(opened);
-      }),
-    );
+    open.set(withSpring(1, MOTION.open, onOpenAnimationEnd));
   };
 
-  const place = (width: number, height: number) => {
-    screen.set({ width, height });
+  const resize = (size: Size) => {
+    "worklet";
+
+    const before = screen.get();
+    if (size.width === before.width && size.height === before.height) return;
+    screen.set(size);
+    if (before.width === 0 || before.height === 0 || closing.get()) return;
+
+    const zoom = resizeZoom(aspects.get()[current.get()] ?? 0, before, size, {
+      scale: scale.get(),
+      x: panX.get(),
+      y: panY.get(),
+    });
+    scale.set(zoom.scale);
+    panX.set(zoom.x);
+    panY.set(zoom.y);
+    pager.set(0);
+    dragX.set(0);
+    dragY.set(0);
+    mode.set("none");
+    pinching.set(false);
+  };
+
+  const onViewerLayout = (width: number, height: number) => {
+    scheduleOnUI(resize, { width, height });
     root.current?.measureInWindow((x, y) => {
       origin.current = { x, y };
 
-      if (opening.current.placed) return;
-      placeFrames(thumbnails);
+      if (opening.current.placed) {
+        remeasureThumbnails();
+        return;
+      }
+      setThumbnailFrames(thumbnails);
       opening.current.placed = true;
-      begin();
+      openWhenReady();
     });
   };
 
-  const sized = (at: number, width: number, height: number) => {
-    if (width <= 0 || height <= 0) return;
-    aspects.set(aspects.get().map((aspect, page) => (page === at ? width / height : aspect)));
+  const rememberAspect = (at: number, ratio: number) => {
+    "worklet";
 
-    if (at === start) {
-      opening.current.sized = true;
-      begin();
-    }
+    const currentAspects = aspects.get();
+    if (currentAspects[at] === ratio) return;
+    const next = currentAspects.slice();
+    next[at] = ratio;
+    aspects.set(next);
   };
 
-  const unsized = (at: number) => {
+  const onPhotoReady = (at: number, ratio?: number) => {
+    if (ratio !== undefined) scheduleOnUI(rememberAspect, at, ratio);
     if (at !== start) return;
     opening.current.sized = true;
-    begin();
+    openWhenReady();
   };
 
-  const turned = (next: number) => {
+  const onPageChanged = (next: number) => {
     setIndex(next);
 
     if (!reduced) onStandIn(next);
-    remeasure();
+    remeasureThumbnails();
   };
 
   const fitted = () => {
@@ -304,37 +346,44 @@ function ViewerBody({
     return fitFrame(aspects.get()[current.get()] ?? 0, screen.get());
   };
 
-  const done = (finished?: boolean) => {
+  const onCloseAnimationEnd = (finished?: boolean) => {
     "worklet";
 
     if (finished === true) scheduleOnRN(onClosed);
   };
 
-  const finish = (velocity: number) => {
+  const animateClose = (velocity: number) => {
     "worklet";
 
     closing.set(true);
+    cancelAnimation(pager);
+    cancelAnimation(scale);
+    cancelAnimation(panX);
+    cancelAnimation(panY);
+    cancelAnimation(dragX);
+    cancelAnimation(dragY);
     chrome.set(withTiming(0, MOTION.chrome));
 
     if (reduced) {
-      fade.set(withTiming(0, crossfadeTiming, done));
+      fade.set(withTiming(0, crossfadeTiming, onCloseAnimationEnd));
 
       return;
     }
 
-    open.set(withSpring(0, { ...MOTION.close, velocity }, done));
+    open.set(withSpring(0, { ...MOTION.close, velocity }, onCloseAnimationEnd));
   };
 
   const close = () => {
     if (closing.get()) return;
+    opening.current.begun = true;
     closing.set(true);
     setInteractive(false);
     void measure().then(
       (measured) => {
-        placeFrames(measured);
-        finish(0);
+        setThumbnailFrames(measured);
+        animateClose(0);
       },
-      () => finish(0),
+      () => animateClose(0),
     );
   };
 
@@ -365,7 +414,7 @@ function ViewerBody({
       scale.set(1);
       panX.set(0);
       panY.set(0);
-      scheduleOnRN(turned, next);
+      scheduleOnRN(onPageChanged, next);
     }
 
     pager.set(withSpring(0, { ...MOTION.page, velocity }));
@@ -420,11 +469,20 @@ function ViewerBody({
 
       const translation = { x: event.translationX, y: event.translationY };
 
-      mode.set(
-        pinching.get() ? "pan" : dragMode(scale.get(), translation, event.numberOfPointers, count),
-      );
+      const chosen = pinching.get()
+        ? "pan"
+        : dragMode(scale.get(), translation, event.numberOfPointers, count);
+      mode.set(chosen);
+      if (chosen === "page") {
+        cancelAnimation(pager);
+        dragStart.set({ x: translation.x - pager.get(), y: translation.y });
+      } else if (chosen === "dismiss") {
+        cancelAnimation(dragX);
+        cancelAnimation(dragY);
+        dragStart.set({ x: translation.x - dragX.get(), y: translation.y - dragY.get() });
+        scheduleOnRN(remeasureThumbnails);
+      }
       panStart.set({ x: panX.get() - translation.x, y: panY.get() - translation.y });
-      dragStart.set(translation);
     },
     onUpdate: (event) => {
       "worklet";
@@ -474,7 +532,7 @@ function ViewerBody({
       } else if (chosen === "dismiss") {
         if (!event.canceled && dismisses(dragY.get(), event.velocityY)) {
           scheduleOnRN(setInteractive, false);
-          finish(closeVelocity(event.velocityX, event.velocityY));
+          animateClose(closeVelocity(event.velocityX, event.velocityY));
 
           return;
         }
@@ -578,6 +636,7 @@ function ViewerBody({
   };
 
   const photo = photos[index];
+  const controlsVisible = chromeShown && interactive;
 
   return (
     <Animated.View
@@ -585,7 +644,7 @@ function ViewerBody({
       collapsable={false}
       accessibilityViewIsModal
       onAccessibilityEscape={close}
-      onLayout={(event) => place(event.nativeEvent.layout.width, event.nativeEvent.layout.height)}
+      onLayout={({ nativeEvent: { layout } }) => onViewerLayout(layout.width, layout.height)}
       style={[StyleSheet.absoluteFill, rootStyle]}
     >
       <Animated.View
@@ -608,27 +667,35 @@ function ViewerBody({
           }
           style={StyleSheet.absoluteFill}
         >
-          {photos.map((page, at) => (
+          {viewerPages(photos, index).map(({ photo: page, at }) => (
             <Page
               key={page.key}
               photo={page}
               at={at}
               motion={motion}
-              onSize={sized}
-              onFailure={unsized}
+              selected={interactive && index === at}
+              onReady={onPhotoReady}
             />
           ))}
         </Animated.View>
       </GestureDetector>
       <Animated.View
-        pointerEvents={chromeShown && interactive ? "box-none" : "none"}
-        accessibilityElementsHidden={!chromeShown}
-        importantForAccessibility={chromeShown ? "auto" : "no-hide-descendants"}
+        pointerEvents={controlsVisible ? "box-none" : "none"}
+        accessibilityElementsHidden={!controlsVisible}
+        importantForAccessibility={controlsVisible ? "auto" : "no-hide-descendants"}
         style={[frame.chrome, { paddingTop: insets.top }, chromeStyle]}
       >
         <Bar justify="between">
           <GlassButton label="Close" systemImage="xmark" iconOnly onPress={close} />
-          {photo === undefined ? null : <PhotoActions photo={photo} />}
+          {photo === undefined ? null : (
+            <PhotoActions
+              photo={photo}
+              onReply={(run) => {
+                runAfterDismiss(run);
+                close();
+              }}
+            />
+          )}
         </Bar>
       </Animated.View>
     </Animated.View>
@@ -639,90 +706,163 @@ function Page({
   photo,
   at,
   motion,
-  onSize,
-  onFailure,
+  selected,
+  onReady,
 }: {
   photo: ViewerPhoto;
   at: number;
   motion: ViewerMotion;
-  onSize: (at: number, width: number, height: number) => void;
-  onFailure: (at: number) => void;
+  selected: boolean;
+  onReady: (at: number, aspect?: number) => void;
 }) {
-  const theme = useTheme();
-  const [failed, setFailed] = useState(false);
-  const { screen, frames, aspects, open, current, pager, scale, panX, panY, dragX, dragY } = motion;
-  const closing = motion.closing;
+  const {
+    screen,
+    frames,
+    aspects,
+    open,
+    current,
+    pager,
+    scale,
+    panX,
+    panY,
+    dragX,
+    dragY,
+    closing,
+  } = motion;
+  const fit = useDerivedValue(() => fitFrame(aspects.get()[at] ?? 0, screen.get()));
+  const layout = useAnimatedStyle(() => {
+    const { x, y, width, height } = fit.get();
+    return { left: x, top: y, width, height };
+  });
+  const crop = useDerivedValue(() =>
+    photoCrop(fit.get(), frames.get()?.[at] ?? null, current.get() === at ? open.get() : 1),
+  );
 
   const style = useAnimatedStyle(() => {
     const size = screen.get();
     const page = current.get();
-    const fit = fitFrame(aspects.get()[at] ?? 0, size);
     const shift = (at - page) * (size.width + VIEWER.pageGap) + pager.get();
 
     if (at !== page) {
       const settled = open.get() >= 1 && !closing.get() && dragX.get() === 0 && dragY.get() === 0;
-
       return {
-        left: fit.x,
-        top: fit.y,
-        width: fit.width,
-        height: fit.height,
         borderRadius: 0,
         opacity: settled ? 1 : 0,
-        transform: [{ translateX: shift }, { translateY: 0 }, { scale: 1 }],
+        transform: [{ translateX: shift }, { translateY: 0 }, { scaleX: 1 }, { scaleY: 1 }],
       };
     }
 
     const placed = frames.get();
-    const thumbnail = placed?.[at] ?? null;
     const progress = open.get();
-    const shown = lerpFrame(thumbnail ?? scaleFrame(fit, VIEWER.enterScale), fit, progress);
+    const shown = crop.get();
     const shrink = 1 - VIEWER.dragShrink * dismissProgress(dragY.get(), size.height);
+    const zoom = 1 + (scale.get() * shrink - 1) * progress;
 
     return {
-      left: shown.x,
-      top: shown.y,
-      width: shown.width,
-      height: shown.height,
       borderRadius: shown.radius,
-      opacity: placed === null ? 0 : thumbnail === null ? progress : 1,
+      opacity: placed === null ? 0 : placed[at] == null ? progress : 1,
       transform: [
-        { translateX: shift + (panX.get() + dragX.get()) * progress },
-        { translateY: (panY.get() + dragY.get()) * progress },
-        { scale: 1 + (scale.get() * shrink - 1) * progress },
+        { translateX: shown.x + (shift + panX.get() + dragX.get()) * progress },
+        { translateY: shown.y + (panY.get() + dragY.get()) * progress },
+        { scaleX: zoom * shown.widthScale },
+        { scaleY: zoom * shown.heightScale },
       ],
     };
   });
 
+  const image = useAnimatedStyle(() => ({
+    transform: [{ scaleX: crop.get().imageX }, { scaleY: crop.get().imageY }],
+  }));
+
   return (
-    <Animated.View pointerEvents="none" style={[frame.photo, style]}>
-      {photo.uri === undefined ? (
-        <View style={frame.center}>
-          <Loader size={iconSizes.row} color={theme.secondaryLabel} />
-        </View>
-      ) : failed ? (
-        <View style={frame.center}>
-          <Glyph name="photo.badge.exclamationmark" size="row" />
-        </View>
-      ) : (
-        <Image
-          source={{ uri: photo.uri }}
-          resizeMode="cover"
-          style={StyleSheet.absoluteFill}
-          onLoad={(event) =>
-            onSize(at, event.nativeEvent.source.width, event.nativeEvent.source.height)
-          }
-          onError={() => {
-            setFailed(true);
-            onFailure(at);
-          }}
-        />
-      )}
+    <Animated.View pointerEvents="none" style={[frame.photo, layout, style]}>
+      <Animated.View style={[StyleSheet.absoluteFill, image]}>
+        <PageImage photo={photo} selected={selected} onReady={(aspect) => onReady(at, aspect)} />
+      </Animated.View>
     </Animated.View>
   );
 }
 
-function PhotoActions({ photo }: { photo: ViewerPhoto }) {
+function PageImage({
+  photo,
+  selected,
+  onReady,
+}: {
+  photo: ViewerPhoto;
+  selected: boolean;
+  onReady: (aspect?: number) => void;
+}) {
+  const theme = useTheme();
+  const [source, setSource] = useState<"preview" | "fallback" | "failed" | "fading" | "original">(
+    "preview",
+  );
+  const opacity = useSharedValue(0);
+  const originalStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  const uri = source === "fallback" ? photo.uri : (photo.preview ?? photo.uri);
+
+  if (photo.failed || source === "failed") {
+    return (
+      <View style={frame.center}>
+        <Glyph name="photo.badge.exclamationmark" size="row" />
+      </View>
+    );
+  }
+  if (uri === undefined) {
+    return (
+      <View style={frame.center}>
+        <Loader size={iconSizes.row} color={theme.secondaryLabel} />
+      </View>
+    );
+  }
+  return (
+    <>
+      {source === "original" ? null : (
+        <Image
+          source={{ uri }}
+          resizeMode="cover"
+          style={StyleSheet.absoluteFill}
+          onLoad={(event) => {
+            const { width, height } = event.nativeEvent.source;
+            onReady(photo.aspect ?? (width > 0 && height > 0 ? width / height : undefined));
+          }}
+          onError={() => {
+            if (uri !== photo.uri && photo.uri !== undefined) {
+              setSource("fallback");
+              return;
+            }
+            setSource("failed");
+            onReady();
+          }}
+        />
+      )}
+      {photo.uri !== undefined && uri !== photo.uri && (source !== "preview" || selected) ? (
+        <Animated.Image
+          source={{ uri: photo.uri }}
+          resizeMode="cover"
+          style={[StyleSheet.absoluteFill, originalStyle]}
+          onLoad={() => {
+            setSource("fading");
+            opacity.set(
+              withTiming(1, crossfadeTiming, (finished) => {
+                "worklet";
+                if (finished) scheduleOnRN(setSource, "original");
+              }),
+            );
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function PhotoActions({
+  photo,
+  onReply,
+}: {
+  photo: ViewerPhoto;
+  onReply: (run: () => void) => void;
+}) {
+  const reply = use(PhotoReply);
   const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const uri = photo.uri;
@@ -768,6 +908,21 @@ function PhotoActions({ photo }: { photo: ViewerPhoto }) {
 
   return (
     <View style={frame.actions}>
+      {reply !== undefined && uri?.startsWith("file://") ? (
+        <ReplyAction reply={reply} uri={uri} onReply={onReply} />
+      ) : null}
+      {uri !== undefined && canReadPhotoText(uri, photoAccess.liveTextSupported) ? (
+        <GlassButton
+          label="Live Text"
+          systemImage="text.viewfinder"
+          iconOnly
+          onPress={() => {
+            void photoAccess
+              .showLiveText(uri)
+              .catch(() => Alert.alert("Couldn’t Open Live Text", "Try again."));
+          }}
+        />
+      ) : null}
       <GlassButton
         label="Share"
         systemImage="square.and.arrow.up"
@@ -783,6 +938,35 @@ function PhotoActions({ photo }: { photo: ViewerPhoto }) {
         onPress={save}
       />
     </View>
+  );
+}
+
+function ReplyAction({
+  reply,
+  uri,
+  onReply,
+}: {
+  reply: NonNullable<React.ContextType<typeof PhotoReply>>;
+  uri: string;
+  onReply: (run: () => void) => void;
+}) {
+  const available = useSyncExternalStore(reply.subscribe, reply.available);
+  if (!available) return null;
+  return (
+    <GlassButton
+      label="Add a copy to your reply and mark it up"
+      systemImage="pencil.tip.crop.circle"
+      iconOnly
+      onPress={() =>
+        onReply(() => {
+          void reply
+            .addCopy(() => prepareImage(uri), discardAttachment)
+            .catch(() => {
+              Alert.alert("Couldn’t Attach the Photo", "Try again.");
+            });
+        })
+      }
+    />
   );
 }
 

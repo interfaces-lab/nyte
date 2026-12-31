@@ -18,6 +18,13 @@ import {
   tokens,
   useTheme,
 } from "../ui/theme.ts";
+import type { HomeBarScroll } from "./home-bar-scroll.ts";
+
+/** Only the home list drives the command palette and the floating tools. */
+export interface HomeListControls {
+  readonly search: () => void;
+  readonly bar: HomeBarScroll;
+}
 
 const PULL_THRESHOLD = 88;
 
@@ -25,20 +32,30 @@ const FIELD_BLOCK = sizes.target + space.tight;
 
 const PULLING_OPACITY = 0.7;
 
-export function usePullSearch(onOpen: (() => void) | undefined) {
+/** Feeds scrolling and pull-to-search from the same gesture without changing the list insets. */
+export function usePullSearch(home: HomeListControls | undefined) {
   const pull = useSharedValue(0);
   const pulled = useRef(0);
   const armed = useRef(false);
 
-  if (onOpen === undefined) return undefined;
+  if (home === undefined) return undefined;
+  const { bar } = home;
+  const begin = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    bar.begin(nativeEvent.contentOffset.y);
+  };
 
   return {
     pull,
     scroll: {
       alwaysBounceVertical: true,
       scrollEventThrottle: 16,
+      onScrollBeginDrag: begin,
+      onMomentumScrollBegin: begin,
+      onMomentumScrollEnd: bar.end,
       onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        const distance = Math.max(0, -event.nativeEvent.contentOffset.y);
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+        bar.scroll(contentOffset.y, contentSize.height - layoutMeasurement.height);
+        const distance = Math.max(0, -contentOffset.y);
         const past = distance >= PULL_THRESHOLD;
 
         if (distance !== pulled.current) {
@@ -52,12 +69,14 @@ export function usePullSearch(onOpen: (() => void) | undefined) {
         if (past) haptic("light");
       },
       onScrollEndDrag: () => {
-        if (armed.current) onOpen();
+        bar.end();
+        if (armed.current) home.search();
       },
     },
   };
 }
 
+/** Reveals the search prompt as the person pulls past the top. */
 export function PullSearchField({ pull, top }: { pull: SharedValue<number>; top: number }) {
   const theme = useTheme();
   const reveal = useAnimatedStyle(() => {

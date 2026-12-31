@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   I18nManager,
   Pressable,
@@ -37,15 +37,13 @@ import {
   textStyles,
   textTones,
 } from "../ui/theme.ts";
-import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
 import { useComposerContext } from "./composer-context.ts";
-import { ADD, CAPSULE, FIELD, OPEN, STRIP, cardTop } from "./composer-geometry.ts";
+import { ADD, CAPSULE, FIELD, OPEN, cardTop } from "./composer-geometry.ts";
 import { WAVEFORM_LEVELS, formatElapsed, waveHeight } from "./dictation.ts";
+import { AttachmentStrip, FoldedDraft, useDraftStack } from "./draft-stack.tsx";
 import { HoldTray } from "./hold-tray.tsx";
-import { StagedFileChip } from "./staged-file.tsx";
-import { StagedThumb } from "./staged-thumb.tsx";
 import { TrailingActions } from "./trailing-action.tsx";
 
 const WAVE = { bar: 2, gap: 2 } as const;
@@ -64,6 +62,7 @@ const FIELD_INSET = (sizes.target - ADD.glyph - space.tight) / 2;
 
 const SLIDE = sizes.target + space.tight - FIELD_INSET;
 
+/** Keeps the composer field mounted through changes to the attachment surface and draft. */
 export function ComposerCapsule({
   placeholder,
   options,
@@ -126,6 +125,9 @@ export function ComposerCapsule({
   }, [screenFocused, busy]);
 
   const rest = fieldRestHeight(window.fontScale);
+  const input = useRef<TextInputInstance>(null);
+  const stack = useDraftStack(input, rest);
+  const { progress, height: stackHeight } = stack;
   const drop = space.control + (rest + SHRUNK) / 2;
   const open = useSharedValue(expanded ? 1 : 0);
   const pressed = useSharedValue(0);
@@ -159,9 +161,10 @@ export function ComposerCapsule({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- follows a draft, a dictation or a blur; focus springs it open before this render
   useLayoutEffect(() => follow(expanded), [expanded]);
 
-  const height = useDerivedValue(() =>
-    interpolate(open.get(), [0, 1], [rest, text.get() + controls.get()]),
-  );
+  const height = useDerivedValue(() => {
+    const full = interpolate(open.get(), [0, 1], [rest, text.get() + controls.get()]);
+    return full + (stackHeight - full) * progress.get();
+  });
 
   useAnimatedReaction(
     () => height.get(),
@@ -183,6 +186,10 @@ export function ComposerCapsule({
 
   const bodyStyle = useAnimatedStyle(() => ({ height: height.get() }));
 
+  const fade = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - progress.get() * 2) }));
+  const controlsStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: ((sizes.target - stackHeight) * progress.get()) / 2 }],
+  }));
   const fieldStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: interpolate(open.get(), [0, 1], [I18nManager.isRTL ? -SLIDE : SLIDE, 0]) },
@@ -190,7 +197,9 @@ export function ComposerCapsule({
   }));
 
   const optionsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(open.get(), [OPEN.optionsFrom, 1], [0, 1], Extrapolation.CLAMP),
+    opacity:
+      interpolate(open.get(), [OPEN.optionsFrom, 1], [0, 1], Extrapolation.CLAMP) *
+      (1 - progress.get()),
   }));
 
   const swell = (down: boolean) => {
@@ -232,31 +241,49 @@ export function ComposerCapsule({
       >
         <GlassSurface suppressed={panelSuppressed || folded}>
           <Animated.View style={[frame.inside, innerFadeStyle]}>
-            <AttachmentStrip />
+            <AttachmentStrip stack={stack} />
             <Animated.View style={[frame.body, bodyStyle]}>
               <Animated.View
                 onLayout={(event) => text.set(event.nativeEvent.layout.height)}
-                style={[frame.text, fieldStyle]}
+                accessibilityElementsHidden={stack.folded}
+                style={[frame.text, fieldStyle, fade]}
               >
                 {composer.dictation.recording ? <DictationLine /> : null}
-                <Field placeholder={placeholder} onPress={swell} onFocus={() => spring(true)} />
+                <Field
+                  input={input}
+                  placeholder={placeholder}
+                  onPress={swell}
+                  onFocus={() => {
+                    stack.onFocus();
+                    spring(true);
+                  }}
+                />
               </Animated.View>
-              <View
+              <Animated.View
                 pointerEvents="box-none"
                 onLayout={(event) => controls.set(event.nativeEvent.layout.height)}
-                style={[frame.controls, largeText && frame.controlsLarge]}
+                style={[frame.controls, largeText && frame.controlsLarge, controlsStyle]}
               >
-                <AddButton />
                 <Animated.View
-                  pointerEvents={expanded ? "auto" : "none"}
-                  accessibilityElementsHidden={!expanded}
-                  importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
+                  style={fade}
+                  pointerEvents={stack.folded ? "none" : "auto"}
+                  accessibilityElementsHidden={stack.folded}
+                >
+                  <AddButton />
+                </Animated.View>
+                <Animated.View
+                  pointerEvents={expanded && !stack.folded ? "auto" : "none"}
+                  accessibilityElementsHidden={!expanded || stack.folded}
+                  importantForAccessibility={
+                    expanded && !stack.folded ? "auto" : "no-hide-descendants"
+                  }
                   style={[frame.options, largeText && frame.optionsColumn, optionsStyle]}
                 >
                   {options}
                 </Animated.View>
                 <TrailingActions />
-              </View>
+              </Animated.View>
+              {stack.hasPhotos ? <FoldedDraft stack={stack} placeholder={placeholder} /> : null}
             </Animated.View>
           </Animated.View>
         </GlassSurface>
@@ -267,57 +294,6 @@ export function ComposerCapsule({
       </Animated.View>
       {surface.shown ? <AttachmentSurface /> : null}
     </View>
-  );
-}
-
-function AttachmentStrip() {
-  const { attachments, card, phase } = useComposerContext();
-  const strip = card.strip;
-  const height = useAnimatedStyle(() => ({ height: strip.get() }));
-  const submitting = phase.kind === "submitting";
-  const flying = attachments.flight.photo?.key;
-
-  const thumbs = [
-    ...attachments.photos.map((photo) => ({
-      key: photo.id,
-      uri: sentImage(photo).uri,
-      pending: false,
-    })),
-    ...attachments.pending.map((photo) => ({ key: photo.key, uri: photo.uri, pending: true })),
-  ];
-
-  const empty = thumbs.length === 0 && attachments.files.length === 0;
-
-  return (
-    <Animated.View style={[frame.strip, height]}>
-      <View
-        onLayout={(event) => strip.set(withTiming(event.nativeEvent.layout.height, STRIP.timing))}
-        style={empty ? undefined : frame.thumbs}
-      >
-        {thumbs.map((thumb, index) => (
-          <StagedThumb
-            key={thumb.key}
-            uri={thumb.uri}
-            index={index}
-            hidden={flying === thumb.key}
-            pending={thumb.pending}
-            leaving={attachments.leaving.has(thumb.key)}
-            disabled={submitting}
-            onMarkUp={() => attachments.markUp(thumb.key)}
-            onRemove={() => attachments.remove(thumb.key)}
-            onRemoved={() => attachments.removed(thumb.key)}
-          />
-        ))}
-        {attachments.files.map((file) => (
-          <StagedFileChip
-            key={file.id}
-            file={file}
-            disabled={submitting}
-            onRemove={() => attachments.removeFile(file.id)}
-          />
-        ))}
-      </View>
-    </Animated.View>
   );
 }
 
@@ -368,10 +344,12 @@ function fieldRestHeight(fontScale: number): number {
 }
 
 function Field({
+  input,
   placeholder,
   onPress,
   onFocus,
 }: {
+  input: RefObject<TextInputInstance | null>;
   placeholder: string;
   onPress: (down: boolean) => void;
   onFocus: () => void;
@@ -391,7 +369,6 @@ function Field({
     Math.max(lineHeight * 2, window.height * MAX_INPUT_VIEWPORT_SHARE),
   );
   const maxHeight = maxTextHeight + verticalPad * 2;
-  const input = useRef<TextInputInstance>(null);
   const fold = useComposerFold();
   const placed = field.placedCaret;
   const typed = useRef(field.value);
@@ -404,7 +381,7 @@ function Field({
     if (!field.screenFocused) return;
 
     return offerField(() => input.current?.focus());
-  }, [field.screenFocused]);
+  }, [field.screenFocused, input]);
 
   const clearPlacedCaret = useEffectEvent(() => field.onPlacedCaret());
 
@@ -413,7 +390,7 @@ function Field({
     if (!field.screenFocused) {
       input.current?.blur();
     }
-  }, [field.screenFocused]);
+  }, [field.screenFocused, input]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- places the TextInput caret and fixes its height before paint
   useLayoutEffect(() => {
@@ -441,7 +418,7 @@ function Field({
     }
 
     return undefined;
-  }, [placed, field.value, field.screenFocused]);
+  }, [placed, field.value, field.screenFocused, input]);
 
   const focusField = () => {
     if (field.editable) input.current?.focus();
@@ -503,16 +480,6 @@ const frame = StyleSheet.create({
   hiddenCapsule: { opacity: 0 },
   window: { position: "absolute", top: 0 },
   inside: { paddingHorizontal: CAPSULE.inset },
-  strip: { overflow: "hidden" },
-  thumbs: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: STRIP.gap,
-    paddingTop: STRIP.inset,
-    paddingStart: STRIP.inset - CAPSULE.inset,
-    paddingEnd: STRIP.inset - CAPSULE.inset,
-    paddingBottom: STRIP.bottom,
-  },
   dictation: {
     flexDirection: "row",
     alignItems: "center",

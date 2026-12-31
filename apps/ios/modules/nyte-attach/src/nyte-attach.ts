@@ -27,6 +27,7 @@ declare class NyteAttachModule extends NativeModule<{
   pasteAttachments(room: number): Promise<Intake>;
   exportVideo(job: string, uri: string, limit: number): Promise<ExportedVideo>;
   cancelVideoExport(job: string): void;
+  prepareImage(uri: string, maxPixels: number, quality: number): Promise<string | null>;
   keepFile(uri: string, name: string): ReceivedFile;
 }
 

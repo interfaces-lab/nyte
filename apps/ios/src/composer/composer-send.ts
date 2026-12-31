@@ -1,16 +1,18 @@
-import type { Connection, NewFile } from "@nyte-ai/sdk/connect";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdChat, Result, StoreDefault } from "@nyte-ai/sdk/server";
+import type { StagedMessage } from "../media/staged-message.ts";
 import type { KeyValue } from "../store/saved.ts";
 import { draftKey, parseStartChoice, returnToDraft, START_KEY } from "./draft-records.ts";
 
+/** Keeps the chat ID of attachments already uploaded for a refused opening message. */
 export function sendNewChat(
   connection: Pick<Connection, "call"> & { readonly outbox: Pick<Connection["outbox"], "send"> },
   records: KeyValue,
   folder: string,
   defaults: StoreDefault | undefined,
-  message: { readonly text: string; readonly files: readonly NewFile[] },
+  message: Pick<StagedMessage, "text" | "files" | "uploadChat">,
 ): IdChat {
-  const chat: IdChat = `chat_${crypto.randomUUID()}`;
+  const chat: IdChat = message.uploadChat ?? `chat_${crypto.randomUUID()}`;
   const chosen = parseStartChoice(records.getString(START_KEY));
 
   connection.outbox.send({
@@ -29,6 +31,7 @@ export function sendNewChat(
   return chat;
 }
 
+/** Returns the typed command to the draft if the server refuses it. */
 export async function sendCommand(
   connection: Pick<Connection, "call">,
   records: KeyValue,

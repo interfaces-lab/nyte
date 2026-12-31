@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { askedQuestions, questionAnswers, secretRequest } from "../../src/view/ask-calls.ts";
+import {
+  askedQuestions,
+  firstQuestionText,
+  questionAnswers,
+  secretRequest,
+} from "../../src/view/ask-calls.ts";
 import { turnParts } from "../../src/view/step-parts.ts";
 import type { ChatsStep } from "../../src/server/client.ts";
 
@@ -12,6 +17,14 @@ const ASKED = [
 test("a question call's input reads as its questions; any other input as none", () => {
   expect(askedQuestions({ questions: [{ header: "Finish" }] })).toBeNull();
   expect(askedQuestions(null)).toBeNull();
+});
+
+test("a question preview needs text but not a header or options", () => {
+  expect(firstQuestionText({ questions: ASKED })).toBe(ASKED[0]?.question);
+  expect(firstQuestionText({ questions: [{ question: " Which branch? " }] })).toBe("Which branch?");
+  expect(firstQuestionText({ questions: [{ question: "  " }] })).toBeUndefined();
+  expect(firstQuestionText({ questions: [{ question: 1 }] })).toBeUndefined();
+  expect(firstQuestionText(null)).toBeUndefined();
 });
 
 test("answers are read back per question: several choices, a written one over lines, and one left out", () => {

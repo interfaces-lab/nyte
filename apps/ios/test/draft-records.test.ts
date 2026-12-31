@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { draftKey, returnToDraft, stagedKey, takeBack } from "../src/composer/draft-records.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { Unsent } from "@nyte-ai/sdk/connect";
+import {
+  draftKey,
+  moveRefusedToDraft,
+  returnToDraft,
+  stagedKey,
+  takeBack,
+} from "../src/composer/draft-records.ts";
 import { parseStagedFiles } from "../src/media/staged-files.ts";
 import { stagedMessage } from "../src/media/staged-message.ts";
 import type { KeyValue } from "../src/store/saved.ts";
@@ -20,6 +28,115 @@ function memory(): KeyValue {
     remove: (key) => values.delete(key),
   };
 }
+
+describe("moveRefusedToDraft", () => {
+  const message: Unsent = {
+    id: "entry_1",
+    chat: "chat_1",
+    text: "Compare",
+    files: [
+      { kind: "uploaded", file: photo },
+      { kind: "local", id: "photo2", name: "photo-2.png", uri: "file:///b.png" },
+      { kind: "local", id: "photo3", name: "photo-3.jpg", uri: "file:///c.jpg" },
+      { kind: "local", id: "notes", name: "notes.md", uri: "file:///notes.md" },
+    ],
+    state: "refused",
+    error: new ServerError("bad_request", "Upload failed"),
+  };
+
+  it("transfers all local files to the draft in order and keeps finished uploads", () => {
+    const records = memory();
+    const key = stagedKey("files", message.chat);
+    records.set(draftKey(message.chat), "Another thought");
+    let queue = [message];
+    const outbox = {
+      get: () => queue,
+      discard(id: string) {
+        expect(parseStagedFiles(records.getString(key))).toHaveLength(4);
+        queue = queue.filter((one) => one.id !== id);
+      },
+    };
+    expect(moveRefusedToDraft(records, outbox, message.id, () => "file:///cached")).toBe("chat");
+    expect(moveRefusedToDraft(records, outbox, message.id, () => null)).toBe("gone");
+    expect(queue).toEqual([]);
+    expect(records.getString(draftKey(message.chat))).toBe("Compare\n\nAnother thought");
+    const files = parseStagedFiles(records.getString(key));
+    expect(files.map((file) => file.poster)).toEqual([
+      "file:///cached",
+      "file:///b.png",
+      "file:///c.jpg",
+      undefined,
+    ]);
+    expect(stagedMessage({ text: "", photos: [], files }).files).toEqual([
+      { kind: "uploaded", file: photo },
+      { kind: "local", name: "photo-2.png", uri: "file:///b.png" },
+      { kind: "local", name: "photo-3.jpg", uri: "file:///c.jpg" },
+      { kind: "local", name: "notes.md", uri: "file:///notes.md" },
+    ]);
+  });
+
+  it("restores the opening message to New chat with the chat that owns the upload", () => {
+    const records = memory();
+    const outbox = {
+      get: () => [{ ...message, create: { folder: "/work" } }],
+      discard: () => undefined,
+    };
+    expect(moveRefusedToDraft(records, outbox, message.id, () => null)).toBe("new");
+    const files = parseStagedFiles(records.getString(stagedKey("files", undefined)));
+    expect(stagedMessage({ text: "", photos: [], files }).uploadChat).toBe(message.chat);
+    expect(records.getString(draftKey(undefined))).toBe("Compare");
+    expect(records.getString(draftKey(message.chat))).toBeUndefined();
+  });
+
+  it("keeps photo names distinct when another image is attached to the recovered draft", () => {
+    const records = memory();
+    const outbox = { get: () => [message], discard: () => undefined };
+    moveRefusedToDraft(records, outbox, message.id, () => null);
+    const files = parseStagedFiles(records.getString(stagedKey("files", message.chat)));
+    const added = { id: "new", original: { uri: "file:///another.jpg" } };
+    const sent = stagedMessage({ text: "Compare", photos: [added], files });
+    expect(sent.files[0]).toEqual({ kind: "local", uri: added.original.uri, name: "photo-4.jpg" });
+  });
+
+  it("recognizes the same local previews as the pending row without changing upload names", () => {
+    const records = memory();
+    const names = ["Photo.PNG", "a.JPEG", "sample.tif", "a.pdf"];
+    const files = names.map((name) => ({
+      kind: "local" as const,
+      name,
+      id: name,
+      uri: `file:///${name}`,
+    }));
+    const outbox = { get: () => [{ ...message, files }], discard: () => undefined };
+    moveRefusedToDraft(records, outbox, message.id, () => null);
+    const restored = parseStagedFiles(records.getString(stagedKey("files", message.chat)));
+    expect(restored.map((file) => file.name)).toEqual(names);
+    expect(restored.map((file) => file.mime)).toEqual([
+      "image/png",
+      "image/jpeg",
+      "image/tiff",
+      "application/octet-stream",
+    ]);
+    expect(restored.map((file) => file.poster)).toEqual([
+      "file:///Photo.PNG",
+      "file:///a.JPEG",
+      "file:///sample.tif",
+      undefined,
+    ]);
+  });
+
+  it("doesn't take the message away from a retry already in progress", () => {
+    const records = memory();
+    const outbox = {
+      get: () => [{ ...message, state: "sending" as const }],
+      discard: () => {
+        throw new Error("Retry interrupted");
+      },
+    };
+    expect(moveRefusedToDraft(records, outbox, message.id, () => null)).toBe("gone");
+    expect(records.getString(draftKey(message.chat))).toBeUndefined();
+  });
+});
 
 describe("returnToDraft", () => {
   it("puts a photo sent alone back in the composer, and it goes out again without an upload", () => {

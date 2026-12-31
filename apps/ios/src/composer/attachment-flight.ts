@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Easing,
-  useAnimatedStyle,
+  makeMutable,
   useReducedMotion,
   useSharedValue,
   withDelay,
@@ -9,42 +9,42 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { crossfadeTiming } from "../ui/motion.ts";
-import { STRIP, slotOrigin } from "./composer-geometry.ts";
-import type { CardGeometry } from "./composer-geometry.ts";
+import type { SharedValue } from "react-native-reanimated";
+import type { AttachmentFrame } from "./attachment-flight-geometry.ts";
 
-export interface AttachmentFrame {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly radius: number;
+export type { AttachmentFrame } from "./attachment-flight-geometry.ts";
+
+/** Each selection keeps its own animation across picker and composer mounts. */
+export interface FlyingAttachment {
+  readonly key: string;
+  readonly uri: string;
+  readonly from: AttachmentFrame;
+  readonly progress: SharedValue<number>;
 }
-
-const EMPTY_FRAME: AttachmentFrame = { x: 0, y: 0, width: 0, height: 0, radius: 0 };
 
 const TRAVEL = { duration: 560, easing: Easing.out(Easing.cubic) };
 
 const LIFT_MS = 60;
 
-export function useAttachmentFlight(card: CardGeometry) {
+/** Tracks overlapping photo selections and dismisses only the one that landed or was removed. */
+export function useAttachmentFlight() {
   const reduced = useReducedMotion();
-  const [photo, setPhoto] = useState<{ key: string; uri: string }>();
-  const progress = useSharedValue(0);
-  const source = useSharedValue(EMPTY_FRAME);
-  const slot = useSharedValue(0);
+  const [photos, setPhotos] = useState<readonly FlyingAttachment[]>([]);
   const cover = useSharedValue<AttachmentFrame | undefined>(undefined);
 
-  const land = (key: string) => setPhoto((current) => (current?.key === key ? undefined : current));
+  const cancel = (key: string) =>
+    setPhotos((current) => {
+      const index = current.findIndex((item) => item.key === key);
+      return index < 0 ? current : current.filter((item) => item.key !== key);
+    });
 
-  const run = (key: string, uri: string, from: AttachmentFrame, index: number) => {
-    source.set(from);
-    slot.set(index);
-    progress.set(0);
-    setPhoto({ key, uri });
+  const run = (key: string, uri: string, from: AttachmentFrame) => {
+    const progress = makeMutable(0);
+    setPhotos((current) => [...current, { key, uri, from, progress }]);
     const arrived = (finished?: boolean) => {
       "worklet";
 
-      if (finished === true) scheduleOnRN(land, key);
+      if (finished === true) scheduleOnRN(cancel, key);
     };
 
     progress.set(
@@ -54,34 +54,11 @@ export function useAttachmentFlight(card: CardGeometry) {
     );
   };
 
-  const overlayStyle = useAnimatedStyle(() => {
-    const from = source.get();
-    const covered = cover.get();
-    const origin = slotOrigin(card, slot.get());
-
-    const to = covered ?? {
-      ...origin,
-      width: STRIP.thumb,
-      height: STRIP.thumb,
-      radius: STRIP.radius,
-    };
-
-    const amount = reduced ? 1 : progress.get();
-
-    return {
-      opacity: reduced ? progress.get() : 1,
-      left: from.x + (to.x - from.x) * amount,
-      top: from.y + (to.y - from.y) * amount,
-      width: from.width + (to.width - from.width) * amount,
-      height: from.height + (to.height - from.height) * amount,
-      borderRadius: from.radius + (to.radius - from.radius) * amount,
-    };
-  });
-
   return {
-    photo,
-    overlayStyle,
+    photos,
+    cover,
     run,
+    cancel,
     landOn: (frame: AttachmentFrame | undefined) => cover.set(frame),
   };
 }

@@ -7,6 +7,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
+import type { IdEntry } from "@nyte-ai/sdk/server";
 import { INITIAL_DOCK_HEIGHT } from "../composer/composer-geometry.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useTranscriptFont } from "../settings/preferences.ts";
@@ -15,15 +16,22 @@ import { useReadingColumn, useScreenInsets } from "../ui/layout.tsx";
 import { sizes, space } from "../ui/theme.ts";
 import { createMessageHeights, heightScope, matchingHeights } from "./message-heights.ts";
 import type { MeasuredItem } from "./message-heights.ts";
-import { INITIAL_SCROLL_AWAY, reduceScrollAway } from "./message-scroller-state.ts";
+import {
+  createOffscreenWorkTracker,
+  findActiveWorkRow,
+  INITIAL_SCROLL_AWAY,
+  reduceScrollAway,
+} from "./message-scroller-state.ts";
 import type { ScrollAwayEvent } from "./message-scroller-state.ts";
 
+/** Tracks the chat viewport, composer inset and work that has scrolled out of sight. */
 export function useMessageScroller() {
   const listRef = useRef<LegendListRef>(null);
   const dockRef = useRef<ViewInstance>(null);
   const scrollState = useRef(INITIAL_SCROLL_AWAY);
   const reduceMotion = useReducedMotion();
   const [away, setAway] = useState(false);
+  const [dockWork] = useState(createOffscreenWorkTracker);
 
   const { bottom } = useScreenInsets();
   const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(
@@ -32,7 +40,7 @@ export function useMessageScroller() {
     INITIAL_DOCK_HEIGHT + bottom,
   );
 
-  const transition = (event: ScrollAwayEvent) => {
+  const trackScroll = (event: ScrollAwayEvent) => {
     const next = reduceScrollAway(scrollState.current, event);
     const prevAway = scrollState.current.away;
     scrollState.current = next;
@@ -42,6 +50,7 @@ export function useMessageScroller() {
 
   return {
     listRef,
+    dockWork,
     dockRef,
     onDockLayout: onComposerLayout,
     contentInsetEndAdjustment,
@@ -50,35 +59,38 @@ export function useMessageScroller() {
       const list = listRef.current;
 
       if (list === null) return;
-      transition({ kind: "jump-start" });
+      trackScroll({ kind: "jump-start" });
       void list
         .scrollToEnd({ animated: !reduceMotion })
         .catch(() => undefined)
         .finally(() => {
-          transition({ kind: "jump-settle" });
+          trackScroll({ kind: "jump-settle" });
         });
     },
-    onScrollBeginDrag: () => transition({ kind: "drag-begin" }),
+    onScrollBeginDrag: () => trackScroll({ kind: "drag-begin" }),
     onScrollEndDrag: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const velocityY = nativeEvent.velocity?.y ?? 0;
-      transition({ kind: "drag-end", hasMomentum: Math.abs(velocityY) > 0.05 });
+      trackScroll({ kind: "drag-end", hasMomentum: Math.abs(velocityY) > 0.05 });
     },
-    onMomentumScrollBegin: () => transition({ kind: "momentum-begin" }),
-    onMomentumScrollEnd: () => transition({ kind: "momentum-end" }),
+    onMomentumScrollBegin: () => trackScroll({ kind: "momentum-begin" }),
+    onMomentumScrollEnd: () => trackScroll({ kind: "momentum-end" }),
     onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentSize, contentInset, contentOffset, layoutMeasurement } = nativeEvent;
       const fromEnd =
         contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height;
 
-      transition({ kind: "scroll", fromEnd, threshold: sizes.target });
+      trackScroll({ kind: "scroll", fromEnd, threshold: sizes.target });
     },
   };
 }
 
+/** Controls shared by the chat and its dock. */
 export type MessageScrollerState = ReturnType<typeof useMessageScroller>;
 
+/** Connects the dock to the list in this chat. */
 export const MessageScrollerContext = createContext<MessageScrollerState | null>(null);
 
+/** Returns the nearest chat's scroller. */
 export function useScrollerContext(): MessageScrollerState {
   const scroller = use(MessageScrollerContext);
 
@@ -87,12 +99,17 @@ export function useScrollerContext(): MessageScrollerState {
   return scroller;
 }
 
+const WORK_VISIBILITY = { itemVisiblePercentThreshold: 1 };
+
+/** Measures transcript rows and tracks the active work line while reading earlier messages. */
 export function MessageScroller<T extends MeasuredItem>({
   chat,
+  workingTurn,
   onAtEndChange,
   ...props
 }: {
   chat: string;
+  workingTurn: IdEntry | undefined;
   onAtEndChange: (atEnd: boolean) => void;
   data: readonly T[];
 } & Pick<
@@ -110,6 +127,7 @@ export function MessageScroller<T extends MeasuredItem>({
   const insets = useScreenInsets();
   const {
     listRef,
+    dockWork,
     contentInsetEndAdjustment,
     away,
     onScroll,
@@ -128,8 +146,12 @@ export function MessageScroller<T extends MeasuredItem>({
   const restored = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(false);
   const { data } = props;
+  const activeWork = focused && ready && away ? findActiveWorkRow(data, workingTurn) : undefined;
 
   useSaveWhenQuiet(() => measurements.save(storage, scope));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the live label can change without a row entering or leaving the viewport
+  useLayoutEffect(() => dockWork.track(activeWork), [dockWork, activeWork]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- seeds virtualized positions before paint and invalidates old geometry after resizing
   useLayoutEffect(() => {
@@ -167,6 +189,8 @@ export function MessageScroller<T extends MeasuredItem>({
       style={{ flex: 1 }}
       estimatedItemSize={140}
       onReady={() => setReady(true)}
+      viewabilityConfig={activeWork === undefined ? undefined : WORK_VISIBILITY}
+      onViewableItemsChanged={activeWork === undefined ? undefined : dockWork.setVisibleItems}
       onItemSizeChanged={({ itemData, size }: { itemData: T; size: number }) =>
         measurements.remember(scope, itemData, size)
       }

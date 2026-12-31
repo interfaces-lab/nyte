@@ -59,6 +59,24 @@ describe("sendNewChat", () => {
     expect(calls).toEqual([]);
   });
 
+  it("keeps the chat ID of an upload restored from a refused first message", () => {
+    const { connection, sent } = server();
+    const file = {
+      path: "/attachments/chat_1/upload/a.png",
+      name: "a.png",
+      size: 1,
+      mime: "image/png",
+    };
+    const files = [{ kind: "uploaded" as const, file }];
+    const chat = sendNewChat(connection, memory(), "/work", undefined, {
+      text: "Updated",
+      files,
+      uploadChat: "chat_1",
+    });
+    expect(chat).toBe("chat_1");
+    expect(sent).toEqual([{ chat, text: "Updated", files, create: { folder: "/work" } }]);
+  });
+
   it("sends the owner's choice as it was made, a level this app doesn't know included", () => {
     const { connection, calls, sent } = server();
     const records = memory();

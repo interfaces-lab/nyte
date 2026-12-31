@@ -1,31 +1,55 @@
+import { useState } from "react";
 import type { Ref } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import {
   GestureDetector,
+  GestureStateManager,
   useExclusiveGestures,
   usePanGesture,
+  usePinchGesture,
+  useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
-import Animated, { useAnimatedProps, useSharedValue } from "react-native-reanimated";
+import type { GestureTouchEvent } from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedProps,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import Svg, { Polyline } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
+import type { Point, Zoom } from "../chat/photo-viewer-geometry.ts";
 import type { Spot } from "../media/staged-photos.ts";
 import { markupInks, radii, sizes } from "../ui/theme.ts";
 import type { MarkupInk } from "../ui/theme.ts";
+import {
+  completedSegment,
+  liveStrokePath,
+  markupSpot,
+  movePhoto,
+  strokePath,
+} from "./markup-geometry.ts";
 import { nearestPoint, pointMarks } from "./markup-model.ts";
 import type { Markup, MarkupAction } from "./markup-model.ts";
 import { Marker, SelectionRing } from "./markup-marker.tsx";
 import type { Size } from "./markup-marker.tsx";
 
-const AnimatedPolyline = Animated.createAnimatedComponent(Polyline);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-const STROKE_WIDTH = 5;
+const PEN = {
+  strokeWidth: 5,
+  fill: "none",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+} as const;
 
 const TAP_TOLERANCE = 8;
 
 const REACH = sizes.target / 2;
 
+/** Draw on a zoomable photo, keeping the captured view in the original coordinate space. */
 export function MarkupCanvas({
   uri,
   size,
@@ -43,7 +67,8 @@ export function MarkupCanvas({
   canvasRef: Ref<ViewInstance>;
   dispatch: (action: MarkupAction) => void;
 }) {
-  const stroke = useSharedValue<readonly Spot[]>([]);
+  const stroke = useSharedValue<Spot[]>([]);
+  const [segments, setSegments] = useState<readonly (readonly Spot[])[]>([]);
   const dragging = useSharedValue(-1);
   const drag = useSharedValue<Spot>({ x: 0, y: 0 });
   const points = pointMarks(markup.marks);
@@ -51,15 +76,8 @@ export function MarkupCanvas({
   const selected = points.find((point) => point.number === markup.selected);
   const grab =
     selected === undefined ? undefined : { number: selected.number, x: selected.x, y: selected.y };
-
-  const spotAt = (left: number, top: number): Spot => {
-    "worklet";
-
-    return {
-      x: Math.min(1, Math.max(0, left / size.width)),
-      y: Math.min(1, Math.max(0, top / size.height)),
-    };
-  };
+  const { zoom, transform, pinch, move } = usePhotoZoom(size, saving, grab);
+  const appendSegment = (segment: readonly Spot[]) => setSegments((prev) => [...prev, segment]);
 
   const tapAt = (spot: Spot) => {
     const near = nearestPoint(markup.marks, spot, size, REACH);
@@ -71,11 +89,13 @@ export function MarkupCanvas({
 
   const pan = usePanGesture({
     enabled: !saving,
+    maxPointers: 1,
+    onTouchesDown: singleFinger,
     minDistance: TAP_TOLERANCE,
     onBegin: (event) => {
       "worklet";
 
-      const at = spotAt(event.x, event.y);
+      const at = markupSpot(event, size, zoom.get());
       const reach =
         grab === undefined
           ? Infinity
@@ -88,14 +108,22 @@ export function MarkupCanvas({
     onUpdate: (event) => {
       "worklet";
 
-      const at = spotAt(event.x, event.y);
+      const at = markupSpot(event, size, zoom.get());
 
       if (dragging.get() >= 0) drag.set(at);
-      else stroke.set([...stroke.get(), at]);
+      else {
+        stroke.modify((samples) => {
+          samples.push(at);
+          return samples;
+        });
+        const segment = completedSegment(stroke.get());
+        if (segment !== undefined) scheduleOnRN(appendSegment, segment);
+      }
     },
-    onDeactivate: () => {
+    onDeactivate: (event) => {
       "worklet";
 
+      if (event.canceled) return;
       const number = dragging.get();
 
       if (number >= 0) {
@@ -111,6 +139,7 @@ export function MarkupCanvas({
     onFinalize: () => {
       "worklet";
 
+      if (stroke.get().length > 1) scheduleOnRN(setSegments, []);
       stroke.set([]);
       dragging.set(-1);
     },
@@ -118,76 +147,154 @@ export function MarkupCanvas({
 
   const tap = useTapGesture({
     enabled: !saving,
+    onTouchesDown: singleFinger,
     onDeactivate: (event) => {
       "worklet";
 
-      if (!event.canceled) scheduleOnRN(tapAt, spotAt(event.x, event.y));
+      if (!event.canceled) scheduleOnRN(tapAt, markupSpot(event, size, zoom.get()));
     },
   });
 
-  const gesture = useExclusiveGestures(pan, tap);
-
-  const drawing = useAnimatedProps(() => ({ points: polyline(stroke.get(), size) }));
+  const mark = useExclusiveGestures(pan, tap);
+  const gesture = useSimultaneousGestures(mark, pinch, move);
+  const mounted = segments.length;
+  const drawing = useAnimatedProps(() => ({ d: liveStrokePath(stroke.get(), size, mounted) }));
 
   return (
     <GestureDetector gesture={gesture}>
-      <View style={size}>
-        <View ref={canvasRef} collapsable={false} style={[frame.canvas, size]}>
-          <Image
-            source={{ uri }}
-            style={StyleSheet.absoluteFill}
-            resizeMode="contain"
-            accessible
-            accessibilityLabel={`Photo with ${String(points.length)} points and ${String(strokes.length)} strokes`}
-            accessibilityHint="Tap to add a point. Drag to draw."
-          />
-          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-            {strokes.map((mark, index) => (
-              <Polyline
-                // oxlint-disable-next-line react/no-array-index-key -- strokes are only added and undone at the end, so a stroke keeps its place
-                key={index}
-                points={polyline(mark.points, size)}
-                stroke={markupInks[mark.ink]}
-                strokeWidth={STROKE_WIDTH}
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+      <View style={[frame.canvas, size]}>
+        <Animated.View style={[size, transform]}>
+          <View ref={canvasRef} collapsable={false} style={[frame.canvas, size]}>
+            <Image
+              source={{ uri }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="contain"
+              accessible
+              accessibilityLabel={`Photo with ${String(points.length)} points and ${String(strokes.length)} strokes`}
+              accessibilityHint="Tap to add a point. Drag to draw. Pinch to zoom and drag with two fingers to move."
+            />
+            <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+              {strokes.map((mark, index) => (
+                <Stroke
+                  // oxlint-disable-next-line react/no-array-index-key -- strokes are only added and undone at the end, so a stroke keeps its place
+                  key={index}
+                  points={mark.points}
+                  size={size}
+                  ink={mark.ink}
+                />
+              ))}
+              {segments.map((segment, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- segments are appended during one stroke and cleared together
+                <Stroke key={index} points={segment} size={size} ink={ink} />
+              ))}
+              <AnimatedPath {...PEN} animatedProps={drawing} stroke={markupInks[ink]} />
+            </Svg>
+            {points.map((point) => (
+              <Marker
+                key={point.number}
+                point={point}
+                size={size}
+                dragging={dragging}
+                drag={drag}
+                dispatch={dispatch}
               />
             ))}
-            <AnimatedPolyline
-              animatedProps={drawing}
-              stroke={markupInks[ink]}
-              strokeWidth={STROKE_WIDTH}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
-          {points.map((point) => (
-            <Marker
-              key={point.number}
-              point={point}
-              size={size}
-              dragging={dragging}
-              drag={drag}
-              dispatch={dispatch}
-            />
-          ))}
-        </View>
-        {selected === undefined ? null : (
-          <SelectionRing point={selected} size={size} dragging={dragging} drag={drag} />
-        )}
+          </View>
+          {selected === undefined ? null : (
+            <SelectionRing point={selected} size={size} dragging={dragging} drag={drag} />
+          )}
+        </Animated.View>
       </View>
     </GestureDetector>
   );
 }
 
-function polyline(spots: readonly Spot[], size: Size): string {
-  "worklet";
+function Stroke({ points, size, ink }: { points: readonly Spot[]; size: Size; ink: MarkupInk }) {
+  return <Path {...PEN} d={strokePath(points, size)} stroke={markupInks[ink]} />;
+}
 
-  return spots
-    .map((spot) => `${String(spot.x * size.width)},${String(spot.y * size.height)}`)
-    .join(" ");
+function singleFinger(event: GestureTouchEvent) {
+  "worklet";
+  if (event.numberOfTouches > 1) GestureStateManager.fail(event.handlerTag);
+}
+
+const FIT = { x: 0, y: 0, scale: 1 };
+
+function usePhotoZoom(
+  size: Size,
+  saving: boolean,
+  selected: (Spot & { number: number }) | undefined,
+) {
+  const zoom = useSharedValue<Zoom>(FIT);
+  const start = useSharedValue<{ zoom: Zoom; focal: Point } | null>(null);
+  const transform = useAnimatedStyle(() => {
+    const { x, y, scale } = zoom.get();
+    return {
+      transform: [{ translateX: x * size.width }, { translateY: y * size.height }, { scale }],
+    };
+  });
+
+  useAnimatedReaction(
+    () => selected?.number,
+    (next, previous) => {
+      if (next === previous || selected === undefined) return;
+      const { scale, x, y } = zoom.get();
+      if (
+        Math.abs((selected.x - 0.5) * scale + x) > 0.5 ||
+        Math.abs((selected.y - 0.5) * scale + y) > 0.5
+      ) {
+        zoom.set(FIT);
+      }
+    },
+  );
+
+  const pinch = usePinchGesture({
+    enabled: !saving,
+    onActivate: (event) => {
+      "worklet";
+      start.set({ zoom: zoom.get(), focal: { x: event.focalX, y: event.focalY } });
+    },
+    onUpdate: (event) => {
+      "worklet";
+      const initial = start.get();
+      if (initial === null) return;
+      zoom.set(
+        movePhoto(
+          initial.zoom,
+          size,
+          initial.focal,
+          { x: event.focalX, y: event.focalY },
+          initial.zoom.scale * event.scale,
+        ),
+      );
+    },
+    onFinalize: () => {
+      "worklet";
+      start.set(null);
+    },
+  });
+
+  const move = usePanGesture({
+    enabled: !saving,
+    minPointers: 2,
+    maxPointers: 2,
+    onUpdate: (event) => {
+      "worklet";
+      if (start.get() !== null || event.numberOfPointers !== 2) return;
+      const current = zoom.get();
+      zoom.set(
+        movePhoto(
+          current,
+          size,
+          { x: 0, y: 0 },
+          { x: event.changeX, y: event.changeY },
+          current.scale,
+        ),
+      );
+    },
+  });
+
+  return { zoom, transform, pinch, move };
 }
 
 const frame = StyleSheet.create({

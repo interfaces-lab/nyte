@@ -16,7 +16,7 @@ import {
   useTheme,
 } from "./theme.ts";
 
-type Size = Extract<ButtonSize, "md" | "lg" | "xl">;
+type Size = Extract<ButtonSize, "md" | "lg">;
 
 export function Button({
   children,
@@ -48,7 +48,7 @@ export function Button({
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       onPress={onClick}
-      style={size === "xl" ? fill : hug}
+      style={hug}
     >
       {({ pressed }) => (
         <html.div
@@ -87,8 +87,6 @@ function labelStyle(size: Size, solid: boolean) {
   return solid ? textStyles.cardButtonStrong : textStyles.cardButton;
 }
 
-const fill = { alignSelf: "stretch" } as const;
-
 const hug = { alignSelf: "flex-start" } as const;
 
 const styles = css.create({
@@ -114,7 +112,6 @@ const styles = css.create({
 });
 
 const heights = css.create({
-  xl: { minHeight: sizes.screenButton, paddingInline: space.gutter },
   lg: { minHeight: sizes.target },
   md: { minHeight: sizes.target },
 });

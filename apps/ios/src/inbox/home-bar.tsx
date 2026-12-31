@@ -1,5 +1,7 @@
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { Host } from "@expo/ui";
 import { Button, HStack, Menu, Spacer } from "@expo/ui/swift-ui";
 import {
@@ -16,8 +18,10 @@ import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { GlassDisc, GlassSurface } from "../ui/glass.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { sizes, space, useTheme } from "../ui/theme.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { BAR_BUTTON, BAR_INSET, useComposerFold } from "./composer-fold.tsx";
 import type { NamedFolder } from "./folder-groups.ts";
+import type { HomeBarScroll } from "./home-bar-scroll.ts";
 
 const GLYPH = {
   gearshape: 28,
@@ -28,15 +32,19 @@ const GLYPH = {
   "square.and.pencil": 27,
 } as const;
 
+/** Reserves the same space whether the middle controls are visible or tucked away. */
 export function homeBarReserve(safeBottom: number): number {
   return BAR_BUTTON + homeBarMargin(safeBottom);
 }
 
+/** Keeps the bottom controls clear of the home indicator. */
 export function homeBarMargin(safeBottom: number): number {
   return Math.max(space.control, safeBottom - space.control);
 }
 
+/** Keeps Settings and New chat in place while the middle tools follow the list. */
 export function HomeBar({
+  scroll,
   width,
   folders,
   folder,
@@ -47,6 +55,7 @@ export function HomeBar({
   onSettings,
   onSearch,
 }: {
+  scroll: HomeBarScroll;
   width: number;
   folders: readonly NamedFolder[];
   folder: IdWorkspace | undefined;
@@ -60,8 +69,18 @@ export function HomeBar({
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const fold = useComposerFold();
+  const compact = useSyncExternalStore(scroll.subscribe, scroll.compact);
+  const reduced = useReducedMotion();
+  const [voiceOver, setVoiceOver] = useState(false);
+
+  useMountEffect(() => {
+    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setVoiceOver);
+    void AccessibilityInfo.isScreenReaderEnabled().then(setVoiceOver);
+    return () => subscription.remove();
+  });
 
   if (fold === undefined) return null;
+  const hidden = compact && fold.folded && !voiceOver;
 
   return (
     <View
@@ -75,24 +94,39 @@ export function HomeBar({
           </GlassDisc>
         </BarButton>
         <View pointerEvents="none" style={frame.spacer} />
-        <GlassSurface variant="compact">
-          <View style={frame.group}>
-            <BarButton label="Search" onPress={onSearch}>
-              <View style={frame.slot}>
-                <BarSymbol name="magnifyingglass" tint={theme.label} />
-              </View>
-            </BarButton>
-            <FolderFilter folders={folders} folder={folder} onFolder={onFolder} />
-            <BarButton label="Chats by need" selected={active} onPress={() => onActive(!active)}>
-              <View style={frame.slot}>
-                <BarSymbol
-                  name={active ? "eye.fill" : "eye"}
-                  tint={active ? theme.link : theme.label}
-                />
-              </View>
-            </BarButton>
-          </View>
-        </GlassSurface>
+        <Animated.View
+          pointerEvents={hidden ? "none" : "auto"}
+          accessibilityElementsHidden={hidden}
+          importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+          style={{
+            transform: [
+              { translateY: hidden ? homeBarReserve(insets.bottom) + space.turn : 0 },
+              { scale: hidden ? 0.94 : 1 },
+            ],
+            transitionProperty: "transform",
+            transitionDuration: reduced ? 0 : hidden ? 190 : 240,
+            transitionTimingFunction: "ease-out",
+          }}
+        >
+          <GlassSurface variant="compact">
+            <View style={frame.group}>
+              <BarButton label="Search" onPress={onSearch}>
+                <View style={frame.slot}>
+                  <BarSymbol name="magnifyingglass" tint={theme.label} />
+                </View>
+              </BarButton>
+              <FolderFilter folders={folders} folder={folder} onFolder={onFolder} />
+              <BarButton label="Chats by need" selected={active} onPress={() => onActive(!active)}>
+                <View style={frame.slot}>
+                  <BarSymbol
+                    name={active ? "eye.fill" : "eye"}
+                    tint={active ? theme.link : theme.label}
+                  />
+                </View>
+              </BarButton>
+            </View>
+          </GlassSurface>
+        </Animated.View>
         {fold.folded ? (
           <BarButton label="New chat" onPress={fold.compose}>
             <GlassDisc diameter={BAR_BUTTON} prominent={!plain}>

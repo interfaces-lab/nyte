@@ -1,9 +1,30 @@
 import { toolStatus } from "./tool-words.ts";
-import type { ToolPart } from "./step-parts.ts";
+import type { ToolPart, TurnPart } from "./step-parts.ts";
 
 export const QUESTION_TOOL = "question";
 
 export const SECRET_TOOL = "request_secret";
+
+/** Returns a Nyte or native question call without implying it still needs an answer. */
+export function questionCall(part: TurnPart | undefined): ToolPart | undefined {
+  if (part?.kind !== "tool") return undefined;
+  switch (part.name) {
+    case QUESTION_TOOL:
+    case "ask_question":
+    case "AskUserQuestion":
+      return part;
+    default:
+      return undefined;
+  }
+}
+
+/** Reads the first question from saved tool input, including native calls without headers. */
+export function firstQuestionText(args: ToolPart["args"]): string | undefined {
+  const questions = args?.["questions"];
+  const first: unknown = Array.isArray(questions) ? questions[0] : undefined;
+  if (typeof first !== "object" || first === null || !("question" in first)) return undefined;
+  return typeof first.question === "string" ? first.question.trim() || undefined : undefined;
+}
 
 export interface AskedQuestion {
   readonly header: string;

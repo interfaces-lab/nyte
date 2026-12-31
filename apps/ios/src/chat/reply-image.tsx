@@ -42,6 +42,7 @@ export interface ReplyImages {
   readonly viewer: ReactNode;
 }
 
+/** Opens inline and block images in the viewer using the transcript's cached images. */
 export function useReplyImages(): ReplyImages {
   const { host } = useHost();
   const folder = use(ChatFolder);
@@ -81,7 +82,18 @@ export function useReplyImages(): ReplyImages {
     }
 
     void hostImage(target.path).then(
-      (image) => open({ key: url, uri: image.full, name: fileName(target.path), label }, null),
+      (image) =>
+        open(
+          {
+            key: url,
+            uri: image.full,
+            preview: image.display,
+            aspect: image.width / image.height,
+            name: fileName(target.path),
+            label,
+          },
+          null,
+        ),
       () => undefined,
     );
   };
@@ -102,7 +114,7 @@ export function useReplyImages(): ReplyImages {
       <ReplyImage
         key={block.id}
         block={block}
-        hidden={standIn && viewing?.photo.key === block.url}
+        hidden={standIn && viewing?.photo.key === block.id}
         onOpen={open}
       />
     ),
@@ -206,7 +218,14 @@ function ReplyImage({
   const open = () => {
     if (shown.kind !== "ready") return;
     onOpen(
-      { key: block.url, uri: shown.full, name: fileName(path === "" ? block.url : path), label },
+      {
+        key: block.id,
+        uri: shown.full,
+        preview: shown.display,
+        aspect: shown.aspect,
+        name: fileName(path === "" ? block.url : path),
+        label,
+      },
       view.current,
     );
   };

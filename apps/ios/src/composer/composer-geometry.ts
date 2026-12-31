@@ -6,6 +6,7 @@ import { dockBottomFromWindow } from "../ui/keyboard-math.ts";
 import { useKeyboardHeight } from "../ui/keyboard.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space, sizes, typeScale } from "../ui/theme.ts";
+import { stripPosition } from "./draft-stack-geometry.ts";
 
 export const CAPSULE = {
   inset: space.glyphLabel,
@@ -35,6 +36,7 @@ export const OPEN = {
 
 export const STRIP = {
   thumb: 56,
+  foldWidth: sizes.target,
   gap: 10,
   inset: space.slot,
   bottom: 6,
@@ -62,21 +64,12 @@ export function cardTop(card: CardGeometry): number {
   return card.windowHeight - card.dock.get() - card.strip.get() - card.body.get();
 }
 
-function stripColumns(width: number): number {
-  "worklet";
-
-  return Math.max(Math.floor((width - STRIP.inset * 2 + STRIP.gap) / (STRIP.thumb + STRIP.gap)), 1);
-}
-
+/** Places a flying thumbnail on its actual wrapped row. */
 export function slotOrigin(card: CardGeometry, index: number): { x: number; y: number } {
   "worklet";
 
-  const columns = stripColumns(card.width);
-
-  return {
-    x: card.left + STRIP.inset + (index % columns) * (STRIP.thumb + STRIP.gap),
-    y: cardTop(card) + STRIP.inset + Math.floor(index / columns) * (STRIP.thumb + STRIP.gap),
-  };
+  const position = stripPosition(STRIP, card.width, index);
+  return { x: card.left + position.x, y: cardTop(card) + position.y };
 }
 
 export function addCenter(card: CardGeometry): { x: number; y: number } {
