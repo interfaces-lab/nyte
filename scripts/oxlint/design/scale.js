@@ -20,7 +20,14 @@ export const nearestSpaceHandles = (px) => {
     .join(" or ");
 };
 
+export const HANDLE_PX = new Map([
+  ...[...SPACE_STEPS].map(([px, step]) => [`space.${step}`, px]),
+  ...tokenScale.spacing.map(([px, name]) => [name, px]),
+]);
+
 export const BOX_HANDLES = tokenScale.boxes;
+
+export const RADIUS_STEPS = new Map(tokenScale.radius);
 
 export const either = (items) =>
   items.length < 3 ? items.join(" or ") : `${items.slice(0, -1).join(", ")}, or ${items.at(-1)}`;
@@ -166,6 +173,17 @@ export const eachCreatedStyle = (governs, visit) =>
   eachStyleBody((style) => {
     if (style) eachStyleValue(style, visit, undefined, governs);
   });
+
+export const styleRule = (description, governs, message) => ({
+  meta: { docs: { description } },
+  create(context) {
+    return eachCreatedStyle(governs, (property, value, member) => {
+      const text = message(context, property, value, member);
+
+      if (text !== null) context.report({ node: member, message: text });
+    });
+  },
+});
 
 export const styleValueRule = (description, report) => ({
   meta: { docs: { description } },

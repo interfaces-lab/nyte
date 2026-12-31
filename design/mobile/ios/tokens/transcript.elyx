@@ -1,59 +1,59 @@
 export ink = tokens {
-  link: #1a6ab6,
-  info: #3c5f85,
-  danger-glass: #a63536,
-  destructive: #ff3b30,
-  code-keyword: #4e3684,
-  code-string: #065830,
-  code-number: #00554a,
-  code-function: #2b4a6d
+  link: oklch(51.739%, 0.1576, 246.185deg),
+  info: oklch(47.4627%, 0.0838, 246.0543deg),
+  danger-glass: oklch(50.7644%, 0.1762, 23.2992deg),
+  destructive: oklch(67.2526%, 0.2723, 28.1391deg),
+  code-keyword: oklch(40.8208%, 0.1343, 296.1651deg),
+  code-string: oklch(39.8242%, 0.1242, 158.1682deg),
+  code-number: oklch(39.6662%, 0.0968, 181.0665deg),
+  code-function: oklch(40.0881%, 0.0789, 247.172deg)
 }
 
 export surface = tokens {
   page: .white,
-  block: #f1f1ef,
+  block: oklch(95.7532%, 0.0029, 106.4547deg),
   well: .white,
-  bubble: #f1f1ef,
-  glass-danger: #d1001024,
-  alert-field: #7878801f,
-  alert-button: #78788029,
-  alert-scrim: #00000033
+  bubble: oklch(95.7532%, 0.0029, 106.4547deg),
+  glass-danger: oklch(55.8817%, 0.2569, 27.5183deg, 14.1176%),
+  alert-field: oklch(57.5596%, 0.0133, 285.9751deg, 12.1569%),
+  alert-button: oklch(57.5596%, 0.0133, 285.9751deg, 16.0784%),
+  alert-scrim: oklch(0%, 0, 0deg, 20%)
 }
 
 // apps/ios/src/ui/theme.ts themes.dark
 export night = tokens {
-  paper: #1b1b1b,
-  elevated: #202020,
-  label: #f0efed,
-  secondary-label: #bcbab6,
-  glass-button: #1c1c1e88,
-  glass-rim: #ffffff2e,
-  glass-highlight: #ffffff33,
-  accent: #63afff,
+  paper: oklch(22.2129%, 0, 0deg),
+  elevated: oklch(24.3535%, 0, 0deg),
+  label: oklch(95.2368%, 0.0031, 81.395deg),
+  secondary-label: oklch(78.9437%, 0.0067, 81.4306deg),
+  glass-button: oklch(22.7361%, 0.0042, 286.062deg, 53.3333%),
+  glass-rim: oklch(100%, 0, 0deg, 18.0392%),
+  glass-highlight: oklch(100%, 0, 0deg, 20%),
+  accent: oklch(73.6762%, 0.1573, 245.7069deg),
   system: .white
 }
 
 // apps/ios/src/chat/chat-screen.tsx, apps/ios/src/ui/layout.tsx
 export edge = tokens {
-  top-start: #ffffffe6,
-  top-middle: #ffffffba,
-  top-late: #ffffff4d,
-  top-end: #ffffff00,
-  bottom-middle: #ffffff1a,
-  bottom-end: #ffffff3b
+  top-start: oklch(100%, 0, 0deg, 90.1961%),
+  top-middle: oklch(100%, 0, 0deg, 72.9412%),
+  top-late: oklch(100%, 0, 0deg, 30.1961%),
+  top-end: oklch(100%, 0, 0deg, 0%),
+  bottom-middle: oklch(100%, 0, 0deg, 10.1961%),
+  bottom-end: oklch(100%, 0, 0deg, 23.1373%)
 }
 
 export sample = tokens {
-  dawn-top: #6f8fb8,
-  dawn-middle: #e9b98f,
-  dawn-low: #f6dcb8,
-  sun: #fff1cf,
-  ridge-far: #7c86a3,
-  ridge-near: #47566e,
-  ridge-front: #2a3547,
-  sea-top: #a9d3e0,
-  sea-low: #2f7f94,
-  sand: #ecd9b0
+  dawn-top: oklch(64.0441%, 0.0807, 250.0369deg),
+  dawn-middle: oklch(82.2257%, 0.0922, 58.8961deg),
+  dawn-low: oklch(90.8298%, 0.0632, 72.3426deg),
+  sun: oklch(96.0929%, 0.0522, 85.8015deg),
+  ridge-far: oklch(62.2376%, 0.0497, 267.5086deg),
+  ridge-near: oklch(44.9732%, 0.0487, 255.4826deg),
+  ridge-front: oklch(32.6701%, 0.0394, 255.9209deg),
+  sea-top: oklch(83.8077%, 0.0595, 214.3376deg),
+  sea-low: oklch(55.1766%, 0.1048, 213.3327deg),
+  sand: oklch(89.1281%, 0.0649, 83.3992deg)
 }
 
 // apps/ios/src/ui/theme.ts, apps/ios/src/chat/transcript-sizes.ts
@@ -88,7 +88,7 @@ export scale = tokens {
   code: 13,
   mono: 15,
   menlo-leading: 1.385,
-  heading-leading: 1.273,
+  heading-leading: 1.273
 }
 
 export face = tokens {

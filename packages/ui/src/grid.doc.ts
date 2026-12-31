@@ -39,7 +39,7 @@ export const doc: ComponentDoc<typeof import("./grid.tsx")> = {
         gap: {
           description:
             "The space between rows and between columns, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.",
-          type: "0 | 1 | 2 | 3 | 4 | 6",
+          type: "0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6",
           default: 2,
         },
         xstyle: {

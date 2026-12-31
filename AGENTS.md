@@ -81,12 +81,9 @@ A run ends itself when it is stuck: Vitest after 5 minutes, `vt.sh go test` afte
 - After code changes (not docs), and before every commit: `pnpm check` at the repository root (full output, no tail). It runs formatting, linting and typechecking for TypeScript and Go. Fix all errors and warnings in your files; report one in a file another session is changing. Does not run tests.
 - While iterating: `pnpm exec oxlint --type-check <files>` and `pnpm exec oxfmt <files>`.
 - `pnpm build:server`, `pnpm build:tui` and `pnpm build:desktop` build one part. Never build to type check or lint: that is `pnpm check`.
-- Dev servers: `pnpm dev:server`, `pnpm dev:tui`, `pnpm dev:desktop`, `pnpm dev:web`, `pnpm dev:ios`. Start one when you need to see the change run; it doesn't replace a test. The first three use `~/.nyte-dev`, which belongs to the user, so give yours its own home and stop it when done: `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:server`, then `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:server:stop`.
-- Never touch `~/.nyte`, and never run the `nyte` on `PATH` to test a change: both are the user's installed app.
+- Dev servers (`pnpm dev:server`, `pnpm dev:tui`, `pnpm dev:desktop`, `pnpm dev:web`, `pnpm dev:ios`): give yours an isolated home (`NYTE_HOME=/tmp/nyte-<topic> pnpm dev:server`, then `NYTE_HOME=/tmp/nyte-<topic> pnpm dev:server:stop`). Don't run dev servers or tests against `~/.nyte` or `~/.nyte-dev`, and don't stop the user's server.
 - End only processes you started, by exact PID. Never kill by name pattern: it also matches the user's app and other sessions' servers.
-- Never wait with `sleep N` for a command to finish: start it in the background, keep its PID and a log, and wait on the effect, always under a timeout, then read the log.
 - Benchmarks and soaks run only when the user asks for a measurement: they load the whole machine, and the desktop ones hold the Electron lock that tests wait on.
-- For ad-hoc scripts, write them to a temp file, run, edit if needed, remove when done. Don't embed multi-line scripts in shell commands.
 - Never commit unless the user asks.
 
 ## Dependencies
@@ -138,10 +135,7 @@ When closing issues via commit:
 
 ## Docs, UI Copy and Changelog
 
+- Start with [nyte-design](.agents/skills/nyte-design/SKILL.md) for Nyte product flows, UI, copy, design reviews and StyleX work. It points to the platform and design system guidance for the task.
 - Docs, READMEs and UI copy are terse and matter-of-fact: concrete behaviour and architecture, no marketing, no invented metaphors, no em dashes, no exclamation marks.
 - `CHANGELOG.md` at the root covers every app. New entries go under `## Unreleased`, in the subsection of the part they change (`### Desktop`, `### iPhone`, `### Server`). Read the full section first and append to existing subsections; never duplicate them. Write what the user of the app notices.
 - Released version sections are immutable; never modify them.
-
-## User Override
-
-If the user's instructions conflict with any rule in this document, ask for explicit confirmation before overriding. Only then execute their instructions.

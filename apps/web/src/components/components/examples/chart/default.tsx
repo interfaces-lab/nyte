@@ -1,7 +1,8 @@
 import { BarChart, Sparkline } from "@nyte-ai/ui/chart";
 import type { ChartBucket, ChartSeries } from "@nyte-ai/ui/chart";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 
 const series = [
@@ -27,7 +28,7 @@ export function Component() {
         format={(value) => `${value.toLocaleString("en-US")} tokens`}
         height={88}
       />
-      <div {...props(styles.foot)}>
+      <div {...props(text.sm, styles.foot)}>
         <span>Requests this week: 42</span>
         <Sparkline values={[2, 8, 4, 6, 10, 5, 7]} tint="blue" />
       </div>
@@ -50,8 +51,6 @@ const styles = create({
     justifyContent: "space-between",
     gap: space.s3,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
 });

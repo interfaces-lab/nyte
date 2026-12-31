@@ -1,18 +1,16 @@
-// Source text and patches, drawn from the text in a prop. The shipped renderer only comes as whole captured
-// windows of its own sample, so these repeat its line height, gutter and colours for any text.
 import type { CSSProperties, ReactNode } from "react";
 
 const INK = {
-  plain: "light-dark(#0a0a0a, #fafafa)",
-  comment: "light-dark(#5b5b5b, #b6b6b6)",
-  text: "light-dark(#0d692a, #5ecc71)",
-  number: "light-dark(#0d637b, #68cdf2)",
-  keyword: "light-dark(#ad204e, #ff98ad)",
-  call: "light-dark(#6839ce, #c1a9fd)",
-  type: "light-dark(#9129a7, #e09ef0)",
-  name: "light-dark(#8a4a16, #ffa359)",
-  operator: "light-dark(#01637d, #3ec4f0)",
-  punctuation: "light-dark(#5b5b5b, #b6b6b6)",
+  plain: "light-dark(oklch(14.479% 0 0), oklch(98.51% 0 0))",
+  comment: "light-dark(oklch(47.119% 0 0), oklch(77.627% 0 0))",
+  text: "light-dark(oklch(45.636% 0.12607 148.018), oklch(75.883% 0.16329 147.343))",
+  number: "light-dark(oklch(46.484% 0.08278 223.033), oklch(80.155% 0.10758 224.603))",
+  keyword: "light-dark(oklch(49.412% 0.17639 8.095), oklch(79.188% 0.12506 7.175))",
+  call: "light-dark(oklch(49.322% 0.21378 290.837), oklch(78.645% 0.11955 296.691))",
+  type: "light-dark(oklch(49.651% 0.20117 319.909), oklch(79.049% 0.13289 319.639))",
+  name: "light-dark(oklch(47.83% 0.10679 54.604), oklch(79.416% 0.14107 57.548))",
+  operator: "light-dark(oklch(46.433% 0.08687 223.947), oklch(76.737% 0.12796 224.604))",
+  punctuation: "light-dark(oklch(47.119% 0 0), oklch(77.627% 0 0))",
 } as const;
 
 const KEYWORDS = new Set(
@@ -90,7 +88,7 @@ export function Code({ text = "package shop", first = 1, current = 0 }: CodeProp
         return (
           <div
             key={index}
-            style={{ display: "flex", height: 20, background: here ? "light-dark(#e9efff, #18212e)" : undefined }}
+            style={{ display: "flex", height: 20, background: here ? "light-dark(oklch(95.231% 0.02248 269.444), oklch(24.544% 0.02816 257.525))" : undefined }}
           >
             <span style={{ ...gutter, width: 42, color: here ? "var(--nyte-content-primary)" : "var(--nyte-content-tertiary)" }}>
               {first + index}
@@ -106,18 +104,18 @@ export function Code({ text = "package shop", first = 1, current = 0 }: CodeProp
 }
 
 const ADDED = {
-  row: "light-dark(#dcf1e6, #143625)",
-  gutter: "light-dark(#e4f3eb, #152f22)",
-  word: "light-dark(#bbe6d1, #104d2f)",
-  number: "light-dark(#116d3e, #0acb74)",
-  bar: "light-dark(#00ab56, #07ad5b)",
+  row: "light-dark(oklch(93.962% 0.02654 163.183), oklch(30.187% 0.05074 159.337))",
+  gutter: "light-dark(oklch(95.077% 0.01906 162.93), oklch(27.98% 0.04056 160.41))",
+  word: "light-dark(oklch(88.866% 0.05315 164.05), oklch(37.378% 0.07983 156.908))",
+  number: "light-dark(oklch(47.226% 0.11107 154.593), oklch(73.996% 0.18314 154.538))",
+  bar: "light-dark(oklch(64.9% 0.17168 151.749), oklch(65.569% 0.16899 152.575))",
 };
 const REMOVED = {
-  row: "light-dark(#fbe2e4, #471d21)",
-  gutter: "light-dark(#fbe8e9, #3b1c1f)",
-  word: "light-dark(#fcc7cc, #6c2127)",
-  number: "light-dark(#a63536, #ff535a)",
-  bar: "repeating-linear-gradient(light-dark(#ff3042, #ff3647) 0 10px, light-dark(#fcd3d6, #67272c) 10px 20px)",
+  row: "light-dark(oklch(93.363% 0.02761 12.127), oklch(29.349% 0.06443 16.02))",
+  gutter: "light-dark(oklch(94.644% 0.02077 13.862), oklch(27.092% 0.04868 14.706))",
+  word: "light-dark(oklch(87.769% 0.06071 12.043), oklch(36.671% 0.10636 19.547))",
+  number: "light-dark(oklch(49.587% 0.14862 23.872), oklch(68.091% 0.20772 22.387))",
+  bar: "repeating-linear-gradient(light-dark(oklch(64.862% 0.23739 23.306), oklch(65.315% 0.23317 22.794)) 0 10px, light-dark(oklch(90.249% 0.04619 13.067), oklch(36.744% 0.09216 18.136)) 10px 20px)",
 };
 
 /** Where two versions of a line differ: what is left between the start and the end they share. */

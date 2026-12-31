@@ -27,20 +27,18 @@ A button with a pressed state. Inside a `ToggleGroup`, give it a `value` and the
 - `indicator` (`"fill" | "glyph"`, default `"fill"`): How the toggle shows that it's pressed.
   - `"fill"`: A fill behind the pressed toggle.
   - `"glyph"`: No fill on hover or press. The glyph turns from secondary to primary, so the icon itself has to show the state.
-- `size` (`"2xs" | "xs" | "sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the toggle. Use the same size as the buttons beside it.
+- `size` (`"2xs" | "xs" | "sm" | "md" | "lg"`, default `"md"`): The height of the toggle. Use the same size as the buttons beside it. Leave it out to take the size of the enclosing `ControlScope`.
   - `"2xs"`: 16px, for controls inside a dense row.
   - `"xs"`: 20px, for compact toolbars.
   - `"sm"`: 24px, for headers, panels and toggle groups.
-  - `"md"`: 28px, the default.
+  - `"md"`: 28px, the default outside a `ControlScope`.
   - `"lg"`: 32px, for tool trays.
-  - `"xl"`: 36px, for a single prominent toggle.
 - `tone` (`"neutral" | "primary" | "success" | "warning" | "danger"`, default `"neutral"`): Tints the toggle with an intent colour.
   - `"neutral"`: No tint.
   - `"primary"`: The accent colour.
   - `"success"`: Green.
   - `"warning"`: Yellow.
   - `"danger"`: Red.
-- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius.
 - `iconOnly` (`boolean`, default `false`): Shows only the icon, in a square toggle. It then needs an `aria-label`, which also becomes its tooltip.
 - `icon` (`IconName`): An icon before the label.
 - `iconEnd` (`IconName`): An icon after the label, such as a chevron. Hidden when `iconOnly` is set.

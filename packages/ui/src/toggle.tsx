@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 
 import { buttonGlyphSize, buttonStyle, tooltipTitle } from "./button.tsx";
 import type { ButtonAppearance, ButtonSizing } from "./button.tsx";
+import { ControlSizeContext } from "./control-size.tsx";
 import { ControlGlyphs, Icon } from "./icon.tsx";
 import type { StyledProps } from "./style.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
@@ -16,9 +17,8 @@ const styles = create({
 
 export function Toggle<Value extends string>({
   indicator = "fill",
-  size = "md",
+  size: own,
   iconOnly = false,
-  pill = false,
   icon,
   iconEnd,
   tone,
@@ -33,6 +33,7 @@ export function Toggle<Value extends string>({
     readonly indicator?: "fill" | "glyph";
   }): ReactElement {
   const group = use(ToggleGroupContext);
+  const size = own ?? use(ControlSizeContext);
 
   return (
     <TogglePrimitive
@@ -44,7 +45,6 @@ export function Toggle<Value extends string>({
         {
           iconOnly,
           iconEnd,
-          pill,
           tone,
           grouped: group !== null,
           xstyle: [hairline.pressedRing, group === "single" && styles.sliding, xstyle],

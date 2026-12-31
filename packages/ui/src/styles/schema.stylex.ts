@@ -16,6 +16,28 @@ export const space = defineConsts({
   s8: "calc(var(--nyte-space-unit) * 8)",
 });
 
+/** The space between children, named by what it separates. */
+export const gap = defineConsts({
+  text: "var(--nyte-gap-text)",
+  icon: "var(--nyte-gap-icon)",
+  toolbar: "var(--nyte-gap-toolbar)",
+  controls: "var(--nyte-gap-controls)",
+  stack: "var(--nyte-gap-stack)",
+  section: "var(--nyte-gap-section)",
+});
+
+/** The padding inside a box, named by the box, as a block and an inline part. */
+export const inset = defineConsts({
+  chipBlock: "var(--nyte-inset-chip-block)",
+  chipInline: "var(--nyte-inset-chip-inline)",
+  rowBlock: "var(--nyte-inset-row-block)",
+  rowInline: "var(--nyte-inset-row-inline)",
+  boxBlock: "var(--nyte-inset-box-block)",
+  boxInline: "var(--nyte-inset-box-inline)",
+  cardBlock: "var(--nyte-inset-card-block)",
+  cardInline: "var(--nyte-inset-card-inline)",
+});
+
 export const glyph = defineConsts({
   "2xs": "var(--nyte-glyph-2xs)",
   xs: "var(--nyte-glyph-xs)",
@@ -61,44 +83,42 @@ export const control = defineConsts({
 
 export const button = defineConsts({
   paddingInline2xs: "var(--nyte-btn-padding-inline-2xs)",
-  pillPaddingInline2xs: "var(--nyte-btn-pill-padding-inline-2xs)",
   radius2xs: "var(--nyte-btn-radius-2xs)",
   gap2xs: "var(--nyte-btn-gap-2xs)",
   paddingInlineXs: "var(--nyte-btn-padding-inline-xs)",
-  pillPaddingInlineXs: "var(--nyte-btn-pill-padding-inline-xs)",
   radiusXs: "var(--nyte-btn-radius-xs)",
   gapXs: "var(--nyte-btn-gap-xs)",
   paddingInlineSm: "var(--nyte-btn-padding-inline-sm)",
-  pillPaddingInlineSm: "var(--nyte-btn-pill-padding-inline-sm)",
   radiusSm: "var(--nyte-btn-radius-sm)",
   gapSm: "var(--nyte-btn-gap-sm)",
   paddingInlineMd: "var(--nyte-btn-padding-inline-md)",
-  pillPaddingInlineMd: "var(--nyte-btn-pill-padding-inline-md)",
   radiusMd: "var(--nyte-btn-radius-md)",
   gapMd: "var(--nyte-btn-gap-md)",
   paddingInlineLg: "var(--nyte-btn-padding-inline-lg)",
-  pillPaddingInlineLg: "var(--nyte-btn-pill-padding-inline-lg)",
   radiusLg: "var(--nyte-btn-radius-lg)",
   gapLg: "var(--nyte-btn-gap-lg)",
-  paddingInlineXl: "var(--nyte-btn-padding-inline-xl)",
-  pillPaddingInlineXl: "var(--nyte-btn-pill-padding-inline-xl)",
-  radiusXl: "var(--nyte-btn-radius-xl)",
-  gapXl: "var(--nyte-btn-gap-xl)",
   paddingInlineTight: "var(--nyte-btn-padding-inline-tight)",
+  iconInset: "var(--nyte-btn-icon-inset)",
 });
 
 export const input = defineConsts({
+  paddingStartSm: "var(--nyte-input-padding-start-sm)",
+  textareaRadiusSm: "var(--nyte-input-textarea-radius-sm)",
   insetMd: "var(--nyte-input-inset-md)",
+  paddingStartMd: "var(--nyte-input-padding-start-md)",
   paddingEndMd: "var(--nyte-input-padding-end-md)",
   textareaMinHeightMd: "var(--nyte-input-textarea-min-height-md)",
   textareaPaddingBlockMd: "var(--nyte-input-textarea-padding-block-md)",
+  textareaRadiusMd: "var(--nyte-input-textarea-radius-md)",
   radiusMd: "var(--nyte-input-radius-md)",
   insetLg: "var(--nyte-input-inset-lg)",
+  paddingStartLg: "var(--nyte-input-padding-start-lg)",
   paddingEndLg: "var(--nyte-input-padding-end-lg)",
   textareaMinHeightLg: "var(--nyte-input-textarea-min-height-lg)",
   textareaPaddingBlockLg: "var(--nyte-input-textarea-padding-block-lg)",
   radiusLg: "var(--nyte-input-radius-lg)",
   insetXl: "var(--nyte-input-inset-xl)",
+  paddingStartXl: "var(--nyte-input-padding-start-xl)",
   paddingEndXl: "var(--nyte-input-padding-end-xl)",
   textareaMinHeightXl: "var(--nyte-input-textarea-min-height-xl)",
   textareaPaddingBlockXl: "var(--nyte-input-textarea-padding-block-xl)",

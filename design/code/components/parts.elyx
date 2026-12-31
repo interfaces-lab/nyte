@@ -81,7 +81,7 @@ export dialog = frame {
   shadow: [
     {
       drop-shadow: {
-        color: #00000009,
+        color: oklch(0%, 0, 0deg, 3.5294%),
         offset: point(0px, 0px),
         blur-radius: 6px,
         spread: 8px
@@ -89,7 +89,7 @@ export dialog = frame {
     },
     {
       drop-shadow: {
-        color: #0000000a,
+        color: oklch(0%, 0, 0deg, 3.9216%),
         offset: point(0px, 24px),
         blur-radius: 16px,
         spread: 6px

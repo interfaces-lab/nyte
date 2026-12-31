@@ -28,7 +28,6 @@ export function SiteMobileNav({
     <MobileMenu
       buttonVariant="outline"
       buttonClassName="hidden size-(--site-nav-control) max-lg:inline-flex"
-      pill
     >
       {(close) => (
         <div className="mx-auto flex w-full max-w-xl flex-col gap-8">
@@ -95,13 +94,11 @@ function MobileDocNav({
 export function MobileMenu({
   buttonVariant = "ghost",
   buttonClassName,
-  pill = false,
   panelClassName,
   children,
 }: {
   buttonVariant?: ButtonVariant;
   buttonClassName?: string;
-  pill?: boolean;
   panelClassName?: string;
   children: (close: () => void) => ReactNode;
 }) {
@@ -127,7 +124,6 @@ export function MobileMenu({
         variant={buttonVariant}
         size="lg"
         iconOnly
-        pill={pill}
         aria-label={open ? "Close navigation" : "Open navigation"}
         aria-expanded={open}
         aria-controls="site-menu"

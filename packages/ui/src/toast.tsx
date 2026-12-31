@@ -9,6 +9,7 @@ import { create, keyframes, props } from "@stylexjs/stylex";
 import { useId, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { DefaultControlSize } from "./control-size.tsx";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import {
@@ -424,9 +425,11 @@ export function ToastStack(): ReactElement | null {
 
   return (
     <Toast.Portal>
-      <Toast.Viewport data-slot="toast-viewport" {...props(styles.viewport, styles.placed)}>
-        <ToastCards />
-      </Toast.Viewport>
+      <DefaultControlSize>
+        <Toast.Viewport data-slot="toast-viewport" {...props(styles.viewport, styles.placed)}>
+          <ToastCards />
+        </Toast.Viewport>
+      </DefaultControlSize>
     </Toast.Portal>
   );
 }

@@ -16,6 +16,28 @@ export const space = {
   s8: 32,
 } as const;
 
+/** NDS gaps between children, named by what they separate, as `gap` on the web. */
+export const gap = {
+  text: 2,
+  icon: 6,
+  toolbar: 2,
+  controls: 8,
+  stack: 6,
+  section: 16,
+} as const;
+
+/** NDS paddings inside a box, a block and an inline part per box, as `inset` on the web. */
+export const inset = {
+  chipBlock: 2,
+  chipInline: 6,
+  rowBlock: 4,
+  rowInline: 8,
+  boxBlock: 6,
+  boxInline: 8,
+  cardBlock: 8,
+  cardInline: 12,
+} as const;
+
 /** NDS corner radii, named as `radius` on the web. */
 export const radius = {
   indicator: 4,
@@ -61,7 +83,6 @@ export const text = {
 /** NDS font weights. */
 export const weight = {
   regular: 400,
-  semimedium: 450,
   medium: 500,
   semibold: 600,
 } as const;

@@ -2,9 +2,12 @@
   "format": 1,
   "packages": {},
   "projects": {
+    "brand": {},
+    "code": {},
+    "desktop": {},
     "mobile/ios": {},
     "nds": {},
-    "prototypes/desktop": {},
+    "prototypes/lab": {},
     "prototypes/onboarding": {},
     "usage": {}
   }

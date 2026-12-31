@@ -617,6 +617,16 @@ export const space = {
 ${lengths("space")}
 } as const;
 
+/** NDS gaps between children, named by what they separate, as \`gap\` on the web. */
+export const gap = {
+${lengths("gap")}
+} as const;
+
+/** NDS paddings inside a box, a block and an inline part per box, as \`inset\` on the web. */
+export const inset = {
+${lengths("inset")}
+} as const;
+
 /** NDS corner radii, named as \`radius\` on the web. */
 export const radius = {
 ${lengths("radius")}

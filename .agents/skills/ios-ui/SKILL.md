@@ -14,7 +14,7 @@ paths:
 Apple's Human Interface Guidelines (HIG) decide how a screen looks and behaves. This file adds how Nyte applies them and which of the app's parts to use. Where an Expo skill disagrees with either, the Expo skill gives way.
 
 - Read the HIG page for what you change, such as `materials`, `toolbars` or `sheets`. `https://developer.apple.com/tutorials/data/design/human-interface-guidelines/<page>.json` holds its text without running scripts.
-- The `nds` skill holds the judgment that isn't Apple's: what leads a view, spacing, data and copy.
+- Read the [NDS guide](../../../packages/ui/skills/nds/SKILL.md) for hierarchy, spacing, data and copy.
 - The redesign of each screen is drawn as text in `design/mobile/ios/screens/`. Read the board of the screen you change.
 
 ## Baseline

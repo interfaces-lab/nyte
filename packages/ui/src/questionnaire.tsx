@@ -1,5 +1,6 @@
 import { Questionnaire } from "@shadcn/react/questionnaire";
 import { create, props, when } from "@stylexjs/stylex";
+import { useRef } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
 import { srOnly } from "./styles/a11y.stylex.ts";
@@ -11,7 +12,7 @@ import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { choice, choiceInput } from "./styles/questionnaire.stylex.ts";
-import { checkbox, media, radius, row, space } from "./styles/schema.stylex.ts";
+import { checkbox, media, radius, row, space, target } from "./styles/schema.stylex.ts";
 import { text } from "./styles/text.stylex.ts";
 import { danger } from "./styles/theme.stylex.ts";
 import { appearance, motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
@@ -29,6 +30,44 @@ const styles = create({
   item: { display: "contents" },
   inset: { paddingInline: space.s1_5 },
   progress: { color: role.contentSecondary },
+  steps: { display: "flex", alignItems: "center", gap: target.gap },
+  step: {
+    display: "grid",
+    placeItems: "center",
+    width: space.s4,
+    height: target.min,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.pill,
+    backgroundColor: "transparent",
+    cursor: { default: appearance.cursorInteractive, ":disabled": "default" },
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 1,
+    outlineColor: appearance.focusRing,
+    outlineOffset: 0,
+  },
+  bar: {
+    width: space.s4,
+    height: space.s1,
+    borderRadius: radius.pill,
+    borderWidth: { default: 0, [media.forcedColors]: 1 },
+    borderStyle: "solid",
+    borderColor: "GrayText",
+    forcedColorAdjust: "none",
+    backgroundColor: { default: role.fillSecondary, [media.forcedColors]: "Canvas" },
+    transitionProperty: "background-color",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  barAnswered: {
+    backgroundColor: { default: role.contentTertiary, [media.forcedColors]: "GrayText" },
+  },
+  barCurrent: {
+    backgroundColor: { default: role.contentPrimary, [media.forcedColors]: "CanvasText" },
+  },
   title: {
     flexShrink: 0,
     minWidth: 0,
@@ -47,6 +86,8 @@ const styles = create({
     gap: space.s1_5,
     minWidth: 0,
     minHeight: 0,
+    padding: space.s0_5,
+    margin: `calc(-1 * ${space.s0_5})`,
   },
   choice: {
     "--_question-description-color": {
@@ -82,6 +123,7 @@ const styles = create({
       ":hover:not([data-disabled])": {
         [media.hover]: role.fillTertiary,
       },
+      ":has(input:focus-visible):not([data-disabled])": role.fillSecondary,
       ":active:not([data-disabled])": role.fillSecondary,
     },
     transitionProperty: "background-color",
@@ -166,6 +208,26 @@ const styles = create({
     backgroundColor: "currentColor",
   },
   check: { display: "var(--_question-check-display)" },
+  typed: {
+    position: "relative",
+    flex: 1,
+    alignSelf: "stretch",
+    minWidth: 0,
+    marginBlock: `calc(-1 * ${space.s2})`,
+    marginInlineStart: `calc(-1 * (${space.s2} * 2 + ${checkbox.sizeMd}))`,
+    marginInlineEnd: `calc(-1 * ${space.s2})`,
+    paddingBlock: space.s2,
+    paddingInlineStart: `calc(${space.s2} * 2 + ${checkbox.sizeMd})`,
+    paddingInlineEnd: space.s2,
+    borderWidth: 0,
+    borderRadius: "inherit",
+    outlineStyle: "none",
+    backgroundColor: "transparent",
+    color: "inherit",
+    cursor: { default: "text", ":disabled": "default" },
+    userSelect: "text",
+    "::placeholder": { color: role.contentTertiary },
+  },
   error: { margin: 0, color: role.contentAccent },
   actions: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: space.s2 },
 });
@@ -178,6 +240,44 @@ export const QuestionnaireProgress = styled(
   [text.sm, styles.progress],
   "questionnaire-progress",
 );
+
+/** A segmented bar with one segment per question, answered, current or still to come; a segment jumps to its question. */
+export function QuestionnaireSteps({
+  steps,
+  current,
+  disabled = false,
+  onStep,
+}: {
+  readonly steps: readonly { readonly label: string; readonly answered: boolean }[];
+  readonly current: number;
+  readonly disabled?: boolean;
+  readonly onStep: (index: number) => void;
+}): ReactElement {
+  return (
+    <div data-slot="questionnaire-steps" {...props(styles.steps)}>
+      {steps.map((step, index) => (
+        <button
+          // oxlint-disable-next-line react/no-array-index-key -- a questionnaire's questions are fixed, and each segment is the step at its place
+          key={index}
+          type="button"
+          aria-label={step.label}
+          aria-current={index === current ? "step" : undefined}
+          disabled={disabled}
+          onClick={() => onStep(index)}
+          {...props(styles.step)}
+        >
+          <span
+            {...props(
+              styles.bar,
+              step.answered && styles.barAnswered,
+              index === current && styles.barCurrent,
+            )}
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export const QuestionnaireItem = styled(
   "QuestionnaireItem",
@@ -231,6 +331,65 @@ export function QuestionnaireChoice({
         data-slot="questionnaire-choice-input"
         {...props(srOnly, choiceInput)}
       />
+      <ChoiceMark />
+      <Questionnaire.ChoiceLabel data-slot="questionnaire-choice-label" {...props(styles.copy)}>
+        {children}
+      </Questionnaire.ChoiceLabel>
+      <Questionnaire.ChoiceShortcut data-slot="questionnaire-choice-shortcut" {...props(srOnly)} />
+    </Questionnaire.Choice>
+  );
+}
+
+/** A choice row that holds a text field for an answer in the user's own words; `label` names its mark. */
+export function QuestionnaireTypedChoice({
+  label,
+  input,
+  disabled,
+  ...componentProps
+}: Omit<
+  ComponentProps<typeof Questionnaire.Choice>,
+  "children" | "render" | "className" | "style"
+> & {
+  readonly label: string;
+  readonly input: Omit<
+    ComponentProps<"input">,
+    "children" | "className" | "disabled" | "ref" | "style" | "type"
+  >;
+}): ReactElement {
+  const field = useRef<HTMLInputElement>(null);
+
+  return (
+    <Questionnaire.Choice
+      data-slot="questionnaire-typed-choice"
+      render={<div />}
+      disabled={disabled}
+      {...componentProps}
+      {...props(text.base, styles.choice, hairline.controlRing, choice)}
+    >
+      <Questionnaire.ChoiceInput
+        data-slot="questionnaire-typed-choice-input"
+        aria-label={label}
+        tabIndex={-1}
+        onFocus={() => field.current?.focus()}
+        {...props(srOnly, choiceInput)}
+      />
+      <ChoiceMark />
+      <input
+        data-slot="questionnaire-typed-input"
+        type="text"
+        {...input}
+        ref={field}
+        disabled={disabled}
+        {...props(text.base, styles.typed)}
+      />
+      <Questionnaire.ChoiceShortcut data-slot="questionnaire-choice-shortcut" {...props(srOnly)} />
+    </Questionnaire.Choice>
+  );
+}
+
+function ChoiceMark(): ReactElement {
+  return (
+    <>
       <span aria-hidden="true" {...props(intent.primary, styles.selected)} />
       <span
         data-slot="questionnaire-choice-indicator"
@@ -242,11 +401,7 @@ export function QuestionnaireChoice({
           <Icon name="checkmark" size="xs" />
         </span>
       </span>
-      <Questionnaire.ChoiceLabel data-slot="questionnaire-choice-label" {...props(styles.copy)}>
-        {children}
-      </Questionnaire.ChoiceLabel>
-      <Questionnaire.ChoiceShortcut data-slot="questionnaire-choice-shortcut" {...props(srOnly)} />
-    </Questionnaire.Choice>
+    </>
   );
 }
 

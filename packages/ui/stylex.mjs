@@ -58,6 +58,7 @@ function rollup(base, options) {
   const plugin = attachRollupHooks(integration(base, options));
   return {
     ...plugin,
+    generateBundle: { order: "post", handler: plugin.generateBundle },
     writeBundle(output, bundle) {
       if (!Object.keys(bundle).some((name) => name.endsWith(".css"))) {
         return plugin.writeBundle(output, bundle);

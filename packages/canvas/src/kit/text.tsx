@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
-import { truncate as truncateText } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate as truncateText } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 const heading = create({
@@ -10,10 +10,9 @@ const heading = create({
     fontWeight: type.weightSemibold,
     textWrap: "balance",
   },
-  1: { fontSize: type.fontXl, lineHeight: type.leadingXl, letterSpacing: type.letterLg },
-  2: { fontSize: type.fontLg, lineHeight: type.leadingLg, letterSpacing: type.letterLg },
-  3: { fontSize: type.fontBase, lineHeight: type.leadingBase, letterSpacing: type.letterBase },
 });
+
+const headingSizes = { 1: text.xl, 2: text.lg, 3: text.base } as const;
 
 export function Heading({
   level = 2,
@@ -22,7 +21,7 @@ export function Heading({
   readonly level?: 1 | 2 | 3;
   readonly children?: ReactNode;
 }): ReactElement {
-  const styled = props(heading.base, heading[level]);
+  const styled = props(headingSizes[level], heading.base);
 
   if (level === 1) return <h1 {...styled}>{children}</h1>;
 
@@ -31,37 +30,22 @@ export function Heading({
   return <h2 {...styled}>{children}</h2>;
 }
 
-const text = create({
-  base: {
-    margin: 0,
-    minWidth: 0,
-    color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    letterSpacing: type.letterBase,
-  },
-  xs: { fontSize: type.fontXs, lineHeight: type.leadingXs },
-  sm: { fontSize: type.fontSm, lineHeight: type.leadingSm },
-  lg: { fontSize: type.fontLg, lineHeight: type.leadingLg, letterSpacing: type.letterLg },
+const styles = create({
+  base: { margin: 0, minWidth: 0, color: role.contentPrimary },
   secondary: { color: role.contentSecondary },
   tertiary: { color: role.contentTertiary },
   medium: { fontWeight: type.weightMedium },
   semibold: { fontWeight: type.weightSemibold },
-  mono: {
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingCode,
-    fontVariantLigatures: "none",
-  },
+  mono: { fontVariantLigatures: "none" },
   alignStart: { textAlign: "start" },
   alignCenter: { textAlign: "center" },
   alignEnd: { textAlign: "end" },
 });
 
 const textAligns = {
-  start: text.alignStart,
-  center: text.alignCenter,
-  end: text.alignEnd,
+  start: styles.alignStart,
+  center: styles.alignCenter,
+  end: styles.alignEnd,
 } as const;
 
 export function Text({
@@ -84,11 +68,11 @@ export function Text({
   return (
     <p
       {...props(
-        text.base,
-        size !== "base" && text[size],
-        tone !== "primary" && text[tone],
-        weight !== "normal" && text[weight],
-        mono && text.mono,
+        mono ? text.code : text[size],
+        styles.base,
+        tone !== "primary" && styles[tone],
+        weight !== "normal" && styles[weight],
+        mono && styles.mono,
         truncate && truncateText,
         align !== undefined && textAligns[align],
       )}

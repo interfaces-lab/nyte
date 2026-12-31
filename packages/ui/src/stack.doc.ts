@@ -7,7 +7,7 @@ export const doc: ComponentDoc<typeof import("./stack.tsx")> = {
     "Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. Use it in place of a hand-written flex `div`. It works on the web and in React Native.",
   guidance: {
     do: [
-      "Pick the gap by how closely the children belong together: `1` or `2` between parts of one thing, such as an icon and its label, and `3` or `4` between separate groups.",
+      "Pick the gap by what it separates, as the named `gap` tokens do: `0.5` for a title over its detail or icon buttons in a cluster, `1.5` for an icon and its label or the blocks of a form, `2` for labelled controls, and `4` between sections.",
       'Use `direction="row"` with `align="center"` for a line of controls of different heights.',
       'Use `justify="between"` to put a title at the start of a row and its actions at the end.',
       "Set `wrap` on a row that can run out of room, such as a list of tags, so it breaks onto more lines.",
@@ -35,8 +35,8 @@ export const doc: ComponentDoc<typeof import("./stack.tsx")> = {
         },
         gap: {
           description:
-            "The space between children, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.",
-          type: "0 | 1 | 2 | 3 | 4 | 6",
+            "The space between children, in steps of the space scale. `2` is `space.s2`, 8px at the default scale; `1.5` is `space.s1_5`, 6px.",
+          type: "0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6",
           default: 2,
         },
         align: {

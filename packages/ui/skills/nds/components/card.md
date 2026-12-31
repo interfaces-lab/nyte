@@ -32,5 +32,5 @@ The card. Its children are the content, laid out in a column. It passes other pr
 - `description` (`ReactNode`): A sentence under the title that says what the card shows. It only shows when the card has a `title` or `actions`.
 - `actions` (`ReactNode`): Buttons or other controls at the end of the title row.
 - `padding` (`0 | 2 | 3 | 4`, default `4`): The space inside the card around its content, in steps of the space scale. `0` lets the content run to the edges.
-- `gap` (`0 | 1 | 2 | 3 | 4 | 6`, default `2`): The space between the content's children, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.
+- `gap` (`0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6`, default `2`): The space between the content's children, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.
 - `xstyle` (`Restyle<"Card">`, web only): StyleX styles for the card's place in a layout and its size, such as `flex` or `maxWidth`, and its `borderRadius` and `overflow`.

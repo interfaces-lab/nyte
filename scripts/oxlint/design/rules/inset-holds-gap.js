@@ -1,7 +1,5 @@
-import { eachStyleBody, keyName, stringLiteral } from "../../shared/stylex-styles.js";
-import { SCHEMA_MODULE, SPACE_STEPS } from "../scale.js";
-
-const STEP_PX = new Map([...SPACE_STEPS].map(([px, step]) => [step, px]));
+import { eachStyleBody, keyName, memberHandle, stringLiteral } from "../../shared/stylex-styles.js";
+import { HANDLE_PX, SCHEMA_MODULE, SPACE_STEPS } from "../scale.js";
 
 const SURFACE_PROPERTIES = ["backgroundColor", "background"];
 
@@ -32,18 +30,9 @@ const readSpacePx = (node) => {
   const value = readDefault(node);
 
   if (value?.type === "Literal" && value.value === 0) return 0;
+  const found = memberHandle(value);
 
-  if (
-    value?.type !== "MemberExpression" ||
-    value.computed ||
-    value.object.type !== "Identifier" ||
-    value.object.name !== "space" ||
-    value.property.type !== "Identifier"
-  ) {
-    return null;
-  }
-
-  return STEP_PX.get(value.property.name) ?? null;
+  return found === null ? null : (HANDLE_PX.get(`${found.group}.${found.key}`) ?? null);
 };
 
 const readText = (member) => {

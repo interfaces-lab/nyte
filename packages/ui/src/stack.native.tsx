@@ -15,7 +15,9 @@ const styles = css.create({
 
 const gaps = css.create({
   0: { gap: 0 },
+  0.5: { gap: space.s0_5 },
   1: { gap: space.s1 },
+  1.5: { gap: space.s1_5 },
   2: { gap: space.s2 },
   3: { gap: space.s3 },
   4: { gap: space.s4 },

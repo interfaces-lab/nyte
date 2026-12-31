@@ -3,7 +3,17 @@ import { join } from "node:path";
 
 import { docMarkdown } from "../src/doc.ts";
 import { platformColors, platformScopes } from "../src/platform-colors.ts";
-import { hairline, motion, radius, space, target, text, weight } from "../src/platform-scale.ts";
+import {
+  gap,
+  hairline,
+  inset,
+  motion,
+  radius,
+  space,
+  target,
+  text,
+  weight,
+} from "../src/platform-scale.ts";
 
 const check = process.argv.includes("--check");
 
@@ -62,6 +72,22 @@ const faces = {
   systemMono: "`type.codeFontSystem`, the system's monospace font and the default for code.",
 };
 
+const gapUses = {
+  text: "A title over its detail, the lines of one label",
+  icon: "An icon and its label, the parts of a chip, a title and its badge",
+  toolbar: "Icon buttons in one cluster",
+  controls: "Labelled controls in a row, the parts of a header row, a status line",
+  stack: "Blocks in a card or form, a label and its field, the items of a list",
+  section: "Sections inside a pane or dialog",
+};
+
+const insetUses = {
+  chip: "A chip, tab or badge",
+  row: "A list row, a header bar or a toolbar",
+  box: "A code or output block, a small popup",
+  card: "A card, a notice or an empty state",
+};
+
 const cap = (word) => word[0].toUpperCase() + word.slice(1);
 
 let weightsShown = false;
@@ -98,6 +124,25 @@ const renderers = {
     table(
       ["Token", "Size"],
       Object.entries(space).map(([key, value]) => [code(handle("space", key)), `${value}px`]),
+    ),
+  GapDecisions: () =>
+    table(
+      ["Token", "Size", "Between"],
+      Object.entries(gap).map(([key, value]) => [
+        code(handle("gap", key)),
+        `${value}px`,
+        gapUses[key],
+      ]),
+    ),
+  InsetDecisions: () =>
+    table(
+      ["Tokens", "Block", "Inline", "Inside"],
+      Object.entries(insetUses).map(([box, use]) => [
+        `${code(handle("inset", `${box}Block`))}, ${code(handle("inset", `${box}Inline`))}`,
+        `${inset[`${box}Block`]}px`,
+        `${inset[`${box}Inline`]}px`,
+        use,
+      ]),
     ),
   TargetRows: () =>
     table(
@@ -158,7 +203,7 @@ const foundations = [
   {
     name: "spacing",
     title: "Spacing",
-    tokens: `\`space\` from ${schema} and \`hairline\` from \`@nyte-ai/ui/styles/hairline.stylex\``,
+    tokens: `\`gap\`, \`inset\` and \`space\` from ${schema} and \`hairline\` from \`@nyte-ai/ui/styles/hairline.stylex\``,
     pages: ["foundations/spacing"],
   },
   {
@@ -180,6 +225,13 @@ const foundations = [
     pages: ["foundations/radius"],
   },
   {
+    name: "elevation",
+    title: "Elevation",
+    summary: "Five shadow steps, by what a surface floats over",
+    tokens: `\`shadow\` from ${vars}`,
+    pages: [],
+  },
+  {
     name: "motion",
     title: "Motion",
     tokens: `\`motion\` from ${vars}`,
@@ -193,6 +245,15 @@ async function readPage(page) {
   const source = await readFile(join(design, `${page}.mdx`), "utf8");
   const [, front, body] = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   const field = (name) => front.match(new RegExp(`^${name}: "?(.*?)"?$`, "m"))[1];
+
+  return {
+    title: field("title"),
+    description: field("description"),
+    body: expandElements(body, `${page}.mdx`),
+  };
+}
+
+function expandElements(body, file) {
   let fenced = false;
 
   const lines = body.split("\n").map((line) => {
@@ -207,7 +268,7 @@ async function readPage(page) {
       );
 
       if (!renderers[element[1]]) {
-        throw new Error(`${page}.mdx: add a renderer for <${element[1]}> to scripts/skill.mjs`);
+        throw new Error(`${file}: add a renderer for <${element[1]}> to scripts/skill.mjs`);
       }
 
       return renderers[element[1]](props);
@@ -216,7 +277,7 @@ async function readPage(page) {
     return line.replaceAll(/\[([^\]]+)\]\(\/[^)]*\)/g, "$1");
   });
 
-  return { title: field("title"), description: field("description"), body: lines.join("\n") };
+  return lines.join("\n");
 }
 
 const demote = (markdown) => markdown.replaceAll(/^(#+) /gm, "#$1 ");
@@ -252,7 +313,10 @@ for (const foundation of foundations) {
       : pages
           .map((page) => `## ${page.title}\n\n${page.description}.\n${demote(page.body)}`)
           .join("\n\n");
-  const extra = await optional(join(sources, `${foundation.name}.md`));
+  const extra = expandElements(
+    await optional(join(sources, `${foundation.name}.md`)),
+    `${foundation.name}.md`,
+  );
   const tokens = foundation.tokens ? `Import ${foundation.tokens}.\n\n` : "";
 
   files.set(
@@ -308,10 +372,18 @@ const foundationValues = [
   )}.`,
   `- **Light theme.** ${cap(themeValues("light"))}.`,
   `- **Dark theme.** ${cap(themeValues("dark"))}.`,
-  `- **Spacing.** A 4px unit: ${Object.values(space).join(", ")}.`,
+  `- **Spacing.** A 4px unit: ${Object.values(space).join(", ")}. Gaps and paddings name their decision: ${Object.entries(
+    gap,
+  )
+    .map(([name, value]) => `${code(handle("gap", name))} ${value}`)
+    .join(", ")}; ${Object.keys(insetUses)
+    .map((box) => `${code(`inset.${box}*`)} ${inset[`${box}Block`]}/${inset[`${box}Inline`]}`)
+    .join(", ")}.`,
   `- **Shape.** Radius ${Object.entries(radius)
     .map(([name, value]) => `${name === "pill" ? "fully round" : value} on ${name}s`)
-    .join(", ")}. Hairlines are ${hairline}px.`,
+    .join(
+      ", ",
+    )}. Hairlines are ${hairline}px. A surface sets its controls' shape once with \`ControlScope\`: pills on Settings pages, the composer and floating controls, corners in the workbench, toolbars and dialogs. A field takes its row's shape.`,
   `- **Targets.** A hit area is at least ${target.min}px for a mouse and ${target.minTouch}px for touch, with ${target.gap}px and ${target.gapTouch}px between two of them.`,
   `- **Motion.** ${durations.join(", ")}ms.`,
 ].join("\n");

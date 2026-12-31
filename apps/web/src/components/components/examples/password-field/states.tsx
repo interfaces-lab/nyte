@@ -1,7 +1,8 @@
 import { PasswordField } from "@nyte-ai/ui/password-field";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useId } from "react";
 
@@ -22,7 +23,7 @@ export function Component() {
           aria-label="API key"
           aria-describedby={errorId}
         />
-        <p id={errorId} {...props(intent.danger, styles.error)}>
+        <p id={errorId} {...props(text.sm, intent.danger, styles.error)}>
           This key is too short. Copy the whole key from the console.
         </p>
       </div>
@@ -36,7 +37,5 @@ const styles = create({
   error: {
     margin: 0,
     color: role.contentAccent,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
 });

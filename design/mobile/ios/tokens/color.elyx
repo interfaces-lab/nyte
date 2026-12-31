@@ -2,37 +2,37 @@
 export role = tokens {
   paper: .white,
   grouped-card: .white,
-  grouped-page: #f1f1ef,
+  grouped-page: oklch(95.7532%, 0.0029, 106.4547deg),
   link-ink: .white,
-  label: #2c2c2b,
-  secondary-label: #494846,
-  tertiary-label: #66635e,
-  link: #1a6ab6,
-  accent: #3884d2,
-  needs-you: #1a6ab6,
-  error-ink: #a63536,
-  success-ink: #116d3e,
-  warning-ink: #955a14,
-  divider: #2b1c0012,
-  glass-tint: #f5f5f794,
-  glass-prominent-tint: #3884d226,
-  glass-shadow: #0000000a,
-  glass-rim: #0000001f,
-  glass-highlight: #ffffffe6,
-  glass-lens: #0000000d,
-  badge-fill: #1b12000f,
-  button-fill: #2b1c0012,
-  grabber: #d4d4d8,
-  menu-glass: #ffffffe0,
-  menu-shadow: #0000002e,
-  menu-divider: #1b12001a
+  label: oklch(29.2718%, 0.002, 106.5201deg),
+  secondary-label: oklch(40.1976%, 0.004, 81.4397deg),
+  tertiary-label: oklch(50.0983%, 0.0098, 77.199deg),
+  link: oklch(51.739%, 0.1576, 246.185deg),
+  accent: oklch(60.1801%, 0.1581, 246.1028deg),
+  needs-you: oklch(51.739%, 0.1576, 246.185deg),
+  error-ink: oklch(50.7644%, 0.1762, 23.2992deg),
+  success-ink: oklch(46.4118%, 0.1404, 158.1568deg),
+  warning-ink: oklch(52.8457%, 0.1294, 61.923deg),
+  divider: oklch(24.0577%, 0.0575, 79.0141deg, 7.0588%),
+  glass-tint: oklch(97.0768%, 0.003, 286.3452deg, 58.0392%),
+  glass-prominent-tint: oklch(60.1801%, 0.1581, 246.1028deg, 14.902%),
+  glass-shadow: oklch(0%, 0, 0deg, 3.9216%),
+  glass-rim: oklch(0%, 0, 0deg, 12.1569%),
+  glass-highlight: oklch(100%, 0, 0deg, 90.1961%),
+  glass-lens: oklch(0%, 0, 0deg, 5.098%),
+  badge-fill: oklch(18.9478%, 0.0447, 85.189deg, 5.8824%),
+  button-fill: oklch(24.0577%, 0.0575, 79.0141deg, 7.0588%),
+  grabber: oklch(87.1222%, 0.006, 286.2748deg),
+  menu-glass: oklch(100%, 0, 0deg, 87.8431%),
+  menu-shadow: oklch(0%, 0, 0deg, 18.0392%),
+  menu-divider: oklch(18.9478%, 0.0447, 85.189deg, 10.1961%)
 }
 
 export mark = tokens {
-  plate-top: #232a44,
-  plate-bottom: #0c1020,
-  plate-edge: #ffffff24,
-  plate-shadow: #0c10203d
+  plate-top: oklch(29.2025%, 0.0525, 269.2878deg),
+  plate-bottom: oklch(17.8666%, 0.0362, 269.7112deg),
+  plate-edge: oklch(100%, 0, 0deg, 14.1176%),
+  plate-shadow: oklch(17.8666%, 0.0362, 269.7112deg, 23.9216%)
 }
 
 export system = tokens {
@@ -42,35 +42,35 @@ export system = tokens {
 }
 
 export agent = tokens {
-  claude-plate: #d97757,
+  claude-plate: oklch(68.157%, 0.1569, 36.7586deg),
   claude-ink: .white,
   codex-plate: .black,
   codex-ink: .white
 }
 
 export tile = tokens {
-  blue: #007aff,
-  purple: #af52de,
-  teal: #30b0c7,
-  indigo: #5856d6,
-  orange: #ff9500,
-  gray: #8e8e93,
-  green: #34c759,
-  red: #ff3b30,
+  blue: oklch(60.3897%, 0.2371, 252.7101deg),
+  purple: oklch(62.8164%, 0.2343, 315.716deg),
+  teal: oklch(69.2218%, 0.1433, 208.2116deg),
+  indigo: oklch(53.5852%, 0.2012, 277.9888deg),
+  orange: oklch(77.4061%, 0.2061, 60.7067deg),
+  gray: oklch(64.8463%, 0.0081, 286.1729deg),
+  green: oklch(71.7462%, 0.2419, 150.984deg),
+  red: oklch(67.2526%, 0.2723, 28.1391deg),
   black: .black
 }
 
 export control = tokens {
-  switch-on: #34c759,
-  switch-off: #e9e9ea,
+  switch-on: oklch(71.7462%, 0.2419, 150.984deg),
+  switch-off: oklch(93.4336%, 0.0015, 286.3713deg),
   knob: .white,
-  knob-shadow: #00000026,
-  meter-track: #1b120014,
-  sheet-scrim: #00000033,
-  field-fill: #7676801f,
-  keyboard: #d1d3d9e6,
+  knob-shadow: oklch(0%, 0, 0deg, 14.902%),
+  meter-track: oklch(18.9478%, 0.0447, 85.189deg, 7.8431%),
+  sheet-scrim: oklch(0%, 0, 0deg, 20%),
+  field-fill: oklch(56.9523%, 0.0166, 285.8593deg, 12.1569%),
+  keyboard: oklch(86.7066%, 0.0094, 269.0003deg, 90.1961%),
   key: .white,
-  key-dark: #abb0bc,
-  key-shadow: #0000004d,
-  grabber: #3c3c4352
+  key-dark: oklch(75.6883%, 0.0199, 264.8829deg),
+  key-shadow: oklch(0%, 0, 0deg, 30.1961%),
+  grabber: oklch(35.9109%, 0.0131, 285.7226deg, 32.1569%)
 }

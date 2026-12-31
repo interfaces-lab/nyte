@@ -171,7 +171,7 @@ export cardDesk = frame : card {
   fill[1].radial-gradient.from: [18%, 0%],
   fill[1].radial-gradient.stops[0].color: site.ink.desk-glow,
   fill[1].radial-gradient.stops[0].position: 0%,
-  fill[1].radial-gradient.stops[1].color: #ffffff00,
+  fill[1].radial-gradient.stops[1].color: oklch(100%, 0, 0deg, 0%),
   fill[1].radial-gradient.stops[1].position: 62%,
   fill[1].radial-gradient.to: [18%, -120%]
 }
@@ -267,6 +267,19 @@ export fine = text {
   font-family: site.family.sans,
   font-style: "Regular",
   line-height: site.leading.fine
+}
+
+// The caption under a full-width picture, set as sesame.com sets it: one size, muted. Proposed; apps/web has none yet.
+export heroCaption = text {
+  left: 2740px,
+  top: 945px,
+  width: 400px,
+  fill: color.role.content-secondary,
+  contents: "Caption.",
+  font-size: site.font-size.body,
+  font-family: site.family.sans,
+  font-style: "Regular",
+  line-height: 1.4667
 }
 
 // The strong pill: Download for Mac (site/pill.ts).

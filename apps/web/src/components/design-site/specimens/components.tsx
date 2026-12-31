@@ -13,7 +13,8 @@ import { Slider } from "@nyte-ai/ui/slider";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { toast } from "@nyte-ai/ui/toast";
 import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -44,8 +45,6 @@ const styles = create({
     justifyContent: "space-between",
     gap: space.s3,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   collapsible: { display: "flex", flexDirection: "column", width: "100%", maxWidth: 240 },
@@ -53,8 +52,6 @@ const styles = create({
     marginBlockStart: space.s1,
     paddingInlineStart: `calc(${glyph["2xs"]} + ${space.s1})`,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   icons: { display: "grid", gridTemplateColumns: `repeat(4, ${control.heightLg})`, gap: space.s2 },
   iconCell: {
@@ -77,8 +74,6 @@ const styles = create({
     backgroundColor: role.sidebarMaterial,
     boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   slider: { display: "flex", flexDirection: "column", gap: space.s1, width: "100%", maxWidth: 220 },
   sliderHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between" },
@@ -145,7 +140,7 @@ function ChartSpecimen() {
         height={72}
         ticks={7}
       />
-      <div {...props(styles.chartFoot)}>
+      <div {...props(text.sm, styles.chartFoot)}>
         <span>Requests 42</span>
         <Sparkline values={[2, 8, 4, 6, 10, 5, 7]} tint="blue" />
       </div>
@@ -160,7 +155,7 @@ function CollapsibleSpecimen() {
         <Collapsible.Chevron />
         Advanced settings
       </Collapsible.Trigger>
-      <Collapsible.Panel xstyle={styles.collapsiblePanel}>
+      <Collapsible.Panel xstyle={[text.base, styles.collapsiblePanel]}>
         Tools run without a prompt while this session is trusted.
       </Collapsible.Panel>
     </Collapsible.Root>
@@ -293,7 +288,7 @@ function RowSpecimen() {
   const [currentId, setCurrentId] = useState("migration");
 
   return (
-    <div {...props(styles.rows)}>
+    <div {...props(text.base, styles.rows)}>
       {sessions.map((session) => (
         <Row key={session.id} interactive selected={session.id === currentId}>
           <Row.Primary

@@ -11,6 +11,7 @@ Draws a named glyph from Nyte's icon set, outlined or filled, in the colour of t
 - Use `IconSwap` for a glyph that changes in place to confirm an action, such as a copy icon turning into a checkmark.
 - Use `variant="filled"` for a state that has to stand out in a row of outlined icons, such as a failed task.
 - Use `PanelToggleIcon` on a button that shows or hides a panel, and pass whether the panel is open as `visible`.
+- Use `FilterToggleIcon` on the button of a filter or view menu, and pass as `open` whether the menu is open or anything filters the list.
 - Don't set a colour on an icon inside a `Button` or `Toolbar`. The icon takes the control's colour there and ignores its own.
 - Don't give an icon a `label` inside a button that already has one. Screen readers would read both.
 - Don't animate a change of glyph yourself. `IconSwap` does it, and fades plainly when reduced motion is on.
@@ -19,8 +20,8 @@ Draws a named glyph from Nyte's icon set, outlined or filled, in the colour of t
 ## Accessibility
 
 - Without `label`, an icon has `aria-hidden`. With `label`, it's an image with that name.
-- `PanelToggleIcon` and `SplitPreviewIcon` are always hidden. The button around them needs an `aria-label`, such as "Hide sidebar", that changes with the panel's state.
-- With reduced motion on, `IconSwap` only fades, `PanelToggleIcon` snaps to its new state, and `SplitPreviewIcon` shows its pane without growing it.
+- `PanelToggleIcon`, `FilterToggleIcon` and `SplitPreviewIcon` are always hidden. The button around them needs an `aria-label`, such as "Hide sidebar", that changes with the panel's state.
+- With reduced motion on, `IconSwap` only fades, `PanelToggleIcon` and `FilterToggleIcon` snap to their new state, and `SplitPreviewIcon` shows its pane without growing it.
 
 ## `Icon`
 
@@ -71,6 +72,18 @@ A window with a panel on one side. The panel grows in when `visible` turns true 
   - `"right"`: A panel on the right.
   - `"bottom"`: A panel along the bottom.
 - `visible` (`boolean`, required): Whether the panel is open. Changing it animates the panel.
+- `size` (`"2xs" | "xs" | "sm" | "md" | "lg"`, default `"md"`): The icon's width and height.
+  - `"2xs"`: 10px.
+  - `"xs"`: 12px.
+  - `"sm"`: 14px.
+  - `"md"`: 16px, the default.
+  - `"lg"`: 20px.
+
+## `FilterToggleIcon`
+
+Three even lines in a circle. When `open` turns true they narrow, top to bottom, into a funnel; when it turns false they widen back.
+
+- `open` (`boolean`, required): Whether the filter it stands for is open. Changing it animates the lines.
 - `size` (`"2xs" | "xs" | "sm" | "md" | "lg"`, default `"md"`): The icon's width and height.
   - `"2xs"`: 10px.
   - `"xs"`: 12px.

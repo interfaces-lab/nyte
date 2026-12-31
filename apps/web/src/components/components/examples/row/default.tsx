@@ -2,6 +2,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 
@@ -15,7 +16,7 @@ export function Component() {
   const [currentId, setCurrentId] = useState("migration");
 
   return (
-    <div {...props(styles.list)}>
+    <div {...props(text.base, styles.list)}>
       {sessions.map((session) => (
         <Row key={session.id} interactive selected={session.id === currentId}>
           <Row.Primary
@@ -46,7 +47,5 @@ const styles = create({
     boxShadow: `inset 0 0 0 1px ${role.strokeQuaternary}`,
     color: role.contentSecondary,
     fontFamily: type.fontSans,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
 });

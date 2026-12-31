@@ -11,6 +11,7 @@ import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text } from "./styles/text.stylex.ts";
+import { pillControls } from "./styles/tokens.stylex.ts";
 import { appearance, motion, role, shadow, strokeWidth, type } from "./styles/vars.stylex.ts";
 
 const lists = create({
@@ -93,9 +94,9 @@ const segmentedTabSize = create({
 });
 
 const pillTabSize = create({
-  sm: { height: control.heightSm, paddingInline: button.pillPaddingInlineSm },
-  md: { height: control.heightMd, paddingInline: button.pillPaddingInlineMd },
-  lg: { height: control.heightLg, paddingInline: button.pillPaddingInlineLg },
+  sm: { height: control.heightSm, paddingInline: button.paddingInlineSm },
+  md: { height: control.heightMd, paddingInline: button.paddingInlineMd },
+  lg: { height: control.heightLg, paddingInline: button.paddingInlineLg },
 });
 
 const plainTabSize = create({
@@ -352,6 +353,7 @@ function TabsList({
       {...rest}
       {...mergeStyleProps(
         props(
+          variant === "pill" && pillControls,
           indicator.list,
           lists[variant],
           variant === "segmented" && [segmentedListRadius[size], hairline.ring],

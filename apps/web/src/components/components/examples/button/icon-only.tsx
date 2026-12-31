@@ -8,7 +8,6 @@ export function Component() {
       <Button variant="outline" size="sm" iconOnly icon="plus" aria-label="Add" />
       <Button variant="outline" iconOnly icon="plus" aria-label="Add" />
       <Button variant="outline" size="lg" iconOnly icon="plus" aria-label="Add" />
-      <Button variant="outline" size="xl" iconOnly icon="plus" aria-label="Add" />
     </>
   );
 }

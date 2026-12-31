@@ -439,6 +439,15 @@ export default defineConfig({
       rules: { "nyte-design/no-inline-style": "error" },
     },
     {
+      files: [...uiSource, "apps/web/src/**"],
+      excludeFiles: [
+        "packages/ui/**",
+        "apps/web/src/routes/opengraph-image*",
+        "apps/web/src/routes/og/**",
+      ],
+      rules: { "nyte-design/text-preset": "error" },
+    },
+    {
       files: ["apps/web/src/**/*.{ts,tsx}"],
       excludeFiles: ["apps/web/src/components/landing/hero-5/core-mosaic.tsx"],
       rules: {
@@ -452,6 +461,31 @@ export default defineConfig({
       files: uiSource,
       excludeFiles: ["packages/ui/**"],
       rules: { "nyte-primitives/no-restyle": "error" },
+    },
+    {
+      files: [...uiSource, "apps/web/src/**"],
+      excludeFiles: [
+        "packages/ui/**",
+        "apps/web/src/routes/opengraph-image*",
+        "apps/web/src/routes/og/**",
+      ],
+      rules: {
+        "nyte-design/radius-scale": "error",
+        "nyte-design/color-role-property": "error",
+      },
+    },
+    {
+      files: ["apps/desktop/src/renderer/**"],
+      excludeFiles: testFiles,
+      rules: { "nyte-design/spacing-decision": "warn" },
+    },
+    {
+      files: [
+        "apps/desktop/src/renderer/editing/markdown.stylex.ts",
+        "apps/desktop/src/renderer/editing/markdown-document.tsx",
+        "apps/desktop/src/renderer/language/hover-doc.tsx",
+      ],
+      rules: { "nyte-design/spacing-decision": ["warn", { prose: true }] },
     },
     {
       files: ["apps/ios/src/**/*.{ts,tsx}"],

@@ -1,9 +1,30 @@
 {
-  "code": { "include": ["components"] },
-  "files": {
-    "include": [".", "foundations", "kit/out"],
-    "exclude": ["kit/node_modules"]
+  "canvasColor": {
+    "file": "tokens/color.elyx",
+    "token": "role.bg-chrome"
   },
-  "exports": { "./tokens/*": "./tokens/*", "./components/*": "./components/*" },
-  "canvasColor": { "file": "tokens/color.elyx", "token": "role.bg-chrome" }
+  "color": {
+    "depth": "RGBA16",
+    "encoding": "oklch"
+  },
+  "code": {
+    "include": [
+      "components"
+    ]
+  },
+  "exports": {
+    "./components/*": "./components/*",
+    "./fonts/InterVariable.woff2": "./kit/out/InterVariable.woff2",
+    "./tokens/*": "./tokens/*"
+  },
+  "files": {
+    "include": [
+      ".",
+      "foundations",
+      "kit/out"
+    ],
+    "exclude": [
+      "kit/node_modules"
+    ]
+  }
 }

@@ -42,15 +42,13 @@ Holds the chosen value and the open state. Put a `SelectTrigger` and a `SelectCo
 
 An outlined button that shows the current value and a chevron that turns when the list opens. Put a `SelectValue` inside it.
 
-- `size` (`"sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the trigger. Match the buttons and fields beside it.
+- `size` (`"sm" | "md" | "lg"`, default `"md"`): The height of the trigger. Match the buttons and fields beside it. Leave it out to take the size of the enclosing `ControlScope`.
   - `"sm"`: 24px, for headers and dense panels.
-  - `"md"`: 28px, the default.
+  - `"md"`: 28px, the default outside a `ControlScope`.
   - `"lg"`: 32px, for forms and dialogs.
-  - `"xl"`: 36px, for a prominent field. It also uses a larger chevron.
 - `width` (`"standard" | "wide"`, default `"standard"`): How wide the trigger can grow before its value is cut off.
   - `"standard"`: Up to 180px.
   - `"wide"`: Up to the full width of its container.
-- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius. For a select that sits beside pill buttons.
 - `aria-invalid` (`boolean | "true" | "false" | "grammar" | "spelling"`): Marks the value as invalid. The trigger turns red to match.
 - `xstyle` (`ButtonLayout`, web only): StyleX styles for the trigger's place in a layout, such as margin or width.
 

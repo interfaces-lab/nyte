@@ -3,7 +3,6 @@ import { TOKENS_PATH, VARS_MODULE, VARS_PATH, eachCreatedStyle } from "../scale.
 
 const WEIGHT_HANDLES = new Map([
   [400, "type.weightRegular"],
-  [450, "type.weightSemimedium"],
   [500, "type.weightMedium"],
   [600, "type.weightSemibold"],
 ]);

@@ -3,72 +3,72 @@ import "tokens/composer-color-dark.elyx" as dark-values
 // `paper` is theme.ts `groupedPage`; `chat-paper` is its `paper`.
 @variants(dark-values.roleDark)
 export role = tokens {
-  paper: #f1f1ef,
+  paper: oklch(95.7532%, 0.0029, 106.4547deg),
   chat-paper: .white,
   elevated: .white,
-  opaque-card: #f1f1ef,
-  button-fill: #2b1c0012,
+  opaque-card: oklch(95.7532%, 0.0029, 106.4547deg),
+  button-fill: oklch(24.0577%, 0.0575, 79.0141deg, 7.0588%),
   chip-on-fill: .white,
-  label: #2c2c2b,
-  secondary-label: #494846,
-  tertiary-label: #66635e,
+  label: oklch(29.2718%, 0.002, 106.5201deg),
+  secondary-label: oklch(40.1976%, 0.004, 81.4397deg),
+  tertiary-label: oklch(50.0983%, 0.0098, 77.199deg),
   ink-on-solid: .white,
-  link: #1a6ab6,
-  selected-accent: #3884d2,
-  error-ink: #a63536,
-  success-ink: #116d3e,
-  strong-action: #3884d2,
+  link: oklch(51.739%, 0.1576, 246.185deg),
+  selected-accent: oklch(60.1801%, 0.1581, 246.1028deg),
+  error-ink: oklch(50.7644%, 0.1762, 23.2992deg),
+  success-ink: oklch(46.4118%, 0.1404, 158.1568deg),
+  strong-action: oklch(60.1801%, 0.1581, 246.1028deg),
   ink-on-strong: .white,
-  divider: #2b1c0012,
-  quiet-rule: #1b12001c,
-  media-control: #3a3a3c,
-  media-preparing: #3a3a3c8c,
-  track-mark: #9a9aa2,
-  track-mark-on-fill: #ffffff6b,
-  added-line: #0070411a,
-  removed-line: #ce2c311a,
-  hunk-header: #0c64c114,
-  glass-tint: #f5f5f794,
-  glass-rim: #0000001f,
-  glass-highlight: #ffffffe6,
-  shadow: #0000001f,
-  tray-band: #ffffffe0,
-  tray-band-clear: #ffffff00
+  divider: oklch(24.0577%, 0.0575, 79.0141deg, 7.0588%),
+  quiet-rule: oklch(18.9478%, 0.0447, 85.189deg, 10.9804%),
+  media-control: oklch(34.9267%, 0.0038, 286.2034deg),
+  media-preparing: oklch(34.9267%, 0.0038, 286.2034deg, 54.902%),
+  track-mark: oklch(68.8986%, 0.0127, 286.0618deg),
+  track-mark-on-fill: oklch(100%, 0, 0deg, 41.9608%),
+  added-line: oklch(47.0798%, 0.147, 159.8505deg, 10.1961%),
+  removed-line: oklch(57.2779%, 0.2318, 24.7655deg, 10.1961%),
+  hunk-header: oklch(51.0423%, 0.1807, 250.1835deg, 7.8431%),
+  glass-tint: oklch(97.0768%, 0.003, 286.3452deg, 58.0392%),
+  glass-rim: oklch(0%, 0, 0deg, 12.1569%),
+  glass-highlight: oklch(100%, 0, 0deg, 90.1961%),
+  shadow: oklch(0%, 0, 0deg, 12.1569%),
+  tray-band: oklch(100%, 0, 0deg, 87.8431%),
+  tray-band-clear: oklch(100%, 0, 0deg, 0%)
 }
 
 @variants(dark-values.systemDark)
 export system = tokens {
   ink: .black,
-  fill: #7676801f,
-  alert: #ffffffeb,
-  destructive: #ff3b30,
-  disabled-ink: #3c3c434d,
-  grabber: #3c3c434d,
-  scrim: #00000033,
-  peek-scrim: #252525b3
+  fill: oklch(56.9523%, 0.0166, 285.8593deg, 12.1569%),
+  alert: oklch(100%, 0, 0deg, 92.1569%),
+  destructive: oklch(67.2526%, 0.2723, 28.1391deg),
+  disabled-ink: oklch(35.9109%, 0.0131, 285.7226deg, 30.1961%),
+  grabber: oklch(35.9109%, 0.0131, 285.7226deg, 30.1961%),
+  scrim: oklch(0%, 0, 0deg, 20%),
+  peek-scrim: oklch(26.448%, 0, 0deg, 70.1961%)
 }
 
 // apps/ios/src/ui/theme.ts#markupInks
 export markup = tokens {
-  red: #ff453a,
-  yellow: #ffd60a,
-  green: #30d158,
-  blue: #0a84ff,
+  red: oklch(68.088%, 0.2631, 27.6962deg),
+  yellow: oklch(88.6123%, 0.2085, 93.9548deg),
+  green: oklch(74.1884%, 0.2594, 150.5026deg),
+  blue: oklch(62.4185%, 0.2262, 250.3202deg),
   white: .white,
-  none: #ffffff00
+  none: oklch(100%, 0, 0deg, 0%)
 }
 
 export terminal = tokens {
   background: .black,
   text: .white,
-  blue: #81a2be
+  blue: oklch(69.5696%, 0.0641, 238.8699deg)
 }
 
 export dark = tokens {
-  paper: #1b1b1b,
-  elevated: #202020,
-  button-fill: #fffff315,
-  label: #f0efed,
-  glass-tint: #1c1c1e88,
-  glass-rim: #ffffff24
+  paper: oklch(22.2129%, 0, 0deg),
+  elevated: oklch(24.3535%, 0, 0deg),
+  button-fill: oklch(99.6438%, 0.0173, 106.7095deg, 8.2353%),
+  label: oklch(95.2368%, 0.0031, 81.395deg),
+  glass-tint: oklch(22.7361%, 0.0042, 286.062deg, 53.3333%),
+  glass-rim: oklch(100%, 0, 0deg, 14.1176%)
 }

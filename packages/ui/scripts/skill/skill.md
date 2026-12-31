@@ -153,7 +153,7 @@ Do not force materially unequal items into equal cells. Rank them, group them, o
 
 Use Inter for prose, headings, labels, controls, tables, and figures. Use the code font only for code, commands, paths, and identifiers. Set only the identifier in the code font, not its sentence or the whole table.
 
-Read sizes from `text.*` and weights from `type.weight*`. Do not create arbitrary font sizes or numeric font weights.
+Set type only with a `text.*` preset or `<Text size>`, and weights from `type.weight*`. Apps never write `fontSize`, `lineHeight`, or `letterSpacing`: a preset holds all three as one decision. When no preset fits, use the closest one; see [Type](foundations/type.md). Do not create numeric font weights.
 
 - Keep body text at `text.base` or `text.prose`. Reserve `text.sm` and `text.xs` for metadata such as timestamps and counts, never for compressed prose. Rewrite before shrinking.
 - `text.*` presets omit weight: pair them with regular weight for body text, `type.weightMedium` for labels, row titles, and size-led titles, and `type.weightSemibold` for body-size section headings and primary lead metrics.
@@ -173,12 +173,12 @@ Build rhythm from relationships. Distance is the first signal of structure: what
 
 | Relationship | Token | Examples |
 | --- | --- | --- |
-| Within a unit (icon + label, label + value) | `space.s0_5` to `space.s1_5` | Key and label, row icon |
-| Sibling items in a list or group | `space.s2` | Rows, chips, steps |
-| Between groups | `space.s4` to `space.s6` | Adjacent cards |
-| Between sections | `space.s6` to `space.s8` | Page sections |
+| Within a unit | `gap.text`, `gap.icon`, `gap.toolbar` | Title over detail, icon and label, icon buttons |
+| Sibling items in a list, form or row | `gap.stack`, `gap.controls` | Rows, fields, labelled buttons |
+| Between groups | `gap.section` | Sections of a dialog or pane |
+| Between sections of a page | The page's layout token, such as `settings.sectionGap` | Settings sections |
 
-- **One scale.** Every distance is a step of `space.*`. Never use an off-scale value to make something fit.
+- **Named decisions.** A gap or padding names its decision: `gap.*`, `inset.*`, or a component or layout token; see [Spacing](foundations/spacing.md). `space.*` steps are for sizes and offsets. Never use an off-scale value to make something fit.
 - **Few levels, clearly apart.** Choose one distance for each relationship and hold it across the view. Most views need four, each at least 1.5 times the one below it, so no gap can be read as its neighbor.
 - **A heading belongs to what follows.** The space above a heading is at least twice the space below it.
 - **Annotations bind to their object.** A caption, unit, hint, or source sits closer to what it qualifies than to anything else.

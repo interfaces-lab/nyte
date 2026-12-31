@@ -119,7 +119,6 @@ const tracker = create({
     flexBasis: 0,
     minWidth: space.px,
     height: space.s6,
-    borderRadius: space.px,
     backgroundColor: role.chartSeries,
     ":first-child": {
       borderStartStartRadius: radius.indicator,

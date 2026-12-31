@@ -14,6 +14,7 @@ import type { Restyle } from "./styles/contracts.ts";
 import { intent } from "./surface-theme.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
 import { appearance, motion, role, shadow, strokeWidth, type } from "./styles/vars.stylex.ts";
+import { ControlSizeContext } from "./control-size.tsx";
 import { ControlGlyphs, Icon, IconSwap } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
 import type { ButtonOptions, ButtonSize, ButtonTone, ButtonVariant } from "./button.types.ts";
@@ -114,7 +115,6 @@ const controlStyles = create({
       [disabled]: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeTertiary}`,
     },
   },
-  pill: { borderRadius: radius.pill },
   tintedSolid: {
     "--_solid-disabled-color": { default: null, [disabled]: role.buttonFill },
     "--_solid-disabled-fill": {
@@ -168,39 +168,36 @@ const buttonSizes = create({
     paddingInline: button.paddingInlineLg,
     gap: button.gapLg,
   },
-  xl: {
-    "--_btn-radius": button.radiusXl,
-    "--_btn-height": control.heightXl,
-    paddingInline: button.paddingInlineXl,
-    gap: button.gapXl,
-  },
 }) satisfies Record<ButtonSize, unknown>;
 
+const squareIconInset = (padding: string, glyphSize: string) =>
+  `calc(${padding} - ${button.iconInset} * (${padding} - (var(--_btn-height) - ${glyphSize}) / 2))`;
+
 const squareIconStart = create({
-  "2xs": { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
-  xs: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
-  sm: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  md: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  lg: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  xl: { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.md}) / 2)` },
+  "2xs": { paddingInlineStart: squareIconInset(button.paddingInline2xs, glyph.xs) },
+  xs: { paddingInlineStart: squareIconInset(button.paddingInlineXs, glyph.xs) },
+  sm: { paddingInlineStart: squareIconInset(button.paddingInlineSm, glyph.sm) },
+  md: { paddingInlineStart: squareIconInset(button.paddingInlineMd, glyph.sm) },
+  lg: { paddingInlineStart: squareIconInset(button.paddingInlineLg, glyph.sm) },
 });
 
 const squareIconEnd = create({
-  "2xs": { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
-  xs: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
-  sm: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  md: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  lg: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.sm}) / 2)` },
-  xl: { paddingInlineEnd: `calc((var(--_btn-height) - ${glyph.md}) / 2)` },
+  "2xs": { paddingInlineEnd: squareIconInset(button.paddingInline2xs, glyph.xs) },
+  xs: { paddingInlineEnd: squareIconInset(button.paddingInlineXs, glyph.xs) },
+  sm: { paddingInlineEnd: squareIconInset(button.paddingInlineSm, glyph.sm) },
+  md: { paddingInlineEnd: squareIconInset(button.paddingInlineMd, glyph.sm) },
+  lg: { paddingInlineEnd: squareIconInset(button.paddingInlineLg, glyph.sm) },
 });
 
+const narrowIconInset = (padding: string, glyphSize: string) =>
+  `calc(${padding} - ${button.iconInset} * ${glyphSize} / 4)`;
+
 const narrowIconEnd = create({
-  "2xs": { paddingInlineEnd: `calc(${button.paddingInline2xs} - ${glyph.xs} / 4)` },
-  xs: { paddingInlineEnd: `calc(${button.paddingInlineXs} - ${glyph.xs} / 4)` },
-  sm: { paddingInlineEnd: `calc(${button.paddingInlineSm} - ${glyph.sm} / 4)` },
-  md: { paddingInlineEnd: `calc(${button.paddingInlineMd} - ${glyph.sm} / 4)` },
-  lg: { paddingInlineEnd: `calc(${button.paddingInlineLg} - ${glyph.sm} / 4)` },
-  xl: { paddingInlineEnd: `calc(${button.paddingInlineXl} - ${glyph.md} / 4)` },
+  "2xs": { paddingInlineEnd: narrowIconInset(button.paddingInline2xs, glyph.xs) },
+  xs: { paddingInlineEnd: narrowIconInset(button.paddingInlineXs, glyph.xs) },
+  sm: { paddingInlineEnd: narrowIconInset(button.paddingInlineSm, glyph.sm) },
+  md: { paddingInlineEnd: narrowIconInset(button.paddingInlineMd, glyph.sm) },
+  lg: { paddingInlineEnd: narrowIconInset(button.paddingInlineLg, glyph.sm) },
 });
 
 const narrowIcons: ReadonlySet<IconName> = new Set([
@@ -211,19 +208,10 @@ const narrowIcons: ReadonlySet<IconName> = new Set([
 
 const opticalVariants: ReadonlySet<ButtonVariant> = new Set(["ghost", "outline", "solid"]);
 
-const pillSizes = create({
-  "2xs": { paddingInline: button.pillPaddingInline2xs },
-  xs: { paddingInline: button.pillPaddingInlineXs },
-  sm: { paddingInline: button.pillPaddingInlineSm },
-  md: { paddingInline: button.pillPaddingInlineMd },
-  lg: { paddingInline: button.pillPaddingInlineLg },
-  xl: { paddingInline: button.pillPaddingInlineXl },
-});
-
 const ghostFill = {
   default: "transparent",
-  "[data-pressed]": role.fillSecondary,
-  '[aria-expanded="true"]': role.fillSecondary,
+  "[data-pressed]": `var(--_ghost-fill, ${role.fillSecondary})`,
+  '[aria-expanded="true"]': `var(--_ghost-fill, ${role.fillSecondary})`,
 } as const;
 
 const buttonVariants = create({
@@ -343,7 +331,7 @@ const contentStyles = create({
 
 export type { ButtonSize, ButtonTone, ButtonVariant } from "./button.types.ts";
 
-export type ButtonSizing = { readonly size?: ButtonSize; readonly pill?: boolean } & (
+export type ButtonSizing = { readonly size?: ButtonSize } & (
   | { readonly iconOnly?: false; readonly children: ReactNode; readonly "aria-label"?: never }
   | { readonly iconOnly: true; readonly children?: ReactNode; readonly "aria-label": string }
 );
@@ -368,8 +356,8 @@ export type ButtonProps = Omit<
   };
 
 const glyphSizes = {
-  text: { "2xs": "xs", xs: "xs", sm: "sm", md: "sm", lg: "sm", xl: "md" },
-  iconOnly: { "2xs": "xs", xs: "xs", sm: "sm", md: "md", lg: "md", xl: "lg" },
+  text: { "2xs": "xs", xs: "xs", sm: "sm", md: "sm", lg: "sm" },
+  iconOnly: { "2xs": "xs", xs: "xs", sm: "sm", md: "md", lg: "md" },
 } as const satisfies Record<string, Record<ButtonSize, GlyphSize>>;
 
 export function buttonGlyphSize(size: ButtonSize, iconOnly: boolean): GlyphSize {
@@ -381,7 +369,6 @@ type ButtonStyleOptions = Omit<ButtonAppearance, "xstyle" | "icon"> & {
   readonly iconStart?: boolean;
   readonly joined?: boolean;
   readonly grouped?: boolean;
-  readonly pill?: boolean;
   readonly xstyle?: XStyle;
 };
 
@@ -406,7 +393,6 @@ export function buttonStyle<State>(
     iconEnd,
     joined = false,
     grouped = false,
-    pill = false,
     tone = "neutral",
     xstyle,
     className,
@@ -421,18 +407,15 @@ export function buttonStyle<State>(
       controlStyles.base,
       controlRoot,
       buttonSizes[size],
-      pill && pillSizes[size],
       iconOnly && controlStyles.iconOnly,
       buttonVariants[variant],
       variant === "solid" && tone !== "neutral" && controlStyles.tintedSolid,
-      iconStart && !iconOnly && !pill && opticalVariants.has(variant) && squareIconStart[size],
+      iconStart && !iconOnly && opticalVariants.has(variant) && squareIconStart[size],
       iconEnd !== undefined &&
         !iconOnly &&
-        !pill &&
         opticalVariants.has(variant) &&
         (narrowIcons.has(iconEnd) ? narrowIconEnd[size] : squareIconEnd[size]),
       variant === "outline" && (joined ? controlStyles.joinedOutline : hairline.controlRing),
-      pill && controlStyles.pill,
       joined && controlStyles.joined,
       grouped && controlStyles.grouped,
       joined && variant === "solid" && joinedSolid,
@@ -483,9 +466,8 @@ function ButtonContent({
 
 export function Button({
   variant = "ghost",
-  size = "md",
+  size: own,
   iconOnly = false,
-  pill = false,
   icon,
   iconEnd,
   tone,
@@ -499,6 +481,7 @@ export function Button({
   ...rest
 }: ButtonProps): ReactElement {
   const joined = use(ButtonGroupContext);
+  const size = own ?? use(ControlSizeContext);
   const showReason = disabled && disabledReason !== undefined;
 
   return (
@@ -513,7 +496,6 @@ export function Button({
         iconStart: icon !== undefined,
         iconEnd,
         joined,
-        pill,
         tone,
         xstyle,
         className,
@@ -585,9 +567,8 @@ export function PickerTrigger({
 
 export function ButtonLink({
   variant = "ghost",
-  size = "md",
+  size: own,
   iconOnly = false,
-  pill = false,
   icon,
   iconEnd,
   tone,
@@ -603,6 +584,7 @@ export function ButtonLink({
     readonly variant?: ButtonVariant;
   }): ReactElement {
   const joined = use(ButtonGroupContext);
+  const size = own ?? use(ControlSizeContext);
 
   return (
     <a
@@ -613,7 +595,6 @@ export function ButtonLink({
         iconStart: icon !== undefined,
         iconEnd,
         joined,
-        pill,
         tone,
         xstyle,
         className,

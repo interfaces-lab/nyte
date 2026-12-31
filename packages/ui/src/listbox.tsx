@@ -72,7 +72,7 @@ const styles = create({
     userSelect: "none",
   },
   item: {
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
     display: "grid",
     gridTemplateColumns: `${glyph.sm} minmax(0, 1fr)`,
     alignItems: "start",

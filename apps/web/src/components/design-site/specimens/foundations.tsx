@@ -19,20 +19,28 @@ function ColorsSpecimen() {
         <div key={tint} {...props(surfaceTheme[tint], styles.swatch)}>
           <span {...props(styles.swatchFill)} />
           <span {...props(styles.swatchTint)} />
-          <code {...props(styles.swatchName)}>{tint}</code>
+          <code {...props(text.xs, styles.swatchName)}>{tint}</code>
         </div>
       ))}
     </div>
   );
 }
 
-const corners = [radius.indicator, radius.control, radius.card, radius.surface, radius.pill];
+const cornerRadii = create({
+  indicator: { borderRadius: radius.indicator },
+  control: { borderRadius: radius.control },
+  card: { borderRadius: radius.card },
+  surface: { borderRadius: radius.surface },
+  pill: { borderRadius: radius.pill },
+});
+
+const corners = Object.entries(cornerRadii);
 
 function RadiusSpecimen() {
   return (
     <div {...props(styles.corners)}>
-      {corners.map((corner) => (
-        <span key={corner} {...props(styles.corner(corner))} />
+      {corners.map(([name, corner]) => (
+        <span key={name} {...props(styles.corner, corner)} />
       ))}
     </div>
   );
@@ -54,7 +62,7 @@ function SpacingSpecimen() {
     <div {...props(styles.steps)}>
       {steps.map(([name, value]) => (
         <div key={name} {...props(styles.step)}>
-          <code {...props(styles.stepName)}>{Number(name.slice(1)) * unit}</code>
+          <code {...props(text.xs, styles.stepName)}>{Number(name.slice(1)) * unit}</code>
           <span {...props(styles.stepBar(value))} />
         </div>
       ))}
@@ -76,7 +84,7 @@ function TypographySpecimen() {
       <div {...props(styles.typeLines)}>
         {textStyles.map((item) => (
           <div key={item.name} {...props(styles.typeLine)}>
-            <code {...props(styles.typeName)}>{item.name}</code>
+            <code {...props(text.xs, styles.typeName)}>{item.name}</code>
             <span {...props(item.style, styles.typeSample)}>Every session is a tree</span>
           </div>
         ))}
@@ -107,7 +115,7 @@ function MotionSpecimen() {
       <span {...props(styles.track)}>
         <span {...props(styles.puck)} />
       </span>
-      <code {...props(styles.caption)}>easeOutQuint</code>
+      <code {...props(text.xs, styles.caption)}>easeOutQuint</code>
     </div>
   );
 }
@@ -125,7 +133,7 @@ function TokensSpecimen() {
       {tokens.map(([name, value]) => (
         <div key={name} {...props(styles.token)}>
           <span {...props(styles.tokenChip(value))} />
-          <code {...props(styles.tokenName)}>{name}</code>
+          <code {...props(text.sm, styles.tokenName)}>{name}</code>
         </div>
       ))}
     </div>
@@ -143,7 +151,7 @@ function ThemingSpecimen() {
           <Button variant="outline" size="sm">
             Cancel
           </Button>
-          <code {...props(styles.caption)}>{scheme}</code>
+          <code {...props(text.xs, styles.caption)}>{scheme}</code>
         </div>
       ))}
     </div>
@@ -221,44 +229,37 @@ const styles = create({
     marginBlockStart: space.s1,
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: 10,
-    lineHeight: "12px",
   },
   corners: { display: "flex", alignItems: "flex-end", gap: space.s3 },
-  corner: (value: string) => ({
+  corner: {
     width: 40,
     height: 40,
-    borderStartStartRadius: value,
-    borderStartEndRadius: value,
-    borderEndStartRadius: value,
-    borderEndEndRadius: value,
     backgroundColor: role.fillTertiary,
     boxShadow: `inset 0 0 0 1.5px ${role.contentQuaternary}`,
-  }),
+  },
   steps: { display: "flex", flexDirection: "column", gap: space.s1_5, width: 160 },
   step: { display: "grid", gridTemplateColumns: "24px auto", alignItems: "center", gap: space.s2 },
   stepName: {
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: 10,
-    lineHeight: "12px",
     textAlign: "end",
   },
   stepBar: (value: string) => ({
     display: "block",
     width: `calc(${value} * 3)`,
     height: space.s2,
-    borderRadius: 1,
-    backgroundColor: role.contentSecondary,
+    backgroundColor: role.chartSeries,
   }),
   type: { display: "flex", alignItems: "center", gap: space.s8, maxWidth: "100%" },
   glyphs: {
     color: role.contentPrimary,
     fontFamily: type.fontSans,
-    fontSize: 88,
     fontWeight: type.weightMedium,
+    /* oxlint-disable nyte-design/text-preset -- a picture of the typeface at display size, not text to read */
+    fontSize: 88,
     letterSpacing: "-0.04em",
     lineHeight: 1,
+    /* oxlint-enable nyte-design/text-preset */
   },
   typeLines: { display: "flex", flexDirection: "column", gap: space.s1_5, minWidth: 0 },
   typeLine: {
@@ -270,8 +271,6 @@ const styles = create({
   typeName: {
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: 10,
-    lineHeight: "12px",
   },
   typeSample: {
     overflow: "hidden",
@@ -336,8 +335,6 @@ const styles = create({
   caption: {
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: 10,
-    lineHeight: "12px",
   },
   tokens: { display: "flex", flexDirection: "column", gap: space.s2, maxWidth: "100%" },
   token: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0 },
@@ -353,8 +350,6 @@ const styles = create({
     overflow: "hidden",
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },

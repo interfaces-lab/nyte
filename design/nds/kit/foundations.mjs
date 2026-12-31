@@ -3,8 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const here = import.meta.dirname;
-const root = resolve(here, "../../..");
-const read = (path) => readFile(resolve(root, path), "utf8");
+const foundations = resolve(here, "../foundations");
 const quote = (text) =>
   JSON.stringify(text.replaceAll(/`|\*\*/gu, "").replaceAll(/\[([^\]]+)\]\([^)]+\)/gu, "$1").trim());
 const camel = (name) =>
@@ -26,9 +25,9 @@ async function tokens(file) {
   );
 }
 
-async function board(folder, file, { title, summary, code, imports = [], sections }) {
+async function board(file, { title, summary, code, imports, sections }) {
   await writeFile(
-    resolve(here, "..", folder, `${file}.elyx`),
+    resolve(foundations, `${file}.elyx`),
     `import "components/board.elyx" as sheet
 ${imports.join("\n")}
 
@@ -62,23 +61,27 @@ const samples = (name, heading, items) => ({
   }`,
 });
 const label = (name, value) => `name {contents: ${quote(name)}}\nvalue {contents: ${quote(value)}}`;
-const swatch = (key, fill) => ({
+const swatch = (key, value, fill) => ({
   name: `${camel(key)}Swatch`,
   text: `${camel(key)}Swatch = frame : sheet.swatch {
-    chip {fill[0].color: ${fill[1]}}
-    label {${label(key, fill[0])}}
+    chip {fill[0].color: ${fill}}
+    label {${label(key, value)}}
   }`,
 });
 
-await rm(resolve(here, "../foundations"), { recursive: true, force: true });
-await mkdir(resolve(here, "../foundations"), { recursive: true });
+await rm(foundations, { recursive: true, force: true });
+await mkdir(foundations, { recursive: true });
 
 const color = await tokens("color.elyx");
 const colorDark = await tokens("color-dark.elyx");
 /** A colour's light and dark values. */
-const both = (group, key, value) => `${value} · ${colorDark.get(`${group}-dark`).find(([name]) => name === key)[1]}`;
+function both(group, key, light) {
+  const dark = colorDark.get(`${group}-dark`).find(([name]) => name === key)[1];
+  return light === dark ? light : `${light}\n${dark}`;
+}
+const guide = await readFile(resolve(here, "../../../packages/ui/skills/nds/foundations/colour.md"), "utf8");
 const usage = new Map(
-  [...(await read("packages/ui/skills/nds/foundations/colour.md")).matchAll(/^\| `(content\w+)` \| ([^|]+) \|$/gmu)].map(
+  [...guide.matchAll(/^\| `(content\w+)` \| ([^|]+) \|$/gmu)].map(
     ([, name, use]) => [name.replaceAll(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`), use.trim()],
   ),
 );
@@ -92,35 +95,35 @@ const families = Object.groupBy(color.get("role"), ([key]) =>
         : ({ content: "Content", stroke: "Stroke", fill: "Fill", bg: "Surface" }[key.split("-")[0]] ?? "Other"),
 );
 
-await board("foundations", "color", {
+await board("color", {
   title: "Color roles",
   summary: "Read colour from a role, never a literal. Values are light, then dark.",
   code: "packages/ui/src/styles/roles.stylex.ts",
   imports: ['import "tokens/color.elyx" as color'],
   sections: [
     ...Object.entries(families).map(([family, rows]) =>
-      samples(`${camel(family)}Roles`, family, rows.map(([key, value]) => swatch(key, [usage.get(key) ?? both("role", key, value), `color.role.${key}`]))),
+      samples(`${camel(family)}Roles`, family, rows.map(([key, value]) => swatch(key, usage.get(key) ?? both("role", key, value), `color.role.${key}`))),
     ),
     ...["primary", "success", "warning", "danger"].map((one) =>
-      samples(`${one}Intent`, `intent.${one}`, color.get(`intent-${one}`).map(([key, value]) => swatch(key, [both(`intent-${one}`, key, value), `color.intent-${one}.${key}`]))),
+      samples(`${one}Intent`, `intent.${one}`, color.get(`intent-${one}`).map(([key, value]) => swatch(key, both(`intent-${one}`, key, value), `color.intent-${one}.${key}`))),
     ),
   ],
 });
 
-await board("foundations", "hue", {
+await board("hue", {
   title: "Hues",
   summary: "Each hue scopes the roles inside it, such as surfaceTheme.blue. Use them for categories and data, not decoration.",
   code: "packages/ui/src/styles/theme.stylex.ts",
   imports: ['import "tokens/hue.elyx" as hue'],
   sections: [...(await tokens("hue.elyx"))].map(([name, rows]) =>
-    samples(`${camel(name)}Ramp`, name.replace("hue-", "surfaceTheme."), rows.map(([key, value]) => swatch(key, [value, `hue.${name}.${key}`]))),
+    samples(`${camel(name)}Ramp`, name.replace("hue-", "surfaceTheme."), rows.map(([key, value]) => swatch(key, value, `hue.${name}.${key}`))),
   ),
 });
 
 const size = await tokens("size.elyx");
 const sample = (key, value, body) => ({
-  name: `${camel(`${key}`)}Sample`,
-  text: `${camel(`${key}`)}Sample = frame {
+  name: `${camel(key)}Sample`,
+  text: `${camel(key)}Sample = frame {
     layout: {stack: {direction: .column, item-gap: 8px}},
     children: [specimen, label],
     specimen = frame {${body}}
@@ -128,7 +131,7 @@ const sample = (key, value, body) => ({
   }`,
 });
 
-await board("foundations", "space", {
+await board("space", {
   title: "Space, radius and size",
   summary: "Distance shows grouping: within a unit s0_5 to s1_5, between siblings s2, between groups s4 to s6, between sections s6 to s8.",
   code: "packages/ui/src/styles/schema.stylex.ts",
@@ -145,18 +148,18 @@ await board("foundations", "space", {
 });
 
 const fonts = await tokens("type.elyx");
-const line = (key, words, extra = "") => ({
-  name: `${camel(key)}Line`,
-  text: `${camel(key)}Line = frame {
+const line = (name, caption, style) => ({
+  name,
+  text: `${name} = frame {
     width: 600px,
     layout: {stack: {direction: .column, item-gap: 4px}},
     children: [sample, label],
-    sample = text : sheet.body {contents: ${quote(words)}, fill: color.role.content-primary${extra}}
-    label = frame : sheet.tokenLabel {${label(key.replace("text-", "text."), words === key ? "" : (fonts.get("font-size").find(([name]) => name === key) ?? ["", ""])[1] + (fonts.get("leading").some(([name]) => name === key) ? " pt" : ""))}}
+    sample = text : sheet.body {contents: "Move the sidebar to any edge", fill: color.role.content-primary, ${style}}
+    label = frame : sheet.tokenLabel {${caption}}
   }`,
 });
 
-await board("foundations", "type", {
+await board("type", {
   title: "Type",
   summary: "Inter for the interface, the system monospace for code. Pair a size with regular for reading and medium for labels and titles.",
   code: "packages/ui/src/styles/text.stylex.ts",
@@ -165,8 +168,8 @@ await board("foundations", "type", {
     samples(
       "scale",
       "Scale",
-      fonts.get("font-size").map(([key]) =>
-        line(key, "Move the sidebar to any edge", `, font-size: typo.font-size.${key}, line-height: typo.leading.${key}${key === "text-code" ? ", font-family: typo.family.mono" : ""}`),
+      fonts.get("font-size").map(([key, points]) =>
+        line(`${camel(key)}Line`, label(key.replace("text-", "text."), `${points} pt`), `font-size: typo.font-size.${key}, line-height: typo.leading.${key}${key === "text-code" ? ", font-family: typo.family.mono" : ""}`),
       ),
     ),
     samples(
@@ -176,21 +179,14 @@ await board("foundations", "type", {
         ["Regular", "400, body text"],
         ["Medium", "500, labels, row titles and size-led titles"],
         ["SemiBold", "600, body-size section headings and lead metrics"],
-      ].map(([style, use]) => ({
-        name: `${camel(style)}Weight`,
-        text: `${camel(style)}Weight = frame {
-          width: 600px,
-          layout: {stack: {direction: .column, item-gap: 4px}},
-          children: [sample, label],
-          sample = text : sheet.body {contents: "Move the sidebar to any edge", fill: color.role.content-primary, font-size: typo.font-size.text-lg, line-height: typo.leading.text-lg, font-style: "${style}"}
-          label = frame : sheet.tokenLabel {${label(style, use)}}
-        }`,
-      })),
+      ].map(([style, use]) =>
+        line(`${camel(style)}Weight`, label(style, use), `font-size: typo.font-size.text-lg, line-height: typo.leading.text-lg, font-style: "${style}"`),
+      ),
     ),
   ],
 });
 
-await board("foundations", "icons", {
+await board("icons", {
   title: "Icons",
   summary: "Central Icons at radius 2, drawn from the package. Name one with Icon's name. File icons come from the file's path.",
   code: "packages/ui/src/icon.tsx",

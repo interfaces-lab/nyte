@@ -148,6 +148,11 @@
       "types": "./dist/context-menu.d.ts",
       "default": "./dist/context-menu.js"
     },
+    "./control-scope": {
+      "nyte-source": "./src/control-scope.tsx",
+      "types": "./dist/control-scope.d.ts",
+      "default": "./dist/control-scope.js"
+    },
     "./dialog": {
       "nyte-source": "./src/dialog.tsx",
       "types": "./dist/dialog.d.ts",

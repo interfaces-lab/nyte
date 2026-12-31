@@ -53,12 +53,12 @@ export const doc: ComponentDoc<typeof import("./select.tsx")> = {
         "An outlined button that shows the current value and a chevron that turns when the list opens. Put a `SelectValue` inside it.",
       props: {
         size: {
-          description: "The height of the trigger. Match the buttons and fields beside it.",
+          description:
+            "The height of the trigger. Match the buttons and fields beside it. Leave it out to take the size of the enclosing `ControlScope`.",
           values: {
             sm: "24px, for headers and dense panels.",
-            md: "28px, the default.",
+            md: "28px, the default outside a `ControlScope`.",
             lg: "32px, for forms and dialogs.",
-            xl: "36px, for a prominent field. It also uses a larger chevron.",
           },
           default: "md",
         },
@@ -69,11 +69,6 @@ export const doc: ComponentDoc<typeof import("./select.tsx")> = {
             wide: "Up to the full width of its container.",
           },
           default: "standard",
-        },
-        pill: {
-          description:
-            "Fully rounded ends instead of the size's corner radius. For a select that sits beside pill buttons.",
-          default: false,
         },
         "aria-invalid": {
           description: "Marks the value as invalid. The trigger turns red to match.",

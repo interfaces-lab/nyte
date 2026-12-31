@@ -66,14 +66,14 @@ export type KbdProps = Omit<ComponentProps<typeof html.div>, "children"> & KbdOp
 export function Kbd({
   keys,
   size = "sm",
-  variant = "pill",
+  variant = "filled",
   held = false,
   inverted = false,
   disabled = false,
   style,
   ...rest
 }: KbdProps): ReactElement {
-  const pill = variant === "pill";
+  const filled = variant === "filled";
   const keycap = variant === "keycap";
 
   return (
@@ -81,12 +81,12 @@ export function Kbd({
       {...rest}
       style={[
         styles.kbd,
-        pill && size === "md" && styles.md,
-        pill && styles.ring,
-        pill && inverted && styles.invertedSurface,
-        !pill && styles.bare,
+        filled && size === "md" && styles.md,
+        filled && styles.ring,
+        filled && inverted && styles.invertedSurface,
+        !filled && styles.bare,
         keycap && size === "sm" && styles.small,
-        !pill && inverted && styles.invertedText,
+        !filled && inverted && styles.invertedText,
         held && !keycap && styles.held,
         disabled && styles.disabled,
         style,

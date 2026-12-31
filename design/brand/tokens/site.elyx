@@ -3,21 +3,21 @@
 // muted-foreground content-secondary, muted bg-muted-translucent. Change the CSS
 // first, then these.
 export ink = tokens {
-  card-ink: #08080a,
-  hero-blue: #2222dd,
-  desk-top: #5656f4,
-  desk-low: #14147a,
-  desk-glow: #ffffff2e,
-  dock: #ffffff3d,
-  dock-ring: #ffffff4d
+  card-ink: oklch(13.555%, 0.0051, 285.7017deg),
+  hero-blue: oklch(44.4868%, 0.2717, 267.9779deg),
+  desk-top: oklch(56.0731%, 0.2407, 275.3528deg),
+  desk-low: oklch(29.6817%, 0.1691, 269.8106deg),
+  desk-glow: oklch(100%, 0, 0deg, 18.0392%),
+  dock: oklch(100%, 0, 0deg, 23.9216%),
+  dock-ring: oklch(100%, 0, 0deg, 30.1961%)
 }
 
 // Text on an ink card. These are NDS role-dark values: a layer inside a light
 // page can't take the dark context, so they are written out.
 export on-ink = tokens {
-  primary: #f0efed,
-  secondary: #bcbab6,
-  tertiary: #a19e99
+  primary: oklch(95.2368%, 0.0031, 81.395deg),
+  secondary: oklch(78.9437%, 0.0067, 81.4306deg),
+  tertiary: oklch(70.0413%, 0.009, 77.1741deg)
 }
 
 export family = tokens {

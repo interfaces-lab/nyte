@@ -3,20 +3,12 @@ import { create, props } from "@stylexjs/stylex";
 import { createContext, use } from "react";
 import type { ComponentProps, FocusEvent, MouseEvent, PointerEvent, ReactElement } from "react";
 
+import { ControlSizeContext } from "./control-size.tsx";
 import { controlState, controlStateAttributes } from "./control-state.ts";
 import type { ControlState } from "./control-state.ts";
 import { Icon } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
-import {
-  button,
-  control,
-  glyph,
-  input,
-  media,
-  radius,
-  space,
-  target,
-} from "./styles/schema.stylex.ts";
+import { button, control, glyph, input, media, space, target } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -138,7 +130,7 @@ const sizes = create({
   sm: {
     "--_input-height": control.heightSm,
     "--_input-radius": button.radiusSm,
-    "--_input-padding-start": `calc(${space.s0_5} + 4px)`,
+    "--_input-padding-start": input.paddingStartSm,
     "--_input-padding-end": space.s1,
     "--_input-icon-padding": `calc(${space.s2} + ${glyph.sm} + ${space.s1})`,
     "--_input-scale": "0.75",
@@ -147,12 +139,12 @@ const sizes = create({
     "--_textarea-min-height": "56px",
     "--_textarea-padding-block": space.s1,
     "--_textarea-padding-inline": space.s2,
-    "--_textarea-radius": button.radiusSm,
+    "--_textarea-radius": input.textareaRadiusSm,
   },
   md: {
     "--_input-height": control.heightMd,
     "--_input-radius": input.radiusMd,
-    "--_input-padding-start": `calc(${input.insetMd} + 4px)`,
+    "--_input-padding-start": input.paddingStartMd,
     "--_input-padding-end": input.paddingEndMd,
     "--_input-icon-padding": `calc(${space.s2} + ${glyph.md} + ${space.s1})`,
     "--_input-scale": "0.8125",
@@ -161,12 +153,12 @@ const sizes = create({
     "--_textarea-min-height": input.textareaMinHeightMd,
     "--_textarea-padding-block": input.textareaPaddingBlockMd,
     "--_textarea-padding-inline": `calc(${input.insetMd} + 4px)`,
-    "--_textarea-radius": input.radiusMd,
+    "--_textarea-radius": input.textareaRadiusMd,
   },
   lg: {
     "--_input-height": control.heightLg,
     "--_input-radius": input.radiusLg,
-    "--_input-padding-start": `calc(${input.insetLg} + 4px)`,
+    "--_input-padding-start": input.paddingStartLg,
     "--_input-padding-end": input.paddingEndLg,
     "--_input-icon-padding": `calc(${space.s2} + ${glyph.md} + ${space.s1_5})`,
     "--_input-scale": "0.8125",
@@ -180,7 +172,7 @@ const sizes = create({
   xl: {
     "--_input-height": control.heightXl,
     "--_input-radius": input.radiusXl,
-    "--_input-padding-start": `calc(${input.insetXl} + 4px)`,
+    "--_input-padding-start": input.paddingStartXl,
     "--_input-padding-end": input.paddingEndXl,
     "--_input-icon-padding": `calc(${space.s2} + ${glyph.lg} + ${space.s2})`,
     "--_input-scale": "0.8125",
@@ -215,7 +207,6 @@ const frame = create({
   },
   group: { display: "flex", gap: space.s1_5, color: "var(--_field-icon)" },
   withIcon: { paddingInlineStart: "var(--_input-icon-padding)" },
-  pill: { "--_input-radius": radius.pill },
   icon: {
     position: "absolute",
     insetBlock: 0,
@@ -382,7 +373,7 @@ export function Input({
   const group = use(InputGroupContext);
   const control = { ...rest, state: state ?? group?.state };
   const attributes = controlStateAttributes(control);
-  const resolvedSize = size ?? group?.size ?? "md";
+  const resolvedSize = size ?? group?.size ?? use(ControlSizeContext);
 
   if (group !== undefined) {
     return (
@@ -462,10 +453,9 @@ export function Input({
 
 export function InputGroup({
   variant = "raised",
-  size = "md",
+  size: own,
   state,
   focusRing = true,
-  pill = false,
   xstyle,
   className,
   style,
@@ -479,8 +469,9 @@ export function InputGroup({
   readonly size?: InputSize;
   readonly state?: ControlState;
   readonly focusRing?: boolean;
-  readonly pill?: boolean;
 }): ReactElement {
+  const size = own ?? use(ControlSizeContext);
+
   return (
     <div
       data-slot="input-group"
@@ -507,7 +498,6 @@ export function InputGroup({
           frame.group,
           variant !== "ghost" && [surface.base, variants[variant]],
           sizes[size],
-          pill && frame.pill,
           !focusRing && surface.noFocusRing,
           xstyle,
         ),
@@ -523,7 +513,7 @@ export function InputGroup({
 /** It grows with its content up to 12 lines, then scrolls. */
 export function Textarea({
   variant = "raised",
-  size = "md",
+  size: own,
   state,
   focusRing = true,
   xstyle,
@@ -539,6 +529,7 @@ export function Textarea({
   readonly focusRing?: boolean;
 }): ReactElement {
   const control = { ...rest, state };
+  const size = own ?? use(ControlSizeContext);
 
   return (
     <textarea

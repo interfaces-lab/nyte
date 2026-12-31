@@ -76,7 +76,7 @@ const styles = create({
     width: 8,
     height: 8,
     flexShrink: 0,
-    borderRadius: 2,
+    borderRadius: radius.indicator,
     backgroundColor: role.chartSeries,
   },
   readout: {

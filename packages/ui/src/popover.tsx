@@ -2,6 +2,7 @@ import { Popover } from "@base-ui/react/popover";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
+import { DefaultControlSize } from "./control-size.tsx";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
@@ -64,22 +65,24 @@ function PopoverPopup({
   readonly matchAnchorWidth?: boolean;
 }): ReactElement {
   return (
-    <Popover.Popup
-      data-slot="popover-popup"
-      {...mergeStyleProps(
-        props(
-          text.base,
-          floatingSurfaceStyles.popup,
-          styles.popup,
-          floatingMotion.scale,
-          matchAnchorWidth && styles.anchorWidth,
-          xstyle,
-        ),
-        className,
-        style,
-      )}
-      {...rest}
-    />
+    <DefaultControlSize>
+      <Popover.Popup
+        data-slot="popover-popup"
+        {...mergeStyleProps(
+          props(
+            text.base,
+            floatingSurfaceStyles.popup,
+            styles.popup,
+            floatingMotion.scale,
+            matchAnchorWidth && styles.anchorWidth,
+            xstyle,
+          ),
+          className,
+          style,
+        )}
+        {...rest}
+      />
+    </DefaultControlSize>
   );
 }
 

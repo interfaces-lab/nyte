@@ -6,6 +6,11 @@
 - Removed `above` from ToastStack. Toasts always sit in the window's bottom end corner.
 - The agent skill in `skills/nds/` is now "Design like Nyte": one guide that is enough to build a Nyte interface, with the surfaces, the working passes, and the foundation values for when NDS can't load.
 - Added swipeable sheets, side drawers and full-screen pages to `Dialog`. Swipes use native scroll snapping. A spring moves the panel when you open it, change its height or close it.
+- Added `ControlScope` in `./control-scope`: it sets the default size of every control inside it, and with `shape="pill"` draws them as pills. Removed the `pill` prop from Button, ButtonLink, SplitButton, Toggle, SelectTrigger and InputGroup, and the `--nyte-btn-pill-padding-inline-*` tokens. In a pill scope buttons have 2px more padding at each end, and `Input`, `InputGroup` and `PasswordField` are pills too. Dialogs, menus, popovers and toasts keep corners and size `md`.
+- Removed Button and SelectTrigger size `xl` and the `--nyte-btn-*-xl` tokens. Use `lg`.
+- Renamed Kbd `variant="pill"` to `"filled"`.
+- Added named spacing decisions to `styles/schema.stylex`: `gap.text`, `gap.icon`, `gap.toolbar`, `gap.controls`, `gap.stack` and `gap.section`, and block and inline insets for chips, rows, boxes and cards (`inset.rowBlock`, `inset.rowInline` and so on), over new `--nyte-gap-*` and `--nyte-inset-*` variables. `native-tokens` exports them as `gap` and `inset`.
+- Stack, Grid and Card take `gap` steps `0.5` (2px) and `1.5` (6px).
 
 ## 0.1.0
 

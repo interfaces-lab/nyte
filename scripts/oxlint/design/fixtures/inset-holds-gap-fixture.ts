@@ -1,8 +1,20 @@
 import { create } from "@stylexjs/stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, inset, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const styles = create({
+  namedHeldRow: {
+    display: "flex",
+    gap: gap.icon,
+    paddingInline: inset.rowInline,
+    backgroundColor: role.bgMuted,
+  },
+  namedTightRow: {
+    display: "flex",
+    gap: gap.controls,
+    paddingInline: inset.chipInline,
+    backgroundColor: role.bgMuted,
+  },
   heldRow: {
     display: "flex",
     gap: space.s2,

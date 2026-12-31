@@ -1,52 +1,49 @@
 ---
 name: nyte-design
 description: >
-  Design rules for Nyte's own apps: the tokens and parts each desktop surface uses, settings and
-  usage parts, and review steps. Use with the `nds` skill before building or reviewing a screen,
-  panel, dialog or settings page in `apps/` or `packages/`.
-paths:
-  - "packages/ui/src/**/*.tsx"
-  - "packages/lab/src/**/*.tsx"
-  - "apps/desktop/src/renderer/**/*.tsx"
-  - "apps/web/src/**/*.tsx"
+  Use for Nyte product flows, UI implementation and review, copy, interaction fixes,
+  user-visible behavior, NDS components, StyleX, tokens and themes.
 ---
 
-# Nyte design
+# Nyte product design
 
-Read the `nds` skill (`packages/ui/skills/nds/SKILL.md`) first: it holds the surface, layout, hierarchy, spacing, data and copy rules. This file adds what is particular to Nyte's own apps. Read `nyte-styles` when writing StyleX.
+## Choose the task
 
-Lint (`nyte-design/*`, `nyte-copy/*`) enforces the mechanical rules, and its messages state the fix. A new mechanical check goes into lint, not here.
-
-## Surfaces
-
-Inside `apps/desktop`, take spacing from the desktop tokens in `apps/desktop/src/renderer/theme/schema.stylex.ts` before raw `space.*`.
-
-| Surface | Tokens and parts |
+| Task | What to do |
 | --- | --- |
-| Chrome | `sidebar.*`, `tab.*` |
-| Transcript | `conversation.measure`, `conversation.rowGap`, `conversation.turnGap` |
-| Work panes | `shell.*`, `diffView.*` |
-| Popups | `menu.*`, `command.*`, `floatingSurfaceStyles`, `floatingMotion` |
-| Dialogs | `Dialog` and `AlertDialog` parts |
-| Settings | `settings.*` in one `settings.contentWidth` column, titles from `settingsPatterns.pageTitle` and `settingsPatterns.sectionTitle` |
-| Data views | `ShareBar` and `Empty` from `settings/usage-parts.tsx`. `Table`, not the `role="table"` divs of `usage-tables.tsx`. Outside Settings, one centered column no wider than `conversation.measure` |
-| Docs | `apps/web/AGENTS.md` |
-| Lab prototypes | `packages/lab/AGENTS.md` |
+| Shape | Explain the problem with a short trace. Compare viable flows, recommend one and say how to tell it works. Leave code alone unless asked to implement. |
+| Implement | Trace the action through the product, then make the smallest change that completes it. |
+| Review | Report findings by user impact, with location, evidence, consequence and a concrete fix. Edit only when asked. |
+| Copy | Check what the action actually does. Change the words and accessible names together. Flag any mismatch that needs a behavior change. |
+| Harden | Keep the chosen flow. Fix failures such as lost input, trapped focus, clipped content or a retry that repeats an action. |
 
-- Gaps: `row.gap` within a unit, `sidebar.listGap` and `conversation.rowGap` between list items, `settings.cardGap` between groups, `settings.sectionGap` and `conversation.turnGap` between sections.
-- Prose stays within the surface's measure. `Markdown` caps its text at `type.proseMeasure` inside that; code blocks and tables fill the surface.
-- Rows inside a card are separated by `hairline.tableCell`.
-- Outside desktop, copy the usage part you need rather than inventing a different one.
-- The `animate` skill covers custom transitions.
+## Decide what the person needs
 
-## Copy
+Trace who acts, which chat, run, folder or workspace changes, what persists and where the person returns. Check permissions, failure and recovery in the code that owns the action.
 
-- Noun-phrase settings sections and rows are Title Case ("Paired Devices", "Preferred Hostname").
-- A data view's controls are Title Case and its section headings sentence case: the tab "Chat Cost" opens the section "Chat cost".
-- Window titles keep the macOS `Name — App` separator.
-- Run the `clean-copy` skill over new captions and hints.
+The [chat menu](../../../apps/desktop/src/renderer/sidebar/chat-menu.tsx) can restore an archived chat. Deletion permanently removes history and stops active work, so the [confirmation](../../../apps/desktop/src/renderer/sidebar/delete-chat.tsx) changes from "Delete Chat" to "Stop and Delete" while a run is active.
 
-## Review
+Before adding a control, check whether an existing action, a clearer label or a better default solves the problem.
 
-- Look at the change in a running window. Use one that is already open, or start one as `apps/desktop/AGENTS.md` says. Never change the user's own window or its chats.
-- Check Glass and Classic (Reduce Transparency), light and dark, Increase Contrast, and forced colors.
+## Read what applies
+
+| Work | Source |
+| --- | --- |
+| Hierarchy, layout, data, copy or accessibility | [NDS guide](../../../packages/ui/skills/nds/SKILL.md) and its component and foundation pages |
+| Desktop UI and usage views | [Desktop](references/desktop.md). For the integrated browser, also `integrated-browser`. |
+| StyleX, root CSS, tokens, themes, Tailwind or compiler behavior | [StyleX](references/stylex.md) |
+| iPhone screens and controls | [iOS UI](../ios-ui/SKILL.md) |
+| Interactive terminal client | [TUI guidance](../../../apps/tui/AGENTS.md) |
+| Commands and print mode | [CLI design](../cli-design/SKILL.md) |
+| Web docs and design examples | [Web guidance](../../../apps/web/AGENTS.md) and the component's `packages/ui/src/<entry>.doc.ts` |
+| Lab prototypes | `packages/lab/AGENTS.md` and the app surface being reproduced |
+| New captions or hints | `clean-copy` |
+| Custom transitions | `animate` |
+
+## Verify the outcome
+
+For UI changes and reviews, exercise the primary action, cancel and retry where available. Check draft retention after a failed save and focus after closing a dialog or removing a selected item. Try long names at normal and narrow widths.
+
+Say which states you saw running and which you judged from source only.
+
+Record accepted decisions with their scope, reason and example in the relevant reference. Edit shared NDS guidance in `packages/ui/scripts/skill/` or component docs and run `pnpm --dir packages/ui sync:skill`.

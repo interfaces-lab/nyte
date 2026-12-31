@@ -328,7 +328,6 @@ const diff = create({
   block: {
     width: space.s2,
     height: space.s2,
-    borderRadius: space.px,
     backgroundColor: role.fillSecondary,
   },
   painted: { backgroundColor: role.chartSeries },

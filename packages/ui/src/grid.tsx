@@ -9,7 +9,9 @@ import type { Restyle } from "./styles/contracts.ts";
 
 const GAPS: Readonly<Record<Gap, string>> = {
   0: "0px",
+  0.5: space.s0_5,
   1: space.s1,
+  1.5: space.s1_5,
   2: space.s2,
   3: space.s3,
   4: space.s4,

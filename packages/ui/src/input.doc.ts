@@ -12,10 +12,10 @@ const frameVariants = {
 
 const size = {
   description:
-    "The height of the field. Use the same size as the buttons beside it, so their heights line up. Touch screens add 12px to each size.",
+    "The height of the field. Use the same size as the buttons beside it, so their heights line up. Leave it out to take the size of the enclosing `ControlScope`. Touch screens add 12px to each size.",
   values: {
     sm: "24px, for dense panels and inline edits.",
-    md: "28px, the default.",
+    md: "28px, the default outside a `ControlScope`.",
     lg: "32px, for forms and dialogs.",
     xl: "36px, for a single prominent field.",
   },
@@ -51,6 +51,7 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
       'Set `state="invalid"` and point `aria-describedby` at the error message, so the field and the reason are read together.',
       'Use `variant="code"` for API keys, commands and paths.',
       "Use `PasswordField` for a password, API key or other secret. It masks the value and adds the button that shows it.",
+      "Let a field take its row's shape from the enclosing `ControlScope`: in a pill scope `Input` and `InputGroup` have round ends like the buttons beside them. A `Textarea` keeps its corners.",
     ],
     dont: [
       "Don't use the placeholder as the label. It disappears once someone types.",
@@ -114,11 +115,6 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
             "The state of the `Input` inside. `invalid` sets its `aria-invalid` and `disabled` disables it.",
         },
         focusRing,
-        pill: {
-          description:
-            "Fully rounded ends instead of the size's corner radius. For a search field that sits beside pill buttons.",
-          default: false,
-        },
         xstyle: {
           description:
             "StyleX styles for the frame's margin, flex placement, width, inset and display.",

@@ -22,5 +22,5 @@ A CSS grid container with equal columns. It passes other props, such as `role` a
 
 - `columns` (`number | "auto"`, default `"auto"`): How many columns to show. `"auto"` fits as many as `minWidth` allows. A number shows that many when each one can be at least `minWidth` wide, and fewer when the grid is narrower.
 - `minWidth` (`number | string`, default `160`): The narrowest a column can be, in pixels or as a CSS length such as `"12rem"`. On a grid narrower than that, the one column takes the full width.
-- `gap` (`0 | 1 | 2 | 3 | 4 | 6`, default `2`): The space between rows and between columns, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.
+- `gap` (`0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6`, default `2`): The space between rows and between columns, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.
 - `xstyle` (`Restyle<"Grid">`, web only): StyleX styles for the grid's place in a layout and its size, such as `gridColumn` or `maxWidth`.

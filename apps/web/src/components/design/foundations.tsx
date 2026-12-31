@@ -45,7 +45,7 @@ function kebab(name: string): string {
 }
 
 function Value({ children }: { children: ReactNode }) {
-  return <code {...props(styles.value)}>{children}</code>;
+  return <code {...props(text.code, styles.value)}>{children}</code>;
 }
 
 function Swatch({
@@ -66,7 +66,7 @@ function Swatch({
         <span title={name} {...props(text.sm, styles.swatchName)}>
           {name}
         </span>
-        <span {...props(styles.swatchValue)}>
+        <span {...props(text.xs, styles.swatchValue)}>
           <span data-scheme="light">{light}</span>
           <span data-scheme="dark">{dark}</span>
         </span>
@@ -151,36 +151,44 @@ function Fine({ token }: { token: DeclaredToken }) {
   );
 }
 
+const radiusCorners = create({
+  indicator: { borderRadius: radius.indicator },
+  control: { borderRadius: radius.control },
+  card: { borderRadius: radius.card },
+  surface: { borderRadius: radius.surface },
+  pill: { borderRadius: radius.pill },
+});
+
 const radii = [
   {
     name: "Indicator",
     handle: "radius.indicator",
     token: "--nyte-shape-indicator",
-    value: radius.indicator,
+    corner: radiusCorners.indicator,
   },
   {
     name: "Control",
     handle: "radius.control",
     token: "--nyte-shape-control",
-    value: radius.control,
+    corner: radiusCorners.control,
   },
   {
     name: "Card",
     handle: "radius.card",
     token: "--nyte-shape-card",
-    value: radius.card,
+    corner: radiusCorners.card,
   },
   {
     name: "Surface",
     handle: "radius.surface",
     token: "--nyte-shape-surface",
-    value: radius.surface,
+    corner: radiusCorners.surface,
   },
   {
     name: "Pill",
     handle: "radius.pill",
     token: "--nyte-shape-pill",
-    value: radius.pill,
+    corner: radiusCorners.pill,
   },
 ] as const;
 
@@ -189,7 +197,7 @@ export function RadiusScale() {
     <div {...props(styles.tileGrid, styles.tileGridThree)}>
       {radii.map((item) => (
         <figure key={item.handle} {...props(styles.tile)}>
-          <div {...props(styles.radiusCorner(item.value))} />
+          <div {...props(styles.radiusCorner, item.corner)} />
           <TileCaption
             name={item.name}
             value={
@@ -210,9 +218,9 @@ function TileCaption({ name, value, handle }: { name: string; value?: string; ha
     <figcaption {...props(styles.tileCaption)}>
       <span {...props(styles.tileHead)}>
         <span {...props(text.base, styles.tileName)}>{name}</span>
-        {value ? <span {...props(styles.tileValue)}>{value}</span> : null}
+        {value ? <span {...props(text.sm, styles.tileValue)}>{value}</span> : null}
       </span>
-      <code {...props(styles.tileHandle)}>{handle}</code>
+      <code {...props(text.sm, styles.tileHandle)}>{handle}</code>
     </figcaption>
   );
 }
@@ -316,12 +324,30 @@ const textStyles = [
     tracking: "--nyte-letter-spacing-base",
   },
   {
+    name: "xsRelaxed",
+    group: "caption",
+    label: "Relaxed small caption",
+    style: text.xsRelaxed,
+    size: "--nyte-font-size-xs",
+    leading: "--nyte-line-height-sm",
+    tracking: "--nyte-letter-spacing-base",
+  },
+  {
     name: "sm",
     group: "caption",
     label: "Large caption",
     style: text.sm,
     size: "--nyte-font-size-sm",
     leading: "--nyte-line-height-sm",
+    tracking: "--nyte-letter-spacing-base",
+  },
+  {
+    name: "smRelaxed",
+    group: "caption",
+    label: "Relaxed large caption",
+    style: text.smRelaxed,
+    size: "--nyte-font-size-sm",
+    leading: "--nyte-line-height-base",
     tracking: "--nyte-letter-spacing-base",
   },
   {
@@ -408,7 +434,7 @@ function SpecimenRow({ sample, tags }: { sample: ReactNode; tags: readonly strin
       <div {...props(styles.specimenSample)}>{sample}</div>
       <div {...props(styles.specimenTags)}>
         {tags.map((tag) => (
-          <code key={tag} {...props(styles.specimenTag)}>
+          <code key={tag} {...props(text.sm, styles.specimenTag)}>
             {tag}
           </code>
         ))}
@@ -446,7 +472,7 @@ const faces = {
     handle: "type.uiFontInter",
     style: type.uiFontInter,
     mono: false,
-    weights: ["weightRegular", "weightSemimedium", "weightMedium", "weightSemibold"],
+    weights: ["weightRegular", "weightMedium", "weightSemibold"],
   },
   jetbrainsMono: {
     handle: "type.codeFontJetbrainsMono",
@@ -464,7 +490,6 @@ const faces = {
 
 const weightNames = {
   weightRegular: "Regular",
-  weightSemimedium: "Semimedium",
   weightMedium: "Medium",
   weightSemibold: "Semibold",
 } as const;
@@ -687,8 +712,6 @@ const styles = create({
   },
   swatchValue: {
     fontFamily: type.fontMono,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
     color: role.contentTertiary,
   },
   ramps: { display: "flex", flexDirection: "column", gap: space.s3 },
@@ -707,8 +730,6 @@ const styles = create({
   },
   rampStep: (color: string) => ({ flex: 1, backgroundColor: color }),
   value: {
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
     color: role.contentSecondary,
     whiteSpace: "nowrap",
   },
@@ -736,26 +757,21 @@ const styles = create({
   tileName: { fontWeight: type.weightMedium, color: role.contentPrimary },
   tileValue: {
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     color: role.contentTertiary,
   },
   tileHandle: {
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     color: role.contentSecondary,
   },
-  radiusCorner: (value: string) => ({
+  radiusCorner: {
     height: `calc(${space.s6} * 4)`,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: "transparent",
-    borderRadius: value,
     backgroundImage: `linear-gradient(to top right, ${role.fillTertiary}, transparent 60%), linear-gradient(${role.bgChrome}, ${role.bgChrome}), linear-gradient(to top right, ${role.strokeSecondary}, transparent 55%)`,
     backgroundOrigin: "border-box",
     backgroundClip: "padding-box, padding-box, border-box",
-  }),
+  },
   shadowCard: (value: string) => ({
     height: `calc(${space.s6} * 4 + ${space.s4})`,
     borderRadius: radius.card,
@@ -766,8 +782,7 @@ const styles = create({
     display: "block",
     width: value,
     height: space.s3,
-    borderRadius: 1,
-    backgroundColor: role.contentAccent,
+    backgroundColor: role.chartSeries,
   }),
   specimenList: {
     "--nyte-hairline-elevation": shadow.shadowSm,
@@ -803,8 +818,6 @@ const styles = create({
     backgroundColor: role.bgElevated,
     boxShadow: `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeTertiary}, ${shadow.shadowSm}`,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     color: role.contentSecondary,
     whiteSpace: "nowrap",
   },

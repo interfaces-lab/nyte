@@ -33,15 +33,22 @@ const schema = await readGroups(join(packages, "ui/src/styles/schema.stylex.ts")
 
 const handles = (group) => Object.entries(schema.get(group).values);
 
-const space = handles("space").map(([key, value]) => [px(value), key]);
-
-const boxes = Object.entries(boxHandles).flatMap(([group, keys]) =>
+const sized = (group, keys = "all") =>
   handles(group)
     .filter(([key]) => keys === "all" || keys.includes(key))
-    .map(([key, value]) => [px(value), `${group}.${key}`]),
-);
+    .map(([key, value]) => [px(value), `${group}.${key}`]);
 
-const unresolved = [...space, ...boxes].filter(([size]) => size === undefined);
+const space = handles("space").map(([key, value]) => [px(value), key]);
+
+const boxes = Object.entries(boxHandles).flatMap(([group, keys]) => sized(group, keys));
+
+const radius = sized("radius");
+
+const spacing = [...sized("gap"), ...sized("inset")];
+
+const unresolved = [...space, ...boxes, ...radius, ...spacing].filter(
+  ([size]) => size === undefined,
+);
 
 if (unresolved.length > 0) {
   console.error(
@@ -53,6 +60,8 @@ if (unresolved.length > 0) {
 const tables = {
   space: space.sort(([a], [b]) => a - b),
   boxes: boxes.sort(([a, first], [b, second]) => a - b || first.localeCompare(second)),
+  radius: radius.sort(([a], [b]) => a - b),
+  spacing,
 };
 
 if (process.argv.includes("--check")) {
@@ -68,7 +77,7 @@ if (process.argv.includes("--check")) {
 
   writeFileSync(
     outputPath,
-    `{\n  "space": [\n${rows(tables.space)}\n  ],\n  "boxes": [\n${rows(tables.boxes)}\n  ]\n}\n`,
+    `{\n  "space": [\n${rows(tables.space)}\n  ],\n  "boxes": [\n${rows(tables.boxes)}\n  ],\n  "radius": [\n${rows(tables.radius)}\n  ],\n  "spacing": [\n${rows(tables.spacing)}\n  ]\n}\n`,
   );
 }
 

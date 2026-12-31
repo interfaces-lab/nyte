@@ -78,7 +78,6 @@ export type BreadcrumbsCrumbProps = Omit<
   | "variant"
   | "size"
   | "iconOnly"
-  | "pill"
   | "icon"
   | "iconEnd"
   | "tone"

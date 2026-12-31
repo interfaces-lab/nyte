@@ -1,6 +1,7 @@
 import { Popover } from "@nyte-ai/ui/popover";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { HrefLink } from "~/components/site/href-link";
 import { useState } from "react";
@@ -34,13 +35,9 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     gap: space.s1_5,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     fontWeight: type.weightMedium,
   },
   description: {
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     color: role.contentSecondary,
   },
   soon: {
@@ -49,8 +46,6 @@ const styles = create({
     borderRadius: radius.pill,
     backgroundColor: role.bgMuted,
     color: role.contentTertiary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
     fontWeight: type.weightRegular,
   },
 });
@@ -78,11 +73,11 @@ export function ProductMenu({ triggerClass }: { triggerClass: string }) {
                 onClick={() => setOpen(false)}
                 {...props(styles.item)}
               >
-                <span {...props(styles.title)}>
+                <span {...props(text.base, styles.title)}>
                   {product.title}
-                  {product.soon ? <span {...props(styles.soon)}>Soon</span> : null}
+                  {product.soon ? <span {...props(text.xs, styles.soon)}>Soon</span> : null}
                 </span>
-                <span {...props(styles.description)}>{product.description}</span>
+                <span {...props(text.sm, styles.description)}>{product.description}</span>
               </HrefLink>
             ))}
           </Popover.Popup>

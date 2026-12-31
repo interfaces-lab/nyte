@@ -3,6 +3,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { create, defaultMarker, props, when } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
+import { DefaultControlSize } from "./control-size.tsx";
 import { srOnly } from "./styles/a11y.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
@@ -205,7 +206,7 @@ const styles = create({
     minHeight: { default: 0, ":not(:empty)": `calc(${space.s8} * 2)` },
     paddingInline: { default: 0, ":not(:empty)": space.s4 },
     color: role.contentSecondary,
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
     textAlign: "center",
   },
   footer: {
@@ -268,42 +269,44 @@ function CommandPopup<ItemValue>({
   }): ReactElement {
   return (
     <Dialog.Portal>
-      <Dialog.Backdrop data-slot="command-backdrop" {...props(styles.backdrop)} />
-      <Dialog.Viewport {...props(styles.viewport)}>
-        <Dialog.Popup
-          data-slot="command-popup"
-          {...rest}
-          {...mergeStyleProps(
-            props(
-              floatingSurfaceStyles.material,
-              floatingSurfaceStyles.modalPopup,
-              hairline.floatingRing,
-              styles.popup,
-              xstyle,
-            ),
-            className,
-            style,
-          )}
-        >
-          <Dialog.Title {...props(srOnly)}>{title}</Dialog.Title>
-          <Autocomplete.Root
-            open
-            inline
-            mode="none"
-            autoHighlight="always"
-            keepHighlight
-            loopFocus={loopFocus}
-            items={items}
-            value={value}
-            defaultValue={defaultValue}
-            onValueChange={onValueChange}
-            onItemHighlighted={onItemHighlighted}
-            itemToStringValue={itemToStringValue}
+      <DefaultControlSize>
+        <Dialog.Backdrop data-slot="command-backdrop" {...props(styles.backdrop)} />
+        <Dialog.Viewport {...props(styles.viewport)}>
+          <Dialog.Popup
+            data-slot="command-popup"
+            {...rest}
+            {...mergeStyleProps(
+              props(
+                floatingSurfaceStyles.material,
+                floatingSurfaceStyles.modalPopup,
+                hairline.floatingRing,
+                styles.popup,
+                xstyle,
+              ),
+              className,
+              style,
+            )}
           >
-            {children}
-          </Autocomplete.Root>
-        </Dialog.Popup>
-      </Dialog.Viewport>
+            <Dialog.Title {...props(srOnly)}>{title}</Dialog.Title>
+            <Autocomplete.Root
+              open
+              inline
+              mode="none"
+              autoHighlight="always"
+              keepHighlight
+              loopFocus={loopFocus}
+              items={items}
+              value={value}
+              defaultValue={defaultValue}
+              onValueChange={onValueChange}
+              onItemHighlighted={onItemHighlighted}
+              itemToStringValue={itemToStringValue}
+            >
+              {children}
+            </Autocomplete.Root>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </DefaultControlSize>
     </Dialog.Portal>
   );
 }

@@ -153,7 +153,7 @@ Do not force materially unequal items into equal cells. Rank them, group them, o
 
 Use Inter for prose, headings, labels, controls, tables, and figures. Use the code font only for code, commands, paths, and identifiers. Set only the identifier in the code font, not its sentence or the whole table.
 
-Read sizes from `text.*` and weights from `type.weight*`. Do not create arbitrary font sizes or numeric font weights.
+Set type only with a `text.*` preset or `<Text size>`, and weights from `type.weight*`. Apps never write `fontSize`, `lineHeight`, or `letterSpacing`: a preset holds all three as one decision. When no preset fits, use the closest one; see [Type](foundations/type.md). Do not create numeric font weights.
 
 - Keep body text at `text.base` or `text.prose`. Reserve `text.sm` and `text.xs` for metadata such as timestamps and counts, never for compressed prose. Rewrite before shrinking.
 - `text.*` presets omit weight: pair them with regular weight for body text, `type.weightMedium` for labels, row titles, and size-led titles, and `type.weightSemibold` for body-size section headings and primary lead metrics.
@@ -173,12 +173,12 @@ Build rhythm from relationships. Distance is the first signal of structure: what
 
 | Relationship | Token | Examples |
 | --- | --- | --- |
-| Within a unit (icon + label, label + value) | `space.s0_5` to `space.s1_5` | Key and label, row icon |
-| Sibling items in a list or group | `space.s2` | Rows, chips, steps |
-| Between groups | `space.s4` to `space.s6` | Adjacent cards |
-| Between sections | `space.s6` to `space.s8` | Page sections |
+| Within a unit | `gap.text`, `gap.icon`, `gap.toolbar` | Title over detail, icon and label, icon buttons |
+| Sibling items in a list, form or row | `gap.stack`, `gap.controls` | Rows, fields, labelled buttons |
+| Between groups | `gap.section` | Sections of a dialog or pane |
+| Between sections of a page | The page's layout token, such as `settings.sectionGap` | Settings sections |
 
-- **One scale.** Every distance is a step of `space.*`. Never use an off-scale value to make something fit.
+- **Named decisions.** A gap or padding names its decision: `gap.*`, `inset.*`, or a component or layout token; see [Spacing](foundations/spacing.md). `space.*` steps are for sizes and offsets. Never use an off-scale value to make something fit.
 - **Few levels, clearly apart.** Choose one distance for each relationship and hold it across the view. Most views need four, each at least 1.5 times the one below it, so no gap can be read as its neighbor.
 - **A heading belongs to what follows.** The space above a heading is at least twice the space below it.
 - **Annotations bind to their object.** A caption, unit, hint, or source sits closer to what it qualifies than to anything else.
@@ -288,11 +288,11 @@ Use these values when NDS cannot load. They are the same system the tokens imple
 
 - **Type families.** Inter for the interface, loaded from `@nyte-ai/ui/fonts/inter.css`. The system monospace for code, or JetBrains Mono where the app ships it.
 - **Type scale, size over line height in px.** `text.xs` 11/14, `text.sm` 12/16, `text.base` 13/18, `text.prose` 13/20, `text.lg` 15/24, `text.xl` 19/24, `text["2xl"]` 24/32, `text["3xl"]` 28/34, `text.code` 12/18.
-- **Weights.** Regular 400, semimedium 450, medium 500, semibold 600.
+- **Weights.** Regular 400, medium 500, semibold 600.
 - **Light theme.** Page `#ffffff`, chrome `#f0efed`, muted `#f9f8f7`, raised `#ffffff`; text `#2c2c2b`, secondary `#494846`, tertiary `#66635e`; border `#1b12001c`, hairline `#2b1c0012`; status ink primary `#2b4a6d`, success `#065830`, warning `#714410`, danger `#7c2527`.
 - **Dark theme.** Page `#1b1b1b`, chrome `#151515`, muted `#202020`, raised `#202020`; text `#f0efed`, secondary `#bcbab6`, tertiary `#a19e99`; border `#fffff022`, hairline `#fffff315`; status ink primary `#a0c0e4`, success `#9acca9`, warning `#ffb95d`, danger `#f0a5a0`.
-- **Spacing.** A 4px unit: 1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32.
-- **Shape.** Radius 4 on indicators, 8 on controls, 12 on cards, 16 on surfaces, fully round on pills. Hairlines are 1px.
+- **Spacing.** A 4px unit: 1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32. Gaps and paddings name their decision: `gap.text` 2, `gap.icon` 6, `gap.toolbar` 2, `gap.controls` 8, `gap.stack` 6, `gap.section` 16; `inset.chip*` 2/6, `inset.row*` 4/8, `inset.box*` 6/8, `inset.card*` 8/12.
+- **Shape.** Radius 4 on indicators, 8 on controls, 12 on cards, 16 on surfaces, fully round on pills. Hairlines are 1px. A surface sets its controls' shape once with `ControlScope`: pills on Settings pages, the composer and floating controls, corners in the workbench, toolbars and dialogs. A field takes its row's shape.
 - **Targets.** A hit area is at least 24px for a mouse and 44px for touch, with 2px and 8px between two of them.
 - **Motion.** 50, 100, 150, 200ms.
 - **Icons.** One outlined set at one stroke weight, never mixed with another.
@@ -315,6 +315,7 @@ Compose the components listed below and read every visual value from tokens. Tre
 - [Spacing](foundations/spacing.md): One 4px unit, Tailwind's steps, and named structural measurements.
 - [Type](foundations/type.md): The type scale, weights and font families.
 - [Radius](foundations/radius.md): Five named corners.
+- [Elevation](foundations/elevation.md): Five shadow steps, by what a surface floats over.
 - [Motion](foundations/motion.md): Four durations, four curves, and when to use none.
 - [Icons](foundations/icons.md): Central Icons at radius 2, outlined and filled.
 - [Theming](foundations/theming.md): Token overrides, className, and xstyle.
@@ -336,6 +337,7 @@ Import each from the entry named like its page: `components/alert-dialog.md` doc
 - [Collapsible](components/collapsible.md): A section that opens and closes from a trigger.
 - [Command](components/command.md): A search palette that opens over the app behind a dimmed backdrop.
 - [Context menu](components/context-menu.md): A menu of actions for the thing under the pointer, opened by right click or a long press.
+- [Control scope](components/control-scope.md): Sets the default size, and optionally the pill shape, of every control on a surface, so a single control never picks its own.
 - [Dialog](components/dialog.md): A centered dialog, swipeable sheet, side drawer or full-screen page.
 - [Divider](components/divider.md): A horizontal line that separates groups of content, such as the sections of a panel or a summary and the details under it. React Native too.
 - [Empty state](components/empty-state.md): What a pane shows when nothing is open in it, such as an editor with no file.

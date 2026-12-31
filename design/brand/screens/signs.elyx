@@ -391,7 +391,7 @@ export howToDraw = frame : parts.page {
 
         show {
           overrides: [insert(inkDarkSign0, after = .nil)],
-          fill[0].color: #0c1020,
+          fill[0].color: oklch(17.8666%, 0.0362, 269.7112deg),
           layout.stack.item-gap: 16px
         }
 

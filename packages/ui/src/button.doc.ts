@@ -13,14 +13,13 @@ const variant = {
 
 const size = {
   description:
-    "The height of the button. Pick the size that matches the controls beside it. Heights grow by 12px on touch screens.",
+    "The height of the button. Leave it out to take the size of the enclosing `ControlScope`, and set it only where a button differs from the controls beside it. Heights grow by 12px on touch screens.",
   values: {
     "2xs": "16px, for actions inside a dense row.",
     xs: "20px, for compact toolbars.",
     sm: "24px, for headers and panels.",
-    md: "28px, the default.",
-    lg: "32px, for forms and dialogs.",
-    xl: "36px, for a single prominent action.",
+    md: "28px, the default outside a `ControlScope`.",
+    lg: "32px, for forms, dialogs and a single prominent action.",
   },
   default: "md",
 } as const;
@@ -41,7 +40,6 @@ const shared = {
   variant,
   size,
   tone,
-  pill: { description: "Fully rounded ends instead of the size's corner radius.", default: false },
   iconOnly: {
     description:
       "Shows only the icon, in a square button. The button then needs an `aria-label`, which also becomes its tooltip.",
@@ -73,6 +71,7 @@ export const doc: ComponentDoc<typeof import("./button.tsx")> = {
       "Set `loading` while the action runs, so the button can't be pressed twice.",
       "Explain a disabled button with `disabledReason`, which shows on hover.",
       "Match the size of the controls in the same row.",
+      "Take the shape from the surface: wrap the surface in a `ControlScope`, which draws its buttons as pills or with corners.",
     ],
     dont: [
       "Don't use a button to navigate. Use `ButtonLink`, which renders a real link.",

@@ -2,6 +2,7 @@ import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
+import { DefaultControlSize } from "./control-size.tsx";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
@@ -49,33 +50,35 @@ export function PreviewCardContent({
   >): ReactElement {
   return (
     <PreviewCardPrimitive.Portal>
-      <PreviewCardPrimitive.Positioner
-        positionMethod="fixed"
-        anchor={anchor}
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        collisionAvoidance={collisionAvoidance}
-        collisionPadding={8}
-        {...props(floatingSurfaceStyles.positioner, styles.positioner)}
-      >
-        <PreviewCardPrimitive.Popup
-          data-slot="preview-card-content"
-          {...mergeStyleProps(
-            props(
-              text.base,
-              floatingSurfaceStyles.popup,
-              styles.popup,
-              floatingMotion.scale,
-              xstyle,
-            ),
-            className,
-            style,
-          )}
-          {...rest}
-        />
-      </PreviewCardPrimitive.Positioner>
+      <DefaultControlSize>
+        <PreviewCardPrimitive.Positioner
+          positionMethod="fixed"
+          anchor={anchor}
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          collisionAvoidance={collisionAvoidance}
+          collisionPadding={8}
+          {...props(floatingSurfaceStyles.positioner, styles.positioner)}
+        >
+          <PreviewCardPrimitive.Popup
+            data-slot="preview-card-content"
+            {...mergeStyleProps(
+              props(
+                text.base,
+                floatingSurfaceStyles.popup,
+                styles.popup,
+                floatingMotion.scale,
+                xstyle,
+              ),
+              className,
+              style,
+            )}
+            {...rest}
+          />
+        </PreviewCardPrimitive.Positioner>
+      </DefaultControlSize>
     </PreviewCardPrimitive.Portal>
   );
 }

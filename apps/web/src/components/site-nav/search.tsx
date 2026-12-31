@@ -42,8 +42,6 @@ export function SiteSearch() {
     <>
       <Button
         variant="outline"
-        size="lg"
-        pill
         className="h-(--site-nav-control) max-lg:hidden"
         onClick={() => setOpen(true)}
       >
@@ -51,9 +49,7 @@ export function SiteSearch() {
       </Button>
       <Button
         variant="outline"
-        size="lg"
         iconOnly
-        pill
         icon="search"
         className="hidden size-(--site-nav-control) max-lg:inline-flex"
         onClick={() => setOpen(true)}

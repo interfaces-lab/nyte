@@ -12,6 +12,7 @@ Text fields. `Input` takes one line, `Textarea` takes several and grows as peopl
 - Set `state="invalid"` and point `aria-describedby` at the error message, so the field and the reason are read together.
 - Use `variant="code"` for API keys, commands and paths.
 - Use `PasswordField` for a password, API key or other secret. It masks the value and adds the button that shows it.
+- Let a field take its row's shape from the enclosing `ControlScope`: in a pill scope `Input` and `InputGroup` have round ends like the buttons beside them. A `Textarea` keeps its corners.
 - Don't use the placeholder as the label. It disappears once someone types.
 - Don't set `variant`, `size`, `icon` or `focusRing` on an `Input` inside an `InputGroup`. The input ignores them and takes the group's.
 - Don't use `ghost`, `bare` or `focusRing={false}` unless something else shows where focus is.
@@ -37,9 +38,9 @@ A one-line text field. Inside an `InputGroup` it drops its own frame and fills t
   - `"code"`: Monospace text on the base background. For keys, commands and paths. The placeholder stays in the sans font.
   - `"ghost"`: No fill, border or focus ring, but the same height and padding. For a field inside a frame drawn by something else.
   - `"bare"`: Only the text, with no frame, padding or icon. For editing text in place, such as a title.
-- `size` (`"sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the field. Use the same size as the buttons beside it, so their heights line up. Touch screens add 12px to each size.
+- `size` (`"sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the field. Use the same size as the buttons beside it, so their heights line up. Leave it out to take the size of the enclosing `ControlScope`. Touch screens add 12px to each size.
   - `"sm"`: 24px, for dense panels and inline edits.
-  - `"md"`: 28px, the default.
+  - `"md"`: 28px, the default outside a `ControlScope`.
   - `"lg"`: 32px, for forms and dialogs.
   - `"xl"`: 36px, for a single prominent field.
 - `state` (`"default" | "invalid" | "disabled"`): The field's state. You can also set `disabled` or `aria-invalid` directly, which gives the same look. Inside an `InputGroup`, the group's `state` applies unless the input sets its own.
@@ -62,7 +63,7 @@ One field frame that holds an `Input` with other content, such as an icon, a sea
   - `"ghost"`: No fill, border or focus ring, but the same height and padding. For a field inside a frame drawn by something else.
 - `size` (`"sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the frame. The `Input` inside takes it.
   - `"sm"`: 24px, for dense panels and inline edits.
-  - `"md"`: 28px, the default.
+  - `"md"`: 28px, the default outside a `ControlScope`.
   - `"lg"`: 32px, for forms and dialogs.
   - `"xl"`: 36px, for a single prominent field.
 - `state` (`"default" | "invalid" | "disabled"`): The state of the `Input` inside. `invalid` sets its `aria-invalid` and `disabled` disables it.
@@ -70,7 +71,6 @@ One field frame that holds an `Input` with other content, such as an icon, a sea
   - `"invalid"`: Red text, fill and border, and sets `aria-invalid`.
   - `"disabled"`: Dimmed, and disables the field.
 - `focusRing` (`boolean`, default `true`): Shows a focus ring when the field gets keyboard focus. Turn it off only where focus is plain without it, such as a rename field that opens focused.
-- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius. For a search field that sits beside pill buttons.
 - `xstyle` (`Restyle<"InputGroup">`, web only): StyleX styles for the frame's margin, flex placement, width, inset and display.
 
 ## `Textarea`

@@ -1,9 +1,11 @@
 import { PasswordFieldPreview as PasswordFieldPrimitive } from "@base-ui/react/password-field";
 import { create, props } from "@stylexjs/stylex";
+import { use } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
 import { buttonGlyphSize, buttonStyle } from "./button.tsx";
 import type { ButtonSize } from "./button.tsx";
+import { ControlSizeContext } from "./control-size.tsx";
 import type { ControlState } from "./control-state.ts";
 import { ControlGlyphs, Icon } from "./icon.tsx";
 import { Input, InputGroup } from "./input.tsx";
@@ -24,7 +26,7 @@ export type PasswordFieldProps = StyledProps<
 > & {
   /** Defaults to `raised`. */
   readonly variant?: ComponentProps<typeof InputGroup>["variant"];
-  /** Defaults to `md`. */
+  /** Defaults to the size of the enclosing `ControlScope`, else `md`. */
   readonly size?: InputSize;
   readonly state?: ControlState;
   /** Defaults to `true`. */
@@ -39,7 +41,7 @@ export type PasswordFieldProps = StyledProps<
 
 export function PasswordField({
   variant = "raised",
-  size = "md",
+  size: own,
   state,
   focusRing = true,
   disabled = false,
@@ -53,6 +55,7 @@ export function PasswordField({
   style,
   ...rest
 }: PasswordFieldProps): ReactElement {
+  const size = own ?? use(ControlSizeContext);
   const toggleSize = toggleSizes[size];
   const glyph = buttonGlyphSize(toggleSize, true);
 

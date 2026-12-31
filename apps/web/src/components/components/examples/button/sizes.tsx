@@ -16,9 +16,6 @@ export function Component() {
       <Button variant="outline" size="lg">
         Large
       </Button>
-      <Button variant="outline" size="xl">
-        Extra Large
-      </Button>
     </>
   );
 }

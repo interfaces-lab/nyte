@@ -1,3 +1,4 @@
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { Link } from "@tanstack/react-router";
 import { NyteWordmark } from "~/components/brand/mark";
 import { SiteMobileNav } from "~/components/site-nav/mobile-menu";
@@ -36,13 +37,15 @@ export function SiteNav() {
           <SiteNavSections githubHref={githubUrl} />
 
           <div className="flex items-center gap-2 justify-self-end hero:scheme-dark">
-            <ThemeToggle />
-            <SiteSearch />
-            <SiteMobileNav
-              docs={useNav().docs}
-              site={[productSection, designSite]}
-              githubHref={githubUrl}
-            />
+            <ControlScope shape="pill" size="lg">
+              <ThemeToggle />
+              <SiteSearch />
+              <SiteMobileNav
+                docs={useNav().docs}
+                site={[productSection, designSite]}
+                githubHref={githubUrl}
+              />
+            </ControlScope>
           </div>
         </div>
       </div>

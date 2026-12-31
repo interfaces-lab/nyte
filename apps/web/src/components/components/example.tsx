@@ -1,9 +1,11 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { Suspense, createElement, use, useState } from "react";
 import type { ComponentType } from "react";
@@ -83,7 +85,11 @@ export function Example({
 
   return (
     <figure className="design-example">
-      <div {...props(styles.canvas)} className="design-example-preview" data-align={align}>
+      <div
+        {...props(text.base, styles.canvas)}
+        className="design-example-preview"
+        data-align={align}
+      >
         <Suspense>
           <Demo name={name} />
         </Suspense>
@@ -92,22 +98,23 @@ export function Example({
         <div className="design-example-bar">
           <Collapsible.Trigger
             variant="plain"
-            xstyle={[styles.toggle, focus.ringInset]}
+            xstyle={[text.sm, styles.toggle, focus.ringInset]}
             onPointerEnter={prefetchSource}
             onFocus={prefetchSource}
           >
             <Collapsible.Chevron />
             {open ? "Hide code" : "Show code"}
           </Collapsible.Trigger>
-          <Button
-            iconOnly
-            pill
-            icon={status === "copied" ? "checkmark" : "copy"}
-            aria-label={status === "copied" ? "Copied" : "Copy code"}
-            onPointerEnter={prefetchSource}
-            onFocus={prefetchSource}
-            onClick={() => copy(loadSource(name).then((loaded) => loaded.code))}
-          />
+          <ControlScope shape="pill" size="md">
+            <Button
+              iconOnly
+              icon={status === "copied" ? "checkmark" : "copy"}
+              aria-label={status === "copied" ? "Copied" : "Copy code"}
+              onPointerEnter={prefetchSource}
+              onFocus={prefetchSource}
+              onClick={() => copy(loadSource(name).then((loaded) => loaded.code))}
+            />
+          </ControlScope>
         </div>
         <Collapsible.Panel>
           {source ? (
@@ -125,8 +132,6 @@ export function Example({
 const styles = create({
   canvas: {
     color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   code: {
     overflow: "hidden",
@@ -147,8 +152,6 @@ const styles = create({
       default: role.contentSecondary,
       ":hover": { [media.hover]: role.contentPrimary },
     },
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     cursor: "pointer",
     userSelect: "none",
   },

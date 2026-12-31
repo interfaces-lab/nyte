@@ -96,7 +96,7 @@ function KeyLabel({ name, size }: { readonly name: string; readonly size: KbdSiz
 export function Kbd({
   keys,
   size = "sm",
-  variant = "pill",
+  variant = "filled",
   held = false,
   inverted = false,
   disabled = false,

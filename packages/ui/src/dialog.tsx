@@ -4,6 +4,7 @@ import { create, props } from "@stylexjs/stylex";
 import { createContext, use, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement, ReactNode, RefCallback } from "react";
 import { flushSync } from "react-dom";
+import { DefaultControlSize } from "./control-size.tsx";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import { styled } from "./styled.tsx";
@@ -200,27 +201,29 @@ function DialogPopup({
   return (
     <Dialog.Portal ref={portal?.mount} {...props(sheet && styles.portal)}>
       <PortalContext value={null}>
-        <SheetContext value={sheet ?? null}>
-          {sheet ? (
-            <SheetViewport sheet={sheet} detached={detached}>
-              <Drawer.Popup
-                {...(sheet.modal === false && { initialFocus: false, finalFocus: false })}
-                {...rest}
-                data-slot="dialog-popup"
-                {...mergeStyleProps<Drawer.Popup.State>(popup, className, style)}
-              />
-            </SheetViewport>
-          ) : (
-            <>
-              <Dialog.Backdrop data-slot="dialog-backdrop" {...props(dialogStyles.backdrop)} />
-              <Dialog.Popup
-                {...rest}
-                data-slot="dialog-popup"
-                {...mergeStyleProps<Dialog.Popup.State>(popup, className, style)}
-              />
-            </>
-          )}
-        </SheetContext>
+        <DefaultControlSize>
+          <SheetContext value={sheet ?? null}>
+            {sheet ? (
+              <SheetViewport sheet={sheet} detached={detached}>
+                <Drawer.Popup
+                  {...(sheet.modal === false && { initialFocus: false, finalFocus: false })}
+                  {...rest}
+                  data-slot="dialog-popup"
+                  {...mergeStyleProps<Drawer.Popup.State>(popup, className, style)}
+                />
+              </SheetViewport>
+            ) : (
+              <>
+                <Dialog.Backdrop data-slot="dialog-backdrop" {...props(dialogStyles.backdrop)} />
+                <Dialog.Popup
+                  {...rest}
+                  data-slot="dialog-popup"
+                  {...mergeStyleProps<Dialog.Popup.State>(popup, className, style)}
+                />
+              </>
+            )}
+          </SheetContext>
+        </DefaultControlSize>
       </PortalContext>
     </Dialog.Portal>
   );

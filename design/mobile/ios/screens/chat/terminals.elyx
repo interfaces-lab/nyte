@@ -2,6 +2,9 @@ import "components/transcript-button.elyx" as buttons
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/transcript-chat.elyx" as chatkit
+import "components/composer-parts.elyx" as part
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
 import "components/transcript-rows.elyx" as rows
 import "icons/sf/transcript-pill-terminal.png" as pillTerminalIcon
 import "components/menu.elyx" as menu
@@ -9,10 +12,7 @@ import "components/transcript-panels.elyx" as panels
 import "icons/sf/transcript-menu-stop.png" as menuStopIcon
 import "icons/sf/menu-terminal.png" as terminalRowIcon
 import "icons/sf/transcript-menu-stop-all.png" as menuStopAllIcon
-import "tokens/composer-color.elyx" as ship
 import "components/composer-phone.elyx" as ph
-import "components/composer-text.elyx" as ct
-import "components/composer-parts.elyx" as part
 import "components/composer-row.elyx" as row
 import "components/composer-terminal.elyx" as term
 import "components/composer-empty.elyx" as empty
@@ -359,6 +359,7 @@ backgroundTerminalsCantStop = frame : chatkit.chatScreen {
 }
 
 export terminals = frame : term.listPage {
+  doc: "List alternative to the current terminal grid. Holding a row opens its menu. The swipe actions are specific to this design.",
   meta: {surface: "ios-chat/Terminals"},
   left: 0px,
   top: 1134px,
@@ -367,7 +368,7 @@ export terminals = frame : term.listPage {
     trail {
       more {
         connections[0].target: ::terminalTyping,
-        meta: {actions: "terminals.new", surface: "ios-chat/Terminals"}
+        meta: {actions: "terminal-grid.new", surface: "ios-chat/Terminals"}
       }
     }
   }
@@ -379,7 +380,7 @@ export terminals = frame : term.listPage {
         connections[1].target: ::terminalRowMenu,
         connections[1].label: "Hold",
         meta: {
-          actions: "terminals.row terminals.row-hold",
+          actions: "terminal-grid.show terminal-grid.hold",
           surface: "ios-chat/Terminals"
         }
       }
@@ -407,11 +408,7 @@ terminalsSwipeStop = frame : term.listPage {
   }
 
   swiped = frame : row.swipedRow {
-    width: 100%,
-
-    strip {
-      meta: {actions: "terminals.swipe-stop", surface: "ios-chat/Terminals"}
-    }
+    width: 100%
   }
 }
 
@@ -453,8 +450,6 @@ terminalsSwipeClose = frame : term.listPage {
     }
 
     strip {
-      meta: {actions: "terminals.swipe-close", surface: "ios-chat/Terminals"},
-
       glyph {
         contents: iXmark20White
       }
@@ -490,7 +485,7 @@ noTerminals = frame : term.listPage {
 }
 
 export terminalRowMenu = frame : term.listPage {
-  meta: {surface: "ios-chat/Terminal row menu"},
+  meta: {surface: "ios-chat/Terminals"},
   left: 2808px,
   top: 1134px,
   overrides: [
@@ -515,25 +510,19 @@ export terminalRowMenu = frame : term.listPage {
     overrides: [insert(stop, after = .nil), insert(close, after = stop)],
 
     stop = frame : sys.item {
-      meta: {
-        actions: "terminal-row-menu.stop",
-        surface: "ios-chat/Terminal row menu"
-      },
+      meta: {actions: "terminal-card.stop", surface: "ios-chat/Terminals"},
       connections[0].target: ::terminals
     }
 
     close = frame : sys.destructiveItem {
-      meta: {
-        actions: "terminal-row-menu.close",
-        surface: "ios-chat/Terminal row menu"
-      },
+      meta: {actions: "terminal-card.close", surface: "ios-chat/Terminals"},
       connections[0].target: ::terminals
     }
   }
 }
 
 terminalRowMenuExited = frame : term.listPage {
-  meta: {surface: "ios-chat/Terminal row menu"},
+  meta: {surface: "ios-chat/Terminals"},
   left: 3510px,
   top: 1134px,
   overrides: [
@@ -573,10 +562,7 @@ terminalRowMenuExited = frame : term.listPage {
     overrides: [insert(rerun, after = .nil), insert(close, after = rerun)],
 
     rerun = frame : sys.item {
-      meta: {
-        actions: "terminal-row-menu.rerun",
-        surface: "ios-chat/Terminal row menu"
-      },
+      meta: {actions: "terminal-card.rerun", surface: "ios-chat/Terminals"},
       connections[0].target: ::terminals,
 
       slot {
@@ -644,7 +630,7 @@ export terminalTyping = frame : term.typingPage {
     header {
       back {
         connections[0].target: ::terminal,
-        meta: {actions: "terminal.give-back", surface: "ios-chat/Terminal"}
+        meta: {actions: "terminal-menu.give-back", surface: "ios-chat/Terminal"}
       }
     }
 
@@ -746,7 +732,7 @@ export terminalExited = frame : term.terminalPage {
     }
 
     send = frame : part.buttonOutline {
-      meta: {actions: "terminal.send-output", surface: "ios-chat/Terminal"},
+      meta: {actions: "terminal-menu.send-output", surface: "ios-chat/Terminal"},
 
       glyph {
         contents: iTextBubble14Label,
@@ -790,6 +776,7 @@ export terminalOptionsMenu = frame : term.terminalPage {
 }
 
 export terminalKeyBar = frame : term.typingPage {
+  doc: "This layout gives each direction a key. The current app uses a single draggable arrow control.",
   meta: {surface: "ios-chat/Terminal key bar"},
   left: 0px,
   top: 3402px,
@@ -799,34 +786,6 @@ export terminalKeyBar = frame : term.typingPage {
       control {
         meta: {
           actions: "terminal-keys.control",
-          surface: "ios-chat/Terminal key bar"
-        }
-      }
-
-      right-key {
-        meta: {
-          actions: "terminal-keys.right",
-          surface: "ios-chat/Terminal key bar"
-        }
-      }
-
-      down {
-        meta: {
-          actions: "terminal-keys.down",
-          surface: "ios-chat/Terminal key bar"
-        }
-      }
-
-      up {
-        meta: {
-          actions: "terminal-keys.up",
-          surface: "ios-chat/Terminal key bar"
-        }
-      }
-
-      left-key {
-        meta: {
-          actions: "terminal-keys.left",
           surface: "ios-chat/Terminal key bar"
         }
       }

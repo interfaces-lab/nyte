@@ -31,7 +31,6 @@ const ORDER = [
   "settings",
   "onboarding",
   "sidebar",
-  "customize",
   "shell",
   "code",
 ];

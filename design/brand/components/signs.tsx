@@ -11,9 +11,9 @@ const INK = {
   primary: "var(--nyte-content-primary)",
   secondary: "var(--nyte-content-secondary)",
   tertiary: "var(--nyte-content-tertiary)",
-  warning: "light-dark(#955a14, #f79000)",
-  activity: "#007aff",
-  white: "#ffffff",
+  warning: "light-dark(oklch(52.318% 0.11016 64.046), oklch(74.673% 0.17108 62.497))",
+  activity: "oklch(60.276% 0.21771 257.424)",
+  white: "oklch(100% 0 0)",
 } as const;
 
 export type Ink = keyof typeof INK;

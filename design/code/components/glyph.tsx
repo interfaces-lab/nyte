@@ -6,8 +6,8 @@ const INK = {
   primary: "var(--nyte-content-primary)",
   secondary: "var(--nyte-content-secondary)",
   tertiary: "var(--nyte-content-tertiary)",
-  warning: "light-dark(#955a14, #f79000)",
-  danger: "light-dark(#a63536, #ff535a)",
+  warning: "light-dark(oklch(52.318% 0.11016 64.046), oklch(74.673% 0.17108 62.497))",
+  danger: "light-dark(oklch(49.587% 0.14862 23.872), oklch(68.091% 0.20772 22.387))",
 } as const;
 
 type GlyphProps = {

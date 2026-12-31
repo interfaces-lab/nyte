@@ -73,7 +73,6 @@ export const type = defineConsts({
   letterLg: "var(--nyte-letter-spacing-lg)",
   weightRegular: "var(--nyte-font-weight-regular)",
   weightMedium: "var(--nyte-font-weight-medium)",
-  weightSemimedium: "var(--nyte-font-weight-semimedium)",
   weightSemibold: "var(--nyte-font-weight-semibold)",
   uiFontInter: "var(--nyte-ui-font-inter)",
   uiFontSystem: "var(--nyte-ui-font-system)",
@@ -102,7 +101,6 @@ export const shadow = defineConsts({
   shadowMdOutline: "var(--nyte-shadow-md-outline)",
   shadowLg: "var(--nyte-shadow-lg)",
   shadowXl: "var(--nyte-shadow-xl)",
-  shadowWorkbench: "var(--nyte-shadow-workbench)",
 });
 
 export const appearance = defineConsts({

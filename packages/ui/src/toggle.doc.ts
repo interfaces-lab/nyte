@@ -38,14 +38,14 @@ export const doc: ComponentDoc<typeof import("./toggle.tsx")> = {
           default: "fill",
         },
         size: {
-          description: "The height of the toggle. Use the same size as the buttons beside it.",
+          description:
+            "The height of the toggle. Use the same size as the buttons beside it. Leave it out to take the size of the enclosing `ControlScope`.",
           values: {
             "2xs": "16px, for controls inside a dense row.",
             xs: "20px, for compact toolbars.",
             sm: "24px, for headers, panels and toggle groups.",
-            md: "28px, the default.",
+            md: "28px, the default outside a `ControlScope`.",
             lg: "32px, for tool trays.",
-            xl: "36px, for a single prominent toggle.",
           },
           default: "md",
         },
@@ -59,10 +59,6 @@ export const doc: ComponentDoc<typeof import("./toggle.tsx")> = {
             danger: "Red.",
           },
           default: "neutral",
-        },
-        pill: {
-          description: "Fully rounded ends instead of the size's corner radius.",
-          default: false,
         },
         iconOnly: {
           description:

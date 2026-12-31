@@ -1,7 +1,9 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { create, props, when } from "@stylexjs/stylex";
+import { use } from "react";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
 
+import { ControlSizeContext, DefaultControlSize } from "./control-size.tsx";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
@@ -206,7 +208,7 @@ const styles = create({
     marginInline: `calc(${menu.itemPaddingInline} + ${glyph.sm} + ${menu.itemGap})`,
   },
   item: {
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
     display: "grid",
     gridTemplateColumns: `${glyph.sm} minmax(0, 1fr)`,
     alignItems: "start",
@@ -258,7 +260,7 @@ const styles = create({
   itemIndicator: { display: "flex" },
 });
 
-export type SelectTriggerSize = "sm" | "md" | "lg" | "xl";
+export type SelectTriggerSize = "sm" | "md" | "lg";
 
 export const Select = SelectPrimitive.Root;
 
@@ -273,9 +275,8 @@ export function SelectGroup({
 }
 
 export function SelectTrigger({
-  size = "md",
+  size: own,
   width = "standard",
-  pill = false,
   children,
   xstyle,
   className,
@@ -284,8 +285,8 @@ export function SelectTrigger({
 }: Omit<SelectPrimitive.Trigger.Props, "className" | "style" | "render"> &
   Pick<PickerTriggerProps, "width" | "xstyle" | "className" | "style"> & {
     readonly size?: SelectTriggerSize;
-    readonly pill?: boolean;
   }): ReactElement {
+  const size = own ?? use(ControlSizeContext);
   const invalid = Boolean(rest["aria-invalid"] && rest["aria-invalid"] !== "false");
   const markerClass = props(selectTrigger).className;
   const triggerClassName = [markerClass, className].filter(Boolean).join(" ") || undefined;
@@ -296,7 +297,6 @@ export function SelectTrigger({
       {...rest}
       {...buttonStyle("outline", size, {
         iconEnd: "chevron-down",
-        pill,
         tone: invalid ? "danger" : "neutral",
         xstyle: [styles.trigger, triggerWidths[width], invalid && styles.triggerInvalid, xstyle],
         className: triggerClassName,
@@ -307,7 +307,7 @@ export function SelectTrigger({
         {children}
       </span>
       <SelectPrimitive.Icon {...props(styles.chevron)}>
-        <Icon name="chevron-down" size={size === "xl" ? "sm" : "xs"} />
+        <Icon name="chevron-down" size="xs" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -353,58 +353,60 @@ export function SelectContent({
   }): ReactElement {
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Positioner
-        positionMethod="fixed"
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        alignItemWithTrigger={alignItemWithTrigger}
-        collisionPadding={8}
-        collisionAvoidance={collisionAvoidance}
-        {...props(floatingSurfaceStyles.positioner)}
-      >
-        <SelectPrimitive.Popup
-          data-slot="select-content"
-          {...mergeStyleProps(
-            props(
-              floatingSurfaceStyles.popup,
-              styles.popup,
-              search !== undefined && styles.searchWidth,
-              matchAnchorWidth && styles.anchorWidth,
-              floatingMotion.side,
-              xstyle,
-            ),
-            className,
-            style,
-          )}
-          {...rest}
+      <DefaultControlSize>
+        <SelectPrimitive.Positioner
+          positionMethod="fixed"
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          alignItemWithTrigger={alignItemWithTrigger}
+          collisionPadding={8}
+          collisionAvoidance={collisionAvoidance}
+          {...props(floatingSurfaceStyles.positioner)}
         >
-          {search}
-          {search === undefined && (
-            <SelectPrimitive.ScrollUpArrow
-              data-slot="select-scroll-up-arrow"
-              {...props(styles.scrollArrow, styles.scrollUpArrow)}
-            >
-              <Icon name="chevron-down" size="xs" />
-            </SelectPrimitive.ScrollUpArrow>
-          )}
-          <SelectPrimitive.List
-            data-slot="select-list"
-            {...props(styles.list, search === undefined && styles.listUnderArrows)}
+          <SelectPrimitive.Popup
+            data-slot="select-content"
+            {...mergeStyleProps(
+              props(
+                floatingSurfaceStyles.popup,
+                styles.popup,
+                search !== undefined && styles.searchWidth,
+                matchAnchorWidth && styles.anchorWidth,
+                floatingMotion.side,
+                xstyle,
+              ),
+              className,
+              style,
+            )}
+            {...rest}
           >
-            {children}
-          </SelectPrimitive.List>
-          {search === undefined && (
-            <SelectPrimitive.ScrollDownArrow
-              data-slot="select-scroll-down-arrow"
-              {...props(styles.scrollArrow, styles.scrollDownArrow)}
+            {search}
+            {search === undefined && (
+              <SelectPrimitive.ScrollUpArrow
+                data-slot="select-scroll-up-arrow"
+                {...props(styles.scrollArrow, styles.scrollUpArrow)}
+              >
+                <Icon name="chevron-down" size="xs" />
+              </SelectPrimitive.ScrollUpArrow>
+            )}
+            <SelectPrimitive.List
+              data-slot="select-list"
+              {...props(styles.list, search === undefined && styles.listUnderArrows)}
             >
-              <Icon name="chevron-down" size="xs" />
-            </SelectPrimitive.ScrollDownArrow>
-          )}
-        </SelectPrimitive.Popup>
-      </SelectPrimitive.Positioner>
+              {children}
+            </SelectPrimitive.List>
+            {search === undefined && (
+              <SelectPrimitive.ScrollDownArrow
+                data-slot="select-scroll-down-arrow"
+                {...props(styles.scrollArrow, styles.scrollDownArrow)}
+              >
+                <Icon name="chevron-down" size="xs" />
+              </SelectPrimitive.ScrollDownArrow>
+            )}
+          </SelectPrimitive.Popup>
+        </SelectPrimitive.Positioner>
+      </DefaultControlSize>
     </SelectPrimitive.Portal>
   );
 }

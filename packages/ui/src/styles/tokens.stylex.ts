@@ -1,4 +1,4 @@
-import { defineVars } from "@stylexjs/stylex";
+import { createTheme, defineVars } from "@stylexjs/stylex";
 import "./theme.stylex.ts";
 import "./roles.stylex.ts";
 
@@ -29,7 +29,6 @@ export const elevation = defineVars({
     "0 6px 18px light-dark(#00000005, #0000001f), 0 3px 9px light-dark(#0000000a, #0000001f), 0 1px 1px light-dark(#0000000a, #0000001f)",
   "--nyte-shadow-xl":
     "0 0 6px 8px light-dark(#00000009, #0000001f), 0 24px 16px 6px light-dark(#00000005, #0000000f)",
-  "--nyte-shadow-workbench": "0 0 8px 2px light-dark(#00000006, #00000014)",
 });
 
 export const typography = defineVars({
@@ -62,13 +61,26 @@ export const typography = defineVars({
   "--nyte-letter-spacing-base": "0em",
   "--nyte-letter-spacing-lg": "-0.016em",
   "--nyte-font-weight-regular": "400",
-  "--nyte-font-weight-semimedium": "450",
   "--nyte-font-weight-medium": "500",
   "--nyte-font-weight-semibold": "600",
 });
 
 export const spacing = defineVars({
   "--nyte-space-unit": "4px",
+  "--nyte-gap-text": "calc(var(--nyte-space-unit) * 0.5)",
+  "--nyte-gap-icon": "calc(var(--nyte-space-unit) * 1.5)",
+  "--nyte-gap-toolbar": "calc(var(--nyte-space-unit) * 0.5)",
+  "--nyte-gap-controls": "calc(var(--nyte-space-unit) * 2)",
+  "--nyte-gap-stack": "calc(var(--nyte-space-unit) * 1.5)",
+  "--nyte-gap-section": "calc(var(--nyte-space-unit) * 4)",
+  "--nyte-inset-chip-block": "calc(var(--nyte-space-unit) * 0.5)",
+  "--nyte-inset-chip-inline": "calc(var(--nyte-space-unit) * 1.5)",
+  "--nyte-inset-row-block": "var(--nyte-space-unit)",
+  "--nyte-inset-row-inline": "calc(var(--nyte-space-unit) * 2)",
+  "--nyte-inset-box-block": "calc(var(--nyte-space-unit) * 1.5)",
+  "--nyte-inset-box-inline": "calc(var(--nyte-space-unit) * 2)",
+  "--nyte-inset-card-block": "calc(var(--nyte-space-unit) * 2)",
+  "--nyte-inset-card-inline": "calc(var(--nyte-space-unit) * 3)",
 });
 
 export const strokeWidth = defineVars({
@@ -95,102 +107,70 @@ export const controls = defineVars({
   "--nyte-control-height-xl": { default: "36px", "@media (pointer: coarse)": "48px" },
 });
 
+const roundedShape = {
+  "--nyte-btn-padding-inline-2xs": { default: "4px", "@media (pointer: coarse)": "8px" },
+  "--nyte-btn-radius-2xs": { default: "4px", "@media (pointer: coarse)": "8px" },
+  "--nyte-btn-padding-inline-xs": { default: "6px", "@media (pointer: coarse)": "10px" },
+  "--nyte-btn-radius-xs": { default: "4px", "@media (pointer: coarse)": "10px" },
+  "--nyte-btn-padding-inline-sm": { default: "8px", "@media (pointer: coarse)": "10px" },
+  "--nyte-btn-radius-sm": { default: "6px", "@media (pointer: coarse)": "12px" },
+  "--nyte-btn-padding-inline-md": { default: "10px", "@media (pointer: coarse)": "12px" },
+  "--nyte-btn-radius-md": { default: "6px", "@media (pointer: coarse)": "12px" },
+  "--nyte-btn-padding-inline-lg": { default: "12px", "@media (pointer: coarse)": "14px" },
+  "--nyte-btn-radius-lg": { default: "8px", "@media (pointer: coarse)": "14px" },
+  "--nyte-btn-icon-inset": "1",
+  "--nyte-input-padding-start-sm": "calc(var(--nyte-space-unit) * 0.5 + 4px)",
+  "--nyte-input-padding-start-md": "calc(var(--nyte-input-inset-md) + 4px)",
+  "--nyte-input-radius-md": { default: "8px", "@media (pointer: coarse)": "12px" },
+  "--nyte-input-padding-start-lg": "calc(var(--nyte-input-inset-lg) + 4px)",
+  "--nyte-input-radius-lg": { default: "8px", "@media (pointer: coarse)": "14px" },
+  "--nyte-input-padding-start-xl": "calc(var(--nyte-input-inset-xl) + 4px)",
+  "--nyte-input-radius-xl": { default: "8px", "@media (pointer: coarse)": "16px" },
+};
+
+export const controlShape = defineVars(roundedShape);
+
+export const pillControls = createTheme(controlShape, {
+  "--nyte-btn-padding-inline-2xs": { default: "6px", "@media (pointer: coarse)": "10px" },
+  "--nyte-btn-radius-2xs": "var(--nyte-shape-pill)",
+  "--nyte-btn-padding-inline-xs": { default: "8px", "@media (pointer: coarse)": "12px" },
+  "--nyte-btn-radius-xs": "var(--nyte-shape-pill)",
+  "--nyte-btn-padding-inline-sm": { default: "10px", "@media (pointer: coarse)": "12px" },
+  "--nyte-btn-radius-sm": "var(--nyte-shape-pill)",
+  "--nyte-btn-padding-inline-md": { default: "12px", "@media (pointer: coarse)": "14px" },
+  "--nyte-btn-radius-md": "var(--nyte-shape-pill)",
+  "--nyte-btn-padding-inline-lg": { default: "14px", "@media (pointer: coarse)": "16px" },
+  "--nyte-btn-radius-lg": "var(--nyte-shape-pill)",
+  "--nyte-btn-icon-inset": "0",
+  "--nyte-input-padding-start-sm": { default: "10px", "@media (pointer: coarse)": "12px" },
+  "--nyte-input-padding-start-md": { default: "12px", "@media (pointer: coarse)": "14px" },
+  "--nyte-input-radius-md": "var(--nyte-shape-pill)",
+  "--nyte-input-padding-start-lg": { default: "14px", "@media (pointer: coarse)": "16px" },
+  "--nyte-input-radius-lg": "var(--nyte-shape-pill)",
+  "--nyte-input-padding-start-xl": { default: "14px", "@media (pointer: coarse)": "18px" },
+  "--nyte-input-radius-xl": "var(--nyte-shape-pill)",
+});
+
 export const components = defineVars({
-  "--nyte-btn-padding-inline-2xs": {
-    default: "4px",
-    "@media (pointer: coarse)": "8px",
-  },
-  "--nyte-btn-pill-padding-inline-2xs": {
-    default: "6px",
-    "@media (pointer: coarse)": "10px",
-  },
-  "--nyte-btn-radius-2xs": {
-    default: "4px",
-    "@media (pointer: coarse)": "8px",
-  },
   "--nyte-btn-gap-2xs": {
     default: "4px",
     "@media (pointer: coarse)": "6px",
-  },
-  "--nyte-btn-padding-inline-xs": {
-    default: "6px",
-    "@media (pointer: coarse)": "10px",
-  },
-  "--nyte-btn-pill-padding-inline-xs": {
-    default: "6px",
-    "@media (pointer: coarse)": "12px",
-  },
-  "--nyte-btn-radius-xs": {
-    default: "4px",
-    "@media (pointer: coarse)": "10px",
   },
   "--nyte-btn-gap-xs": {
     default: "4px",
     "@media (pointer: coarse)": "8px",
   },
-  "--nyte-btn-padding-inline-sm": {
-    default: "8px",
-    "@media (pointer: coarse)": "10px",
-  },
-  "--nyte-btn-pill-padding-inline-sm": {
-    default: "10px",
-    "@media (pointer: coarse)": "16px",
-  },
-  "--nyte-btn-radius-sm": {
-    default: "6px",
-    "@media (pointer: coarse)": "12px",
-  },
   "--nyte-btn-gap-sm": {
     default: "4px",
     "@media (pointer: coarse)": "8px",
-  },
-  "--nyte-btn-padding-inline-md": {
-    default: "10px",
-    "@media (pointer: coarse)": "12px",
-  },
-  "--nyte-btn-pill-padding-inline-md": {
-    default: "10px",
-    "@media (pointer: coarse)": "16px",
-  },
-  "--nyte-btn-radius-md": {
-    default: "6px",
-    "@media (pointer: coarse)": "12px",
   },
   "--nyte-btn-gap-md": {
     default: "6px",
     "@media (pointer: coarse)": "10px",
   },
-  "--nyte-btn-padding-inline-lg": {
-    default: "12px",
-    "@media (pointer: coarse)": "14px",
-  },
-  "--nyte-btn-pill-padding-inline-lg": {
-    default: "12px",
-    "@media (pointer: coarse)": "16px",
-  },
-  "--nyte-btn-radius-lg": {
-    default: "8px",
-    "@media (pointer: coarse)": "14px",
-  },
   "--nyte-btn-gap-lg": {
     default: "6px",
     "@media (pointer: coarse)": "10px",
-  },
-  "--nyte-btn-padding-inline-xl": {
-    default: "12px",
-    "@media (pointer: coarse)": "16px",
-  },
-  "--nyte-btn-pill-padding-inline-xl": {
-    default: "12px",
-    "@media (pointer: coarse)": "20px",
-  },
-  "--nyte-btn-radius-xl": {
-    default: "10px",
-    "@media (pointer: coarse)": "16px",
-  },
-  "--nyte-btn-gap-xl": {
-    default: "8px",
-    "@media (pointer: coarse)": "12px",
   },
   "--nyte-btn-padding-inline-tight": "4px",
   "--nyte-input-inset-md": "4px",
@@ -200,20 +180,12 @@ export const components = defineVars({
     default: "4px",
     "@media (pointer: coarse)": "9px",
   },
-  "--nyte-input-radius-md": {
-    default: "8px",
-    "@media (pointer: coarse)": "12px",
-  },
   "--nyte-input-inset-lg": "6px",
   "--nyte-input-padding-end-lg": "calc(6px + 2px)",
   "--nyte-input-textarea-min-height-lg": "96px",
   "--nyte-input-textarea-padding-block-lg": {
     default: "6px",
     "@media (pointer: coarse)": "10px",
-  },
-  "--nyte-input-radius-lg": {
-    default: "8px",
-    "@media (pointer: coarse)": "14px",
   },
   "--nyte-input-inset-xl": "8px",
   "--nyte-input-padding-end-xl": "calc(8px + 2px)",
@@ -222,9 +194,13 @@ export const components = defineVars({
     default: "8px",
     "@media (pointer: coarse)": "12px",
   },
-  "--nyte-input-radius-xl": {
+  "--nyte-input-textarea-radius-sm": {
+    default: "6px",
+    "@media (pointer: coarse)": "12px",
+  },
+  "--nyte-input-textarea-radius-md": {
     default: "8px",
-    "@media (pointer: coarse)": "16px",
+    "@media (pointer: coarse)": "12px",
   },
   "--nyte-switch-width-md": {
     default: "30px",

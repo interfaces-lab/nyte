@@ -10,7 +10,8 @@ import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import {
   CANVAS_GLOBAL,
   CANVAS_RUNTIME,
@@ -73,15 +74,10 @@ const styles = create({
     borderColor: role.strokeTertiary,
     backgroundColor: role.bgMuted,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   failureDetail: {
     margin: 0,
     color: role.contentTertiary,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingCode,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
@@ -239,13 +235,13 @@ function Rendered({ loaded }: { readonly loaded: Loaded }): null {
 
 function FailureNote({ failure }: { readonly failure: Failure }): ReactElement {
   return (
-    <div role="alert" {...props(styles.failure)}>
+    <div role="alert" {...props(text.sm, styles.failure)}>
       <span>
         {failure.phase === "load"
           ? "This canvas could not be loaded."
           : "This canvas failed while rendering."}
       </span>
-      <pre {...props(styles.failureDetail)}>{failure.message}</pre>
+      <pre {...props(text.code, styles.failureDetail)}>{failure.message}</pre>
     </div>
   );
 }

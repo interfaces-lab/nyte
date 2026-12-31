@@ -1,5 +1,5 @@
-/** The space between a layout's children, in steps of the space scale: `2` is `space.s2`. */
-export type Gap = 0 | 1 | 2 | 3 | 4 | 6;
+/** The space between a layout's children, in steps of the space scale: `2` is `space.s2`, `1.5` is `space.s1_5`. */
+export type Gap = 0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 6;
 
 export interface StackOptions {
   /** Defaults to `column`. */

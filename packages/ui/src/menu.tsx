@@ -3,6 +3,7 @@ import { create, defaultMarker, props, when } from "@stylexjs/stylex";
 import { controlRoot } from "./styles/control.stylex.ts";
 import { createContext, use } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { DefaultControlSize } from "./control-size.tsx";
 
 import { focus } from "./styles/a11y.stylex.ts";
 
@@ -71,7 +72,7 @@ const styles = create({
     transitionTimingFunction: motion.easeOutQuint,
   },
   item: {
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
     display: "grid",
     gridTemplateColumns: `${glyph.sm} minmax(0, 1fr) fit-content(50%)`,
     alignItems: "start",
@@ -382,40 +383,42 @@ export function MenuLayer({
 }): ReactElement {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner
-        positionMethod="fixed"
-        anchor={anchor}
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        collisionAvoidance={collisionAvoidance}
-        collisionPadding={collisionPadding}
-        render={submenu ? renderSubPositioner : undefined}
-        {...props(
-          floatingSurfaceStyles.positioner,
-          styles.positioner,
-          submenu && styles.submenuPositioner,
-        )}
-      >
-        <MenuPrimitive.Popup
-          {...rest}
-          {...mergeStyleProps(
-            props(
-              floatingSurfaceStyles.popup,
-              styles.popup,
-              submenu
-                ? styles.submenuPopupMotion
-                : motion === "scale"
-                  ? floatingMotion.scale
-                  : floatingMotion.side,
-              xstyle,
-            ),
-            className,
-            style,
+      <DefaultControlSize>
+        <MenuPrimitive.Positioner
+          positionMethod="fixed"
+          anchor={anchor}
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          collisionAvoidance={collisionAvoidance}
+          collisionPadding={collisionPadding}
+          render={submenu ? renderSubPositioner : undefined}
+          {...props(
+            floatingSurfaceStyles.positioner,
+            styles.positioner,
+            submenu && styles.submenuPositioner,
           )}
-        />
-      </MenuPrimitive.Positioner>
+        >
+          <MenuPrimitive.Popup
+            {...rest}
+            {...mergeStyleProps(
+              props(
+                floatingSurfaceStyles.popup,
+                styles.popup,
+                submenu
+                  ? styles.submenuPopupMotion
+                  : motion === "scale"
+                    ? floatingMotion.scale
+                    : floatingMotion.side,
+                xstyle,
+              ),
+              className,
+              style,
+            )}
+          />
+        </MenuPrimitive.Positioner>
+      </DefaultControlSize>
     </MenuPrimitive.Portal>
   );
 }

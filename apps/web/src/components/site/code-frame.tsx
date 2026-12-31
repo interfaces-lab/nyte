@@ -1,4 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import { useRef } from "react";
 import type { ComponentProps } from "react";
@@ -25,13 +26,14 @@ export function CodeFrame({
           {children}
         </pre>
         <span className="doc-code-copy">
-          <Button
-            iconOnly
-            pill
-            icon={status === "copied" ? "checkmark" : "copy"}
-            aria-label={status === "copied" ? "Copied" : "Copy code"}
-            onClick={() => copy(body.current?.textContent ?? "")}
-          />
+          <ControlScope shape="pill" size="md">
+            <Button
+              iconOnly
+              icon={status === "copied" ? "checkmark" : "copy"}
+              aria-label={status === "copied" ? "Copied" : "Copy code"}
+              onClick={() => copy(body.current?.textContent ?? "")}
+            />
+          </ControlScope>
         </span>
         <p
           role="status"

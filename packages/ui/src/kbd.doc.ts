@@ -9,7 +9,7 @@ export const doc: ComponentDoc<typeof import("./kbd.tsx")> = {
     do: [
       'Pass each key as its own entry in `keys`, such as `["⌘", "K"]`. Kbd draws them side by side, without a plus sign.',
       'Pass the keys of the platform the user is on, such as `"⌘"` on macOS and `"Ctrl"` elsewhere.',
-      'Use `variant="plain"` at the end of a menu item or list row, where a filled pill would compete with the label.',
+      'Use `variant="plain"` at the end of a menu item or list row, where a filled shortcut would compete with the label.',
       'Use `variant="keycap"` where the shortcut itself is the point, such as a hint that teaches it.',
       "Set `inverted` when the keys sit on a strong fill, such as a solid button, so they stay readable.",
     ],
@@ -27,7 +27,7 @@ export const doc: ComponentDoc<typeof import("./kbd.tsx")> = {
   ],
   components: {
     Kbd: {
-      summary: "One shortcut, drawn as a pill, a row of key caps or plain text.",
+      summary: "One shortcut, drawn on one fill, as a row of key caps or as plain text.",
       props: {
         keys: {
           description: "The keys to press, in order, one entry per key.",
@@ -45,11 +45,11 @@ export const doc: ComponentDoc<typeof import("./kbd.tsx")> = {
         variant: {
           description: "How the keys are drawn.",
           values: {
-            pill: "One filled pill around all the keys.",
+            filled: "One fill with 4px corners around all the keys.",
             keycap: "A separate cap for each key.",
             plain: "The keys as text, with no fill.",
           },
-          default: "pill",
+          default: "filled",
         },
         held: {
           description: "Draws the keys as pressed, for showing a shortcut while the user holds it.",

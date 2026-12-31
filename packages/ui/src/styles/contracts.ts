@@ -131,9 +131,9 @@ const heading = (file: string) =>
 
 const button = {
   file: "packages/ui/src/button.tsx",
-  options: ["variant", "size", "tone", "iconOnly", "pill"],
+  options: ["variant", "size", "tone", "iconOnly"],
   allow: ["layout", "width", "inset"],
-  also: ["borderRadius", "justifyContent"],
+  also: ["justifyContent"],
 } as const;
 
 const dialog = "packages/ui/src/dialog.tsx";
@@ -218,14 +218,14 @@ export const restyleContracts = {
   Button: button,
   ButtonLink: button,
   "SplitButton.Main": button,
-  "SplitButton.MenuTrigger": { ...button, options: ["variant", "size", "tone", "pill"] },
+  "SplitButton.MenuTrigger": { ...button, options: ["variant", "size", "tone"] },
   "Toolbar.Button": button,
   Toggle: {
     ...button,
     file: "packages/ui/src/toggle.tsx",
-    options: ["size", "indicator", "tone", "iconOnly", "pill"],
+    options: ["size", "indicator", "tone", "iconOnly"],
   },
-  SelectTrigger: { ...button, options: ["size", "width", "pill"] },
+  SelectTrigger: { ...button, options: ["size", "width"] },
   AutocompleteTrigger: { ...button, options: ["width"] },
   ButtonGroup: sized("packages/ui/src/button.tsx"),
   "SplitButton.Root": sized("packages/ui/src/button.tsx"),
@@ -268,7 +268,7 @@ export const restyleContracts = {
   },
   InputGroup: {
     file: "packages/ui/src/input.tsx",
-    options: ["variant", "size", "state", "focusRing", "pill"],
+    options: ["variant", "size", "state", "focusRing"],
     allow: ["layout", "width", "inset", "contents"],
   },
   PasswordField: sized("packages/ui/src/password-field.tsx", [

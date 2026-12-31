@@ -33,5 +33,28 @@
     [32, "row.heightLg"],
     [36, "avatar.lg"],
     [36, "control.heightXl"]
+  ],
+  "radius": [
+    [4, "radius.indicator"],
+    [8, "radius.control"],
+    [12, "radius.card"],
+    [16, "radius.surface"],
+    [9999, "radius.pill"]
+  ],
+  "spacing": [
+    [2, "gap.text"],
+    [6, "gap.icon"],
+    [2, "gap.toolbar"],
+    [8, "gap.controls"],
+    [6, "gap.stack"],
+    [16, "gap.section"],
+    [2, "inset.chipBlock"],
+    [6, "inset.chipInline"],
+    [4, "inset.rowBlock"],
+    [8, "inset.rowInline"],
+    [6, "inset.boxBlock"],
+    [8, "inset.boxInline"],
+    [8, "inset.cardBlock"],
+    [12, "inset.cardInline"]
   ]
 }

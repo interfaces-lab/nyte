@@ -2,6 +2,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 
+import { DefaultControlSize } from "./control-size.tsx";
 import { focus } from "./styles/a11y.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
@@ -66,7 +67,7 @@ const styles = create({
     outline: "none",
   },
   item: {
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightMedium,
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) 12px",
     alignItems: "center",
@@ -203,27 +204,29 @@ export function AutocompleteContent({
 }: AutocompleteContentProps): ReactElement {
   return (
     <Combobox.Portal>
-      <Combobox.Positioner
-        positionMethod="fixed"
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        anchor={anchor}
-        collisionAvoidance={collisionAvoidance}
-        collisionPadding={8}
-        {...props(floatingSurfaceStyles.positioner)}
-      >
-        <Combobox.Popup
-          data-slot="autocomplete-content"
-          {...mergeStyleProps(
-            props(floatingSurfaceStyles.popup, styles.popup, floatingMotion.side, xstyle),
-            className,
-            style,
-          )}
-          {...rest}
-        />
-      </Combobox.Positioner>
+      <DefaultControlSize>
+        <Combobox.Positioner
+          positionMethod="fixed"
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          anchor={anchor}
+          collisionAvoidance={collisionAvoidance}
+          collisionPadding={8}
+          {...props(floatingSurfaceStyles.positioner)}
+        >
+          <Combobox.Popup
+            data-slot="autocomplete-content"
+            {...mergeStyleProps(
+              props(floatingSurfaceStyles.popup, styles.popup, floatingMotion.side, xstyle),
+              className,
+              style,
+            )}
+            {...rest}
+          />
+        </Combobox.Positioner>
+      </DefaultControlSize>
     </Combobox.Portal>
   );
 }

@@ -1,10 +1,11 @@
-use "fonts/GeistPixel-Square.ttf"
 use "fonts/Geist-Medium.otf"
 
 import "@nds/tokens/color.elyx" as color
 import "tokens/site.elyx" as web
 import "components/site.elyx" as site
 import "components/signs.tsx" as signs
+import "components/demo.tsx" as nds
+import "@nds/components/controls.tsx" as controls
 
 export brandPage = frame {
   doc: "nyte.sh/brand, drawn with the home page’s parts: its nav, cards, type and footer. The Design column of the footer gains a Brand link. No archive exists yet for Download assets.",
@@ -30,7 +31,7 @@ export brandPage = frame {
     },
     padding: web.space.card-gap,
     children: [
-      heroRow,
+      hero,
       introCard,
       markHeader,
       inks,
@@ -45,125 +46,94 @@ export brandPage = frame {
       closing
     ],
 
-    heroRow = frame {
+    hero = frame {
+      doc: "Laid out as sesame.com’s first screen: one picture fills it, and a short caption with one call to action sits under it. The picture is the site’s desk wallpaper with a working Nyte window on it.",
       width: 100%,
-      height: web.size.hero-row,
       layout: {
-        grid: {columns: [5fr, 7fr], rows: 1fr, column-gap: web.space.card-gap}
+        stack: {direction: .column, align-items: .stretch, item-gap: 32px}
       },
-      children: [pitchCard, deskCard],
+      padding: [0px, 0px, 52px],
+      children: [wallpaper, caption],
 
-      pitchCard = frame : site.card {
+      wallpaper = frame : site.cardDesk {
         width: 100%,
-        height: 100%,
-        layout.stack.align-items: .start,
-        layout.stack.direction: .column,
+        height: 640px,
+        layout.stack.align-items: .center,
         layout.stack.justify-content: .center,
-        overrides: [insert(pitch, after = .nil)],
+        overrides: [insert(window, after = .nil)],
 
-        pitch = frame {
-          width: 100%,
-          layout: {stack: {direction: .column, item-gap: 32px}},
-          padding: [web.space.panel-y, web.space.card-inset],
-          children: [appIcon, headline, actions, note],
+        window = frame {
+          doc: "NdsDemo, built from the shipped NDS controls. It runs: pick a chat, send a message with Return, stop the agent, or switch the window to dark.",
+          width: 920px,
+          height: 520px,
+          shadow: {
+            drop-shadow: {
+              color: oklch(12.9112%, 0.0894, 264.0521deg, 45.098%),
+              offset: point(0px, 40px),
+              blur-radius: 80px
+            }
+          },
+          corner-radius: 14px,
+          overflow: .clip,
+          children: demo,
 
-          appIcon = frame : signs.AppIcon {
-            props: {look: "night"},
-            width: 80px,
-            height: 80px
+          demo = frame : nds.NdsDemo {
+            width: 100%,
+            height: 100%
           }
+        }
+      }
 
-          headline = text : site.pitch {
-            contents: "Nyte brand. The mark, the moon, and when to draw each.",
-            subrange[0].fill[0].color: color.role.content-secondary,
-            subrange[0].range: [11, 54]
+      caption = frame {
+        width: 100%,
+        layout: {stack: {justify-content: .space-between}},
+        padding: [0px, web.space.card-gap],
+        children: [about, credit],
+
+        about = frame {
+          width: 400px,
+          layout: {stack: {direction: .column, item-gap: 16px}},
+          children: [words, actions],
+
+          words = frame {
+            width: 100%,
+            layout: {
+              stack: {direction: .column, align-items: .stretch, item-gap: 4px}
+            },
+            children: [title, body],
+
+            title = text : site.heroCaption {
+              contents: "Nyte brand",
+              fill[0].color: color.role.content-primary
+            }
+
+            body = text : site.heroCaption {
+              contents: "The mark, the working moon, the ring and the moon icon, and when to draw each. Every sign on this page is drawn by the code the apps ship, in packages/ui."
+            }
           }
 
           actions = frame {
             layout: {stack: {item-gap: 8px}},
             children: [download, fieldTrip],
 
-            download = frame : site.pillStrong {
-              words {
-                contents: "Download assets"
+            download = frame : controls.Button {
+              props: {
+                icon: "arrow-down",
+                label: "Download assets",
+                size: "lg",
+                variant: "solid"
               }
             }
 
-            fieldTrip = frame : site.pill {
-              words {
-                contents: "Logo field trip"
-              }
+            fieldTrip = frame : controls.Button {
+              props: {label: "Logo field trip", size: "lg", variant: "outline"}
             }
-          }
-
-          note = text : site.fine {
-            width: 520px,
-            contents: "Every sign on this page is drawn by the code the apps ship, in packages/ui."
-          }
-        }
-      }
-
-      deskCard = frame : site.cardDesk {
-        width: 100%,
-        height: 100%,
-        layout.stack.align-items: .center,
-        layout.stack.direction: .column,
-        layout.stack.justify-content: .center,
-        overrides: [
-          insert(bigIcon, after = .nil),
-          insert(dock, after = bigIcon)
-        ],
-
-        bigIcon = frame {
-          width: 320px,
-          height: 320px,
-          layout: {stack: {}},
-          fill: #0c1020,
-          shadow: {
-            drop-shadow: {
-              color: #00002873,
-              offset: point(0px, 40px),
-              blur-radius: 80px
-            }
-          },
-          corner-radius: 72px,
-          children: tile,
-
-          tile = frame : signs.AppIcon {
-            props: {look: "night"},
-            width: 320px,
-            height: 320px
           }
         }
 
-        dock = frame {
-          left: 0px,
-          right: 0px,
-          bottom: 16px,
-          ignore-stack: .true,
-          layout: {stack: {justify-content: .center}},
-          children: glass,
-
-          glass = frame {
-            layout: {stack: {align-items: .end, item-gap: 6px}},
-            fill: web.ink.dock,
-            border: web.ink.dock-ring,
-            corner-radius: 16px,
-            padding: 8px,
-            children: [night, day],
-
-            night = frame : signs.AppIcon {
-              props: {look: "night"},
-              width: 44px,
-              height: 44px
-            }
-
-            day = frame : signs.AppIcon {
-              props: {look: "day"},
-              width: 44px,
-              height: 44px
-            }
-          }
+        credit = text : site.heroCaption {
+          width: .auto,
+          contents: "Wallpaper from nyte.sh. The window is NDS."
         }
       }
     }

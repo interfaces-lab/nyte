@@ -1,3 +1,4 @@
+import colorRoleProperty from "./rules/color-role-property.js";
 import compositedLoops from "./rules/composited-loops.js";
 import controlSize from "./rules/control-size.js";
 import disabledInk from "./rules/disabled-ink.js";
@@ -12,17 +13,23 @@ import noInlineStyle from "./rules/no-inline-style.js";
 import noLightDarkOutsideTokens from "./rules/no-light-dark-outside-tokens.js";
 import noRawColors from "./rules/no-raw-colors.js";
 import noRawFontWeight from "./rules/no-raw-font-weight.js";
+import radiusScale from "./rules/radius-scale.js";
 import sizeGrid from "./rules/size-grid.js";
+import spacingDecision from "./rules/spacing-decision.js";
 import spacingScale from "./rules/spacing-scale.js";
 import stylexImportHandles from "./rules/stylex-import-handles.js";
+import textPreset from "./rules/text-preset.js";
 import touchInTokens from "./rules/touch-in-tokens.js";
 
 export default {
   meta: { name: "nyte-design" },
   rules: {
     "spacing-scale": spacingScale,
+    "spacing-decision": spacingDecision,
     "size-grid": sizeGrid,
+    "radius-scale": radiusScale,
     "no-raw-colors": noRawColors,
+    "color-role-property": colorRoleProperty,
     "no-raw-font-weight": noRawFontWeight,
     "no-light-dark-outside-tokens": noLightDarkOutsideTokens,
     "composited-loops": compositedLoops,
@@ -38,5 +45,6 @@ export default {
     "no-important": noImportant,
     "no-all-caps": noAllCaps,
     "material-blur": materialBlur,
+    "text-preset": textPreset,
   },
 };

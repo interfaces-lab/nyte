@@ -11,7 +11,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { GRID_COLUMN_FLOOR, findLayoutRole, flowItems, pairFloor, snapStep } from "./floor.ts";
 import type { FlowItem } from "./floor.ts";
 
-const GAPS: readonly Gap[] = [0, 1, 2, 3, 4, 6];
+const GAPS = [0, 1, 2, 3, 4, 6] as const;
 
 const spacers = create({
   block: { flexShrink: 0 },

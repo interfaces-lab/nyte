@@ -81,6 +81,20 @@ const styles = create({
   paneBottom: { transformOrigin: "center bottom" },
   paneNarrow: { scale: "calc(1 / 3) 1" },
   paneShort: { scale: "1 calc(1 / 3)" },
+  sieveLine: {
+    transformBox: "fill-box",
+    transformOrigin: "center",
+    transitionProperty: "scale",
+    transitionDuration: {
+      default: motion.durationSlow,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeStandard,
+  },
+  sieveMiddle: { transitionDelay: "30ms" },
+  sieveBottom: { transitionDelay: "60ms" },
+  sieveMiddleOpen: { scale: "0.7 1" },
+  sieveBottomOpen: { scale: "0.35 1" },
   swapLayer: { display: "inline-grid", gridArea: "1 / 1" },
   swapIn: {
     animationName: { default: swapIn, "@media (prefers-reduced-motion: reduce)": fadeIn },
@@ -252,6 +266,42 @@ export function PanelToggleIcon({
           rx={0.75}
           fill="currentColor"
           {...props(styles.pane, pane.origin, !visible && pane.hidden)}
+        />
+      </svg>
+    </IconFrame>
+  );
+}
+
+/** Three lines in a circle that narrow, one after the other, into a funnel while `open` is true. */
+export function FilterToggleIcon({
+  open,
+  size = "md",
+}: {
+  readonly open: boolean;
+  readonly size?: GlyphSize;
+}): ReactElement {
+  return (
+    <IconFrame size={size}>
+      <svg
+        aria-hidden="true"
+        width="100%"
+        height="100%"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <circle cx={12} cy={12} r={9.25} />
+        <path d="M7.75 9H16.25" {...props(styles.sieveLine)} />
+        <path
+          d="M7.75 12H16.25"
+          {...props(styles.sieveLine, styles.sieveMiddle, open && styles.sieveMiddleOpen)}
+        />
+        <path
+          d="M7.75 15H16.25"
+          {...props(styles.sieveLine, styles.sieveBottom, open && styles.sieveBottomOpen)}
         />
       </svg>
     </IconFrame>

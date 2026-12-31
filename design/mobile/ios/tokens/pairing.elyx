@@ -1,24 +1,24 @@
 // apps/ios/src/ui/theme.ts themes.dark
 export night = tokens {
-  paper: #1b1b1b,
-  feed-top: #34373d,
-  feed-bottom: #0e0f11,
-  label: #f0efed,
+  paper: oklch(22.2129%, 0, 0deg),
+  feed-top: oklch(33.6135%, 0.0126, 261.0654deg),
+  feed-bottom: oklch(16.8133%, 0.005, 261.1341deg),
+  label: oklch(95.2368%, 0.0031, 81.395deg),
   reticle: .white,
-  glass-button: #1c1c1e88,
-  glass-rim: #ffffff2e,
-  glass-highlight: #ffffff33,
-  glass-shadow: #00000066
+  glass-button: oklch(22.7361%, 0.0042, 286.062deg, 53.3333%),
+  glass-rim: oklch(100%, 0, 0deg, 18.0392%),
+  glass-highlight: oklch(100%, 0, 0deg, 20%),
+  glass-shadow: oklch(0%, 0, 0deg, 40%)
 }
 
 export system = tokens {
   ink: .white,
-  quiet-ink: #ffffffb8,
-  control: #ffffff2e,
-  app-icon: #ffffff24,
+  quiet-ink: oklch(100%, 0, 0deg, 72.1569%),
+  control: oklch(100%, 0, 0deg, 18.0392%),
+  app-icon: oklch(100%, 0, 0deg, 14.1176%),
   island-ink: .white,
-  island-secondary: #ebebf599,
-  web-rule: #1b12001c
+  island-secondary: oklch(94.3249%, 0.0147, 286.1151deg, 60%),
+  web-rule: oklch(18.9478%, 0.0447, 85.189deg, 10.9804%)
 }
 
 // apps/ios/src/computers/scan-camera.tsx

@@ -1,5 +1,5 @@
 export sample = tokens {
-  bar-quiet: #3884d266
+  bar-quiet: oklch(60.1801%, 0.1581, 246.1028deg, 40%)
 }
 
 export system = tokens {

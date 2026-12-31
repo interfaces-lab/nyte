@@ -1,82 +1,95 @@
 import "./color.elyx" as base
 
-@context(appearance="dark")
+@context(appearance=dark)
 file {}
 
 // Written by kit/tokens.mjs from packages/ui. Change the code, then run kit/build.sh.
 export role-dark = tokens : base.role {
-  content-primary: #f0efed,
-  content-secondary: #bcbab6,
-  content-tertiary: #a19e99,
-  content-quaternary: #7d7a75,
-  content-disabled: #5f5e59,
-  content-accent: #adaaa5,
-  content-on-interactive-strong: .white,
-  content-on-control: .white,
-  stroke-primary: #8e8b86,
-  stroke-secondary: #fffaf135,
-  stroke-tertiary: #fffff022,
-  stroke-quaternary: #fffff315,
-  stroke-accent: #8e8b86,
-  fill-primary: #fffff022,
-  fill-secondary: #fffff315,
-  fill-tertiary: #ffffff0f,
-  bg-base: #1b1b1b,
-  bg-muted: #202020,
-  bg-elevated: #202020,
-  bg-interactive-strong: #5f5e59,
-  bg-control-selected: #5f5e59,
-  bg-control-selected-hover: #666560,
-  bg-control-selected-pressed: #6f6e69,
-  bg-control: #5f5e59,
-  bg-control-hover: #666560,
-  bg-control-pressed: #6f6e69,
-  bg-chrome: #151515,
-  bg-muted-translucent: #ffffff08,
-  bg-scrim-translucent: #fffceb4e,
-  bg-scrim: #00000099,
-  window-wash: #151515,
-  sidebar-material: #151515,
-  surface-material: #1b1b1b,
-  surface-recessed-material: #181818,
-  popup-material: #202020,
-  scrollbar-thumb: #7e7a7680,
-  chart-series: #7d7a75,
-  button-fill: #6b6864,
-  button-fill-hover: #64615c,
-  button-fill-pressed: #5a5752,
-  conversation-user-shell-bg: #19191999,
-  focus-color: #2783de
+  content-primary: oklch(95.2298%, 0.00282121, 84.8363deg),
+  content-secondary: oklch(78.9399%, 0.00601734, 84.6782deg),
+  content-tertiary: oklch(70.0299%, 0.00791472, 80.7679deg),
+  content-quaternary: oklch(58.0599%, 0.00831208, 80.7534deg),
+  content-disabled: oklch(48.1199%, 0.00791131, 97.5729deg),
+  content-accent: oklch(74%, 0.00811327, 80.7628deg),
+  content-on-interactive-strong: oklch(99.9998%, 0.0000790896, 254.078deg),
+  content-on-control: oklch(99.9998%, 0.0000790896, 254.078deg),
+  stroke-primary: oklch(63.7799%, 0.00811327, 80.7628deg),
+  stroke-secondary: oklch(98.6798%, 0.0135213, 84.6402deg, 20.9%),
+  stroke-tertiary: oklch(99.5999%, 0.0193238, 106.856deg, 13.5%),
+  stroke-quaternary: oklch(99.6698%, 0.0158241, 106.819deg, 8.3%),
+  stroke-accent: oklch(63.7799%, 0.00811327, 80.7628deg),
+  fill-primary: oklch(99.5999%, 0.0193238, 106.856deg, 13.5%),
+  fill-secondary: oklch(99.6698%, 0.0158241, 106.819deg, 8.3%),
+  fill-tertiary: oklch(99.9998%, 0.0000790896, 254.078deg, 5.7%),
+  bg-base: oklch(22.21%, 0, 0deg),
+  bg-muted: oklch(24.3499%, 0, 0deg),
+  bg-elevated: oklch(24.3499%, 0, 0deg),
+  bg-interactive-strong: oklch(48.1199%, 0.00791131, 97.5729deg),
+  bg-control-selected: oklch(48.1199%, 0.00791131, 97.5729deg),
+  bg-control-selected-hover: oklch(50.5259%, 0.00791131, 97.573deg),
+  bg-control-selected-pressed: oklch(53.8943%, 0.00791131, 97.573deg),
+  bg-control: oklch(48.1199%, 0.00791131, 97.5729deg),
+  bg-control-hover: oklch(50.5259%, 0.00791131, 97.573deg),
+  bg-control-pressed: oklch(53.8943%, 0.00791131, 97.573deg),
+  bg-chrome: oklch(19.6328%, 0, 0deg),
+  bg-muted-translucent: oklch(99.9998%, 0.0000790896, 254.078deg, 3%),
+  bg-scrim-translucent: oklch(98.8298%, 0.0217228, 97.6159deg, 30.4%),
+  bg-scrim: oklch(0%, 0, 0deg, 60%),
+  window-wash: oklch(19.6327%, 0, 0deg),
+  sidebar-material: oklch(19.6327%, 0, 0deg),
+  surface-material: oklch(22.2099%, 0, 0deg),
+  surface-recessed-material: oklch(20.8773%, 0, 0deg),
+  popup-material: oklch(24.3499%, 0, 0deg),
+  scrollbar-thumb: oklch(58.0599%, 0.00831208, 80.7536deg, 50%),
+  chart-series: oklch(58.0599%, 0.00831208, 80.7534deg),
+  button-fill: oklch(52%, 0.00811327, 80.7628deg),
+  button-fill-hover: oklch(49.4%, 0.00811327, 80.7628deg),
+  button-fill-pressed: oklch(45.76%, 0.00811327, 80.7628deg),
+  conversation-user-shell-bg: oklch(21.3399%, 0, 0deg, 60%),
+  focus-color: oklch(60.3992%, 0.161584, 252.335deg)
 }
 
 export intent-primary-dark = tokens : base.intent-primary {
-  content-secondary: #a0c0e4,
-  content-accent: #63afff,
-  fill-tertiary: #4c99ee1e,
-  stroke-tertiary: #4b9ff23d,
-  button-fill: #3884d2
+  content-secondary: oklch(79.69%, 0.0617, 251.76deg),
+  content-accent: oklch(74%, 0.1404, 251.76deg),
+  fill-tertiary: oklch(67.96%, 0.1495, 251.76deg, 11.7%),
+  stroke-tertiary: oklch(68.33%, 0.148, 251.76deg, 23.9%),
+  button-fill: oklch(60.4%, 0.1404, 251.76deg)
 }
 
 export intent-success-dark = tokens : base.intent-success {
-  content-secondary: #9acca9,
-  content-accent: #0acb74,
-  fill-tertiary: #00ff8014,
-  stroke-tertiary: #00ff8628,
-  button-fill: #008532
+  content-secondary: oklch(80%, 0.0713, 154.49deg),
+  content-accent: oklch(74%, 0.1832, 154.49deg),
+  fill-tertiary: oklch(90.01%, 0.2811, 154.49deg, 7.8%),
+  stroke-tertiary: oklch(89.93%, 0.2768, 154.49deg, 15.7%),
+  button-fill: oklch(52%, 0.1832, 154.49deg)
 }
 
 export intent-warning-dark = tokens : base.intent-warning {
-  content-secondary: #ffb95d,
-  content-accent: #f79000,
-  fill-tertiary: #ffc54616,
-  stroke-tertiary: #ffb4213d,
-  button-fill: #aa4900
+  content-secondary: oklch(85.72%, 0.1496, 64.05deg),
+  content-accent: oklch(74.63%, 0.1741, 64.05deg),
+  fill-tertiary: oklch(92.6%, 0.1841, 64.05deg, 8.7%),
+  stroke-tertiary: oklch(86.97%, 0.1902, 64.05deg, 23.9%),
+  button-fill: oklch(52%, 0.1741, 64.05deg)
 }
 
 export intent-danger-dark = tokens : base.intent-danger {
-  content-secondary: #ff535a,
-  content-accent: #ff535a,
-  fill-tertiary: #ff1a3e1d,
-  stroke-tertiary: #ff193f3d,
-  button-fill: #d10010
+  content-secondary: oklch(74%, 0.2433, 23.68deg),
+  content-accent: oklch(74%, 0.2433, 23.68deg),
+  fill-tertiary: oklch(70.67%, 0.2766, 23.68deg, 11.3%),
+  stroke-tertiary: oklch(70.58%, 0.2778, 23.68deg, 23.9%),
+  button-fill: oklch(52%, 0.2433, 23.68deg)
+}
+
+export tint-dark = tokens : base.tint {
+  gray: oklch(74%, 0.00811327, 80.7628deg),
+  brown: oklch(74%, 0.0743058, 59.6909deg),
+  orange: oklch(74%, 0.2035, 43.8deg),
+  yellow: oklch(74.63%, 0.1741, 64.05deg),
+  green: oklch(74%, 0.1832, 154.49deg),
+  blue: oklch(74%, 0.1404, 251.76deg),
+  purple: oklch(74%, 0.2321, 294.07deg),
+  pink: oklch(74%, 0.2492, 355.57deg),
+  red: oklch(74%, 0.2433, 23.68deg),
+  teal: oklch(74%, 0.1289, 180.44deg)
 }

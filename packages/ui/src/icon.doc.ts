@@ -53,6 +53,7 @@ export const doc: ComponentDoc<typeof import("./icon.tsx")> = {
       "Use `IconSwap` for a glyph that changes in place to confirm an action, such as a copy icon turning into a checkmark.",
       'Use `variant="filled"` for a state that has to stand out in a row of outlined icons, such as a failed task.',
       "Use `PanelToggleIcon` on a button that shows or hides a panel, and pass whether the panel is open as `visible`.",
+      "Use `FilterToggleIcon` on the button of a filter or view menu, and pass as `open` whether the menu is open or anything filters the list.",
     ],
     dont: [
       "Don't set a colour on an icon inside a `Button` or `Toolbar`. The icon takes the control's colour there and ignores its own.",
@@ -63,8 +64,8 @@ export const doc: ComponentDoc<typeof import("./icon.tsx")> = {
   },
   accessibility: [
     "Without `label`, an icon has `aria-hidden`. With `label`, it's an image with that name.",
-    '`PanelToggleIcon` and `SplitPreviewIcon` are always hidden. The button around them needs an `aria-label`, such as "Hide sidebar", that changes with the panel\'s state.',
-    "With reduced motion on, `IconSwap` only fades, `PanelToggleIcon` snaps to its new state, and `SplitPreviewIcon` shows its pane without growing it.",
+    '`PanelToggleIcon`, `FilterToggleIcon` and `SplitPreviewIcon` are always hidden. The button around them needs an `aria-label`, such as "Hide sidebar", that changes with the panel\'s state.',
+    "With reduced motion on, `IconSwap` only fades, `PanelToggleIcon` and `FilterToggleIcon` snap to their new state, and `SplitPreviewIcon` shows its pane without growing it.",
   ],
   components: {
     Icon: {
@@ -102,6 +103,17 @@ export const doc: ComponentDoc<typeof import("./icon.tsx")> = {
         },
         visible: {
           description: "Whether the panel is open. Changing it animates the panel.",
+          required: true,
+        },
+        size: glyphSize,
+      },
+    },
+    FilterToggleIcon: {
+      summary:
+        "Three even lines in a circle. When `open` turns true they narrow, top to bottom, into a funnel; when it turns false they widen back.",
+      props: {
+        open: {
+          description: "Whether the filter it stands for is open. Changing it animates the lines.",
           required: true,
         },
         size: glyphSize,

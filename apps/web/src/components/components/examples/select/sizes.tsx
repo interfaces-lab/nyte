@@ -7,7 +7,6 @@ const sizes = [
   { value: "sm", label: "Small" },
   { value: "md", label: "Medium" },
   { value: "lg", label: "Large" },
-  { value: "xl", label: "Extra large" },
 ] as const satisfies readonly { readonly value: SelectTriggerSize; readonly label: string }[];
 
 export function Component() {

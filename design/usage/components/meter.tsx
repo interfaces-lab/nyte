@@ -5,7 +5,7 @@ type Tone = "neutral" | "danger";
 
 const INK: Record<Tone, string> = {
   neutral: "var(--nyte-content-secondary)",
-  danger: "light-dark(#a63536, #ff535a)",
+  danger: "light-dark(oklch(49.587% 0.14862 23.872), oklch(68.091% 0.20772 22.387))",
 };
 
 const fillBox: CSSProperties = { position: "relative", width: "100%", height: "100%" };

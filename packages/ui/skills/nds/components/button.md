@@ -11,6 +11,7 @@ Starts an action when pressed. Use it for anything that changes state, opens som
 - Set `loading` while the action runs, so the button can't be pressed twice.
 - Explain a disabled button with `disabledReason`, which shows on hover.
 - Match the size of the controls in the same row.
+- Take the shape from the surface: wrap the surface in a `ControlScope`, which draws its buttons as pills or with corners.
 - Don't use a button to navigate. Use `ButtonLink`, which renders a real link.
 - Don't use `tone="danger"` for an action that can be undone. Save red for loss.
 - Don't put more than one `solid` button side by side. Make the others `outline` or `ghost`.
@@ -33,20 +34,18 @@ A button that runs an action.
   - `"outline"`: A hairline border. For a secondary action beside a solid one.
   - `"solid"`: A filled button. For the one main action in a view or dialog.
   - `"link"`: Looks like inline text. For an action inside a sentence.
-- `size` (`"2xs" | "xs" | "sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the button. Pick the size that matches the controls beside it. Heights grow by 12px on touch screens.
+- `size` (`"2xs" | "xs" | "sm" | "md" | "lg"`, default `"md"`): The height of the button. Leave it out to take the size of the enclosing `ControlScope`, and set it only where a button differs from the controls beside it. Heights grow by 12px on touch screens.
   - `"2xs"`: 16px, for actions inside a dense row.
   - `"xs"`: 20px, for compact toolbars.
   - `"sm"`: 24px, for headers and panels.
-  - `"md"`: 28px, the default.
-  - `"lg"`: 32px, for forms and dialogs.
-  - `"xl"`: 36px, for a single prominent action.
+  - `"md"`: 28px, the default outside a `ControlScope`.
+  - `"lg"`: 32px, for forms, dialogs and a single prominent action.
 - `tone` (`"neutral" | "primary" | "success" | "warning" | "danger"`, default `"neutral"`): Tints the button with an intent colour.
   - `"neutral"`: No tint.
   - `"primary"`: The accent colour, for the main action.
   - `"success"`: Green, for an action that confirms or completes.
   - `"warning"`: Yellow, for an action that needs care.
   - `"danger"`: Red, for an action that deletes or can't be undone.
-- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius.
 - `iconOnly` (`boolean`, default `false`): Shows only the icon, in a square button. The button then needs an `aria-label`, which also becomes its tooltip.
 - `icon` (`IconName`): An icon before the label.
 - `iconEnd` (`IconName`): An icon after the label, such as a chevron.
@@ -65,20 +64,18 @@ A link that looks like a button. Use it when pressing goes somewhere instead of 
   - `"outline"`: A hairline border. For a secondary action beside a solid one.
   - `"solid"`: A filled button. For the one main action in a view or dialog.
   - `"link"`: Looks like inline text. For an action inside a sentence.
-- `size` (`"2xs" | "xs" | "sm" | "md" | "lg" | "xl"`, default `"md"`): The height of the button. Pick the size that matches the controls beside it. Heights grow by 12px on touch screens.
+- `size` (`"2xs" | "xs" | "sm" | "md" | "lg"`, default `"md"`): The height of the button. Leave it out to take the size of the enclosing `ControlScope`, and set it only where a button differs from the controls beside it. Heights grow by 12px on touch screens.
   - `"2xs"`: 16px, for actions inside a dense row.
   - `"xs"`: 20px, for compact toolbars.
   - `"sm"`: 24px, for headers and panels.
-  - `"md"`: 28px, the default.
-  - `"lg"`: 32px, for forms and dialogs.
-  - `"xl"`: 36px, for a single prominent action.
+  - `"md"`: 28px, the default outside a `ControlScope`.
+  - `"lg"`: 32px, for forms, dialogs and a single prominent action.
 - `tone` (`"neutral" | "primary" | "success" | "warning" | "danger"`, default `"neutral"`): Tints the button with an intent colour.
   - `"neutral"`: No tint.
   - `"primary"`: The accent colour, for the main action.
   - `"success"`: Green, for an action that confirms or completes.
   - `"warning"`: Yellow, for an action that needs care.
   - `"danger"`: Red, for an action that deletes or can't be undone.
-- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius.
 - `iconOnly` (`boolean`, default `false`): Shows only the icon, in a square button. The button then needs an `aria-label`, which also becomes its tooltip.
 - `icon` (`IconName`): An icon before the label.
 - `iconEnd` (`IconName`): An icon after the label, such as a chevron.

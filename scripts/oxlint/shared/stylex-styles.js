@@ -10,6 +10,28 @@ export const styleText = (node) => {
   return [];
 };
 
+export const memberHandle = (node) =>
+  node?.type === "MemberExpression" &&
+  !node.computed &&
+  node.object.type === "Identifier" &&
+  node.property.type === "Identifier"
+    ? { group: node.object.name, key: node.property.name }
+    : null;
+
+export const valueParts = (node) => {
+  switch (node.type) {
+    case "TemplateLiteral":
+      return [node, ...node.expressions.flatMap(valueParts)];
+    case "ConditionalExpression":
+      return [...valueParts(node.consequent), ...valueParts(node.alternate)];
+    case "LogicalExpression":
+    case "BinaryExpression":
+      return [...valueParts(node.left), ...valueParts(node.right)];
+    default:
+      return [node];
+  }
+};
+
 export const namesProperty = (key) =>
   key !== "default" && !key.startsWith(":") && !key.startsWith("@") && !key.startsWith("[");
 

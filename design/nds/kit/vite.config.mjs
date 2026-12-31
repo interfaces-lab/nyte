@@ -31,6 +31,26 @@ const inlineFileIcons = {
   },
 };
 
+// Elyx applies transforms on SVG elements but ignores StyleX's scale on them.
+const toggleIcons = {
+  name: "toggle-icons",
+  enforce: "pre",
+  transform: {
+    filter: { id: /packages\/ui\/src\/icon\.tsx$/u },
+    handler: (code) => code
+      .replace("{...props(styles.pane, pane.origin, !visible && pane.hidden)}", `transform={visible ? undefined : {
+        left: "translate(5.5 0) scale(0.333333 1) translate(-5.5 0)",
+        right: "translate(18.5 0) scale(0.333333 1) translate(-18.5 0)",
+        bottom: "translate(0 16.5) scale(1 0.333333) translate(0 -16.5)",
+      }[side]}`)
+      .replace("{...props(styles.sieveLine)}", "")
+      .replace("{...props(styles.sieveLine, styles.sieveMiddle, open && styles.sieveMiddleOpen)}",
+        'transform={open ? "translate(12 0) scale(0.7 1) translate(-12 0)" : undefined}')
+      .replace("{...props(styles.sieveLine, styles.sieveBottom, open && styles.sieveBottomOpen)}",
+        'transform={open ? "translate(12 0) scale(0.35 1) translate(-12 0)" : undefined}'),
+  },
+};
+
 // Its parser takes `type` in an export list for TypeScript's modifier.
 const noTypeExport = {
   name: "no-type-export",
@@ -54,6 +74,7 @@ export default defineConfig({
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
     inlineFileIcons,
+    toggleIcons,
     rawIcons,
     noTypeExport,
     stylex.vite({ useCSSLayers: true, lightningcssOptions: { targets: { chrome: 123 << 16 } } }),
@@ -71,13 +92,13 @@ export default defineConfig({
     minify: false,
     cssMinify: false,
     cssTarget: "chrome123",
-    cssCodeSplit: false,
+    // Vite emits a combined stylesheet too late for StyleX to add its rules.
+    cssCodeSplit: true,
     assetsInlineLimit: 0,
     lib: {
       entry: { primitives: resolve(here, "primitives.tsx"), "surface-theme": resolve(here, "surface-theme.ts") },
       formats: ["es"],
       fileName: (_, name) => `${name}.js`,
-      cssFileName: "nds",
     },
     rolldownOptions: { onwarn: () => undefined, output: { chunkFileNames: "shared/[name].js" } },
   },
